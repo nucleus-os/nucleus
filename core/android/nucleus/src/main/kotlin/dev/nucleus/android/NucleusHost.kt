@@ -3,6 +3,7 @@ package dev.nucleus.android
 import android.content.Context
 import android.os.Build
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -105,9 +106,9 @@ class NucleusHost() : AutoCloseable {
         requireNative(NucleusNative.surfaceDestroyed(hostId), "native surface detach")
     }
 
-    fun frame(frameTimeNanos: Long) {
+    fun frame(vsyncNanos: Long) {
         checkOpen()
-        requireNative(host.frame(frameTimeNanos), "native frame")
+        requireNative(host.frame(vsyncNanos), "native frame")
     }
 
     fun touchEvent(event: MotionEvent) {
@@ -178,9 +179,29 @@ class NucleusHost() : AutoCloseable {
         requireNative(host.runtimeStart(), "native runtime start")
     }
 
-    fun runtimeFrame(frameTimeNanos: Long) {
+    /**
+     * Render the frame targeting [presentationNanos], with [deadlineNanos] to
+     * finish it; [refreshIntervalNanos] is zero when unknown. Returns whether
+     * the runtime needs another frame.
+     */
+    fun runtimeFrame(presentationNanos: Long, deadlineNanos: Long, refreshIntervalNanos: Long): Boolean {
         checkOpen()
-        requireNative(host.runtimeFrame(frameTimeNanos), "native runtime frame")
+        requireNative(
+            host.runtimeFrame(presentationNanos, deadlineNanos, refreshIntervalNanos),
+            "native runtime frame",
+        )
+        return host.runtimeNeedsFrame()
+    }
+
+    /**
+     * A duplicate of the eventfd that becomes readable when render work
+     * finishes off the main thread. The caller owns and closes it.
+     */
+    fun runtimeWakeDescriptor(): ParcelFileDescriptor {
+        checkOpen()
+        val descriptor = host.runtimeWakeDescriptor()
+        check(descriptor >= 0) { "native runtime wake descriptor unavailable" }
+        return ParcelFileDescriptor.fromFd(descriptor)
     }
 
     fun runtimeStop() {

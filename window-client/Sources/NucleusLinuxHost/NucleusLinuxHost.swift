@@ -253,10 +253,14 @@ package final class NucleusLinuxHost: PlatformAppHost {
         let renderer = desktop.renderer
         let due = controllers.values.filter { $0.needsFrame && $0.isDue(renderer) }
         guard !due.isEmpty else { return }
-        let predicted = renderer.predictedPresentation(
-            after: NucleusWindowClientMonotonicClock.nowNanoseconds())
+        // One store tick serves every scene, at the earliest due target. A
+        // scene without a swapchain yet presents as soon as it can.
+        let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
+        let target =
+            due.map { $0.target(renderer) ?? .immediate(now) }
+            .min { $0.presentationNanoseconds < $1.presentationNanoseconds } ?? .immediate(now)
         for controller in due {
-            controller.prepareFrame(predictedPresentationNanoseconds: predicted)
+            controller.prepareFrame(target: target)
         }
         // Retained-layer animations and external frames awaiting release
         // belong to no one scene.
@@ -265,7 +269,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
         }
         let ticking = controllers.values.filter(\.needsFrame)
             .compactMap(\.presentedOutputID).map { Set([$0]) }
-        renderer.renderDueSurfaces(presentTimeNs: predicted, ticking: ticking)
+        renderer.renderDueSurfaces(target: target, ticking: ticking)
         if renderer.deviceLost {
             stop(status: 1, "the Vulkan device was lost")
         }

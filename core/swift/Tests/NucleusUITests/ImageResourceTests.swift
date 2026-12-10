@@ -89,7 +89,6 @@ import Testing
                 runtimeEffectRegistrar: stub.operations.runtimeEffectRegistrar,
                 iosurfaceBinder: stub.operations.iosurfaceBinder,
                 contextIDAllocator: stub.operations.contextIDAllocator,
-                displayLinkSource: stub.operations.displayLinkSource,
                 implicitActionRegistrar: stub.operations.implicitActionRegistrar),
             lifecycle: LifecycleHost(
                 imageLifecycle: recordingLifecycle,

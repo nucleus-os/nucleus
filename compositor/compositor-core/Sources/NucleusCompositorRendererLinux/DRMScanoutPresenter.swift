@@ -100,6 +100,7 @@ internal import VulkanC
                 _ outputID: UInt64, _ outputGeneration: UInt64,
                 _ submissionID: UInt64, _ frameSerial: UInt64,
                 _ presentationNs: UInt64, _ sequence: UInt64,
+                _ variableRefresh: Bool,
                 _ fenceTelemetry: CompositeFenceTelemetry
             ) -> Void
         )?

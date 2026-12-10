@@ -4,7 +4,7 @@ internal import NucleusSynchronization
 
 /// Runtime registry of the host-protocol references that NucleusLayers
 /// reaches for at call sites (paint/image registration, lifecycle ops,
-/// context id allocation, display link queries).
+/// context id allocation).
 ///
 /// The assembly module (`NucleusAppHostBundle`) installs an instance at
 /// compositor startup. Tests can install a mock instance directly via
@@ -20,7 +20,6 @@ public struct Host: Sendable {
     public let runtimeEffectRegistrar: any RuntimeEffectRegistrar
     public let iosurfaceBinder: any IOSurfaceBinder
     public let contextIDAllocator: any ContextIDAllocator
-    public let displayLinkSource: any DisplayLinkSource
     public let implicitActionRegistrar: any ImplicitActionRegistrar
 
     public init(
@@ -29,7 +28,6 @@ public struct Host: Sendable {
         runtimeEffectRegistrar: any RuntimeEffectRegistrar,
         iosurfaceBinder: any IOSurfaceBinder,
         contextIDAllocator: any ContextIDAllocator,
-        displayLinkSource: any DisplayLinkSource,
         implicitActionRegistrar: any ImplicitActionRegistrar
     ) {
         self.imageRegistrar = imageRegistrar
@@ -37,7 +35,6 @@ public struct Host: Sendable {
         self.runtimeEffectRegistrar = runtimeEffectRegistrar
         self.iosurfaceBinder = iosurfaceBinder
         self.contextIDAllocator = contextIDAllocator
-        self.displayLinkSource = displayLinkSource
         self.implicitActionRegistrar = implicitActionRegistrar
     }
 }
@@ -101,8 +98,8 @@ public final class LayerResourceLifetime: Sendable {
 // MARK: - In-memory host
 
 /// In-memory layers-host conformers for tools and tests that need to exercise
-/// `PaintContent.register`, `IOSurfaceContent.bind`, `Context`
-/// reserve/release, or `Context.queryDisplayLink()` without wiring a
+/// `PaintContent.register`, `IOSurfaceContent.bind`, or `Context`
+/// reserve/release without wiring a
 /// real `RenderServer`. Tests opt in by calling
 /// `LayerRuntimeHost.inMemory()` in their setup.
 private final class InMemoryIdentityAllocator: Sendable {
@@ -206,16 +203,6 @@ private final class InMemoryContextIDAllocator: ContextIDAllocator {
     func release(_ id: UInt32) {}
 }
 
-private final class InMemoryDisplayLinkSource: DisplayLinkSource {
-    func query(contextID: UInt32) throws(DisplayLinkError) -> NucleusTypes.PresentReport {
-        return NucleusTypes.PresentReport(
-            predictedPresentationNanoseconds: 1_000_000_000,
-            targetPresentationNanoseconds: 1_016_666_667,
-            nextPresentID: 1
-        )
-    }
-}
-
 private final class InMemoryImplicitActionRegistrar: ImplicitActionRegistrar {
     func register(rows: Span<NucleusTypes.ImplicitActionRow>) {}
 }
@@ -259,7 +246,6 @@ extension LayerRuntimeHost {
                     identities: identities),
                 iosurfaceBinder: InMemoryIOSurfaceBinder(),
                 contextIDAllocator: allocator,
-                displayLinkSource: InMemoryDisplayLinkSource(),
                 implicitActionRegistrar: InMemoryImplicitActionRegistrar()),
             lifecycle: LifecycleHost(
                 imageLifecycle: InMemoryImageLifecycle(),

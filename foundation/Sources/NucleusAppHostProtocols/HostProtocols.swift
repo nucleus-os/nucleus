@@ -28,10 +28,6 @@ public enum ContextIDError: Error, Sendable, Equatable {
     case contextIDExhausted
 }
 
-public enum DisplayLinkError: Error, Sendable, Equatable {
-    case invalidArgument
-}
-
 @MainActor
 public protocol ImageRegistrar: AnyObject {
     func register(path: String, maxWidth: UInt32, maxHeight: UInt32) throws(ImageRegistrationError)
@@ -83,11 +79,6 @@ public protocol IOSurfaceBinder: AnyObject {
 public protocol ContextIDAllocator: AnyObject, Sendable {
     func reserve() throws(ContextIDError) -> UInt32
     func release(_ id: UInt32)
-}
-
-@MainActor
-public protocol DisplayLinkSource: AnyObject {
-    func query(contextID: UInt32) throws(DisplayLinkError) -> NucleusTypes.PresentReport
 }
 
 @MainActor

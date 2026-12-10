@@ -127,36 +127,9 @@ public struct DamageRegion: Equatable, Sendable {
     public init(rects: [OutputPixelRect] = []) { self.rects = rects }
 }
 
-public struct PresentationTimestamp: Equatable, Sendable {
-    public var monotonicNanoseconds: UInt64
-    public var refreshIntervalNanoseconds: UInt64
-
-    public init(
-        monotonicNanoseconds: UInt64,
-        refreshIntervalNanoseconds: UInt64
-    ) {
-        self.monotonicNanoseconds = monotonicNanoseconds
-        self.refreshIntervalNanoseconds = refreshIntervalNanoseconds
-    }
-}
-
 public struct SynchronizationToken: RawRepresentable, Hashable, Sendable {
     public var rawValue: UInt64
     public init(rawValue: UInt64) { self.rawValue = rawValue }
-}
-
-public struct PresentationCapabilities: OptionSet, Sendable {
-    public var rawValue: UInt64
-    public init(rawValue: UInt64) { self.rawValue = rawValue }
-
-    public static let explicitSynchronization =
-        PresentationCapabilities(rawValue: 1 << 0)
-    public static let incrementalPresent =
-        PresentationCapabilities(rawValue: 1 << 1)
-    public static let variableRefreshRate =
-        PresentationCapabilities(rawValue: 1 << 2)
-    public static let wideColor = PresentationCapabilities(rawValue: 1 << 3)
-    public static let hdr = PresentationCapabilities(rawValue: 1 << 4)
 }
 
 // MARK: - Role-neutral application input

@@ -3,16 +3,18 @@
 // lifecycle into scene lifecycle, routes translated input into the scene, and
 // runs the scene's frames.
 //
-// A frame, whether the display link or a live-resize step asks for it:
-// sample the scene's animations and per-frame callbacks at the predicted
-// presentation time, publish the scene, advance the retained tree's layer
+// A frame, whether the window's display-link clock or a live-resize step asks
+// for it: sample the scene's animations and per-frame callbacks at the frame's
+// target presentation, publish the scene, advance the retained tree's layer
 // animations, and let the render core record and present the window's output.
-// The display link pauses once nothing animates and nothing is waiting to
-// present, and anything that changes the scene asks for a frame again.
+// The clock ticks once per request: a frame re-arms it while something
+// animates or waits to present, and anything that changes the scene asks for
+// a frame again.
 
 #if os(macOS)
 import AppKit
 import NucleusApp
+import NucleusAppHostProtocols
 import NucleusDiagnostics
 import NucleusRenderer
 import NucleusRendererMetal
@@ -75,6 +77,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         super.init()
 
         view.controller = self
+        view.clock.onTick = { [weak self] target in self?.renderFrame(target: target) }
         nsWindow.contentView = view
         nsWindow.delegate = self
         nsWindow.acceptsMouseMovedEvents = true
@@ -102,15 +105,12 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     func requestFrame() {
         guard !isClosed else { return }
         framePending = true
-        view.isDisplayLinkPaused = false
+        if presenter.isVisible { view.clock.arm() }
     }
 
-    func displayLinkDidFire(targetTimestamp: CFTimeInterval) {
-        renderFrame(predictedPresentationNanoseconds: Self.nanoseconds(targetTimestamp))
-    }
-
-    private func renderFrame(predictedPresentationNanoseconds time: UInt64) {
+    private func renderFrame(target: FrameTarget) {
         guard !isClosed else { return }
+        let time = target.presentationNanoseconds
         if animationDemand {
             animationDemand = scene.uiContext.advanceAnimations(
                 predictedPresentationNanoseconds: time)
@@ -126,10 +126,12 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         // presented nothing new still has to observe.
         if host.core.gpu.hasRetiredClientImages { host.core.releaseRetiredGpuResources() }
         // A hidden window draws nothing; becoming visible asks for a frame.
-        view.isDisplayLinkPaused =
-            !presenter.isVisible
-            || !(animationDemand || layersAnimating || framePending
-                || host.core.gpu.hasRetiredClientImages)
+        if presenter.isVisible,
+            animationDemand || layersAnimating || framePending
+                || host.core.gpu.hasRetiredClientImages
+        {
+            view.clock.arm()
+        }
     }
 
     /// Publish the scene into the retained tree and route the window's
@@ -180,7 +182,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
             fractionalScale: scale)
         if view.inLiveResize {
             presenter.waitForFrameSlot()
-            renderFrame(predictedPresentationNanoseconds: Self.nanoseconds(CACurrentMediaTime()))
+            renderFrame(target: .immediate(FrameTarget.nanoseconds(CACurrentMediaTime())))
         } else {
             requestFrame()
         }
@@ -253,8 +255,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     func close() {
         guard !isClosed else { return }
         isClosed = true
-        view.isDisplayLinkPaused = true
-        view.invalidateDisplayLink()
+        view.clock.detach()
         presenter.waitForIdle()
         scene.uiContext.setAnimationFrameRequestHandler(nil)
         scene.onCursorChange = nil
@@ -268,12 +269,6 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         nsWindow.delegate = nil
         view.controller = nil
         host.sceneDidClose(self)
-    }
-
-    /// `CACurrentMediaTime` seconds — the display link's clock — in nanoseconds.
-    private static func nanoseconds(_ seconds: CFTimeInterval) -> UInt64 {
-        guard seconds.isFinite, seconds > 0 else { return 0 }
-        return UInt64(seconds * 1_000_000_000)
     }
 }
 

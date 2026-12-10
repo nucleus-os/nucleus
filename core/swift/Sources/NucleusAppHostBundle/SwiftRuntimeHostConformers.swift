@@ -79,38 +79,6 @@ final class SwiftContextIDAllocator: ContextIDAllocator {
     }
 }
 
-// MARK: - Display-link present report
-
-/// A present-report source predicting one frame (16.667 ms) ahead of the monotonic
-/// clock. Per-output present-id
-/// machinery is dormant here (`nextPresentID` is always 1).
-@MainActor
-final class SwiftDisplayLinkSource: DisplayLinkSource {
-    private static let frameIntervalNs: UInt64 = 16_666_667
-
-    func query(contextID: UInt32) throws(DisplayLinkError) -> NucleusTypes.PresentReport {
-        if contextID == 0 { throw DisplayLinkError.invalidArgument }
-        let predicted = saturatingAdd(monotonicNowNs(), Self.frameIntervalNs)
-        return NucleusTypes.PresentReport(
-            predictedPresentationNanoseconds: predicted,
-            targetPresentationNanoseconds: predicted,
-            nextPresentID: 1)
-    }
-
-    private func monotonicNowNs() -> UInt64 {
-        var ts = timespec(tv_sec: 0, tv_nsec: 0)
-        // `ts` is initialized before its bounded inout borrow and does not escape.
-        let result = unsafe clock_gettime(CLOCK_MONOTONIC, &ts)
-        precondition(result == 0, "CLOCK_MONOTONIC is unavailable")
-        return UInt64(ts.tv_sec) &* 1_000_000_000 &+ UInt64(ts.tv_nsec)
-    }
-
-    private func saturatingAdd(_ a: UInt64, _ b: UInt64) -> UInt64 {
-        let (sum, overflow) = a.addingReportingOverflow(b)
-        return overflow ? UInt64.max : sum
-    }
-}
-
 // MARK: - IOSurface bind + lifecycle
 
 /// Identity binder: IOSurface ids are externally managed, so binding returns the

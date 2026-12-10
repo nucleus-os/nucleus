@@ -1,3 +1,5 @@
+internal import NucleusAppHostProtocols
+
 // Runtime lifecycle + smoke/verification hashes.
 //
 // The renderer is owned by value, embedded as a struct field.
@@ -80,10 +82,10 @@ struct AndroidRuntimeHost {
         return true
     }
 
-    mutating func frame(_ frameTimeNanos: Int64, _ drainedEvents: DrainStats) -> Bool {
+    mutating func frame(_ target: FrameTarget, _ drainedEvents: DrainStats) -> Bool {
         if !started { return false }
-        if !renderer.frame(frameTimeNanos, drainedEvents) { return false }
-        last_frame_time_nanos = frameTimeNanos
+        if !renderer.frame(target, drainedEvents) { return false }
+        last_frame_time_nanos = Int64(clamping: target.presentationNanoseconds)
         drained_event_count &+= UInt64(drainedEvents.count)
         last_event_hash = drainedEvents.hash
         frame_count &+= 1

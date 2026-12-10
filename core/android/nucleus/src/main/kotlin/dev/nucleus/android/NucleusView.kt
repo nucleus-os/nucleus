@@ -3,6 +3,10 @@ package dev.nucleus.android
 import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
+import android.os.Looper
+import android.os.MessageQueue
+import android.os.ParcelFileDescriptor
+import android.system.Os
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -26,6 +30,8 @@ class NucleusView @JvmOverloads constructor(
     private var surfaceAttached = false
     private var runtimeAttached = false
     private var runtimeStarted = false
+    private var runtimeWake: ParcelFileDescriptor? = null
+    private val wakeBuffer = ByteArray(8)
 
     init {
         holder.addCallback(this)
@@ -158,6 +164,7 @@ class NucleusView @JvmOverloads constructor(
         if (surfaceAttached) {
             host.surfaceChanged(format, width, height)
             host.configurationChanged(width, height, resources.displayMetrics.density)
+            frameLoop.requestFrame()
         }
     }
 
@@ -175,27 +182,55 @@ class NucleusView @JvmOverloads constructor(
         checkOpen()
         requestFocus()
         host.touchEvent(event)
+        frameLoop.requestFrame()
         return true
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         checkOpen()
         host.keyEvent(event)
+        frameLoop.requestFrame()
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         checkOpen()
         host.keyEvent(event)
+        frameLoop.requestFrame()
         return true
     }
 
-    private fun doFrame(frameTimeNanos: Long) {
+    private fun doFrame(target: AndroidFrameTarget): Boolean {
         if (closed || !started || !surfaceAttached) {
+            return false
+        }
+        host.frame(target.vsyncNanos)
+        return host.runtimeFrame(target.presentationNanos, target.deadlineNanos, target.refreshIntervalNanos)
+    }
+
+    /** Arm a frame whenever render work finishes off the main thread. */
+    private fun watchRuntimeWake() {
+        if (runtimeWake != null) {
             return
         }
-        host.frame(frameTimeNanos)
-        host.runtimeFrame(frameTimeNanos)
+        val wake = host.runtimeWakeDescriptor()
+        runtimeWake = wake
+        Looper.getMainLooper().queue.addOnFileDescriptorEventListener(
+            wake.fileDescriptor,
+            MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT,
+        ) { descriptor, _ ->
+            // Reading an eventfd resets its count.
+            Os.read(descriptor, wakeBuffer, 0, wakeBuffer.size)
+            frameLoop.requestFrame()
+            MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
+        }
+    }
+
+    private fun unwatchRuntimeWake() {
+        val wake = runtimeWake ?: return
+        runtimeWake = null
+        Looper.getMainLooper().queue.removeOnFileDescriptorEventListener(wake.fileDescriptor)
+        wake.close()
     }
 
     private fun updateFrameLoop() {
@@ -212,10 +247,12 @@ class NucleusView @JvmOverloads constructor(
         }
         host.runtimeStart()
         runtimeStarted = true
+        watchRuntimeWake()
         updateFrameLoop()
     }
 
     private fun stopRuntime() {
+        unwatchRuntimeWake()
         if (runtimeStarted) {
             runtimeStarted = false
             host.runtimeStop()

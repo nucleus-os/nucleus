@@ -10,7 +10,6 @@ package final class NucleusAppHostBundle: ~Sendable {
     package let resourceHost: SwiftResourceHost
     package let imageRegistrar: any ImageRegistrar
     package let imageLifecycle: any ImageLifecycle
-    package let displayLinkSource: any DisplayLinkSource
     package let paintContentRegistrar: any PaintContentRegistrar
     package let runtimeEffectRegistrar: any RuntimeEffectRegistrar
     package let paintContentLifecycle: any PaintContentLifecycle
@@ -25,7 +24,6 @@ package final class NucleusAppHostBundle: ~Sendable {
     package init(resourceHost: SwiftResourceHost) {
         let imageRegistrar = SwiftImageRegistrar(resourceHost: resourceHost)
         let imageLifecycle = SwiftImageLifecycle(resourceHost: resourceHost)
-        let displayLinkSource = SwiftDisplayLinkSource()
         let paintContentRegistrar = SwiftPaintContentRegistrar(
             resourceHost: resourceHost)
         let runtimeEffectRegistrar = SwiftRuntimeEffectRegistrar(
@@ -45,7 +43,6 @@ package final class NucleusAppHostBundle: ~Sendable {
         self.resourceHost = resourceHost
         self.imageRegistrar = imageRegistrar
         self.imageLifecycle = imageLifecycle
-        self.displayLinkSource = displayLinkSource
         self.paintContentRegistrar = paintContentRegistrar
         self.runtimeEffectRegistrar = runtimeEffectRegistrar
         self.paintContentLifecycle = paintContentLifecycle
@@ -62,7 +59,6 @@ package final class NucleusAppHostBundle: ~Sendable {
                 runtimeEffectRegistrar: runtimeEffectRegistrar,
                 iosurfaceBinder: iosurfaceBinder,
                 contextIDAllocator: contextIDAllocator,
-                displayLinkSource: displayLinkSource,
                 implicitActionRegistrar: implicitActionRegistrar),
             lifecycle: LifecycleHost(
                 imageLifecycle: imageLifecycle,

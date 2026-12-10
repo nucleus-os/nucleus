@@ -117,7 +117,8 @@ extension CompositorRuntime {
         renderRuntime.installPresentReport(
             submitted: {
                 [weak self]
-                outputID, outputGeneration, submissionID, sampledIOSurfaceIDs in
+                outputID, outputGeneration, submissionID, sampledIOSurfaceIDs,
+                directScanout in
                 guard let self,
                     let display = self.server.layout.display(id: outputID)
                 else { return }
@@ -131,12 +132,13 @@ extension CompositorRuntime {
                     submissionID: submissionID,
                     targetPresentationNs:
                         display.displayLink.predictedPresentNs(0),
-                    sampledIOSurfaceIDs: sampledIOSurfaceIDs)
+                    sampledIOSurfaceIDs: sampledIOSurfaceIDs,
+                    directScanout: directScanout)
             },
             presented: {
                 [weak self]
                 outputID, outputGeneration, submissionID,
-                presentationNs, sequence in
+                presentationNs, sequence, variableRefresh in
                 guard let self else { return }
                 // The kernel's real flip timestamp/sequence (from the page-flip event) — not a
                 // re-sampled wall clock — drives the DisplayLink ack, the session-lock ack, AND the
@@ -151,11 +153,14 @@ extension CompositorRuntime {
                         predictedPresentNs: predicted)
                 }
                 self.waylandRuntime.noteSessionLockPresented(outputID)
+                // Under variable refresh the mode's rate is the panel's
+                // fastest.
                 let refreshNs = UInt32(
                     truncatingIfNeeded: display?.displayLink.refreshIntervalNs ?? 16_666_666)
                 self.waylandRuntime.notePresented(
                     outputID, outputGeneration, submissionID,
-                    presentationNs, refreshNs, sequence)
+                    presentationNs, refreshNs, sequence,
+                    variableRefresh: variableRefresh)
                 self.reportCompositorReadyAfterPresentation()
             },
             discarded: {

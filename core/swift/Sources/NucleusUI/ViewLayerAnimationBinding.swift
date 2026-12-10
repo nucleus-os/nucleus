@@ -45,22 +45,6 @@ extension ViewLayerPublisher {
         return token
     }
 
-    func bindAnimationPresentationTiming(
-        to transaction: inout LayerTransaction
-    ) throws(LayerError) {
-        guard
-            transaction.mutations.contains(where: {
-                if case .animationAdded = $0 { return true }
-                return false
-            })
-        else { return }
-        let report = try context.queryDisplayLink()
-        transaction.predictedPresentationNanoseconds =
-            report.predictedPresentationNanoseconds
-        transaction.targetPresentationNanoseconds =
-            report.targetPresentationNanoseconds
-    }
-
     func resolveRejectedCompletions(
         transaction: borrowing LayerTransaction,
         transactionToken: PresentationCompletionToken?,

@@ -255,7 +255,7 @@ package final class WaylandRouterRuntime {
         router.addGlobal(
             WpPresentationServer.global(
                 implementation: presentation,
-                advertisedVersion: 2,
+                advertisedVersion: 3,
                 installed: { presentation, handle in
                     handle.sendClockId(clk_id: presentation.clockId)
                 }))

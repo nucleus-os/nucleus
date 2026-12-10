@@ -108,6 +108,40 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, app.finish())
     }
 
+    /// Every frame samples its animations at a presentation on the grid the
+    /// compositor's feedback reports.
+    @Test func gpuDRM_framesSampleAtPresentationsOnTheFeedbackGrid() throws {
+        let app = try LaunchedApp(test: self)
+        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
+            app.presentFrame()
+        }
+        // The fixture reports each presentation with a 16_666_666 ns refresh.
+        let refresh: UInt64 = 16_666_666
+        let base = monotonicNanoseconds()
+        let firstOnGrid = frameLines(app.transcript).count
+        var presentations: UInt64 = 0
+        let measuredUntil = base + 500_000_000
+        app.run(until: { monotonicNanoseconds() >= measuredUntil }) {
+            let next = base + presentations * refresh
+            guard monotonicNanoseconds() >= next else { return }
+            app.presentFrame(at: next)
+            presentations += 1
+        }
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+
+        // The first frame after the grid starts may still aim at the old
+        // feedback; every later one samples a presentation on the grid.
+        let samples = frameLines(transcript).dropFirst(firstOnGrid + 1).map(\.time)
+        #expect(samples.count >= 10, "\(transcript)")
+        let offGrid = samples.filter { $0 < base || ($0 - base) % refresh != 0 }
+        #expect(offGrid.isEmpty, "samples off the grid \(offGrid):\n\(transcript)")
+        let late = samples.filter { $0 > base + (presentations + 1) * refresh }
+        #expect(late.isEmpty, "samples past the last presentation \(late):\n\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     /// A window the compositor stops showing stops rendering while the
     /// application keeps presenting its other window.
     @Test func gpuDRM_aHiddenWindowStopsWhileItsSiblingKeepsPresenting() throws {
@@ -208,11 +242,12 @@ struct LinuxHostPresentationTests {
             if !finished { _ = finish() }
         }
 
-        /// Present one frame on the output, sampling every client buffer.
-        func presentFrame() {
+        /// Present one frame on the output, sampling every client buffer, at
+        /// `time` or now.
+        func presentFrame(at time: UInt64? = nil) {
             fixture.presentFrame(
                 outputID: 7, sampling: service.importedIOSurfaceIDs.map(UInt64.init),
-                atNanoseconds: monotonicNanoseconds())
+                atNanoseconds: time ?? monotonicNanoseconds())
         }
 
         func terminate() {
@@ -258,24 +293,25 @@ struct LinuxHostPresentationTests {
         var scale: Float
         var isOnMainThread: Bool
         var window: String
+        var time: UInt64
     }
 
-    /// Parse `frame N size WxH scale S thread main|worker window NAME` lines,
-    /// of every window or only `window`'s.
+    /// Parse `frame N size WxH scale S thread main|worker window NAME time T`
+    /// lines, of every window or only `window`'s.
     private func frameLines(_ transcript: String, window: String? = nil) -> [FrameLine] {
         transcript.split(separator: "\n").compactMap { line in
             let words = line.split(separator: " ")
-            guard words.count == 10, words[0] == "frame", words[2] == "size",
+            guard words.count == 12, words[0] == "frame", words[2] == "size",
                 words[4] == "scale", words[6] == "thread", words[8] == "window",
-                window.map({ words[9] == $0 }) ?? true
+                words[10] == "time", window.map({ words[9] == $0 }) ?? true
             else { return nil }
             let extent = words[3].split(separator: "x")
             guard extent.count == 2, let width = Int(extent[0]), let height = Int(extent[1]),
-                let scale = Float(words[5])
+                let scale = Float(words[5]), let time = UInt64(words[11])
             else { return nil }
             return FrameLine(
                 width: width, height: height, scale: scale,
-                isOnMainThread: words[7] == "main", window: String(words[9]))
+                isOnMainThread: words[7] == "main", window: String(words[9]), time: time)
         }
     }
 

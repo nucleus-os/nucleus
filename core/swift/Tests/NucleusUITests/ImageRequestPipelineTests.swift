@@ -42,7 +42,6 @@ struct ImageRequestPipelineTests {
                     runtimeEffectRegistrar: inMemory.operations.runtimeEffectRegistrar,
                     iosurfaceBinder: inMemory.operations.iosurfaceBinder,
                     contextIDAllocator: inMemory.operations.contextIDAllocator,
-                    displayLinkSource: inMemory.operations.displayLinkSource,
                     implicitActionRegistrar: inMemory.operations.implicitActionRegistrar),
                 lifecycle: LifecycleHost(
                     imageLifecycle: lifecycle,

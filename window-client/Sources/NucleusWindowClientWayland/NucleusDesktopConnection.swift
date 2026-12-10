@@ -62,6 +62,8 @@ package final class NucleusDesktopConnection {
     package private(set) var dmaBuf: WaylandProxy<ZwpLinuxDmabufV1Client>?
     package private(set) var drmSyncobj: WaylandProxy<WpLinuxDrmSyncobjManagerV1Client>?
     package private(set) var presentation: WaylandProxy<WpPresentationClient>?
+    /// The clock `wp_presentation` feedback is timed by, once announced.
+    package private(set) var presentationClockID: UInt32?
     package private(set) var idleNotifier: WaylandProxy<ExtIdleNotifierV1Client>?
     package private(set) var alphaModifier: WaylandProxy<WpAlphaModifierV1Client>?
     package private(set) var dmaBufFormats: [NucleusDesktopDmaBufFormat] = []
@@ -205,7 +207,7 @@ package final class NucleusDesktopConnection {
                 at: \.drmSyncobj),
             singleton(
                 WpPresentationClient.self,
-                maximumVersion: 2,
+                maximumVersion: 3,
                 kind: .presentationTiming,
                 at: \.presentation),
             singleton(
@@ -301,6 +303,9 @@ package final class NucleusDesktopConnection {
                     let windowManagement = self.windowManagement
                 {
                     try? windowManagement.installListener(self)
+                }
+                if kind == .presentationTiming, let presentation = self.presentation {
+                    try? presentation.installListener(self)
                 }
                 if kind == .dmaBuf, let dmaBuf = self.dmaBuf {
                     self.bindDmaBufFeedback(dmaBuf)
@@ -423,6 +428,15 @@ extension NucleusDesktopConnection: XdgWmBaseEvents {
 }
 
 @MainActor
+extension NucleusDesktopConnection: WpPresentationEvents {
+    // swift-format-ignore: AlwaysUseLowerCamelCase
+    package func clockId(
+        _ proxy: WaylandBorrowedProxy<WpPresentationClient>, clk_id: UInt32
+    ) {
+        presentationClockID = clk_id
+    }
+}
+
 private final class NucleusDesktopSeatEventBroker: WlSeatEvents {
     private weak var consumer: NucleusDesktopSeat?
     private var capabilities: WlSeatCapability?

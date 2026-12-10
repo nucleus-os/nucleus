@@ -1,3 +1,4 @@
+internal import Android
 internal import NucleusAndroidC
 internal import NucleusAppHostProtocols
 internal import NucleusRenderModel
@@ -13,15 +14,30 @@ internal import NucleusSynchronization
 // surface and torn down on detach; the swapchain is (re)created whenever the surface
 // generation changes (resize / rotation / re-create). There is no CPU rendering path.
 
-/// Android already owns a continuously posted Choreographer callback while the
-/// surface is live. The renderer wake records demand across the pthread boundary;
-/// the next callback consumes it before rendering.
+/// Render work finished off the main thread: records the demand and signals
+/// an eventfd the main looper watches, which arms the next vsync callback.
+/// The frame that renders consumes the demand.
 private final class AndroidRenderWakeSink: AsyncRenderWakeSink, Sendable {
     private let pending = Lock(false)
+    /// The eventfd the host's looper watches. It lives as long as the sink.
+    let descriptor: Int32
+
+    init() {
+        descriptor = eventfd(0, Int32(EFD_CLOEXEC | EFD_NONBLOCK))
+        precondition(descriptor >= 0, "eventfd failed: errno \(errno)")
+    }
+
+    deinit {
+        close(descriptor)
+    }
 
     nonisolated func signalRenderWork() {
         pending.withLock { $0 = true }
+        var one: UInt64 = 1
+        _ = unsafe write(descriptor, &one, MemoryLayout<UInt64>.size)
     }
+
+    var isPending: Bool { pending.withLock { $0 } }
 
     func consume() -> Bool {
         pending.withLock {
@@ -110,8 +126,25 @@ struct AndroidRenderer {
         return true
     }
 
-    mutating func frame(_ frameTimeNanos: Int64, _ drainedEvents: DrainStats) -> Bool {
+    /// The eventfd that becomes readable when render work finishes off the
+    /// main thread.
+    var wakeDescriptor: Int32 { asyncRenderWake.descriptor }
+
+    /// Whether the surface needs another frame: none has rendered at its
+    /// current generation, the last one did not present, render work arrived,
+    /// or a layer animation runs.
+    var needsFrame: Bool {
+        guard started, unsafe surface.window != nil else { return false }
+        if engine == nil || engineSurfaceGeneration != surface.generation { return true }
+        if asyncRenderWake.isPending { return true }
+        if last_render_status != .posted && last_render_status != .none { return true }
+        guard let retainedStore else { return false }
+        return MainActor.assumeIsolated { retainedStore.hasActiveAnimations }
+    }
+
+    mutating func frame(_ target: FrameTarget, _ drainedEvents: DrainStats) -> Bool {
         if !started { return false }
+        let frameTimeNanos = Int64(clamping: target.presentationNanoseconds)
         last_frame_time_nanos = frameTimeNanos
         drained_event_count &+= UInt64(drainedEvents.count)
         last_event_hash = drainedEvents.hash

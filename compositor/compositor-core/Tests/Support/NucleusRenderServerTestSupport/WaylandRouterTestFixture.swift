@@ -93,7 +93,8 @@ package final class WaylandRouterTestFixture {
         nextSubmissionID += 1
         wayland.noteSubmitted(
             outputID: outputID, outputGeneration: 0, submissionID: submissionID,
-            targetPresentationNs: time, sampledIOSurfaceIDs: iosurfaceIDs)
-        wayland.notePresented(outputID, 0, submissionID, time, 16_666_666, submissionID)
+            targetPresentationNs: time, sampledIOSurfaceIDs: iosurfaceIDs, directScanout: false)
+        wayland.notePresented(
+            outputID, 0, submissionID, time, 16_666_666, submissionID, variableRefresh: false)
     }
 }

@@ -53,11 +53,7 @@ import Testing
         let token = sink.runtimeHost.presentationCompletions.register {
             outcomes.append($0)
         }
-        var transaction = NucleusLayers.LayerTransaction(
-            context: context,
-            predictedPresentationNanoseconds: 1_000_000_000,
-            targetPresentationNanoseconds: 1_000_000_000
-        )
+        var transaction = NucleusLayers.LayerTransaction(context: context)
         try transaction.setProperties(
             .init(opacity: 0),
             for: layer
@@ -79,6 +75,9 @@ import Testing
         #expect(store.hasActiveAnimations)
         #expect(store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() == 1)
         #expect(outcomes.isEmpty)
+        // The animation begins at the first presentation that evaluates it.
+        _ = store.tick(presentTimeNs: 1_000_000_000)
+        #expect(store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() == 1)
         _ = store.tick(presentTimeNs: 1_500_000_000)
         let midpoint =
             store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() ?? -1
@@ -111,10 +110,7 @@ import Testing
         let firstToken = sink.runtimeHost.presentationCompletions.register {
             firstOutcome = $0
         }
-        var first = NucleusLayers.LayerTransaction(
-            context: context,
-            targetPresentationNanoseconds: 1_000_000_000
-        )
+        var first = NucleusLayers.LayerTransaction(context: context)
         try first.add(
             .scalar(
                 keyPath: .opacity,
@@ -130,10 +126,7 @@ import Testing
         let secondToken = sink.runtimeHost.presentationCompletions.register {
             secondOutcome = $0
         }
-        var replacement = NucleusLayers.LayerTransaction(
-            context: context,
-            targetPresentationNanoseconds: 1_100_000_000
-        )
+        var replacement = NucleusLayers.LayerTransaction(context: context)
         try replacement.add(
             .scalar(
                 keyPath: .opacity,
@@ -416,10 +409,7 @@ import Testing
         try creation.commit()
         store.markPresented()
 
-        var animated = NucleusLayers.LayerTransaction(
-            context: context,
-            targetPresentationNanoseconds: 1_000_000_000
-        )
+        var animated = NucleusLayers.LayerTransaction(context: context)
         try animated.setProperties(
             .init(opacity: 0, actionPolicy: .default),
             for: layer
@@ -430,6 +420,7 @@ import Testing
         #expect(store.snapshot().get(layer.id.rawValue)?.model.properties.opacity == 0)
         #expect(store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() == 1)
 
+        _ = store.tick(presentTimeNs: 1_000_000_000)
         _ = store.tick(presentTimeNs: 1_500_000_000)
         let midpoint =
             store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() ?? -1

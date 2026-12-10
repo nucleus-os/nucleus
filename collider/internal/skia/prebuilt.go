@@ -147,7 +147,7 @@ var Android = Platform{
 
 // AndroidAPI is the oldest Android API level Nucleus runs on, the Android
 // host's minSdk.
-const AndroidAPI = "24"
+const AndroidAPI = "33"
 
 // NinjaTargets are the Skia libraries Nucleus links.
 var NinjaTargets = []string{"skia", "skshaper", "skparagraph", "skunicode", "svg"}

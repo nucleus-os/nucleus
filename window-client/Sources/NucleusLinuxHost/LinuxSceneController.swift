@@ -11,6 +11,7 @@
 
 #if os(Linux)
 internal import NucleusApp
+import NucleusAppHostProtocols
 import NucleusDiagnostics
 internal import NucleusUI
 internal import NucleusWindowClientContracts
@@ -144,15 +145,20 @@ final class LinuxSceneController {
         renderOutputID.map(renderer.isDue) ?? true
     }
 
-    /// Sample the scene's animations at the frame's predicted presentation
-    /// time and publish it, routing the window's root to its swapchain. The
-    /// scene keeps work only while it still animates.
-    func prepareFrame(predictedPresentationNanoseconds time: UInt64) {
+    /// The target of the window's due frame, once its swapchain exists.
+    func target(_ renderer: NucleusWindowClientRenderEngine) -> FrameTarget? {
+        renderOutputID.flatMap(renderer.target(of:))
+    }
+
+    /// Sample the scene's animations at the frame's target and publish it,
+    /// routing the window's root to its swapchain. The scene keeps work only
+    /// while it still animates.
+    func prepareFrame(target: FrameTarget) {
         needsFrame = false
         guard !isClosed, scene.activationState != .disconnected else { return }
         if animationDemand {
             animationDemand = scene.uiContext.advanceAnimations(
-                predictedPresentationNanoseconds: time)
+                predictedPresentationNanoseconds: target.presentationNanoseconds)
         }
         do {
             let published = try scene.publish()

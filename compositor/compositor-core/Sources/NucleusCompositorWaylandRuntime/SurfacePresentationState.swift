@@ -192,6 +192,11 @@ import WaylandServerDispatch
                         feedbackHandle.sendSyncOutput(output: outputResource)
                     }
                 }
+                // The rate flags arrived with version 3.
+                var flags = WpPresentationFeedbackKind(rawValue: presented.flags)
+                if (feedbackHandle.version ?? 0) < 3 {
+                    flags.subtract([.fixedRate, .variableRate])
+                }
                 feedbackHandle.sendPresented(
                     tv_sec_hi: presented.tvSecHi,
                     tv_sec_lo: presented.tvSecLo,
@@ -199,8 +204,7 @@ import WaylandServerDispatch
                     refresh: presented.refreshNs,
                     seq_hi: presented.seqHi,
                     seq_lo: presented.seqLo,
-                    flags: WpPresentationFeedbackKind(
-                        rawValue: presented.flags))
+                    flags: flags)
                 feedback.destroy()
             }
         } else {

@@ -41,7 +41,8 @@ struct XdgToplevelNamingTests {
         }  // get_xdg_surface
         request.message(object: xdgSurfaceID, opcode: 1) { $0.newId(toplevelID) }  // get_toplevel
         request.message(object: toplevelID, opcode: 2) { $0.string("Notes") }  // set_title
-        request.message(object: toplevelID, opcode: 3) { $0.string("org.example.Notes") }  // set_app_id
+        // set_app_id
+        request.message(object: toplevelID, opcode: 3) { $0.string("org.example.Notes") }
         request.message(object: surfaceID, opcode: 6) { _ in }  // commit
         client.send(request)
         client.pump()

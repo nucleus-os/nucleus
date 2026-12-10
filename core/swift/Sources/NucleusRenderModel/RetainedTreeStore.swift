@@ -374,15 +374,13 @@ package final class RetainedTreeStore {
                                     toValue: target,
                                     mass: parameters.mass,
                                     stiffness: parameters.stiffness,
-                                    damping: parameters.damping,
-                                    beginTime: transaction.animationBeginTimeSeconds
+                                    damping: parameters.damping
                                 )),
                             completionToken: CompletionToken(
                                 raw: transaction.completionToken
                             ),
                             transactionId: transaction.revision,
-                            beginTimePending:
-                                transaction.animationBeginTimePending
+                            beginTimePending: true
                         ))
                 }
             }
@@ -406,15 +404,13 @@ package final class RetainedTreeStore {
                                     fromValue: from,
                                     toValue: target,
                                     duration: parameters.duration,
-                                    timingFunction: parameters.timingFunction,
-                                    beginTime: transaction.animationBeginTimeSeconds
+                                    timingFunction: parameters.timingFunction
                                 )),
                             completionToken: CompletionToken(
                                 raw: transaction.completionToken
                             ),
                             transactionId: transaction.revision,
-                            beginTimePending:
-                                transaction.animationBeginTimePending
+                            beginTimePending: true
                         ))
                 }
             }

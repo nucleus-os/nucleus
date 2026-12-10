@@ -163,8 +163,6 @@ package struct Transaction: Sendable {
     package var propertyUpdates: [LayerPropertyUpdate] = []
     package var animationsAdded: [AnimationRecord] = []
     package var animationsRemoved: [AnimationRemoval] = []
-    package var animationBeginTimeSeconds: Double = 0
-    package var animationBeginTimePending = false
     /// Completion token fired once every animation created by this transaction
     /// finishes. `0` = none.
     package var completionToken: UInt64 = 0

@@ -74,6 +74,9 @@ extension DRMScanoutPresenter {
             submissionSerial,
             normalizedEvent.timestampNs,
             normalizedEvent.sequence,
+            // One flip is in flight per output, so the committed VRR state
+            // is the completed flip's.
+            binding.drm.vrr.enabled,
             telemetry)
     }
 

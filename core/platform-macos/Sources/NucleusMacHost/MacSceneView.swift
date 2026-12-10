@@ -14,7 +14,8 @@ import QuartzCore
 final class MacSceneView: NSView {
     weak var controller: MacSceneController?
     let metalLayer = CAMetalLayer()
-    private var frameLink: CADisplayLink?
+    /// The window's presentation clock, on whatever screen the view is on.
+    let clock = MacDisplayLinkClock()
     private var trackingArea: NSTrackingArea?
 
     override init(frame frameRect: NSRect) {
@@ -40,39 +41,14 @@ final class MacSceneView: NSView {
 
     // MARK: Frame pacing
 
-    /// Whether the display link delivers frames. A scene with nothing to draw
-    /// pauses it, so an idle window costs no wakeups.
-    var isDisplayLinkPaused: Bool {
-        get { frameLink?.isPaused ?? true }
-        set { frameLink?.isPaused = newValue }
-    }
-
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard unsafe window != nil else {
-            invalidateDisplayLink()
+            clock.detach()
             return
         }
-        guard frameLink == nil else { return }
-        let link = displayLink(target: self, selector: #selector(displayLinkDidFire(_:)))
-        // ProMotion displays pace up to 120 Hz; others clamp to their own rate.
-        link.preferredFrameRateRange = CAFrameRateRange(
-            minimum: 30, maximum: 120, preferred: 120)
-        link.isPaused = true
-        // Common modes keep frames flowing while AppKit tracks a live resize
-        // or a menu.
-        link.add(to: .main, forMode: .common)
-        frameLink = link
+        clock.attach(to: self)
         controller?.requestFrame()
-    }
-
-    func invalidateDisplayLink() {
-        frameLink?.invalidate()
-        frameLink = nil
-    }
-
-    @objc private func displayLinkDidFire(_ link: CADisplayLink) {
-        controller?.displayLinkDidFire(targetTimestamp: link.targetTimestamp)
     }
 
     // MARK: Geometry

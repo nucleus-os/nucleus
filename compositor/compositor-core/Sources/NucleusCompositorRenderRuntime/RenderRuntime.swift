@@ -48,12 +48,6 @@ package final class RenderRuntime {
         self.server = server
     }
 
-    private func monotonicNowNs() -> UInt64 {
-        var ts = timespec(tv_sec: 0, tv_nsec: 0)
-        unsafe clock_gettime(CLOCK_MONOTONIC, &ts)
-        return UInt64(ts.tv_sec) &* 1_000_000_000 &+ UInt64(ts.tv_nsec)
-    }
-
     /// Bring up the Swift render runtime over the DRM master fd and install the
     /// Swift-direct commit sink (transactions fold into the shared retained tree).
     /// Returns false when the GPU/GBM stack is unavailable. Idempotent.
@@ -184,11 +178,11 @@ package final class RenderRuntime {
         renderer?.prepareShutdown() ?? .complete
     }
 
-    /// Advance animations to the current present time, then render + flip every
-    /// output with pending damage. Returns true if any output flipped this vblank.
-    package func renderOutputs(_ outputIDs: Set<UInt64>) -> Bool {
+    /// Advance animations to `presentNs`, the presentation the outputs' frames
+    /// target, then render + flip every output with pending damage. Returns
+    /// true if any output flipped this vblank.
+    package func renderOutputs(_ outputIDs: Set<UInt64>, presentNs: UInt64) -> Bool {
         guard !outputIDs.isEmpty else { return false }
-        let presentNs = monotonicNowNs()
         guard let runtime = renderer else { return false }
         _ = Trace.zone("renderer.store_tick", color: Trace.Color.blue) {
             runtime.store.tick(presentTimeNs: presentNs)
@@ -364,7 +358,8 @@ package final class RenderRuntime {
 
     /// Install the present-report seam on the render backend: `submitted` fires per
     /// output on an accepted scanout commit, `presented` on its page-flip completion
-    /// with the kernel flip timestamp (ns) + vblank sequence. The composition root wires
+    /// with the kernel flip timestamp (ns), vblank sequence, and whether the flip
+    /// was timed by variable refresh rather than the mode's fixed rate. The composition root wires
     /// these to the output's `DisplayLink` present-id accounting, the session-lock
     /// present ack, and the client frame/feedback tick. Call after `bringUp`.
     package func installPresentReport(
@@ -373,7 +368,8 @@ package final class RenderRuntime {
                 _ outputID: UInt64,
                 _ outputGeneration: UInt64,
                 _ submissionID: UInt64,
-                _ sampledIOSurfaceIDs: [UInt64]
+                _ sampledIOSurfaceIDs: [UInt64],
+                _ directScanout: Bool
             ) -> Void,
         presented:
             @escaping @MainActor (
@@ -381,7 +377,8 @@ package final class RenderRuntime {
                 _ outputGeneration: UInt64,
                 _ submissionID: UInt64,
                 _ presentationNs: UInt64,
-                _ sequence: UInt64
+                _ sequence: UInt64,
+                _ variableRefresh: Bool
             ) -> Void,
         discarded:
             @escaping @MainActor (
@@ -402,14 +399,16 @@ package final class RenderRuntime {
             {
                 self.publishAcceptedFrame(accepted, uploadStats: stats)
             }
+            // Direct scanout submits a client buffer with no composite
+            // frame, so it carries frame serial zero.
             submitted(
                 outputID, outputGeneration, submissionID,
-                sampledIOSurfaceIDs)
+                sampledIOSurfaceIDs, frameSerial == 0)
         }
         renderer?.onOutputPresented = {
             [weak self]
             outputID, outputGeneration, submissionID, frameSerial,
-            presentationNs, sequence, fenceTelemetry in
+            presentationNs, sequence, variableRefresh, fenceTelemetry in
             guard let self else { return }
             if let sample = self.telemetryCorrelator.notePageflip(
                 outputID: outputID, frameSerial: frameSerial,
@@ -420,7 +419,7 @@ package final class RenderRuntime {
             }
             presented(
                 outputID, outputGeneration, submissionID,
-                presentationNs, sequence)
+                presentationNs, sequence, variableRefresh)
         }
         renderer?.onOutputPresentationDiscarded = {
             [weak self]

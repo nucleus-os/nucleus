@@ -1,4 +1,5 @@
 import Glibc
+import NucleusAppHostProtocols
 import NucleusDiagnostics
 import NucleusLinuxAccessibility
 import NucleusLinuxReactor
@@ -121,14 +122,12 @@ extension ShellHost {
     /// renders a surface at most once per presentation the compositor makes
     /// of it, and not at all while the compositor shows it nowhere.
     func renderFrameIfDue(counters: inout ShellLoopCounters) {
-        guard renderWorkDue, engine.hasDueSurface else {
+        guard renderWorkDue, let target = engine.earliestDueTarget else {
             counters.recordIdleWake()
             return
         }
 
         renderWorkDue = false
-        let predictedPresentationNanoseconds = engine.predictedPresentation(
-            after: monotonicNowNs())
 
         if animationDemand {
             animationDemand = false
@@ -136,8 +135,7 @@ extension ShellHost {
                 nativePublicationContext?
                 .semanticContext
                 .advanceAnimations(
-                    predictedPresentationNanoseconds:
-                        predictedPresentationNanoseconds)
+                    predictedPresentationNanoseconds: target.presentationNanoseconds)
                 ?? false
             animationDemand = remainsActive
             nativeSceneDirty = true
@@ -171,7 +169,7 @@ extension ShellHost {
             renderWorkDue = true
         }
         let postedOutputIDs = engine.renderDueSurfaces(
-            presentTimeNs: predictedPresentationNanoseconds,
+            target: target,
             ticking: renderWorkDue ? [engine.surfaceIDs] : [])
         if engine.deviceLost {
             writeErr(

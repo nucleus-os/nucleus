@@ -116,7 +116,7 @@ class SmokeActivity : Activity() {
             check(eventSmoke > 0) { "Nucleus event smoke value did not match" }
             host.runtimeAttach()
             host.runtimeStart()
-            host.runtimeFrame(1_000_000L)
+            host.runtimeFrame(1_000_000L, 0L, 0L)
             host.runtimeStop()
             val renderSmoke = host.renderSmokeValue()
             check(renderSmoke > 0) { "Nucleus render smoke value did not match" }

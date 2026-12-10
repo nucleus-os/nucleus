@@ -13,6 +13,7 @@ package import NucleusCompositorWindowManager
 package import NucleusCompositorWindowScene
 import NucleusLinuxPrimitives
 import WaylandServer
+import WaylandProtocolTypes
 import WaylandServerC
 
 package struct WaylandRuntimeDiagnostics: Sendable, Equatable {
@@ -269,7 +270,8 @@ package final class WaylandRuntime {
         outputGeneration: UInt64,
         submissionID: UInt64,
         targetPresentationNs: UInt64,
-        sampledIOSurfaceIDs: [UInt64]
+        sampledIOSurfaceIDs: [UInt64],
+        directScanout: Bool
     ) {
         host.runtime?.compositor.submitFrame(
             outputID: outputID,
@@ -277,7 +279,8 @@ package final class WaylandRuntime {
             submissionID: submissionID,
             targetPresentationNs: targetPresentationNs,
             sampledIOSurfaceIDs: sampledIOSurfaceIDs,
-            shownRootSurfaceIDs: host.feeder?.shownRootSurfaceIDs(outputID: outputID) ?? [])
+            shownRootSurfaceIDs: host.feeder?.shownRootSurfaceIDs(outputID: outputID) ?? [],
+            zeroCopy: directScanout)
         host.runtime?.screencopy.outputSubmitted(
             outputID)
     }
@@ -290,8 +293,14 @@ package final class WaylandRuntime {
         _ submissionID: UInt64,
         _ presentationNs: UInt64,
         _ refreshNs: UInt32,
-        _ sequence: UInt64
+        _ sequence: UInt64,
+        variableRefresh: Bool
     ) {
+        // The kernel timestamps each flip at its vblank. Under variable
+        // refresh the reported refresh is the panel's fastest, and the frame
+        // showed as soon as it was ready after it.
+        var flags: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion]
+        flags.insert(variableRefresh ? .variableRate : .fixedRate)
         host.feeder?.outputPresented(outputId)
         host.runtime?.compositor.presentSubmittedFrame(
             outputID: outputId,
@@ -300,7 +309,7 @@ package final class WaylandRuntime {
             timestampNs: presentationNs,
             refreshNs: refreshNs,
             sequence: sequence,
-            flags: 0)
+            flags: flags.rawValue)
     }
 
     package func discardSubmitted(

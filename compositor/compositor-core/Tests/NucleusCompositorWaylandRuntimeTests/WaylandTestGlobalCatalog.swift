@@ -173,7 +173,7 @@ extension WpPresentation {
         router.addGlobal(
             WpPresentationServer.global(
                 implementation: self,
-                advertisedVersion: 2,
+                advertisedVersion: 3,
                 installed: { presentation, handle in
                     handle.sendClockId(clk_id: presentation.clockId)
                 }))

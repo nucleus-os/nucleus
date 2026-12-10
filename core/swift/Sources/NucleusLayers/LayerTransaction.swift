@@ -6,8 +6,6 @@ public struct LayerTransactionBatch: Sendable {
     public var groupID: UInt64
     public var groupSequence: UInt32
     public var revision: UInt32
-    public var predictedPresentationNanoseconds: UInt64
-    public var targetPresentationNanoseconds: UInt64
     public var completionToken: UInt64
     public var created: [(LayerID, LayerDescriptor)]
     public var inserted: [(layer: LayerID, parent: LayerID?, index: UInt32)]
@@ -57,8 +55,6 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
     public var transactionID: UInt64
     public var groupID: UInt64
     public var groupSequence: UInt32
-    public var predictedPresentationNanoseconds: UInt64
-    public var targetPresentationNanoseconds: UInt64
     public var completionToken: UInt64
     package var mutations: [LayerMutation]
     private var completed: Bool
@@ -68,8 +64,6 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
         transactionID: UInt64 = 0,
         groupID: UInt64 = 0,
         groupSequence: UInt32 = 0,
-        predictedPresentationNanoseconds: UInt64 = 0,
-        targetPresentationNanoseconds: UInt64 = 0,
         completionToken: UInt64 = 0
     ) {
         self.context = context
@@ -84,8 +78,6 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
             self.groupID = groupID
             self.groupSequence = groupSequence
         }
-        self.predictedPresentationNanoseconds = predictedPresentationNanoseconds
-        self.targetPresentationNanoseconds = targetPresentationNanoseconds
         self.completionToken = completionToken
         self.mutations = []
         self.completed = false
@@ -268,8 +260,6 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
             groupID: groupID,
             groupSequence: groupSequence,
             revision: context.revision,
-            predictedPresentationNanoseconds: predictedPresentationNanoseconds,
-            targetPresentationNanoseconds: targetPresentationNanoseconds,
             completionToken: completionToken,
             created: created,
             inserted: inserted,

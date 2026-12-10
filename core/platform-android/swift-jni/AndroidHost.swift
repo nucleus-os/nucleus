@@ -194,9 +194,30 @@ public final class AndroidHost {
         }
     }
 
-    public func runtimeFrame(_ frameTimeNanos: Int64) -> Bool {
+    /// Render the frame a vsync callback targets. `presentationNanos` and
+    /// `deadlineNanos` are the callback's preferred frame timeline on the
+    /// `CLOCK_MONOTONIC` base; `refreshIntervalNanos` is zero when unknown.
+    public func runtimeFrame(
+        _ presentationNanos: Int64, _ deadlineNanos: Int64, _ refreshIntervalNanos: Int64
+    ) -> Bool {
         withActiveOwner(operation: "AndroidHost.runtimeFrame", neutral: false) {
-            core.runtimeFrame(frameTimeNanos)
+            core.runtimeFrame(presentationNanos, deadlineNanos, refreshIntervalNanos)
+        }
+    }
+
+    /// Whether the runtime needs another frame; the host posts its next vsync
+    /// callback only while this holds.
+    public func runtimeNeedsFrame() -> Bool {
+        withActiveOwner(operation: "AndroidHost.runtimeNeedsFrame", neutral: false) {
+            core.runtimeNeedsFrame
+        }
+    }
+
+    /// The eventfd that becomes readable when render work finishes off the
+    /// main thread; the host's looper watches a duplicate of it.
+    public func runtimeWakeDescriptor() -> Int32 {
+        withActiveOwner(operation: "AndroidHost.runtimeWakeDescriptor", neutral: -1) {
+            core.runtimeWakeDescriptor
         }
     }
 

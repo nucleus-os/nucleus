@@ -5,7 +5,7 @@
 // the whole state machine.
 
 internal import NucleusAndroidHostLifecycle
-package import NucleusAppHostProtocols
+internal import NucleusAppHostProtocols
 
 package enum AndroidErrorCode: Int32 {
     case none = 0
@@ -268,20 +268,10 @@ package final class AndroidHostCore {
     var runtime = RuntimeSlot()
     var lifecycle = LifecycleStats()
     var last_error: AndroidErrorCode = .none
-    package let presentationFrames: NucleusPresentationFrameRelay
 
-    package init() {
-        presentationFrames = MainActor.assumeIsolated {
-            NucleusPresentationFrameRelay()
-        }
-    }
+    package init() {}
 
     package func teardown() -> UnsafeMutableRawPointer? {
-        let presentationFrames = presentationFrames
-        MainActor.assumeIsolated {
-            presentationFrames.stop()
-            presentationFrames.detachSurface()
-        }
         let window = unsafe surface.detach()
         unsafe runtime.host.updateSurface(nil, 0, 0, 0, surface.generation)
         if runtime.host.started {
@@ -295,8 +285,6 @@ package final class AndroidHostCore {
     }
 
     package func start() -> Bool {
-        let presentationFrames = presentationFrames
-        MainActor.assumeIsolated { presentationFrames.start() }
         frame_clock.started = true
         lifecycle.start_count &+= 1
         events.push(AndroidEvent(kind: .host_start))
@@ -305,8 +293,6 @@ package final class AndroidHostCore {
     }
 
     package func stop() -> Bool {
-        let presentationFrames = presentationFrames
-        MainActor.assumeIsolated { presentationFrames.stop() }
         frame_clock.started = false
         lifecycle.stop_count &+= 1
         events.push(AndroidEvent(kind: .host_stop))
@@ -344,8 +330,6 @@ package final class AndroidHostCore {
         _ height: Int32,
         _ format: Int32
     ) -> UnsafeMutableRawPointer? {
-        let presentationFrames = presentationFrames
-        MainActor.assumeIsolated { presentationFrames.attachSurface() }
         let previous = unsafe surface.attach(window, width, height, format)
         unsafe runtime.host.updateSurface(
             surface.native_window,
@@ -379,8 +363,6 @@ package final class AndroidHostCore {
     }
 
     package func detachSurface() -> UnsafeMutableRawPointer? {
-        let presentationFrames = presentationFrames
-        MainActor.assumeIsolated { presentationFrames.detachSurface() }
         guard let previous = unsafe surface.detach() else {
             last_error = .no_surface
             return nil
@@ -576,21 +558,37 @@ package final class AndroidHostCore {
         return true
     }
 
-    package func runtimeFrame(_ frameTimeNanos: Int64) -> Bool {
-        let presentationFrames = presentationFrames
-        MainActor.assumeIsolated {
-            presentationFrames.deliver(
-                frameTimeNanoseconds: frameTimeNanos)
-        }
+    /// Render the frame a vsync callback targets: it presents at
+    /// `presentationNanos`, and animations sample that time. A refresh
+    /// interval of zero is unknown.
+    package func runtimeFrame(
+        _ presentationNanos: Int64, _ deadlineNanos: Int64, _ refreshIntervalNanos: Int64
+    ) -> Bool {
+        let target = FrameTarget(
+            presentationNanoseconds: UInt64(clamping: presentationNanos),
+            deadlineNanoseconds: UInt64(clamping: deadlineNanos),
+            refreshIntervalNanoseconds: refreshIntervalNanos > 0
+                ? UInt64(refreshIntervalNanos) : nil)
         let drainedEvents = events.drainStats()
-        if !runtime.host.frame(frameTimeNanos, drainedEvents) {
+        if !runtime.host.frame(target, drainedEvents) {
             last_error = .render_not_started
             return false
         }
-        events.push(AndroidEvent(kind: .runtime_frame, time_nanos: frameTimeNanos))
+        events.push(
+            AndroidEvent(
+                kind: .runtime_frame,
+                time_nanos: Int64(clamping: target.presentationNanoseconds)))
         last_error = .none
         return true
     }
+
+    /// Whether the runtime needs another frame. The host arms its vsync
+    /// callback only while this holds, so an idle surface costs no wakeups.
+    package var runtimeNeedsFrame: Bool { runtime.host.renderer.needsFrame }
+
+    /// The eventfd that becomes readable when render work finishes off the
+    /// main thread: the host's looper watches it and arms a frame.
+    package var runtimeWakeDescriptor: Int32 { runtime.host.renderer.wakeDescriptor }
 
     package func runtimeStop() -> Bool {
         if !runtime.host.stop() {

@@ -10,6 +10,7 @@ internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
 internal import NucleusCompositorWindowManager
 import WaylandServer
+import WaylandProtocolTypes
 import WaylandServerC
 import WaylandServerDispatch
 
@@ -27,6 +28,8 @@ struct SubmittedOutputFrame: Sendable, Equatable {
     /// its presentation completes.
     let shownSurfaceIDs: Set<WlSurfaceID>
     let targetPresentationNs: UInt64
+    /// The frame scanned a client buffer out directly, without composition.
+    let zeroCopy: Bool
 }
 
 extension WlCompositor: WlCompositorRequests {
@@ -231,7 +234,8 @@ final class WlCompositor {
         submissionID: UInt64,
         targetPresentationNs: UInt64,
         sampledIOSurfaceIDs: [UInt64],
-        shownRootSurfaceIDs: Set<UInt32>
+        shownRootSurfaceIDs: Set<UInt32>,
+        zeroCopy: Bool = false
     ) {
         var sampled: [PresentedSurfaceCommit] = []
         sampled.reserveCapacity(sampledIOSurfaceIDs.count)
@@ -260,7 +264,8 @@ final class WlCompositor {
             submissionID: submissionID,
             sampledCommits: sampled,
             shownSurfaceIDs: shownSurfaceIDs(rootSurfaceIDs: shownRootSurfaceIDs),
-            targetPresentationNs: targetPresentationNs)
+            targetPresentationNs: targetPresentationNs,
+            zeroCopy: zeroCopy)
     }
 
     /// The surfaces shown with these window roots: each root and every
@@ -346,7 +351,8 @@ final class WlCompositor {
                 refreshNs: refreshNs,
                 seqHi: UInt32(truncatingIfNeeded: sequence >> 32),
                 seqLo: UInt32(truncatingIfNeeded: sequence),
-                flags: flags)
+                flags: frame.zeroCopy
+                    ? flags | WpPresentationFeedbackKind.zeroCopy.rawValue : flags)
         }
     }
 

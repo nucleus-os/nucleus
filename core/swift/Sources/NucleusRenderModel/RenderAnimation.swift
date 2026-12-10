@@ -702,8 +702,8 @@ package struct AnimationRecord: Equatable, Sendable {
     package var slotKey: AnimationSlotKey
     package var completionToken: CompletionToken
     package var transactionId: UInt64
-    /// A zero presentation timestamp defers the animation start until the
-    /// renderer's first predicted-presentation tick.
+    /// Whether the animation begins at the first presentation time that
+    /// evaluates it, as every committed animation does.
     package var beginTimePending: Bool
     package var animation: Animation
 

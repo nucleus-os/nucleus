@@ -480,7 +480,12 @@ final class CompositorRuntime {
                     }.joined(separator: ",")
                     logRuntime("frame-demand: due=[\(demand)]")
                 }
+                // One store tick serves every due output, at the earliest
+                // presentation among them.
+                var framePresentNs = UInt64.max
                 for display in dueDisplays {
+                    framePresentNs = min(
+                        framePresentNs, display.displayLink.predictedPresentNs(0))
                     _ = display.beginRedraw(frameBuildID: loopTurns)
                     display.noteSceneAuthorPass()
                     if waylandRuntime.authorSceneFrame(
@@ -509,7 +514,8 @@ final class CompositorRuntime {
                     let events = server.events
                     renderRuntime.setCursorPosition(
                         x: events.cursorX, y: events.cursorY)
-                    let submitted = renderRuntime.renderOutputs(dueOutputIDs)
+                    let submitted = renderRuntime.renderOutputs(
+                        dueOutputIDs, presentNs: framePresentNs)
                     if configuration.traceDrmDemand {
                         logRuntime(
                             "frame-demand: outputs=\(dueOutputIDs.sorted()) "

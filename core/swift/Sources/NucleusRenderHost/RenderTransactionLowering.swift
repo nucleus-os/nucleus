@@ -49,21 +49,13 @@ package enum RenderTransactionLowering {
         for (layer, properties) in batch.propertyUpdates {
             txn.propertyUpdates.append(lowerPropertyUpdate(layer, properties, contextId: contextId))
         }
-        let beginTimeNanoseconds =
-            batch.targetPresentationNanoseconds != 0
-            ? batch.targetPresentationNanoseconds
-            : batch.predictedPresentationNanoseconds
-        let beginTimeSeconds = Double(beginTimeNanoseconds) / 1_000_000_000
-        txn.animationBeginTimeSeconds = beginTimeSeconds
-        txn.animationBeginTimePending = beginTimeNanoseconds == 0
         for (layer, animation) in batch.animationsAdded {
             guard
                 let lowered = lowerAnimation(
                     animation,
                     layerID: layer.rawValue,
                     transactionID: batch.transactionID,
-                    inheritedCompletionToken: batch.completionToken,
-                    beginTimeSeconds: beginTimeSeconds
+                    inheritedCompletionToken: batch.completionToken
                 )
             else {
                 continue
@@ -85,8 +77,7 @@ package enum RenderTransactionLowering {
         _ animation: NucleusLayers.Animation,
         layerID: UInt64,
         transactionID: UInt64,
-        inheritedCompletionToken: UInt64,
-        beginTimeSeconds: Double
+        inheritedCompletionToken: UInt64
     ) -> NucleusRenderModel.AnimationRecord? {
         guard let keyPath = lowerAnimationKeyPath(animation.keyPath) else {
             return nil
@@ -106,8 +97,7 @@ package enum RenderTransactionLowering {
                         toValue: to,
                         mass: mass,
                         stiffness: stiffness,
-                        damping: damping,
-                        beginTime: beginTimeSeconds
+                        damping: damping
                     ))
             case .linear:
                 loweredAnimation = .basicTransform(
@@ -115,8 +105,7 @@ package enum RenderTransactionLowering {
                         fromValue: from,
                         toValue: to,
                         duration: animation.duration,
-                        timingFunction: .linear,
-                        beginTime: beginTimeSeconds
+                        timingFunction: .linear
                     ))
             case .bezier(let p1x, let p1y, let p2x, let p2y):
                 loweredAnimation = .basicTransform(
@@ -125,8 +114,7 @@ package enum RenderTransactionLowering {
                         toValue: to,
                         duration: animation.duration,
                         timingFunction: makeRenderTimingFunction(
-                            p1x: p1x, p1y: p1y, p2x: p2x, p2y: p2y),
-                        beginTime: beginTimeSeconds
+                            p1x: p1x, p1y: p1y, p2x: p2x, p2y: p2y)
                     ))
             }
         } else {
@@ -145,8 +133,7 @@ package enum RenderTransactionLowering {
                         mass: mass,
                         stiffness: stiffness,
                         damping: damping,
-                        initialVelocity: initialVelocity,
-                        beginTime: beginTimeSeconds
+                        initialVelocity: initialVelocity
                     ))
             case .linear:
                 loweredAnimation = .basic(
@@ -155,8 +142,7 @@ package enum RenderTransactionLowering {
                         fromValue: from,
                         toValue: to,
                         duration: animation.duration,
-                        timingFunction: .linear,
-                        beginTime: beginTimeSeconds
+                        timingFunction: .linear
                     ))
             case .bezier(let p1x, let p1y, let p2x, let p2y):
                 loweredAnimation = .basic(
@@ -166,8 +152,7 @@ package enum RenderTransactionLowering {
                         toValue: to,
                         duration: animation.duration,
                         timingFunction: makeRenderTimingFunction(
-                            p1x: p1x, p1y: p1y, p2x: p2x, p2y: p2y),
-                        beginTime: beginTimeSeconds
+                            p1x: p1x, p1y: p1y, p2x: p2x, p2y: p2y)
                     ))
             }
         }
@@ -181,7 +166,9 @@ package enum RenderTransactionLowering {
                     : inheritedCompletionToken
             ),
             transactionId: transactionID,
-            beginTimePending: beginTimeSeconds == 0
+            // An animation begins at the first presentation that evaluates
+            // it: the target of the frame that commits it, or the next one.
+            beginTimePending: true
         )
     }
 

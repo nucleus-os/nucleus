@@ -246,7 +246,13 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             "window-client-render: output=\(id) swapchain ready "
                 + "extent=\(presenter.lastExtentWidth)x"
                 + "\(presenter.lastExtentHeight)")
-        let clock = NucleusSurfaceFrameClock(surface: waylandSurface)
+        // Feedback times frames on the compositor's presentation clock; it
+        // predicts only when that is the monotonic clock frames are timed by.
+        let clock = NucleusSurfaceFrameClock(
+            surface: waylandSurface,
+            presentation: connection.presentationClockID == UInt32(CLOCK_MONOTONIC)
+                ? connection.presentation : nil,
+            now: Self.monotonicNanoseconds)
         presenter.frameClock = clock
         presenters[id] = presenter
         frameClocks[id] = clock
@@ -332,25 +338,24 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         core.detachOutputGeometry(outputID: id)
     }
 
-    /// Whether any surface may present a new frame now.
-    package var hasDueSurface: Bool {
-        frameClocks.values.contains { $0.isDue }
-    }
-
     /// Whether surface `id` may present a new frame now.
     package func isDue(_ id: UInt64) -> Bool {
         frameClocks[id]?.isDue ?? false
     }
 
-    /// The earliest presentation any due surface can make after `now`: the
-    /// time a frame rendered now samples its animations at.
-    package func predictedPresentation(after now: UInt64) -> UInt64 {
-        frameClocks.values.filter(\.isDue)
-            .map { $0.predictedPresentation(after: now) }
-            .min() ?? now
+    /// The target of surface `id`'s latest tick, while it is due.
+    package func target(of id: UInt64) -> FrameTarget? {
+        frameClocks[id]?.target
     }
 
-    /// Advance animations to `presentTimeNs` and render every due surface
+    /// The earliest target among due surfaces: the presentation a render
+    /// pass now samples its animations at.
+    package var earliestDueTarget: FrameTarget? {
+        frameClocks.values.compactMap(\.target)
+            .min { $0.presentationNanoseconds < $1.presentationNanoseconds }
+    }
+
+    /// Advance animations to `target`'s presentation and render every due surface
     /// with damage. Each group in `ticking` is work that continues past this
     /// frame, such as a running animation: when none of its surfaces
     /// presented, its first due surface asks its clock for the next tick, so
@@ -358,7 +363,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     /// surfaces that presented.
     @discardableResult
     package func renderDueSurfaces(
-        presentTimeNs: UInt64,
+        target: FrameTarget,
         ticking: [Set<UInt64>] = []
     ) -> Set<UInt64> {
         Trace.zone("shell.renderer.frame", color: Trace.Color.green) {
@@ -368,7 +373,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                         + "revision=\(core.store.revision) "
                         + "damage=\(core.store.hasPendingDamage)")
             }
-            core.store.tick(presentTimeNs: presentTimeNs)
+            core.store.tick(presentTimeNs: target.presentationNanoseconds)
             var postedOutputIDs = Set<UInt64>()
             for (outputID, presenter) in presenters {
                 if core.renderReady(backend: presenter) {
@@ -432,9 +437,13 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         externalImages.invalidate()
         core.teardownDevice()
     }
+
+    static func monotonicNanoseconds() -> UInt64 {
+        var now = timespec(tv_sec: 0, tv_nsec: 0)
+        guard unsafe clock_gettime(CLOCK_MONOTONIC, &now) == 0 else { return 0 }
+        return UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec)
+    }
 }
-extension NucleusSurfaceFrameClock: SwapchainFrameClock {
-    package func willPresent() { arm() }
-    package func presentFailed() { disarm() }
-}
+
+extension NucleusSurfaceFrameClock: SwapchainFrameClock {}
 #endif

@@ -1,38 +1,115 @@
 #if os(Linux)
-import Glibc
+package import NucleusAppHostProtocols
 import NucleusDiagnostics
 package import WaylandClientDispatch
+package import WaylandProtocolTypes
 
-/// A surface's presentation clock: its `wl_surface.frame` callbacks.
+/// A Wayland surface's presentation clock: its `wl_surface.frame` callbacks,
+/// with targets on the refresh grid its `wp_presentation` feedback reports.
 ///
-/// The surface is *due* until it presents a frame that carries a frame
-/// request, *armed* until the compositor completes that request, and due
-/// again once it does. The compositor completes a request when it presents a
-/// frame that shows the surface, so a surface it shows nowhere stays armed
-/// and renders nothing, while the process keeps serving its connection.
+/// The surface is *due* from a tick until it presents a frame; the present
+/// carries a frame request, and the request's completion is the next tick. A
+/// due surface's target is the first refresh after now on the grid, so a
+/// surface that renders long after its tick still aims at a presentation it
+/// can make. The compositor completes a request when it
+/// presents a frame that shows the surface, so a surface it shows nowhere
+/// stays armed and renders nothing, while the process keeps serving its
+/// connection. A new surface is due at once: it cannot be shown before its
+/// first frame.
 @MainActor
-package final class NucleusSurfaceFrameClock {
-    private let surface: WaylandProxy<WlSurfaceClient>
-    private var callback: WaylandProxy<WlCallbackClient>?
-    private var timestamp = NucleusPresentationFrameTimestamp()
-    /// When the compositor last presented the surface, in monotonic
-    /// nanoseconds.
-    package private(set) var lastFrameNanoseconds: UInt64?
-    /// The interval between the last two presentations, when they were
-    /// consecutive refreshes.
-    package private(set) var frameIntervalNanoseconds: UInt64?
+package final class NucleusSurfaceFrameClock: PresentationClock {
+    package var onTick: ((FrameTarget) -> Void)?
+    /// Whether the surface has a tick it has not presented for.
+    package private(set) var isDue = true
+    /// Frames whose presentation came later than their target.
+    package private(set) var missedFrames: UInt64 = 0
+    package private(set) var grid = PresentationGrid()
 
-    package init(surface: WaylandProxy<WlSurfaceClient>) {
+    private let surface: WaylandProxy<WlSurfaceClient>
+    /// The presentation-time global, when the compositor's presentation
+    /// clock is the monotonic clock frames are timed by.
+    private let presentation: WaylandProxy<WpPresentationClient>?
+    private let now: () -> UInt64
+    private var callback: WaylandProxy<WlCallbackClient>?
+    /// Whether the present in progress queued a feedback request.
+    private var presentingFeedback = false
+    private var feedbacks:
+        [(proxy: WaylandProxy<WpPresentationFeedbackClient>, target: FrameTarget)] =
+            []
+
+    package init(
+        surface: WaylandProxy<WlSurfaceClient>,
+        presentation: WaylandProxy<WpPresentationClient>?,
+        now: @escaping () -> UInt64
+    ) {
         self.surface = surface
+        self.presentation = presentation
+        self.now = now
     }
 
     isolated deinit {}
 
-    package var isDue: Bool { callback == nil }
+    /// The frame target of a due surface.
+    package var target: FrameTarget? {
+        isDue ? grid.target(tickedAt: now()) : nil
+    }
 
-    /// Queue a frame request on the surface's pending state, for the commit
-    /// the next present makes. Does nothing while armed.
+    /// Request the next tick. A due surface has its tick already, and an
+    /// armed one has its request outstanding.
     package func arm() {
+        guard !isDue, callback == nil else { return }
+        requestFrame()
+        commitRequest()
+    }
+
+    /// Spend the current tick without presenting and ask for the next: a
+    /// frame request and a commit that attaches nothing. The compositor
+    /// completes it with its next presentation that shows the surface.
+    package func requestTick() {
+        guard isDue else { return }
+        isDue = false
+        requestFrame()
+        commitRequest()
+    }
+
+    /// The present about to commit takes the tick: queue a frame request and
+    /// a presentation feedback request on the surface's pending state, so the
+    /// present's own commit carries both.
+    package func willPresent() {
+        let presentingTarget = grid.target(tickedAt: now())
+        isDue = false
+        presentingFeedback = false
+        requestFrame()
+        guard let presentation else { return }
+        do {
+            let feedback = try presentation.feedback(surface: surface)
+            try feedback.installListener(self)
+            feedbacks.append((feedback, presentingTarget))
+            presentingFeedback = true
+        } catch {
+            NucleusLogger(subsystem: "window-client-frame-clock").error(
+                "presentation feedback request failed: \(error)")
+        }
+    }
+
+    /// The present never reached the compositor: the surface is due again.
+    /// A later commit may still carry the abandoned requests; their events
+    /// then arrive on destroyed proxies and are ignored.
+    package func presentFailed() {
+        callback = nil
+        if presentingFeedback { feedbacks.removeLast() }
+        presentingFeedback = false
+        isDue = true
+    }
+
+    /// Forget every outstanding request: the surface is going away.
+    package func disarm() {
+        callback = nil
+        feedbacks.removeAll()
+        isDue = false
+    }
+
+    private func requestFrame() {
         guard callback == nil else { return }
         do {
             let callback = try surface.frame()
@@ -44,47 +121,21 @@ package final class NucleusSurfaceFrameClock {
         }
     }
 
-    /// Ask for the next tick with no new content: a frame request and a
-    /// commit that attaches nothing. The compositor completes it with its
-    /// next presentation that shows the surface.
-    package func requestTick() {
-        guard callback == nil else { return }
-        arm()
+    private func commitRequest() {
         do {
             try surface.commit()
         } catch {
-            disarm()
+            callback = nil
+            isDue = true
         }
     }
 
-    /// Forget the outstanding request: its present never reached the
-    /// compositor. A later commit may still carry it; its completion then
-    /// arrives on a destroyed proxy and is ignored.
-    package func disarm() {
-        callback = nil
-    }
-
-    /// The first presentation the surface can make after `now`: the next
-    /// refresh boundary after its last presentation, or `now` before the
-    /// clock has measured one.
-    package func predictedPresentation(after now: UInt64) -> UInt64 {
-        guard let last = lastFrameNanoseconds, let interval = frameIntervalNanoseconds,
-            interval > 0
-        else { return now }
-        guard now > last else { return last &+ interval }
-        let elapsed = (now - last) / interval + 1
-        return last &+ elapsed &* interval
-    }
-
-    private static let longestRefreshNanoseconds: UInt64 = 100_000_000
-
-    private func recordFrame(at nanoseconds: UInt64) {
-        if let last = lastFrameNanoseconds, nanoseconds > last,
-            nanoseconds - last <= Self.longestRefreshNanoseconds
-        {
-            frameIntervalNanoseconds = nanoseconds - last
-        }
-        lastFrameNanoseconds = nanoseconds
+    private func takeFeedback(
+        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>
+    ) -> FrameTarget? {
+        guard let index = feedbacks.firstIndex(where: { $0.proxy.identity == proxy.identity })
+        else { return nil }
+        return feedbacks.remove(at: index).target
     }
 }
 
@@ -96,16 +147,41 @@ extension NucleusSurfaceFrameClock: WlCallbackEvents {
     ) {
         guard let callback, callback.identity == proxy.identity else { return }
         self.callback = nil
-        var now = timespec(tv_sec: 0, tv_nsec: 0)
-        let observed =
-            if unsafe clock_gettime(CLOCK_MONOTONIC, &now) == 0 {
-                UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec)
-            } else {
-                UInt64(callbackData) * 1_000_000
-            }
-        recordFrame(
-            at: timestamp.resolve(
-                protocolMilliseconds: callbackData, observedMonotonicNanoseconds: observed))
+        presentingFeedback = false
+        isDue = true
+        onTick?(grid.target(tickedAt: now()))
+    }
+}
+
+extension NucleusSurfaceFrameClock: WpPresentationFeedbackEvents {
+    package func syncOutput(
+        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>,
+        output: WaylandBorrowedProxy<WlOutputClient>
+    ) {}
+
+    // swift-format-ignore: AlwaysUseLowerCamelCase
+    package func presented(
+        _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>,
+        tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32, refresh: UInt32,
+        seq_hi: UInt32, seq_lo: UInt32, flags: WpPresentationFeedbackKind
+    ) {
+        guard let target = takeFeedback(proxy) else { return }
+        let seconds = UInt64(tv_sec_hi) << 32 | UInt64(tv_sec_lo)
+        let presented = seconds &* 1_000_000_000 &+ UInt64(tv_nsec)
+        grid.presented(
+            at: presented, refreshNanoseconds: UInt64(refresh),
+            variableRate: flags.contains(.variableRate))
+        // A frame shown a refresh or more after its target missed it; half a
+        // refresh of slack absorbs timestamp jitter.
+        if presented > target.presentationNanoseconds &+ UInt64(refresh) / 2 {
+            missedFrames &+= 1
+        }
+    }
+
+    /// A discarded frame never reached the display, so the grid keeps the
+    /// frames that did.
+    package func discarded(_ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>) {
+        _ = takeFeedback(proxy)
     }
 }
 #endif

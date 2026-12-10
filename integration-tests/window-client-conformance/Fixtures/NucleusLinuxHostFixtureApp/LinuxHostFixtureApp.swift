@@ -36,7 +36,7 @@ final class FixtureRootView: View {
         marker.backgroundColor = Color(0.9, 0.5, 0.1, 1)
         addSubview(marker)
         requestFrames { [weak self] time in
-            self?.frameDidArrive()
+            self?.frameDidArrive(at: time.predictedPresentationNanoseconds)
         }
     }
 
@@ -45,7 +45,7 @@ final class FixtureRootView: View {
         marker.frame = Rect(x: 16 + Double(frames % 32), y: 16, width: 64, height: 64)
     }
 
-    private func frameDidArrive() {
+    private func frameDidArrive(at time: UInt64) {
         frames += 1
         // Moving content keeps frames coming, as an animating app would.
         setNeedsLayout()
@@ -55,7 +55,7 @@ final class FixtureRootView: View {
         // Unbuffered, so the harness reads each frame as it happens.
         FileHandle.standardOutput.write(
             Data(
-                "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread) window \(name)\n"
+                "frame \(frames) size \(Int(size.width))x\(Int(size.height)) scale \(scale) thread \(thread) window \(name) time \(time)\n"
                     .utf8))
     }
 }

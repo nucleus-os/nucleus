@@ -1,6 +1,6 @@
 # Presentation clock plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 is next.
+Status: active. Phases 1 through 3 are complete; Phase 4 is next.
 
 ## Invariant
 
@@ -196,62 +196,57 @@ Gate evidence: on the RTX 4070 Ti, `LinuxHostPresentationTests` in
   and clocks the hidden-window test covers, and its seat behavior is part of
   the [Ubuntu developer machine checks](ubuntu-developer-machine-checks.md).
 
-## Phase 3 — The frame target contract on every host
+## Phase 3 — The frame target contract on every host (complete)
 
-`PresentationClock` and `FrameTarget` replace `DisplayLinkSource`,
-`SwiftDisplayLinkSource`, `NucleusPresentationFrameSource`, and
-`NucleusPresentationFrameRelay`. They are `package` types in
-`NucleusAppHostProtocols`.
+`PresentationClock` and `FrameTarget` in `NucleusAppHostProtocols` replace
+`DisplayLinkSource`, `SwiftDisplayLinkSource`, `NucleusPresentationFrameSource`,
+`NucleusPresentationFrameRelay`, and `PresentationFrameTimestamp`.
+`InMemoryDisplayLinkSource`, `PresentReport`, `PresentationTimestamp`,
+`PresentationCapabilities`, the transaction's predicted presentation fields,
+and `Context.queryDisplayLink()` are deleted.
 
-- **The contract.** `arm()` requests one tick. A tick delivers a
-  `FrameTarget`: `presentation`, `deadline`, `refreshInterval` (absent under
-  variable refresh), and `sequence`. A clock's owner reads "now" from the
-  same base.
-- **Wayland surfaces.** `NucleusSurfaceFrameClock` keeps the state machine of
-  Phase 2 and gains its target.
-  - Every present requests `wp_presentation` feedback, used when the
-    compositor announces `CLOCK_MONOTONIC`.
-  - A tick's target is the first refresh after the tick on the grid the
-    latest feedback reports. A discarded frame and a buffer-less tick leave
-    the grid where it was, and skipped refreshes fall on it.
-  - Under variable refresh, which feedback reports as refresh zero, and
-    before the first feedback, the target is the tick itself.
-  - The deadline is the target less one refresh interval, since a Wayland
-    client cannot learn the compositor's latch time; Phase 7 makes an early
-    frame wait for its target instead.
-  - Feedback later than its target records a missed frame.
-- **macOS.** Each window's `CADisplayLink` delivers `targetTimestamp` as the
-  presentation, on the `CACurrentMediaTime` base. The deadline is the target
-  less one refresh interval.
-- **Android.** The minimum API level rises to 33. The host posts
-  `AChoreographer_postVsyncCallback` only while armed. It targets the
-  preferred frame timeline's expected presentation time and deadline.
-- **Animation begin times.** A scene learns the target of the frame it is
-  building when its clock ticks, and a transaction committed while it builds
-  begins its animations at that target. A transaction committed between
-  frames begins at the scene's next target. `InMemoryDisplayLinkSource`,
-  `PresentReport`, and the unused `PresentationTimestamp` and
-  `PresentationCapabilities` are deleted.
-- **The compositor's feedback.**
-  - Refresh is zero for a flip timed by variable refresh.
-  - Flags carry `vsync`, `hw_clock`, and `hw_completion` for kernel flip
-    times, and `zero_copy` for a surface on direct scanout.
+- **The contract.** `arm()` requests one tick; a tick delivers a `FrameTarget`
+  of presentation, deadline, and refresh interval, absent when unknown.
+  `FrameTarget.immediate(now)` is a frame that presents when ready.
+- **Wayland surfaces.** `NucleusSurfaceFrameClock` requests
+  `wp_presentation` feedback, bound at version 3, for every present when the
+  compositor announces `CLOCK_MONOTONIC`. `PresentationGrid` turns the
+  latest feedback into the target: the first refresh after now on a fixed
+  rate's grid; under `variable_rate`, the later of now and one fastest
+  refresh after the last presentation; with no feedback or zero refresh, now.
+  The target is read when the surface renders, so a late render never aims
+  at a past refresh. The deadline is the target less one refresh. Feedback
+  more than half a refresh past its target counts a missed frame.
+- **macOS.** `MacDisplayLinkClock` wraps each window's `CADisplayLink`,
+  ticking once per `arm()`, with `targetTimestamp` as the presentation and
+  the interval since `timestamp` as the refresh.
+- **Android.** The minimum API level is 33. `AndroidFrameLoop` posts
+  `Choreographer.postVsyncCallback` only while armed, targeting the
+  preferred frame timeline's expected presentation and deadline, with the
+  refresh from consecutive timelines. Becoming eligible, input, a surface
+  change, and an eventfd the renderer signals when off-main render work
+  finishes arm it; a frame re-arms it only while the runtime reports more
+  work.
+- **Animation begin times.** Every lowered and implicit layer animation
+  begins at the first presentation that evaluates it, which is the target
+  of the frame that commits it on every host.
+- **The compositor's feedback.** `wp_presentation` is advertised at
+  version 3. Kernel flips report `vsync`, `hw_clock`, `hw_completion`, and
+  `fixed_rate` or, under variable refresh, `variable_rate` with the mode's
+  interval as the fastest refresh. A direct-scanout submission adds
+  `zero_copy`. Version 2 feedback omits the rate flags.
 
-Gate:
-
-- **Clock tests** on each implementation, driven with synthetic platform
-  events:
-  - fixed refresh, a refresh change on another output, variable refresh,
-    discarded frames, skipped refreshes, a buffer-less tick, and a
-    non-monotonic presentation clock on Wayland;
-  - target timestamps and deadlines on macOS and Android.
-- **Samples on the grid.** In `LinuxHostPresentationTests`, the fixture
-  compositor presents on a fixed grid, and every frame the application
-  samples after the first feedback lands on that grid.
-- **Begin times.** A layer animation begins at the target of the frame that
-  committed it, on all three hosts.
-- **Lanes.** The macOS, Linux, and Android host lanes pass with the old
-  sources deleted.
+Gate evidence: `PresentationGridTests` (fixed refresh, skipped refreshes and
+buffer-less ticks, a refresh change, variable refresh, zero refresh,
+out-of-order feedback), `MacDisplayLinkClockTests`, `AndroidFrameLoopTest`
+(arming, re-arming only with work, removal), and
+`presentationFeedbackFlagsFollowTheBoundVersion` pass.
+`gpuDRM_framesSampleAtPresentationsOnTheFeedbackGrid` drives the fixture
+compositor on a 16.67 ms grid on the RTX 4070 Ti and every sample after the
+first feedback lands on it. `RenderHostFeedTests` covers begin times. The
+Linux host, window-client, shell, compositor, render-server, UI, and
+`gpu-drm` lanes, the macOS host, UI, render, and `apple-gpu` lanes, and
+`android.host` and `android.project` pass.
 
 ## Phase 4 — Animations as functions of presentation time
 

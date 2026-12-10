@@ -665,7 +665,6 @@ package final class ViewLayerPublisher: ~Sendable {
             transactionCompletionToken = bindTransactionCompletions(
                 transactionCompletionHandles,
                 to: &transaction)
-            try bindAnimationPresentationTiming(to: &transaction)
 
             try transaction.commit()
             metrics.commits &+= 1

@@ -185,7 +185,7 @@ struct WaylandProtocolConformanceTests {
             "wp_alpha_modifier_v1": 1,
             "wp_fractional_scale_manager_v1": 1,
             "wp_linux_drm_syncobj_manager_v1": 1,
-            "wp_presentation": 2,
+            "wp_presentation": 3,
             "wp_viewporter": 1,
             "ext_background_effect_manager_v1": 1,
             "ext_data_control_manager_v1": 1,
@@ -2519,5 +2519,72 @@ struct WaylandProtocolConformanceTests {
         #expect(
             WireMessage.first(
                 events, object: feedbackID, opcode: 1) != nil)
+    }
+    /// Feedback reports the rate the frame was timed by to version 3 clients
+    /// only, and zero copy for a frame that scanned the client buffer out
+    /// directly.
+    @MainActor @Test func presentationFeedbackFlagsFollowTheBoundVersion() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        router.compositor = compositor
+        WpPresentation().register(in: router)
+
+        let client = try #require(WaylandTestClient(display: router.display))
+        let globals = client.globals()
+        let presentation = try #require(globals.first { $0.interface == "wp_presentation" })
+        #expect(presentation.version == 3)
+        let compositorID: UInt32 = 3
+        let currentID: UInt32 = 4
+        let olderID: UInt32 = 5
+        let surfaceID: UInt32 = 6
+        let currentFeedbackID: UInt32 = 7
+        let olderFeedbackID: UInt32 = 8
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", compositorID, globals)
+        for (id, version) in [(currentID, UInt32(3)), (olderID, UInt32(2))] {
+            setup.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
+                $0.uint(presentation.name)
+                $0.string("wp_presentation")
+                $0.uint(version)
+                $0.newId(id)
+            }
+        }
+        setup.message(object: compositorID, opcode: 0) { $0.newId(surfaceID) }
+        for (presentationID, feedbackID) in [
+            (currentID, currentFeedbackID), (olderID, olderFeedbackID),
+        ] {
+            setup.message(object: presentationID, opcode: 1) {
+                $0.object(surfaceID)
+                $0.newId(feedbackID)
+            }
+        }
+        setup.message(object: surfaceID, opcode: 6) { _ in }
+        #expect(client.send(setup))
+        client.pump()
+        _ = client.drainEvents()
+
+        let surface = try #require(surface(in: compositor, withWireObjectID: surfaceID))
+        surface.renderIosurfaceId = 300
+        compositor.submitFrame(
+            outputID: 1, outputGeneration: 1, submissionID: 9,
+            targetPresentationNs: 3_000_000_000,
+            sampledIOSurfaceIDs: [300],
+            shownRootSurfaceIDs: [],
+            zeroCopy: true)
+        let timed: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion, .fixedRate]
+        compositor.presentSubmittedFrame(
+            outputID: 1, outputGeneration: 1, submissionID: 9,
+            timestampNs: 3_000_000_000, refreshNs: 16_666_666, sequence: 5,
+            flags: timed.rawValue)
+        let events = client.drainEvents()
+
+        let current = try #require(WireMessage.first(events, object: currentFeedbackID, opcode: 1))
+        #expect(current.u32(24) == timed.union(.zeroCopy).rawValue)
+        let older = try #require(WireMessage.first(events, object: olderFeedbackID, opcode: 1))
+        #expect(
+            older.u32(24)
+                == WpPresentationFeedbackKind([.vsync, .hwClock, .hwCompletion, .zeroCopy]).rawValue
+        )
     }
 }

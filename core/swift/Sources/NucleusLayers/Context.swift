@@ -142,18 +142,6 @@ public final class Context: ~Sendable {
         }
     }
 
-    public func queryDisplayLink() throws(LayerError) -> PresentReport {
-        let displayLink = runtimeHost.operations.displayLinkSource
-        do {
-            return try displayLink.query(contextID: id.rawValue)
-        } catch let err {
-            switch err {
-            case .invalidArgument:
-                throw LayerError.invalidArgument(detail: "display link query: context id is zero")
-            }
-        }
-    }
-
     public func makeLayer(_ descriptor: LayerDescriptor = LayerDescriptor()) -> Layer {
         let layer = Layer(context: self, id: allocateLayerID(), descriptor: descriptor)
         layers[layer.id] = layer

@@ -75,14 +75,9 @@ import Testing
         }
     }
 
-    @Test func contextCanReserveProducerIDAndQueryDisplayLink() throws {
+    @Test func contextReservesAProducerID() throws {
         let context = try Context(commitSink: InMemoryCommitSink())
         #expect(context.id.rawValue != 0)
-
-        let report = try context.queryDisplayLink()
-        #expect(report.predictedPresentationNanoseconds > 0)
-        #expect(report.targetPresentationNanoseconds > 0)
-        #expect(report.nextPresentID > 0)
     }
 
     // Shared transaction values are covered by their behavioral round trips;
