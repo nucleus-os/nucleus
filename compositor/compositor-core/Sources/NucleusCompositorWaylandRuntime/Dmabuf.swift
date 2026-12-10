@@ -34,6 +34,15 @@ struct DmabufPlane {
         self.stride = stride
     }
 
+    /// The size of the buffer behind the plane's descriptor, or nil when the
+    /// descriptor cannot report one.
+    borrowing func bufferSize() -> UInt64? {
+        fdOwner.withBorrowedDescriptor { descriptor in
+            let end = lseek(descriptor.rawValue, 0, SEEK_END)
+            return end < 0 ? nil : UInt64(end)
+        }
+    }
+
     borrowing func withBorrowedDescriptor<Result: ~Copyable, Failure: Error>(
         _ body: (borrowing LinuxBorrowedFileDescriptor) throws(Failure) -> Result
     ) throws(Failure) -> Result {
@@ -220,46 +229,22 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
             return nil
         }
         used = true
-        let layouts: [DmabufPlaneLayout]
         do {
-            layouts = try DmabufLayoutValidator.validate(
-                width: width, height: height, flags: flags,
+            let validated = try DmabufLayoutValidator.validate(
+                width: width, height: height, format: format, flags: flags,
                 indexedPlanes: planes.mapValues {
                     DmabufPlaneLayout(offset: $0.offset, stride: $0.stride)
                 })
-        } catch {
-            let protocolError: ZwpLinuxBufferParamsV1Error
-            let message: String
-            switch error {
-            case .incompletePlanes:
-                protocolError = .incomplete
-                message = "incomplete or gapped planes"
-            case .invalidDimensions:
-                protocolError = .invalidDimensions
-                message = "non-positive dimensions"
-            case .unsupportedFlags:
-                protocolError = .invalidFormat
-                message = "unsupported linux-dmabuf flags"
-            case .invalidPlaneCount:
-                protocolError = .invalidFormat
-                message = "format requires exactly one plane"
-            case .zeroStride:
-                protocolError = .outOfBounds
-                message = "zero plane stride"
-            case .undersizedStride:
-                protocolError = .outOfBounds
-                message = "plane stride is undersized"
-            case .layoutOverflow:
-                protocolError = .outOfBounds
-                message = "plane layout overflows"
-            case .mixedModifiers:
-                protocolError = .invalidFormat
-                message = "all planes must use the same modifier"
+            for (index, plane) in validated.enumerated() {
+                try DmabufLayoutValidator.validateExtent(
+                    plane, bufferSize: planes[index]!.bufferSize())
             }
+        } catch {
+            let (protocolError, message) = Self.protocolError(for: error)
             resource.postError(protocolError, message: message)
             return nil
         }
-        let ordered = layouts.indices.map { planes[$0]! }
+        let ordered = (0..<planes.count).map { planes[$0]! }
         let modifier = self.modifier ?? 0
         let supported =
             manager?.supportedFormats().contains(
@@ -272,6 +257,23 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
         }
         return DmabufAttrs(
             width: width, height: height, format: format, modifier: modifier, planes: ordered)
+    }
+
+    private static func protocolError(
+        for error: DmabufLayoutError
+    ) -> (ZwpLinuxBufferParamsV1Error, String) {
+        switch error {
+        case .incompletePlanes: (.incomplete, "incomplete or gapped planes")
+        case .unsupportedFormat: (.invalidFormat, "format is not a supported DMA-BUF format")
+        case .invalidDimensions: (.invalidDimensions, "non-positive dimensions")
+        case .unsupportedFlags: (.invalidFormat, "unsupported linux-dmabuf flags")
+        case .invalidPlaneCount: (.invalidFormat, "format requires exactly one plane")
+        case .zeroStride: (.outOfBounds, "zero plane stride")
+        case .undersizedStride: (.outOfBounds, "plane stride is below the format's row size")
+        case .layoutOverflow: (.outOfBounds, "plane layout overflows")
+        case .planeOutOfBounds: (.outOfBounds, "plane extends past its buffer")
+        case .mixedModifiers: (.invalidFormat, "all planes must use the same modifier")
+        }
     }
 }
 

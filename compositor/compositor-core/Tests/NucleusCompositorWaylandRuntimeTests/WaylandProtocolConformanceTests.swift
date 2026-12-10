@@ -1383,6 +1383,8 @@ struct WaylandProtocolConformanceTests {
 
         let dmabufFDValue = unsafe memfd_create("nucleus-syncobj-dmabuf", 0)
         try #require(dmabufFDValue >= 0)
+        // Four rows at a 64-byte stride: the buffer the plane describes.
+        try #require(ftruncate(dmabufFDValue, 256) == 0)
         let dmabufFD = OwnedTestFD(dmabufFDValue)
         var createBuffer = WireBuilder()
         createBuffer.message(object: dmabufID, opcode: 1) { $0.newId(paramsID) }
@@ -1897,6 +1899,7 @@ struct WaylandProtocolConformanceTests {
         func createBuffer(paramsID: UInt32, bufferID: UInt32) throws {
             let fd = unsafe memfd_create("nucleus-retirement-test", 0)
             try #require(fd >= 0)
+            try #require(ftruncate(fd, 256) == 0)
             let ownedFD = OwnedTestFD(fd)
             var request = WireBuilder()
             request.message(object: dmaID, opcode: 1) { $0.newId(paramsID) }

@@ -177,14 +177,7 @@ package func vulkanFormatForDrm(_ fourcc: UInt32) -> VkFormat {
 package func querySampleableDmaBufFormats(
     physicalDevice: VkPhysicalDevice,
     instanceDispatch: VK.InstanceDispatch,
-    drmFormats: [UInt32] = [
-        DrmFourcc.xrgb8888,
-        DrmFourcc.argb8888,
-        DrmFourcc.xbgr8888,
-        DrmFourcc.abgr8888,
-        DrmFourcc.abgr16161616f,
-        DrmFourcc.abgr2101010,
-    ]
+    drmFormats: [UInt32] = DrmFourcc.dmaBufFormats
 ) -> [DmaBufFormatModifier] {
     guard let getFormatProperties = unsafe instanceDispatch.vkGetPhysicalDeviceFormatProperties2,
         let getImageFormatProperties =

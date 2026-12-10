@@ -102,7 +102,7 @@ Gate: Wayland runtime tests in which an output presents:
 - A subsurface's callbacks complete with its root's frame.
 - Presentation feedback for an unsampled commit is still discarded, and for a
   sampled one still presented.
-- `collider test compositor` passes.
+- The `NucleusCompositor*` lanes pass.
 
 ## Phase 2 — Pace window-client surfaces by their frame callbacks
 

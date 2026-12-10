@@ -230,5 +230,5 @@ Gate:
 
 - **Release mid-operation.** Compositor bring-up and runtime tests release the
   graph after a failed bring-up at each stage, after device loss, and mid-frame.
-- The sanitizer lanes, `collider test compositor`, the shell lanes,
+- The sanitizer lanes, the `NucleusCompositor*` lanes, the shell lanes,
   `collider test gpu-drm.linux-x86_64`, and a session from a seat pass.

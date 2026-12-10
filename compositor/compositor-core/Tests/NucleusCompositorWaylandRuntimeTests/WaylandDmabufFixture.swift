@@ -93,7 +93,7 @@ enum WaylandDmabufFixture {
 
         // create_params + add + create_immed: a 4x4 XRGB8888 single-plane dmabuf.
         let fd1 = memfd_create("nucleus-dmabuf-plane", 0)
-        guard fd1 >= 0 else { fail("memfd") }
+        guard fd1 >= 0, ftruncate(fd1, 256) == 0 else { fail("memfd") }
         var c = WireBuilder()
         c.message(object: dmaV5, opcode: 1) { $0.newId(params1) }  // create_params
         c.message(object: params1, opcode: 1) {  // add(fd, plane, off, stride, mod_hi, mod_lo)

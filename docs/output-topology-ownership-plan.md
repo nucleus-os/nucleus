@@ -155,7 +155,7 @@ Gate: tests over the virtual backend for:
 - removal migrating windows and running the gesture policy;
 - a failed attach leaving no layout display, global, or binding.
 
-`collider test compositor` passes.
+The `NucleusCompositor*` lanes pass.
 
 ## Phase 3 — Drive every test output through the owner
 
@@ -170,8 +170,8 @@ Gate: tests over the virtual backend for:
   `displayConfigure` are deleted, and so is the `logicalXSpecified`
   placement heuristic.
 
-Gate: every migrated suite passes under `collider test compositor`,
-`collider test window-client`, and the integration lanes, with the deleted
+Gate: every migrated suite passes in the `NucleusCompositor*` and
+`NucleusWindowClient*` lanes and the integration lanes, with the deleted
 entry points gone.
 
 ## Phase 4 — Composite virtual outputs for pixel tests

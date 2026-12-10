@@ -1,6 +1,6 @@
 # GPU driver capability adoption plan
 
-Status: active. Phase 2 is next, ahead of the
+Status: active. Phase 3 is next, ahead of the
 [presentation clock plan](presentation-clock-plan.md): Phases 3 and 4 fix
 allocations that let the driver choose a buffer layout the renderer cannot use.
 
@@ -44,32 +44,34 @@ carries it, so `nucleus msg version` reports a session's device and driver.
 
 Gate evidence:
 
-- `VulkanDeviceIdentityTests` pass under `collider test core`.
+- `VulkanDeviceIdentityTests` pass in the `NucleusRendererVulkanTests` lane.
 - On the Ubuntu 26.10 NVIDIA developer machine, both `gpu-drm` suites log
   `selected NVIDIA GeForce RTX 4070 Ti [10de:2782] driver NVIDIA 620.73.04`.
 
 ## Phase 2 — Make advertised and accepted client buffer formats one contract
 
-Advertisement is device-derived. `querySampleableDmaBufFormats` probes
-`XRGB8888`, `ARGB8888`, `XBGR8888`, `ABGR8888`, `ABGR16161616F`, and
-`ABGR2101010` for sampleable DRM modifiers, and the surviving set reaches
-`zwp_linux_dmabuf` feedback unchanged through the render service and router.
+Status: complete. One table now drives both sides:
 
-Acceptance does not match. `DmabufLayoutValidator.validate` requires
-`stride >= width * 4` for every format. `ABGR16161616F` is eight bytes per
-pixel, so a client can pass a stride between four and eight times the width,
-have the buffer accepted, and have the renderer import and sample an image
-larger than the memory behind it. The validator also computes a required end
-offset and discards the result.
+- **One format list.** `DrmFourcc.dmaBufFormats` is the list the renderer
+  probes for sampleable modifiers. `DrmFourcc.bytesPerPixel` gives each
+  format's size, including eight bytes for `ABGR16161616F`.
+- **Acceptance validates against it.** `DmabufLayoutValidator` rejects a
+  format outside that table. It rejects a stride below the format's own row
+  size, keeping the single-plane rule explicit and named until Phase 5
+  replaces it.
+- **Planes must fit their buffers.** Buffer creation checks each plane's
+  computed end against the size of the buffer behind its descriptor and posts
+  `out_of_bounds` when the plane overruns it. A descriptor that cannot report
+  a size leaves the decision to the import.
+- **Advertised pairs only.** A format and modifier pair the renderer does not
+  advertise is still rejected at creation.
 
-Derive bytes per pixel from the same fourcc table that produces the Vulkan
-format, pass the format into the validator, and reject any stride below that
-format's own minimum. Keep the single-plane rule explicit and named; Phase 5
-replaces it deliberately rather than by loosening a constant.
-
-Gate: behavioral tests over every advertised format prove an undersized stride
-is rejected and an exact stride is accepted, and that a format the renderer does
-not advertise is rejected at buffer creation. `collider test compositor`.
+Gate evidence: on the Ubuntu 26.10 developer machine, `DmabufLayoutValidatorTests`
+covers every advertised format at its exact and one-byte-short stride, a
+format outside the table, and planes that overrun their buffer. The protocol
+conformance fixtures now size their stand-in buffers to the planes they
+describe. Every Linux `NucleusCompositor*`, `NucleusWindowClient*`, and
+`NucleusRenderer*` lane passes.
 
 ## Phase 3 — Allocate every buffer from negotiated modifiers
 
@@ -198,7 +200,7 @@ the `VkSamplerYcbcrConversion` matching the model and range the client declares,
 and carry it into the Graphite texture wrap. Direct scanout stays RGB.
 
 Gate: import, sample, and release a planar buffer end to end, and reject every
-malformed planar layout with a named error. `collider test compositor` and
+malformed planar layout with a named error. The `NucleusCompositor*` lanes and
 `collider test gpu-drm`.
 
 ## Phase 6 — Output color management on the DRM color pipeline

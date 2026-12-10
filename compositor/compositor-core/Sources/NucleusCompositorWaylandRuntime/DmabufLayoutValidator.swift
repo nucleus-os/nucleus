@@ -1,50 +1,81 @@
+import NucleusRenderer
+
 struct DmabufPlaneLayout: Equatable, Sendable {
     let offset: UInt32
     let stride: UInt32
 }
 
+/// A validated plane and the byte its layout ends at, which the plane's buffer
+/// must reach.
+struct DmabufValidatedPlane: Equatable, Sendable {
+    let layout: DmabufPlaneLayout
+    let requiredEnd: UInt64
+}
+
 enum DmabufLayoutError: Error, Equatable {
     case incompletePlanes
+    case unsupportedFormat
     case invalidDimensions
     case unsupportedFlags
     case invalidPlaneCount
     case zeroStride
     case undersizedStride
     case layoutOverflow
+    case planeOutOfBounds
     case mixedModifiers
 }
 
-/// Pure creation-time validation for the packed 32-bit formats Nucleus
-/// advertises. Keeping this separate from FD ownership makes all rejection paths
-/// deterministic and behavior-testable without manufacturing kernel objects.
+/// Pure creation-time validation for the single-plane formats Nucleus
+/// advertises, each at its own bytes per pixel. Keeping this separate from FD
+/// ownership makes all rejection paths deterministic and behavior-testable
+/// without manufacturing kernel objects.
 enum DmabufLayoutValidator {
     static func validate(
         width: Int32,
         height: Int32,
+        format: UInt32,
         flags: UInt32,
         indexedPlanes: [Int: DmabufPlaneLayout]
-    ) throws(DmabufLayoutError) -> [DmabufPlaneLayout] {
+    ) throws(DmabufLayoutError) -> [DmabufValidatedPlane] {
+        guard let bytesPerPixel = DrmFourcc.bytesPerPixel(format) else {
+            throw .unsupportedFormat
+        }
         guard width > 0, height > 0 else { throw .invalidDimensions }
         guard flags == 0 else { throw .unsupportedFlags }
         let count = indexedPlanes.count
         guard count > 0,
             (0..<count).allSatisfy({ indexedPlanes[$0] != nil })
         else { throw .incompletePlanes }
+        // Every advertised format is single-plane; multiplanar YCbCr replaces
+        // this rule deliberately when it lands.
         guard count == 1 else { throw .invalidPlaneCount }
 
         let ordered = (0..<count).map { indexedPlanes[$0]! }
         guard let plane = ordered.first, plane.stride != 0 else {
             throw .zeroStride
         }
-        let minimumStride = UInt64(UInt32(width)) * 4
+        let minimumStride = UInt64(UInt32(width)) * UInt64(bytesPerPixel)
         guard UInt64(plane.stride) >= minimumStride else {
             throw .undersizedStride
         }
-        _ = try checkedEnd(
+        let end = try checkedEnd(
             offset: UInt64(plane.offset),
             stride: UInt64(plane.stride),
             height: UInt64(UInt32(height)))
-        return ordered
+        return [DmabufValidatedPlane(layout: plane, requiredEnd: end)]
+    }
+
+    /// Checks a plane's layout against the size of the buffer behind it.
+    /// `bufferSize` is nil when the descriptor cannot report a size, and the
+    /// import then decides.
+    static func validateExtent(
+        _ plane: DmabufValidatedPlane,
+        bufferSize: UInt64?
+    ) throws(DmabufLayoutError) {
+        guard let bufferSize else { return }
+        guard UInt64(plane.layout.offset) < bufferSize,
+            plane.requiredEnd <= bufferSize
+        else { throw .planeOutOfBounds }
     }
 
     static func checkedEnd(
