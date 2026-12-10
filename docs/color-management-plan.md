@@ -1,8 +1,8 @@
 # Color management plan
 
 Status: active. Phase 1 is next, after the compositor and render foundations
-in the [execution order](README.md); Phase 3 builds on the
-[output topology ownership plan](output-topology-ownership-plan.md).
+in the [execution order](README.md); Phase 3 builds on the output owner the
+[shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
 ## Invariant
 
@@ -402,8 +402,8 @@ architecture. Retire this plan.
   Its entry condition, a product client that declares color metadata, no
   longer gates the work: correct color on wide-gamut monitors needs no client
   cooperation.
-- Phase 3 needs the [output topology ownership plan](output-topology-ownership-plan.md)'s
-  owner, `OutputState`, and virtual backend.
+- Phase 3 builds on the output owner, `OutputState`, and the virtual
+  backend, as the [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes them.
 - Phase 4's final pass runs at the end of each output's composition, which the
   [presentation clock plan](presentation-clock-plan.md)'s Phase 5 schedules
   against the repaint deadline; its cost is part of the measured composition

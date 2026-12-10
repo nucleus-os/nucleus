@@ -138,6 +138,37 @@ their menu address; nothing in the compositor consumes it. If a shell wants to d
 global menu, exposing the per-window appmenu D-Bus address to shell clients (a new
 `ext`/`foreign` surface carrying it) is a future *additive* feature — not compositor chrome.
 
+## Outputs
+
+- **One owner, one value.** `OutputTopology` applies, advertises, changes, and withdraws
+  every output. Each output's applied state is one immutable `OutputState` per output
+  generation: connector name, make, model, serial, mode, refresh, physical size, logical
+  placement, integer and fractional scale, transform, adaptive sync, and whether it is
+  enabled. The server layout's `Display`, `wl_output` and `xdg_output`, wlr-output-management
+  heads, the renderer's output binding, screencopy, and each surface's entered outputs and
+  preferred scale all read that value and keep no copy they can change.
+- **Precedence.** A wlr-output-management change applies until the next configuration
+  reload, which clears it; otherwise the configuration entry for the connector's name
+  applies; otherwise the default scale at the output's home position. An output's home is
+  fixed when it first joins and a replug returns there. A request that would disable every
+  output, or names an unknown head, is refused.
+- **Change in place.** A change of scale or placement reconfigures the output without a
+  modeset; only a new output, a re-enabled one, or a changed mode or pipeline modesets.
+  Removing an output runs one sequence: the gesture policy, the window manager's
+  migration of its windows, then the layout.
+- **One composition.** `Desktop` holds the retained tree, the window server and manager,
+  the Wayland runtime, frame demand, the output owner, and presentation reporting over an
+  `OutputBackend`. The render server builds it over the DRM backend; tests build the same
+  graph over the virtual backend, so a test declares outputs and steps presentations through
+  the code a session runs and never writes an output's representation directly.
+- **The renderer and its presenters.** `CompositorRenderer` owns the render device: the
+  render core, the DRM node that selected its Vulkan device, client buffers with their
+  acquire and release points, snapshots, and captures. It is the server's render service.
+  A presenter puts its frames somewhere: `DRMScanoutPresenter` on KMS connectors, with
+  direct scanout, the cursor plane, and gamma; `OffscreenPresenter` on virtual outputs,
+  whose pixels a capture reads back. A presenter holding a client buffer on a plane takes
+  over that buffer's release and runs it when the plane lets go.
+
 ## Focus, minimize, and tiling
 
 - **One keyboard-focus owner.** Every focus change (a window mapping, a click, a shell

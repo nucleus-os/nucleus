@@ -20,6 +20,9 @@ package enum FrameTargetKind {
     case clientBackingStore
     /// A Vulkan swapchain image (Android `VK_KHR_android_surface`).
     case swapchainColor
+    /// A GPU-only image a virtual output composites into and a capture reads
+    /// back. Nothing waits on its completion but the render core's own serial.
+    case offscreen
 }
 
 /// The Vulkan image the core records one frame into. The backend keeps

@@ -25,7 +25,7 @@ import Tracy
 @MainActor
 package final class DRMOutputBackend: OutputBackend {
     private unowned let server: NucleusCompositorServer
-    private var renderer: DRMScanoutPresenter?
+    private var presenter: DRMScanoutPresenter?
     private var telemetryCorrelator = PresentationTelemetryCorrelator()
     package weak var presentationSink: (any OutputPresentationSink)?
     /// The presentation each output's latest frame was rendered for; its
@@ -47,43 +47,44 @@ package final class DRMOutputBackend: OutputBackend {
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) -> Bool {
-        if let renderer {
-            server.renderService = renderer
+        if let presenter {
+            server.renderService = presenter.renderer
             return true
         }
         guard
-            let runtime = DRMScanoutPresenter.create(
-                drmDeviceFd: drmDeviceFd,
+            let device = CompositorRenderer.create(
+                borrowingPrimaryNode: drmDeviceFd,
                 enableValidation: enableValidation,
                 store: store,
                 resourceHost: resourceHost,
-                asyncRenderWakeSink: asyncRenderWakeSink)
+                asyncRenderWakeSink: asyncRenderWakeSink),
+            let runtime = DRMScanoutPresenter.create(renderer: device)
         else { return false }
         telemetryCorrelator = PresentationTelemetryCorrelator()
-        runtime.dmabufMainDevice = dmabufMainDevice
-        renderer = runtime
-        server.renderService = runtime
+        device.dmabufMainDevice = dmabufMainDevice
+        presenter = runtime
+        server.renderService = device
         installPresentationReports(runtime)
         return true
     }
 
     /// The render device and its driver, once brought up.
     package var renderDeviceDescription: String? {
-        renderer?.deviceDescription
+        presenter?.renderer.deviceDescription
     }
 
     /// Discover and globally allocate every connected DRM output without changing
     /// live KMS bindings. The output topology owner applies the returned proposal.
     package func proposeTopology() -> OutputTopologyProposal? {
-        renderer?.proposeConnectedOutputTopology()
+        presenter?.proposeConnectedOutputTopology()
     }
 
     /// Apply one member of the current topology proposal.
     package func attach(
         _ output: ConnectedOutput, _ attachment: OutputAttachment
     ) throws(OutputAttachFailure) {
-        guard let renderer else { throw .backendInactive }
-        try renderer.applyProposedOutput(
+        guard let presenter else { throw .backendInactive }
+        try presenter.applyProposedOutput(
             output,
             logicalX: attachment.logicalX, logicalY: attachment.logicalY,
             logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
@@ -92,7 +93,7 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {
-        renderer?.reconfigureOutput(
+        presenter?.reconfigureOutput(
             outputID,
             logicalX: attachment.logicalX, logicalY: attachment.logicalY,
             logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
@@ -102,11 +103,11 @@ package final class DRMOutputBackend: OutputBackend {
 
     /// Whether an output is currently set to drive variable refresh.
     package func adaptiveSyncEnabled(outputID: UInt64) -> Bool {
-        renderer?.adaptiveSyncEnabled(outputID: outputID) ?? false
+        presenter?.adaptiveSyncEnabled(outputID: outputID) ?? false
     }
 
     package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
-        let result = renderer?.retireOutputs(outputIDs) ?? .complete
+        let result = presenter?.retireOutputs(outputIDs) ?? .complete
         if result == .complete {
             for id in outputIDs { renderTargets[id] = nil }
         }
@@ -114,31 +115,31 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) {
-        renderer?.commitProposedTopology(
+        presenter?.commitProposedTopology(
             generation: generation, appliedOutputIDs: appliedOutputIDs)
     }
 
     /// Drain pending DRM events (page-flip completions) on the master fd. Called
     /// from the reactor's DRM-readiness handler.
     package func handleDrmEvents() {
-        renderer?.handleDrmEvents()
+        presenter?.handleDrmEvents()
     }
 
     /// Suspend the render session on VT-switch-away (drop DRM master + cancel
     /// pending flips).
     @discardableResult
     package func pauseSession() -> RendererRetirementResult {
-        renderer?.pauseSessionChecked() ?? .complete
+        presenter?.pauseSessionChecked() ?? .complete
     }
 
     /// Resume the render session on VT-switch-back (reacquire DRM master).
     @discardableResult
     package func resumeSession() -> Bool {
-        renderer?.resumeSessionChecked() ?? false
+        presenter?.resumeSessionChecked() ?? false
     }
 
     package func prepareShutdown() -> RendererRetirementResult {
-        renderer?.prepareShutdown() ?? .complete
+        presenter?.prepareShutdown() ?? .complete
     }
 
     /// Render + flip every output in `presentations` with pending damage, each
@@ -146,19 +147,20 @@ package final class DRMOutputBackend: OutputBackend {
     /// earliest first. Returns true if any output flipped this vblank.
     package func renderOutputs(_ presentations: [UInt64: UInt64]) -> Bool {
         guard !presentations.isEmpty else { return false }
-        guard let runtime = renderer else { return false }
+        guard let runtime = presenter else { return false }
         return Trace.zone("renderer.client_upload_and_frame", color: Trace.Color.green) {
             var rendered = false
             for (outputID, presentNs) in presentations.sorted(by: { $0.value < $1.value }) {
                 renderTargets[outputID] = presentNs
                 _ = Trace.zone("renderer.evaluate_animations", color: Trace.Color.blue) {
-                    runtime.store.evaluateAnimations(atPresentationNs: presentNs)
+                    runtime.renderer.store.evaluateAnimations(atPresentationNs: presentNs)
                 }
                 if runtime.renderReadyOutputs(outputIDs: [outputID]) { rendered = true }
             }
-            for frame in runtime.takeFrameTelemetry() {
+            for frame in runtime.renderer.takeFrameTelemetry() {
                 if let accepted = telemetryCorrelator.noteFrame(frame) {
-                    publishAcceptedFrame(accepted, uploadStats: runtime.clientUploadStats)
+                    publishAcceptedFrame(
+                        accepted, uploadStats: runtime.renderer.clientUploadStats)
                 }
             }
             return rendered
@@ -324,7 +326,7 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     /// Route the presenter's scanout submissions, page flips, and discarded
-    /// flips to the presentation sink, folding renderer telemetry on the way.
+    /// flips to the presentation sink, folding presenter telemetry on the way.
     private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
         runtime.onOutputSubmitted = {
             [weak self]
@@ -334,7 +336,7 @@ package final class DRMOutputBackend: OutputBackend {
             if let accepted = self.telemetryCorrelator.noteSubmission(
                 outputID: outputID, frameSerial: frameSerial,
                 atomicCommitAcceptedNs: acceptedNs),
-                let stats = self.renderer?.clientUploadStats
+                let stats = self.presenter?.renderer.clientUploadStats
             {
                 self.publishAcceptedFrame(accepted, uploadStats: stats)
             }
@@ -381,7 +383,7 @@ package final class DRMOutputBackend: OutputBackend {
     package func installSurfaceRetirement(
         _ retired: @escaping @MainActor (UInt32) -> Void
     ) {
-        renderer?.onSurfaceBufferRetired = { retired(UInt32(truncatingIfNeeded: $0)) }
+        presenter?.renderer.onSurfaceBufferRetired = { retired(UInt32(truncatingIfNeeded: $0)) }
     }
 
     /// Set the session-lock composition, per output: the raw context ids of the
@@ -389,14 +391,14 @@ package final class DRMOutputBackend: OutputBackend {
     /// locked. nil = unlocked. The render core restricts each output's scanout to
     /// these contexts — the single choke point for the `locked` invariant.
     package func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?) {
-        renderer?.setLockComposition(perOutput)
+        presenter?.renderer.setLockComposition(perOutput)
     }
 
     /// Push this frame's per-output direct-scanout candidates, built by the
     /// composition root from the live window model. The backend evaluates each against
     /// its cached primary-plane formats and promotes eligible buffers during presentation.
     package func setScanoutCandidates(_ perOutput: [UInt64: ScanoutCandidate]) {
-        renderer?.setScanoutCandidates(perOutput)
+        presenter?.setScanoutCandidates(perOutput)
     }
 
     /// Upload a new cursor image to every output's hardware cursor plane.
@@ -404,7 +406,7 @@ package final class DRMOutputBackend: OutputBackend {
     package func setCursorImage(
         pixels: [UInt8], width: UInt32, height: UInt32, hotspotX: Int32, hotspotY: Int32
     ) {
-        renderer?.setCursorImage(
+        presenter?.setCursorImage(
             pixels: pixels, width: width, height: height,
             hotspotX: hotspotX, hotspotY: hotspotY)
     }
@@ -412,37 +414,37 @@ package final class DRMOutputBackend: OutputBackend {
     /// Update the live pointer position for the hardware cursor plane. Called each
     /// frame; re-places the plane on the next commit with no upload.
     package func setCursorPosition(x: Double, y: Double) {
-        renderer?.setCursorPosition(x: x, y: y)
+        presenter?.setCursorPosition(x: x, y: y)
     }
 
     /// Tear down after every KMS output retired transactionally.
     package func shutdown() {
         server.renderService = nil
-        guard let runtime = renderer else { return }
+        guard let runtime = presenter else { return }
         runtime.shutdown()
         clearRuntimeOwner()
     }
 
     /// Tear down after the composition root has closed/revoked the primary DRM
-    /// device. Kernel scanout references ended at close, so the full renderer
+    /// device. Kernel scanout references ended at close, so the full presenter
     /// graph is released instead of intentionally leaked.
     package func shutdownAfterDrmDeviceLoss() {
         server.renderService = nil
-        guard let runtime = renderer else { return }
+        guard let runtime = presenter else { return }
         runtime.shutdownAfterDrmDeviceLoss()
         clearRuntimeOwner()
     }
 
-    /// Revoke renderer access to the borrowed primary-node descriptor before
+    /// Revoke presenter access to the borrowed primary-node descriptor before
     /// the session owner closes it. Resource destructors subsequently skip DRM
     /// ioctls while retaining their userspace objects until kernel close ends
     /// scanout ownership.
     package func revokeDrmDevice() {
-        renderer?.revokeDrmDevice()
+        presenter?.revokeDrmDevice()
     }
 
     private func clearRuntimeOwner() {
-        renderer = nil
+        presenter = nil
         telemetryCorrelator = PresentationTelemetryCorrelator()
     }
 }

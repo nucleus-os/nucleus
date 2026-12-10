@@ -5,6 +5,7 @@ import NucleusCompositorServer
 import NucleusCompositorWaylandRuntime
 import NucleusConfig
 import NucleusRenderServerTestSupport
+import NucleusRenderer
 import Testing
 
 /// Launches a real `@main` application through `App.main()` against the
@@ -145,6 +146,55 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
+    /// The application's window reaches its output's pixels at scale 1.5:
+    /// its background fills the middle of its content, and the marker it
+    /// draws 64 points square at (16 + frames % 32, 16) covers the logical
+    /// point (60, 48) of its content in every frame.
+    @Test func gpuDRM_anAppWindowsPixelsReadBackFromItsOutput() throws {
+        let app = try LaunchedApp(test: self)
+        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
+            app.presentFrame()
+        }
+        // Frames drawn at the new scale, presented over a second so the
+        // window has opened and settled.
+        let base = monotonicNanoseconds()
+        var presentations: UInt64 = 0
+        app.run(until: { presentations >= 60 }) {
+            app.presentFrame(at: base + presentations * 16_666_667)
+            presentations += 1
+        }
+        let window = try #require(
+            app.fixture.desktop.server.windows.windows.first {
+                $0.title == "Linux host fixture"
+            })
+        // Where the compositor shows the window, without its titlebar.
+        let shown = window.targetRenderRect()
+        let content = window.contentRect(
+            forFrameRect: WindowRect(
+                x: shown.x, y: shown.y, width: UInt32(shown.w), height: UInt32(shown.h)))
+        let capture = try #require(app.fixture.capture(outputID: 7))
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+
+        func pixel(atLogical x: Double, _ y: Double) -> [Int] {
+            let column = Int(((content.x + x) * 1.5).rounded())
+            let row = Int(((content.y + y) * 1.5).rounded())
+            let offset = (row * capture.width + column) * 4
+            return capture.pixels[offset..<(offset + 4)].map(Int.init)
+        }
+        func matches(_ actual: [Int], _ rgb: (Double, Double, Double)) -> Bool {
+            let expected = [rgb.2, rgb.1, rgb.0].map { Int(($0 * 255).rounded()) }
+            return zip(actual.prefix(3), expected).allSatisfy { abs($0 - $1) <= 3 }
+        }
+        let background = pixel(
+            atLogical: Double(content.width) / 2, Double(content.height) * 3 / 4)
+        #expect(matches(background, (0.1, 0.2, 0.3)), "background \(background)")
+        let marker = pixel(atLogical: 60, 48)
+        #expect(matches(marker, (0.9, 0.5, 0.1)), "marker \(marker)")
+        try expectCleanExit(app, transcript)
+    }
+
     /// A window samples the presentations of the output it is on. Its
     /// neighbor presents half a refresh out of phase, and no frame lands on
     /// the neighbor's grid.
@@ -260,7 +310,6 @@ struct LinuxHostPresentationTests {
     /// fractional scale.
     @MainActor
     private final class LaunchedApp {
-        let service: RenderNodeRenderService
         let fixture: WaylandRouterTestFixture
         let child: pid_t
         private let outputDescriptor: Int32
@@ -279,11 +328,9 @@ struct LinuxHostPresentationTests {
                     "NUCLEUS_TEST_DRM_RENDER_NODE is not provisioned; the DRM lane runs only under Collider on a machine with a render node"
                 )
             }
-            service = try #require(
-                RenderNodeRenderService(renderNode: node), "cannot open the render node \(node)")
             fixture = try #require(
                 WaylandRouterTestFixture(
-                    renderService: service,
+                    renderNode: node,
                     outputs: [
                         VirtualOutputBackend.Output(
                             id: 7, name: "DP-1", pixelWidth: 2880, pixelHeight: 1620)

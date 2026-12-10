@@ -142,7 +142,7 @@ output can scan out:
 - **The tranche.** A candidate's surface feedback gains a scanout tranche
   ahead of the render tranche, flagged `scanout`, with the output's KMS device
   as target. It lists the output's primary plane `IN_FORMATS` that the
-  renderer also samples (`DRMScanoutPresenter.scanoutDmabufFormats`), so a
+  renderer also samples (`DRMScanoutPresenter.scanoutFormats`), so a
   buffer in one still composites while scanout is blocked.
 - **Resending.** Feedback is resent only when a surface's tranche changes:
   the surface moves to another output, becomes or stops being a candidate, or

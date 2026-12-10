@@ -1,9 +1,10 @@
+import Glibc
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
 internal import NucleusRenderer
 internal import NucleusRendererVulkan
 
-extension DRMScanoutPresenter: CompositorRenderService {
+extension CompositorRenderer: CompositorRenderService {
     package func importShm(
         previousIOSurfaceID: UInt32,
         width: UInt32,
@@ -39,13 +40,14 @@ extension DRMScanoutPresenter: CompositorRenderService {
                 rowPitch: UInt64($0.stride))
         }
         return registerSurfaceDmabuf(
-            iosurfaceID: UInt64(id),
-            fd: firstPlane.fd,
-            width: request.width,
-            height: request.height,
-            drmFormat: request.drmFormat,
-            modifier: request.modifier,
-            planes: planes,
+            ImportedClientBuffer(
+                iosurfaceID: UInt64(id),
+                fd: firstPlane.fd,
+                width: request.width,
+                height: request.height,
+                drmFormat: request.drmFormat,
+                modifier: request.modifier,
+                planes: planes),
             acquire: request.acquire.map {
                 DmaBufSyncPoint(handle: $0.handle, point: $0.point)
             },
@@ -67,11 +69,12 @@ extension DRMScanoutPresenter: CompositorRenderService {
     }
 
     package func dmabufScanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {
-        guard let formats = scanoutDmabufFormats(outputID: outputID), !formats.isEmpty
-        else { return nil }
+        guard let scanout = presenter?.scanoutFormats(outputID: outputID) else { return nil }
         return RenderDmabufScanoutTranche(
-            device: scanoutDevice,
-            formats: formats.map { RenderDmabufFormat(format: $0.format, modifier: $0.modifier) })
+            device: scanout.device,
+            formats: scanout.formats.map {
+                RenderDmabufFormat(format: $0.format, modifier: $0.modifier)
+            })
     }
 
     package func probeDmabuf(_ request: RenderDmabufProbe) -> Bool {
@@ -90,12 +93,28 @@ extension DRMScanoutPresenter: CompositorRenderService {
             })
     }
 
+    package var presentationClockID: UInt32 {
+        presenter?.presentationClockID ?? UInt32(CLOCK_MONOTONIC)
+    }
+
+    package func gammaRampSize(outputID: UInt64) -> UInt32 {
+        presenter?.gammaRampSize(outputID: outputID) ?? 0
+    }
+
+    package func clearGamma(outputID: UInt64) {
+        presenter?.clearGamma(outputID: outputID)
+    }
+
+    package func forcePresent(outputID: UInt64) {
+        presenter?.forcePresent(outputID: outputID)
+    }
+
     package func applyGamma(_ ramp: RenderGammaRamp) -> Bool {
-        applyGamma(
+        presenter?.applyGamma(
             outputID: ramp.outputID,
             red: ramp.red,
             green: ramp.green,
-            blue: ramp.blue)
+            blue: ramp.blue) ?? false
     }
 
     package func beginCaptureOutput(

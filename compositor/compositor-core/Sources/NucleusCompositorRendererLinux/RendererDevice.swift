@@ -1,7 +1,7 @@
 import Glibc
-package import NucleusAppHostProtocols
+internal import NucleusAppHostProtocols
 import NucleusDiagnostics
-package import NucleusRenderModel
+internal import NucleusRenderModel
 internal import NucleusRenderer
 internal import NucleusRendererVulkan
 internal import Vulkan
@@ -156,111 +156,24 @@ func logScanout(_ message: String) {
 
 @MainActor
 extension DRMScanoutPresenter {
-    package static func create(
-        drmDeviceFd: Int32,
-        enableValidation: Bool,
-        store: RetainedTreeStore,
-        resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink
-    ) -> DRMScanoutPresenter? {
-        var deviceStat = stat()
-        guard unsafe fstat(drmDeviceFd, &deviceStat) == 0
-        else { return nil }
-        let deviceID = UInt64(deviceStat.st_rdev)
-        let targetMajor = Int64(
-            ((deviceID >> 8) & 0xfff)
-                | ((deviceID >> 32) & ~0xfff))
-        let targetMinor = Int64(
-            (deviceID & 0xff)
-                | ((deviceID >> 12) & ~0xff))
-        logRendererDrm(
-            "selecting Vulkan device matching DRM primary \(targetMajor):\(targetMinor) "
-                + "validation=\(enableValidation)")
+    /// Bring up KMS presentation over `renderer`, whose node is the session's
+    /// primary DRM node. Returns nil when GBM is unavailable on it.
+    package static func create(renderer: CompositorRenderer) -> DRMScanoutPresenter? {
+        let drmDeviceFd = renderer.device.fileDescriptor
         guard
-            let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus Compositor",
-                enableValidation: enableValidation)
-        else {
-            logRendererDrm(
-                "Vulkan instance bootstrap failed validation=\(enableValidation)")
-            return nil
-        }
-        guard
-            let core = RenderCore<VulkanRenderGPU>.create(
-                bootstrap: bootstrap,
-                qualification: .platformProbe {
-                    instance, physicalDevice, _ in
-                    guard
-                        let raw = unsafe vkGetInstanceProcAddr(
-                            instance.vkInstance,
-                            "vkGetPhysicalDeviceProperties2")
-                    else { return false }
-                    let getProperties = unsafe unsafeBitCast(
-                        raw,
-                        to: PFN_vkGetPhysicalDeviceProperties2
-                            .self)
-                    var drm =
-                        unsafe VkPhysicalDeviceDrmPropertiesEXT()
-                    unsafe drm.sType =
-                        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT
-                    var properties =
-                        unsafe VkPhysicalDeviceProperties2()
-                    unsafe properties.sType =
-                        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2
-                    withUnsafeMutablePointer(to: &drm) {
-                        drmPointer in
-                        unsafe properties.pNext =
-                            UnsafeMutableRawPointer(drmPointer)
-                        unsafe getProperties(
-                            physicalDevice.vkPhysicalDevice,
-                            &properties)
-                    }
-                    let hasPrimary = unsafe drm.hasPrimary != 0
-                    let primaryMajor = unsafe drm.primaryMajor
-                    let primaryMinor = unsafe drm.primaryMinor
-                    let hasRender = unsafe drm.hasRender != 0
-                    let renderMajor = unsafe drm.renderMajor
-                    let renderMinor = unsafe drm.renderMinor
-                    let matches =
-                        hasPrimary
-                        && primaryMajor == targetMajor
-                        && primaryMinor == targetMinor
-                    logRendererDrm(
-                        "Vulkan candidate primary="
-                            + "\(hasPrimary ? "\(primaryMajor):\(primaryMinor)" : "none") "
-                            + "render=\(hasRender ? "\(renderMajor):\(renderMinor)" : "none") "
-                            + "match=\(matches)")
-                    return matches
-                },
-                store: store,
-                resourceHost: resourceHost,
-                asyncRenderWakeSink: asyncRenderWakeSink)
-        else {
-            logRendererDrm(
-                "no Vulkan device matched the selected DRM primary node")
-            return nil
-        }
-        guard
-            let gbm = GbmDevice(
-                borrowingFd: drmDeviceFd),
+            let gbm = GbmDevice(borrowingFd: drmDeviceFd),
             let gbmHandle = unsafe gbm.handle
         else {
-            logRendererDrm(
-                "gbm_create_device failed errno=\(rendererErrno())")
+            logRendererDrm("gbm_create_device failed errno=\(rendererErrno())")
             return nil
         }
-        let caps = DrmCapabilities.discover(
-            fd: drmDeviceFd)
+        let caps = DrmCapabilities.discover(fd: drmDeviceFd)
         logRendererDrm(
-            "Vulkan and GBM initialized on selected DRM device "
+            "GBM initialized on the selected DRM device "
                 + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
-        let drmDevice = DrmDeviceLifetime(
-            fileDescriptor: drmDeviceFd)
-        return unsafe DRMScanoutPresenter(
-            core: core,
-            gbm: consume gbm,
-            gbmHandle: gbmHandle,
-            drmDevice: drmDevice,
-            drmCaps: caps)
+        let presenter = unsafe DRMScanoutPresenter(
+            renderer: renderer, gbm: consume gbm, gbmHandle: gbmHandle, drmCaps: caps)
+        renderer.presenter = presenter
+        return presenter
     }
 }

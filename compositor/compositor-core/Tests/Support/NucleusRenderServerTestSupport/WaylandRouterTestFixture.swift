@@ -1,42 +1,66 @@
 import Glibc
 package import NucleusCompositorRenderRuntime
-package import NucleusCompositorServer
+internal import NucleusCompositorServer
 package import NucleusCompositorWaylandRuntime
 package import NucleusConfig
 package import NucleusRenderServerRuntime
+package import NucleusRenderer
 
 /// The compositor's desktop as a session brings it up, over virtual outputs:
-/// the same composition, output topology owner, and presentation reporting
-/// the render server runs over DRM connectors. A test declares outputs on
-/// the backend and steps presentations, and clients see exactly what a
-/// session would send them.
+/// the same composition, output topology owner, renderer, and presentation
+/// reporting the render server runs over DRM connectors. A test declares
+/// outputs on the backend and steps presentations, and clients see exactly
+/// what a session would send them.
 @MainActor
 package final class WaylandRouterTestFixture {
     /// The desktop, over the virtual backend.
     package let desktop: Desktop<VirtualOutputBackend>
-    /// The server holds its render service weakly; the fixture keeps it alive.
-    private let renderService: (any CompositorRenderService)?
     private var frameBuildID: UInt64 = 0
 
     /// - Parameters:
-    ///   - renderService: What the server renders through. Without one it
-    ///     advertises no dma-buf main device, so only clients that present
-    ///     without a GPU can attach.
+    ///   - renderNode: The DRM render node to composite on. Without one the
+    ///     server has no renderer and advertises no dma-buf main device, so
+    ///     only clients that present without a GPU can attach.
     ///   - outputs: The outputs connected at bring-up.
     ///   - configuredOutputs: The configuration file's output entries.
     package init?(
-        renderService: (any CompositorRenderService)? = nil,
+        renderNode: String? = nil,
         outputs: [VirtualOutputBackend.Output] = [],
         configuredOutputs: [OutputConfig] = []
     ) {
-        let desktop = Desktop(defaultScale: 1) { _, store in VirtualOutputBackend(store: store) }
-        desktop.server.renderService = renderService
+        let desktop = Desktop(defaultScale: 1) { server, store in
+            VirtualOutputBackend(server: server, store: store)
+        }
+        if let renderNode {
+            guard
+                desktop.backend.bringUp(renderNode: renderNode, resourceHost: desktop.resourceHost)
+            else { return nil }
+            let wayland = desktop.wayland
+            desktop.backend.installSurfaceRetirement { [weak wayland] in
+                wayland?.noteSurfaceBufferRetired($0)
+            }
+        }
         for output in outputs { desktop.backend.connect(output) }
         guard desktop.activate(configuredOutputs: configuredOutputs),
             desktop.wayland.routerRuntime != nil
-        else { return nil }
+        else {
+            desktop.backend.shutdown()
+            return nil
+        }
         self.desktop = desktop
-        self.renderService = renderService
+    }
+
+    /// Clients go before the renderer they hand buffers to, as at session
+    /// end.
+    isolated deinit {
+        desktop.wayland.disconnectClients()
+        desktop.backend.shutdown()
+    }
+
+    /// `outputID`'s latest composited frame as BGRA pixels; nil without a
+    /// render node.
+    package func capture(outputID: UInt64) -> RenderCorePixelCapture? {
+        desktop.backend.capture(outputID: outputID)
     }
 
     /// The router graph, which the Wayland runtime owns; the fixture holds no

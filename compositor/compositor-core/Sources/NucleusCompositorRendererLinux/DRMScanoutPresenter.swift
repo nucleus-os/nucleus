@@ -1,23 +1,23 @@
-// The DRM/KMS presentation backend: the Linux-specific orchestration around the
-// agnostic `RenderCore`. It owns the GBM device, a `DrmOutput` (KMS atomic flip)
-// per output with a double-buffered ring of GBM scanout buffers (each imported as
-// a Vulkan image + a KMS framebuffer), connected-output self-enumeration, the DRM
-// event pump, VT session pause/resume, and the explicit-sync (syncobj) release
-// path for client buffers. It holds a `RenderCore` and conforms to
-// `PresentationBackend`: `RenderCore.renderReady(backend:)` asks it to acquire the
-// next ring slot's image, records the retained tree into it, and asks it to flip.
+// The DRM/KMS presenter: puts a `CompositorRenderer`'s frames on connectors. It
+// owns the GBM device, a `DrmOutput` (KMS atomic flip) per output with a
+// double-buffered ring of GBM scanout buffers (each imported as a Vulkan image +
+// a KMS framebuffer), connected-output self-enumeration, the DRM event pump, VT
+// session pause/resume, direct scanout of client buffers, and the cursor plane.
+// It conforms to `PresentationBackend`: `RenderCore.renderReady(backend:)` asks
+// it to acquire the next ring slot's image, records the retained tree into it,
+// and asks it to flip.
 //
 // LIFETIME INVARIANT (mirrors the GPU teardown contract): the only long-lived GPU
 // objects this backend owns are the ring buffers' imported images (held by their
 // `OutputBufferOwner`s). `shutdown()` enforces the order: the core drops its
 // render resources first (accumulators + registry + imported client images), then
-// every binding's ring (scanout images + BOs + KMS fbs), then the core drops the
-// Graphite context and then the Vulkan device.
+// every binding's ring (scanout images + BOs + KMS fbs), then the renderer drops
+// the Graphite context and then the Vulkan device.
 
 import Glibc
 import NucleusCompositorDrmC
-package import NucleusRenderModel
-package import NucleusRenderer
+internal import NucleusRenderModel
+internal import NucleusRenderer
 package import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
@@ -31,30 +31,22 @@ internal import VulkanC
     package typealias GPU = VulkanRenderGPU
 
     package var defersGpuResourceRetirement: Bool { true }
-    let core: RenderCore<VulkanRenderGPU>
-    package var onSurfaceBufferRetired: (@MainActor (UInt64) -> Void)?
-
-    /// The authoritative retained tree (the core owns it; exposed for the runtime
-    /// owner's tick + animation reads).
-    package var store: RetainedTreeStore { core.store }
-    /// The render device and its driver, as session evidence.
-    package var deviceDescription: String { String(describing: core.gpu.deviceIdentity) }
-    package var clientUploadStats: RenderCoreClientUploadStats { core.clientUploadStats }
+    /// The render device whose frames this presenter scans out.
+    package let renderer: CompositorRenderer
+    var core: RenderCore<VulkanRenderGPU> { renderer.core }
 
     var gbmBox: GbmDevice?
     let gbmHandle: OpaquePointer
 
-    /// The DRM master fd handed across `@c` at bring-up. Borrowed — the seat /
+    /// The DRM master fd, shared with the renderer. Borrowed — the seat /
     /// device owner keeps the close obligation; the backend never closes it.
-    let drmDevice: DrmDeviceLifetime
+    var drmDevice: DrmDeviceLifetime { renderer.device }
     var drmDeviceFd: Int32 { drmDevice.fileDescriptor }
     let drmCaps: DrmCaps
     let presentationClock: DrmPresentationClock
     package var presentationClockID: UInt32 {
         DrmPresentationClock.clockID
     }
-    /// Render-node `dev_t` advertised through linux-dmabuf feedback.
-    package var dmabufMainDevice: UInt64 = 0
 
     var bindings: [UInt64: RenderOutputBinding] = [:]
     /// Bindings a session resume found still held: their kernel state is
@@ -117,19 +109,6 @@ internal import VulkanC
             ) -> Void
         )?
 
-    // Per-surface release syncobj points (explicit sync): signaled when the buffer
-    // is no longer referenced (next upload / release / after the frame presents).
-    var pendingSurfaceReleaseSync: [UInt64: DmaBufSyncPoint] = [:]
-    /// Diagnostic duplicates of the acquire sync_files currently installed in the
-    /// render core, consumed alongside the exact composite frame that waits on them.
-    var pendingClientAcquireFenceDiagnostics: [UInt64: DiagnosticSyncFile] = [:]
-    /// Release points for replaced composited buffers, ordered per surface. The
-    /// render core calls back only after the retired Vulkan image is GPU-safe.
-    var retiredCompositeReleaseSync: [UInt64: [DmaBufSyncPoint]] = [:]
-    /// A core image retirement that belongs to a buffer still retained by direct
-    /// scanout must not release the Wayland buffer until that plane rotates out.
-    var suppressedCompositeRetireNotifications: [UInt64: Int] = [:]
-
     /// Refcounts GEM handles imported for client-buffer scanout, so two
     /// buffers sharing an underlying dmabuf don't close each other's handle.
     let gemHandleTable: GemHandleTable
@@ -184,30 +163,19 @@ internal import VulkanC
     /// driver), then a GBM device over the fd. Returns nil when the GPU/GBM stack
     /// is unavailable (a fatal bring-up failure).
     init(
-        core: RenderCore<VulkanRenderGPU>,
+        renderer: CompositorRenderer,
         gbm: consuming GbmDevice,
         gbmHandle: OpaquePointer,
-        drmDevice: DrmDeviceLifetime,
         drmCaps: DrmCaps
     ) {
-        self.core = core
+        self.renderer = renderer
         unsafe self.gbmHandle = gbmHandle
-        self.drmDevice = drmDevice
         self.drmCaps = drmCaps
         self.presentationClock = DrmPresentationClock(
             kernelUsesMonotonic: drmCaps.timestampMonotonic)
-        self.gemHandleTable = GemHandleTable(device: drmDevice)
+        self.gemHandleTable = GemHandleTable(device: renderer.device)
         self.gbmBox = consume gbm
-        // The core fires this when a client surface's previous backing is dropped
-        // (shm upload over a dmabuf, or surface release) so the buffer's release
-        // syncobj is signaled.
-        core.onSurfaceReleaseSync = { [weak self] id in
-            self?.retiredCompositeBacking(iosurfaceID: id)
-        }
     }
-
-    /// Allocate a fresh non-zero IOSurface id for a new client surface.
-    package func allocSurfaceId() -> UInt32 { core.allocSurfaceId() }
 
     /// Suspend the session on VT-switch-away. This never blocks the main actor.
     /// Outstanding kernel presentation state leaves the backend in `.pausing`;
@@ -294,7 +262,7 @@ internal import VulkanC
             "active KMS scanout requires device revocation before renderer teardown")
         // Queue-idle is the final device-lifetime barrier. Normal operation retires
         // submitted render semaphores by completion serial without blocking.
-        core.waitForGpuIdle()
+        renderer.waitForGpuIdle()
         renderSyncsAwaitingGpuCompletion.removeAll()
         precondition(retireOutputs(Set(bindings.keys)) == .complete)
         logRendererDrm("shutdown: scanout disabled")
@@ -307,7 +275,7 @@ internal import VulkanC
     package func shutdownAfterDrmDeviceLoss() {
         precondition(drmDevice.isRevoked)
         logRendererDrm("shutdown: DRM device revoked; releasing renderer resources")
-        core.waitForGpuIdle()
+        renderer.waitForGpuIdle()
         renderSyncsAwaitingGpuCompletion.removeAll()
         releaseBindingsAfterDrmDeviceLoss()
         finishResourceShutdown()
@@ -322,8 +290,8 @@ internal import VulkanC
     }
 
     private func finishResourceShutdown() {
-        core.shutdownRenderResources()
-        pendingClientAcquireFenceDiagnostics.removeAll()
+        renderer.presenter = nil
+        renderer.shutdownRenderResources()
         primaryPlaneFormats.removeAll()
         scanoutCandidates.removeAll()
         lastScanoutDecision.removeAll()
@@ -334,9 +302,8 @@ internal import VulkanC
         scanoutSurfaces.reset()
         for buffer in clientScanoutBuffers.values { buffer.destroy() }
         clientScanoutBuffers.removeAll()
-        signalPendingSurfaceReleases()
         gbmBox = nil
-        core.teardownDevice()
+        renderer.teardownDevice()
         logRendererDrm("shutdown: complete")
     }
 }

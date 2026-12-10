@@ -23,8 +23,8 @@ import Testing
         let resourceHost = SwiftResourceHost()
         let store = RetainedTreeStore(resourceHost: resourceHost)
         #expect(
-            DRMScanoutPresenter.create(
-                drmDeviceFd: -1,
+            CompositorRenderer.create(
+                borrowingPrimaryNode: -1,
                 enableValidation: false,
                 store: store,
                 resourceHost: resourceHost,

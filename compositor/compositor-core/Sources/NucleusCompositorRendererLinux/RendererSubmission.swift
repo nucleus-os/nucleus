@@ -1,7 +1,7 @@
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
-package import NucleusRenderer
+internal import NucleusRenderer
 package import NucleusRendererVulkan
 import Tracy
 internal import Vulkan
@@ -47,12 +47,6 @@ extension DRMScanoutPresenter {
         scheduledOutputIDs = outputIDs
         defer { scheduledOutputIDs = nil }
         return core.renderReady(backend: self)
-    }
-
-    package func takeFrameTelemetry()
-        -> [RenderFrameTelemetry]
-    {
-        core.takeFrameTelemetry()
     }
 
     package func setScanoutCandidates(
@@ -198,17 +192,6 @@ extension DRMScanoutPresenter {
             placement: placement)
     }
 
-    package func setLockComposition(
-        _ perOutput: [UInt64: Set<UInt32>]?
-    ) {
-        core.setLockComposition(
-            perOutput.map { dictionary in
-                dictionary.mapValues { values in
-                    Set(values.map { ContextID(raw: $0) })
-                }
-            })
-    }
-
     package func presentableOutputIDs() -> [UInt64] {
         let ids =
             scheduledOutputIDs.map {
@@ -271,12 +254,8 @@ extension DRMScanoutPresenter {
         guard sync.exportSyncFd() else {
             logScanout(
                 "output \(outputID): vkGetSemaphoreFdKHR failed")
-            for surfaceID
-                in core.lastFrameAcquiredSurfaceIDs
-            {
-                pendingClientAcquireFenceDiagnostics[
-                    surfaceID] = nil
-            }
+            _ = renderer.takeAcquireFenceDiagnostics(
+                for: core.lastFrameAcquiredSurfaceIDs)
             retainRenderSyncUntilGpuCompletion(
                 sync,
                 submissionSerial: core.lastSubmittedSerial)
@@ -285,10 +264,8 @@ extension DRMScanoutPresenter {
         }
         sync.submissionSerial = core.lastSubmittedSerial
         sync.attachClientAcquireFenceDiagnostics(
-            core.lastFrameAcquiredSurfaceIDs.compactMap {
-                pendingClientAcquireFenceDiagnostics
-                    .removeValue(forKey: $0)
-            })
+            renderer.takeAcquireFenceDiagnostics(
+                for: core.lastFrameAcquiredSurfaceIDs))
         return true
     }
 
@@ -386,7 +363,7 @@ extension DRMScanoutPresenter {
             case .eligible(let iosurfaceID)? =
                 evaluateScanout(outputID),
             iosurfaceID != 0,
-            pendingSurfaceReleaseSync[iosurfaceID] != nil
+            renderer.hasExplicitRelease(iosurfaceID)
         else { return false }
         let framebufferID = clientScanoutFramebuffer(
             iosurfaceID: iosurfaceID,
@@ -421,10 +398,7 @@ extension DRMScanoutPresenter {
         binding.pendingPresentationSubmissionID =
             presentationSubmissionID
         binding.pendingRenderSync = nil
-        pendingClientAcquireFenceDiagnostics[
-            iosurfaceID] = nil
-        core.discardPendingSurfaceAcquire(
-            iosurfaceID: iosurfaceID)
+        renderer.noteScannedOutDirectly(iosurfaceID)
         scanoutSurfaces.submitScanout(
             output: outputID,
             iosurfaceID: iosurfaceID)

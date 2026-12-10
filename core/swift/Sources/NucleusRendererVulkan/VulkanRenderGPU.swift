@@ -244,7 +244,8 @@ import Android
 
     /// The swapchain path submits for presentation (acquire/present semaphores
     /// and the PRESENT_SRC transition); DRM signals an exportable semaphore that
-    /// KMS waits on via IN_FENCE_FD; a client backing store signals nothing.
+    /// KMS waits on via IN_FENCE_FD; a client backing store and an offscreen
+    /// target signal nothing.
     package func submit(
         _ recording: nucleus.skia.Recording,
         into target: VulkanFrameTarget,
@@ -273,7 +274,7 @@ import Android
             let signal = unsafe UInt(bitPattern: UnsafeMutableRawPointer(signalSemaphore))
             result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, signal, submissionSerial, true)
-        case .clientBackingStore:
+        case .clientBackingStore, .offscreen:
             result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, 0, submissionSerial, false)
         }

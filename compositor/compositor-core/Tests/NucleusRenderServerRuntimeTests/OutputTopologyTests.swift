@@ -30,7 +30,7 @@ private final class Topology {
         wayland = WaylandRuntime(server: server, windowManager: windowManager)
         wayland.activateRouter(
             author: WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() }))
-        backend = VirtualOutputBackend(store: store)
+        backend = VirtualOutputBackend(server: server, store: store)
         frameDemand = DisplayFrameDemand(server: server, store: store)
         owner = OutputTopology(
             defaultScale: 1, server: server, windowManager: windowManager,

@@ -1,7 +1,6 @@
 # Presentation clock plan
 
-Status: active. Phases 1 through 4 are complete. Phase 5 is next, after the
-[output topology ownership plan](output-topology-ownership-plan.md).
+Status: active. Phases 1 through 4 are complete. Phase 5 is next.
 
 ## Invariant
 
@@ -318,10 +317,9 @@ This phase lands three parts together, because each depends on the others:
   layout transactions;
 - the frame order of every client scene, with input aligned to frames.
 
-It follows the
-[output topology ownership plan](output-topology-ownership-plan.md): each
-output's clock belongs to that plan's owner, and the scheduler tests drive
-its virtual backend. The parts land in the order below. The phase completes
+It builds on the output owner the
+[shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes: each output's clock belongs to that owner, and the
+scheduler tests drive the virtual backend. The parts land in the order below. The phase completes
 when all three gates pass.
 
 ### Why the window scene is rebuilt

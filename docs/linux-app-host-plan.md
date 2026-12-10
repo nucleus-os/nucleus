@@ -60,9 +60,10 @@ process connected to the compositor's Wayland runtime through
 output's 1.5 fractional scale, and sees it exit with status 0 on SIGTERM. The
 application is a separate process because connection setup and Vulkan
 swapchain creation block on the compositor the test serves. Every frame the
-application reports ran on the main thread. Reading back the
-presented pixels needs a compositor fixture that composites client buffers,
-and lands with Phase 3's DMA-BUF import.
+application reports ran on the main thread. The compositor fixture now
+composites through the session's renderer onto offscreen outputs, and
+`gpuDRM_anAppWindowsPixelsReadBackFromItsOutput` reads the application's
+window back from its output at 1.5.
 
 ## Phase 2 — Input, text input, clipboard, and cursor
 
@@ -103,5 +104,5 @@ point the producer may reuse it.
 
 Gate: a test producer's frames composite between sibling views and are
 released after the composition that sampled them, as the macOS external-image
-tests require, and the compositor fixture reads back the pixels of an
-application window, which completes Phase 1's gate.
+tests require, read back from the producing application's window through the
+compositor fixture.

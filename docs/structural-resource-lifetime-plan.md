@@ -1,7 +1,7 @@
 # Structural resource lifetime plan
 
-Status: active. Phase 1 is next, after the
-[output topology ownership plan](output-topology-ownership-plan.md).
+Status: active. Phase 1 is next, after Phases 5 through 7 of the
+[presentation clock plan](presentation-clock-plan.md).
 
 ## Invariant
 
@@ -48,7 +48,8 @@ convention:
   order as a sequence of calls, a precondition, or stored-property declaration
   order:
   - `CompositorBringup.teardown()`;
-  - `DRMScanoutPresenter.shutdown()`;
+  - `DRMScanoutPresenter.shutdown()` and `OffscreenPresenter.shutdown()`,
+    each followed by `CompositorRenderer`'s resource and device teardown;
   - `RenderGPU`'s three-step protocol;
   - the window-client render engine's `shutdown()`;
   - `NucleusDesktopHost`;
@@ -128,8 +129,9 @@ Gate:
   revocation token that does not own. It splits into an owner of the
   descriptor and the session's revocation state. Revocation stops new work and
   is checked before KMS calls. Release still follows ownership.
-- **Deinit does the releasing.** `DRMScanoutPresenter`,
-  `RenderOutputBinding`, and `DrmCursorPlane` release in their deinits.
+- **Deinit does the releasing.** `CompositorRenderer`, `DRMScanoutPresenter`,
+  `OffscreenPresenter`, `RenderOutputBinding`, and `DrmCursorPlane` release in
+  their deinits; a presenter retains its renderer.
   `shutdown()` keeps only the KMS transition: one atomic commit that disables
   the outputs. Its preconditions are deleted, along with the stored raw
   `gbmHandle`. A partial bring-up releases correctly by ownership.
