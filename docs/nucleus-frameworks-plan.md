@@ -175,6 +175,9 @@ implementation key, leaves its interface digest unchanged, recompiles no
 other framework, and reruns every test that links it; an edit to its public
 interface recompiles its clients.
 
+Achieved on macOS: adding a public function to `NucleusFoundation`
+recompiles it and its client `NucleusRenderModel`.
+
 ## Phase 2 — Declare all of Nucleus and remove its SwiftPM build
 
 Every Nucleus module builds through Collider's declarations: C and C++
@@ -210,6 +213,13 @@ two frameworks named; and an edit to a Wayland protocol's generated binding
 recompiles only the Wayland framework and the frameworks whose interface it
 changes.
 
+Collider reads each Swift source's imports before compiling it and fails on
+a declared module the declaration does not reach on any platform, naming
+both modules; a test holds every first-party source to its declaration.
+Achieved on macOS: `internal import NucleusUI` in `NucleusTypes` fails with
+"NucleusTypes imports NucleusUI, which is above it: NucleusUI depends on
+NucleusTypes".
+
 ## Phase 3 — Draw the public boundary
 
 Collider declares the public frameworks and verifies each one's interface on
@@ -239,7 +249,9 @@ handles, at the shipped libraries' boundaries.
 ## Phase 4 — Serve frameworks to editors
 
 `collider bsp` serves each framework as a build target to SourceKit-LSP, and
-the repository's `.bsp` configuration points SourceKit-LSP at it.
+the repository's `.bsp` configuration points SourceKit-LSP at it. Each source
+indexes under its own output path, since the index names a unit after its
+output: sources sharing one would overwrite each other's units.
 
 Gate: in a framework's source, SourceKit-LSP reports diagnostics, completes,
 and jumps to definitions in a lower framework, on both roles.
@@ -247,7 +259,9 @@ and jumps to definitions in a lower framework, on both roles.
 Achieved on macOS: SourceKit-LSP, once the workspace is trusted, prepares
 `NucleusUI` through `collider bsp`, reports no diagnostics in `Button.swift`
 against its dependencies' binary modules, completes, and resolves `Control`
-and `Color`. Linux remains to be exercised on a Linux host.
+and `Color`; after the first background index, find-references on
+`NucleusTypes.SpringCurve` returns its uses in `NucleusUI` and `NucleusTypes`.
+Linux is a [developer machine check](ubuntu-developer-machine-checks.md).
 
 ## Phase 5 — Share each toolchain's module cache
 

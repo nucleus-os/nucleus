@@ -103,3 +103,53 @@ func TestSourcesListEveryFileAndEncodeEmptyListsAsArrays(t *testing.T) {
 		t.Fatalf("an unknown target must be an error: %#v", responses[3])
 	}
 }
+
+func TestEverySourceIndexesUnderItsOwnOutput(t *testing.T) {
+	workspace := t.TempDir()
+	for _, file := range []string{"lib/A.swift", "lib/B.swift", "lib/c.c", "lib/include/a.h"} {
+		path := filepath.Join(workspace, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	graph, err := framework.NewGraph([]framework.Module{{Name: "Lib", Kind: framework.Library, Path: "lib"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{Build: framework.Build{Graph: graph, Configuration: framework.Release, Role: role.MacOS}, Workspace: workspace, Log: io.Discard}
+	target := []any{map[string]string{"uri": scheme + "Lib"}}
+	responses := exchange(t, server,
+		map[string]any{"jsonrpc": "2.0", "id": 1, "method": "buildTarget/sources", "params": map[string]any{"targets": target}},
+		map[string]any{"jsonrpc": "2.0", "id": 2, "method": "buildTarget/outputPaths", "params": map[string]any{"targets": target}},
+	)
+	outputs := map[string]bool{}
+	for _, source := range responses[1]["result"].(map[string]any)["items"].([]any)[0].(map[string]any)["sources"].([]any) {
+		data := source.(map[string]any)["data"].(map[string]any)
+		output, _ := data["outputPath"].(string)
+		if data["kind"] == "header" {
+			if output != "" {
+				t.Fatalf("a header has an output: %v", data)
+			}
+			continue
+		}
+		if output == "" || outputs[output] {
+			t.Fatalf("%v: output %q missing or shared", source, output)
+		}
+		outputs[output] = true
+	}
+	if len(outputs) != 3 {
+		t.Fatalf("outputs %v", outputs)
+	}
+	reported := responses[2]["result"].(map[string]any)["items"].([]any)[0].(map[string]any)["outputPaths"].([]any)
+	if len(reported) != len(outputs) {
+		t.Fatalf("outputPaths %v, sources' outputs %v", reported, outputs)
+	}
+	for _, path := range reported {
+		if !outputs[path.(string)] {
+			t.Fatalf("outputPaths names %v, which no source has", path)
+		}
+	}
+}

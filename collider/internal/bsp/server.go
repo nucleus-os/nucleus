@@ -121,6 +121,12 @@ func (server *Server) handle(ctx context.Context, request message) (any, error) 
 			return nil, err
 		}
 		return server.sources(params.Targets)
+	case "buildTarget/outputPaths":
+		var params struct{ Targets []identifier }
+		if err := json.Unmarshal(request.Params, &params); err != nil {
+			return nil, err
+		}
+		return server.outputPaths(params.Targets)
 	case "buildTarget/prepare":
 		var params struct{ Targets []identifier }
 		if err := json.Unmarshal(request.Params, &params); err != nil {
@@ -156,6 +162,7 @@ func (server *Server) initialize() any {
 			"indexStorePath":           filepath.Join(directory, "index", "store"),
 			"sourceKitOptionsProvider": true,
 			"prepareProvider":          true,
+			"outputPathsProvider":      true,
 		},
 	}
 }
@@ -203,15 +210,54 @@ func (server *Server) sources(targets []identifier) (any, error) {
 		sources := []any{}
 		for _, file := range files {
 			language, kind := languages[filepath.Ext(file)], "source"
+			data := map[string]string{"language": language, "kind": kind}
 			if strings.HasPrefix(filepath.Ext(file), ".h") {
-				kind = "header"
+				data["kind"] = "header"
+			} else {
+				data["outputPath"] = server.outputPath(module, file)
 			}
 			sources = append(sources, map[string]any{
 				"uri": fileURI(file), "kind": 1, "generated": false,
-				"dataKind": "sourceKit", "data": map[string]string{"language": language, "kind": kind},
+				"dataKind": "sourceKit", "data": data,
 			})
 		}
 		items = append(items, map[string]any{"target": target, "sources": sources})
+	}
+	return map[string]any{"items": items}, nil
+}
+
+// outputPath is the output SourceKit-LSP indexes file under. Each source
+// needs its own: the index names a unit after its output, so sources that
+// shared one would overwrite each other's units, leaving one file of each
+// module indexed. Nothing is written there.
+func (server *Server) outputPath(module framework.Module, file string) string {
+	relative, err := filepath.Rel(server.Workspace, file)
+	if err != nil {
+		relative = filepath.Base(file)
+	}
+	return filepath.Join(server.Workspace, ".nucleus", "bsp", "outputs", module.Name, relative+".o")
+}
+
+// outputPaths are the outputs of targets' sources, which tell the index
+// which units belong to each target.
+func (server *Server) outputPaths(targets []identifier) (any, error) {
+	items := []any{}
+	for _, target := range targets {
+		module, err := server.module(target)
+		if err != nil {
+			return nil, err
+		}
+		files, err := server.Build.EditorSources(server.Workspace, module)
+		if err != nil {
+			return nil, err
+		}
+		paths := []string{}
+		for _, file := range files {
+			if !strings.HasPrefix(filepath.Ext(file), ".h") {
+				paths = append(paths, server.outputPath(module, file))
+			}
+		}
+		items = append(items, map[string]any{"target": target, "outputPaths": paths})
 	}
 	return map[string]any{"items": items}, nil
 }

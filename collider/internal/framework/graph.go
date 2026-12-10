@@ -2,7 +2,10 @@ package framework
 
 import (
 	"fmt"
+	"os"
+	"regexp"
 	"slices"
+	"strings"
 )
 
 // Graph is every declared module, each after the modules it imports.
@@ -135,4 +138,44 @@ func (graph Graph) members(unit string) []string {
 		}
 	}
 	return names
+}
+
+// swiftImport matches a Swift import declaration's module name, after any
+// attributes, access level, and declaration kind.
+var swiftImport = regexp.MustCompile(`^\s*(?:@\w+\s+)*(?:(?:public|package|internal|fileprivate|private)\s+)?import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?([A-Za-z_][A-Za-z0-9_]*)`)
+
+// checkImports fails when one of module's sources imports a declared
+// module its declaration does not reach on any platform: an undeclared
+// import, or an upward one, which would make the graph a cycle. Sources may
+// guard a platform's imports with #if, so every platform's closure counts.
+func (graph Graph) checkImports(module Module, files []string) error {
+	declared := map[string]bool{}
+	for _, platform := range []Platform{MacOS, Linux, Android} {
+		for _, name := range graph.Closure(graph.imports(module, platform), platform) {
+			declared[name] = true
+		}
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		for line := range strings.Lines(string(data)) {
+			match := swiftImport.FindStringSubmatch(line)
+			if match == nil {
+				continue
+			}
+			name := match[1]
+			if _, ok := graph.index[name]; !ok || name == module.Name || declared[name] {
+				continue
+			}
+			for _, platform := range []Platform{MacOS, Linux, Android} {
+				if slices.Contains(graph.Closure([]string{name}, platform), module.Name) {
+					return fmt.Errorf("%s imports %s, which is above it: %s depends on %s, and a framework imports only frameworks below it", module.Name, name, name, module.Name)
+				}
+			}
+			return fmt.Errorf("%s imports %s, which its declaration does not list; add it to %s's Imports", module.Name, name, module.Name)
+		}
+	}
+	return nil
 }

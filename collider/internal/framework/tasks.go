@@ -493,6 +493,9 @@ func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolch
 	if len(files) == 0 {
 		return nil, fmt.Errorf("%s has no Swift sources under %s", module.Name, module.Path)
 	}
+	if err := build.Graph.checkImports(module, files); err != nil {
+		return nil, err
+	}
 	objects := filepath.Join(directory, "objects")
 	interfaces := filepath.Join(directory, "interface")
 	modules := filepath.Join(directory, "module")
@@ -1038,6 +1041,9 @@ func (build Build) product(module Module) task.Task {
 				}
 				args = append(cflags, build.sanitizerLink(false)...)
 			} else {
+				if err := build.Graph.checkImports(module, files); err != nil {
+					return nil, err
+				}
 				args = append([]string{"-module-name", strings.ReplaceAll(module.Name, "-", "_")}, chain.swiftTarget...)
 				shared, release, err := moduleCache(ctx, chain)
 				if err != nil {
