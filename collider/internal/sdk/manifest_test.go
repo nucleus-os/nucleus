@@ -44,3 +44,19 @@ func TestRemotePackagesAreRequiredAtTheirRelease(t *testing.T) {
 		}
 	}
 }
+
+// A system library names its pkg-config package, so SwiftPM finds headers
+// outside the default search path, as libdrm's drm.h is.
+func TestLinuxSystemLibrariesNameTheirPkgConfigPackage(t *testing.T) {
+	graph, err := framework.Declared()
+	if err != nil {
+		t.Fatal(err)
+	}
+	section, err := Section(graph, Linux.Platform, Linux.localBinary())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(section, `.systemLibrary(name: "NucleusDrmC", pkgConfig: "libdrm")`) {
+		t.Errorf("the Linux section declares libdrm without its pkg-config package:\n%s", section)
+	}
+}

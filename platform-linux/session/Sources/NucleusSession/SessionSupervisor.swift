@@ -3,6 +3,7 @@ import Glibc
 import NucleusConfigService
 import NucleusControlService
 import NucleusDiagnostics
+import NucleusIPCTransport
 import NucleusLinuxReactor
 import NucleusLinuxSessionC
 import NucleusSessionProtocol
@@ -16,6 +17,9 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
     case invalidReadiness(SessionProcessRole)
     case startupTimedOut(SessionProcessRole)
     case exitedRepeatedly(SessionProcessRole)
+    /// The compositor closed its end of the shell attachment channel, which
+    /// it does only by exiting.
+    case compositorClosedAttachments
     case busExited
     case interrupted(Int32)
 
@@ -36,6 +40,8 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
             "\(role) did not become ready before the startup deadline"
         case .exitedRepeatedly(let role):
             "\(role) exited again within its relaunch window"
+        case .compositorClosedAttachments:
+            "compositor closed its shell attachment channel"
         case .busExited:
             "the session bus exited"
         case .interrupted(let signal):
@@ -405,6 +411,12 @@ package final class SessionSupervisor {
                     // A child exited while a relaunch was starting the session
                     // again; the relaunch policy handles it like any exit.
                     exit = UnexpectedSessionExit(role: role, status: status)
+                } catch SupervisorFailure.compositorClosedAttachments {
+                    // The compositor exited while the relaunch issued the
+                    // shell its session: reap it and apply the same policy.
+                    await terminate([compositor])
+                    exit = UnexpectedSessionExit(
+                        role: .compositor, status: compositor.reap() ?? 1)
                 }
             }
         } catch SupervisorFailure.interrupted(let signal) {
@@ -448,7 +460,7 @@ package final class SessionSupervisor {
             return .compositorExitedRepeatedly
         case .exitedRepeatedly(.shell):
             return .shellExitedRepeatedly
-        case .childExited(.compositor, _):
+        case .childExited(.compositor, _), .compositorClosedAttachments:
             return .compositorExitedBeforeReady
         case .childExited(.shell, _):
             return .shellExitedBeforeReady
@@ -539,6 +551,11 @@ package final class SessionSupervisor {
             _ = close(policy.1)
             _ = close(wayland[0])
             _ = close(wayland[1])
+            if case .systemCall(_, let code) = error as? IPCTransportError,
+                code == EPIPE || code == ECONNRESET
+            {
+                throw SupervisorFailure.compositorClosedAttachments
+            }
             throw error
         }
         _ = close(policy.0)

@@ -40,6 +40,11 @@ func closure(graph framework.Graph, platform framework.Platform, roots []string)
 func render(graph framework.Graph, module framework.Module, platform framework.Platform, root bool) (string, error) {
 	quoted := strconv.Quote(module.Name)
 	if module.Kind == framework.SystemLibrary {
+		// SwiftPM reads the package's compiler and linker flags, which
+		// locate headers outside the default search path (libdrm's).
+		if module.PkgConfig != "" {
+			return ".systemLibrary(name: " + quoted + ", pkgConfig: " + strconv.Quote(module.PkgConfig) + ")", nil
+		}
 		return ".systemLibrary(name: " + quoted + ")", nil
 	}
 	if module.Kind != framework.Library && module.Kind != framework.CLibrary {
