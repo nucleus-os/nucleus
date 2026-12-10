@@ -230,7 +230,7 @@ final class RouterWindowDriver {
                             finalRect: finalRect,
                             slotGeneration: slot)
                     } else {
-                        window.beginPresentationTileAnimation(
+                        window.beginTileMotion(
                             finalRect: finalRect,
                             slotGeneration: slot)
                     }
@@ -482,16 +482,6 @@ final class RouterWindowDriver {
             let window = server.window(id: windowID)
         else { return 0 }
         return window.currentOutputID ?? 0
-    }
-
-    func currentAnimatedRect(forSurfaceId id: UInt32) -> (
-        x: Double, y: Double, w: Double, h: Double
-    )? {
-        guard let windowID = windowID(forSurfaceId: id),
-            let window = server.window(id: windowID)
-        else { return nil }
-        let rect = window.currentAnimatedRect()
-        return (rect.x, rect.y, rect.w, rect.h)
     }
 
     /// Focus + raise the window owning `surfaceId` (click-to-focus / activation).

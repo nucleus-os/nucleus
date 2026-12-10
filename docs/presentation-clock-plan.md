@@ -1,6 +1,6 @@
 # Presentation clock plan
 
-Status: active. Phases 1 through 3 are complete; Phase 4 is next.
+Status: active. Phases 1 through 4 are complete; Phase 5 is next.
 
 ## Invariant
 
@@ -248,50 +248,60 @@ Linux host, window-client, shell, compositor, render-server, UI, and
 `gpu-drm` lanes, the macOS host, UI, render, and `apple-gpu` lanes, and
 `android.host` and `android.project` pass.
 
-## Phase 4 — Animations as functions of presentation time
+## Phase 4 — Animations as functions of presentation time (complete)
 
 Every animation evaluates as a pure function of its parameters, its begin
 time, and a target time, and each presented surface evaluates the scene at its
 own target.
 
-- **Analytic springs.** Springs use the closed-form damped oscillator with an
-  initial velocity, as Core Animation's do. The store-wide previous present
-  time and the 50 ms step clamp are deleted.
-- **Interruption keeps motion continuous.** An animation that replaces a
-  running one on the same property starts from the replaced one's value and
-  velocity at the new begin time.
-- **Evaluation per render target.** `RetainedTreeStore.tick(presentTimeNs:)`
-  is replaced by evaluation inside each render pass at that surface's or
-  output's target. Presentation values become an output of rendering, not
-  state written into layers.
-  - Completion is a revision-bearing event, raised once the latest target
-    any presenting surface evaluated passes the animation's end.
-  - Removal commits the model value once.
-- **Every host renders surfaces at their own targets.** The macOS host's
-  forward-only store time and the window client's minimum-over-surfaces
-  target are deleted.
-- **Queries read the model.** Hit testing, layout, and geometry queries read
-  model values, as Core Animation's do, and `presentation` values are an
-  explicit query. The one exception is a scroll view in momentum: hit
-  testing during a fling uses the presented offset, which is also where an
-  interrupting drag begins.
-- **The compositor's window motion is layer animation.** Tile springs and
-  close fades become retained-store animations of the window layers. Each
-  output then samples them at its own target, and `SceneFeeder`'s per-window
-  spring state is deleted.
+- **Analytic springs.** `SpringMotion` is the closed-form damped oscillator
+  with an initial velocity in all three damping regimes, with a settling
+  duration computed once. The store-wide previous present time and the 50 ms
+  step clamp are deleted.
+- **Interruption keeps motion continuous.** A record that replaces a running
+  one on its slot continues from the replaced animation's value and velocity
+  at its own begin time.
+- **Evaluation per render target.** `RetainedTreeStore.evaluateAnimations(atPresentationNs:)`
+  replaces `tick`. The window client evaluates each due surface at its own
+  target, earliest first; the compositor evaluates and renders each output in
+  turn at its own target; the macOS host evaluates at its display link's
+  target. An animation completes once any evaluated target passes its end.
+- **Two-axis fields stay whole.** When one axis of a position, bounds, anchor
+  point, or scroll offset finishes, the other keeps its animated value; an
+  axis no animation drives shows the model.
+- **Queries read the model.** NucleusUI hit testing reads model frames; a
+  scroll view in momentum hit-tests its presented offset.
+- **The compositor's window motion is layer animation.** A tile move sets
+  the window's model frame at once and `WindowSceneAuthor` adds one spring
+  (mass 1, stiffness 676, damping 52) per geometric key path of the root,
+  content, popup, titlebar, and crossfade overlay layers, all affine in the
+  outer frame, so the layers stay consistent at every target. A close is a
+  0.18 s smoothstep opacity fade. Their presentation completions report rest
+  and the end of a fade back to the window model, which settles the tile on
+  the client's buffer or after the grace period and retires the close. A
+  direct manipulation ends a motion in flight. Input reads the model frame;
+  output membership and frame-callback visibility read the extent every
+  interrupted motion swept. `TileAnimation`, the per-frame spring sampling in
+  `SceneFeeder`, and `Display.predictedPresentNs` are deleted.
+- **Clips follow presented bounds.** A clip authored against a layer's model
+  bounds scales its rect to the presented bounds and keeps its corner radii
+  in points, as `CALayer.cornerRadius` does.
 
-Gate:
-
-- **Spring tests.** Analytic springs match reference values across damping
-  ratios. An interrupted spring keeps value and velocity continuous.
-- **Two targets.** Two surfaces with targets a half refresh apart render the
-  same animation at their own targets.
-- **The compositor.** Two outputs with different refresh rates show a window
-  spring at each output's own target.
-- **Queries.** A hit test during a frame animation hits the model frame, and
-  one during a fling hits the presented offset.
-- **Pixels.** Pixel tests of representative animations match before and
-  after.
+Gate evidence: `SpringMotionTests` match RK4 across damping ratios, keep an
+interrupted spring's value and velocity continuous, render two targets a
+half refresh apart, and keep a sibling axis on its curve when the other
+finishes. `PresentationQueryTests` cover model and fling hit testing.
+`WindowSceneMotionTests` run the scene author against the retained store: a
+window spring evaluated for a 144 Hz and a 60 Hz output matches the closed
+form at each output's target, a retarget continues from the presented frame
+and supersedes the first motion, an immediate layout ends it, and a close
+fades on smoothstep and reports its end. `gpuHeadless_anAnimatedFrameRendersItsEvaluatedValues`
+renders a mid-flight window motion and a static scene authored at the
+spring's closed-form values through the Vulkan frame driver with identical
+pixels, and fails if clip radii scale with bounds. The Linux compositor,
+render-server, window-client, Linux host, shell, UI, render, `gpu-drm`, and
+`gpu-headless` lanes, the macOS render, UI, host, and `apple-gpu` lanes, and
+`android.host` pass.
 
 ## Phase 5 — The frame lifecycle and frame-aligned input
 

@@ -139,7 +139,7 @@ extension WaylandRuntime {
             var animating = false
             var fullscreenWindow: Window?
             for window in server.windows.windows where window.currentOutputID == outputID {
-                if window.hasActiveTileAnimation()
+                if window.hasActiveTileMotion()
                     || window.presentationActor.transition != nil
                 {
                     animating = true

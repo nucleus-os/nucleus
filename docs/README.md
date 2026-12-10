@@ -56,9 +56,8 @@ verification below.
 These execute first, in this order: each fixes a defect class the Ubuntu
 developer machine checks exposed, and later platform work builds on them.
 
-1. Phases 3 to 5 of the [presentation clock plan](presentation-clock-plan.md):
-   every frame aimed at a presentation its platform names, animations
-   evaluated at each surface's own target, and frame-aligned input.
+1. Phase 5 of the [presentation clock plan](presentation-clock-plan.md):
+   frame-aligned input in one frame lifecycle.
 2. The [output topology ownership plan](output-topology-ownership-plan.md):
    one owner and one value per output behind a DRM or virtual backend, with
    every test output driven through it.

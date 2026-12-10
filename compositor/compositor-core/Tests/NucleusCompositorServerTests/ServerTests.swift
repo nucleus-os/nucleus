@@ -686,95 +686,90 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     #expect(!server.isOccludedByFullscreen(back))
 }
 
-// MARK: - Compositor-owned presentation (the tiling spring)
+// MARK: - Compositor-owned presentation (the tiling motion)
 
 @MainActor
 @Test func presentationActorUnseededReturnsModelRect() {
     let window = Window(id: 1, source: .xdg)
     window.setGeometry(WindowRect(x: 100, y: 200, width: 800, height: 600))
-    // Before the actor is seeded, the presented rect IS the authorized model rect
-    // (a hard snap), there is no animation, and the crossfade overlay is inert.
-    #expect(!window.hasActiveTileAnimation())
-    let rect = window.currentAnimatedRect()
+    // Before the actor is seeded, the model frame IS the authorized rect, there
+    // is no motion, and no transition overlay is fading.
+    #expect(!window.hasActiveTileMotion())
+    let rect = window.targetRenderRect()
     #expect(rect.x == 100 && rect.y == 200 && rect.w == 800 && rect.h == 600)
-    #expect(window.tileCrossfadeOpacity() == 1)
+    #expect(window.sceneExtent() == rect)
+    #expect(window.transitionOverlayOpacity() == 1)
 }
 
 @MainActor
-@Test func tileSpringEasesMonotonicallyAndSettlesOnCommitted() {
+@Test func tileMotionMovesTheModelAtOnceAndSettlesAfterItsSpringsRest() {
     let window = Window(id: 1, source: .xdg)
     let start = PresentationRect(x: 0, y: 0, w: 400, h: 300)
     let final = PresentationRect(x: 200, y: 100, w: 800, h: 600)
     window.seedPresentationActorToRect(start, slotGeneration: 1)
     // The client commits the requested final size in response to the tile.
     window.committedLogicalSize = RenderSize(w: 800, h: 600)
-    window.beginPresentationTileAnimation(finalRect: final, slotGeneration: 2)
-    #expect(window.hasActiveTileAnimation())
+    window.beginTileMotion(finalRect: final, slotGeneration: 2)
 
-    let t0 = 1000.0
-    var previousDistance = Double.greatestFiniteMagnitude
-    var inFlight = true
-    var time = t0
-    while time <= t0 + 0.8 {
-        inFlight = window.advanceTileAnimation(presentTimeSeconds: time)
-        let presented = window.currentAnimatedRect()
-        let distance =
-            abs(presented.x - final.x) + abs(presented.y - final.y)
-            + abs(presented.w - final.w) + abs(presented.h - final.h)
-        // Critically damped → monotonic, overshoot-free approach: never recedes.
-        #expect(distance <= previousDistance + 1e-6)
-        previousDistance = distance
-        if !inFlight { break }
-        time += 0.016
-    }
-    #expect(!inFlight)
-    let presented = window.currentAnimatedRect()
-    #expect(abs(presented.x - final.x) < 0.5 && abs(presented.y - final.y) < 0.5)
-    #expect(abs(presented.w - 800) < 0.5 && abs(presented.h - 600) < 0.5)
-    #expect(!window.hasActiveTileAnimation())
+    // Input and layout read the model, which leads the springs.
+    #expect(window.targetRenderRect() == final)
+    #expect(window.sceneExtent() == PresentationRect(x: 0, y: 0, w: 1000, h: 700))
+    let generation = window.unauthoredTileMotion()
+    #expect(generation != nil)
+    window.markTileMotionAuthored()
+    #expect(window.unauthoredTileMotion() == nil)
+
+    // Until the springs report rest, the motion is in flight.
+    #expect(window.settleTileMotion(atNanoseconds: 1_000))
+    window.noteTileMotionRested(generation: generation!)
+    #expect(!window.settleTileMotion(atNanoseconds: 2_000))
+    #expect(!window.hasActiveTileMotion())
+    #expect(window.targetRenderRect() == final)
+    #expect(window.sceneExtent() == final)
 }
 
 @MainActor
-@Test func tileSpringCarriesVelocityOnReTile() {
+@Test func tileMotionInterruptionSweepsEveryTargetAndIgnoresStaleRest() {
     let window = Window(id: 1, source: .xdg)
     window.seedPresentationActorToRect(
         PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    window.beginPresentationTileAnimation(
-        finalRect: PresentationRect(x: 0, y: 0, w: 1200, h: 900), slotGeneration: 2)
-    // Advance partway so the spring carries nonzero velocity.
-    _ = window.advanceTileAnimation(presentTimeSeconds: 1000.0)
-    _ = window.advanceTileAnimation(presentTimeSeconds: 1000.05)
-    let carriedVel = window.presentationActor.tileAnimation!.currentVel
-    #expect(carriedVel.w != 0)
-    // A mid-flight re-tile to a new target carries the live velocity into the new
-    // segment (C¹-continuous), rather than restarting from rest.
-    window.beginPresentationTileAnimation(
-        finalRect: PresentationRect(x: 0, y: 0, w: 600, h: 450), slotGeneration: 3)
-    let reTiled = window.presentationActor.tileAnimation!
-    #expect(reTiled.startVel == carriedVel)
-    #expect(reTiled.finalRect.w == 600 && reTiled.finalRect.h == 450)
+    window.beginTileMotion(
+        finalRect: PresentationRect(x: 1000, y: 0, w: 400, h: 300), slotGeneration: 2)
+    let first = window.unauthoredTileMotion()!
+    window.markTileMotionAuthored()
+    // A re-tile mid-flight replaces the motion; the layers may still cover every
+    // rect the chain swept.
+    window.beginTileMotion(
+        finalRect: PresentationRect(x: 0, y: 500, w: 400, h: 300), slotGeneration: 3)
+    let second = window.unauthoredTileMotion()!
+    #expect(second != first)
+    #expect(window.sceneExtent() == PresentationRect(x: 0, y: 0, w: 1400, h: 800))
+
+    // The superseded motion's rest report cannot settle its replacement.
+    window.noteTileMotionRested(generation: first)
+    #expect(window.settleTileMotion(atNanoseconds: 1_000))
+    #expect(window.hasActiveTileMotion())
 }
 
 @MainActor
-@Test func tileSpringRedundantReTileLeavesCurveUntouched() {
+@Test func tileMotionRedundantReTileLeavesMotionUntouched() {
     let window = Window(id: 1, source: .xdg)
     window.seedPresentationActorToRect(
         PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
     let final = PresentationRect(x: 10, y: 20, w: 800, h: 600)
-    window.beginPresentationTileAnimation(finalRect: final, slotGeneration: 2)
-    _ = window.advanceTileAnimation(presentTimeSeconds: 1000.0)
-    _ = window.advanceTileAnimation(presentTimeSeconds: 1000.05)
-    let velBefore = window.presentationActor.tileAnimation!.currentVel
+    window.beginTileMotion(finalRect: final, slotGeneration: 2)
+    let generation = window.unauthoredTileMotion()
+    window.markTileMotionAuthored()
     // Re-issuing the SAME target (a focus-state configure, re-issued maximize)
-    // must not rebuild the curve — that would stutter or snap it short.
-    window.beginPresentationTileAnimation(finalRect: final, slotGeneration: 3)
-    let animation = window.presentationActor.tileAnimation!
-    #expect(animation.startSlotGeneration == 2)
-    #expect(animation.currentVel == velBefore)
+    // must not restart the springs — that would stutter or snap them short.
+    window.beginTileMotion(finalRect: final, slotGeneration: 3)
+    #expect(window.unauthoredTileMotion() == nil)
+    #expect(window.presentationActor.tileMotion?.generation == generation)
+    #expect(window.presentationActor.tileMotion?.startSlotGeneration == 2)
 }
 
 @MainActor
-@Test func tileSpringGraceBackstopSettlesOnCommittedForResponsiveClient() {
+@Test func tileMotionGraceBackstopSettlesOnCommittedForResponsiveClient() {
     let window = Window(id: 1, source: .xdg)
     window.seedPresentationActorToRect(
         PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
@@ -782,63 +777,50 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     // responded to the tile configure.
     window.committedLogicalSize = RenderSize(w: 770, h: 600)
     let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
-    window.beginPresentationTileAnimation(finalRect: final, slotGeneration: 2)
+    window.beginTileMotion(finalRect: final, slotGeneration: 2)
     window.presentationActor.currentSlotGeneration = 3
+    window.noteTileMotionRested(generation: window.unauthoredTileMotion()!)
 
-    var inFlight = true
-    var time = 1000.0
-    _ = window.advanceTileAnimation(presentTimeSeconds: time)
-    while inFlight && time <= 1000.0 + 2.0 {
-        time += 0.05
-        inFlight = window.advanceTileAnimation(presentTimeSeconds: time)
-    }
-    #expect(!inFlight)
-    let presented = window.currentAnimatedRect()
-    // Lands on the committed size at the final origin → identity presented/base scale.
-    #expect(abs(presented.w - 770) < 0.5 && abs(presented.h - 600) < 0.5)
-    #expect(presented.x == 0 && presented.y == 0)
+    let rest: UInt64 = 1_000_000_000
+    #expect(window.settleTileMotion(atNanoseconds: rest))
+    #expect(window.settleTileMotion(atNanoseconds: rest + 400_000_000))
+    #expect(!window.settleTileMotion(atNanoseconds: rest + 600_000_000))
+    let settled = window.targetRenderRect()
+    // Lands on the committed size at the final origin → identity model/base scale.
+    #expect(abs(settled.w - 770) < 0.5 && abs(settled.h - 600) < 0.5)
+    #expect(settled.x == 0 && settled.y == 0)
 }
 
 @MainActor
-@Test func tileSpringUnresponsiveClientSettlesOnRequestedSize() {
+@Test func tileMotionUnresponsiveClientSettlesOnRequestedSize() {
     let window = Window(id: 1, source: .xdg)
     window.seedPresentationActorToRect(
         PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 5)
     // The client never re-commits: committed stays the stale pre-tile extent and the
-    // slot generation never advances past the segment's start.
+    // slot generation never advances past the motion's start.
     window.committedLogicalSize = RenderSize(w: 400, h: 300)
     let final = PresentationRect(x: 0, y: 0, w: 800, h: 600)
-    window.beginPresentationTileAnimation(finalRect: final, slotGeneration: 5)
+    window.beginTileMotion(finalRect: final, slotGeneration: 5)
+    window.noteTileMotionRested(generation: window.unauthoredTileMotion()!)
 
-    var inFlight = true
-    var time = 2000.0
-    _ = window.advanceTileAnimation(presentTimeSeconds: time)
-    while inFlight && time <= 2000.0 + 2.0 {
-        time += 0.05
-        inFlight = window.advanceTileAnimation(presentTimeSeconds: time)
-    }
-    #expect(!inFlight)
-    let presented = window.currentAnimatedRect()
-    // No client response → land on the requested final size, not the stale 400×300.
-    #expect(abs(presented.w - 800) < 0.5 && abs(presented.h - 600) < 0.5)
+    let rest: UInt64 = 2_000_000_000
+    #expect(window.settleTileMotion(atNanoseconds: rest))
+    #expect(!window.settleTileMotion(atNanoseconds: rest + 600_000_000))
+    // No client response → stay on the requested final size, not the stale 400×300.
+    #expect(window.targetRenderRect() == final)
 }
 
 @MainActor
-@Test func tileCrossfadeOpacityDissolvesWithMotion() {
+@Test func tileCrossfadeOverlayFadesToZeroInTheModel() {
     let window = Window(id: 1, source: .xdg)
+    window.mapped = true
     window.seedPresentationActorToRect(
         PresentationRect(x: 0, y: 0, w: 400, h: 300), slotGeneration: 1)
-    window.committedLogicalSize = RenderSize(w: 800, h: 600)
-    window.beginPresentationTileAnimation(
-        finalRect: PresentationRect(x: 0, y: 0, w: 800, h: 600), slotGeneration: 2)
-    // At the start shape (elapsed 0) the full displacement remains → snapshot opaque.
-    _ = window.advanceTileAnimation(presentTimeSeconds: 6000.0)
-    #expect(abs(window.tileCrossfadeOpacity() - 1.0) < 1e-6)
-    // One step into the motion the snapshot has begun dissolving, still in flight.
-    let inFlight = window.advanceTileAnimation(presentTimeSeconds: 6000.05)
-    #expect(inFlight)
-    let mid = window.tileCrossfadeOpacity()
-    #expect(mid < 1.0 && mid > 0.0)
+    #expect(window.transitionOverlayOpacity() == 1)
+    // The overlay's model opacity is its end state; the scene author springs the
+    // presented opacity there with the motion.
+    window.installTileCrossfade(snapshotHandle: 7)
+    #expect(window.transitionOverlayOpacity() == 0)
 }
 
 @MainActor
@@ -875,37 +857,35 @@ final class RecordingSelectionObserver: DataSelectionObserver {
 }
 
 @MainActor
-@Test func closingFadeFreezesGeometryDisablesInputAndUsesPresentationClock() {
+@Test func closingFadeFreezesTheModelDisablesInputAndFinishesOnItsOwnReport() {
     let window = Window(id: 7, source: .xdg)
     window.mapped = true
-    let frozen = PresentationRect(x: 12, y: 34, w: 640, h: 480)
-    window.seedPresentationActorToRect(frozen, slotGeneration: 1)
-    window.beginPresentationTileAnimation(
-        finalRect: PresentationRect(x: 100, y: 100, w: 900, h: 700),
-        slotGeneration: 2)
+    window.seedPresentationActorToRect(
+        PresentationRect(x: 12, y: 34, w: 640, h: 480), slotGeneration: 1)
+    let final = PresentationRect(x: 100, y: 100, w: 900, h: 700)
+    window.beginTileMotion(finalRect: final, slotGeneration: 2)
     let installed = window.installClosingFade(
         snapshotHandle: 303,
         destroyWindowOnCompletion: true)
     window.mapped = false
 
+    // The close freezes the model where the motion was heading; the springs in
+    // flight carry the layers there while they fade.
     #expect(!window.eligibleForInput())
     #expect(window.visibleInScene())
-    #expect(!window.hasActiveTileAnimation())
-    #expect(window.currentAnimatedRect() == frozen)
+    #expect(!window.hasActiveTileMotion())
+    #expect(window.targetRenderRect() == final)
     #expect(window.transitionOverlayOpacity() == 1)
-
-    #expect(window.advanceClosingFade(presentTimeSeconds: 50))
-    #expect(window.windowPresentationOpacity() == 1)
-    #expect(
-        window.advanceClosingFade(
-            presentTimeSeconds: 50 + PresentationTiming.closingFadeSeconds / 2))
-    let midpoint = window.windowPresentationOpacity()
-    #expect(abs(midpoint - 0.5) < 0.001)
-    #expect(
-        !window.advanceClosingFade(
-            presentTimeSeconds: 50 + PresentationTiming.closingFadeSeconds))
     #expect(window.windowPresentationOpacity() == 0)
-    #expect(window.currentAnimatedRect() == frozen)
+
+    #expect(window.unauthoredClosingFade() == installed.generation)
+    window.markClosingFadeAuthored()
+    #expect(window.unauthoredClosingFade() == nil)
+    #expect(!window.closingFadeFinished())
+    window.noteClosingFadeFinished(generation: installed.generation &+ 1)
+    #expect(!window.closingFadeFinished())
+    window.noteClosingFadeFinished(generation: installed.generation)
+    #expect(window.closingFadeFinished())
 
     let retirement = window.takePresentationTransition(
         generation: installed.generation)
@@ -950,7 +930,7 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     window.setRequestedFrame(requested)
     #expect(window.currentRect() == requested)
     #expect(window.currentCommittedRect() == committed)
-    #expect(window.currentAnimatedRect() == PresentationRect(x: 10, y: 20, w: 640, h: 480))
+    #expect(window.targetRenderRect() == PresentationRect(x: 10, y: 20, w: 640, h: 480))
 
     window.acceptCommittedFrame(WindowRect(x: 30, y: 40, width: 980, height: 680))
     #expect(

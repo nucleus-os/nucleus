@@ -53,14 +53,14 @@ import Testing
     }
 
     @Test func scaledClipForBounds() {
-        // doubles rect + radii on a 2× bounds growth.
+        // A 2× bounds growth doubles the rect and keeps the radii in points.
         let clip = RenderClip(
             rect: (0, 0, 100, 50), radii: (8, 8, 8, 8), antiAlias: true,
             transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
         let scaled = ComposeHelpers.scaledClipForBounds(
             clip: clip, modelBounds: Bounds(w: 100, h: 50), effectiveBounds: Bounds(w: 200, h: 100))!
         #expect(float4Equal(scaled.rect, (0, 0, 200, 100)), "clip-scale-rect")
-        #expect(float4Equal(scaled.radii, (16, 16, 16, 16)), "clip-scale-radii")
+        #expect(float4Equal(scaled.radii, (8, 8, 8, 8)), "clip-radii-stay-in-points")
     }
 
     @Test func layerClipRectMapping() {

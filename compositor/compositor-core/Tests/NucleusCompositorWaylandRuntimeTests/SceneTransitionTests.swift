@@ -99,19 +99,25 @@ struct NucleusCompositorTransitionStressTests {
         #expect(window.activeTransitionGeneration() == generation)
         #expect(renderService.capturedSnapshotIOSurfaceIDs == [9])
 
-        #expect(
-            feeder.authorFrame(
-                outputID: 1,
-                predictedPresentNs: 10_000_000_000))
-        #expect(
-            feeder.authorFrame(
-                outputID: 1,
-                predictedPresentNs: 10_090_000_000))
-        #expect(abs(window.windowPresentationOpacity() - 0.5) < 0.001)
+        // The close authors one fade, which the renderer runs; the main thread
+        // has nothing to wait for until it ends.
         #expect(
             !feeder.authorFrame(
                 outputID: 1,
-                predictedPresentNs: 10_180_000_000))
+                predictedPresentNs: 10_000_000_000))
+        let fades = sink.transactions.flatMap(\.animationsAdded).filter {
+            $0.animation.keyPath == .opacity
+        }
+        #expect(fades.count == 1)
+        #expect(fades.first?.animation.duration == PresentationTiming.closingFadeSeconds)
+        #expect(fades.first?.animation.toEndpoint == .scalar(0))
+        // The in-memory sink reports every animation presented at commit; the
+        // next frame retires the close.
+        #expect(window.closingFadeFinished())
+        #expect(
+            !feeder.authorFrame(
+                outputID: 1,
+                predictedPresentNs: 10_016_000_000))
 
         #expect(server.window(id: 9001) == nil)
         #expect(renderService.releasedSnapshotHandles == [1_009])
@@ -174,6 +180,8 @@ struct NucleusCompositorTransitionStressTests {
         let firstGeneration = try #require(
             window.activeTransitionGeneration())
         #expect(renderService.liveSnapshotCount == 1)
+        // The springs have rested but the client has not answered the tile, so the
+        // motion waits on its buffer.
         #expect(
             feeder.authorFrame(
                 outputID: 1,
@@ -182,6 +190,15 @@ struct NucleusCompositorTransitionStressTests {
             feeder.authorFrame(
                 outputID: 1,
                 predictedPresentNs: 20_050_000_000))
+        let springs = sink.transactions.flatMap(\.animationsAdded).filter {
+            $0.animation.keyPath == .boundsW
+        }
+        #expect(springs.contains { $0.animation.toEndpoint == .scalar(800) })
+        #expect(
+            springs.allSatisfy {
+                $0.animation.curve
+                    == .spring(stiffness: 676, damping: 52, mass: 1, initialVelocity: 0)
+            })
 
         feeder.beginTileTransition(
             window: window,
@@ -263,12 +280,12 @@ struct NucleusCompositorTransitionStressTests {
             finalRect: PresentationRect(x: 0, y: 0, w: 800, h: 600),
             slotGeneration: 2,
             iosurfaceID: 12)
-        #expect(window.hasActiveTileAnimation())
+        #expect(window.hasActiveTileMotion())
         #expect(window.activeTransitionGeneration() != nil)
 
         feeder.cancelTransitionsForSessionLock()
 
-        #expect(!window.hasActiveTileAnimation())
+        #expect(!window.hasActiveTileMotion())
         #expect(window.activeTransitionGeneration() == nil)
         #expect(renderService.releasedSnapshotHandles == [1_012])
         #expect(renderService.liveSnapshotCount == 0)

@@ -949,23 +949,23 @@ extension Layer {
         switch keyPath {
         case .positionX:
             var ov = presentation.override_ ?? PresentationOverride()
-            let cur = ov.position ?? model.properties.position
-            ov.position = Point2D(x: value.scalarOrZero, y: cur.y)
+            let y = axis(ov.position?.y, model.properties.position.y, animated: .positionY)
+            ov.position = Point2D(x: value.scalarOrZero, y: y)
             presentation.override_ = ov
         case .positionY:
             var ov = presentation.override_ ?? PresentationOverride()
-            let cur = ov.position ?? model.properties.position
-            ov.position = Point2D(x: cur.x, y: value.scalarOrZero)
+            let x = axis(ov.position?.x, model.properties.position.x, animated: .positionX)
+            ov.position = Point2D(x: x, y: value.scalarOrZero)
             presentation.override_ = ov
         case .anchorPointX:
             var ov = presentation.override_ ?? PresentationOverride()
-            let cur = ov.anchorPoint ?? model.properties.anchorPoint
-            ov.anchorPoint = Point2D(x: value.scalarOrZero, y: cur.y)
+            let y = axis(ov.anchorPoint?.y, model.properties.anchorPoint.y, animated: .anchorPointY)
+            ov.anchorPoint = Point2D(x: value.scalarOrZero, y: y)
             presentation.override_ = ov
         case .anchorPointY:
             var ov = presentation.override_ ?? PresentationOverride()
-            let cur = ov.anchorPoint ?? model.properties.anchorPoint
-            ov.anchorPoint = Point2D(x: cur.x, y: value.scalarOrZero)
+            let x = axis(ov.anchorPoint?.x, model.properties.anchorPoint.x, animated: .anchorPointX)
+            ov.anchorPoint = Point2D(x: x, y: value.scalarOrZero)
             presentation.override_ = ov
         case .opacity:
             var ov = presentation.override_ ?? PresentationOverride()
@@ -978,23 +978,25 @@ extension Layer {
             presentation.override_ = ov
         case .boundsWidth:
             var ov = presentation.override_ ?? PresentationOverride()
-            let current = ov.bounds ?? model.properties.bounds
-            ov.bounds = Bounds(w: value.scalarOrZero, h: current.h)
+            let h = axis(ov.bounds?.h, model.properties.bounds.h, animated: .boundsHeight)
+            ov.bounds = Bounds(w: value.scalarOrZero, h: h)
             presentation.override_ = ov
         case .boundsHeight:
             var ov = presentation.override_ ?? PresentationOverride()
-            let current = ov.bounds ?? model.properties.bounds
-            ov.bounds = Bounds(w: current.w, h: value.scalarOrZero)
+            let w = axis(ov.bounds?.w, model.properties.bounds.w, animated: .boundsWidth)
+            ov.bounds = Bounds(w: w, h: value.scalarOrZero)
             presentation.override_ = ov
         case .scrollOffsetX:
             var ov = presentation.override_ ?? PresentationOverride()
-            let current = ov.scrollOffset ?? model.properties.scrollOffset
-            ov.scrollOffset = Point2D(x: value.scalarOrZero, y: current.y)
+            let y = axis(
+                ov.scrollOffset?.y, model.properties.scrollOffset.y, animated: .scrollOffsetY)
+            ov.scrollOffset = Point2D(x: value.scalarOrZero, y: y)
             presentation.override_ = ov
         case .scrollOffsetY:
             var ov = presentation.override_ ?? PresentationOverride()
-            let current = ov.scrollOffset ?? model.properties.scrollOffset
-            ov.scrollOffset = Point2D(x: current.x, y: value.scalarOrZero)
+            let x = axis(
+                ov.scrollOffset?.x, model.properties.scrollOffset.x, animated: .scrollOffsetX)
+            ov.scrollOffset = Point2D(x: x, y: value.scalarOrZero)
             presentation.override_ = ov
         case .frame:
             if case .frame(let f) = value {
@@ -1060,20 +1062,69 @@ extension Layer {
         }
     }
 
+    /// The presented value of one axis of a two-axis field: its override
+    /// while an animation drives it, else the model.
+    private func axis(_ presented: Float?, _ model: Float, animated keyPath: RenderAnimationKeyPath)
+        -> Float
+    {
+        animates(keyPath, besides: nil) ? (presented ?? model) : model
+    }
+
+    /// Whether an active animation other than one on `excluded` drives
+    /// `keyPath`, directly or through a frame animation.
+    private func animates(
+        _ keyPath: RenderAnimationKeyPath, besides excluded: RenderAnimationKeyPath?
+    ) -> Bool {
+        animations.contains { record in
+            guard record.keyPath != excluded else { return false }
+            switch record.keyPath {
+            case keyPath: return true
+            case .frame:
+                switch keyPath {
+                case .positionX, .positionY, .boundsWidth, .boundsHeight: return true
+                default: return false
+                }
+            default: return false
+            }
+        }
+    }
+
     /// Clear one override field on completion, collapsing the override to nil
     /// when fully empty. Mirrors `clearOverrideField`.
     private mutating func clearOverrideField(_ keyPath: RenderAnimationKeyPath) {
         guard var ov = presentation.override_ else { return }
+        // A two-axis field keeps the axis another animation still drives and
+        // returns the cleared axis to the model.
+        let p = model.properties
+        func point(
+            _ value: Point2D?, _ model: Point2D, _ x: RenderAnimationKeyPath,
+            _ y: RenderAnimationKeyPath
+        ) -> Point2D? {
+            let keepX = animates(x, besides: keyPath)
+            let keepY = animates(y, besides: keyPath)
+            guard let value, keepX || keepY else { return nil }
+            return Point2D(x: keepX ? value.x : model.x, y: keepY ? value.y : model.y)
+        }
+        func bounds(_ value: Bounds?) -> Bounds? {
+            let keepW = animates(.boundsWidth, besides: keyPath)
+            let keepH = animates(.boundsHeight, besides: keyPath)
+            guard let value, keepW || keepH else { return nil }
+            return Bounds(w: keepW ? value.w : p.bounds.w, h: keepH ? value.h : p.bounds.h)
+        }
         switch keyPath {
-        case .positionX, .positionY: ov.position = nil
-        case .anchorPointX, .anchorPointY: ov.anchorPoint = nil
+        case .positionX, .positionY:
+            ov.position = point(ov.position, p.position, .positionX, .positionY)
+        case .anchorPointX, .anchorPointY:
+            ov.anchorPoint = point(ov.anchorPoint, p.anchorPoint, .anchorPointX, .anchorPointY)
         case .opacity: ov.opacity = nil
         case .transform: ov.transform = nil
-        case .boundsWidth, .boundsHeight: ov.bounds = nil
-        case .scrollOffsetX, .scrollOffsetY: ov.scrollOffset = nil
+        case .boundsWidth, .boundsHeight: ov.bounds = bounds(ov.bounds)
+        case .scrollOffsetX, .scrollOffsetY:
+            ov.scrollOffset = point(
+                ov.scrollOffset, p.scrollOffset, .scrollOffsetX, .scrollOffsetY)
         case .frame:
-            ov.position = nil
-            ov.bounds = nil
+            ov.position = point(ov.position, p.position, .positionX, .positionY)
+            ov.bounds = bounds(ov.bounds)
         case .cornerRadius: ov.cornerRadiusUniform = nil
         case .transformScaleX, .transformScaleY, .transformScaleZ,
             .transformRotationX, .transformRotationY, .transformRotationZ,

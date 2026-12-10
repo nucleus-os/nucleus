@@ -116,14 +116,6 @@ package final class Display {
     package var name: String
     package var description: String
     package var drmOutputAddress: UInt = 0
-    /// The predicted presentation time (ns, presentation clock domain) for this
-    /// output's next frame, refreshed each frame by the render loop from the
-    /// output's display-link timeline. The scene feeder reads `predictedPresentSeconds`
-    /// to advance the tiling spring. Hardware frame-request arming stays in the reactor;
-    /// only the predicted-present value crosses onto the model.
-    package var predictedPresentNs: UInt64 = 0
-    /// `predictedPresentNs` in seconds — the spring's per-frame sample clock.
-    package var predictedPresentSeconds: Double { Double(predictedPresentNs) / 1_000_000_000 }
 
     /// The `DisplayLink` present id issued for this output's in-flight scanout
     /// (0 = none outstanding). Issued at submit (`noteFrameSubmitted`) and carried

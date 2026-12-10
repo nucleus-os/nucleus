@@ -30,8 +30,10 @@ enum ComposeHelpers {
             .concat(unpivot)
     }
 
-    /// Scale a clip operation from model bounds to effective bounds. Mirrors
-    /// `scaledClipForBounds`.
+    /// Fit a clip authored against a layer's model bounds to its presented
+    /// bounds. The rect follows the bounds; the corner radii stay in points, as
+    /// `CALayer.cornerRadius` does when bounds animate. Only a transform scales
+    /// them.
     static func scaledClipForBounds(
         clip: RenderClip?,
         modelBounds: Bounds,
@@ -40,35 +42,11 @@ enum ComposeHelpers {
         guard let c = clip else { return nil }
         let sx: Float = abs(modelBounds.w) > 1e-7 ? effectiveBounds.w / modelBounds.w : 1.0
         let sy: Float = abs(modelBounds.h) > 1e-7 ? effectiveBounds.h / modelBounds.h : 1.0
-        let radiusScale = min(sx, sy)
         return RenderClip(
             rect: (c.rect.0 * sx, c.rect.1 * sy, c.rect.2 * sx, c.rect.3 * sy),
-            radii: (
-                c.radii.0 * radiusScale, c.radii.1 * radiusScale,
-                c.radii.2 * radiusScale, c.radii.3 * radiusScale
-            ),
+            radii: c.radii,
             antiAlias: c.antiAlias,
             transform: c.transform
         )
-    }
-
-    /// Scale a backdrop effect shape from model bounds to effective bounds.
-    /// Mirrors `backdropShapeWithBounds`.
-    static func backdropShapeWithBounds(
-        shape: EffectShape,
-        modelBounds: Bounds,
-        effectiveBounds: Bounds
-    ) -> EffectShape {
-        let sx: Float = abs(modelBounds.w) > 1e-7 ? effectiveBounds.w / modelBounds.w : 1.0
-        let sy: Float = abs(modelBounds.h) > 1e-7 ? effectiveBounds.h / modelBounds.h : 1.0
-        switch shape {
-        case .rect(let r):
-            return .rect((r.0 * sx, r.1 * sy, r.2 * sx, r.3 * sy))
-        case .rrect(let rect, let radii):
-            let rs = min(sx, sy)
-            return .rrect(
-                rect: (rect.0 * sx, rect.1 * sy, rect.2 * sx, rect.3 * sy),
-                radii: (radii.0 * rs, radii.1 * rs, radii.2 * rs, radii.3 * rs))
-        }
     }
 }

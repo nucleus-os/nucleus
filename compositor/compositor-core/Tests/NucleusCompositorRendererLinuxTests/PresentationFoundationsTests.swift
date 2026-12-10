@@ -3,13 +3,9 @@ import Testing
 @testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
 
-// foundations — geometry helpers, timing constants, and the fixed-capacity
-// per-output rect table (update-in-place, FIFO eviction keeping the newest
-// findable, swap-remove). Fully hardware-independent.
-//
-// `PresentationTiming` is not compiled into the NucleusRenderer module (a name
-// collision keeps it out); it is compiled into this test target alongside this
-// suite (see PresentationTiming.swift).
+// foundations — geometry helpers and the fixed-capacity per-output rect table
+// (update-in-place, FIFO eviction keeping the newest findable, swap-remove).
+// Fully hardware-independent.
 @Suite struct PresentationFoundationsTests {
     @Test func geometryHelpers() {
         let pr = PhysicalRect(x: 10, y: 20, width: 100, height: 50)
@@ -18,17 +14,6 @@ import Testing
         #expect(PhysicalRect(x: 0, y: 0, width: 0, height: 5).isEmpty, "physical-rect-empty")
         let lr = LogicalRect(x: 1.5, y: 2.5, width: 4, height: 8)
         #expect(lr.maxX == 5.5 && lr.maxY == 10.5, "logical-rect-max")
-    }
-
-    @Test func timingConstants() {
-        #expect(PresentationTimingConstants.tileSpringOmega == 26.0, "timing-omega")
-        #expect(PresentationTimingConstants.tileMotionSettleEps == 0.75, "timing-settle-eps")
-        #expect(PresentationTimingConstants.tileMotionMaxS == 0.6, "timing-max-s")
-        #expect(PresentationTimingConstants.tileSettleEps == 1.0, "timing-settle")
-        #expect(PresentationTimingConstants.tileSettleGraceS == 0.5, "timing-grace")
-        #expect(PresentationTimingConstants.lifecycleOpenDurationS == 0.18, "timing-open")
-        #expect(PresentationTimingConstants.lifecycleCloseDurationS == 0.16, "timing-close")
-        #expect(PresentationTimingConstants.tileContentCrossfadeEnabled, "timing-crossfade")
     }
 
     @Test func syncobjDefaultDeadlineIsNotAlreadyExpired() {

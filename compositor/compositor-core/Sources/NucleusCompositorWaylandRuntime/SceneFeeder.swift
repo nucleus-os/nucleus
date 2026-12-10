@@ -12,11 +12,11 @@
 //
 // Lifecycle hooks (`windowMapped`/`windowUnmapped`/`surfaceContent`) are called by
 // `RouterWindowDriver`; `authorFrame` is called once per output per frame by the
-// compositor loop through `WaylandRuntime.authorSceneFrame`, Swift-direct. The
-// per-frame eased layout samples the compositor-owned presentation state on the
-// Swift model — the tiling spring (`Window.presentationActor`), the predicted-present
-// clock (`Display.predictedPresentNs`), and the committed buffer geometry
-// (`Window.committedBufferSize`/`contentOffsetInSlot`).
+// compositor loop through `WaylandRuntime.authorSceneFrame`, Swift-direct. It
+// authors each window's model layout from the Swift model — the model frame and
+// tile motion (`Window.presentationActor`) and the committed buffer geometry
+// (`Window.committedBufferSize`/`contentOffsetInSlot`) — and hands motion to the
+// renderer as layer springs and fades.
 
 import Glibc
 internal import NucleusCompositorServer
@@ -35,7 +35,10 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         let windowID: UInt64
         let surfaceID: UInt32
         let source: UInt32
+        /// The model frame, which input hit-tests.
         let frame: PresentationRect
+        /// What the window's layers may cover while a motion eases them.
+        let extent: PresentationRect
     }
 
     struct TransitionMetrics: Sendable, Equatable {
@@ -122,7 +125,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         let rect = output.logicalRect
         var shown: Set<UInt32> = []
         for window in windows where !occluded.contains(window.windowID) {
-            let frame = window.frame
+            let frame = window.extent
             let overlap = Self.overlapArea(
                 x: frame.x, y: frame.y, w: frame.w, h: frame.h,
                 rx: rect.x, ry: rect.y, rw: rect.width, rh: rect.height)
@@ -201,7 +204,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     ) {
         guard !window.presentationActor.targetMatches(finalRect) else { return }
         defer {
-            window.beginPresentationTileAnimation(
+            window.beginTileMotion(
                 finalRect: finalRect,
                 slotGeneration: slotGeneration)
             RenderBridge.requestFrame(server: server, forWindowID: window.id)
@@ -318,7 +321,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func cancelTransitionsForSessionLock() {
         for window in server.windows.windows
         where window.source != .lock && window.presentationActor.transition != nil {
-            window.presentationActor.cancelTileAnimation()
+            window.presentationActor.cancelTileMotion()
             _ = finishTransition(
                 window: window,
                 preserveScene: !window.hasActiveClosingFade())
@@ -333,7 +336,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         where window.currentOutputID == outputID
             && window.presentationActor.transition != nil
         {
-            window.presentationActor.cancelTileAnimation()
+            window.presentationActor.cancelTileMotion()
             _ = finishTransition(
                 window: window,
                 preserveScene: !window.hasActiveClosingFade())
@@ -349,7 +352,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func shutdown() {
         let windows = server.windows.windows
         for window in windows {
-            window.presentationActor.cancelTileAnimation()
+            window.presentationActor.cancelTileMotion()
             if window.presentationActor.transition != nil {
                 _ = finishTransition(
                     window: window,
@@ -644,27 +647,15 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         return BackgroundEffectRegions(rects: rects, wholeSurface: false)
     }
 
-    /// One presentation frame for the output predicted to present at
-    /// `predictedPresentNs`: publish the back-to-front z-order of the scene-visible
-    /// windows, then advance + author each window's eased layout. The compositor
-    /// owns the timeline AND the frame — it eases the PRESENTED frame (position +
-    /// size) toward the tile target at the display rate, scaling the client's buffer
-    /// onto it, independent of the client's commit cadence.
-    ///
-    /// Ordering is output-independent — every output composes the same compositor
-    /// root. The spring is sampled fresh per
-    /// output (closed-form, no integration state), so multiple per-frame calls are
-    /// safe. Returns whether any geometry, tile-overlay, or closing opacity can
-    /// still change, so the frame loop keeps requesting frames.
+    /// One frame for `outputID`, aimed at `predictedPresentNs`: publish the
+    /// back-to-front z-order of the scene-visible windows, then author each
+    /// window's model layout. Motion is layer animation: a tile move authors its
+    /// springs once, a close authors its fade once, and every output's renderer
+    /// evaluates them at that output's own target. Returns whether a transition
+    /// still waits on the main thread — a rested motion on its client's buffer,
+    /// or a finished close on its retirement — so the frame loop keeps running.
     @discardableResult
     func authorFrame(outputID: UInt64, predictedPresentNs: UInt64) -> Bool {
-        // Refresh this output's predicted-present clock; the spring samples it.
-        // Hardware frame-request arming stays in the reactor.
-        if let display = server.layout.display(id: outputID) {
-            display.predictedPresentNs = predictedPresentNs
-        }
-        let presentSeconds = Double(predictedPresentNs) / 1_000_000_000
-
         // Session-lock filtering: while a lock is active, only ext-session-lock
         // surfaces are authored into the window scene. This is an efficiency measure,
         // NOT the security boundary — it covers only the window-scene authority, not
@@ -685,26 +676,59 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         for window in windows {
             let surfaceID = UInt64(window.surfaceObjectId)
             guard surfaceID != 0 else { continue }
+            if window.hasActiveClosingFade() {
+                if window.closingFadeFinished() {
+                    if !finishTransition(window: window, preserveScene: false) {
+                        anyInFlight = true
+                    }
+                    continue
+                }
+                if let generation = window.unauthoredClosingFade() {
+                    window.markClosingFadeAuthored()
+                    authoring("fade out closing window", surfaceID: surfaceID) {
+                        try author.fadeOut(
+                            surfaceID: surfaceID,
+                            duration: PresentationTiming.closingFadeSeconds
+                        ) { [weak self, weak window] _ in
+                            guard let self, let window else { return }
+                            window.noteClosingFadeFinished(generation: generation)
+                            RenderBridge.requestFrame(server: self.server, forWindowID: window.id)
+                        }
+                    }
+                }
+            }
             let hadTileTransition: Bool
             if case .tile = window.presentationActor.transition {
                 hadTileTransition = true
             } else {
                 hadTileTransition = false
             }
-            let tileInFlight = window.advanceTileAnimation(
-                presentTimeSeconds: presentSeconds)
-            let closingInFlight = window.advanceClosingFade(
-                presentTimeSeconds: presentSeconds)
-            if tileInFlight || closingInFlight {
-                anyInFlight = true
+            let tileInFlight = window.settleTileMotion(atNanoseconds: predictedPresentNs)
+            if tileInFlight { anyInFlight = true }
+            let transition: WindowLayoutTransition
+            if let generation = window.unauthoredTileMotion() {
+                window.markTileMotionAuthored()
+                transition = .spring(
+                    Self.tileSpring,
+                    onRest: { [weak self, weak window] _ in
+                        guard let self, let window else { return }
+                        window.noteTileMotionRested(generation: generation)
+                        RenderBridge.requestFrame(server: self.server, forWindowID: window.id)
+                    })
+            } else if tileInFlight || window.hasActiveClosingFade() {
+                // A motion or a close in flight runs to its end.
+                transition = .model
+            } else {
+                transition = .immediate
             }
-            let presented = window.currentAnimatedRect()
-            // Push the surface's output membership from its presented frame (the
-            // router emits wl_surface.enter/leave + preferred scale) and update the
-            // managed window's dominant output. Idempotent, so the redundant per-
-            // output calls of this walk collapse to one diff.
+            let model = window.targetRenderRect()
+            let extent = window.sceneExtent()
+            // Push the surface's output membership from everything its layers may
+            // cover (the router emits wl_surface.enter/leave + preferred scale) and
+            // update the managed window's dominant output. Idempotent, so the
+            // redundant per-output calls of this walk collapse to one diff.
             updateSurfaceMembership(
-                window: window, x: presented.x, y: presented.y, w: presented.w, h: presented.h)
+                window: window, x: extent.x, y: extent.y, w: extent.w, h: extent.h)
             let base = window.logicalSize()
             let buffer = window.committedBufferSize
             let offset = window.contentOffsetInSlot
@@ -712,11 +736,10 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             let authored = authoring("apply window layout", surfaceID: surfaceID) {
                 try author.applyLayout(
                     surfaceID: surfaceID,
-                    // The eased PRESENTED outer frame (root authored crisp at this size).
-                    frame: GeometryRect(
-                        x: presented.x, y: presented.y, width: presented.w, height: presented.h),
+                    // The model outer frame (root authored crisp at this size).
+                    frame: GeometryRect(x: model.x, y: model.y, width: model.w, height: model.h),
                     // The client's committed visible extent — the only layer carrying the
-                    // presented/base scale, so it settles to identity.
+                    // model/base scale, so it settles to identity.
                     baseSize: GeometrySize(width: max(1, base.w), height: max(1, base.h)),
                     // The full committed buffer, shifted by the negated geometry origin so
                     // the visible sub-rect aligns with the content viewport.
@@ -728,22 +751,12 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                         right: insets.right),
                     chromeFocused: window.id == focusedID,
                     windowOpacity: window.windowPresentationOpacity(),
-                    overlayOpacity: window.transitionOverlayOpacity())
+                    overlayOpacity: window.transitionOverlayOpacity(),
+                    transition: transition)
             }
             if authored {
-                if window.hasActiveClosingFade(), !closingInFlight {
-                    if !finishTransition(
-                        window: window,
-                        preserveScene: false)
-                    {
-                        anyInFlight = true
-                    }
-                    continue
-                }
                 if hadTileTransition, !tileInFlight,
-                    !finishTransition(
-                        window: window,
-                        preserveScene: true)
+                    !finishTransition(window: window, preserveScene: true)
                 {
                     anyInFlight = true
                 }
@@ -752,10 +765,17 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                         windowID: window.id,
                         surfaceID: window.surfaceObjectId,
                         source: window.source.rawValue,
-                        frame: presented))
+                        frame: model,
+                        extent: extent))
             }
         }
         pendingWindowsByOutput[outputID] = authoredWindows.reversed()
         return anyInFlight
     }
+
+    /// The tiling spring as layer-animation parameters.
+    private static let tileSpring = WindowSpring(
+        mass: PresentationTiming.tileSpringMass,
+        stiffness: PresentationTiming.tileSpringStiffness,
+        damping: PresentationTiming.tileSpringDamping)
 }

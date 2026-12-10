@@ -103,6 +103,37 @@ import Testing
         #expect(ahead != behind)
     }
 
+    @Test func anAxisThatFinishesLeavesItsSiblingOnItsOwnCurve() {
+        let store = store()
+        // y settles within a fraction of a second; x is still travelling then.
+        let x = SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 10_000)
+        let y = SpringAnimation(keyPath: .positionY, fromValue: 0, toValue: 1)
+        store.addAnimation(
+            layerId: 1,
+            AnimationRecord(
+                id: AnimationID(raw: 1), layerId: 1, animation: .spring(x),
+                beginTimePending: true))
+        store.addAnimation(
+            layerId: 1,
+            AnimationRecord(
+                id: AnimationID(raw: 2), layerId: 1, animation: .spring(y),
+                beginTimePending: true))
+        var elapsed = 0.0
+        var xMovingWhenYFinished = false
+        while elapsed < 4 {
+            store.evaluateAnimations(atPresentationNs: ns(1.0 + elapsed))
+            let layer = store.snapshot().get(1)!
+            let xActive = layer.animations.contains { $0.keyPath == .positionX }
+            let yActive = layer.animations.contains { $0.keyPath == .positionY }
+            if !yActive, xActive { xMovingWhenYFinished = true }
+            guard xActive else { break }
+            let expected = Animation.spring(x).value(atElapsed: elapsed).components[0]
+            #expect(abs(layer.effectivePosition().x - expected) < 1e-2, "at \(elapsed)")
+            elapsed += 0.004
+        }
+        #expect(xMovingWhenYFinished)
+    }
+
     @Test func anInterruptingSpringKeepsValueAndVelocityContinuous() {
         let store = store()
         store.addAnimation(layerId: 1, spring(id: 1, to: 100))
