@@ -8,10 +8,30 @@ import (
 	"strings"
 	"time"
 
+	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 	"oras.land/oras-go/v2/registry/remote/retry"
 )
+
+// OpenRepository opens the product repository name with Client(credential).
+//
+// It keeps a dangling referrers index rather than deleting it. A registry
+// without the referrers API, GHCR among them, lists a manifest's referrers
+// through an index under a tag, and attaching a proof to a manifest that
+// already has one replaces that index. GHCR refuses manifest deletion through
+// the registry API, so deleting the replaced index would fail the publish;
+// the untagged index is unreachable and the registry's retention collects
+// it.
+func OpenRepository(name string, credential auth.CredentialFunc) (*remote.Repository, error) {
+	repository, err := remote.NewRepository(name)
+	if err != nil {
+		return nil, err
+	}
+	repository.Client = Client(credential)
+	repository.SkipReferrersGC = true
+	return repository, nil
+}
 
 // Client is the registry client every product command shares, authenticated
 // by credential when it writes. It rides out a registry's rate limit: a run

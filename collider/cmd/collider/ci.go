@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"oras.land/oras-go/v2/registry"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
 
@@ -102,18 +103,17 @@ func inspectProductCommand() *cobra.Command {
 // productRepository opens a product repository, anonymously unless the command
 // writes to it.
 func productRepository(name string, write bool) (*remote.Repository, error) {
-	repository, err := remote.NewRepository(name)
-	if err != nil {
-		return nil, err
-	}
 	var credential auth.CredentialFunc
 	if write {
+		reference, err := registry.ParseReference(name)
+		if err != nil {
+			return nil, err
+		}
 		username, password := os.Getenv("COLLIDER_REGISTRY_USER"), os.Getenv("COLLIDER_REGISTRY_TOKEN")
 		if username == "" || password == "" {
 			return nil, fmt.Errorf("publishing requires registry credentials")
 		}
-		credential = auth.StaticCredential(repository.Reference.Registry, auth.Credential{Username: username, Password: password})
+		credential = auth.StaticCredential(reference.Registry, auth.Credential{Username: username, Password: password})
 	}
-	repository.Client = product.Client(credential)
-	return repository, nil
+	return product.OpenRepository(name, credential)
 }
