@@ -378,8 +378,10 @@ func settings(values []Setting, platform Platform) []string {
 func (build Build) swiftFlags(module Module, chain toolchain, workspace string) []string {
 	flags := []string{"-swift-version", "6", "-g", "-debug-prefix-map", workspace + "=.", "-enable-testing"}
 	flags = append(flags, build.Configuration.Swift...)
-	if build.Configuration.Sanitizer != "" {
-		flags = append(flags, "-sanitize="+build.Configuration.Sanitizer)
+	// UBSan instruments C and C++; Swift checks its own undefined behavior
+	// at run time, and swiftc on Linux rejects -sanitize=undefined.
+	if sanitizer := build.Configuration.Sanitizer; sanitizer != "" && sanitizer != "undefined" {
+		flags = append(flags, "-sanitize="+sanitizer)
 	}
 	if module.Client {
 		flags = append(flags, "-package-name", "NucleusClient", "-strict-memory-safety", "-warnings-as-errors", "-Werror", "StrictLanguageFeatures")
@@ -484,7 +486,7 @@ func (build Build) compileSystem(root, directory string) (map[string]string, err
 }
 
 func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolchain, module Module, root, directory string, dependencies, paths []string, skia bool) (map[string]string, error) {
-	files, err := sourceFiles(root, module, ".swift")
+	files, err := build.sourceFiles(root, module, ".swift")
 	if err != nil {
 		return nil, err
 	}
@@ -610,7 +612,7 @@ func (build Build) checkPublicImports(module Module, path string) error {
 // under a module map: its own, or the one SwiftPM's conventions would
 // generate.
 func (build Build) compileC(ctx context.Context, env *task.Env, chain toolchain, module Module, root, directory string, dependencies, paths []string, skia bool) (map[string]string, error) {
-	files, err := sourceFiles(root, module, ".c", ".cpp", ".cc", ".m", ".mm")
+	files, err := build.sourceFiles(root, module, ".c", ".cpp", ".cc", ".m", ".mm")
 	if err != nil {
 		return nil, err
 	}
@@ -861,7 +863,7 @@ func (build Build) link(unit string) task.Task {
 				if err != nil {
 					return nil, err
 				}
-				files, err := sourceFiles(root, module, ".swift")
+				files, err := build.sourceFiles(root, module, ".swift")
 				if err != nil {
 					return nil, err
 				}
@@ -889,8 +891,8 @@ func (build Build) link(unit string) task.Task {
 func (build Build) members(unit string) []string { return build.Graph.members(unit) }
 
 // sanitizerLink instruments a link with the configuration's sanitizer: on
-// Linux, UBSan's handlers come from libubsan, which -sanitize does not
-// link; on macOS clang's own runtime carries them.
+// Linux, UBSan's handlers come from libubsan, which swiftc cannot link
+// through -sanitize; on macOS clang's own runtime carries them.
 func (build Build) sanitizerLink(swift bool) []string {
 	sanitizer := build.Configuration.Sanitizer
 	if sanitizer == "" {
@@ -901,6 +903,9 @@ func (build Build) sanitizerLink(swift bool) []string {
 		flags = []string{"-sanitize=" + sanitizer}
 	}
 	if sanitizer == "undefined" && build.Role == role.Linux {
+		if swift {
+			flags = nil
+		}
 		flags = append(flags, "-Xlinker", "-lubsan")
 	}
 	return flags
@@ -1012,7 +1017,7 @@ func (build Build) product(module Module) task.Task {
 			}
 			var args []string
 			compiler := chain.swiftc
-			files, err := sourceFiles(root, module, ".swift")
+			files, err := build.sourceFiles(root, module, ".swift")
 			if err != nil {
 				return nil, err
 			}
@@ -1023,7 +1028,7 @@ func (build Build) product(module Module) task.Task {
 				if err != nil {
 					return nil, err
 				}
-				if files, err = sourceFiles(root, module, ".c"); err != nil {
+				if files, err = build.sourceFiles(root, module, ".c"); err != nil {
 					return nil, err
 				}
 				args = append(cflags, build.sanitizerLink(false)...)
