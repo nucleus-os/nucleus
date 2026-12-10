@@ -223,6 +223,28 @@ private func run() throws -> Int32 {
         return 0
     }
 
+    // A compositor owns the session's Wayland socket before it reports
+    // readiness; the shell checks the environment the session gave it.
+    let waylandSocket = (unsafe String(cString: getenv("XDG_RUNTIME_DIR")!)) + "/" + waylandDisplay
+    if role == .compositor { _ = unsafe unlink(waylandSocket) }
+    let waylandListener = role == .compositor ? try PacketListener(path: waylandSocket) : nil
+    defer { _ = waylandListener }
+    if role == .shell, let command = unsafe getenv("NUCLEUS_SESSION_FIXTURE_COMMAND") {
+        let validation = Process()
+        validation.executableURL = URL(fileURLWithPath: unsafe String(cString: command))
+        validation.arguments = ["session", "--validate"]
+        let output = Pipe()
+        validation.standardOutput = output
+        validation.standardError = output
+        try validation.run()
+        validation.waitUntilExit()
+        let text = String(
+            decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        try writeText(
+            "status \(validation.terminationStatus)\n\(text)",
+            to: directory + "/shell-session-validation")
+    }
+
     let reporter = try SessionReadinessReporter.inherited(role: role)
     try reporter?.report(
         role == .compositor ? .compositorReady : .shellReady)

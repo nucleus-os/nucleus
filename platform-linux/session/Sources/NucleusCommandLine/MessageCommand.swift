@@ -5,16 +5,16 @@ import NucleusConfig
 import NucleusControlClient
 import NucleusControlProtocol
 
-// The `nucleus` command owns installed-product administration. `msg` remains a
-// thin client over the compositor control protocol. Native package managers
-// own installation and removal of optional product capabilities.
+// The `nucleus` command runs a session and controls the running one. `msg` is a
+// thin client over the session's control socket. Native package managers own
+// installation and removal of optional product capabilities.
 
 @main
 struct NucleusCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "nucleus",
-        abstract: "Control and administer a Nucleus OS installation.",
-        subcommands: [Message.self])
+        abstract: "Run and control a Nucleus session.",
+        subcommands: [Message.self, Session.self])
 }
 
 struct Message: ParsableCommand {

@@ -36,3 +36,14 @@ It also covers the shell's frame pacing under the presentation clocks of the
   rate, and stay idle, using no CPU, once their animations settle.
 - On two outputs, switching one output's workspace leaves the other output's
   bar responsive.
+
+And it closes the seat half of the session's process topology in the
+[runtime architecture](nucleus-runtime-architecture.md#session-processes):
+
+- `ps --forest` under the session shows `nucleus session` with
+  `dbus-daemon`, `NucleusCompositor`, and `NucleusShell` as its children,
+  and no other Nucleus process until the lock screen authenticates.
+- `nucleus session --validate`, run in a terminal the session launched,
+  reports that the environment matches the
+  [session contract](nucleus-session-contract.md), and a singleton app
+  already running in the parent desktop opens its window in Nucleus.

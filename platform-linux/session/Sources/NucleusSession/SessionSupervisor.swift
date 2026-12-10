@@ -16,6 +16,7 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
     case invalidReadiness(SessionProcessRole)
     case startupTimedOut(SessionProcessRole)
     case exitedRepeatedly(SessionProcessRole)
+    case busExited
     case interrupted(Int32)
 
     var description: String {
@@ -35,131 +36,38 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
             "\(role) did not become ready before the startup deadline"
         case .exitedRepeatedly(let role):
             "\(role) exited again within its relaunch window"
+        case .busExited:
+            "the session bus exited"
         case .interrupted(let signal):
             "session received signal \(signal)"
         }
     }
 }
 
-private struct SupervisorArguments {
-    var statusFile: String?
-    var configuration: SessionConfiguration
-    var shell: String
-    var compositor: [String]
-    var startupTimeoutMilliseconds: Int32 = 30_000
+/// What `nucleus session` runs: the children, their configuration, and how
+/// long each may take to report readiness.
+package struct SessionOptions {
+    /// Where the latest milestone is recorded as text lines:
+    /// `milestone=<name>`, `role=<name>`, and for a failure
+    /// `reason=<description>`.
+    package var statusFile: String?
+    package var configuration: SessionConfiguration
+    /// The shell executable, which a third-party shell replaces.
+    package var shell: String
+    /// The compositor command and its arguments.
+    package var compositor: [String]
+    package var startupTimeoutMilliseconds: Int32 = 30_000
 
-    static func parse(_ arguments: [String]) throws -> SupervisorArguments {
-        var statusFile: String?
-        let defaults = SessionConfiguration.defaults
-        var outputScale = defaults.outputScale
-        var enableVulkanValidation = defaults.enableVulkanValidation
-        var traceProtocol = defaults.traceProtocol
-        var traceDrmDemand = defaults.traceDrmDemand
-        var drmDevicePath = defaults.drmDevicePath
-        var wallpaperPath = defaults.wallpaperPath
-        var xwaylandExecutablePath = defaults.xwaylandExecutablePath
-        func value(after index: Int) throws -> String {
-            guard index + 1 < arguments.count else {
-                throw SupervisorFailure.usage(Self.usage)
-            }
-            return arguments[index + 1]
-        }
-        var shell: String?
-        var startupTimeoutMilliseconds: Int32 = 30_000
-        var index = 1
-        while index < arguments.count {
-            switch arguments[index] {
-            case "--status-file":
-                guard index + 1 < arguments.count else {
-                    throw SupervisorFailure.usage(Self.usage)
-                }
-                index += 1
-                statusFile = arguments[index]
-            case "--shell":
-                guard index + 1 < arguments.count else {
-                    throw SupervisorFailure.usage(Self.usage)
-                }
-                index += 1
-                shell = arguments[index]
-            case "--output-scale":
-                guard let scale = Double(try value(after: index)) else {
-                    throw SupervisorFailure.usage("--output-scale must be a number")
-                }
-                outputScale = scale
-                index += 1
-            case "--vulkan-validation":
-                enableVulkanValidation = true
-            case "--trace-protocol":
-                traceProtocol = true
-            case "--trace-drm-demand":
-                traceDrmDemand = true
-            case "--drm-device":
-                drmDevicePath = try value(after: index)
-                index += 1
-            case "--wallpaper":
-                wallpaperPath = try value(after: index)
-                index += 1
-            case "--xwayland":
-                xwaylandExecutablePath = try value(after: index)
-                index += 1
-            case "--startup-timeout-seconds":
-                guard index + 1 < arguments.count,
-                    let seconds = Int32(arguments[index + 1]),
-                    seconds > 0,
-                    seconds <= 600
-                else {
-                    throw SupervisorFailure.usage(
-                        "--startup-timeout-seconds must be between 1 and 600")
-                }
-                index += 1
-                startupTimeoutMilliseconds = seconds * 1_000
-            case "--":
-                let compositor = Array(arguments.dropFirst(index + 1))
-                guard let shell, !shell.isEmpty, !compositor.isEmpty
-                else {
-                    throw SupervisorFailure.usage(Self.usage)
-                }
-                let configuration: SessionConfiguration
-                do {
-                    configuration = try SessionConfiguration(
-                        outputScale: outputScale,
-                        enableVulkanValidation: enableVulkanValidation,
-                        traceProtocol: traceProtocol,
-                        traceDrmDemand: traceDrmDemand,
-                        drmDevicePath: drmDevicePath,
-                        wallpaperPath: wallpaperPath,
-                        xwaylandExecutablePath: xwaylandExecutablePath)
-                } catch {
-                    throw SupervisorFailure.usage(
-                        "invalid session configuration: \(error)")
-                }
-                return SupervisorArguments(
-                    statusFile: statusFile,
-                    configuration: configuration,
-                    shell: shell,
-                    compositor: compositor,
-                    startupTimeoutMilliseconds: startupTimeoutMilliseconds)
-            case "-h", "--help":
-                throw SupervisorFailure.usage(Self.usage)
-            default:
-                throw SupervisorFailure.usage(Self.usage)
-            }
-            index += 1
-        }
-        throw SupervisorFailure.usage(Self.usage)
+    package init(
+        statusFile: String?, configuration: SessionConfiguration, shell: String,
+        compositor: [String], startupTimeoutMilliseconds: Int32 = 30_000
+    ) {
+        self.statusFile = statusFile
+        self.configuration = configuration
+        self.shell = shell
+        self.compositor = compositor
+        self.startupTimeoutMilliseconds = startupTimeoutMilliseconds
     }
-
-    static let usage = """
-        usage: nucleus-session-supervisor [--status-file PATH] [SESSION OPTIONS] [--startup-timeout-seconds N] --shell PATH -- COMMAND [ARGS...]
-
-        session options:
-          --output-scale N
-          --vulkan-validation  --trace-protocol  --trace-drm-demand
-          --drm-device PATH  --wallpaper PATH  --xwayland PATH
-
-        The status file holds the latest milestone as text lines:
-          milestone=<name>, role=<name>, and for a failure reason=<description>.
-        """
 }
 
 /// A child process and the pidfd that becomes readable when it exits. The
@@ -240,59 +148,6 @@ private struct SessionStatusPublisher {
     }
 }
 
-private final class SupervisorSessionRuntime {
-    private let ownedDirectory: String?
-
-    private init(ownedDirectory: String?) {
-        self.ownedDirectory = ownedDirectory
-    }
-
-    static func prepare() throws -> SupervisorSessionRuntime {
-        let environment = ProcessInfo.processInfo.environment
-        if let supplied = environment["NUCLEUS_SESSION_RUNTIME_DIR"] {
-            guard environment["XDG_RUNTIME_DIR"] == supplied else {
-                throw SupervisorFailure.usage(
-                    "NUCLEUS_SESSION_RUNTIME_DIR must equal XDG_RUNTIME_DIR")
-            }
-            return SupervisorSessionRuntime(ownedDirectory: nil)
-        }
-
-        guard let parent = environment["XDG_RUNTIME_DIR"],
-            parent.hasPrefix("/"), !parent.isEmpty
-        else {
-            throw SupervisorFailure.usage(
-                "XDG_RUNTIME_DIR is required")
-        }
-        let sessionID =
-            environment["NUCLEUS_SESSION_ID"]
-            ?? String(getpid())
-        guard !sessionID.isEmpty, !sessionID.contains("/") else {
-            throw SupervisorFailure.usage(
-                "NUCLEUS_SESSION_ID must not contain '/'")
-        }
-        let directory = parent + "/nucleus-" + sessionID
-        guard unsafe mkdir(directory, 0o700) == 0 else {
-            throw SupervisorFailure.system(
-                "creating the session runtime directory", errno)
-        }
-        guard unsafe setenv("XDG_RUNTIME_DIR", directory, 1) == 0,
-            unsafe setenv(
-                "NUCLEUS_SESSION_RUNTIME_DIR", directory, 1) == 0,
-            unsafe setenv("NUCLEUS_SESSION_ID", sessionID, 1) == 0
-        else {
-            try? FileManager.default.removeItem(atPath: directory)
-            throw SupervisorFailure.system(
-                "exporting the session runtime directory", errno)
-        }
-        return SupervisorSessionRuntime(ownedDirectory: directory)
-    }
-
-    func removeOwnedDirectory() {
-        guard let ownedDirectory else { return }
-        try? FileManager.default.removeItem(atPath: ownedDirectory)
-    }
-}
-
 /// What the supervisor's main-actor wait returned.
 private enum SupervisorEvent {
     case readable(LinuxPollResult)
@@ -302,11 +157,16 @@ private enum SupervisorEvent {
 }
 
 @MainActor
-private final class SessionSupervisor {
+/// The root of a Nucleus session: it starts the session bus, the compositor,
+/// and the shell, publishes the configuration to the children and serves the
+/// control socket, relaunches a child that exits, and stops everything on a
+/// signal or a failure it cannot recover from.
+package final class SessionSupervisor {
     /// A shell or compositor that exits again within this long of its last
     /// relaunch ends the session rather than relaunching in a loop.
     private static let relaunchWindowNanoseconds: UInt64 = 10_000_000_000
     private static let signalToken: UInt64 = 1
+    private static let busToken: UInt64 = 1 << 59
     private static let readinessTokenBit: UInt64 = 1 << 62
     private static let childReadinessDescriptor: Int32 = 198
     private static let childConfigurationDescriptor: Int32 = 197
@@ -317,7 +177,9 @@ private final class SessionSupervisor {
     private static let shellPolicyDescriptor: Int32 = 193
     private static let shellWaylandDescriptor: Int32 = 194
 
-    private let arguments: SupervisorArguments
+    private let arguments: SessionOptions
+    private let environment: SessionEnvironment
+    private var bus: SessionBus?
     private let statusPublisher: SessionStatusPublisher
     private let signalDescriptor: Int32
     private let reactor: LinuxHostReactor
@@ -328,14 +190,12 @@ private final class SessionSupervisor {
     private var controlHost: SessionControlHost?
     private var lastRelaunchNanoseconds: [SessionProcessRole: UInt64] = [:]
     private var nextChildSerial: UInt64 = 2
-    /// Whether the session completed its first startup; exits after it are
-    /// judged by the relaunch bound.
-    private var sessionReady = false
 
     /// Blocks the session's signals and opens the descriptor that reads them.
     /// Call before any thread starts, so every thread inherits the mask.
-    init(arguments: SupervisorArguments) throws {
+    package init(options arguments: SessionOptions, environment: SessionEnvironment) throws {
         self.arguments = arguments
+        self.environment = environment
         statusPublisher = SessionStatusPublisher(path: arguments.statusFile)
 
         let descriptor = nucleus_session_create_signal_fd()
@@ -353,24 +213,25 @@ private final class SessionSupervisor {
 
     isolated deinit { _ = close(signalDescriptor) }
 
-    func run() async -> Int32 {
+    /// Run the session until it ends; its exit status.
+    package func run() async -> Int32 {
         let status = await supervise()
         await reactor.shutdown()
+        environment.removeRuntimeDirectory()
         return status
     }
 
     private func supervise() async -> Int32 {
         var children: [SupervisedChild] = []
         do {
-            let sessionRuntime = try SupervisorSessionRuntime.prepare()
-            defer { sessionRuntime.removeOwnedDirectory() }
-            if unsafe getenv("WAYLAND_DISPLAY") == nil {
-                guard unsafe setenv("WAYLAND_DISPLAY", "wayland-0", 1) == 0
-                else {
-                    throw SupervisorFailure.system(
-                        "selecting the session Wayland socket", errno)
-                }
+            let bus = try SessionBus(
+                runtimeDirectory: environment.runtimeDirectory,
+                configFile: ProcessInfo.processInfo.environment["NUCLEUS_DBUS_SESSION_CONFIG"])
+            self.bus = bus
+            guard unsafe setenv("DBUS_SESSION_BUS_ADDRESS", bus.address, 1) == 0 else {
+                throw SupervisorFailure.system("exporting the session bus address", errno)
             }
+            log("session bus ready pid=\(bus.processID)")
             let renderConfigurationPair = try SessionChannel.socketPair()
             let shellConfigurationPair = try SessionChannel.socketPair()
             let renderControlPair = try SessionChannel.socketPair()
@@ -390,7 +251,7 @@ private final class SessionSupervisor {
             var shellPolicyAttachments = ShellPolicyAttachmentChannel(
                 owning: shellPolicyAttachmentPair.1)
             let controlHost = try SessionControlHost(
-                socketDirectory: try createControlSocketDirectory(),
+                socketDirectory: environment.runtimeDirectory,
                 configuration: configurationHost,
                 elevatedCapability: elevatedPair.0)
             self.controlHost = controlHost
@@ -437,104 +298,113 @@ private final class SessionSupervisor {
                 monitoring: children)
             try statusPublisher.publish(shellReady)
             log("shell ready pid=\(shell.processID)")
-            sessionReady = true
+            children = [compositor, shell]
+            var exit = try await waitForSessionExit(children)
             while true {
-                children = [compositor, shell]
-                let unexpectedExit = try await waitForSessionExit(children)
-                switch unexpectedExit.role {
-                case .compositor:
-                    try noteRelaunch(of: .compositor)
-                    log("render server exited; replacing owner")
-                    // Replace the shell generation so its policy and
-                    // configuration channels belong to the new render-server
-                    // generation. Its Wayland connection is ordinary.
-                    await terminate([shell])
-                    children = []
-                    let configPair = try SessionChannel.socketPair()
-                    configurationHost.attach(
-                        .renderServerSubscriber, descriptor: configPair.0)
-                    let shellConfigPair = try SessionChannel.socketPair()
-                    configurationHost.attach(
-                        .shellSubscriber, descriptor: shellConfigPair.0)
-                    let controlPair = try SessionChannel.socketPair()
-                    controlHost.attachRenderServer(controlPair.0)
-                    let attachmentPair = try SessionChannel.socketPair()
-                    shellPolicyAttachments = ShellPolicyAttachmentChannel(
-                        owning: attachmentPair.1)
-                    compositor = try spawn(
-                        role: .compositor,
-                        command: arguments.compositor,
-                        inheritedDescriptors: [
-                            InheritedDescriptor(
-                                source: configPair.1,
-                                target: Self.childConfigurationChannelDescriptor,
-                                argument:
-                                    ConfigurationClientChannel
-                                    .descriptorArgument),
-                            InheritedDescriptor(
-                                source: controlPair.1,
-                                target: Self.renderServerControlDescriptor,
-                                argument:
-                                    RenderServerControlChannel
-                                    .descriptorArgument),
-                            InheritedDescriptor(
-                                source: attachmentPair.0,
-                                target:
-                                    Self.compositorShellPolicyAttachmentDescriptor,
-                                argument:
-                                    ShellPolicyAttachmentChannel
-                                    .descriptorArgument),
-                        ])
-                    children = [compositor]
-                    let ready = try await waitForReadiness(
-                        compositor,
-                        milestone: .compositorReady,
-                        monitoring: children)
-                    try statusPublisher.publish(ready)
-                    let capability = dup(elevatedAuthority)
-                    guard capability >= 0 else {
-                        throw SupervisorFailure.system(
-                            "duplicating shell control capability", errno)
-                    }
-                    shell = try spawnShell(
-                        configurationDescriptor: shellConfigPair.1,
-                        elevatedDescriptor: capability,
-                        attachments: shellPolicyAttachments)
-                    children = [
-                        compositor, shell,
-                    ]
-                    let shellReady = try await waitForReadiness(
-                        shell,
-                        milestone: .shellReady,
-                        monitoring: children)
-                    try statusPublisher.publish(shellReady)
-                case .shell:
-                    try noteRelaunch(of: .shell)
-                    log("shell exited; replacing shell process")
-                    let configPair = try SessionChannel.socketPair()
-                    configurationHost.attach(.shellSubscriber, descriptor: configPair.0)
-                    let capability = dup(elevatedAuthority)
-                    guard capability >= 0 else {
-                        throw SupervisorFailure.system(
-                            "duplicating shell control capability", errno)
-                    }
-                    shell = try spawnShell(
-                        configurationDescriptor: configPair.1,
-                        elevatedDescriptor: capability,
-                        attachments: shellPolicyAttachments)
-                    children = [
-                        compositor, shell,
-                    ]
-                    let ready = try await waitForReadiness(
-                        shell,
-                        milestone: .shellReady,
-                        monitoring: [
+                do {
+                    switch exit.role {
+                    case .compositor:
+                        try noteRelaunch(of: .compositor)
+                        log("render server exited; replacing owner")
+                        // Replace the shell generation so its policy and
+                        // configuration channels belong to the new render-server
+                        // generation. Its Wayland connection is ordinary.
+                        await terminate([shell])
+                        children = []
+                        let configPair = try SessionChannel.socketPair()
+                        configurationHost.attach(
+                            .renderServerSubscriber, descriptor: configPair.0)
+                        let shellConfigPair = try SessionChannel.socketPair()
+                        configurationHost.attach(
+                            .shellSubscriber, descriptor: shellConfigPair.0)
+                        let controlPair = try SessionChannel.socketPair()
+                        controlHost.attachRenderServer(controlPair.0)
+                        let attachmentPair = try SessionChannel.socketPair()
+                        shellPolicyAttachments = ShellPolicyAttachmentChannel(
+                            owning: attachmentPair.1)
+                        compositor = try spawn(
+                            role: .compositor,
+                            command: arguments.compositor,
+                            inheritedDescriptors: [
+                                InheritedDescriptor(
+                                    source: configPair.1,
+                                    target: Self.childConfigurationChannelDescriptor,
+                                    argument:
+                                        ConfigurationClientChannel
+                                        .descriptorArgument),
+                                InheritedDescriptor(
+                                    source: controlPair.1,
+                                    target: Self.renderServerControlDescriptor,
+                                    argument:
+                                        RenderServerControlChannel
+                                        .descriptorArgument),
+                                InheritedDescriptor(
+                                    source: attachmentPair.0,
+                                    target:
+                                        Self.compositorShellPolicyAttachmentDescriptor,
+                                    argument:
+                                        ShellPolicyAttachmentChannel
+                                        .descriptorArgument),
+                            ])
+                        children = [compositor]
+                        let ready = try await waitForReadiness(
+                            compositor,
+                            milestone: .compositorReady,
+                            monitoring: children)
+                        try statusPublisher.publish(ready)
+                        let capability = dup(elevatedAuthority)
+                        guard capability >= 0 else {
+                            throw SupervisorFailure.system(
+                                "duplicating shell control capability", errno)
+                        }
+                        shell = try spawnShell(
+                            configurationDescriptor: shellConfigPair.1,
+                            elevatedDescriptor: capability,
+                            attachments: shellPolicyAttachments)
+                        children = [
                             compositor, shell,
-                        ])
-                    try statusPublisher.publish(ready)
-                case .supervisor:
-                    throw SupervisorFailure.childExited(
-                        unexpectedExit.role, unexpectedExit.status)
+                        ]
+                        let shellReady = try await waitForReadiness(
+                            shell,
+                            milestone: .shellReady,
+                            monitoring: children)
+                        try statusPublisher.publish(shellReady)
+                    case .shell:
+                        try noteRelaunch(of: .shell)
+                        log("shell exited; replacing shell process")
+                        let configPair = try SessionChannel.socketPair()
+                        configurationHost.attach(.shellSubscriber, descriptor: configPair.0)
+                        let capability = dup(elevatedAuthority)
+                        guard capability >= 0 else {
+                            throw SupervisorFailure.system(
+                                "duplicating shell control capability", errno)
+                        }
+                        shell = try spawnShell(
+                            configurationDescriptor: configPair.1,
+                            elevatedDescriptor: capability,
+                            attachments: shellPolicyAttachments)
+                        children = [
+                            compositor, shell,
+                        ]
+                        let ready = try await waitForReadiness(
+                            shell,
+                            milestone: .shellReady,
+                            monitoring: [
+                                compositor, shell,
+                            ])
+                        try statusPublisher.publish(ready)
+                    case .supervisor:
+                        throw SupervisorFailure.childExited(
+                            exit.role, exit.status)
+                    }
+                    children = [compositor, shell]
+                    exit = try await waitForSessionExit(children)
+                } catch SupervisorFailure.childExited(let role, let status)
+                    where role == .compositor || role == .shell
+                {
+                    // A child exited while a relaunch was starting the session
+                    // again; the relaunch policy handles it like any exit.
+                    exit = UnexpectedSessionExit(role: role, status: status)
                 }
             }
         } catch SupervisorFailure.interrupted(let signal) {
@@ -546,7 +416,6 @@ private final class SessionSupervisor {
             await terminateSession(children)
             return 128 + signal
         } catch {
-            let error = classify(error)
             log("\(error)")
             try? statusPublisher.publish(
                 SessionReadinessMessage(
@@ -568,19 +437,6 @@ private final class SessionSupervisor {
             throw SupervisorFailure.exitedRepeatedly(role)
         }
         lastRelaunchNanoseconds[role] = now
-    }
-
-    /// A shell or compositor that exits again during the relaunch that
-    /// replaced it, while the replacement session starts, exited within its
-    /// relaunch window: the same failure as exiting after the relaunch.
-    private func classify(_ error: any Error) -> any Error {
-        guard sessionReady,
-            case SupervisorFailure.childExited(let role, _) = error,
-            role == .shell || role == .compositor,
-            let last = lastRelaunchNanoseconds[role],
-            Self.monotonicNanoseconds() - last < Self.relaunchWindowNanoseconds
-        else { return error }
-        return SupervisorFailure.exitedRepeatedly(role)
     }
 
     private func failureReason(_ error: any Error) -> SessionFailureReason {
@@ -608,6 +464,8 @@ private final class SessionSupervisor {
             return .compositorStartupTimedOut
         case .startupTimedOut(.shell):
             return .shellStartupTimedOut
+        case .busExited:
+            return .sessionBusExited
         case .usage, .system, .channel, .interrupted,
             .childExited(.supervisor, _),
             .readinessClosed(.supervisor),
@@ -688,45 +546,6 @@ private final class SessionSupervisor {
         return IssuedShellSession(
             policy: policy.1,
             wayland: wayland[1])
-    }
-
-    private func createControlSocketDirectory() throws -> String {
-        let environment = ProcessInfo.processInfo.environment
-        guard let runtime = environment["XDG_RUNTIME_DIR"],
-            runtime.hasPrefix("/"), !runtime.isEmpty
-        else {
-            throw SupervisorFailure.usage(
-                "XDG_RUNTIME_DIR is required for the control socket")
-        }
-        if environment["NUCLEUS_SESSION_RUNTIME_DIR"] == runtime {
-            return runtime
-        }
-        let sessionID =
-            environment["NUCLEUS_SESSION_ID"]
-            ?? environment["WAYLAND_DISPLAY"]
-            ?? "wayland-0"
-        guard !sessionID.isEmpty, !sessionID.contains("/") else {
-            throw SupervisorFailure.usage(
-                "NUCLEUS_SESSION_ID must not contain '/'")
-        }
-        let nucleus = runtime + "/nucleus"
-        let session = nucleus + "/" + sessionID
-        for directory in [nucleus, session] {
-            if unsafe mkdir(directory, 0o700) != 0, errno != EEXIST {
-                throw SupervisorFailure.system(
-                    "creating control socket directory", errno)
-            }
-            var metadata = stat()
-            guard unsafe lstat(directory, &metadata) == 0,
-                metadata.st_uid == geteuid(),
-                metadata.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
-                metadata.st_mode & 0o077 == 0
-            else {
-                throw SupervisorFailure.usage(
-                    "control socket directory is not owner-only: \(directory)")
-            }
-        }
-        return session
     }
 
     private struct InheritedDescriptor {
@@ -981,6 +800,12 @@ private final class SessionSupervisor {
                     token: child.serial, fileDescriptor: child.exitDescriptor,
                     events: Int16(POLLIN)))
         }
+        if let bus {
+            interests.append(
+                LinuxReactorInterest(
+                    token: Self.busToken, fileDescriptor: bus.exitDescriptor,
+                    events: Int16(POLLIN)))
+        }
         while true {
             let now = Self.monotonicNanoseconds()
             if let deadline, now >= deadline { return .deadline }
@@ -1015,6 +840,7 @@ private final class SessionSupervisor {
             for child in children {
                 if let status = child.reap() { return .exited(child, status: status) }
             }
+            if let bus, bus.reap() { throw SupervisorFailure.busExited }
             if let readinessResult { return .readable(readinessResult) }
             if batch.didReachDeadline, let deadline,
                 Self.monotonicNanoseconds() >= deadline
@@ -1125,6 +951,7 @@ private final class SessionSupervisor {
     private func terminateSession(_ children: [SupervisedChild]) async {
         controlHost?.revokePublicAccess()
         await terminate(children)
+        bus?.terminate()
     }
 
     private static func monotonicNanoseconds() -> UInt64 {
@@ -1135,18 +962,6 @@ private final class SessionSupervisor {
     }
 
     private func log(_ message: String) {
-        NucleusLogger(subsystem: "session-supervisor").info(message)
+        NucleusLogger(subsystem: "session").info(message)
     }
-}
-
-do {
-    let arguments = try SupervisorArguments.parse(CommandLine.arguments)
-    let supervisor = try SessionSupervisor(arguments: arguments)
-    LinuxMainRunLoop.run { await supervisor.run() }
-} catch SupervisorFailure.usage(let usage) {
-    print(usage)
-    exit(CommandLine.arguments.contains("--help") ? 0 : 64)
-} catch {
-    NucleusLogger(subsystem: "session-supervisor").error("\(error)")
-    exit(1)
 }

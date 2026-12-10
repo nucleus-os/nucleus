@@ -51,20 +51,10 @@ verification below.
    every report names every failure and what it blocked, so one red run
    shows every breakage.
 
-### Compositor and render foundations
-
-These execute first, in this order: each fixes a defect class the Ubuntu
-developer machine checks exposed, and later platform work builds on them.
-
-1. The [session consolidation plan](session-consolidation-plan.md): the Linux
-   session as `nucleus session`, the compositor, the shell, and the PAM
-   helper, with configuration and control in the session process and bounded
-   relaunch.
-
 ### Color
 
-Apple-tier color on desktop monitors follows the compositor and render
-foundations, whose output owner it builds on.
+Apple-tier color on desktop monitors builds on the compositor's output
+owner.
 
 1. The [color management plan](color-management-plan.md): tagged colors and
    images, composition in extended sRGB, each output characterized from EDID

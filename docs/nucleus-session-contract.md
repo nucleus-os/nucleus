@@ -4,7 +4,7 @@
 
 Every process launched by Nucleus must resolve session-scoped Linux
 coordinates to the Nucleus session, not to the parent desktop session. The
-compositor consumes this environment; the launcher or user unit constructs it.
+compositor consumes this environment; `nucleus session` constructs it.
 
 This keeps singleton applications from redirecting a Nucleus launch request to
 an already-running parent-session instance before the process ever connects to
@@ -14,28 +14,28 @@ Nucleus's Wayland socket.
 
 | Key | Owner | Contract |
 | --- | --- | --- |
-| `XDG_RUNTIME_DIR` | Launcher/unit | Points at a Nucleus-private runtime directory under the user's runtime root. The compositor places its Wayland socket in this directory. |
+| `XDG_RUNTIME_DIR` | `nucleus session` | Points at a Nucleus-private runtime directory under the user's runtime root. The compositor places its Wayland socket in this directory. |
 | `WAYLAND_DISPLAY` | Compositor | Set after `runtimeListenAuto` chooses the socket name. Nucleus-launched children inherit it. |
 | `WAYLAND_SOCKET` | Compositor child handoff only | Unset for normal launched clients unless a privileged protocol child is handed a preconnected fd. |
 | `DISPLAY` | XWayland manager | Set only after the XWayland display slot is reserved. |
-| `XAUTHORITY` | Launcher/unit | Cleared unless a future XWayland authority file is intentionally generated for the Nucleus session. |
-| `DBUS_SESSION_BUS_ADDRESS` | Launcher/unit | Points at the Nucleus-private session bus. Sharing the parent user bus breaks the session-isolation invariant. |
-| `DBUS_STARTER_ADDRESS` | Launcher/unit | Cleared for launched children unless a D-Bus activation child specifically needs it. |
-| `DBUS_STARTER_BUS_TYPE` | Launcher/unit | Cleared for launched children unless a D-Bus activation child specifically needs it. |
-| `XDG_CONFIG_HOME` | Launcher/unit | Points at the Nucleus app config root. |
-| `XDG_DATA_HOME` | Launcher/unit | Points at the Nucleus app data root. |
-| `XDG_STATE_HOME` | Launcher/unit | Points at the Nucleus app state root. |
-| `XDG_CACHE_HOME` | Launcher/unit | Points at the Nucleus app cache root. |
-| `GIT_CONFIG_GLOBAL` | Launcher/unit | Preserved when already set. Otherwise points at the live parent global git config when that file exists, preferring `$HOME/.config/git/config` and falling back to `$HOME/.gitconfig`. |
-| `PIPEWIRE_RUNTIME_DIR` | Launcher/unit | Cleared first, then set to the parent runtime directory only when the parent PipeWire socket exists. |
-| `PIPEWIRE_REMOTE` | Launcher/unit | Cleared first, then set when PipeWire is shared. Existing parent value is preserved; otherwise defaults to `pipewire-0`. |
-| `PULSE_SERVER` | Launcher/unit | Cleared first, then set when the parent PulseAudio-compatible socket exists. Existing parent value is preserved; otherwise defaults to the parent runtime socket. |
-| `XDG_SESSION_TYPE` | Launcher/unit/compositor | `wayland` for Nucleus compositor sessions. |
-| `XDG_CURRENT_DESKTOP` | Launcher/unit | `Nucleus:Wayland`. |
-| `XDG_SESSION_DESKTOP` | Launcher/unit | `Nucleus`. |
-| `DESKTOP_SESSION` | Launcher/unit | `Nucleus`. |
+| `XAUTHORITY` | `nucleus session` | Cleared unless a future XWayland authority file is intentionally generated for the Nucleus session. |
+| `DBUS_SESSION_BUS_ADDRESS` | `nucleus session` | Points at the Nucleus-private session bus. Sharing the parent user bus breaks the session-isolation invariant. |
+| `DBUS_STARTER_ADDRESS` | `nucleus session` | Cleared for launched children unless a D-Bus activation child specifically needs it. |
+| `DBUS_STARTER_BUS_TYPE` | `nucleus session` | Cleared for launched children unless a D-Bus activation child specifically needs it. |
+| `XDG_CONFIG_HOME` | `nucleus session` | Points at the Nucleus app config root. |
+| `XDG_DATA_HOME` | `nucleus session` | Points at the Nucleus app data root. |
+| `XDG_STATE_HOME` | `nucleus session` | Points at the Nucleus app state root. |
+| `XDG_CACHE_HOME` | `nucleus session` | Points at the Nucleus app cache root. |
+| `GIT_CONFIG_GLOBAL` | `nucleus session` | Preserved when already set. Otherwise points at the live parent global git config when that file exists, preferring `$HOME/.config/git/config` and falling back to `$HOME/.gitconfig`. |
+| `PIPEWIRE_RUNTIME_DIR` | `nucleus session` | Cleared first, then set to the parent runtime directory only when the parent PipeWire socket exists. |
+| `PIPEWIRE_REMOTE` | `nucleus session` | Cleared first, then set when PipeWire is shared. Existing parent value is preserved; otherwise defaults to `pipewire-0`. |
+| `PULSE_SERVER` | `nucleus session` | Cleared first, then set when the parent PulseAudio-compatible socket exists. Existing parent value is preserved; otherwise defaults to the parent runtime socket. |
+| `XDG_SESSION_TYPE` | `nucleus session`/compositor | `wayland` for Nucleus compositor sessions. |
+| `XDG_CURRENT_DESKTOP` | `nucleus session` | `Nucleus:Wayland`. |
+| `XDG_SESSION_DESKTOP` | `nucleus session` | `Nucleus`. |
+| `DESKTOP_SESSION` | `nucleus session` | `Nucleus`. |
 
-`NUCLEUS_SESSION_ID` identifies the launcher/session-manager instance.
+`NUCLEUS_SESSION_ID` identifies the session instance.
 `NUCLEUS_SESSION_RUNTIME_DIR` mirrors the canonical Nucleus runtime directory
 after validation. Launched app commands may not override either value.
 
@@ -49,12 +49,13 @@ Explicitly set session-control paths are validated as supplied. An empty
 `NUCLEUS_SESSION_ID`, `NUCLEUS_SESSION_RUNTIME_DIR`, or
 `NUCLEUS_SESSION_STATE_ROOT` is invalid rather than being treated as unset.
 
-When `NUCLEUS_SESSION_RUNTIME_DIR` is set, the launcher treats that directory as
-externally owned. It must already exist, and the launcher leaves it in place.
+When `NUCLEUS_SESSION_RUNTIME_DIR` is set, `nucleus session` treats that
+directory as externally owned. It must already exist, and the session leaves
+it in place.
 This is the systemd `RuntimeDirectory=` path. If `NUCLEUS_SESSION_ID` is also
 set, it must match the runtime basename after the `nucleus-` prefix. If only
-`NUCLEUS_SESSION_RUNTIME_DIR` is set, the launcher derives `NUCLEUS_SESSION_ID`
-from that basename. When it is not set, the launcher
+`NUCLEUS_SESSION_RUNTIME_DIR` is set, the session derives `NUCLEUS_SESSION_ID`
+from that basename. When it is not set, the session
 owns the default `$XDG_RUNTIME_DIR/nucleus-$NUCLEUS_SESSION_ID` path, removes
 any stale directory there before startup, and removes the recreated directory on
 exit.
@@ -70,10 +71,12 @@ must be real directories, not symlinks.
 
 ## Ownership Boundary
 
-The launcher or user unit owns:
+`nucleus session`, with the systemd unit's runtime directory when it runs
+under one, owns:
 
 - creating the private runtime directory
-- starting or selecting the private session bus
+- starting the private session bus, a `dbus-daemon` it supervises at
+  `$NUCLEUS_SESSION_RUNTIME_DIR/bus`; the bus exiting ends the session
 - creating persistent or ephemeral XDG roots
 - passing parent audio service coordinates through explicit service env vars
 - passing live parent git configuration through `GIT_CONFIG_GLOBAL`
@@ -92,15 +95,15 @@ The compositor owns:
 - setting `WAYLAND_DISPLAY` after the socket name is known
 - setting `DISPLAY` through the XWayland manager
 - running compositor-owned protocol infrastructure such as XWayland
-- validating that a launcher-provided `XDG_RUNTIME_DIR` is an existing
+- validating that a session-provided `XDG_RUNTIME_DIR` is an existing
   `nucleus-<id>` directory and matches `NUCLEUS_SESSION_RUNTIME_DIR` /
   `NUCLEUS_SESSION_ID` when those variables are present
 
-The compositor does not own launcher/session-manager policy. The installed
-launcher and native supervisor are the production session entrypoint.
+The compositor does not own session-manager policy. `nucleus session` is the
+production session entrypoint.
 
 Runtime policy is a fixed same-build `SessionConfiguration` created by
-`collider run`, forwarded through `nucleus-session`, and inherited by both
+`collider run`, parsed by `nucleus session`, and inherited by both
 native children from a supervisor-owned descriptor. Scale, present policy, DRM
 selection, Vulkan validation, diagnostics, and wallpaper selection are members
 of that one record. The environment remains responsible only for standard
@@ -140,7 +143,7 @@ model and must be opt-in.
 A valid session proves these checks inside a Nucleus-launched terminal:
 
 ```sh
-nucleus-session-validate
+nucleus session --validate
 ```
 
 End-to-end verification requires a parent-session singleton app to already be

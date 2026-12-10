@@ -1,9 +1,8 @@
 # Distributed actors plan
 
-Status: active. Phase 1 is next, after the
-[session consolidation plan](session-consolidation-plan.md); its Phases 3
-through 5 are rewritten for the topology that plan leaves before Phase 3
-starts.
+Status: active. Phase 1 is next; Phases 3 through 5 are rewritten for the
+session's [process topology](nucleus-runtime-architecture.md#session-processes)
+before Phase 3 starts.
 
 ## Invariant
 

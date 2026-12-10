@@ -1,6 +1,6 @@
 // Package devruntime builds the Linux development runtime that collider run
-// launches: the session, its services, the compositor, and the shell, in
-// the prefix layout nucleus-session expects.
+// launches: the nucleus command, the compositor, the shell, and the PAM
+// helper, in the prefix layout nucleus session expects.
 package devruntime
 
 import (
@@ -20,7 +20,7 @@ import (
 
 const recipe = identity.Module + "/internal/devruntime"
 
-// sessionPackage holds the session launcher and its host integration.
+// sessionPackage holds the session's host integration.
 const sessionPackage = "compositor/packages/session"
 
 // executable is a runtime module and where the prefix holds it.
@@ -29,21 +29,15 @@ type executable struct{ module, path string }
 var executables = []executable{
 	{"NucleusCompositor", "bin/NucleusCompositor"},
 	{"NucleusShell", "bin/NucleusShell"},
-	{"NucleusControlCLI", "bin/nucleus"},
-	{"NucleusSessionSupervisor", "libexec/NucleusSessionSupervisor"},
+	{"NucleusCommandLine", "bin/nucleus"},
 	{"NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
 }
 
 // sessionFiles are copied from the session package into the prefix.
-var sessionFiles = []struct {
-	source, path string
-	executable   bool
-}{
-	{"nucleus-session", "bin/nucleus-session", true},
-	{"nucleus-session-validate", "bin/nucleus-session-validate", true},
-	{"nucleus@.service", "share/nucleus/host-integration/systemd/nucleus@.service.in", false},
-	{"nucleus-wayland.desktop", "share/nucleus/host-integration/wayland/nucleus.desktop.in", false},
-	{"nucleus.pam.in", "share/nucleus/host-integration/pam/nucleus.pam.in", false},
+var sessionFiles = []struct{ source, path string }{
+	{"nucleus@.service", "share/nucleus/host-integration/systemd/nucleus@.service.in"},
+	{"nucleus-wayland.desktop", "share/nucleus/host-integration/wayland/nucleus.desktop.in"},
+	{"nucleus.pam.in", "share/nucleus/host-integration/pam/nucleus.pam.in"},
 }
 
 // Selection is how a runtime is built.
@@ -190,11 +184,7 @@ func Tasks(s Selection, skia string, tools []string) ([]task.Task, error) {
 				}
 			}
 			for _, f := range sessionFiles {
-				mode := os.FileMode(0644)
-				if f.executable {
-					mode = 0755
-				}
-				if err := install(filepath.Join(env.Workspace, sessionPackage, f.source), filepath.Join(stage, f.path), mode); err != nil {
+				if err := install(filepath.Join(env.Workspace, sessionPackage, f.source), filepath.Join(stage, f.path), 0644); err != nil {
 					return nil, err
 				}
 			}

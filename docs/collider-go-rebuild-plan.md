@@ -506,7 +506,7 @@ and the thread-sanitizer harness lanes with stop-on-first-report options and
 the checkout's leak suppressions. `benchmark.core` and `benchmark.linux` build
 release executables and keep their measurements as a `results` output keyed
 by the products they measured. `runtime[.debug][.tracy][.<sanitizer>]`
-builds the session's seven products into the prefix `nucleus-session`
+builds the session's four executables into the prefix `nucleus session`
 expects, and `collider run` starts that session on the seat, under Valgrind,
 the validation layer, or a sanitizer on request. `collider run --profile`
 adds `tracy.receivers`, built from the Tracy gitlink with CPM's sources

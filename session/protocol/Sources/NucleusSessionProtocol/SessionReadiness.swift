@@ -50,6 +50,9 @@ public enum SessionFailureReason:
     /// The shell exited again within its relaunch window of its last
     /// relaunch, so the supervisor ended the session rather than relaunch it.
     case shellExitedRepeatedly = 11
+    /// The session's private D-Bus daemon exited, which ends the session:
+    /// every child depends on its bus.
+    case sessionBusExited = 12
 
     public var description: String {
         switch self {
@@ -70,6 +73,7 @@ public enum SessionFailureReason:
             "compositor exited again within its relaunch window"
         case .shellExitedRepeatedly:
             "shell exited again within its relaunch window"
+        case .sessionBusExited: "the session bus exited"
         }
     }
 }

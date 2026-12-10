@@ -35,7 +35,7 @@ func runCommand() *cobra.Command {
 		Use:   "run [-- COMPOSITOR-ARGUMENTS...]",
 		Short: "Build the development runtime and run a Nucleus session on this seat",
 		Long: "Resolve the Linux development runtime for the selected build, as build " +
-			"does, then start nucleus-session from it on this machine's DRM device, " +
+			"does, then start nucleus session from it on this machine's DRM device, " +
 			"with the compositor as its child. Run it from a free virtual terminal, " +
 			"not inside another Wayland or X11 session. --profile builds the runtime " +
 			"with Tracy, records the session with Tracy's capture tool, and summarizes " +

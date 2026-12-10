@@ -24,8 +24,8 @@ This document is a current architecture reference, not an implementation diary.
 ## Runtime graph
 
 ```text
-nucleus-session
-  └─ nucleus-session-supervisor
+nucleus session
+       ├─ dbus-daemon (the session's private bus)
        ├─ NucleusCompositor
        │    ├─ Wayland server and desktop policy
        │    ├─ Nucleus render server
@@ -40,7 +40,38 @@ nucleus-session
             └─ graphics broker and display host
 ```
 
-The supervisor starts the compositor first, waits for typed physical-presentation readiness, then starts the shell and selected installed capabilities. The base runtime has no Android binaries or declaration; the architecture-matched `nucleus-android` native package contributes its declaration through the external capability registry. Required child failure retires the complete session. Shutdown proceeds from optional services to shell to compositor so producers stop before consumers disappear.
+`nucleus session` starts the private bus, then the compositor, waits for typed physical-presentation readiness, then the shell and selected installed capabilities. The base runtime has no Android binaries or declaration; the architecture-matched `nucleus-android` native package contributes its declaration through the external capability registry. Required child failure retires the complete session. Shutdown proceeds from optional services to shell to compositor so producers stop before consumers disappear.
+
+### Session processes
+
+A session is three long-running processes and one short-lived helper. A
+process boundary buys privilege separation, fault isolation that a restart
+can use, a different lifetime, or a part a third party replaces; a boundary
+that only separates responsibilities is a module boundary instead.
+
+| Executable | Lifetime | Owns |
+|---|---|---|
+| `nucleus` | `nucleus session` runs for the whole session; `nucleus msg` runs once | The session: its environment, private bus, children, readiness, the user's configuration, and the control socket. `nucleus msg` is the control client. |
+| `NucleusCompositor` | The session, relaunched by `nucleus session` | DRM, Wayland, and the desktop model |
+| `NucleusShell` | Relaunched by `nucleus session` | The bar, launcher, notifications, and lock screen |
+| `NucleusShellPamHelper` | One authentication | PAM, whose modules are arbitrary system code |
+
+- **The compositor is apart from everything else.** It holds DRM master and
+  every client dies with it, so it never parses configuration, manages
+  processes, or serves the control socket.
+- **The shell is apart from the compositor.** The compositor is
+  shell-agnostic, and a third-party shell replaces the first-party one over
+  Wayland alone.
+- **The session process is the root.** It outlives both children, so it
+  relaunches either; it holds a connection to each, so it serves their
+  configuration and the control socket itself, from the one reactor wait on
+  the main run loop that also watches its children and its bus. There is no
+  broker process and no attachment protocol between processes it owns.
+- **The PAM helper is apart from the shell.** A PAM module that hangs or
+  crashes ends one authentication, never the shell holding the lock screen.
+- **Relaunch is bounded.** A shell or compositor that exits again within ten
+  seconds of its last relaunch, including during the relaunch itself, ends
+  the session with its typed reason; so does the private bus exiting.
 
 ## Package graph
 
@@ -188,7 +219,7 @@ The compositor's contracts to clients:
 
 ## Session and configuration
 
-The launcher owns XDG roots, the private runtime directory, private session bus, standard environment coordinates, and immutable launch configuration. The compositor owns the Wayland socket and display state. The shell receives no privileged Wayland identity.
+`nucleus session` owns XDG roots, the private runtime directory, private session bus, standard environment coordinates, and immutable launch configuration. The compositor owns the Wayland socket and display state. The shell receives no privileged Wayland identity.
 
 The configuration service, which the session process hosts, is the only reader/writer of the user desktop JSON document. It validates `NucleusConfiguration` and publishes typed render-server and shell projections with epoch/generation identity. Invalid reloads preserve the last valid generation.
 
@@ -211,7 +242,7 @@ configurability: the definition is not a rebranding switch.
 |---|---|
 | Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
 | Other source or binary contracts (`NucleusConfig`, `NucleusControlProtocol`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
-| User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, `nucleus-session`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
+| User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
 | Developer tools (`collider` and its packages) | Their own product contract. |
 | Internal implementation | Domain names (`RuntimeInstallation`, `SessionCapability`), never a product prefix to show ownership. |
 | Specification and upstream names (XDG, D-Bus, Wayland, Vulkan) | Preserved exactly. |
@@ -314,8 +345,7 @@ owner of every direct dependency, and the installed host requirements derive
 from the same source as staging.
 
 The runtime layout is the relocatable generation-based tree. Host integration
-is a separate payload beside it: the session launcher and validator, immutable
-systemd user-unit, Wayland-session, and PAM templates, and machine-readable
+is a separate payload beside it: immutable systemd user-unit, Wayland-session, and PAM templates, and machine-readable
 host requirements. PAM authentication requires the dedicated `nucleus`
 service with no fallback to `login`. Distribution adapters (Debian/Ubuntu,
 RPM-family, Arch-family) render those templates and declare only runtime

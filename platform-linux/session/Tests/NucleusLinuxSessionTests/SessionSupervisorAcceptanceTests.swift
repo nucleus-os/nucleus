@@ -6,9 +6,10 @@ import NucleusIPCTransport
 import NucleusSessionProtocol
 import Testing
 
+/// A session that `nucleus session` runs with fixture children, in a
+/// directory that stands in for the login's runtime directory and home.
 private final class SupervisorFixture {
     let directory: URL
-    let supervisor: URL
     let controlCLI: URL
     let child: URL
     let statusFile: URL
@@ -19,12 +20,9 @@ private final class SupervisorFixture {
     init(configuration: SessionConfiguration = .defaults) throws {
         let products = URL(fileURLWithPath: CommandLine.arguments[0])
             .deletingLastPathComponent()
-        let supervisor = products.appendingPathComponent(
-            "NucleusSessionSupervisor")
         let child = products.appendingPathComponent("NucleusSessionFixture")
         let controlCLI = products.appendingPathComponent("nucleus")
-        guard FileManager.default.isExecutableFile(atPath: supervisor.path),
-            FileManager.default.isExecutableFile(atPath: child.path),
+        guard FileManager.default.isExecutableFile(atPath: child.path),
             FileManager.default.isExecutableFile(atPath: controlCLI.path)
         else {
             throw CocoaError(.fileNoSuchFile)
@@ -32,11 +30,12 @@ private final class SupervisorFixture {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent(
                 "nucleus-session-acceptance-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(
-            at: directory.appendingPathComponent("config/nucleus"),
-            withIntermediateDirectories: true)
+        for path in ["home", "state/config/nucleus"] {
+            try FileManager.default.createDirectory(
+                at: directory.appendingPathComponent(path),
+                withIntermediateDirectories: true)
+        }
         self.directory = directory
-        self.supervisor = supervisor
         self.controlCLI = controlCLI
         self.child = child
         self.statusFile = directory.appendingPathComponent("status")
@@ -53,10 +52,10 @@ private final class SupervisorFixture {
         startupTimeoutSeconds: Int = 3
     ) throws -> Process {
         let process = Process()
-        process.executableURL = supervisor
+        process.executableURL = controlCLI
         process.arguments =
             [
-                "--status-file", statusFile.path,
+                "session", "--status-file", statusFile.path,
             ] + configurationArguments + [
                 "--startup-timeout-seconds", String(startupTimeoutSeconds),
                 "--shell", child.path,
@@ -66,8 +65,10 @@ private final class SupervisorFixture {
         environment["NUCLEUS_SESSION_FIXTURE_DIRECTORY"] = directory.path
         environment["NUCLEUS_SESSION_FIXTURE_COMPOSITOR_MODE"] = compositorMode
         environment["NUCLEUS_SESSION_FIXTURE_SHELL_MODE"] = shellMode
+        environment["NUCLEUS_SESSION_FIXTURE_COMMAND"] = controlCLI.path
         environment["XDG_RUNTIME_DIR"] = directory.path
-        environment["XDG_CONFIG_HOME"] = directory.appendingPathComponent("config").path
+        environment["HOME"] = directory.appendingPathComponent("home").path
+        environment["NUCLEUS_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path
         environment["NUCLEUS_SESSION_ID"] = sessionID
         process.environment = environment
         let log = directory.appendingPathComponent("supervisor.log")
@@ -168,7 +169,7 @@ private final class SupervisorFixture {
     /// Replace the session's configuration document, as an editor saves it.
     func writeConfiguration(_ source: String) throws {
         try Data(source.utf8).write(
-            to: directory.appendingPathComponent("config/nucleus/config.json"),
+            to: directory.appendingPathComponent("state/config/nucleus/config.json"),
             options: .atomic)
     }
 
@@ -187,6 +188,11 @@ private final class SupervisorFixture {
             usleep(10_000)
         }
         return nil
+    }
+
+    /// What `nucleus session` logged so far.
+    var sessionLog: String {
+        (try? String(contentsOf: path("supervisor.log"), encoding: .utf8)) ?? "<unavailable>"
     }
 
     func remove() {
@@ -761,7 +767,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(fixture.waitForText("compositor-live-configuration") == edited)
         #expect(fixture.waitForText("shell-live-configuration") == edited)
         #expect(try fixture.processID("compositor") != compositorPID)
-        #expect(process.isRunning)
+        #expect(process.isRunning, "\(fixture.sessionLog)")
     }
 
     @Test(arguments: [
@@ -786,6 +792,34 @@ private func processIsGone(_ processID: pid_t) -> Bool {
             (try? String(contentsOf: fixture.path("supervisor.log"), encoding: .utf8)) ?? ""
         let starts = log.split(separator: "\n").filter { $0.contains("spawned \(role) pid=") }
         #expect(starts.count == 2, "\(role) started \(starts.count) times")
+    }
+
+    @Test func launchedClientsSeeTheSessionContract() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        #expect(
+            fixture.waitForText("shell-session-validation")
+                == "status 0\nnucleus session: the environment matches the session contract\n")
+    }
+
+    @Test func theSessionBusExitingEndsTheSession() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        let runtime = fixture.path("nucleus-\(fixture.sessionID)")
+        #expect(FileManager.default.fileExists(atPath: runtime.appendingPathComponent("bus").path))
+
+        _ = kill(try fixture.announcedProcessID(after: "session bus ready pid="), SIGKILL)
+
+        try #require(waitForExit(process, iterations: 1_000), "the session ended")
+        #expect(process.terminationStatus == 1)
+        #expect(fixture.status()?["reason"] == "the session bus exited")
+        #expect(!FileManager.default.fileExists(atPath: runtime.path))
     }
 
     @Test func supervisorSignalRetiresBothProcessGroups() throws {

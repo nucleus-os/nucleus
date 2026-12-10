@@ -107,11 +107,11 @@ independently of pointer focus.
 
 ## The shell process
 
-`nucleus-session` constructs the isolated login environment and delegates both
-native children to `nucleus-session-supervisor`. The launcher creates one
-validated, immutable session configuration and the supervisor sends the same
-binary record to each child over a private inherited descriptor. Runtime policy
-does not come from ambient `NUCLEUS_*` strings.
+`nucleus session` constructs the isolated login environment, starts its
+private bus, and supervises both native children. It creates one validated,
+immutable session configuration and sends the same binary record to each
+child over a private inherited descriptor. Runtime policy does not come from
+ambient `NUCLEUS_*` strings.
 
 The supervisor launches the shell only after the compositor completes a real
 KMS presentation. Shell readiness means every live output has configured

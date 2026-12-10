@@ -167,7 +167,7 @@ Flags:
 
 ## `collider run`
 
-Resolve the Linux development runtime for the selected build, as build does, then start nucleus-session from it on this machine's DRM device, with the compositor as its child. Run it from a free virtual terminal, not inside another Wayland or X11 session. --profile builds the runtime with Tracy, records the session with Tracy's capture tool, and summarizes the capture under .nucleus/profiles.
+Resolve the Linux development runtime for the selected build, as build does, then start nucleus session from it on this machine's DRM device, with the compositor as its child. Run it from a free virtual terminal, not inside another Wayland or X11 session. --profile builds the runtime with Tracy, records the session with Tracy's capture tool, and summarizes the capture under .nucleus/profiles.
 
 Usage: `collider run [-- COMPOSITOR-ARGUMENTS...] [flags]`
 

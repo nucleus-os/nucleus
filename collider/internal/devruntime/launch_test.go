@@ -14,9 +14,9 @@ func TestCommandLaunchesTheCompositorThroughTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--output-scale", "1.5", "--vulkan-validation",
+	want := []string{"session", "--output-scale", "1.5", "--vulkan-validation",
 		"--xwayland", "/usr/bin/Xwayland", "--", "/prefix/bin/NucleusCompositor", "--extra"}
-	if path != "/prefix/bin/nucleus-session" || !slices.Equal(args, want) {
+	if path != "/prefix/bin/nucleus" || !slices.Equal(args, want) {
 		t.Fatalf("got %s %q", path, args)
 	}
 	launch.Valgrind = "/logs/valgrind.log"
