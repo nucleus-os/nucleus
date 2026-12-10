@@ -34,12 +34,14 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   no version fields and no magic bytes. Add either only for a concrete need you
   state beside it: independently deployed endpoints, or a parser that must
   resynchronize or tell formats apart. Persisted state migrates once or resets.
-- Swift visibility follows the consumer: `public` only for the supported
-  external products (`Nucleus`, `NucleusDesktop`, `NucleusEngine`,
-  `NucleusFoundation`, `NucleusSessionProtocol`),
-  `package` for first-party cross-module API, `internal` or narrower otherwise.
-  Facades re-export with `@_exported import`. No SPI for tests or first-party
-  code.
+- Swift visibility follows the consumer: `public` only in the public
+  frameworks, the supported products (`Nucleus`, `NucleusDesktop`,
+  `NucleusEngine`, `NucleusFoundation`, `NucleusSessionProtocol`) and the
+  modules they re-export, which Collider declares and whose interfaces it
+  verifies; `package` for first-party cross-module API; `internal` or
+  narrower otherwise. A public interface imports only public frameworks.
+  Facades re-export with `@_exported import`. No SPI for tests or
+  first-party code.
 - New or changed `public` API carries a doc comment in the same change: it is
   the SDK's published documentation. Update the SDK skill in the same change
   when it alters what the skill teaches.
