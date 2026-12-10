@@ -140,6 +140,21 @@ private final class SupervisorFixture {
     }
 
     /// The supervisor's status file: one `key=value` line per field.
+    /// The supervisor's status once it reaches `expected`, or its last status
+    /// when it does not within `iterations` polls: the supervisor writes it
+    /// after it handles a child's message, which can trail the child's own
+    /// side effects.
+    func waitForStatus(
+        _ expected: [String: String], iterations: Int = 500
+    ) -> [String: String]? {
+        for _ in 0..<iterations {
+            let current = status()
+            if current == expected || supervisorProcess?.isRunning == false { return current }
+            usleep(10_000)
+        }
+        return status()
+    }
+
     func status() -> [String: String]? {
         guard let text = try? String(contentsOf: statusFile, encoding: .utf8) else {
             return nil
@@ -279,7 +294,9 @@ private func processIsGone(_ processID: pid_t) -> Bool {
                 atPath: fixture.path("shell-pid").path))
         try fixture.release("compositor")
         #expect(fixture.waitForFile("shell-ready"))
-        #expect(fixture.status() == ["milestone": "shellReady", "role": "shell"])
+        #expect(
+            fixture.waitForStatus(["milestone": "shellReady", "role": "shell"])
+                == ["milestone": "shellReady", "role": "shell"])
 
         let compositorConfiguration = try String(
             contentsOf: fixture.path("compositor-configuration"),
