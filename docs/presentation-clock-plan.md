@@ -369,9 +369,12 @@ vblank it targets, and the compositor latches client commits there.
   frame. Later commits wait for the next one.
 - **The cursor moves on the input path.** Pointer motion that changes only
   the cursor commits the cursor plane alone, straight from the input event,
-  as macOS's WindowServer moves the hardware cursor. It does not wait for the
-  output's repaint deadline or a pending flip. A software cursor, drawn into
-  the composition, still follows the deadline.
+  as macOS's WindowServer moves the hardware cursor, without waiting for the
+  output's repaint deadline.
+  - Atomic KMS accepts one commit per CRTC in flight. While a flip is
+    pending, the newest cursor position commits as soon as that flip
+    completes, so cursor-only commits run at most once per refresh.
+  - A software cursor, drawn into the composition, follows the deadline.
 - **Dead code.** `DisplayLink`'s unused deadline, request, source, and
   deferred states are deleted. `SubmittedOutputFrame.targetPresentationNs` is
   read: a flip after its target records a missed frame for the output.
@@ -385,8 +388,9 @@ Gate:
   - a composition that overruns its deadline;
   - two outputs at different rates;
   - damage just before and just after a deadline;
-  - cursor motion while a flip is pending, which commits the cursor plane
-    without waiting for it.
+  - cursor motion on an idle output, which commits the cursor plane at once;
+  - cursor motion while a flip is pending, which commits the newest position
+    when the flip completes, once per refresh.
 - **Latency on hardware.** The `gpu-drm` lane and the seat checks measure
   damage-to-flip latency below two refreshes on an idle output.
 
