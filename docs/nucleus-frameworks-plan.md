@@ -253,10 +253,25 @@ and `Color`. Linux remains to be exercised on a Linux host.
 - **Release package optimization.** The release configuration adds
   `-allow-non-resilient-access` and `-package-cmo`, and its compiles key on
   the binary modules they import.
+- **Frameworks across compilers.** A host whose toolchain differs from the
+  declared one reuses the declared frameworks instead of rebuilding them.
+  Each framework product splits in two: its library, headers, and
+  interfaces, keyed by the declared toolchain and fetched from CI; and the
+  binary module this host compiles from the `.package.swiftinterface` with
+  its own compiler, with the Clang modules it rebuilds from the headers,
+  keyed by this host's toolchain and the interface's digest and kept in the
+  account cache. Clients compile against the local module and link the
+  declared library, which library evolution keeps ABI-compatible. A
+  framework whose interface does not compile under this host's compiler
+  builds locally as before, and the plan names the framework and the
+  failure. The same path is what Phase 7's binary SDK gives clients on a
+  newer Xcode, so this host exercises it on every build.
 
 Gate: an intentional ABI break in a public framework fails the release check
-naming the declaration, and passes once recorded; and the release benchmarks
-show no regression against Phase 2's baseline.
+naming the declaration, and passes once recorded; the release benchmarks
+show no regression against Phase 2's baseline; and a macOS host on a newer
+Xcode than the declared one builds and tests `NucleusApp` while executing
+no framework compile below it, only interface builds.
 
 ## Phase 6 — Cache compilation
 
