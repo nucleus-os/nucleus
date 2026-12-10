@@ -348,24 +348,23 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         frameClocks[id]?.target
     }
 
-    /// The earliest target among due surfaces: the presentation a render
-    /// pass now samples its animations at.
+    /// The earliest target among due surfaces: the presentation a scene's
+    /// per-frame work samples before its surfaces render.
     package var earliestDueTarget: FrameTarget? {
         frameClocks.values.compactMap(\.target)
             .min { $0.presentationNanoseconds < $1.presentationNanoseconds }
     }
 
-    /// Advance animations to `target`'s presentation and render every due surface
-    /// with damage. Each group in `ticking` is work that continues past this
+    /// Render every due surface with damage, each with the retained tree's
+    /// animations evaluated at that surface's own target, earliest first. A
+    /// surface without a clock yet presents as soon as it can. Each group in
+    /// `ticking` is work that continues past this
     /// frame, such as a running animation: when none of its surfaces
     /// presented, its first due surface asks its clock for the next tick, so
     /// the work advances at the rate the compositor shows it. Returns the
     /// surfaces that presented.
     @discardableResult
-    package func renderDueSurfaces(
-        target: FrameTarget,
-        ticking: [Set<UInt64>] = []
-    ) -> Set<UInt64> {
+    package func renderDueSurfaces(ticking: [Set<UInt64>] = []) -> Set<UInt64> {
         Trace.zone("shell.renderer.frame", color: Trace.Color.green) {
             if startupFrameDiagnosticsRemaining > 0 {
                 Self.log(
@@ -373,9 +372,17 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                         + "revision=\(core.store.revision) "
                         + "damage=\(core.store.hasPendingDamage)")
             }
-            core.store.tick(presentTimeNs: target.presentationNanoseconds)
+            let now = Self.monotonicNanoseconds()
+            let targets = presenters.keys.map { outputID in
+                (outputID, frameClocks[outputID].map(\.target) ?? .immediate(now))
+            }
             var postedOutputIDs = Set<UInt64>()
-            for (outputID, presenter) in presenters {
+            for (outputID, target) in targets.sorted(by: {
+                ($0.1?.presentationNanoseconds ?? .max) < ($1.1?.presentationNanoseconds ?? .max)
+            }) {
+                // A surface that is not due renders nothing this frame.
+                guard let target, let presenter = presenters[outputID] else { continue }
+                core.store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
                 if core.renderReady(backend: presenter) {
                     postedOutputIDs.insert(outputID)
                 }

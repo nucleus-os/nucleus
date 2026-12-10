@@ -253,8 +253,9 @@ package final class NucleusLinuxHost: PlatformAppHost {
         let renderer = desktop.renderer
         let due = controllers.values.filter { $0.needsFrame && $0.isDue(renderer) }
         guard !due.isEmpty else { return }
-        // One store tick serves every scene, at the earliest due target. A
-        // scene without a swapchain yet presents as soon as it can.
+        // Each scene's per-frame work samples the earliest due target; the
+        // renderer evaluates layer animations per surface at its own. A scene
+        // without a swapchain yet presents as soon as it can.
         let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
         let target =
             due.map { $0.target(renderer) ?? .immediate(now) }
@@ -269,7 +270,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
         }
         let ticking = controllers.values.filter(\.needsFrame)
             .compactMap(\.presentedOutputID).map { Set([$0]) }
-        renderer.renderDueSurfaces(target: target, ticking: ticking)
+        renderer.renderDueSurfaces(ticking: ticking)
         if renderer.deviceLost {
             stop(status: 1, "the Vulkan device was lost")
         }

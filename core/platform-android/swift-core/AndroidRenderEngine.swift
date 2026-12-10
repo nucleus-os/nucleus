@@ -115,7 +115,7 @@ final class AndroidRenderEngine {
             configuredGeneration = generation
         }
 
-        core.store.tick(presentTimeNs: UInt64(max(0, frameTimeNanos)))
+        core.store.evaluateAnimations(atPresentationNs: UInt64(max(0, frameTimeNanos)))
         if core.renderReady(backend: presenter) { return .posted }
         return .none
     }

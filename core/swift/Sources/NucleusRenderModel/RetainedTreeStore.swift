@@ -30,12 +30,7 @@ package final class RetainedTreeStore {
     /// term.
     package private(set) var presentDirty = false
 
-    /// The present time the last `tick` advanced to (seconds). Spring animations
-    /// integrate over `[previous, present]`, so the first tick after a record is
-    /// added starts from its begin time.
-    package private(set) var previousPresentTimeS: Double = 0
-
-    /// Accumulated animation lifecycle events (started on add, stopped on tick),
+    /// Accumulated animation lifecycle events (started on add, stopped on evaluation),
     /// for the producer feed's transaction-completion matching. Drained by
     /// `drainAnimationEvents`.
     package private(set) var animationEvents: [AnimationEvent] = []
@@ -92,8 +87,9 @@ package final class RetainedTreeStore {
                 continue
             }
             var node = MutableRef(&tree.layers.values[index])
-            node.value.addAnimation(record, events: &lifecycleEvents)
-            node.value.seedAnimationStartValue(record)
+            if !node.value.addAnimation(record, events: &lifecycleEvents) {
+                node.value.seedAnimationStartValue(record)
+            }
             node.value.damage.flags.property = true
         }
         for removal in txn.animationsRemoved {
@@ -165,18 +161,19 @@ package final class RetainedTreeStore {
         return false
     }
 
-    /// Advance every layer's in-flight animations to `presentTimeNs` (nanoseconds,
-    /// monotonic), applying interpolated values to presentation overrides, firing
-    /// completion events, and committing final values to the model. Marks property
-    /// damage on every node an animation touched so the frame loop renders it, and
-    /// sets `presentDirty` while animations remain active. Returns true when any
-    /// animation is still running. Mirrors `Composition.tickAnimations` →
-    /// `tickTreeToPresentTimeAndApplyWithSink`.
+    /// Evaluate every layer's in-flight animations at the presentation time
+    /// `presentationNs` (nanoseconds on the platform's presentation clock) of
+    /// the frame about to render, writing their values to presentation
+    /// overrides. An animation whose end that time passes commits its final
+    /// value to the model and fires its completion, so completion follows
+    /// the latest presentation any surface evaluated. Evaluation depends only
+    /// on the time, so each surface or output evaluates at its own target,
+    /// in any order. Marks property damage on every node an animation touched
+    /// so the frame renders it, and sets `presentDirty` while animations
+    /// remain active. Returns true when any animation is still running.
     @discardableResult
-    package func tick(presentTimeNs: UInt64) -> Bool {
-        let presentTimeS = Double(presentTimeNs) / 1_000_000_000.0
-        let previous = previousPresentTimeS
-        previousPresentTimeS = presentTimeS
+    package func evaluateAnimations(atPresentationNs presentationNs: UInt64) -> Bool {
+        let presentTimeS = Double(presentationNs) / 1_000_000_000.0
 
         var anyActive = false
         let firstNewEvent = animationEvents.count
@@ -186,10 +183,9 @@ package final class RetainedTreeStore {
         for index in Array(tree.layers.indices) {
             var node = MutableRef(&tree.layers.values[index])
             guard !node.value.animations.isEmpty else { continue }
-            let active = node.value.tickAnimations(
-                previousPresentTimeS: previous, presentTimeS: presentTimeS,
-                events: &animationEvents)
-            // The tick wrote presentation overrides / model values; mark the
+            let active = node.value.evaluateAnimations(
+                at: presentTimeS, events: &animationEvents)
+            // Evaluation wrote presentation overrides / model values; mark the
             // node dirty so the frame loop re-composites it.
             node.value.damage.flags.property = true
             if active { anyActive = true }
@@ -210,8 +206,10 @@ package final class RetainedTreeStore {
         guard let index = tree.layers.index(forKey: layerId) else { return }
         var node = MutableRef(&tree.layers.values[index])
         let firstNewEvent = animationEvents.count
-        node.value.addAnimation(record, events: &animationEvents)
-        if seedStartValue { node.value.seedAnimationStartValue(record) }
+        let replaced = node.value.addAnimation(record, events: &animationEvents)
+        // A replacing record keeps showing the replaced one's value until its
+        // first evaluation continues from it.
+        if seedStartValue && !replaced { node.value.seedAnimationStartValue(record) }
         node.value.damage.flags.property = true
         processAnimationLifecycle(Array(animationEvents[firstNewEvent...]))
         presentDirty = true

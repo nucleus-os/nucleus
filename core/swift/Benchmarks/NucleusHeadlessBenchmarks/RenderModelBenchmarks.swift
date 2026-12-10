@@ -321,7 +321,7 @@ private func animationCompletionWorkload(
             let started = store.drainAnimationEvents().reduce(into: 0) {
                 if case .started = $1 { $0 += 1 }
             }
-            _ = store.tick(presentTimeNs: 250_000_000)
+            _ = store.evaluateAnimations(atPresentationNs: 250_000_000)
             let terminalEvents = store.drainAnimationEvents()
             let stopped = terminalEvents.reduce(into: 0) {
                 if case .stopped = $1 { $0 += 1 }

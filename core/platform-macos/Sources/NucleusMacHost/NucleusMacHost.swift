@@ -35,7 +35,6 @@ package final class NucleusMacHost: PlatformAppHost {
     private let applicationDelegate: MacApplicationDelegate
     private var controllers: [SceneID: MacSceneController] = [:]
     private var nextOutputID: UInt64 = 1
-    private var lastLayerTickNanoseconds: UInt64 = 0
     private var colorScheme: MacColorScheme
     private var publicationObserver: CFRunLoopObserver?
     private var appearanceObservation: NSKeyValueObservation?
@@ -157,16 +156,12 @@ package final class NucleusMacHost: PlatformAppHost {
 
     // MARK: Frames
 
-    /// Advance the retained tree's layer animations to `time`, once per
-    /// presentation time across all windows. Display links on different screens
-    /// fire out of step, so the tree's clock only moves forward. Returns whether
+    /// Evaluate the retained tree's layer animations at a window's target
+    /// `time`. Display links on different screens target different
+    /// presentations, and each window renders at its own. Returns whether
     /// any layer animation is still running.
-    func advanceLayerAnimations(to time: UInt64) -> Bool {
-        guard time > lastLayerTickNanoseconds else {
-            return retainedStore.hasActiveAnimations
-        }
-        lastLayerTickNanoseconds = time
-        return retainedStore.tick(presentTimeNs: time)
+    func evaluateLayerAnimations(at time: UInt64) -> Bool {
+        retainedStore.evaluateAnimations(atPresentationNs: time)
     }
 
     /// Asynchronous render work (a decoded image) arrived: every window may

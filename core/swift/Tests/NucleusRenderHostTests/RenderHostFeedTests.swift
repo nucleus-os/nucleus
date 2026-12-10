@@ -76,16 +76,16 @@ import Testing
         #expect(store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() == 1)
         #expect(outcomes.isEmpty)
         // The animation begins at the first presentation that evaluates it.
-        _ = store.tick(presentTimeNs: 1_000_000_000)
+        _ = store.evaluateAnimations(atPresentationNs: 1_000_000_000)
         #expect(store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() == 1)
-        _ = store.tick(presentTimeNs: 1_500_000_000)
+        _ = store.evaluateAnimations(atPresentationNs: 1_500_000_000)
         let midpoint =
             store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() ?? -1
         #expect(abs(midpoint - 0.5) < 0.001)
         store.markPresented()
         #expect(outcomes.isEmpty, "an in-flight sample is not terminal")
 
-        _ = store.tick(presentTimeNs: 2_000_000_000)
+        _ = store.evaluateAnimations(atPresentationNs: 2_000_000_000)
         #expect(outcomes.isEmpty, "terminal evaluation still awaits presentation")
         store.markPresented()
         #expect(outcomes == [.completed])
@@ -420,8 +420,8 @@ import Testing
         #expect(store.snapshot().get(layer.id.rawValue)?.model.properties.opacity == 0)
         #expect(store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() == 1)
 
-        _ = store.tick(presentTimeNs: 1_000_000_000)
-        _ = store.tick(presentTimeNs: 1_500_000_000)
+        _ = store.evaluateAnimations(atPresentationNs: 1_000_000_000)
+        _ = store.evaluateAnimations(atPresentationNs: 1_500_000_000)
         let midpoint =
             store.snapshot().get(layer.id.rawValue)?.effectiveOpacity() ?? -1
         #expect(abs(midpoint - 0.5) < 0.001)

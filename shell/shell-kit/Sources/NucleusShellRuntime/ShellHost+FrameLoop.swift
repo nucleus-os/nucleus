@@ -169,7 +169,6 @@ extension ShellHost {
             renderWorkDue = true
         }
         let postedOutputIDs = engine.renderDueSurfaces(
-            target: target,
             ticking: renderWorkDue ? [engine.surfaceIDs] : [])
         if engine.deviceLost {
             writeErr(

@@ -116,7 +116,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                 predictedPresentationNanoseconds: time)
         }
         publish()
-        let layersAnimating = host.advanceLayerAnimations(to: time)
+        let layersAnimating = host.evaluateLayerAnimations(at: time)
         if presenter.isReadyToPresent(outputID) {
             _ = host.core.renderReady(backend: presenter)
             framePending = presenter.acquisitionFailed

@@ -39,12 +39,12 @@ import Testing
                 "opacity-seed")
             #expect(store.hasActiveAnimations, "opacity-active-before")
 
-            let active = store.tick(presentTimeNs: ns(0.5))
+            let active = store.evaluateAnimations(atPresentationNs: ns(0.5))
             #expect(active, "opacity-tick-active")
             #expect(approx(store.snapshot().get(1)?.effectiveOpacity() ?? -1, 0.5), "opacity-mid")
             #expect(store.hasPendingDamage, "opacity-tick-damage")
 
-            let stillActive = store.tick(presentTimeNs: ns(1.0))
+            let stillActive = store.evaluateAnimations(atPresentationNs: ns(1.0))
             #expect(!stillActive, "opacity-tick-done")
             #expect(!store.hasActiveAnimations, "opacity-inactive-after")
             // Final value committed to the model; override field cleared.
@@ -77,7 +77,7 @@ import Testing
                         SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 100))))
             var step = 0.016
             while step <= 4.0 {
-                store.tick(presentTimeNs: ns(step))
+                store.evaluateAnimations(atPresentationNs: ns(step))
                 step += 0.016
             }
             #expect(!store.hasActiveAnimations, "spring-settled")
@@ -102,12 +102,12 @@ import Testing
                             fromValue: Frame(left: 0, top: 0, right: 100, bottom: 100),
                             toValue: Frame(left: 10, top: 20, right: 110, bottom: 120),
                             duration: 1.0, timingFunction: .linear))))
-            store.tick(presentTimeNs: ns(0.5))
+            store.evaluateAnimations(atPresentationNs: ns(0.5))
             let pos = store.snapshot().get(1)?.effectivePosition() ?? Point2D(x: -1, y: -1)
             let b = store.snapshot().get(1)?.effectiveBounds() ?? Bounds(w: -1, h: -1)
             #expect(approx(pos.x, 5) && approx(pos.y, 10), "frame-mid-position")
             #expect(approx(b.w, 100) && approx(b.h, 100), "frame-mid-bounds")
-            store.tick(presentTimeNs: ns(1.0))
+            store.evaluateAnimations(atPresentationNs: ns(1.0))
             let mp = store.snapshot().get(1)?.model.properties
             #expect(
                 approx(mp?.position.x ?? -1, 10) && approx(mp?.position.y ?? -1, 20),
@@ -133,11 +133,11 @@ import Testing
             #expect(
                 store.snapshot().get(1)?.presentation.override_?.transform != nil,
                 "transform-seeded")
-            store.tick(presentTimeNs: ns(0.5))
+            store.evaluateAnimations(atPresentationNs: ns(0.5))
             // Halfway: scaleX ~1.5 → matrix m[0] ~1.5 (column-major sx at index 0).
             let m = store.snapshot().get(1)?.presentation.override_?.transform?.m
             #expect(m != nil && approx(m![0], 1.5), "transform-mid-scale")
-            store.tick(presentTimeNs: ns(1.0))
+            store.evaluateAnimations(atPresentationNs: ns(1.0))
             #expect(!store.hasActiveAnimations, "transform-done")
             // Transform components never commit to the model; on completion the
             // override transform collapses away.
@@ -155,7 +155,7 @@ import Testing
                     id: AnimationID(raw: 5), layerId: 1,
                     animation: .spring(
                         SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 100))))
-            store.tick(presentTimeNs: ns(0.1))
+            store.evaluateAnimations(atPresentationNs: ns(0.1))
             _ = store.drainAnimationEvents()
             // Retarget the same slot mid-flight.
             store.addAnimation(

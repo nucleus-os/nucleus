@@ -46,7 +46,9 @@ final class MacDisplayLinkClock: NSObject, PresentationClock {
     @objc private func displayLinkDidFire(_ link: CADisplayLink) {
         // One tick per request: the tick's consumer re-arms while it has work.
         disarm()
-        onTick?(FrameTarget(displayLinkTimestamp: link.timestamp, targetTimestamp: link.targetTimestamp))
+        onTick?(
+            FrameTarget(
+                displayLinkTimestamp: link.timestamp, targetTimestamp: link.targetTimestamp))
     }
 }
 

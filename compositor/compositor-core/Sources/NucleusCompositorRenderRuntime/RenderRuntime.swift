@@ -178,17 +178,20 @@ package final class RenderRuntime {
         renderer?.prepareShutdown() ?? .complete
     }
 
-    /// Advance animations to `presentNs`, the presentation the outputs' frames
-    /// target, then render + flip every output with pending damage. Returns
-    /// true if any output flipped this vblank.
-    package func renderOutputs(_ outputIDs: Set<UInt64>, presentNs: UInt64) -> Bool {
-        guard !outputIDs.isEmpty else { return false }
+    /// Render + flip every output in `presentations` with pending damage, each
+    /// with animations evaluated at the presentation its frame targets,
+    /// earliest first. Returns true if any output flipped this vblank.
+    package func renderOutputs(_ presentations: [UInt64: UInt64]) -> Bool {
+        guard !presentations.isEmpty else { return false }
         guard let runtime = renderer else { return false }
-        _ = Trace.zone("renderer.store_tick", color: Trace.Color.blue) {
-            runtime.store.tick(presentTimeNs: presentNs)
-        }
         return Trace.zone("renderer.client_upload_and_frame", color: Trace.Color.green) {
-            let rendered = runtime.renderReadyOutputs(outputIDs: outputIDs)
+            var rendered = false
+            for (outputID, presentNs) in presentations.sorted(by: { $0.value < $1.value }) {
+                _ = Trace.zone("renderer.evaluate_animations", color: Trace.Color.blue) {
+                    runtime.store.evaluateAnimations(atPresentationNs: presentNs)
+                }
+                if runtime.renderReadyOutputs(outputIDs: [outputID]) { rendered = true }
+            }
             for frame in runtime.takeFrameTelemetry() {
                 if let accepted = telemetryCorrelator.noteFrame(frame) {
                     publishAcceptedFrame(accepted, uploadStats: runtime.clientUploadStats)
