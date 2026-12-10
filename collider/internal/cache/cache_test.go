@@ -69,15 +69,20 @@ func TestPruneReclaimsIdleEntriesOldestFirstAndSkipsLeased(t *testing.T) {
 	}
 	stamp := old
 	_ = os.Chtimes(held.Path, stamp, stamp)
-	total, err := Prune(20, store)
+	// Every entry holds the same bytes, so occupies the same blocks.
+	unit, err := diskSize(held.Path)
+	if err != nil || unit == 0 {
+		t.Fatalf("entry size %d, %v", unit, err)
+	}
+	total, err := Prune(2*unit, store)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if total != 20 || !exists(filepath.Join(store.root, "oldest")) || exists(filepath.Join(store.root, "older")) {
+	if total != 2*unit || !exists(filepath.Join(store.root, "oldest")) || exists(filepath.Join(store.root, "older")) {
 		t.Fatalf("total %d; oldest %t older %t", total, exists(filepath.Join(store.root, "oldest")), exists(filepath.Join(store.root, "older")))
 	}
 	held.Release()
-	if total, err = Prune(10, store); err != nil || total != 10 || exists(filepath.Join(store.root, "oldest")) {
+	if total, err = Prune(unit, store); err != nil || total != unit || exists(filepath.Join(store.root, "oldest")) {
 		t.Fatalf("after release: total %d, %v; oldest %t", total, err, exists(filepath.Join(store.root, "oldest")))
 	}
 }
@@ -140,7 +145,8 @@ func TestAKilledOwnersEntriesBecomeReclaimable(t *testing.T) {
 		t.Fatalf("owner: %q, %v", line, err)
 	}
 	staging := stagingPath(filepath.Join(root, "partial"))
-	if total, err := Prune(0, store); err != nil || total != 10 || !exists(staging) {
+	// The held entry stays, holding its blocks.
+	if total, err := Prune(0, store); err != nil || total == 0 || !exists(staging) {
 		t.Fatalf("while the owner lives: total %d, %v; staging %t", total, err, exists(staging))
 	}
 	if err := owner.Process.Kill(); err != nil {
@@ -157,5 +163,28 @@ func TestAKilledOwnersEntriesBecomeReclaimable(t *testing.T) {
 	defer lease.Release()
 	if data, _ := os.ReadFile(lease.Path); string(data) != "whole" {
 		t.Fatalf("reinstalled %q", data)
+	}
+}
+
+func TestSparseFilesCountTheirAllocatedBlocks(t *testing.T) {
+	directory := t.TempDir()
+	file, err := os.Create(filepath.Join(directory, "reserved"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A store that reserves space ahead of its contents does this.
+	if err := file.Truncate(8 << 30); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteAt([]byte("held"), 0); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	size, err := diskSize(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size == 0 || size >= 1<<20 {
+		t.Fatalf("an 8 GiB sparse file holding 4 bytes occupies %d bytes", size)
 	}
 }

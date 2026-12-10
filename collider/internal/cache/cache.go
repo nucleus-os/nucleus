@@ -276,6 +276,8 @@ func evict(entry Entry) (bool, error) {
 	return true, os.RemoveAll(entry.Path)
 }
 
+// diskSize is the storage path's files occupy: their allocated blocks, not
+// their lengths, which a sparse file exceeds many times over.
 func diskSize(path string) (int64, error) {
 	var size int64
 	err := filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
@@ -287,7 +289,12 @@ func diskSize(path string) (int64, error) {
 			if err != nil {
 				return err
 			}
-			size += info.Size()
+			stat, ok := info.Sys().(*syscall.Stat_t)
+			if !ok {
+				return fmt.Errorf("%s: no block count", entry.Name())
+			}
+			// Stat_t counts 512-byte blocks on Darwin and Linux alike.
+			size += int64(stat.Blocks) * 512
 		}
 		return nil
 	})
