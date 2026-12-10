@@ -5,6 +5,7 @@ import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusCompositorWindowScene
 import NucleusRenderServerTestSupport
+import NucleusRenderer
 import Testing
 
 /// Window layout changes as a session shows them: a tile is a layout
@@ -84,12 +85,16 @@ struct WindowMotionTests {
         scene.client.pump(scene.fixture)
     }
 
+    /// The color a client's answer to a resize draws, distinct from its first
+    /// content so a capture tells the two apart.
+    private static let answerColor: [UInt8] = [0xE0, 0x30, 0x50, 0xFF]
+
     /// Present a buffer at the size of the latest configure.
-    private func answer(_ scene: Scene) throws {
+    private func answer(_ scene: Scene, color: [UInt8] = Self.color) throws {
         let size = try #require(scene.configured())
         try scene.client.present(
             width: size.width, height: size.height, logicalWidth: size.width,
-            logicalHeight: size.height, color: Self.color)
+            logicalHeight: size.height, color: color)
         scene.client.pump(scene.fixture)
     }
 
@@ -176,6 +181,159 @@ struct WindowMotionTests {
         settle(scene)
         #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
         #expect(liveSnapshots(scene) == 0)
+    }
+
+    /// A content rect the window showed at a refresh: where its frame puts
+    /// it, where the capture shows content, and stray content pixels outside.
+    private struct Box {
+        var x, y, width, height: Double
+    }
+
+    private struct Shown: CustomStringConvertible {
+        var x, y, width, height: Double
+        var at: UInt64 = 0
+        var content: Box?
+        var stray = 0
+
+        init(x: Double, y: Double, width: Double, height: Double) {
+            (self.x, self.y, self.width, self.height) = (x, y, width, height)
+        }
+
+        var description: String {
+            let rect = "\(Int(x)),\(Int(y)) \(Int(width))x\(Int(height))"
+            let shows = content.map {
+                "\(Int($0.x)),\(Int($0.y)) \(Int($0.width))x\(Int($0.height))"
+            }
+            return "\(at / 1_000_000)ms frame \(rect) content \(shows ?? "none") stray \(stray)"
+        }
+
+        /// Whether the capture's content fills the content rect, within the
+        /// rounded, filtered edge.
+        var contentFillsRect: Bool {
+            guard let content else { return false }
+            return abs(content.x - x) <= 3 && abs(content.y - y) <= 3
+                && abs(content.width - width) <= 4 && abs(content.height - height) <= 4
+                && stray == 0
+        }
+    }
+
+    /// The frame the window shows at each refresh from a resizing tile until
+    /// it rests, with the client answering the tile's configure `answerAfterNs`
+    /// after it in `answerColor`, as a terminal that debounces its resizes
+    /// does. Each refresh also records where the capture shows the window's
+    /// content and how many content pixels fall outside its content rect.
+    private func presentedPath(
+        _ scene: Scene, _ tile: Tile, answerAfterNs: UInt64
+    ) throws -> [Shown] {
+        let start = scene.fixture.nowNs
+        self.tile(scene, tile)
+        var path: [Shown] = []
+        var answered = false
+        while path.count < 240 {
+            if !answered, scene.fixture.nowNs >= start + answerAfterNs {
+                try answer(scene, color: Self.answerColor)
+                answered = true
+            }
+            scene.client.pump(scene.fixture)
+            if !scene.fixture.presentFrame() {
+                scene.fixture.run(untilNanoseconds: scene.fixture.nowNs + 8_000_000)
+                continue
+            }
+            let shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
+            let insets = scene.window.chromeInsets
+            var frame = Shown(
+                x: shown.x + insets.left, y: shown.y + insets.top,
+                width: shown.width - insets.horizontal, height: shown.height - insets.vertical)
+            let capture = try #require(scene.fixture.capture(outputID: Self.outputID))
+            (frame.content, frame.stray) = contentPixels(capture, within: frame)
+            frame.at = scene.fixture.nowNs - start
+            path.append(frame)
+            if answered, !author(scene).isAnimating(surfaceID: scene.surfaceID) { break }
+        }
+        return path
+    }
+
+    /// Whether `pixel` is the window's first color, its answer's, or a blend
+    /// of the two, as a dissolve shows them.
+    private static func isContent(_ pixel: ArraySlice<UInt8>) -> Bool {
+        let from = color.prefix(3).map(Double.init)
+        let to = answerColor.prefix(3).map(Double.init)
+        let value = pixel.prefix(3).map(Double.init)
+        let t = (value[0] - from[0]) / (to[0] - from[0])
+        guard t >= -0.05, t <= 1.05 else { return false }
+        return (0..<3).allSatisfy { abs(value[$0] - (from[$0] + t * (to[$0] - from[$0]))) <= 8 }
+    }
+
+    /// The bounds of the window's content pixels in `capture`, and how many
+    /// lie outside `rect` grown by two pixels for the rounded, filtered edge.
+    private func contentPixels(
+        _ capture: RenderCorePixelCapture, within rect: Shown
+    ) -> (Box?, Int) {
+        var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1, stray = 0
+        for y in 0..<capture.height {
+            for x in 0..<capture.width {
+                let offset = (y * capture.width + x) * 4
+                guard Self.isContent(capture.pixels[offset..<(offset + 4)]) else { continue }
+                minX = min(minX, x)
+                minY = min(minY, y)
+                maxX = max(maxX, x)
+                maxY = max(maxY, y)
+                let fx = Double(x), fy = Double(y)
+                if fx < rect.x - 2 || fy < rect.y - 2 || fx > rect.x + rect.width + 2
+                    || fy > rect.y + rect.height + 2
+                {
+                    stray += 1
+                }
+            }
+        }
+        guard maxX >= 0 else { return (nil, stray) }
+        return (
+            Box(
+                x: Double(minX), y: Double(minY), width: Double(maxX - minX + 1),
+                height: Double(maxY - minY + 1)), stray
+        )
+    }
+
+    /// Whether the path eases from `from` to `to` without a jump: every
+    /// refresh moves the frame by less than a third of the way.
+    private func easesSmoothly(_ path: [Shown], from: WindowRect, to: WindowRect) -> Bool {
+        let span = max(
+            abs(Double(to.x) - from.x), abs(to.y - from.y),
+            abs(Double(to.width) - Double(from.width)),
+            abs(Double(to.height) - Double(from.height)), 1)
+        return zip(path, path.dropFirst()).allSatisfy { a, b in
+            max(abs(b.x - a.x), abs(b.y - a.y), abs(b.width - a.width), abs(b.height - a.height))
+                < span / 3
+        }
+    }
+
+    /// A resizing tile whose client answers after the timeout, mid-motion,
+    /// eases all the way: its buffer arriving changes what the window shows,
+    /// not where it is.
+    @Test func gpuDRM_aLateAnswerMidMotionKeepsTheMotionEasing() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        let before = scene.window.frame
+        let path = try presentedPath(scene, .left, answerAfterNs: 250_000_000)
+        let after = scene.window.frame
+        #expect(after.x == 0 && after.height == 1080)
+        let described = path.map(\.description).joined(separator: "\n")
+        #expect(easesSmoothly(path, from: before, to: after), "the window jumped:\n\(described)")
+        let filled = path.allSatisfy(\.contentFillsRect)
+        #expect(filled, "content left the window's content rect:\n\(described)")
+    }
+
+    /// A resizing tile whose client answers in time eases all the way.
+    @Test func gpuDRM_aPromptAnswerEasesAllTheWay() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        let before = scene.window.frame
+        let path = try presentedPath(scene, .left, answerAfterNs: 30_000_000)
+        let after = scene.window.frame
+        let described = path.map(\.description).joined(separator: "\n")
+        #expect(easesSmoothly(path, from: before, to: after), "the window jumped:\n\(described)")
+        let filled = path.allSatisfy(\.contentFillsRect)
+        #expect(filled, "content left the window's content rect:\n\(described)")
     }
 
     /// Pressing a window's titlebar while it moves stops the motion where the

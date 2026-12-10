@@ -15,7 +15,9 @@
 // stretched off its size, and a commit answering an older step applies that
 // step, so a client a configure behind the pointer still resizes with it.
 
+import Glibc
 internal import NucleusCompositorServer
+import NucleusDiagnostics
 
 @MainActor
 final class WindowTransactions {
@@ -102,6 +104,23 @@ final class WindowTransactions {
     private var supersededSteps: [WindowID: [Entry]] = [:]
     /// Superseded steps their client answered, which land at the next latch.
     private var answeredSteps: [WindowID: Entry] = [:]
+    /// When each traced resize began: a size change with a timeout, from its
+    /// record until its content lands. The trace logs what the client sends
+    /// meanwhile, the evidence for how a client answers a resize.
+    private var traced: [WindowID: UInt64] = [:]
+    private let log = NucleusLogger(subsystem: "window-transactions")
+
+    private static func monotonicNs() -> UInt64 {
+        var time = timespec()
+        unsafe clock_gettime(CLOCK_MONOTONIC, &time)
+        return UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_nsec)
+    }
+
+    private func elapsedMs(_ windowID: WindowID) -> String {
+        guard let start = traced[windowID] else { return "?" }
+        let elapsed = Self.monotonicNs() &- start
+        return "\(elapsed / 1_000_000).\((elapsed / 100_000) % 10)ms"
+    }
 
     /// Record `entry` in the open transaction. It replaces the window's entry
     /// in any older transaction; the replaced configure's answer then only
@@ -119,11 +138,21 @@ final class WindowTransactions {
             }
         }
         open.entries[entry.windowID] = entry
+        if entry.deadlineNs != nil, case .configure(let serial) = entry.wait {
+            traced[entry.windowID] = Self.monotonicNs()
+            log.info(
+                "window \(entry.windowID) resizes to \(entry.target.width)x\(entry.target.height) "
+                    + "at \(Int(entry.target.x)),\(Int(entry.target.y)); waits for configure \(serial)"
+            )
+        }
     }
 
     /// Drop the window's entry and what it waits for: direct manipulation took
     /// the window, or it left the model.
     func cancel(_ windowID: WindowID) {
+        if traced.removeValue(forKey: windowID) != nil {
+            log.info("window \(windowID) resize cancelled")
+        }
         _ = take(windowID)
         awaitingContent[windowID] = nil
         supersededSteps[windowID] = nil
@@ -154,6 +183,22 @@ final class WindowTransactions {
     /// A client committed a buffer acknowledging `ackedSerial` (xdg) or at
     /// `x11Size` (Xwayland), filling a frame of `frameSize`.
     func clientCommitted(
+        _ windowID: WindowID, ackedSerial: UInt32?, x11Size: (UInt32, UInt32)?,
+        frameSize: RenderSize
+    ) -> Answer {
+        let answer = match(
+            windowID, ackedSerial: ackedSerial, x11Size: x11Size, frameSize: frameSize)
+        if traced[windowID] != nil {
+            log.info(
+                "window \(windowID) commits after \(elapsedMs(windowID)): acked "
+                    + "\(ackedSerial.map(String.init) ?? "-") frame "
+                    + "\(Int(frameSize.w))x\(Int(frameSize.h)) -> \(answer)")
+            if answer == .landedLate { traced[windowID] = nil }
+        }
+        return answer
+    }
+
+    private func match(
         _ windowID: WindowID, ackedSerial: UInt32?, x11Size: (UInt32, UInt32)?,
         frameSize: RenderSize
     ) -> Answer {
@@ -224,6 +269,14 @@ final class WindowTransactions {
                 if entry.answered == nil, entry.wait != .none {
                     awaitingContent[entry.windowID] = (entry.wait, nowNs)
                 }
+                if traced[entry.windowID] != nil {
+                    let landed = entry.answered != nil
+                    log.info(
+                        "window \(entry.windowID) lands at \(entry.frame.width)x\(entry.frame.height) "
+                            + "after \(elapsedMs(entry.windowID)), "
+                            + (landed ? "with its content" : "at its timeout, awaiting content"))
+                    if landed { traced[entry.windowID] = nil }
+                }
                 applied.append(
                     Applied(
                         windowID: entry.windowID, frame: entry.frame, animated: entry.animated,
@@ -238,7 +291,12 @@ final class WindowTransactions {
     /// landed: their snapshot dissolves without the content.
     func takeAbandonedContent(nowNs: UInt64) -> [WindowID] {
         let abandoned = awaitingContent.filter { nowNs >= $0.value.sinceNs + Self.lateContentNs }
-        for windowID in abandoned.keys { awaitingContent[windowID] = nil }
+        for windowID in abandoned.keys {
+            awaitingContent[windowID] = nil
+            if traced.removeValue(forKey: windowID) != nil {
+                log.info("window \(windowID) content never came; its snapshot dissolves")
+            }
+        }
         return abandoned.keys.sorted()
     }
 
