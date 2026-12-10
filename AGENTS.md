@@ -52,9 +52,10 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 - The user edits concurrently. Never revert changes you did not make.
 - Commit and push on the current branch, `main` included; branch only when
   asked. Rebase unpublished commits onto an advanced upstream.
-- Agents and editors read Swift through SourceKit-LSP: `collider lsp` runs it
-  against Collider's frameworks, and Claude Code loads it from the
-  repository's `nucleus-lsp` plugin.
+- Agents and editors read code through language servers: `collider lsp` runs
+  SourceKit-LSP against Collider's frameworks, `collider --gopls` runs gopls
+  for Collider, and Claude Code loads both from the repository's
+  `nucleus-lsp` plugin.
 - Build and test only through the `collider` command; the `collider` skill
   documents it. On a fresh clone, `tools/collider setup --install` installs
   the command. The exception is Collider's own Go code: run

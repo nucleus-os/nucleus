@@ -1,7 +1,9 @@
 {
   "sourcekit-lsp": {
     "command": "collider",
-    "args": ["lsp"],
+    "args": [
+      "lsp"
+    ],
     "extensionToLanguage": {
       ".swift": "swift",
       ".c": "c",
@@ -11,6 +13,15 @@
       ".hpp": "cpp",
       ".m": "objective-c",
       ".mm": "objective-cpp"
+    }
+  },
+  "gopls": {
+    "command": "collider",
+    "args": [
+      "--gopls"
+    ],
+    "extensionToLanguage": {
+      ".go": "go"
     }
   }
 }

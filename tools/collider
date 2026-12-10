@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The Collider launcher: builds Collider from this checkout through Go's build
 # cache and runs it. The installed collider command runs this; --go-tool runs
-# the pinned Go toolchain in the module instead.
+# the pinned Go toolchain in the module instead, and --gopls Go's language
+# server.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -22,6 +23,21 @@ fi
 if [[ "${1:-}" == "--go-tool" ]]; then
   shift
   exec "$go_command" -C "$module" "$@"
+fi
+
+# --gopls runs Go's language server for Collider, as the repository's Claude
+# Code plugin does. gopls builds in its own module graph, as its documentation
+# requires, so it never constrains Collider's dependencies; Go checks the
+# pinned version against the checksum database.
+if [[ "${1:-}" == "--gopls" ]]; then
+  shift
+  gopls_version=v0.24.0
+  gopls_bin="$root/.nucleus/tools/gopls-$gopls_version"
+  if [[ ! -x "$gopls_bin/gopls" ]]; then
+    GOBIN="$gopls_bin" "$go_command" install "golang.org/x/tools/gopls@$gopls_version" >&2
+  fi
+  # gopls loads packages through the go command: the pinned one.
+  PATH="$(dirname "$go_command"):$PATH" exec "$gopls_bin/gopls" "$@"
 fi
 
 # Go owns the link output and touches it when it is already current. macOS

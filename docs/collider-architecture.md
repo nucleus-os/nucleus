@@ -98,7 +98,9 @@ ones its compile passes, against the dependencies' extracted binary modules
 under `.nucleus/bsp`.
 `collider lsp` runs the host role's SourceKit-LSP for a client that grants
 workspace trust itself, such as Claude Code, whose repository plugin
-`.agents/skills/nucleus-lsp` starts it.
+`.agents/skills/nucleus-lsp` starts it, beside gopls for Collider's own Go
+through the launcher's `--gopls`, which pins gopls's version and installs
+it in its own module graph.
 
 ## Product store
 
