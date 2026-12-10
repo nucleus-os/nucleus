@@ -6,7 +6,7 @@
 
 ## Landed foundation
 
-- The root package cross-compiles the portable render modules and Skia Graphite for Android/arm64.
+- The Android host package Collider generates from its framework declarations cross-compiles the portable render modules and Skia Graphite for Android/arm64.
 - `AndroidVulkanPresenter` owns swapchain acquire, render-target handoff, presentation, resize, and surface replacement.
 - `AndroidRenderEngine` drives the retained scene through the shared renderer.
 - The JNI host and Gradle packaging consume the Swift artifact; no Zig or software-framebuffer path remains.

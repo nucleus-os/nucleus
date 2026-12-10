@@ -13,7 +13,9 @@ This document is a current architecture reference, not an implementation diary.
   natively on Windows. Intel Macs and Linux and Windows on arm64 are not supported
   targets; the [Linux x86_64 build host plan](collider-architecture.md)
   retires the Linux arm64 build.
-- The root `Package.swift` owns every first-party runtime target.
+- Collider's Go declarations own every first-party Swift, C, and C++ module,
+  and Collider builds each as a framework with `swiftc` and `clang`; no
+  SwiftPM manifest describes Nucleus's own build.
 - Collider, the build tool, is a separate Go module in `collider/`.
 - Runtime processes exchange typed capabilities and narrow protocols, not ambient global state or unvalidated dictionaries.
 - GPU resources stay GPU-resident through rendering, cross-process presentation, Android integration, capture, and scanout whenever the platform contract permits it.
@@ -42,11 +44,13 @@ The supervisor starts the compositor first, waits for typed physical-presentatio
 
 ## Package graph
 
-`core/` owns portable render/UI code and the Android application host. `compositor/` owns Wayland/DRM policy and presentation. `shell/` owns first-party desktop product UI. `engine/` owns the real-time 3D engine behind `NucleusEngine`. `config/`, `session/`, and `platform-linux/` own shared service and platform contracts. Collider consumes the root package only through `NucleusSessionProtocol`.
+`core/` owns portable render/UI code and the Android application host. `compositor/` owns Wayland/DRM policy and presentation. `shell/` owns first-party desktop product UI. `engine/` owns the real-time 3D engine behind `NucleusEngine`. `config/`, `session/`, and `platform-linux/` own shared service and platform contracts. Collider links no Nucleus module: it reaches product code only through executables' command-line interfaces, such as the session launcher's named options and the supervisor's text status file.
 
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
-A platform-specific target is reached only through dependencies conditioned on its platforms, and its sources also compile to nothing on every other platform: Swift files sit under `#if os(Linux)` (`#if os(Linux) || os(Android)` for the Vulkan renderer), and C sources and public headers under `#if defined(__linux__) && !defined(__ANDROID__)`, since Clang defines `__linux__` for Android as well. SwiftPM conditions dependency edges but not targets, and a build for another platform may still plan a conditioned target, so the guard keeps a macOS build correct whatever the build system plans. The Wayland generator emits the guard on client dispatch, and Collider's Wayland generation adds it to `wayland-scanner`'s protocol sources.
+A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `NucleusRenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.
+
+A platform-specific module is reached only through imports conditioned on its platforms, and its sources also compile to nothing on every other platform: Swift files sit under `#if os(Linux)` (`#if os(Linux) || os(Android)` for the Vulkan renderer), and C sources and public headers under `#if defined(__linux__) && !defined(__ANDROID__)`, since Clang defines `__linux__` for Android as well. The SDK's generated package conditions dependency edges but not targets, and a SwiftPM build for another platform may still plan a conditioned target, so the guard keeps every build correct whatever its build system plans. The Wayland generator emits the guard on client dispatch, and Collider's Wayland generation adds it to `wayland-scanner`'s protocol sources.
 
 Third-party source lives in submodules the monorepo root manages; first-party package directories are never submodules. A submodule that needs first-party patches points at a genuine upstream fork under `nucleus-os`, and Collider validates submodules but never mutates them.
 
@@ -54,7 +58,7 @@ Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `Nucle
 
 ### Swift and C++ boundary
 
-Every Swift target sets `.interoperabilityMode(.Cxx)`; there is no non-C++ tier, so which module may import which is never a build question. First-party C and C++ shims are SwiftPM C targets with module maps, and C++ libraries (Skia Graphite) are reached through C++ interop. Keeping C++ types out of Swift domain models is held by review rather than by the module graph: the boundary carries opaque handles, scalars, and value structs of those.
+A Swift module that reaches C++ declares C++ interoperability (`Cxx`) and compiles with `-cxx-interoperability-mode=default`. First-party C and C++ shims are C modules with module maps that Collider compiles with `clang`, and C++ libraries (Skia Graphite) are reached through C++ interop. Keeping C++ types out of Swift domain models is held by review rather than by the module graph: the boundary carries opaque handles, scalars, and value structs of those.
 
 - **Callbacks into Swift.** A Swift→C++ callback seam is a `std::function` typedef in the public header, which Swift satisfies with `.init { … }` over a thick closure. Swift implements a C++ virtual interface through an abstract base in the header and a bridge subclass holding those closures, file-local behind a `noexcept` factory returning `shared_ptr` or constructed directly.
 - **No manual context.** A first-party seam carries no `void *` context, no paired release callback, and no `@convention(c)` trampoline: `std::function` owns its captures and destroys them. That destruction can run arbitrary Swift deinitializers, so a replaced or cleared callable drops outside any lock the seam holds.
@@ -235,8 +239,9 @@ do.
 
 The link environment is closed under dependency in two graphs. The pkg-config
 graph: every `.pc` file a declared package's `Requires`/`Requires.private`
-names is present, because SwiftPM treats a missing one as a warning and
-silently drops its flags (PAM's `pam.pc` requires `audit`, which requires
+names is present, because pkg-config fails a query whose `Requires` closure is incomplete,
+and SwiftPM, building the SDK's Linux slice, treats a missing one as a warning
+and silently drops its flags (PAM's `pam.pc` requires `audit`, which requires
 `libcap-ng`). The ELF graph: assembly walks the whole dynamic closure,
 including host-owned libraries whose exports satisfy the artifacts, and every
 undefined symbol must be defined within it, so the declared package set is

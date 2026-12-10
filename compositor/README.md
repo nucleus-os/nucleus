@@ -1,6 +1,6 @@
 # Nucleus compositor
 
-The compositor directories own the Linux Wayland/DRM render server inside the root SwiftPM package.
+The compositor directories own the Linux Wayland/DRM render server, built as Collider frameworks and the `NucleusCompositor` executable.
 
 `compositor-core/` contains Wayland protocol dispatch, input and window policy, DRM/KMS presentation, and the renderer integration. `compositor/` contains the thin `NucleusCompositor` executable entry point. The compositor links no shell product code.
 

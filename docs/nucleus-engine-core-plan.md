@@ -20,8 +20,8 @@ rather than rewritten, and it keeps that port's design:
 
 - every engine target compiles in Swift 6 language mode with strict memory
   safety, the `Lifetimes` experimental feature, `InternalImportsByDefault`,
-  `ExistentialAny`, `MemberImportVisibility`, and warnings as errors, in
-  addition to the root package's C++ interoperability mode;
+  `ExistentialAny`, `MemberImportVisibility`, and warnings as errors, with
+  C++ interoperability in the modules that reach C++;
 - unsafe code is confined to the GPU backends and the C and C++ interop shims,
   each behind an API over `Span`, `MutableSpan`, `RawSpan`, or `OutputSpan`;
 - `EngineGPU` is a static GPU abstraction: `protocol GPUDevice: ~Copyable` with
@@ -70,14 +70,15 @@ engine modules:
 | `HIGPUMetal` | `EngineGPUMetal` |
 | `HIShaderTypes` | `EngineShaderTypes` |
 | `HIShaders` | `EngineShaders` |
-| `HIProfile` + `TracyClient` | `EngineProfile` over the root package's `TracyBridge` |
+| `HIProfile` + `TracyClient` | `EngineProfile` over Nucleus's `TracyBridge` |
 | `profile-smoke` | `EngineProfileSmoke` |
 
-- **Shaders compile in SwiftPM.** The engine's `.metal` sources are processed
-  resources of `EngineShaders`, which SwiftPM's build system compiles into the
-  target's `default.metallib` with fast math and the language revision of the
-  macOS 27 deployment target. They compile in the monorepo's build and in a
-  consumer's build of the published SDK alike, so shaders ship as source like
+- **Shaders compile from source.** The engine's `.metal` sources are
+  processed resources of `EngineShaders`, compiled into the module's
+  `default.metallib`: by Collider's framework build in the monorepo, and by
+  SwiftPM's build system, with fast math and the language revision of the
+  macOS 27 deployment target, in a consumer's build of the published SDK.
+  Shaders therefore ship as source like
   the rest of the engine and no generated file enters the checkout. Shader
   headers live in `ShaderHeaders/`, outside the processed resources, and reach
   `EngineShaderTypes` by relative path, which the generated SDK tree preserves.

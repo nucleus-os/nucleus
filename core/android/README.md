@@ -2,7 +2,7 @@
 
 This directory contains the Gradle packaging scaffold for the Swift Android application host.
 
-SwiftPM cross-compiles the native host from `core/platform-android`; AGP owns Kotlin compilation, AAR/APK packaging, signing, alignment, and device tasks. The AAR packages `libnucleus-android.so`, `libc++_shared.so`, the Kotlin lifecycle wrapper, manifest, and host metadata.
+SwiftPM cross-compiles the native host from a package Collider generates from its framework declarations, over the sources in `core/platform-android` and the pins in `core/platform-android/Package.resolved`, because swift-java's JNI extraction runs as a SwiftPM plugin; AGP owns Kotlin compilation, AAR/APK packaging, signing, alignment, and device tasks. The AAR packages `libnucleus-android.so`, `libc++_shared.so`, the Kotlin lifecycle wrapper, manifest, and host metadata.
 
 Build and verify without launching a device:
 

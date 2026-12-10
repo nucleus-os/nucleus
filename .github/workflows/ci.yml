@@ -35,7 +35,7 @@ jobs:
       # would otherwise lose the shared key to the faster chain jobs. The key
       # follows the module's dependencies only: Go's build cache reuses what
       # is unchanged within it, and one entry per dependency set keeps the
-      # repository's cache for the Swift trees.
+      # repository's cache from filling with Collider revisions.
       - name: Restore the Go toolchain, modules, and build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
@@ -113,7 +113,7 @@ jobs:
       - name: Plan the run's jobs
         id: plan
         run: |
-          # Keys read Tracy's public headers and the root package's local
+          # Keys read Tracy's public headers and the Android host's local
           # swift-java packages.
           git submodule update --init -- swift-tracy/third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core

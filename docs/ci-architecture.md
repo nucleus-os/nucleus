@@ -68,21 +68,12 @@ every sweep still assembles and checks the SDK release.
 ## Actions cache
 
 The repository's Actions cache, 10 GB evicted least recently used, holds
-only what saves compile time:
-
-- each OS's Go toolchain, module, and build cache, one entry per `go.sum`,
-  since Go's build cache reuses what is unchanged within it;
-- the SwiftPM build trees of the Linux jobs `collider ci jobs` marks
-  `build_cache` (the debug tests, the release gate, and the benchmarks),
-  saved by protected main under the revision and toolchain pin unless the job
-  was cancelled, and restored by every later run and pull request from main's
-  latest, so SwiftPM rebuilds only what changed. Sanitized and runtime trees
-  build cold, which keeps the kept trees within the cache.
-
-Each job builds one SwiftPM tree: a configuration that compiles differently,
-such as the release gate's testable release build beside the benchmarks'
-plain one, is a group of its own, so no two lanes invalidate each other's
-tree.
+each OS's Go toolchain, module, and build cache, one entry per `go.sum`,
+since Go's build cache reuses what is unchanged within it, and Gradle's
+distributions and dependency cache for the jobs that build the Android
+project. Swift builds keep no Actions cache: a job fetches every framework
+product whose key is unchanged and compiles only the frameworks a change
+touches.
 
 ## Diagnostics
 

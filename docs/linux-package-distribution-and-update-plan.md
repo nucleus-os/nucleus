@@ -275,8 +275,8 @@ through `LocalProductArtifactStore`. Arch metadata, archive entry ownership and
 mode, path containment, dependency closure, maintainer scripts, and clean
 removal are validated from the package bytes.
 
-The SwiftPM closure resolves the canonical Swift System identity through the
-pinned `nucleus-os` mirror without a duplicate identity. RPM disables every
+Collider's framework declarations pin Swift System once, by URL and
+revision, so the build carries no duplicate identity. RPM disables every
 `__os_install_post` transformation, so the native package adapter never strips
 or mutates an already-built payload. Package publication is
 incremental. A final retention task runs on every package invocation after qualification,
@@ -414,7 +414,7 @@ D-Bus session construction; PAM service discovery without interactive
 authentication; Wayland and Xwayland process discovery; libseat backend
 discovery; Vulkan loader and ICD discovery on lavapipe; and compositor, shell,
 and supervisor startup through noninteractive lifecycle tests. The matrix
-consumes the published output by digest and never invokes SwiftPM, a native
+consumes the published output by digest and never invokes a compiler, a native
 build action, or an external network. It does not rebuild Nucleus or keep
 distribution-specific expected binaries: a failure is a violated platform
 contract or an incorrect packaging adapter. Package installation, upgrade,

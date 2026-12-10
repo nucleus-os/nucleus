@@ -26,9 +26,9 @@ on the command line.
 
 - **A generated repository, not the monorepo.** SwiftPM depends on source only
   through a git repository or a package registry. Depending on the monorepo
-  would clone it with every submodule, expose the development manifest with its
-  Linux, Android, compositor, and shell targets and their `unsafeFlags`, and put
-  SDK versions in the monorepo's tag namespace.
+  would clone it with every submodule, leave it with no manifest to resolve,
+  since Collider's declarations describe Nucleus's own build, and put SDK
+  versions in the monorepo's tag namespace.
 - **Not a registry.** A registry dependency resolves only after each consumer
   configures the registry for its scope, and registries serve source archives
   only, so the native binaries need asset hosting regardless. GitHub hosts no
@@ -42,10 +42,10 @@ on the command line.
   `NucleusDesktop` and the Linux products join in Phase 7.
   `NucleusNitroUI` and `NitroModules` join on both platforms through
   the [NitroUI SDK plan](nitro-ui-sdk-plan.md).
-- **No binary target in the development manifest.** SwiftPM refuses to load a
-  manifest whose local binary target is missing. The development manifest keeps linking through the
-  native SDK Collider supplies; only the generated manifest declares binary
-  targets.
+- **Binary targets only in the generated manifest.** SwiftPM refuses to load a
+  manifest whose local binary target is missing. Nucleus's own build has no
+  manifest and links the native libraries Collider supplies; only the
+  generated manifest declares binary targets.
 - **Co-development.** A consumer's manifest names only the published URL. A
   developer changing Nucleus and a consumer together points that URL at a local
   export with a SwiftPM mirror or `swift package edit`, both per-machine
@@ -295,14 +295,14 @@ repository as macOS.
   `#if os(macOS)` and `#elseif os(Linux)` sections are the slices' sections,
   so each platform evaluates only its own targets and downloads only its own
   binary, and the joined sources, where a path two slices carry must hold the
-  same bytes. The
-  root manifest states its Linux system libraries as module-map `link`
-  declarations and typed `.linkedLibrary` settings rather than private
-  pkg-config files, and its experimental features as
+  same bytes. Collider
+  renders each section from its framework declarations: Linux system
+  libraries as `.systemLibrary` targets and typed `.linkedLibrary` settings
+  rather than private pkg-config files, and experimental features as
   `.enableExperimentalFeature`, so every Linux setting the SDK closure reads is
   one the SDK can carry. Package dependencies the closure reaches
-  (`swift-collections`, `swift-system`) are required `from:` the versions the
-  monorepo resolves.
+  (`swift-collections`, `swift-system`) are pinned at the revisions the
+  declarations name.
 - **Native libraries.** `NucleusSkiaLinux.artifactbundle` is a SwiftPM
   static-library artifact bundle: one x86_64 `libNucleusSkia.a`, merged by
   `llvm-ar` from the archives the monorepo's Linux builds link, and

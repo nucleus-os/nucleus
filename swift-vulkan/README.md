@@ -1,6 +1,6 @@
 # swift-vulkan
 
-Root-package Swift bindings for the [Vulkan](https://www.vulkan.org/) API,
+Swift bindings, built as a Collider framework, for the [Vulkan](https://www.vulkan.org/) API,
 generated from the Khronos registry (`vk.xml`).
 
 - **`Vulkan`** — the generated typed Swift API: scoped enums, option sets,

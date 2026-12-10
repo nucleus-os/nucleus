@@ -5,8 +5,10 @@
 Collider builds, tests, and ships Nucleus. It owns what no single build system
 owns: the order of work across build systems, the keys that name every
 product, the attested product store every machine shares, offline execution,
-and the jobs hosted CI runs. SwiftPM, CMake, Ninja, Gradle, and Bun keep their
-own source graphs, incremental state, and output layouts.
+and the jobs hosted CI runs. It builds Nucleus's own Swift, C, and C++
+modules itself, with `swiftc` and `clang`; SwiftPM, CMake, Ninja, Gradle, and
+Bun keep their own source graphs, incremental state, and output layouts for
+the products Collider delegates to them.
 
 - **A task is named by its key.** A task's key covers everything that can
   change its outputs: its recipe's code, the sources and arguments it reads,
@@ -68,6 +70,26 @@ A key is the SHA-256 of a canonical description of:
 `collider plan` shows each task's key, state, and canonical inputs, and
 `--results` writes them as JSON.
 
+## Frameworks
+
+`internal/framework` declares every Nucleus module in Go: its sources, imports,
+settings, platforms, system libraries, resources, executables, tests, and
+benchmarks (`nucleus.go`, `module.go`), and the pinned third-party packages
+whose modules Nucleus imports (`packages.go`). No SwiftPM manifest describes
+Nucleus's own build. For each configuration (debug, release, address,
+thread, undefined) Collider compiles each Nucleus Swift module once with library
+evolution and `-package-name Nucleus` into a framework product of its
+interfaces, binary module, and shared library, and checks that a module
+imports only declared modules below it. Test suites, benchmarks, and
+sanitizer workloads run as lanes (`lanes.go`, `internal/catalog`) over
+those frameworks, and the development runtime installs their libraries and
+executables. SwiftPM builds only where others consume Nucleus: the SDK's
+package, whose manifest Collider renders from the same declarations
+(`internal/sdk`), its consumer fixture, and the Android host library, a
+package Collider generates because swift-java's JNI extraction runs as a
+SwiftPM plugin. The [Nucleus frameworks plan](nucleus-frameworks-plan.md)
+defines the public modules and the layer order.
+
 ## Product store
 
 The store is the OCI repository `ghcr.io/nucleus-os/products`. A product is a
@@ -99,8 +121,9 @@ never collide and a killed one leaves nothing the next install or prune does
 not remove.
 
 Each checkout keeps its own build trees under `.nucleus/`: SwiftPM scratch
-trees per build configuration in `.nucleus/swiftpm`, extracted product trees
-at paths fixed by their digests, so incremental builds that read them stay
+trees in `.nucleus/swiftpm` for the packages SwiftPM builds (the Android host
+and the Wayland generator), extracted product trees in `.nucleus/trees` at
+paths fixed by their digests, so incremental builds that read them stay
 valid, and run records in `.nucleus/runs`. Build trees are never inputs: a
 task's key decides whether it is current, and deleting them only costs time.
 
@@ -152,7 +175,7 @@ crashing test's backtrace into its log.
 
 ## Engineering rules
 
-- One URL and one revision own each SwiftPM package identity across direct
+- One URL and one revision own each Swift package identity across direct
   and transitive edges. Offline builds never resolve: resolution is
   acquisition.
 - Work that needs the network moves that acquisition into its own pinned

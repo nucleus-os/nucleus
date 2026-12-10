@@ -12,7 +12,7 @@ VT parsing, screen and scrollback state, Unicode cell widths, and key encoding;
 Nucleus owns the pseudo-terminal, threading, rendering, input, and the view.
 The Ghostty application, its renderer, its font stack, and its platform
 frontends are not used, and Nucleus carries no fork of them. The component is
-three root-package targets, `NucleusTerminalCore`, `NucleusPTY`, and
+three modules Collider declares, `NucleusTerminalCore`, `NucleusPTY`, and
 `TerminalView`, published in the SDK as the `NucleusTerminal` product with
 libghostty-vt's archives as a binary target, so any Nucleus application
 consumes it, the proprietary engine editor included. Its first consumer is
@@ -59,16 +59,16 @@ Gate: both targets build from a cold store with sandbox networking disabled, and
 contains the simdutf and Highway code paths, and a parse benchmark over a
 recorded output stream runs at the SIMD build's throughput on every target. Each archive
 references no C++ standard library symbol, the Linux archives bind no glibc
-symbol newer than 2.43, and the root package links each archive with no
-duplicate or unresolved symbol.
+symbol newer than 2.43, and `NucleusTerminalCore`'s framework links each
+archive with no duplicate or unresolved symbol.
 
 ## Phase 2 — Wrap the core and implement the session
 
-`NucleusTerminalCore` is a SwiftPM C target over `<ghostty/vt.h>` with a Swift
+`NucleusTerminalCore` wraps a C module over `<ghostty/vt.h>` in a Swift
 API for feeding bytes, resizing, reading the cell grid and its dirty rows,
 reading scrollback, and encoding keys and mouse events. C types stay behind
-that API; consumers see Swift values. The header parses under the root
-package's C++ interoperability mode.
+that API; consumers see Swift values. The header parses under C++
+interoperability.
 
 `NucleusPTY` implements the pseudo-terminal in Swift: `openpty`, a child in a
 new session with the terminal as its controlling terminal, window size through

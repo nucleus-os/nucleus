@@ -151,19 +151,11 @@ compiler outputs.
   them before executing a miss or publishing a result. Record observed host
   facts with the run. A foreign reader uses the producer role's declarations
   even when its own installed toolchain differs.
-- **Swift manifests.** The root manifest selects shader resources with
-  `#if os(macOS)` and pkg-config declarations with `#if os(Linux)`. Evaluate
-  manifests on the owning role with its Swift toolchain and declared
-  environment. Export the normalized target, product, resource, and
-  dependency declarations as a small ordinary product. Its lookup key uses
-  the role, toolchain, evaluator semantics, and the contents of the workspace
-  manifest set. Define that set by the workspace's package roots and local
-  dependency directories, enumerable from Git on either host. Adding a local
-  package changes the set. Treat a manifest read outside the declared set as
-  an error naming the missing input. Each Swift task
-  consumes its own target closure, relevant source and resource bytes, and
-  applicable resolved pins. An unrelated change can refresh the manifest
-  product without invalidating every Swift task.
+- **Swift declarations.** Collider declares Nucleus's modules in Go with
+  their platform conditions: shader resources on macOS and pkg-config system
+  libraries on Linux. Each Swift task consumes its own module's sources and
+  resources, its settings, and the digests of the products it imports, so an
+  unrelated change invalidates no Swift task.
 
 ### Resolve products before finalizing consumer keys
 
@@ -284,7 +276,7 @@ outputs and checks.
 - **One task type.** A task is a plain value: a name, an owning role, the
   producers it reads, a key function, and a run function. The catalog is one
   Go value assembled in one package, with no registries and no `init` side
-  effects. Domain packages (`skia`, `swiftpm`, `cef`, `android`, `fixture`,
+  effects. Domain packages (`skia`, `framework`, `cef`, `android`, `fixture`,
   and so on) export task constructors and own their recipes. The general
   planner in `internal/plan` resolves, executes, and publishes any selection.
 - **Task-name selection.** Commands select tasks by glob patterns over
@@ -310,8 +302,9 @@ outputs and checks.
   `clean`; `cache prune` overrides the budget by hand. Cobra owns the tree,
   and the Collider skill is generated from it.
 - **Go where bytes must be deterministic.** Archives, zips, downloads, and
-  file staging use the standard library. External tools run only where they
-  own a build graph: SwiftPM, xcodebuild, GN and Ninja, Bun, and Git.
+  file staging use the standard library. Collider drives `swiftc` and `clang`
+  itself for Nucleus's modules; other external tools run only where they own
+  a build graph: SwiftPM, xcodebuild, GN and Ninja, Bun, and Git.
 - **Acquisition is separate.** Downloads resume and verify pinned digests.
   Git dependencies are fetched by commit into the account cache. Bun, SwiftPM,
   and Skia resolve or fetch pinned dependencies before offline builds. Every
@@ -398,24 +391,22 @@ passing test record.
 records a distinct result. An unchanged rerun fetches each record and runs no
 test. A leaf change reruns the lanes that read it and no others.
 
-**Current state.** `internal/swifttest` declares a lane: test products, or
-every test target of the role's manifest but an exclusion list; a fixed test
+**Current state.** `internal/framework` declares a lane: the runners of
+test suites, or executables such as benchmarks and sanitizer harnesses,
+built as framework products in one configuration on one role; a fixed test
 selection; producer libraries loaded first; and a DRM render node. A lane's
-key covers the sources of exactly the targets its products reach on its role,
-with their header search paths, the root manifest and pins, the local
-swift-java packages, the role's Skia prebuilt, and the selection.
-`collider test LANE` resolves `test.LANE` tasks, and `--filter` and `--skip`
-enter only test keys; a unit test proves that edits outside a lane's closure
-keep its key and that edits inside it, or a filter, change it. Lanes:
+key reads the digests of the products it runs and its selection, so it
+reruns exactly when something its runners link changes. `collider test LANE`
+resolves `test.LANE` tasks, and `--filter` and `--skip` enter only test
+keys. `internal/catalog` declares the lanes:
 
-- `test.core.macos-arm64` (fourteen suites) and `test.apple-gpu.macos-arm64`
-  (the Metal suites, run by hand) pass locally against the Go Skia prebuilt.
-- `test.core.linux-x86_64`, `test.gpu-loader`, `test.gpu-headless`
+- Each test suite runs in its own lane on each role,
+  `test.<Suite>.macos-arm64` and `test.<Suite>.linux-x86_64`, and
+  `test.apple-gpu.macos-arm64` runs the Metal suites by hand.
+- `test.gpu-loader`, `test.gpu-headless`
   (lavapipe), and `test.libwayland-current` (a Go-built libwayland 1.26
-  loaded first) run in CI's Linux test job, with the packages they build
-  against declared in `roles.json`. Each Linux step builds SwiftPM's
-  `<product>-test-runner` target first, since `--test-product` builds only
-  the test product under swift-build. `test.gpu-drm` needs a GPU's
+  loaded first) run in CI's Linux jobs, with the packages they build
+  against declared in `roles.json`. `test.gpu-drm` needs a GPU's
   render node and runs on hardware, as does the Linux host's presentation
   test, since the window client presents only through the GPU the
   compositor names as its dma-buf main device: on hosted runners `vkms` offers only a

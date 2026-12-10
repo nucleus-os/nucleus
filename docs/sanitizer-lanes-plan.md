@@ -45,9 +45,9 @@ Gate: all three selections pass on the Linux role.
 
 The sanitizer lanes are ordinary keyed tasks of the `sanitize-linux` job: a
 lane re-executes when a source it compiles changes and is otherwise fetched
-as a pass record from the product store. Each sanitizer builds in its own
-SwiftPM build directory, so it leaves the other lanes' build state
-untouched.
+as a pass record from the product store. Each sanitizer is a configuration of
+its own, linking only frameworks built with that sanitizer, so it leaves the
+other lanes' products untouched.
 
 Gate: two consecutive protected-main sweeps pass with the sanitizer lanes
 included, and their results record the time the lanes add to a sweep.

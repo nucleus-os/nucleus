@@ -24,7 +24,7 @@ build:
 collider run --tracy --seconds 20
 ```
 
-Collider enables the root-package Tracy targets consistently for the complete
+Collider enables the Tracy frameworks consistently for the complete
 runtime build, launch, capture, and export workflow.
 
 ## Layout

@@ -4,19 +4,19 @@ Nucleus is a Swift 6.4 platform for native applications and operating-system UI 
 
 ## Architecture
 
-All first-party runtime code belongs to the single SwiftPM package rooted at `Package.swift`:
+Collider declares every first-party Swift module and builds each as a framework with `swiftc` and `clang`; no SwiftPM manifest describes Nucleus's own build:
 
 - `core/` owns the portable render and UI core plus the Android application host.
 - `compositor/compositor-core/` and `compositor/compositor/` own the Linux Wayland/DRM render server and executable.
 - `shell/` owns the out-of-process native Swift desktop shell.
 - `config/`, `session/`, and `platform-linux/` own shared runtime services and platform contracts.
-- `swift-vulkan/`, `swift-wayland/`, and `swift-tracy/` are root-package targets, not separately selected build tiers.
+- `swift-vulkan/`, `swift-wayland/`, and `swift-tracy/` are binding frameworks in the same build, not separately selected build tiers.
 
 The compositor links no React runtime. The shell is an ordinary Wayland client and communicates with compositor policy through typed session channels.
 
 `collider/` is Collider, the Go program that builds, tests, and runs the checkout and shares its products through an attested product store; [its architecture](docs/collider-architecture.md) describes it.
 
-Every Swift target enables C++ interoperability. Swift/C++ seams carry opaque handles and scalars, and throwing C++ entry points are contained behind `noexcept` bridges.
+Swift modules that reach C++ compile with C++ interoperability. Swift/C++ seams carry opaque handles and scalars, and throwing C++ entry points are contained behind `noexcept` bridges.
 
 ## Toolchains and native SDKs
 

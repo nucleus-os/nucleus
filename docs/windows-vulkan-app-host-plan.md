@@ -104,9 +104,9 @@ Collider builds, runs, and tests on Windows:
 - **CI.** `cijobs` gains the Windows runner label, so the role's jobs appear
   when its tasks have work; the products action installs the pinned toolchain
   on Windows as it installs the Linux one.
-- **Manifest.** The root manifest selects Windows target dependencies with
-  `.when(platforms: [.windows])`, and Windows-only C targets compile to nothing
-  elsewhere, as the Linux-only targets do.
+- **Declarations.** Collider's framework declarations gain a Windows platform
+  and condition Windows-only imports on it, and Windows-only C modules compile
+  to nothing elsewhere, as the Linux-only modules do.
 
 Gate: the `collider` check passes on a GitHub-hosted Windows runner; a
 fixture package with a C++ target over the MSVC STL, Swift/C++

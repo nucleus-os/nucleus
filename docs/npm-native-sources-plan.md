@@ -20,8 +20,8 @@ reads the JavaScript workspace.
 The `nitro-ui/` workspace's recipes declare, for each npm package whose native
 sources a compilation reads, the subtrees it reads. A host action reads them
 from the installed workspace and publishes the npm native sources artifact,
-identified by each package's lock-file entry and subtree digest. The macOS,
-Linux, and Android SwiftPM invocations name that artifact, and the JavaScript
+identified by each package's lock-file entry and subtree digest. Collider's macOS,
+Linux, and Android compilations name that artifact, and the JavaScript
 workspace leaves every native compilation's inputs. Nitrogen's output is
 checked in beside its specs, so no generation step joins them.
 

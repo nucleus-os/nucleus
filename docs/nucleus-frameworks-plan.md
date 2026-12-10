@@ -1,32 +1,36 @@
 # Nucleus frameworks plan
 
-Status: active. Phase 1 is in progress: Foundation's frameworks build and
-pass their tests through Collider on macOS. Phase 2 is under way alongside
-it. React Native left the repository ahead of this plan, so no React Native
-target is declared. The NitroUI track follows this plan.
+Status: active. Phases 1 through 3 are implemented and pass on macOS; their
+Linux gates run in hosted CI. React Native left the repository ahead of this
+plan, so no React Native target is declared. The NitroUI track follows this
+plan.
 
 ## Invariant
 
 Nucleus's Swift is a set of frameworks in a strict layer order, structured as
 Apple structures macOS: each framework builds on its own against the
-frameworks below it, and only a handful of public modules form the contract
+frameworks below it, and an explicit set of public frameworks forms the contract
 that applications, engine users, and third-party developers build against.
 
-- **Five public modules are the ABI.** `Nucleus`, `NucleusDesktop`,
-  `NucleusEngine`, `NucleusFoundation`, and `NucleusSessionProtocol` are
-  each one module whose public interface is the API, as SwiftUI is one
-  public module over a private implementation. They declare their public
-  types themselves; every other module is implementation, imported with
-  `internal import` so it never appears in a shipped interface. No public
-  declaration re-exports an implementation module, by `@_exported import`
-  or by `public typealias`.
+- **An explicit set of public frameworks is the ABI.** The five products
+  (`Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, and
+  `NucleusSessionProtocol`) and the modules they re-export form the public
+  frameworks, as SwiftUI and the SwiftUICore it re-exports both ship public
+  interfaces: `NucleusUI`, `NucleusApp`, `NucleusTypes`,
+  `NucleusDiagnostics`, `NucleusAppHostProtocols`, `NucleusMetal`,
+  `NucleusDmaBuf`, `NucleusWindowClientContracts`, `NucleusWindowClientHost`,
+  and the engine's `EngineGPU`, `EngineGPUMetal`, `EngineMath`,
+  `EngineProfile`, and `EngineShaders`. Collider declares the set. A public
+  framework's interface imports only public frameworks and the system; every
+  other module is implementation, imported with `internal import`, so it
+  never appears in a shipped interface.
 - **Public interfaces are Swift and C only.** C++ (Skia, the text backend,
   the Vulkan bindings) stays in implementation modules, so every public
-  `.swiftinterface` reloads from text, imports only public modules and the
-  system, and is verified with `-verify-emitted-module-interface` on every
-  build.
+  `.swiftinterface` reloads from text, imports only public frameworks and
+  the system, and is verified with `-verify-emitted-module-interface` on
+  every build.
 - **The public ABI changes only on purpose.** Each release commits its
-  public modules' API and ABI baseline from `swift-api-digester` to the
+  public frameworks' API and ABI baseline from `swift-api-digester` to the
   repository, and every change is diagnosed against the last release's
   baseline, so a break fails CI unless it is recorded. New API carries
   Nucleus availability through `-define-availability` macros
@@ -54,8 +58,8 @@ that applications, engine users, and third-party developers build against.
   sources, C and C++ modules, settings, platforms, imports, system
   libraries, resources, executables, tests, and benchmarks. Collider drives
   `swiftc` and `clang` from those declarations and checks that a module
-  imports only modules below it and that a public module's interface imports
-  only public modules. No SwiftPM manifest describes Nucleus's own build;
+  imports only modules below it and that a public framework's interface imports
+  only public frameworks. No SwiftPM manifest describes Nucleus's own build;
   SwiftPM remains only where others consume Nucleus, through the SDK's
   package, which Collider generates from the same declarations.
 - **Third-party packages are frameworks too.** BinaryParsing,
@@ -66,12 +70,12 @@ that applications, engine users, and third-party developers build against.
   static archives link into the framework that wraps them: Skia links once
   into the `NucleusSkia` library, which every Skia client links.
 - **Distribution follows the platform.**
-  - On macOS the SDK ships each public module as an XCFramework of its
+  - On macOS the SDK ships each public framework as an XCFramework of its
     release build with its public `.swiftinterface`, a remote `binaryTarget`
     in the SDK's package: an application compiles none of Nucleus and keeps
     working across Nucleus updates.
   - The Nucleus desktop installs its frameworks once under the runtime
-    prefix with the public modules' interfaces, as macOS installs its
+    prefix with the public frameworks' interfaces, as macOS installs its
     frameworks, so desktop applications compile against the installed
     interfaces and survive system updates.
   - Where SwiftPM cannot consume a binary Swift module, as on Linux, the
@@ -144,7 +148,7 @@ and the product above, and builds the Foundation frameworks (`NucleusTypes`,
 `NucleusSynchronization`, `NucleusDiagnostics`, `NucleusAppHostProtocols`,
 `NucleusFoundation`) and their tests through them in every configuration on
 both roles. A compile task runs `swiftc` with library evolution,
-`-package-name Nucleus`, the root package's language settings, and the
+`-package-name Nucleus`, Nucleus's language settings, and the
 imported frameworks' modules on its search path, and emits the module's
 interfaces and binary module; its key reads the imported frameworks'
 interface digests. A link task links the shared library against the imported
@@ -195,25 +199,27 @@ changes.
 
 ## Phase 3 — Draw the public boundary
 
-The five public modules declare the public API themselves, and every other
-module becomes implementation behind `internal import`. Public types and
-functions that live in implementation modules today move into the public
-module that owns them; the umbrella `Nucleus` and `NucleusUI`'s
-`public typealias` re-exports of `NucleusTypes` and the other
-implementation modules are removed, and so is every `@_exported import` of
-an implementation module. No public declaration mentions a C++ type.
-Collider verifies each public module's interface on every build and fails a
-public interface that imports an implementation module, naming both. The
-first-party clients (the compositor, shell, engine tools, and tests) import
-the implementation modules they use directly, as `package` clients. The SDK
-skill and the public API's documentation follow the moved declarations.
+Collider declares the public frameworks and verifies each one's interface on
+every build, failing a public interface that imports an implementation
+module and naming both. Every `public` declaration in a public framework
+that exposes an implementation module's type, and every `public import` or
+`@_exported import` of one, moves: the type becomes public API in the public
+framework that owns its concept, or the declaration stops being public. No
+public declaration mentions a C++ type. First-party clients (the compositor,
+shell, engine tools, and tests) keep importing the implementation modules
+they use, as `package` clients. The SDK skill and the public API's
+documentation follow any moved declaration.
+
+Every public subclass of a class with an isolated `deinit` declares its own
+`isolated deinit`, because Swift 6.4 prints an inherited one as nonisolated
+and the interface then fails verification.
 
 Gate: every public interface verifies on both roles and imports only public
-modules and the system; a deliberately added `public` use of an
+frameworks and the system; a deliberately added `public` use of an
 implementation type fails the build with both modules named; the public
 source clients (`PublicSourceContractTests`, compiled outside the `Nucleus`
-package) and the SDK's consumer fixtures build against the public modules
-alone; and every C and C++ entry point a public module reaches keeps C
+package) and the SDK's consumer fixtures build against the public frameworks
+alone; and every C and C++ entry point a public framework reaches keeps C
 linkage names, contains C++ exceptions with `noexcept`, and owns its opaque
 handles, at the shipped libraries' boundaries.
 
@@ -227,7 +233,7 @@ and jumps to definitions in a lower framework, on both roles.
 
 ## Phase 5 — Set the ABI and performance policy
 
-- **Baselines.** Collider's release check generates each public module's API
+- **Baselines.** Collider's release check generates each public framework's API
   and ABI descriptor with `swift-api-digester`, commits it under
   `sdk-package/abi/`, and diagnoses every change against the last released
   descriptor.
@@ -243,7 +249,7 @@ and jumps to definitions in a lower framework, on both roles.
   `-allow-non-resilient-access` and `-package-cmo`, and its compiles key on
   the binary modules they import.
 
-Gate: an intentional ABI break in a public module fails the release check
+Gate: an intentional ABI break in a public framework fails the release check
 naming the declaration, and passes once recorded; and the release benchmarks
 show no regression against Phase 2's baseline.
 
@@ -258,10 +264,10 @@ compile jobs whose inputs changed, on both roles.
 
 ## Phase 7 — Ship the SDK's frameworks as binaries and publish it
 
-The macOS SDK slice carries the public modules, each as an XCFramework of
+The macOS SDK slice carries the public frameworks, each as an XCFramework of
 its release build with its public `.swiftinterface` and debug symbols, and
 the implementation frameworks they link as binaries without interfaces. The
-development runtime installs the public modules' interfaces beside their
+development runtime installs the public frameworks' interfaces beside their
 libraries under its prefix. Each XCFramework uploads as a release asset under its checksum, as
 the slice's Skia binary does, and the release join writes a remote
 `binaryTarget` for each in the macOS section of the SDK's manifest. The Linux

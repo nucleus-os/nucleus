@@ -7,7 +7,6 @@ Architecture and contract documents describe the current system. An implementati
 ## Current architecture and contracts
 
 - [Runtime architecture](nucleus-runtime-architecture.md)
-- [Single-root SwiftPM architecture](single-root-swiftpm-architecture.md)
 - [Collider architecture](collider-architecture.md)
 - [CI architecture](ci-architecture.md)
 - [NucleusUI API contract](nucleus-ui-api-contract.md)
@@ -49,8 +48,8 @@ verification below.
 ### Build feedback
 
 1. Complete the [Collider complete failure reporting plan](collider-complete-failure-reporting-plan.md):
-   every report names every failure and what it blocked, and a Swift package
-   build reports every failing module, so one red run shows every breakage.
+   every report names every failure and what it blocked, so one red run
+   shows every breakage.
 
 ### macOS application host
 
@@ -219,9 +218,8 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    changed-input sweeps; Linux packages return as tasks after it.
 2. Complete the [Nucleus frameworks plan](nucleus-frameworks-plan.md): Nucleus's
    Swift becomes layered frameworks that Collider declares and builds as
-   products against each other's interfaces, replacing the root SwiftPM
-   package, so a change compiles only the frameworks it touches on every
-   machine. Five public modules become Nucleus's ABI, checked against each
+   products against each other's interfaces, so a change compiles only the
+   frameworks it touches on every machine. An explicit set of public frameworks becomes Nucleus's ABI, checked against each
    release's baseline, and the macOS SDK ships them as binary XCFrameworks. The NitroUI SDK track follows it, starting with the Linux
    SDK.
 3. Complete the [hosted CI plan](hosted-ci-plan.md): delete the owned

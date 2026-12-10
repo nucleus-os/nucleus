@@ -1,9 +1,9 @@
 // swift-tools-version: 6.4
 //
 // The Wayland binding generator: it reads the vendored protocol XML and
-// writes the committed Swift and C sources the root package compiles. It is
-// its own package so that building it resolves only swift-syntax, not the
-// root package's graph and system libraries.
+// writes the committed Swift and C sources Nucleus's Wayland frameworks
+// compile. Collider builds it as its own package, which resolves only
+// swift-syntax.
 
 import PackageDescription
 

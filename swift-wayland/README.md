@@ -1,7 +1,7 @@
 # swift-wayland
 
-Root-package **Wayland protocol bindings**, generated from the vendored protocol XML by
-`SwiftWaylandGen` and `wayland-scanner`. Runtime targets import the module for their role;
+**Wayland protocol bindings**, built as Collider frameworks and generated from the vendored protocol XML by
+`SwiftWaylandGen` and `wayland-scanner`. Runtime modules import the binding module for their role;
 they do not run protocol generation themselves.
 
 Generated dispatch isolation, handler binding, and resource ownership are
@@ -44,7 +44,7 @@ generates, and `wayland.generated-check` then accepts it. The generator runs on
 the Linux role; a Mac fetches the tree CI built for the same inputs.
 
 `SwiftWaylandGen` is its own package, [`generator`](generator): building it resolves only
-swift-syntax, never the root package's graph or system libraries. Its tests run there too.
+swift-syntax, never Nucleus's modules or system libraries. Its tests run there too.
 
 ## Consumers
 
