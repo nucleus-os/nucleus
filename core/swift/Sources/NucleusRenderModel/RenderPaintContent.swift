@@ -26,6 +26,9 @@ package final class PaintContentStore: Sendable {
         package let payload: [UInt8]
         package let width: Float
         package let height: Float
+        /// Whether a command draws a color beyond sRGB, directly or as a
+        /// gradient stop.
+        package let needsExtendedRange: Bool
 
         package init(
             commands: [PaintCommand], payload: [UInt8] = [],
@@ -43,6 +46,13 @@ package final class PaintContentStore: Sendable {
             self.payload = payload
             self.width = width
             self.height = height
+            self.needsExtendedRange = commands.contains { command in
+                command.color.isExtended
+                    || (command.payloadLength > 0
+                        && PaintPayload.decode(
+                            payload, offset: command.payloadOffset, length: command.payloadLength)?
+                            .colors.contains(where: \.isExtended) == true)
+            }
         }
     }
 

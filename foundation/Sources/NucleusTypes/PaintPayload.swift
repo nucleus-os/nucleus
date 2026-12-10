@@ -217,7 +217,8 @@ public enum PaintPayload {
             colors.append(
                 Color(
                     r: readFloat(blob, base), g: readFloat(blob, base + 4),
-                    b: readFloat(blob, base + 8), a: readFloat(blob, base + 12)))
+                    b: readFloat(blob, base + 8), a: readFloat(blob, base + 12),
+                    in: .extendedSRGB))
         }
         return Regions(verbs: verbs, points: points, scalars: scalars, colors: colors)
     }

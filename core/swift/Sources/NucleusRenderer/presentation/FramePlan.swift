@@ -317,6 +317,8 @@ final class FramePlan {
     var directScanout: DirectScanoutPlan?
     private(set) var frameCallbacks: [UInt64] = []
     var counters = PlanCounters()
+    /// Whether an emitted color lies beyond sRGB.
+    private(set) var needsExtendedRange = false
 
     /// Reset for a new frame, retaining all storage capacity. Mirrors `reset`.
     func reset(_ frame: FrameInfo) {
@@ -329,7 +331,13 @@ final class FramePlan {
         frameCallbacks.removeAll(keepingCapacity: true)
         directScanout = nil
         counters = PlanCounters()
+        needsExtendedRange = false
         self.frame = frame
+    }
+
+    /// Record that the frame emits a color beyond sRGB.
+    func noteExtendedRange() {
+        needsExtendedRange = true
     }
 
     func appendDamageRect(_ rect: PlanRect) {

@@ -18,6 +18,18 @@ import NucleusSkiaGraphiteBridge
         return image.readPixelsRGBA(&span, rowBytes)
     }
 
+    var isExtendedRange: Bool { image.isExtendedRange() }
+
+    /// One pixel as unpremultiplied extended sRGB.
+    func extendedPixel(x: Int, y: Int) -> (Float, Float, Float, Float) {
+        let pixelWidth = Int(width)
+        var floats = [Float](repeating: 0, count: pixelWidth * Int(height) * 4)
+        var span = floats.mutableSpan
+        precondition(image.readPixelsExtendedSRGB(&span, Int32(pixelWidth * 4)))
+        let index = (y * pixelWidth + x) * 4
+        return (floats[index], floats[index + 1], floats[index + 2], floats[index + 3])
+    }
+
     func pixel(x: Int, y: Int) -> (UInt8, UInt8, UInt8, UInt8) {
         let pixelWidth = Int(width)
         var bytes = [UInt8](

@@ -1,4 +1,5 @@
 import Foundation
+import NucleusEncodedImageTestSupport
 import NucleusSkiaGraphiteBridge
 import Testing
 
@@ -14,75 +15,6 @@ import Darwin
 /// inputs are pixel patterns chosen to make a resampling defect visible, and a
 /// checked-in binary would hide what it contains.
 @Suite struct EncodedImageDecodeTests {
-    // MARK: - A minimal PNG encoder
-
-    private static func crc32(_ bytes: [UInt8]) -> UInt32 {
-        var crc: UInt32 = 0xFFFF_FFFF
-        for byte in bytes {
-            crc ^= UInt32(byte)
-            for _ in 0..<8 {
-                crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1
-            }
-        }
-        return crc ^ 0xFFFF_FFFF
-    }
-
-    private static func adler32(_ bytes: [UInt8]) -> UInt32 {
-        var a: UInt32 = 1
-        var b: UInt32 = 0
-        for byte in bytes {
-            a = (a + UInt32(byte)) % 65521
-            b = (b + a) % 65521
-        }
-        return (b << 16) | a
-    }
-
-    private static func beBytes(_ value: UInt32) -> [UInt8] {
-        [
-            UInt8(value >> 24 & 0xFF), UInt8(value >> 16 & 0xFF),
-            UInt8(value >> 8 & 0xFF), UInt8(value & 0xFF),
-        ]
-    }
-
-    private static func chunk(_ type: String, _ payload: [UInt8]) -> [UInt8] {
-        let tagged = Array(type.utf8) + payload
-        return beBytes(UInt32(payload.count)) + tagged + beBytes(crc32(tagged))
-    }
-
-    /// Encode RGBA8888 pixels as a PNG. The zlib stream uses stored (uncompressed)
-    /// deflate blocks — valid, trivially correct, and size is irrelevant here.
-    private static func encodePNG(width: Int, height: Int, rgba: [UInt8]) -> Data {
-        var raw: [UInt8] = []
-        raw.reserveCapacity(height * (1 + width * 4))
-        for row in 0..<height {
-            raw.append(0)  // filter: none
-            raw.append(contentsOf: rgba[(row * width * 4)..<((row + 1) * width * 4)])
-        }
-
-        var zlib: [UInt8] = [0x78, 0x01]
-        var offset = 0
-        repeat {
-            let count = min(65535, raw.count - offset)
-            let isFinal = offset + count >= raw.count
-            zlib.append(isFinal ? 1 : 0)
-            zlib.append(contentsOf: [UInt8(count & 0xFF), UInt8(count >> 8 & 0xFF)])
-            let inverted = ~UInt16(count)
-            zlib.append(contentsOf: [UInt8(inverted & 0xFF), UInt8(inverted >> 8 & 0xFF)])
-            zlib.append(contentsOf: raw[offset..<(offset + count)])
-            offset += count
-        } while offset < raw.count
-        zlib.append(contentsOf: beBytes(adler32(raw)))
-
-        let header =
-            beBytes(UInt32(width)) + beBytes(UInt32(height))
-            + [8, 6, 0, 0, 0]  // 8-bit, RGBA, deflate, no filter, no interlace
-        var png: [UInt8] = [137, 80, 78, 71, 13, 10, 26, 10]
-        png += chunk("IHDR", header)
-        png += chunk("IDAT", zlib)
-        png += chunk("IEND", [])
-        return Data(png)
-    }
-
     /// A PNG on disk, removed with the test.
     private final class Fixture {
         let path: String
@@ -91,21 +23,11 @@ import Darwin
             path =
                 "\(NSTemporaryDirectory())nucleus-decode-"
                 + "\(UInt32.random(in: 0...UInt32.max)).png"
-            try? encodePNG(width: width, height: height, rgba: rgba).write(
+            try? Data(TestPNG.encode(width: width, height: height, rgba: rgba)).write(
                 to: URL(fileURLWithPath: path))
         }
 
         deinit { try? FileManager.default.removeItem(atPath: path) }
-    }
-
-    private static func solid(
-        width: Int, height: Int,
-        _ r: UInt8, _ g: UInt8, _ b: UInt8
-    ) -> [UInt8] {
-        var pixels: [UInt8] = []
-        pixels.reserveCapacity(width * height * 4)
-        for _ in 0..<(width * height) { pixels.append(contentsOf: [r, g, b, 255]) }
-        return pixels
     }
 
     private func withFileDescriptor<T>(
@@ -140,7 +62,7 @@ import Darwin
     @Test func theTestEncoderProducesADecodablePNG() {
         let fixture = Fixture(
             width: 4, height: 3,
-            rgba: Self.solid(width: 4, height: 3, 10, 200, 30))
+            rgba: TestPNG.solid(width: 4, height: 3, 10, 200, 30))
         let image = decode(fixture, maxWidth: 4, maxHeight: 3)
         #expect(image.isValid)
         #expect(image.width == 4)
@@ -154,7 +76,7 @@ import Darwin
     @Test func aBoundedDecodeShrinksTheImage() {
         let fixture = Fixture(
             width: 256, height: 256,
-            rgba: Self.solid(width: 256, height: 256, 128, 128, 128))
+            rgba: TestPNG.solid(width: 256, height: 256, 128, 128, 128))
         let image = decode(fixture, maxWidth: 32, maxHeight: 32)
         #expect(image.isValid)
         #expect(image.width == 32)
@@ -165,7 +87,7 @@ import Darwin
     @Test func aBoundedDecodePreservesAspectRatio() {
         let fixture = Fixture(
             width: 400, height: 100,
-            rgba: Self.solid(width: 400, height: 100, 200, 50, 50))
+            rgba: TestPNG.solid(width: 400, height: 100, 200, 50, 50))
         let image = decode(fixture, maxWidth: 100, maxHeight: 100)
         #expect(image.width == 100)
         #expect(image.height == 25, "the wide axis binds; the short axis follows it")
@@ -175,7 +97,7 @@ import Darwin
     @Test func anImageInsideTheBoxIsNotEnlarged() {
         let fixture = Fixture(
             width: 16, height: 16,
-            rgba: Self.solid(width: 16, height: 16, 0, 0, 255))
+            rgba: TestPNG.solid(width: 16, height: 16, 0, 0, 255))
         let image = decode(fixture, maxWidth: 512, maxHeight: 512)
         #expect(image.width == 16)
         #expect(image.height == 16)
@@ -185,7 +107,7 @@ import Darwin
     @Test func aFullSizeDecodeIsEager() {
         let fixture = Fixture(
             width: 64, height: 48,
-            rgba: Self.solid(width: 64, height: 48, 1, 2, 3))
+            rgba: TestPNG.solid(width: 64, height: 48, 1, 2, 3))
         let image = decode(fixture, maxWidth: 64, maxHeight: 48)
         #expect(image.width == 64)
         #expect(image.height == 48)
@@ -223,7 +145,7 @@ import Darwin
     @Test func aBoundedDecodePreservesColour() {
         let fixture = Fixture(
             width: 64, height: 64,
-            rgba: Self.solid(width: 64, height: 64, 220, 40, 90))
+            rgba: TestPNG.solid(width: 64, height: 64, 220, 40, 90))
         let image = decode(fixture, maxWidth: 8, maxHeight: 8)
         var pixels = [UInt8](repeating: 0, count: 8 * 8 * 4)
         let read = image.readPixelsRGBA(into: &pixels, rowBytes: 8 * 4)
@@ -253,10 +175,58 @@ import Darwin
 
     /// A `data:` URI holds exactly what a file holds, so it must decode exactly
     /// the same way — same formats, same bounds, same everything.
+    // MARK: - Colour spaces
+
+    /// An `iCCP` chunk embedding the Display P3 profile.
+
+    @Test func anUntaggedPNGDecodesAsEightBitSRGB() {
+        let bytes = TestPNG.encode(
+            width: 4, height: 4, rgba: TestPNG.solid(width: 4, height: 4, 200, 100, 50))
+        let image = RasterFixtureImage(
+            nucleus.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
+        #expect(!image.isExtendedRange)
+        #expect(image.pixel(x: 1, y: 1) == (200, 100, 50, 255))
+        let extended = image.extendedPixel(x: 1, y: 1)
+        #expect(abs(extended.0 - 200 / 255) < 1e-6 && abs(extended.2 - 50 / 255) < 1e-6)
+    }
+
+    /// Display P3 red, decoded into extended sRGB: more than full sRGB red,
+    /// with negative green and blue, within half-float precision of its
+    /// published value. P3 grey is sRGB grey.
+    @Test func aDisplayP3PNGDecodesIntoExtendedSRGB() {
+        var rgba: [UInt8] = []
+        for _ in 0..<8 { rgba += [255, 0, 0, 255] }
+        for _ in 0..<8 { rgba += [128, 128, 128, 255] }
+        let bytes = TestPNG.encode(width: 4, height: 4, rgba: rgba, ancillary: [TestPNG.displayP3])
+        let image = RasterFixtureImage(
+            nucleus.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
+        #expect(image.isExtendedRange)
+        let red = image.extendedPixel(x: 0, y: 0)
+        let halfStep: Float = 1 / 1024
+        #expect(abs(red.0 - 1.0931) < 2 * halfStep)
+        #expect(abs(red.1 + 0.2267) < 2 * halfStep)
+        #expect(abs(red.2 + 0.1501) < 2 * halfStep)
+        let grey = image.extendedPixel(x: 0, y: 3)
+        #expect(abs(grey.0 - 128 / 255) < halfStep && abs(grey.1 - 128 / 255) < halfStep)
+        // Eight-bit readers see it clamped to sRGB.
+        #expect(image.pixel(x: 0, y: 0) == (255, 0, 0, 255))
+    }
+
+    @Test func aDownscaledDisplayP3PNGStaysExtended() {
+        var rgba: [UInt8] = []
+        for _ in 0..<(64 * 64) { rgba += [255, 0, 0, 255] }
+        let bytes = TestPNG.encode(
+            width: 64, height: 64, rgba: rgba, ancillary: [TestPNG.displayP3])
+        let image = RasterFixtureImage(
+            nucleus.skia.decodeEncodedImageMemory(bytes.span, 16, 16).image)
+        #expect(image.width == 16 && image.isExtendedRange)
+        let red = image.extendedPixel(x: 8, y: 8)
+        #expect(red.0 > 1.08 && red.1 < -0.2)
+    }
+
     @Test func encodedBytesDecodeLikeAFile() {
-        let png = Self.encodePNG(
-            width: 8, height: 8, rgba: Self.solid(width: 8, height: 8, 30, 60, 90))
-        let bytes = [UInt8](png)
+        let bytes = TestPNG.encode(
+            width: 8, height: 8, rgba: TestPNG.solid(width: 8, height: 8, 30, 60, 90))
         let image = RasterFixtureImage(
             nucleus.skia.decodeEncodedImageMemory(bytes.span, 8, 8).image)
         #expect(image.isValid)
@@ -265,9 +235,8 @@ import Darwin
     }
 
     @Test func encodedBytesHonourBounds() {
-        let png = Self.encodePNG(
-            width: 64, height: 64, rgba: Self.solid(width: 64, height: 64, 1, 2, 3))
-        let bytes = [UInt8](png)
+        let bytes = TestPNG.encode(
+            width: 64, height: 64, rgba: TestPNG.solid(width: 64, height: 64, 1, 2, 3))
         let image = RasterFixtureImage(
             nucleus.skia.decodeEncodedImageMemory(bytes.span, 16, 16).image)
         #expect(image.width == 16)

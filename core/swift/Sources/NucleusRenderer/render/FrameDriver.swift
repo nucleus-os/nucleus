@@ -109,6 +109,10 @@ struct FrameRenderResult {
     var callbackDuringRecord: Bool
     var submissionResult: nucleus.skia.SubmissionResult?
     var timings: RenderFrameTimings
+    /// Whether the frame drew a color beyond sRGB: an extended color, paint
+    /// that uses one, or a wide-gamut or HDR image. A host keeps an 8-bit
+    /// backing store only while this stays false.
+    var needsExtendedRange: Bool
 }
 
 /// Stable render-owner boundary used only during frame pre-resolution.
@@ -232,6 +236,11 @@ package protocol FrameResourceResolver: AnyObject {
     /// frame, which is the only point the cache may be written.
     func drainDecodedImages() {
         imageResources.drainCompletions()
+    }
+
+    /// Whether `handle`'s decoded image holds colors beyond sRGB.
+    func imageIsExtendedRange(handle: UInt64) -> Bool {
+        imageResources.isExtendedRange(handle: handle)
     }
 
     func imageResourceRevision(outputID: UInt64) -> UInt64 {
@@ -548,6 +557,16 @@ package protocol FrameResourceResolver: AnyObject {
             outputID: request.target.outputId,
             resolver: resolver)
         let resolvedShadows = unsafe produceShadowTextures(summary: summary)
+        let needsExtendedRange =
+            plan.needsExtendedRange
+            || summary.paintRequests.contains { request in
+                guard
+                    let content = resolver.paintContent(
+                        for: PaintContentHandle(raw: request.reference.handle.raw))
+                else { return false }
+                return content.needsExtendedRange
+                    || content.imageDependencies.contains { imageIsExtendedRange(handle: $0) }
+            }
         unsafe Self.resolveGenericTextures(
             summary: summary,
             resolver: resolver,
@@ -638,7 +657,8 @@ package protocol FrameResourceResolver: AnyObject {
                 backdropBlurRegionCount: summary.backdropBlurRegions.count,
                 callbackDuringRecord: sawCallbackWhileRecording,
                 submissionResult: nil,
-                timings: timings)
+                timings: timings,
+                needsExtendedRange: needsExtendedRange)
         }
 
         // Submission is pure C++ beneath the backend — no Swift callback fires
@@ -674,7 +694,8 @@ package protocol FrameResourceResolver: AnyObject {
             backdropBlurRegionCount: summary.backdropBlurRegions.count,
             callbackDuringRecord: sawCallbackWhileRecording,
             submissionResult: submissionResult,
-            timings: timings)
+            timings: timings,
+            needsExtendedRange: needsExtendedRange)
     }
 
     struct FrameDamage {

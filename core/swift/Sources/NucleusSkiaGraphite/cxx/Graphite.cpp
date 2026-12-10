@@ -100,6 +100,15 @@ namespace nucleus::skia {
 
 namespace {
 
+// The working space: extended sRGB, which Skia spells as sRGB. Every surface,
+// wrapped texture, image, and readback carries it, so Skia converts only what
+// is tagged otherwise; an RGBA8888 target clamps it to sRGB, and a half-float
+// target keeps the values beyond it.
+sk_sp<SkColorSpace> workingColorSpace() {
+    static const sk_sp<SkColorSpace> space = SkColorSpace::MakeSRGB();
+    return space;
+}
+
 template <typename Result, typename Body>
 Result interopOr(Result fallback, Body &&body) noexcept {
     try {
@@ -582,12 +591,34 @@ bool RasterImage::readPixelsRGBA(
         if (!isValid() || destination.empty()) return false;
         SkImageInfo info = SkImageInfo::Make(
             impl_->image->width(), impl_->image->height(),
-            kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+            kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
         const size_t stride =
             rowBytes > 0 ? static_cast<size_t>(rowBytes) : info.minRowBytes();
         if (destination.size() < stride * static_cast<size_t>(info.height())) return false;
         return impl_->image->readPixels(
             nullptr, info, destination.data(), stride, 0, 0);
+    });
+}
+
+bool RasterImage::isExtendedRange() const noexcept {
+    return isValid() && impl_->image->colorType() == kRGBA_F16_SkColorType;
+}
+
+bool RasterImage::readPixelsExtendedSRGB(
+    std::span<float> destination [[clang::noescape]],
+    int32_t rowFloats) const noexcept {
+    return interopOr(false, [&] {
+        if (!isValid() || destination.empty()) return false;
+        const SkImageInfo info = SkImageInfo::Make(
+            impl_->image->width(), impl_->image->height(),
+            kRGBA_F32_SkColorType, kUnpremul_SkAlphaType, workingColorSpace());
+        const size_t stride = sizeof(float) *
+            (rowFloats > 0 ? static_cast<size_t>(rowFloats)
+                           : static_cast<size_t>(info.width()) * 4);
+        if (destination.size() * sizeof(float) < stride * static_cast<size_t>(info.height())) {
+            return false;
+        }
+        return impl_->image->readPixels(nullptr, info, destination.data(), stride, 0, 0);
     });
 }
 
@@ -612,7 +643,8 @@ bool UploadTexture::updateRGBA(
             return false;
         }
         const SkImageInfo info = SkImageInfo::Make(
-            impl_->width, impl_->height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+            impl_->width, impl_->height, kRGBA_8888_SkColorType, kPremul_SkAlphaType,
+            workingColorSpace());
         if (pixels.size() < info.computeMinByteSize()) return false;
         const SkPixmap pixmap(info, pixels.data(), info.minRowBytes());
         return impl_->recorder->recorder->updateBackendTexture(impl_->texture, &pixmap, 1);
@@ -905,7 +937,7 @@ RasterImage makeRasterImageRGBA(
             return RasterImage(nullptr);
         }
         SkImageInfo info = SkImageInfo::Make(
-            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
         if (pixels.size() < info.computeMinByteSize()) return RasterImage(nullptr);
         SkPixmap pixmap(info, pixels.data(), info.minRowBytes());
         auto impl = std::make_shared<RasterImage::Impl>();
@@ -933,17 +965,23 @@ RasterImage wrapRasterImage(sk_sp<SkImage> image) {
     return RasterImage(std::move(impl));
 }
 
-// Decode target: RGBA8888, and explicitly sRGB.
+// Decode target: the working space, at the depth the source needs.
 //
-// The colour space must be stated rather than inherited. An untagged file (most
-// PNGs, every icon theme) decodes with a null colour space, which Skia reads as
-// "unmanaged" and skips conversion for — silently defeating the linear
-// downscale below. Untagged means sRGB, so say so.
+// An untagged file (most PNGs, every icon theme) is sRGB and decodes to
+// RGBA8888, as does any other eight-bit sRGB source. A source tagged with
+// another colour space by its ICC profile or CICP chunk, or with more than
+// eight bits a channel, decodes to half-float extended sRGB: the codec
+// converts it into the working space once, keeping colours outside the sRGB
+// gamut and the extra precision. The colour space is always stated: an
+// unstated one is "unmanaged" to Skia, which would skip every conversion,
+// the linear downscale below included.
 SkImageInfo decodeInfo(const SkCodec &codec, int32_t width, int32_t height) {
-    return codec.getInfo()
-        .makeWH(width, height)
-        .makeColorType(kRGBA_8888_SkColorType)
-        .makeColorSpace(SkColorSpace::MakeSRGB());
+    const SkImageInfo source = codec.getInfo();
+    const bool deep = source.colorType() == kRGBA_F16_SkColorType;
+    const bool tagged = source.colorSpace() != nullptr && !source.colorSpace()->isSRGB();
+    return source.makeWH(width, height)
+        .makeColorType(deep || tagged ? kRGBA_F16_SkColorType : kRGBA_8888_SkColorType)
+        .makeColorSpace(workingColorSpace());
 }
 
 // Resample an image to `info`'s size through a raster surface.
@@ -993,11 +1031,12 @@ sk_sp<SkImage> linearDownscale(const sk_sp<SkImage> &source, int32_t width, int3
         if (!current) return nullptr;
     }
 
-    // The final step lands on the target size and encodes back to sRGB.
+    // The final step lands on the target size and encodes back to the
+    // working space, at the source's depth.
     return resampleThroughSurface(
         current,
-        SkImageInfo::Make(width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType,
-                          SkColorSpace::MakeSRGB()));
+        SkImageInfo::Make(width, height, source->colorType(), kPremul_SkAlphaType,
+                          workingColorSpace()));
 }
 
 }  // namespace
@@ -1076,7 +1115,7 @@ RasterImage rasterizeSvg(
     int32_t pixelHeight = std::max(1, static_cast<int32_t>(std::lround(height)));
 
     SkImageInfo info = SkImageInfo::Make(pixelWidth, pixelHeight, kRGBA_8888_SkColorType,
-                                         kPremul_SkAlphaType, SkColorSpace::MakeSRGB());
+                                         kPremul_SkAlphaType, workingColorSpace());
     sk_sp<SkSurface> surface = SkSurfaces::Raster(info);
     if (!surface) return RasterImage(nullptr);
     // Transparent, not opaque: an icon is a shape on whatever is behind it.
@@ -1182,9 +1221,11 @@ RasterDecodeResult decodeEncodedData(
                            static_cast<float>(maxHeight) / static_cast<float>(full.height()));
 
     // Already inside the box. Enlarging to fill it would burn memory to blur.
+    // Half-float sources take eight bytes a pixel.
+    const uint64_t decodedBytesPerPixel = decodeInfo(*codec, 1, 1).bytesPerPixel();
     if (scale >= 1.0f) {
         const RasterDecodeStatus dimensions =
-            validateRasterDimensions(full.width(), full.height());
+            validateRasterDimensions(full.width(), full.height(), decodedBytesPerPixel);
         if (dimensions != RasterDecodeStatus::success) {
             return decodeResult(dimensions);
         }
@@ -1218,7 +1259,7 @@ RasterDecodeResult decodeEncodedData(
         validateRasterDimensions(
             decoded.width(),
             decoded.height(),
-            needsLinearResample ? 8 : 4);
+            needsLinearResample ? 8 : decodedBytesPerPixel);
     if (dimensions != RasterDecodeStatus::success) {
         return decodeResult(dimensions);
     }
@@ -1723,7 +1764,7 @@ bool Surface::readPixelsRGBA(
         if (!isValid() || destination.empty()) return false;
         const SkImageInfo info = SkImageInfo::Make(
             impl_->surface->width(), impl_->surface->height(),
-            kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+            kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
         const size_t stride = rowBytes > 0 ? static_cast<size_t>(rowBytes) : info.minRowBytes();
         if (destination.size() < stride * static_cast<size_t>(info.height())) return false;
         return impl_->surface->readPixels(
@@ -1735,7 +1776,7 @@ Surface makeRasterSurface(int32_t width, int32_t height) noexcept {
     return interopOr(Surface(nullptr), [&] {
         if (width <= 0 || height <= 0) return Surface(nullptr);
         const SkImageInfo info = SkImageInfo::Make(
-            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
         auto impl = std::make_shared<Surface::Impl>();
         impl->surface = SkSurfaces::Raster(info);
         if (!impl->surface) return Surface(nullptr);
@@ -1757,7 +1798,7 @@ Surface Recorder::makeOffscreenSurface(int32_t width, int32_t height) const noex
     return interopOr(Surface(nullptr), [&] {
         if (!isValid() || width <= 0 || height <= 0) return Surface(nullptr);
         SkImageInfo info = SkImageInfo::Make(
-            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
         sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(impl_->recorder.get(), info);
         if (!surface) return Surface(nullptr);
         auto impl = std::make_shared<Surface::Impl>();
@@ -1806,7 +1847,7 @@ UploadTexture Recorder::makeUploadTextureRGBA(
         SkISize::Make(width, height), textureInfo);
     if (!texture.isValid()) return UploadTexture(nullptr);
     sk_sp<SkImage> image = SkImages::WrapTexture(
-        impl_->recorder.get(), texture, kPremul_SkAlphaType, nullptr);
+        impl_->recorder.get(), texture, kPremul_SkAlphaType, workingColorSpace());
     if (!image) {
         impl_->recorder->deleteBackendTexture(texture);
         return UploadTexture(nullptr);
@@ -1865,7 +1906,7 @@ Image Recorder::wrapBackendImage(const MetalTextureDescriptor &desc) const noexc
             desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
         return wrapImage(
             SkImages::WrapTexture(
-                impl_->recorder.get(), backend, colorType, alphaType, nullptr),
+                impl_->recorder.get(), backend, colorType, alphaType, workingColorSpace()),
             impl_);
     });
 }
@@ -1880,7 +1921,7 @@ Surface Recorder::wrapBackendSurface(const MetalTextureDescriptor &desc) const n
         auto impl = std::make_shared<Surface::Impl>();
         impl->recorder = impl_;
         impl->surface = SkSurfaces::WrapBackendTexture(
-            impl_->recorder.get(), backend, colorType, /*colorSpace=*/nullptr,
+            impl_->recorder.get(), backend, colorType, workingColorSpace(),
             /*props=*/nullptr);
         if (!impl->surface) return Surface(nullptr);
         return Surface(std::move(impl));
@@ -1929,7 +1970,8 @@ Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexce
 
     const SkAlphaType alphaType = desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
     return wrapImage(
-        SkImages::WrapTexture(impl_->recorder.get(), backend, alphaType, nullptr), impl_);
+        SkImages::WrapTexture(impl_->recorder.get(), backend, alphaType, workingColorSpace()),
+        impl_);
     });
 }
 
@@ -1987,7 +2029,7 @@ Surface Recorder::wrapBackendSurface(const VulkanImageDescriptor &desc) const no
     auto impl = std::make_shared<Surface::Impl>();
     impl->recorder = impl_;
     impl->surface = SkSurfaces::WrapBackendTexture(
-        impl_->recorder.get(), backend, colorType, /*colorSpace=*/nullptr, /*props=*/nullptr);
+        impl_->recorder.get(), backend, colorType, workingColorSpace(), /*props=*/nullptr);
     if (!impl->surface) return Surface(nullptr);
     return Surface(std::move(impl));
     });
@@ -2428,7 +2470,7 @@ SurfaceReadback beginSurfaceReadback(
         return SurfaceReadback(nullptr);
     }
     const SkImageInfo info = SkImageInfo::Make(
-        w, h, colorType, kPremul_SkAlphaType);
+        w, h, colorType, kPremul_SkAlphaType, workingColorSpace());
     auto state = std::make_shared<SurfaceReadback::Impl>();
     state->width = w;
     state->height = h;

@@ -316,9 +316,7 @@ enum PresentationWalk {
                 region: region,
                 shape: shape,
                 mask: attachment.mask,
-                tintRgba: (
-                    attachment.tint.r, attachment.tint.g, attachment.tint.b, attachment.tint.a
-                ),
+                tintRgba: tintComponents(attachment.tint, plan),
                 tintBlend: attachment.tint.a,
                 alpha: attachment.opacity * input.combinedOpacity,
                 foregroundVariant: attachment.appearance == .dark ? .dark : .light))
@@ -403,7 +401,7 @@ enum PresentationWalk {
                     layerId: input.layerId, revision: input.layer.model.visualRevision,
                     rasterWidth: rasterWidth, rasterHeight: rasterHeight,
                     shapeRect: PlanRect(x: padding, y: padding, w: shapeWidth, h: shapeHeight),
-                    cornerRadii: radii, blurSigma: sigma, color: float4(shadow.color)),
+                    cornerRadii: radii, blurSigma: sigma, color: float4(shadow.color, plan)),
                 dst: expanded,
                 src: PlanRect(x: 0, y: 0, w: Float(rasterWidth), h: Float(rasterHeight)),
                 alpha: input.combinedOpacity))
@@ -427,17 +425,17 @@ enum PresentationWalk {
         plan.appendVisualStyle(
             VisualStyleQuad(
                 dst: dst,
-                backgroundColor: float4(style.backgroundColor),
+                backgroundColor: float4(style.backgroundColor, plan),
                 borderWidths: (
                     max(0, style.borderTop.width * scale),
                     max(0, style.borderRight.width * scale),
                     max(0, style.borderBottom.width * scale),
                     max(0, style.borderLeft.width * scale)
                 ),
-                borderTopColor: float4(style.borderTop.color),
-                borderRightColor: float4(style.borderRight.color),
-                borderBottomColor: float4(style.borderBottom.color),
-                borderLeftColor: float4(style.borderLeft.color),
+                borderTopColor: float4(style.borderTop.color, plan),
+                borderRightColor: float4(style.borderRight.color, plan),
+                borderBottomColor: float4(style.borderBottom.color, plan),
+                borderLeftColor: float4(style.borderLeft.color, plan),
                 cornerRadii: (
                     max(0, radii.0 * scale), max(0, radii.1 * scale),
                     max(0, radii.2 * scale), max(0, radii.3 * scale)
@@ -445,7 +443,16 @@ enum PresentationWalk {
                 alpha: input.combinedOpacity))
     }
 
-    private static func float4(_ color: Color) -> Float4 {
-        (color.r, color.g, color.b, color.a)
+    private static func tintComponents(
+        _ tint: Color, _ plan: FramePlan
+    ) -> (Float, Float, Float, Float) {
+        if tint.isExtended { plan.noteExtendedRange() }
+        return (tint.r, tint.g, tint.b, tint.a)
+    }
+
+    /// `color` as plan components, recording in `plan` a color beyond sRGB.
+    private static func float4(_ color: Color, _ plan: FramePlan) -> Float4 {
+        if color.isExtended { plan.noteExtendedRange() }
+        return (color.r, color.g, color.b, color.a)
     }
 }

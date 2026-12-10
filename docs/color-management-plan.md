@@ -1,7 +1,7 @@
 # Color management plan
 
-Status: active. Phase 1 is next, after the compositor and render foundations
-in the [execution order](README.md); Phase 3 builds on the output owner the
+Status: active. Phase 1 is complete and Phase 2 is next, after the compositor
+and render foundations in the [execution order](README.md); Phase 3 builds on the output owner the
 [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
 ## Invariant
@@ -193,35 +193,41 @@ sRGB for 8-bit formats, extended sRGB for `ABGR16161616F`. A capture is
 reproducible on another machine; capturing the output's encoded scanout
 values would make it depend on this monitor's profile.
 
-## Phase 1 — Tagged color vocabulary
+## Phase 1 — Tagged color vocabulary (complete)
 
-`NucleusTypes` gains `ColorSpace`: `sRGB`, `displayP3`, `extendedSRGB`,
-`extendedLinearSRGB`, `rec2020`, and ICC data. `Color` takes a color space,
-clamps only in a bounded space, and stores its components in the working
-space, so the render model and its wire format carry one representation and
-no tags. A Display P3 color outside sRGB becomes negative or above-one
-extended sRGB components. Animations and gradients interpolate in the working
-space, which preserves today's interpolation exactly for sRGB colors.
+`NucleusTypes.ColorSpace` is parametric: primaries and a transfer function,
+with `sRGB`, `displayP3`, `extendedSRGB`, `extendedLinearSRGB`, and `rec2020`.
+Conversion matrices derive from each space's chromaticities and the D65
+white, and transfer functions extend sign-symmetrically. `Color` takes a
+color space, clamps only in a bounded space, and stores extended sRGB, so the
+render model and its wire format carry one representation and no tags. ICC
+profiles describe outputs, and Phase 3 reads them; content colors need none.
 
-Image decoding keeps an embedded ICC profile or CICP tag as the image's color
-space and decodes 16-bit and wide-gamut sources to `RGBA16F`; 8-bit sRGB
-sources stay 8-bit. Every `SkImage` and `SkSurface` the renderer creates or
-wraps carries a color space; the null color space is gone from
-`Graphite.cpp`.
+Image decoding converts into the working space once: an untagged or sRGB
+source stays 8-bit sRGB, and a source tagged with another profile, or deeper
+than 8 bits, decodes to half-float extended sRGB. Every Skia surface, wrapped
+texture, readback, and image the renderer creates is tagged with the working
+space; `Graphite.cpp` no longer passes a null color space.
 
-The render model records, per scene, whether its content needs extended
-range: the input to each host's backing-store choice.
+Each frame records whether it draws a color beyond sRGB: a layer's style,
+shadow, or backdrop tint, paint content (computed once when the command list
+is built, gradient stops included), or a decoded image. `FrameRenderResult`
+carries it as `needsExtendedRange`, the input to Phase 2.
 
-Update the [NucleusUI graphics contract](nucleus-ui-graphics-contract.md):
-the working space, the blending rule, and which operations use linear
-intermediates. `Color` and `ColorSpace` are public: doc comments ship with
-them, and the SDK skill's color guidance changes in the same change.
+The [graphics contract](nucleus-ui-graphics-contract.md) states the working
+space, the blending rule, and the two linear intermediates; the SDK skill
+teaches `Color(…, in:)` and `components(in:)`.
 
-Gate: on an sRGB target, a pixel comparison of the UI, image, gradient, and
-blending fixtures against today's output is identical. A Display P3 color and
-a P3-tagged PNG round-trip into extended sRGB within one 16-bit step, and an
-untagged PNG decodes as sRGB. `NucleusUITests`, `NucleusRenderHostTests`, and
-the foundation tests, on Linux and through the peer on macOS.
+Evidence: a headless Graphite render of blend-mode, gradient, image, layer,
+blur, and runtime-effect fixtures is byte-identical before and after on the
+RTX 4070 Ti. CPU raster surfaces, which production uses only to rasterize
+SVG, differ by at most one 8-bit step. A Display P3 color round-trips through
+extended sRGB within one 16-bit step; a Display P3 PNG decodes to extended
+sRGB within half-float precision, as do its downscaled decodes, and an
+untagged PNG decodes as 8-bit sRGB. `NucleusTypesTests`,
+`NucleusSkiaGraphiteTests`, `NucleusRendererTests`, `NucleusUITests`,
+`NucleusRenderHostTests`, and `NucleusRenderModelTests` pass on Linux and
+through the peer on macOS.
 
 ## Phase 2 — Content-driven backing stores on the hosts
 

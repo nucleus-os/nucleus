@@ -234,6 +234,8 @@ struct ImageResidencyLedger {
     /// Owns a resident Graphite image until replacement or renderer teardown.
     @safe private struct Record {
         var resident: nucleus.skia.Image?
+        /// Whether the resident image is half-float extended sRGB.
+        var isExtendedRange = false
     }
 
     private static let maximumCompletionDrainPerFrame = 16
@@ -378,6 +380,11 @@ struct ImageResidencyLedger {
         }
     }
 
+    /// Whether `handle`'s resident image holds colors beyond sRGB.
+    func isExtendedRange(handle: UInt64) -> Bool {
+        records[handle]?.isExtendedRange ?? false
+    }
+
     /// Process a bounded amount of terminal and upload work at the top of a
     /// frame. Stale completions are dropped by `(handle, generation)` identity;
     /// dropping a stale success releases its immutable raster image here.
@@ -424,6 +431,8 @@ struct ImageResidencyLedger {
                     unsafe resident.isValid()
                 {
                     unsafe records[completion.handle]?.resident = resident
+                    records[completion.handle]?.isExtendedRange =
+                        decoded.image.isExtendedRange()
                     changed.formUnion(
                         ledger.finishReady(
                             handle: completion.handle,
@@ -500,7 +509,8 @@ struct ImageResidencyLedger {
         let pixels = Int(decoded.width).multipliedReportingOverflow(
             by: Int(decoded.height))
         guard !pixels.overflow else { return Int.max }
-        let bytes = pixels.partialValue.multipliedReportingOverflow(by: 4)
+        let bytes = pixels.partialValue.multipliedReportingOverflow(
+            by: decoded.image.isExtendedRange() ? 8 : 4)
         return bytes.overflow ? Int.max : bytes.partialValue
     }
 }

@@ -191,7 +191,8 @@ extension Color {
             a.r + (b.r - a.r) * amount,
             a.g + (b.g - a.g) * amount,
             a.b + (b.b - a.b) * amount,
-            a.a + (b.a - a.a) * amount)
+            a.a + (b.a - a.a) * amount,
+            in: .extendedSRGB)
     }
 }
 

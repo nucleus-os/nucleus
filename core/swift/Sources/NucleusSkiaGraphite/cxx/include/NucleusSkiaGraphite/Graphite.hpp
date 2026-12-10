@@ -234,8 +234,17 @@ public:
     bool isValid() const noexcept;
     int32_t width() const noexcept;
     int32_t height() const noexcept;
+    /// Read the pixels as premultiplied sRGB, eight bits a channel: colours
+    /// outside sRGB clamp to it.
     bool readPixelsRGBA(
         std::span<uint8_t> destination [[clang::noescape]], int32_t rowBytes) const noexcept;
+    /// Whether the image holds half-float extended sRGB rather than eight-bit
+    /// sRGB: a wide-gamut, HDR, or deeper-than-eight-bit source.
+    bool isExtendedRange() const noexcept;
+    /// Read the pixels as unpremultiplied extended sRGB floats, four a pixel,
+    /// keeping colours outside sRGB as components beyond `0...1`.
+    bool readPixelsExtendedSRGB(
+        std::span<float> destination [[clang::noescape]], int32_t rowFloats) const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;

@@ -543,12 +543,9 @@ public final class GraphicsContext {
     }
 
     private func canonicalColor(_ color: Color) -> Color {
-        func component(_ value: Float) -> Float {
-            value.isFinite ? min(max(0, value), 1) : 0
-        }
-        return Color(
-            component(color.r), component(color.g),
-            component(color.b), component(color.a))
+        // `Color` keeps its components finite and in the working space; only
+        // a recorded color reaching here through another path needs this.
+        Color(color.r, color.g, color.b, color.a, in: .extendedSRGB)
     }
 
     private func finiteFloat(_ value: Double) -> Float? {

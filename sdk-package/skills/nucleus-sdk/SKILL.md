@@ -104,6 +104,11 @@ final class RootView: View {
   `acceptsFirstResponder` to return `true`.
 - Pointer motion and scrolling arrive once per frame: a drag event's `coalescedEvents` holds
   the samples merged into it, oldest first, for a view that follows the whole stroke.
+- A `Color` names the space its components are in: `Color(r:g:b:a:)` is sRGB, and
+  `Color(r:g:b:a:in: .displayP3)` reaches colors outside sRGB. Bounded spaces clamp to `0...1`;
+  `.extendedSRGB` keeps components outside it. Read components back in any space with
+  `components(in:)`. Images keep their embedded color profile, so a Display P3 photo is not
+  clipped to sRGB.
 
 ## Engine frames in a window
 

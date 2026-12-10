@@ -30,6 +30,7 @@ extension NucleusTypes.VisualEffect {
     package func attenuatingTint(by factor: Float) -> BackdropMaterial {
         withTint(
             NucleusTypes.Color(
-                r: tint.r, g: tint.g, b: tint.b, a: tint.a * max(0, min(1, factor))))
+                r: tint.r, g: tint.g, b: tint.b, a: tint.a * max(0, min(1, factor)),
+                in: .extendedSRGB))
     }
 }

@@ -63,10 +63,28 @@ without leaking its transform into later commands.
 
 ## Color, gradients, and compositing
 
-Colors are finite floating-point RGBA components clamped to `0...1`. Nucleus
-does not currently expose ICC profiles, calibrated color spaces, patterns, or
-per-recording color-space conversion. Colors are interpreted in the renderer's
-working color space.
+A `Color` is created in a `ColorSpace` (`sRGB`, `displayP3`, `extendedSRGB`,
+`extendedLinearSRGB`, or `rec2020`) and stored in the working space, extended
+sRGB: sRGB primaries and the sRGB transfer function, extended
+sign-symmetrically beyond `0...1`. A bounded space clamps its components to
+`0...1` before conversion; an extended space keeps them. A Display P3 color
+outside sRGB becomes negative or above-one components. Alpha is clamped to
+`0...1`, and non-finite components become zero. Nucleus exposes no patterns or
+per-recording color-space conversion.
+
+Every surface the renderer draws into, and every image and client buffer it
+samples, is tagged with the working space. Blending, gradients, and animation
+interpolate the encoded working-space values, so an sRGB color draws exactly as
+it would on an unmanaged sRGB surface. Two operations use linear
+intermediates: image downscaling filters in linear half-float, and color
+conversion between spaces linearizes, transforms primaries, and re-encodes.
+
+Image decoding converts into the working space once. An untagged or sRGB
+source decodes to 8-bit sRGB; a source tagged with another color profile, or
+deeper than 8 bits, decodes to half-float extended sRGB, so wide-gamut colors
+are kept rather than clipped. Each frame records whether it draws a color
+beyond sRGB, which is what lets a host keep an 8-bit backing store for
+sRGB-only content.
 
 Gradient locations are finite, clamped to `0...1`, and sorted before encoding.
 Stops at the same location preserve input order and form a deterministic hard

@@ -483,7 +483,7 @@ package enum RenderTransactionLowering {
                     r: shadow.color.r,
                     g: shadow.color.g,
                     b: shadow.color.b,
-                    a: effectiveAlpha)
+                    a: effectiveAlpha, in: .extendedSRGB)
             ))
     }
 
