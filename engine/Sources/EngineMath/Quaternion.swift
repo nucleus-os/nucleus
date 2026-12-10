@@ -1,6 +1,6 @@
 // Rotations as unit quaternions.
 
-public struct Quaternion<Scalar: MathScalar>: Hashable, Sendable, BitwiseCopyable {
+@frozen public struct Quaternion<Scalar: MathScalar>: Hashable, Sendable, BitwiseCopyable {
     /// `x, y, z` the vector part, `w` the scalar part.
     public var vector: SIMD4<Scalar>
 

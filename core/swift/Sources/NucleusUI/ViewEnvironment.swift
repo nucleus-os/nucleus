@@ -1,3 +1,4 @@
+import NucleusTypes
 extension View {
     /// Per-view appearance override. `nil` inherits from the nearest ancestor,
     /// then from the owning `UIContext`.

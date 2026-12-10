@@ -19,7 +19,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/skiasdk"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftmanifest"
-	"github.com/nucleus-os/nucleus/collider/internal/swifttest"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
@@ -41,8 +40,7 @@ func Tasks() []task.Task {
 	macOSSlice := release.Slice{Task: "sdk.slice.macos", Platform: sdk.MacOS}
 	linuxSlice := release.Slice{Task: "sdk.slice.linux", Platform: sdk.Linux}
 	tasks := []task.Task{
-		swiftmanifest.Task(sdk.Linux.Declarations, role.Linux),
-		swiftmanifest.Task(sdk.MacOS.Declarations, role.MacOS),
+		swiftmanifest.Task(androidManifest, role.Linux),
 		linuxPrebuilt,
 		macOSPrebuilt,
 		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name),
@@ -53,7 +51,7 @@ func Tasks() []task.Task {
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
 		docc.Site("sdk.docs", macOSSlice.Task),
 		androidPrebuilt,
-		android.Host("android.host", sdk.Linux.Declarations, androidPrebuilt.Name),
+		android.Host("android.host", androidManifest, androidPrebuilt.Name),
 		android.Project("android.project", "android.host"),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
@@ -67,85 +65,23 @@ func Tasks() []task.Task {
 		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
 		cxxinterop.Generate("swift-cxx-interop.generate"),
 		Generators[2].Check(),
-		swifttest.Task(swifttest.Lane{
-			Name: "test.core.macos-arm64", Role: role.MacOS, Products: macOSCoreTests,
-			Manifest: sdk.MacOS.Declarations, Skia: macOSPrebuilt.Name,
-		}),
-		// The suites that need an Apple GPU family, which hosted runners lack.
-		swifttest.Task(swifttest.Lane{
-			Name: "test.apple-gpu.macos-arm64", Role: role.MacOS, Products: appleGPUTests,
-			Manifest: sdk.MacOS.Declarations, Skia: macOSPrebuilt.Name, Hardware: "an Apple GPU family",
-		}),
-		swifttest.Task(linuxLane(swifttest.Lane{
-			Name: "test.core.linux-x86_64", Exclude: linuxExcludedTests,
-			Selection: task.TestSelection{Skips: []string{"gpu(DRM|Loader|Headless)_"}},
-			Tools:     []string{"at-spi2-core", "dbus-daemon"},
-		}, linuxPrebuilt.Name)),
-		// The Vulkan loader, linked and dispatching without a device.
-		swifttest.Task(linuxLane(swifttest.Lane{
-			Name: "test.gpu-loader.linux-x86_64", Products: []string{"NucleusCompositorRendererLinuxTests"},
-			Selection: task.TestSelection{Filters: []string{"gpuLoader_"}},
-		}, linuxPrebuilt.Name)),
-		// Rendering on Mesa's software Vulkan driver.
-		swifttest.Task(linuxLane(swifttest.Lane{
-			Name: "test.gpu-headless.linux-x86_64", Products: []string{"NucleusCompositorRendererLinuxTests"},
-			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}},
-			Tools:     []string{"mesa-vulkan-drivers"},
-		}, linuxPrebuilt.Name)),
-		// GBM allocation and dma-buf import on a GPU's DRM render node, which
-		// hosted runners lack: it runs on hardware.
-		swifttest.Task(linuxLane(swifttest.Lane{
-			Name: "test.gpu-drm.linux-x86_64", Products: []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
-			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, Hardware: "a GPU's DRM render node",
-			Tools: []string{"mesa-vulkan-drivers"},
-		}, linuxPrebuilt.Name)),
 		wayland.Current("wayland.libwayland-current"),
-		// The Wayland loopback suites again against the newest libwayland, so
-		// the messages newer than the distribution's run rather than compile.
-		swifttest.Task(linuxLane(swifttest.Lane{
-			Name: "test.libwayland-current.linux-x86_64", Products: []string{"WaylandLoopbackTests"},
-			Libraries: "wayland.libwayland-current",
-		}, linuxPrebuilt.Name)),
 	}
-	// The default development runtime, so a change that breaks it fails
-	// before anyone runs it; collider run adds the other selections.
-	tasks = append(tasks, devruntime.Task(devruntime.Selection{}, sdk.Linux.Declarations, linuxPrebuilt.Name, LinuxTools), tracy.Task())
-	// The release gate's stress suites, against optimized code.
-	tasks = append(tasks, swifttest.Task(linuxLane(swifttest.Lane{
-		Name: "test.release-gate.linux-x86_64", Release: true,
-		Products: []string{"NucleusUITests", "NucleusWindowClientPasteboardIntegrationTests", "NucleusCompositorWaylandRuntimeTests"},
-		Selection: task.TestSelection{Filters: []string{
-			"NucleusFoundationPublicationStressTests", "NucleusFoundationLifecycleStressTests",
-			"NucleusTextEditorStressTests", "NucleusCollectionStressTests",
-			"NucleusPlatformTransportStressTests", "NucleusCompositorTransitionStressTests",
-		}},
-	}, linuxPrebuilt.Name)))
-	// Benchmarks: each run is recorded against the sources of the products
-	// it measured.
-	for _, benchmark := range [][2]string{{"core", "NucleusHeadlessBenchmarks"}, {"linux", "NucleusLinuxBenchmarks"}} {
-		tasks = append(tasks, swifttest.Task(linuxLane(swifttest.Lane{
-			Name: "benchmark." + benchmark[0] + ".linux-x86_64", Executables: []string{benchmark[1]}, Measure: true,
-		}, linuxPrebuilt.Name)))
-	}
-	for _, workload := range sanitized {
-		lane := linuxLane(swifttest.Lane{
-			Name:        "sanitize." + workload.sanitizer + "." + workload.name + ".linux-x86_64",
-			Sanitizer:   workload.sanitizer,
-			Executables: workload.executables,
-		}, linuxPrebuilt.Name)
-		if workload.product != "" {
-			lane.Products = []string{workload.product}
-			lane.Selection = task.TestSelection{Filters: []string{workload.suite}}
-		}
-		tasks = append(tasks, swifttest.Task(lane))
-	}
-	frameworks, err := framework.Tasks(framework.Foundation)
+	lanes, err := Lanes(linuxPrebuilt.Name, macOSPrebuilt.Name)
 	if err != nil {
-		// The declarations are constants, so a layering error is a
+		// The declarations are constants, so an error in them is a
 		// programming error the catalog's tests catch.
 		panic(err)
 	}
-	tasks = append(tasks, frameworks...)
+	tasks = append(tasks, framework.Tasks(lanes)...)
+	// The default development runtime, so a change that breaks it fails
+	// before anyone runs it; collider run adds the other selections.
+	runtime, err := devruntime.Tasks(devruntime.Selection{}, linuxPrebuilt.Name, LinuxTools)
+	if err != nil {
+		panic(err)
+	}
+	tasks = Merge(tasks, runtime)
+	tasks = append(tasks, tracy.Task())
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group
@@ -199,29 +135,117 @@ var LinuxTools = []string{
 	"libxcb1-dev", "libxkbcommon-dev", "pkgconf", "zlib1g-dev",
 }
 
-// linuxLane completes a Linux lane with the role's manifest, Skia prebuilt,
-// and system packages.
-func linuxLane(lane swifttest.Lane, skia string) swifttest.Lane {
-	lane.Role = role.Linux
-	lane.Manifest = "swift-manifest.linux-x86_64"
-	lane.Skia = skia
-	lane.Tools = append(slices.Clone(LinuxTools), lane.Tools...)
-	return lane
-}
-
-// linuxExcludedTests are the test targets the Linux role does not build: the
-// Apple and Android hosts'.
-var linuxExcludedTests = []string{
-	"EngineGPUMetalTests", "NucleusAndroidHostLifecycleTests", "NucleusMacHostTests",
-	"NucleusRendererMetalTests",
-}
-
-var macOSCoreTests = []string{
-	"EngineGPUTests", "EngineShaderTypesTests", "EngineShadersTests",
-	"NucleusAppTests", "NucleusDiagnosticsTests", "NucleusMacHostTests",
-	"NucleusRenderHostTests", "NucleusRenderModelTests", "NucleusRendererTests",
-	"NucleusRuntimeGraphTests", "NucleusSkiaGraphiteTests", "NucleusUIEmbedderTests",
-	"NucleusUITests", "NucleusUmbrellaTests",
-}
-
+// appleGPUTests need an Apple GPU family, which hosted runners lack.
 var appleGPUTests = []string{"EngineGPUMetalTests", "NucleusRendererMetalTests"}
+
+// Lanes are every test, benchmark, and sanitizer run on both roles.
+func Lanes(linuxSkia, macOSSkia string) ([]framework.Lane, error) {
+	graph, err := framework.Declared()
+	if err != nil {
+		return nil, err
+	}
+	macOS := framework.Build{Graph: graph, Configuration: framework.Debug, Role: role.MacOS, Skia: macOSSkia}
+	linux := func(configuration framework.Configuration) framework.Build {
+		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia, Tools: LinuxTools}
+	}
+	var lanes []framework.Lane
+	for _, suite := range suites(graph, framework.MacOS) {
+		if !slices.Contains(appleGPUTests, suite) {
+			lanes = append(lanes, framework.Lane{Name: "test." + suite + "." + role.MacOS, Build: macOS, Suites: []string{suite}})
+		}
+	}
+	lanes = append(lanes, framework.Lane{
+		Name: "test.apple-gpu." + role.MacOS, Build: macOS, Suites: appleGPUTests, Hardware: "an Apple GPU family",
+	})
+	for _, suite := range suites(graph, framework.Linux) {
+		lanes = append(lanes, framework.Lane{
+			Name: "test." + suite + "." + role.Linux, Build: linux(framework.Debug), Suites: []string{suite},
+			Selection: task.TestSelection{Skips: []string{"gpu(DRM|Loader|Headless)_"}},
+			Tools:     []string{"at-spi2-core", "dbus-daemon"},
+		})
+	}
+	lanes = append(lanes,
+		// The Vulkan loader, linked and dispatching without a device.
+		framework.Lane{
+			Name: "test.gpu-loader." + role.Linux, Build: linux(framework.Debug), Suites: []string{"NucleusCompositorRendererLinuxTests"},
+			Selection: task.TestSelection{Filters: []string{"gpuLoader_"}},
+		},
+		// Rendering on Mesa's software Vulkan driver.
+		framework.Lane{
+			Name: "test.gpu-headless." + role.Linux, Build: linux(framework.Debug), Suites: []string{"NucleusCompositorRendererLinuxTests"},
+			Selection: task.TestSelection{Filters: []string{"gpuHeadless_"}}, Tools: []string{"mesa-vulkan-drivers"},
+		},
+		// GBM allocation and dma-buf import on a GPU's DRM render node, which
+		// hosted runners lack: it runs on hardware.
+		framework.Lane{
+			Name: "test.gpu-drm." + role.Linux, Build: linux(framework.Debug),
+			Suites:    []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
+			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, Hardware: "a GPU's DRM render node",
+			Tools: []string{"mesa-vulkan-drivers"},
+		},
+		// The Wayland loopback suites again against the newest libwayland, so
+		// the messages newer than the distribution's run rather than compile.
+		framework.Lane{
+			Name: "test.libwayland-current." + role.Linux, Build: linux(framework.Debug), Suites: []string{"WaylandLoopbackTests"},
+			Libraries: "wayland.libwayland-current",
+		},
+		// The release gate's stress suites, against optimized code.
+		framework.Lane{
+			Name: "test.release-gate." + role.Linux, Build: linux(framework.Release),
+			Suites: []string{"NucleusUITests", "NucleusWindowClientPasteboardIntegrationTests", "NucleusCompositorWaylandRuntimeTests"},
+			Selection: task.TestSelection{Filters: []string{
+				"NucleusFoundationPublicationStressTests", "NucleusFoundationLifecycleStressTests",
+				"NucleusTextEditorStressTests", "NucleusCollectionStressTests",
+				"NucleusPlatformTransportStressTests", "NucleusCompositorTransitionStressTests",
+			}},
+		},
+	)
+	// Benchmarks: each run is recorded against the products it measured.
+	for _, benchmark := range [][2]string{{"core", "NucleusHeadlessBenchmarks"}, {"linux", "NucleusLinuxBenchmarks"}} {
+		lanes = append(lanes, framework.Lane{
+			Name: "benchmark." + benchmark[0] + "." + role.Linux, Build: linux(framework.Release),
+			Executables: []string{benchmark[1]}, Measure: true,
+		})
+	}
+	configurations := map[string]framework.Configuration{
+		"address": framework.Address, "undefined": framework.Undefined, "thread": framework.Thread,
+	}
+	for _, workload := range sanitized {
+		lane := framework.Lane{
+			Name:  "sanitize." + workload.sanitizer + "." + workload.name + "." + role.Linux,
+			Build: linux(configurations[workload.sanitizer]), Executables: workload.executables,
+		}
+		if workload.product != "" {
+			lane.Suites = []string{workload.product}
+			lane.Selection = task.TestSelection{Filters: []string{workload.suite}}
+		}
+		lanes = append(lanes, lane)
+	}
+	return lanes, nil
+}
+
+// suites are the test suites platform builds, in declaration order.
+func suites(graph framework.Graph, platform framework.Platform) []string {
+	present := graph.Present(platform)
+	var names []string
+	for _, module := range graph.Modules {
+		if module.Kind == framework.TestSuite && present[module.Name] {
+			names = append(names, module.Name)
+		}
+	}
+	return names
+}
+
+// Merge appends the tasks of more that tasks does not already declare.
+func Merge(tasks, more []task.Task) []task.Task {
+	for _, candidate := range more {
+		if !slices.ContainsFunc(tasks, func(t task.Task) bool { return t.Name == candidate.Name }) {
+			tasks = append(tasks, candidate)
+		}
+	}
+	return tasks
+}
+
+// androidManifest exports the root package's declarations for the Android
+// host, the last SwiftPM build of Nucleus.
+const androidManifest = "swift-manifest." + role.Linux

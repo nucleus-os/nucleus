@@ -9,7 +9,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -21,7 +20,6 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
-	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 )
 
@@ -82,11 +80,12 @@ func runCommand() *cobra.Command {
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 				return err
 			}
-			runtimeTask := devruntime.Task(selection, "swift-manifest.linux-x86_64", "skia.prebuilt.linux-x86_64", catalog.LinuxTools)
-			tasks := catalog.Tasks()
-			if !slices.ContainsFunc(tasks, func(t task.Task) bool { return t.Name == runtimeTask.Name }) {
-				tasks = append(tasks, runtimeTask)
+			runtime, err := devruntime.Tasks(selection, "skia.prebuilt.linux-x86_64", catalog.LinuxTools)
+			if err != nil {
+				return err
 			}
+			runtimeTask := runtime[len(runtime)-1]
+			tasks := catalog.Merge(catalog.Tasks(), runtime)
 			selected := []string{runtimeTask.Name}
 			receivers := tracy.Task()
 			if profile {

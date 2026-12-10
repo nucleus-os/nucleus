@@ -1,4 +1,4 @@
-package import NucleusTypes
+internal import NucleusTypes
 
 //
 // Producers ship backdrop identity (material + appearance + state + emphasized +

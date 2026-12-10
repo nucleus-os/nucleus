@@ -1,4 +1,5 @@
 internal import NucleusLayers
+public import NucleusTypes
 
 @MainActor
 open class Button: Control, ~Sendable {

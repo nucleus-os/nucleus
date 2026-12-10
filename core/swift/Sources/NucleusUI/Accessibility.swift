@@ -1,3 +1,4 @@
+public import NucleusTypes
 /// Stable identity in one semantic UI context.
 ///
 /// The two-part representation avoids stealing bits from `ViewID` or

@@ -1,3 +1,4 @@
+public import NucleusTypes
 public struct SegmentOption: Hashable, Sendable {
     public var id: CollectionItemID
     public var title: String

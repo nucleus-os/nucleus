@@ -6,7 +6,7 @@
 
 #if canImport(Metal)
 package import Metal
-package import NucleusRenderer
+internal import NucleusRenderer
 import NucleusSkiaGraphiteBridge
 package import QuartzCore
 

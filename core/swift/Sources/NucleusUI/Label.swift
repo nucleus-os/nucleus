@@ -1,4 +1,5 @@
 internal import NucleusLayers
+public import NucleusTypes
 
 @MainActor
 public final class Label: View, LayoutBaselineProviding, ~Sendable {

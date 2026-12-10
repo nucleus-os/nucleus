@@ -1,3 +1,4 @@
+import NucleusTypes
 /// Quantizes scrolling into whole wheel detents.
 ///
 /// Scrolling has two consumers with different needs, and conflating them is what

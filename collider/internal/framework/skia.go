@@ -1,0 +1,58 @@
+package framework
+
+import "path/filepath"
+
+// SkiaUnit is the shared library that holds Skia once for every module
+// that uses it.
+const SkiaUnit = "NucleusSkia"
+
+// skiaCore are the Skia prebuilt's own libraries.
+var skiaCore = []string{"skia", "skshaper", "skparagraph", "skunicode_core", "skunicode_icu", "svg", "skcms", "skresources"}
+
+// skiaWhole is the archive the unit loads whole. Each of the prebuilt's
+// archives carries every object it depends on, so loading two whole would
+// define their shared objects twice; the others load what the unit's
+// members reach.
+const skiaWhole = "skia"
+
+// skiaThirdParty are the prebuilt's third-party libraries, linked as Skia
+// needs them.
+var skiaThirdParty = []string{
+	"harfbuzz", "icu", "png", "jpeg", "jpeg12", "jpeg16", "webp", "webp_sse41",
+	"expat", "zlib", "wuffs", "dng_sdk", "piex",
+}
+
+func libraries(names []string) []string {
+	flags := make([]string, len(names))
+	for i, name := range names {
+		flags[i] = "-l" + name
+	}
+	return flags
+}
+
+// skiaLink links the Skia unit against the prebuilt's libraries in lib
+// and the system libraries Skia's backends use. Skia's own libraries load
+// whole, so whatever Skia symbol a client of the unit reaches, the unit
+// defines it once.
+func skiaLink(platform Platform, lib string) []string {
+	if platform == MacOS {
+		flags := []string{"-Xlinker", "-force_load", "-Xlinker", filepath.Join(lib, "lib"+skiaWhole+".a"), "-L", lib}
+		return append(append(append(flags, libraries(others())...), libraries(skiaThirdParty)...),
+			"-framework", "Metal", "-framework", "Foundation", "-framework", "CoreFoundation",
+			"-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "ApplicationServices",
+			"-framework", "AppKit")
+	}
+	flags := []string{"-L", lib, "-Xlinker", "--whole-archive", "-l" + skiaWhole, "-Xlinker", "--no-whole-archive", "-Xlinker", "--start-group"}
+	flags = append(append(append(flags, libraries(others())...), "-lfreetype2"), libraries(skiaThirdParty)...)
+	return append(flags, "-Xlinker", "--end-group", "-lvulkan", "-lfontconfig", "-lfreetype", "-lz", "-ldl", "-lpthread", "-lm")
+}
+
+func others() []string {
+	var names []string
+	for _, name := range skiaCore {
+		if name != skiaWhole {
+			names = append(names, name)
+		}
+	}
+	return names
+}

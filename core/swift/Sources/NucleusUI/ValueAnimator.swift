@@ -1,4 +1,4 @@
-package import enum NucleusTypes.AnimationCurve
+package import NucleusTypes
 
 #if canImport(Glibc)
 import Glibc

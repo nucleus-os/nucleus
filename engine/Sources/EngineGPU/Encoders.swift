@@ -5,7 +5,7 @@
 // the backend; recording allocates nothing.
 
 /// One frame being recorded (`device.frame { frame in … }`).
-public struct Frame<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
+@frozen public struct Frame<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
     @usableFromInline var device: MutableRef<Device>
 
     @_lifetime(&device) @inlinable
@@ -64,7 +64,7 @@ public struct Frame<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
 }
 
 /// Records one compute pass.
-public struct ComputeEncoder<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
+@frozen public struct ComputeEncoder<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
     @usableFromInline var device: MutableRef<Device>
     @usableFromInline let pass: Device.ComputePass
 
@@ -170,7 +170,7 @@ public struct ComputeEncoder<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapab
 }
 
 /// Records one render pass.
-public struct RenderEncoder<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
+@frozen public struct RenderEncoder<Device: GPUDevice & ~Copyable>: ~Copyable, ~Escapable {
     @usableFromInline var device: MutableRef<Device>
     @usableFromInline let pass: Device.RenderPass
 

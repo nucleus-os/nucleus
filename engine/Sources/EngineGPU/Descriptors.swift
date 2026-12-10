@@ -113,7 +113,7 @@ public enum BlendOperation: UInt8, BitwiseCopyable, Sendable {
 }
 
 /// `source × src + destination × dst`, combined by `operation`.
-public struct BlendEquation: BitwiseCopyable, Sendable, Equatable {
+@frozen public struct BlendEquation: BitwiseCopyable, Sendable, Equatable {
     public var source: BlendFactor
     public var destination: BlendFactor
     public var operation: BlendOperation
@@ -126,7 +126,7 @@ public struct BlendEquation: BitwiseCopyable, Sendable, Equatable {
     }
 }
 
-public struct ColorWriteMask: OptionSet, BitwiseCopyable, Sendable {
+@frozen public struct ColorWriteMask: OptionSet, BitwiseCopyable, Sendable {
     public let rawValue: UInt8
     @inlinable public init(rawValue: UInt8) { self.rawValue = rawValue }
     @inlinable public static var red: Self { Self(rawValue: 1) }
@@ -138,7 +138,7 @@ public struct ColorWriteMask: OptionSet, BitwiseCopyable, Sendable {
 
 /// How a pipeline's fragments combine with its colour targets: separate colour and alpha
 /// equations (nil: written as is), and which channels are written at all.
-public struct BlendState: BitwiseCopyable, Sendable {
+@frozen public struct BlendState: BitwiseCopyable, Sendable {
     public var color: BlendEquation?
     public var alpha: BlendEquation?
     public var writeMask: ColorWriteMask
@@ -187,7 +187,7 @@ public enum StencilOperation: UInt8, BitwiseCopyable, Sendable {
 
 /// The stencil test, for both faces: passes when `reference & readMask` compares true against
 /// `stored & readMask`; the chosen operation's result is written through `writeMask`.
-public struct StencilState: BitwiseCopyable, Sendable {
+@frozen public struct StencilState: BitwiseCopyable, Sendable {
     public var compare: CompareOp
     /// When the stencil test fails.
     public var fail: StencilOperation
@@ -216,7 +216,7 @@ public struct StencilState: BitwiseCopyable, Sendable {
     }
 }
 
-public struct DepthStencilState: BitwiseCopyable, Sendable {
+@frozen public struct DepthStencilState: BitwiseCopyable, Sendable {
     public var compare: CompareOp
     public var write: Bool
     /// The stencil test, for passes whose depth target has stencil.
@@ -238,7 +238,7 @@ public enum IndexType: UInt8, BitwiseCopyable, Sendable {
 }
 
 /// A rectangle of a texture level, in texels.
-public struct TextureRegion: BitwiseCopyable, Sendable {
+@frozen public struct TextureRegion: BitwiseCopyable, Sendable {
     public var x: Int, y: Int, width: Int, height: Int
     @inlinable public init(x: Int, y: Int, width: Int, height: Int) {
         self.x = x
@@ -296,7 +296,7 @@ public struct RenderPipelineDescriptor: Sendable {
 }
 
 /// Pipeline stages, for barriers.
-public struct Stages: OptionSet, BitwiseCopyable, Sendable {
+@frozen public struct Stages: OptionSet, BitwiseCopyable, Sendable {
     public let rawValue: UInt8
     @inlinable public init(rawValue: UInt8) { self.rawValue = rawValue }
     @inlinable public static var compute: Self { Self(rawValue: 1) }
@@ -312,7 +312,7 @@ public enum LoadOp: BitwiseCopyable, Sendable {
     case dontCare
 }
 
-public struct ColorAttachment: BitwiseCopyable, Sendable {
+@frozen public struct ColorAttachment: BitwiseCopyable, Sendable {
     public var texture: TextureHandle
     public var load: LoadOp
     /// Keep the (multisampled) texture's contents after the pass.
@@ -331,7 +331,7 @@ public struct ColorAttachment: BitwiseCopyable, Sendable {
 }
 
 /// The depth target, and its stencil plane when the format has one.
-public struct DepthAttachment: BitwiseCopyable, Sendable {
+@frozen public struct DepthAttachment: BitwiseCopyable, Sendable {
     public var texture: TextureHandle
     /// Clear value, or nil to load.
     public var clear: Float?
@@ -354,7 +354,7 @@ public struct DepthAttachment: BitwiseCopyable, Sendable {
 }
 
 /// A render pass's targets: up to eight colour attachments and an optional depth attachment.
-public struct RenderPassDescriptor: BitwiseCopyable, Sendable {
+@frozen public struct RenderPassDescriptor: BitwiseCopyable, Sendable {
     public static let maxColorAttachments = 8
 
     public var colors: [8 of ColorAttachment]

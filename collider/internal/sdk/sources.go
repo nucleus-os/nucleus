@@ -1,9 +1,7 @@
 package sdk
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 )
 
 const tracyCheckout = "swift-tracy/third-party/tracy"
@@ -29,30 +27,19 @@ type SourcePackage struct {
 	Staged  map[string][]string
 }
 
-// ResolveSourcePackage selects the SDK sources platform's SwiftPM reaches
-// from the products, given that role's Swift declarations.
-func ResolveSourcePackage(ctx context.Context, workspace, platform string, declarations []byte) (SourcePackage, error) {
+// ResolveSourcePackage selects the sources platform's SwiftPM reaches from
+// the products.
+func ResolveSourcePackage(ctx context.Context, workspace string, graph framework.Graph, platform framework.Platform) (SourcePackage, error) {
+	modules, _, err := closure(graph, platform)
+	if err != nil {
+		return SourcePackage{}, err
+	}
 	targets := make(map[string]string)
-	{
-		closure, err := swiftpkg.ResolveClosure(bytes.NewReader(declarations), platform, sdkProducts)
-		if err != nil {
-			return SourcePackage{}, err
+	for _, module := range modules {
+		if !filepath.IsLocal(module.Path) || module.Path == "." {
+			return SourcePackage{}, fmt.Errorf("invalid SDK target path: %s at %q", module.Name, module.Path)
 		}
-		for name, declaration := range closure.Targets {
-			var target struct {
-				Path string `json:"path"`
-			}
-			if err := json.Unmarshal(declaration, &target); err != nil {
-				return SourcePackage{}, err
-			}
-			if !filepath.IsLocal(target.Path) || target.Path == "." || !filepath.IsLocal(name) || filepath.Base(name) != name || name == "." {
-				return SourcePackage{}, fmt.Errorf("invalid SDK target path: %s at %q", name, target.Path)
-			}
-			if existing, ok := targets[name]; ok && existing != target.Path {
-				return SourcePackage{}, fmt.Errorf("SDK target %s has conflicting source paths", name)
-			}
-			targets[name] = filepath.ToSlash(filepath.Clean(target.Path))
-		}
+		targets[module.Name] = filepath.ToSlash(filepath.Clean(module.Path))
 	}
 	selected := []string{"sdk-package"}
 	for _, name := range slices.Sorted(maps.Keys(targets)) {

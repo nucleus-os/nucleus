@@ -1,3 +1,4 @@
+public import NucleusTypes
 /// Flexible empty space.
 ///
 /// A stack's `Distribution` can space its arranged views apart, but only

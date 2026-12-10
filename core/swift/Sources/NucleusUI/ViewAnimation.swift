@@ -1,7 +1,7 @@
 public import NucleusLayers
 import Tracy
 
-public import enum NucleusTypes.AnimationCurve
+public import NucleusTypes
 
 /// A view property the compositor can interpolate without invoking main-actor
 /// setters on every frame.

@@ -1,3 +1,4 @@
+import NucleusTypes
 /// Baseline metrics a container uses to align unlike text-bearing children.
 public struct LayoutBaselineMetrics: Sendable, Equatable {
     public var firstFromTop: Double

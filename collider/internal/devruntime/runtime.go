@@ -4,20 +4,18 @@
 package devruntime
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/swiftbuild"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -26,18 +24,17 @@ const recipe = identity.Module + "/internal/devruntime"
 // sessionPackage holds the session launcher and its host integration.
 const sessionPackage = "compositor/packages/session"
 
-// executable is a runtime product, the target it builds from, and where the
-// prefix holds it.
-type executable struct{ product, target, path string }
+// executable is a runtime module and where the prefix holds it.
+type executable struct{ module, path string }
 
 var executables = []executable{
-	{"NucleusCompositor", "NucleusCompositor", "bin/NucleusCompositor"},
-	{"NucleusShell", "NucleusShell", "bin/NucleusShell"},
-	{"nucleus", "NucleusControlCLI", "bin/nucleus"},
-	{"NucleusSessionSupervisor", "NucleusSessionSupervisor", "libexec/NucleusSessionSupervisor"},
-	{"NucleusConfigService", "NucleusConfigServiceExecutable", "libexec/NucleusConfigService"},
-	{"NucleusControlService", "NucleusControlServiceExecutable", "libexec/NucleusControlService"},
-	{"NucleusShellPamHelper", "NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
+	{"NucleusCompositor", "bin/NucleusCompositor"},
+	{"NucleusShell", "bin/NucleusShell"},
+	{"NucleusControlCLI", "bin/nucleus"},
+	{"NucleusSessionSupervisor", "libexec/NucleusSessionSupervisor"},
+	{"NucleusConfigServiceExecutable", "libexec/NucleusConfigService"},
+	{"NucleusControlServiceExecutable", "libexec/NucleusControlService"},
+	{"NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
 }
 
 // sessionFiles are copied from the session package into the prefix.
@@ -57,8 +54,29 @@ type Selection struct {
 	Release bool
 	// Tracy compiles the Tracy client in, so a profiler can connect.
 	Tracy bool
-	// Sanitizer is a SwiftPM sanitizer, or empty.
+	// Sanitizer instruments the runtime: address, thread, or undefined.
 	Sanitizer string
+}
+
+// configuration is the framework configuration the selection builds in.
+func (s Selection) configuration() (framework.Configuration, error) {
+	configuration := framework.Debug
+	switch {
+	case s.Sanitizer != "" && s.Release:
+		return framework.Configuration{}, fmt.Errorf("a sanitized runtime builds only for debugging")
+	case s.Sanitizer != "":
+		index := slices.IndexFunc(framework.Sanitized, func(c framework.Configuration) bool { return c.Sanitizer == s.Sanitizer })
+		if index < 0 {
+			return framework.Configuration{}, fmt.Errorf("no sanitizer %q", s.Sanitizer)
+		}
+		configuration = framework.Sanitized[index]
+	case s.Release:
+		configuration = framework.Release
+	}
+	if s.Tracy {
+		configuration = configuration.Traced()
+	}
+	return configuration, nil
 }
 
 // Name is the selection's task name.
@@ -91,104 +109,84 @@ func (s Selection) arguments() []string {
 	return arguments
 }
 
-// Task builds the runtime for s into a "runtime" tree, from the Linux
-// manifest task and Skia prebuilt; tools are the role's declarations it
-// compiles against.
-func Task(s Selection, manifest, skia string, tools []string) task.Task {
-	targets := make([]string, len(executables))
-	for i, e := range executables {
-		targets[i] = e.target
+// Tasks are the runtime for s, as a "runtime" tree in the prefix layout,
+// and the framework builds it installs; skia is the Linux Skia prebuilt and
+// tools the role's declarations the builds read.
+func Tasks(s Selection, skia string, tools []string) ([]task.Task, error) {
+	graph, err := framework.Declared()
+	if err != nil {
+		return nil, err
 	}
-	closure := func(ctx context.Context, env *task.Env) (swiftpkg.Closure, error) {
-		path, err := env.Fetch(ctx, manifest, "manifest")
-		if err != nil {
-			return swiftpkg.Closure{}, err
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return swiftpkg.Closure{}, err
-		}
-		return swiftpkg.TargetClosure(bytes.NewReader(data), swiftbuild.Platform(role.Linux), targets)
+	configuration, err := s.configuration()
+	if err != nil {
+		return nil, err
 	}
-	return task.Task{
+	build := framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: skia, Tools: tools}
+	var modules []string
+	for _, e := range executables {
+		modules = append(modules, e.module)
+	}
+	built := build.Tasks(modules)
+	var needs []string
+	for _, t := range built {
+		if t.Outputs[0] == "tree" {
+			needs = append(needs, t.Name)
+		}
+	}
+	runtime := task.Task{
 		Name:    s.Name(),
 		Role:    role.Linux,
-		Needs:   []string{manifest, skia},
+		Group:   "runtime",
+		Needs:   needs,
 		Recipe:  recipe,
 		Outputs: []string{"runtime"},
-		Tools:   append([]string{"swift"}, tools...),
+		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			reached, err := closure(ctx, env)
-			if err != nil {
-				return identity.Inputs{}, err
+			consumed := map[string]string{}
+			for _, producer := range needs {
+				digest, err := env.Digest(producer, "tree")
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				consumed[producer] = digest
 			}
-			paths, err := reached.SourcePaths()
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			paths = append(append([]string{"Package.swift", "Package.resolved", sessionPackage}, paths...), swiftpkg.LocalPackages...)
-			sources, err := identity.GitSources(ctx, env.Workspace, paths)
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			digest, err := env.Digest(skia, "tree")
-			return identity.Inputs{Arguments: s.arguments(), Sources: sources, Consumed: map[string]string{"skia": digest}}, err
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{sessionPackage})
+			return identity.Inputs{Arguments: s.arguments(), Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			if err := swiftpkg.CheckLocalPackages(ctx, env.Workspace); err != nil {
-				return nil, err
-			}
-			skiaTree, err := env.Tree(ctx, skia)
-			if err != nil {
-				return nil, err
-			}
-			swift, variables, err := swiftbuild.Toolchain(role.Linux, env.Workspace)
-			if err != nil {
-				return nil, err
-			}
-			configuration := "debug"
-			if s.Release {
-				configuration = "release"
-			}
-			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", strings.TrimSuffix(s.Name(), "."+role.Linux))
-			common := []string{"--package-path", env.Workspace, "--scratch-path", scratch, "--configuration", configuration}
-			if s.Sanitizer != "" {
-				common = append(common, "--sanitize="+s.Sanitizer)
-			}
-			flags := swiftbuild.NativeFlags(role.Linux, swift, skiaTree)
-			if s.Tracy {
-				flags = append(flags, "-Xcc", "-DTRACY_ENABLE", "-Xcxx", "-DTRACY_ENABLE")
-			}
-			flags = append(flags, swiftbuild.SanitizerFlags(s.Sanitizer)...)
-			actions := []task.Action{{
-				Name: s.Name() + ".resolve",
-				Command: process.Command{
-					Path: swift, Dir: env.Workspace, Env: variables,
-					Args: append([]string{"package"}, append(common[:4:4], "--only-use-versions-from-resolved-file", "resolve")...),
-				},
-			}}
-			previous := actions[0].Name
-			for _, e := range executables {
-				args := append(append([]string{"build"}, common...), "--disable-automatic-resolution", "--product", e.product)
-				step := s.Name() + "." + e.product
-				actions = append(actions, task.Action{
-					Name: step, After: []string{previous}, Exclusive: true,
-					Command: process.Command{Path: swift, Args: append(args, flags...), Dir: env.Workspace, Env: variables, Isolated: true},
-				})
-				previous = step
-			}
-			if err := env.Execute(ctx, actions); err != nil {
-				return nil, err
-			}
-			show := exec.CommandContext(ctx, swift, append(append([]string{"build"}, common...), "--show-bin-path")...)
-			show.Dir, show.Env = env.Workspace, variables
-			bin, err := show.Output()
-			if err != nil {
-				return nil, fmt.Errorf("%s: locate the build products: %w", s.Name(), err)
-			}
 			stage := filepath.Join(directory, "prefix")
+			lib := filepath.Join(stage, "lib")
+			if err := os.MkdirAll(lib, 0755); err != nil {
+				return nil, err
+			}
+			// Every framework library, then the Swift runtime, which the
+			// toolchain carries outside any product.
+			for _, producer := range needs {
+				tree, err := env.Tree(ctx, producer)
+				if err != nil {
+					return nil, err
+				}
+				if err := installAll(filepath.Join(tree, "lib"), lib); err != nil {
+					return nil, err
+				}
+			}
+			swift, _, err := swiftbuild.Toolchain(role.Linux, env.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			if err := installAll(filepath.Join(filepath.Dir(filepath.Dir(swift)), "lib", "swift", "linux"), lib); err != nil {
+				return nil, err
+			}
 			for _, e := range executables {
-				if err := install(filepath.Join(strings.TrimSpace(string(bin)), e.product), filepath.Join(stage, e.path), 0755); err != nil {
+				tree, err := env.Tree(ctx, build.ProductTask(e.module))
+				if err != nil {
+					return nil, err
+				}
+				product := graph.Module(e.module).Product
+				if product == "" {
+					product = e.module
+				}
+				if err := install(filepath.Join(tree, "bin", product), filepath.Join(stage, e.path), 0755); err != nil {
 					return nil, err
 				}
 			}
@@ -209,6 +207,26 @@ func Task(s Selection, manifest, skia string, tools []string) task.Task {
 			return map[string]string{"runtime": output}, archive.Write(stage, output)
 		},
 	}
+	return append(built, runtime), nil
+}
+
+// installAll copies the shared libraries in from into to.
+func installAll(from, to string) error {
+	entries, err := os.ReadDir(from)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && strings.Contains(entry.Name(), ".so") {
+			if err := install(filepath.Join(from, entry.Name()), filepath.Join(to, entry.Name()), 0755); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func install(from, to string, mode os.FileMode) error {

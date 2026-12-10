@@ -1,3 +1,4 @@
+public import NucleusTypes
 public struct RadioOption: Hashable, Sendable {
     public var id: CollectionItemID
     public var title: String

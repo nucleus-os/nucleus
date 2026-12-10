@@ -17,7 +17,7 @@ public protocol GPUResourceKind: Sendable {
     static var kind: ResourceKind { get }
 }
 
-public struct GPUHandle<Kind: GPUResourceKind>: BitwiseCopyable, Hashable, Sendable {
+@frozen public struct GPUHandle<Kind: GPUResourceKind>: BitwiseCopyable, Hashable, Sendable {
     public let index: UInt32
     public let generation: UInt32
 
@@ -32,7 +32,7 @@ public struct GPUHandle<Kind: GPUResourceKind>: BitwiseCopyable, Hashable, Senda
 }
 
 public enum BufferResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         public let size: Int
         public let usage: MemoryUsage
         @inlinable public init(size: Int, usage: MemoryUsage) {
@@ -49,7 +49,7 @@ public enum TextureResource: GPUResourceKind {
 }
 
 public enum TextureTableResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         public let capacity: Int
         @inlinable public init(capacity: Int) { self.capacity = capacity }
     }
@@ -62,7 +62,7 @@ public enum SamplerResource: GPUResourceKind {
 }
 
 public enum ComputePipelineResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         /// The most threads one threadgroup of this kernel may hold (register use lowers it
         /// below the device's 1024).
         public let maxThreadsPerThreadgroup: Int
@@ -74,7 +74,7 @@ public enum ComputePipelineResource: GPUResourceKind {
 }
 
 public enum RenderPipelineResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         public let isMeshPipeline: Bool
         @inlinable public init(isMeshPipeline: Bool) { self.isMeshPipeline = isMeshPipeline }
     }
@@ -82,7 +82,7 @@ public enum RenderPipelineResource: GPUResourceKind {
 }
 
 public enum UpscalerResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable {
+    @frozen public struct Info: Sendable, BitwiseCopyable {
         public let denoises: Bool
         @inlinable public init(denoises: Bool) { self.denoises = denoises }
     }
@@ -90,7 +90,7 @@ public enum UpscalerResource: GPUResourceKind {
 }
 
 public enum InterpolatorResource: GPUResourceKind {
-    public struct Info: Sendable, BitwiseCopyable { @inlinable public init() {} }
+    @frozen public struct Info: Sendable, BitwiseCopyable { @inlinable public init() {} }
     public static var kind: ResourceKind { .interpolator }
 }
 

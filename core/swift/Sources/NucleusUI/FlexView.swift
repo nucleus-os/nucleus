@@ -1,3 +1,4 @@
+import NucleusTypes
 /// A wrapping, gap-aware flex container.
 ///
 /// Children keep explicit `layoutBasis`, `growFactor`, `shrinkFactor`,

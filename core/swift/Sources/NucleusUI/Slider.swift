@@ -1,3 +1,4 @@
+public import NucleusTypes
 @MainActor
 open class Slider: Control, ~Sendable {
     private var storedMinimumValue = 0.0

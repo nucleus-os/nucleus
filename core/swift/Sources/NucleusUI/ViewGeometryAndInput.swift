@@ -1,3 +1,4 @@
+import NucleusTypes
 extension View {
     public func convert(_ point: Point, from view: View?) -> Point {
         convertFromWindowSpace(view?.convertToWindowSpace(point) ?? point)

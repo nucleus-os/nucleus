@@ -1,6 +1,6 @@
 // Column-major 3×3 matrices: normal matrices and the asset compiler's covariance sums.
 
-public struct Matrix3x3<Scalar: MathScalar>: Sendable, BitwiseCopyable, Equatable {
+@frozen public struct Matrix3x3<Scalar: MathScalar>: Sendable, BitwiseCopyable, Equatable {
     public typealias Column = SIMD3<Scalar>
 
     public var columns: [3 of Column]

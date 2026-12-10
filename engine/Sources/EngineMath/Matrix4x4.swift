@@ -6,7 +6,7 @@
 // Operation order follows glam 0.30 on aarch64; `inverse` is glam's NEON port of GLM's
 // `glm_mat4_inverse`.
 
-public struct Matrix4x4<Scalar: MathScalar>: Sendable, BitwiseCopyable, Equatable {
+@frozen public struct Matrix4x4<Scalar: MathScalar>: Sendable, BitwiseCopyable, Equatable {
     public typealias Column = SIMD4<Scalar>
 
     public var columns: [4 of Column]

@@ -1,3 +1,4 @@
+public import NucleusTypes
 /// Line layout policy for a multiline editor.
 public enum TextViewLineLayout: Sendable, Equatable {
     case wrap

@@ -1,7 +1,6 @@
 package sdk
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,8 +11,8 @@ import (
 	"strconv"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdklayout"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
@@ -27,11 +26,12 @@ const Repository = "nucleus-os/nucleus-sdk"
 // A Platform is one slice of the SDK: what one role's SwiftPM evaluates, and
 // the native binary that role builds.
 type Platform struct {
-	// Name is the platform as SwiftPM declarations name it; OS as os() does.
+	// Name names the slice; OS is the platform as os() names it, and
+	// Platform as Collider's declarations do.
 	Name, OS string
-	// Declarations produces the role's package declarations; Binary its
-	// native Skia binary, a tar or a zip of Bundle.
-	Declarations, Binary string
+	Platform framework.Platform
+	// Binary produces the native Skia binary, a tar or a zip of Bundle.
+	Binary string
 	// Target is the binary target's name, and Bundle its directory.
 	Target, Bundle string
 }
@@ -39,11 +39,11 @@ type Platform struct {
 // Platforms are the SDK's slices.
 var (
 	MacOS = Platform{
-		Name: "macos", OS: "macOS", Declarations: "swift-manifest." + role.MacOS, Binary: "sdk.skia-framework.macos",
+		Name: "macos", OS: "macOS", Platform: framework.MacOS, Binary: "sdk.skia-framework.macos",
 		Target: "NucleusSkia", Bundle: sdklayout.SkiaXCFramework,
 	}
 	Linux = Platform{
-		Name: "linux", OS: "Linux", Declarations: "swift-manifest." + role.Linux, Binary: "sdk.skia-bundle.linux",
+		Name: "linux", OS: "Linux", Platform: framework.Linux, Binary: "sdk.skia-bundle.linux",
 		Target: "NucleusSkiaLinux", Bundle: sdklayout.LinuxSkiaBundle,
 	}
 )
@@ -81,7 +81,7 @@ func (platform Platform) localBinary() string {
 	return ".binaryTarget(name: " + strconv.Quote(platform.Target) + ", path: " + strconv.Quote(platform.Bundle) + ")"
 }
 
-// Slice assembles the platform's SDK package from its role's declarations,
+// Slice assembles the platform's SDK package from Collider's declarations,
 // the sources they reach, and its binary. It reads no tools, so any host
 // derives the same bytes. Its outputs are the package with the binary in
 // place, as a consumer of an unpublished build resolves it; the binary's
@@ -89,30 +89,23 @@ func (platform Platform) localBinary() string {
 func Slice(name string, platform Platform) task.Task {
 	return task.Task{
 		Name:    name,
-		Needs:   []string{platform.Declarations, platform.Binary},
+		Needs:   []string{platform.Binary},
 		Recipe:  recipe,
 		Outputs: []string{"package", "asset", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			source, _, err := platform.sources(ctx, env)
+			graph, source, err := platform.sources(ctx, env)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
 			consumed := make(map[string]string)
-			if consumed["declarations"], err = env.Digest(platform.Declarations, "manifest"); err != nil {
-				return identity.Inputs{}, err
-			}
 			if consumed["binary"], err = env.Digest(platform.Binary, platform.binarySlot()); err != nil {
 				return identity.Inputs{}, err
 			}
-			pins, err := identity.GitSources(ctx, env.Workspace, []string{"Package.resolved"})
-			return identity.Inputs{Arguments: []string{platform.Name}, Sources: append(pins, source.Sources...), Consumed: consumed}, err
+			section, err := Section(graph, platform.Platform, platform.localBinary())
+			return identity.Inputs{Arguments: []string{platform.Name, section}, Sources: source.Sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			source, declarations, err := platform.sources(ctx, env)
-			if err != nil {
-				return nil, err
-			}
-			pins, err := os.ReadFile(filepath.Join(env.Workspace, "Package.resolved"))
+			graph, source, err := platform.sources(ctx, env)
 			if err != nil {
 				return nil, err
 			}
@@ -121,7 +114,7 @@ func Slice(name string, platform Platform) task.Task {
 				return nil, err
 			}
 			pkg := filepath.Join(directory, "package")
-			local, err := Section(bytes.NewReader(declarations), bytes.NewReader(pins), platform.Name, platform.localBinary())
+			local, err := Section(graph, platform.Platform, platform.localBinary())
 			if err != nil {
 				return nil, err
 			}
@@ -136,7 +129,7 @@ func Slice(name string, platform Platform) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			remote, err := Section(bytes.NewReader(declarations), bytes.NewReader(pins), platform.Name, platform.RemoteBinary(checksum))
+			remote, err := Section(graph, platform.Platform, platform.RemoteBinary(checksum))
 			if err != nil {
 				return nil, err
 			}
@@ -153,17 +146,13 @@ func Slice(name string, platform Platform) task.Task {
 	}
 }
 
-func (platform Platform) sources(ctx context.Context, env *task.Env) (SourcePackage, []byte, error) {
-	path, err := env.Fetch(ctx, platform.Declarations, "manifest")
+func (platform Platform) sources(ctx context.Context, env *task.Env) (framework.Graph, SourcePackage, error) {
+	graph, err := framework.Declared()
 	if err != nil {
-		return SourcePackage{}, nil, err
+		return framework.Graph{}, SourcePackage{}, err
 	}
-	declarations, err := os.ReadFile(path)
-	if err != nil {
-		return SourcePackage{}, nil, err
-	}
-	source, err := ResolveSourcePackage(ctx, env.Workspace, platform.Name, declarations)
-	return source, declarations, err
+	source, err := ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform)
+	return graph, source, err
 }
 
 // placeBinary puts the binary in the package and writes its download: the

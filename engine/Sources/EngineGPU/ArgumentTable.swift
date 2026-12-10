@@ -10,7 +10,7 @@ public enum BufferBinding: BitwiseCopyable, Sendable {
     case textureTable(TextureTableHandle)
 }
 
-public struct ArgumentTable: BitwiseCopyable, Sendable {
+@frozen public struct ArgumentTable: BitwiseCopyable, Sendable {
     /// Slot counts: the shaders bind buffers up to [[buffer(17)]] and textures up to
     /// [[texture(18)]]; Metal 4 tables allow 31 and 32.
     public static let bufferSlots = 24

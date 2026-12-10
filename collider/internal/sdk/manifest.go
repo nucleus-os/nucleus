@@ -1,173 +1,149 @@
 package sdk
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"maps"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/swiftpkg"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 )
 
-var sdkProducts = []string{"Nucleus", "NucleusEngine", "NucleusFoundation"}
+// Products are the SDK's libraries.
+var Products = []string{"Nucleus", "NucleusEngine", "NucleusFoundation"}
 
-type sdkTarget struct {
-	Type         string                       `json:"type"`
-	Exclude      []string                     `json:"exclude"`
-	Dependencies []map[string]json.RawMessage `json:"dependencies"`
-	Resources    []struct {
-		Path string                     `json:"path"`
-		Rule map[string]json.RawMessage `json:"rule"`
-	} `json:"resources"`
-	Settings []struct {
-		Tool      string `json:"tool"`
-		Condition struct {
-			Platforms []string `json:"platformNames"`
-		} `json:"condition"`
-		Kind map[string]struct {
-			Value    json.RawMessage `json:"_0"`
-			Severity string          `json:"_1"`
-		} `json:"kind"`
-	} `json:"settings"`
-}
-
-func renderTargets(closure swiftpkg.Closure, platform string) ([]string, error) {
-	names := slices.Sorted(maps.Keys(closure.Targets))
-	targets := make([]string, 0, len(names))
-	for _, name := range names {
-		var target sdkTarget
-		if err := json.Unmarshal(closure.Targets[name], &target); err != nil {
-			return nil, fmt.Errorf("decode SDK target %s: %w", name, err)
+// closure is the declarations of the Nucleus modules the products reach on
+// platform, lowest first, and the third-party packages they import.
+func closure(graph framework.Graph, platform framework.Platform) ([]framework.Module, []framework.Package, error) {
+	var modules []framework.Module
+	var packages []framework.Package
+	for _, name := range graph.Closure(Products, platform) {
+		module := graph.Module(name)
+		if module.Package == "" {
+			modules = append(modules, module)
+			continue
 		}
-		source, err := target.render(name, platform)
-		if err != nil {
-			return nil, fmt.Errorf("render SDK target %s: %w", name, err)
+		index := slices.IndexFunc(framework.Packages, func(pkg framework.Package) bool { return pkg.Name == module.Package })
+		if index < 0 {
+			return nil, nil, fmt.Errorf("%s comes from undeclared package %s", name, module.Package)
 		}
-		targets = append(targets, source)
+		if !slices.Contains(packages, framework.Packages[index]) {
+			packages = append(packages, framework.Packages[index])
+		}
 	}
-	return targets, nil
+	return modules, packages, nil
 }
 
-func (target sdkTarget) render(name, platform string) (string, error) {
-	quoted := strconv.Quote(name)
-	if target.Type == "system" {
+// render declares a module as an SDK target on platform.
+func render(graph framework.Graph, module framework.Module, platform framework.Platform) (string, error) {
+	quoted := strconv.Quote(module.Name)
+	if module.Kind == framework.SystemLibrary {
 		return ".systemLibrary(name: " + quoted + ")", nil
 	}
-	if target.Type != "regular" {
-		return "", fmt.Errorf("unsupported target type %q", target.Type)
-	}
-	dependencies, err := swiftpkg.Dependencies(target.Dependencies, platform)
-	if err != nil {
-		return "", err
+	if module.Kind != framework.Library && module.Kind != framework.CLibrary {
+		return "", fmt.Errorf("%s: the SDK carries only libraries", module.Name)
 	}
 	var edges []string
-	for _, edge := range dependencies {
-		if edge.Package == "" {
-			edges = append(edges, ".target(name: "+strconv.Quote(edge.Name)+")")
+	for _, imported := range module.Imports {
+		if !slices.Contains(imported.Platforms, platform) && len(imported.Platforms) > 0 {
+			continue
+		}
+		dependency := graph.Module(imported.Name)
+		if dependency.Package == "" {
+			edges = append(edges, ".target(name: "+strconv.Quote(dependency.Name)+")")
 		} else {
-			edges = append(edges, ".product(name: "+strconv.Quote(edge.Name)+", package: "+strconv.Quote(edge.Package)+")")
+			edges = append(edges, ".product(name: "+strconv.Quote(dependency.Name)+", package: "+strconv.Quote(dependency.Package)+")")
 		}
 	}
-	isBridge := name == "NucleusSkiaGraphiteBridge" || name == "NucleusTextBackendNative"
-	if isBridge {
+	if module.Unit == framework.SkiaUnit {
 		binary := "NucleusSkia"
-		if platform == "linux" {
+		if platform == framework.Linux {
 			binary = "NucleusSkiaLinux"
 		}
 		edges = append(edges, ".target(name: "+strconv.Quote(binary)+")")
 	}
 	args := []string{"name: " + quoted, "dependencies: [" + strings.Join(edges, ", ") + "]"}
-	excludes := slices.Clone(target.Exclude)
-	if name == "TracyBridge" {
+	excludes := slices.Clone(module.Exclude)
+	if module.Name == "TracyBridge" {
 		excludes = append(excludes, "tracy-public")
 	}
 	if len(excludes) > 0 {
 		args = append(args, "exclude: ["+quotedList(excludes)+"]")
 	}
-	var resources []string
-	for _, resource := range target.Resources {
-		for rule := range resource.Rule {
-			if rule != "process" && rule != "copy" {
-				return "", fmt.Errorf("unsupported resource rule %q", rule)
-			}
-			resources = append(resources, "."+rule+"("+strconv.Quote(resource.Path)+")")
-		}
+	if len(module.Sources) > 0 {
+		args = append(args, "sources: ["+quotedList(module.Sources)+"]")
 	}
-	if len(resources) > 0 {
+	if len(module.Resources) > 0 {
+		var resources []string
+		for _, resource := range module.Resources {
+			resources = append(resources, ".process("+strconv.Quote(resource)+")")
+		}
 		args = append(args, "resources: ["+strings.Join(resources, ", ")+"]")
 	}
-	grouped := make(map[string][]string)
-	for _, setting := range target.Settings {
-		if allowed := setting.Condition.Platforms; len(allowed) > 0 && !slices.Contains(allowed, platform) {
-			continue
+	var c, swift, linker []string
+	for _, define := range values(module.Defines, platform) {
+		c = append(c, renderDefine(define))
+	}
+	for _, directory := range module.HeaderSearch {
+		if module.Name == "TracyBridge" {
+			directory = "tracy-public"
 		}
-		for kind, raw := range setting.Kind {
-			if (isBridge || name == "Nucleus") && (kind == "unsafeFlags" || kind == "headerSearchPath") {
-				continue
-			}
-			var value string
-			if len(raw.Value) != 0 {
-				if err := json.Unmarshal(raw.Value, &value); err != nil {
-					return "", fmt.Errorf("setting %s: %w", kind, err)
-				}
-			}
-			expression, err := renderSetting(name, kind, value, raw.Severity)
-			if err != nil {
-				return "", err
-			}
-			grouped[setting.Tool] = append(grouped[setting.Tool], expression)
+		c = append(c, ".headerSearchPath("+strconv.Quote(directory)+")")
+	}
+	if module.Kind == framework.Library {
+		for _, feature := range module.Upcoming {
+			swift = append(swift, ".enableUpcomingFeature("+strconv.Quote(feature)+")")
+		}
+		for _, feature := range module.Experimental {
+			swift = append(swift, ".enableExperimentalFeature("+strconv.Quote(feature)+")")
+		}
+		for _, define := range values(module.SwiftDefines, platform) {
+			swift = append(swift, renderDefine(define))
+		}
+		if module.Cxx {
+			swift = append(swift, ".interoperabilityMode(.Cxx)")
+		}
+		swift = append(swift, ".strictMemorySafety()", ".treatAllWarnings(as: .error)", `.treatWarning("StrictLanguageFeatures", as: .error)`)
+	}
+	flags := values(module.Link, platform)
+	for i := 0; i < len(flags); i++ {
+		switch {
+		case flags[i] == "-framework" && i+1 < len(flags):
+			linker = append(linker, ".linkedFramework("+strconv.Quote(flags[i+1])+")")
+			i++
+		case strings.HasPrefix(flags[i], "-l"):
+			linker = append(linker, ".linkedLibrary("+strconv.Quote(strings.TrimPrefix(flags[i], "-l"))+")")
+		default:
+			return "", fmt.Errorf("%s: SwiftPM cannot carry linker flag %q in a dependency", module.Name, flags[i])
 		}
 	}
-	for _, tool := range []struct{ key, argument string }{
-		{"c", "cSettings"}, {"cxx", "cxxSettings"}, {"swift", "swiftSettings"}, {"linker", "linkerSettings"},
-	} {
-		if values := grouped[tool.key]; len(values) > 0 {
-			args = append(args, tool.argument+": ["+strings.Join(values, ", ")+"]")
-			delete(grouped, tool.key)
+	for _, group := range []struct {
+		argument string
+		values   []string
+	}{{"cSettings", c}, {"cxxSettings", c}, {"swiftSettings", swift}, {"linkerSettings", linker}} {
+		if len(group.values) > 0 {
+			args = append(args, group.argument+": ["+strings.Join(group.values, ", ")+"]")
 		}
-	}
-	if len(grouped) != 0 {
-		return "", fmt.Errorf("unsupported SwiftPM setting tool")
 	}
 	return ".target(" + strings.Join(args, ", ") + ")", nil
 }
 
-func renderSetting(owner, kind, value, severity string) (string, error) {
-	switch kind {
-	case "define":
-		name, definition, hasValue := strings.Cut(value, "=")
-		if hasValue {
-			return ".define(" + strconv.Quote(name) + ", to: " + strconv.Quote(definition) + ")", nil
-		}
-		return ".define(" + strconv.Quote(name) + ")", nil
-	case "headerSearchPath":
-		if owner == "TracyBridge" {
-			return `.headerSearchPath("tracy-public")`, nil
-		}
-	case "enableUpcomingFeature", "enableExperimentalFeature", "linkedFramework", "linkedLibrary":
-		return "." + kind + "(" + strconv.Quote(value) + ")", nil
-	case "interoperabilityMode":
-		if value == "Cxx" {
-			return ".interoperabilityMode(.Cxx)", nil
-		}
-	case "strictMemorySafety":
-		return ".strictMemorySafety()", nil
-	case "treatWarning":
-		if severity == "" {
-			severity = "error"
-		}
-		if severity == "error" || severity == "warning" {
-			return ".treatWarning(" + strconv.Quote(value) + ", as: ." + severity + ")", nil
-		}
-	case "treatAllWarnings":
-		if value == "error" || value == "warning" {
-			return ".treatAllWarnings(as: ." + value + ")", nil
+func values(settings []framework.Setting, platform framework.Platform) []string {
+	var flags []string
+	for _, setting := range settings {
+		if len(setting.Platforms) == 0 || slices.Contains(setting.Platforms, platform) {
+			flags = append(flags, setting.Values...)
 		}
 	}
-	return "", fmt.Errorf("unsupported %s setting %q", kind, value)
+	return flags
+}
+
+func renderDefine(define string) string {
+	name, value, hasValue := strings.Cut(define, "=")
+	if hasValue {
+		return ".define(" + strconv.Quote(name) + ", to: " + strconv.Quote(value) + ")"
+	}
+	return ".define(" + strconv.Quote(name) + ")"
 }
 
 func quotedList(values []string) string {
@@ -179,44 +155,25 @@ func quotedList(values []string) string {
 }
 
 // Section renders one platform's part of the SDK manifest: the packages
-// and targets its SwiftPM evaluates, from that role's verified declarations,
-// with binary as the native binary target.
-func Section(declarations, resolved io.Reader, platform, binary string) (string, error) {
-	type resolvedPin struct {
-		Identity string `json:"identity"`
-		Location string `json:"location"`
-		State    struct {
-			Version  string `json:"version"`
-			Revision string `json:"revision"`
-		} `json:"state"`
-	}
-	var pins struct {
-		Pins []resolvedPin `json:"pins"`
-	}
-	if err := json.NewDecoder(resolved).Decode(&pins); err != nil {
-		return "", err
-	}
-	closure, err := swiftpkg.ResolveClosure(declarations, platform, sdkProducts)
+// and targets its SwiftPM evaluates, from Collider's declarations, with
+// binary as the native binary target.
+func Section(graph framework.Graph, platform framework.Platform, binary string) (string, error) {
+	modules, packages, err := closure(graph, platform)
 	if err != nil {
 		return "", err
 	}
-	targets, err := renderTargets(closure, platform)
-	if err != nil {
-		return "", err
+	var targets []string
+	for _, module := range modules {
+		target, err := render(graph, module, platform)
+		if err != nil {
+			return "", err
+		}
+		targets = append(targets, target)
 	}
 	targets = append(targets, binary)
 	var dependencies []string
-	for _, name := range closure.Packages {
-		index := slices.IndexFunc(pins.Pins, func(pin resolvedPin) bool { return pin.Identity == name })
-		if index < 0 {
-			return "", fmt.Errorf("SDK package %s has no resolved pin", name)
-		}
-		pin := pins.Pins[index]
-		kind, value := "from", pin.State.Version
-		if value == "" {
-			kind, value = "revision", pin.State.Revision
-		}
-		dependencies = append(dependencies, ".package(url: "+strconv.Quote(pin.Location)+", "+kind+": "+strconv.Quote(value)+")")
+	for _, pkg := range packages {
+		dependencies = append(dependencies, ".package(url: "+strconv.Quote(pkg.URL)+", revision: "+strconv.Quote(pkg.Revision)+")")
 	}
 	return fmt.Sprintf("let sdkDependencies: [Package.Dependency] = [%s]\nlet sdkTargets: [Target] = [\n    %s\n]\n",
 		strings.Join(dependencies, ", "), strings.Join(targets, ",\n    ")), nil
@@ -245,7 +202,7 @@ func Manifest(parts []Part) string {
 	}
 	fmt.Fprintf(&manifest, "#else\n#error(%s)\n#endif\n", strconv.Quote("This Nucleus SDK supports "+strings.Join(supported, " and ")))
 	var products []string
-	for _, name := range sdkProducts {
+	for _, name := range Products {
 		quoted := strconv.Quote(name)
 		products = append(products, ".library(name: "+quoted+", targets: ["+quoted+"])")
 	}

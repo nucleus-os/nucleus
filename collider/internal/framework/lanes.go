@@ -1,0 +1,295 @@
+package framework
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+// Lane runs test suites' runners, or executables, built in one
+// configuration on one role.
+type Lane struct {
+	Name  string
+	Build Build
+	// Suites are the test suites it runs; Executables the programs it runs
+	// instead, such as benchmarks and sanitizer harnesses.
+	Suites      []string
+	Executables []string
+	Selection   task.TestSelection
+	// Measure runs benchmarks into a "results" tree.
+	Measure bool
+	// Libraries is a producer whose lib/ the runs load ahead of the
+	// system's.
+	Libraries string
+	// RenderNode passes the runs a GPU's DRM render node.
+	RenderNode bool
+	Hardware   string
+	// Tools are what the runs need beyond the build.
+	Tools []string
+}
+
+// sanitizerOptions are each sanitizer's runtime options.
+var sanitizerOptions = map[string][]string{
+	"address":   {"ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1:strict_string_checks=1"},
+	"undefined": {"UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_stacktrace=1"},
+	"thread":    {"TSAN_OPTIONS=halt_on_error=1:abort_on_error=1:history_size=7:second_deadlock_stack=1"},
+}
+
+// lsanSuppressions lists the leaks the address lanes accept, each with its
+// reason.
+const lsanSuppressions = "tools/lsan-suppressions.txt"
+
+// Record is a lane's passing result.
+type Record struct {
+	Runs      []string           `json:"runs"`
+	Selection task.TestSelection `json:"selection"`
+}
+
+// Roots are what the lane builds.
+func (lane Lane) Roots() []string { return append(slices.Clone(lane.Suites), lane.Executables...) }
+
+func (lane Lane) group() string {
+	if lane.Measure {
+		return "benchmark"
+	}
+	return lane.Build.Configuration.Group
+}
+
+// selection is the lane's own selection with the run's added.
+func (lane Lane) selection(env *task.Env) task.TestSelection {
+	return task.TestSelection{
+		Filters: append(slices.Clone(lane.Selection.Filters), env.Test.Filters...),
+		Skips:   append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
+	}
+}
+
+// Task runs the lane's runners or executables. Its key reads their trees,
+// so it reruns exactly when something they link changed.
+func (lane Lane) Task() task.Task {
+	build := lane.Build
+	var needs []string
+	for _, root := range lane.Roots() {
+		needs = append(needs, build.ProductTask(root))
+	}
+	if lane.Libraries != "" {
+		needs = append(needs, lane.Libraries)
+	}
+	outputs := []string{"record"}
+	if lane.Measure {
+		outputs = append(outputs, "results")
+	}
+	return task.Task{
+		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware,
+		Needs: needs, Recipe: recipe, Outputs: outputs, Tools: append(build.tools(), lane.Tools...),
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			consumed := map[string]string{}
+			var err error
+			for _, root := range lane.Roots() {
+				if consumed[root], err = env.Digest(build.ProductTask(root), "tree"); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			if lane.Libraries != "" {
+				if consumed["libraries"], err = env.Digest(lane.Libraries, "tree"); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			var sources []identity.Source
+			if build.Configuration.Sanitizer == "address" {
+				if sources, err = identity.GitSources(ctx, env.Workspace, []string{lsanSuppressions}); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			selection, err := json.Marshal(lane.selection(env))
+			arguments := []string{string(selection), fmt.Sprintf("measure=%t render-node=%t", lane.Measure, lane.RenderNode)}
+			return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
+		},
+		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			chain, err := newToolchain(ctx, build.Role, env.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			variables, err := lane.variables(ctx, env, chain)
+			if err != nil {
+				return nil, err
+			}
+			selection := lane.selection(env)
+			results := filepath.Join(directory, "results")
+			var actions []task.Action
+			previous := []string{}
+			for _, root := range lane.Roots() {
+				tree, err := env.Tree(ctx, build.ProductTask(root))
+				if err != nil {
+					return nil, err
+				}
+				module := build.Graph.Module(root)
+				product := module.Product
+				if product == "" {
+					product = module.Name
+				}
+				var args []string
+				if module.Kind == TestSuite {
+					for _, filter := range selection.Filters {
+						args = append(args, "--filter", filter)
+					}
+					for _, skip := range selection.Skips {
+						args = append(args, "--skip", skip)
+					}
+				} else if lane.Measure {
+					args = []string{"--output", filepath.Join(results, product), "--iterations", "3"}
+				}
+				// Runs share the machine's GPU and session services, so they
+				// run one after another.
+				actions = append(actions, task.Action{
+					Name: lane.Name + "." + root, After: previous,
+					Command: process.Command{
+						Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
+						Env: variables, Isolated: chain.isolated,
+					},
+				})
+				previous = []string{lane.Name + "." + root}
+			}
+			if lane.Measure {
+				for _, root := range lane.Roots() {
+					if err := os.MkdirAll(filepath.Join(results, root), 0755); err != nil {
+						return nil, err
+					}
+				}
+			}
+			if err := env.Execute(ctx, actions); err != nil {
+				return nil, err
+			}
+			data, err := json.Marshal(Record{Runs: lane.Roots(), Selection: selection})
+			if err != nil {
+				return nil, err
+			}
+			outputs := map[string]string{"record": filepath.Join(directory, "record.json")}
+			if err := os.WriteFile(outputs["record"], data, 0644); err != nil {
+				return nil, err
+			}
+			if lane.Measure {
+				outputs["results"] = filepath.Join(directory, "results.tar")
+				if err := archive.Write(results, outputs["results"]); err != nil {
+					return nil, err
+				}
+			}
+			return outputs, nil
+		},
+	}
+}
+
+// variables are the runs' environment.
+func (lane Lane) variables(ctx context.Context, env *task.Env, chain toolchain) ([]string, error) {
+	build := lane.Build
+	variables := append(slices.Clone(chain.variables), chain.runtimeVariables...)
+	sanitizer := build.Configuration.Sanitizer
+	if build.Role == role.Linux && sanitizer == "" {
+		// A crashing test prints the crashed thread's backtrace into its
+		// log; sanitized lanes keep their sanitizer's own report. The
+		// backtracer is named, not looked up, so a toolchain without it
+		// fails here instead of crashing silently.
+		backtracer := filepath.Join(filepath.Dir(filepath.Dir(chain.swiftc)), "libexec", "swift", "linux", "swift-backtrace-static")
+		if _, err := os.Stat(backtracer); err != nil {
+			return nil, fmt.Errorf("%s: the toolchain has no backtracer: %w", lane.Name, err)
+		}
+		variables = append(variables, "SWIFT_BACKTRACE=enable=yes,interactive=no,color=no,threads=crashed,swift-backtrace="+backtracer)
+	}
+	if sanitizer != "" {
+		variables = append(variables, sanitizerOptions[sanitizer]...)
+		variables = append(variables, "NUCLEUS_TEST_SEED=0x4e55434c455553")
+		if sanitizer == "address" {
+			variables = append(variables, "LSAN_OPTIONS=exitcode=23:report_objects=1:use_unaligned=0:suppressions="+filepath.Join(env.Workspace, lsanSuppressions))
+		}
+	}
+	if lane.RenderNode {
+		node, err := renderNode()
+		if err != nil {
+			return nil, err
+		}
+		variables = append(variables, "NUCLEUS_TEST_DRM_RENDER_NODE="+node)
+	}
+	if lane.Libraries != "" {
+		libraries, err := env.Tree(ctx, lane.Libraries)
+		if err != nil {
+			return nil, err
+		}
+		variables = slices.DeleteFunc(variables, func(variable string) bool { return strings.HasPrefix(variable, "LD_LIBRARY_PATH=") })
+		variables = append(variables, "LD_LIBRARY_PATH="+filepath.Join(libraries, "lib")+":"+chain.runtime)
+	}
+	if lane.Measure {
+		version := exec.CommandContext(ctx, chain.swiftc, "--version")
+		version.Env = chain.variables
+		reported, err := version.Output()
+		if err != nil {
+			return nil, fmt.Errorf("%s: read the Swift version: %w", lane.Name, err)
+		}
+		first, _, _ := strings.Cut(string(reported), "\n")
+		variables = append(variables, "NUCLEUS_BENCHMARK_SWIFT_VERSION="+strings.TrimSpace(first))
+	}
+	return variables, nil
+}
+
+// renderNode is the DRM render node the tests allocate on: the one
+// NUCLEUS_TEST_DRM_RENDER_NODE names, otherwise the first this process can
+// read and write. Its Vulkan device must be the node's GPU, which a software
+// driver over a display-only node such as vkms's is not.
+func renderNode() (string, error) {
+	candidates, _ := filepath.Glob("/dev/dri/renderD*")
+	slices.Sort(candidates)
+	if explicit := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE"); explicit != "" {
+		candidates = []string{explicit}
+	}
+	for _, candidate := range candidates {
+		info, err := os.Stat(candidate)
+		if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			continue
+		}
+		if file, err := os.OpenFile(candidate, os.O_RDWR, 0); err == nil {
+			file.Close()
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("the lane needs a readable and writable DRM render node of a GPU under /dev/dri, or NUCLEUS_TEST_DRM_RENDER_NODE naming one")
+}
+
+// Tasks declares every lane's runs and the builds they need, each build
+// once however many lanes share it.
+func Tasks(lanes []Lane) []task.Task {
+	tasks := PackageTasks()
+	seen := map[string]bool{}
+	type key struct{ configuration, role string }
+	roots := map[key][]string{}
+	builds := map[key]Build{}
+	var order []key
+	for _, lane := range lanes {
+		k := key{lane.Build.Configuration.Name, lane.Build.Role}
+		if _, ok := builds[k]; !ok {
+			order = append(order, k)
+			builds[k] = lane.Build
+		}
+		roots[k] = append(roots[k], lane.Roots()...)
+	}
+	for _, k := range order {
+		for _, built := range builds[k].Tasks(roots[k]) {
+			if !seen[built.Name] {
+				seen[built.Name] = true
+				tasks = append(tasks, built)
+			}
+		}
+	}
+	for _, lane := range lanes {
+		tasks = append(tasks, lane.Task())
+	}
+	return tasks
+}

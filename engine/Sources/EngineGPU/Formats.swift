@@ -60,7 +60,7 @@ public enum TextureDimension: UInt8, BitwiseCopyable, Sendable {
     case cubeArray
 }
 
-public struct TextureUsage: OptionSet, BitwiseCopyable, Sendable {
+@frozen public struct TextureUsage: OptionSet, BitwiseCopyable, Sendable {
     public let rawValue: UInt8
     @inlinable public init(rawValue: UInt8) { self.rawValue = rawValue }
     @inlinable public static var sampled: Self { Self(rawValue: 1) }
@@ -70,7 +70,7 @@ public struct TextureUsage: OptionSet, BitwiseCopyable, Sendable {
 }
 
 /// What a texture owner records about its texture.
-public struct TextureInfo: BitwiseCopyable, Sendable {
+@frozen public struct TextureInfo: BitwiseCopyable, Sendable {
     public let dimension: TextureDimension
     public let format: TextureFormat
     public let width: Int

@@ -3,187 +3,834 @@ package framework
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
-	"github.com/nucleus-os/nucleus/collider/internal/swiftbuild"
+	"github.com/nucleus-os/nucleus/collider/internal/skiainclude"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// group places every framework task in its role's test job: they share no
-// build tree, so no configuration needs a job of its own.
-const group = "tests"
+const recipe = identity.Module + "/internal/framework"
 
-// Tasks declares graph's compile, link, and test tasks in every
-// configuration on every role, producers first.
-func Tasks(graph Graph) ([]task.Task, error) {
-	if err := graph.Check(); err != nil {
-		return nil, err
+// Configuration is how modules compile: optimization, instrumentation, and
+// the CI group whose job builds them.
+type Configuration struct {
+	Name  string
+	Swift []string
+	C     []string
+	// Sanitizer is the sanitizer the configuration instruments with.
+	Sanitizer string
+	Group     string
+}
+
+// The configurations. Every one compiles for testing: the release gate and
+// the sanitizer workloads import their modules @testable too.
+var (
+	Debug     = Configuration{Name: "debug", Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"}, Group: "tests"}
+	Release   = Configuration{Name: "release", Swift: []string{"-O"}, C: []string{"-Os"}, Group: "release-gate"}
+	Address   = sanitized("address")
+	Thread    = sanitized("thread")
+	Undefined = sanitized("undefined")
+)
+
+// Sanitized are the sanitizer configurations.
+var Sanitized = []Configuration{Address, Thread, Undefined}
+
+// Traced compiles the Tracy client in, so a profiler can connect.
+func (configuration Configuration) Traced() Configuration {
+	configuration.Name += "-tracy"
+	configuration.Swift = append(slices.Clone(configuration.Swift), "-Xcc", "-DTRACY_ENABLE")
+	configuration.C = append(slices.Clone(configuration.C), "-DTRACY_ENABLE")
+	configuration.Group = "runtime"
+	return configuration
+}
+
+func sanitized(sanitizer string) Configuration {
+	return Configuration{
+		Name: sanitizer, Swift: []string{"-Onone", "-DDEBUG"}, C: []string{"-O0", "-DDEBUG=1"},
+		Sanitizer: sanitizer, Group: "sanitize-" + sanitizer,
 	}
-	var tasks []task.Task
-	for _, owner := range Roles {
-		for _, configuration := range Configurations {
-			for _, framework := range graph.Frameworks {
-				imports, _ := graph.closure(framework.Imports)
-				tasks = append(tasks,
-					compile(framework, imports, configuration, owner),
-					link(framework, imports, configuration, owner))
-			}
-			for _, tests := range graph.Tests {
-				imports, _ := graph.closure(tests.Imports)
-				tasks = append(tasks, test(tests, imports, configuration, owner))
+}
+
+// Build declares the tasks that build modules in one configuration on one
+// role.
+type Build struct {
+	Graph         Graph
+	Configuration Configuration
+	Role          string
+	// Skia is the Skia prebuilt's producer on the role.
+	Skia string
+	// Tools are the role's declarations every build reads.
+	Tools []string
+}
+
+func (build Build) platform() Platform {
+	if build.Role == role.MacOS {
+		return MacOS
+	}
+	return Linux
+}
+
+func (build Build) suffix() string { return "." + build.Configuration.Name + "." + build.Role }
+
+// CompileTask names a module's compile.
+func (build Build) CompileTask(module string) string { return "framework." + module + build.suffix() }
+
+// LinkTask names a unit's link.
+func (build Build) LinkTask(unit string) string {
+	return "framework." + unit + ".library" + build.suffix()
+}
+
+// ProductTask names an executable's or test runner's build.
+func (build Build) ProductTask(module string) string { return "framework." + module + build.suffix() }
+
+// PackageTask names a third-party package's sources.
+func PackageTask(name string) string { return "package." + name }
+
+// Tasks declares the tasks that build roots and everything they import.
+func (build Build) Tasks(roots []string) []task.Task {
+	// Compiles, then links, then products: a unit links once all its
+	// members compiled, and test runners copy the executables they launch.
+	var tasks, executables, suites []task.Task
+	units := map[string]bool{}
+	for _, name := range build.closure(roots) {
+		module := build.Graph.Module(name)
+		switch module.Kind {
+		case Executable:
+			executables = append(executables, build.product(module))
+		case TestSuite:
+			suites = append(suites, build.product(module))
+		default:
+			tasks = append(tasks, build.compile(module))
+			if module.Kind != SystemLibrary {
+				units[build.Graph.unit(name)] = true
 			}
 		}
 	}
-	return tasks, nil
+	for _, module := range build.Graph.Modules {
+		if unit := build.Graph.unit(module.Name); units[unit] {
+			tasks = append(tasks, build.link(unit))
+			delete(units, unit)
+		}
+	}
+	return append(append(tasks, executables...), suites...)
 }
 
-func tools(owner string) []string {
-	if owner == role.MacOS {
+// closure is roots and what they build against on the role: everything they
+// import, but not what the executables among them import, since a module
+// that depends on an executable only runs it.
+func (build Build) closure(roots []string) []string {
+	platform := build.platform()
+	reached := map[string]bool{}
+	var visit func(name string, descend bool)
+	visit = func(name string, descend bool) {
+		if reached[name] {
+			return
+		}
+		reached[name] = true
+		module := build.Graph.Module(name)
+		if !descend {
+			return
+		}
+		for _, imported := range build.Graph.imports(module, platform) {
+			visit(imported, true)
+		}
+	}
+	for _, root := range roots {
+		visit(root, true)
+	}
+	var ordered []string
+	for _, module := range build.Graph.Modules {
+		if reached[module.Name] {
+			ordered = append(ordered, module.Name)
+		}
+	}
+	return ordered
+}
+
+// dependencies are what module compiles and links against: its imports'
+// closure on the role, without itself and without executables or what
+// only they import.
+func (build Build) dependencies(module Module) []string {
+	platform := build.platform()
+	reached := map[string]bool{}
+	var visit func(name string)
+	visit = func(name string) {
+		if reached[name] {
+			return
+		}
+		imported := build.Graph.Module(name)
+		if imported.Kind == Executable {
+			return
+		}
+		reached[name] = true
+		for _, next := range build.Graph.imports(imported, platform) {
+			visit(next)
+		}
+	}
+	for _, name := range build.Graph.imports(module, platform) {
+		visit(name)
+	}
+	var ordered []string
+	for _, candidate := range build.Graph.Modules {
+		if reached[candidate.Name] && candidate.Name != module.Name {
+			ordered = append(ordered, candidate.Name)
+		}
+	}
+	return ordered
+}
+
+// executables are the executables a test suite runs from beside its runner.
+func (build Build) executables(module Module) []string {
+	var names []string
+	for _, name := range build.Graph.imports(module, build.platform()) {
+		if build.Graph.Module(name).Kind == Executable {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// units are the shared libraries the dependencies link into, lowest first.
+func (build Build) units(dependencies []string) []string {
+	var units []string
+	for _, name := range dependencies {
+		module := build.Graph.Module(name)
+		if module.Kind != Library && module.Kind != CLibrary {
+			continue
+		}
+		if unit := build.Graph.unit(name); !slices.Contains(units, unit) {
+			units = append(units, unit)
+		}
+	}
+	return units
+}
+
+func (build Build) tools() []string {
+	if build.Role == role.MacOS {
 		return []string{"xcode"}
 	}
-	// The linker's C runtime, and libubsan, which the C++ library's GCC
-	// runtime package carries.
-	return []string{"swift", "libc6-dev", "libstdc++-15-dev"}
+	return append([]string{"swift"}, build.Tools...)
 }
 
-// arguments are what a configuration adds to a key beyond sources and
-// consumed products.
-func arguments(configuration Configuration) []string {
-	return append([]string{"configuration=" + configuration.Name, "sanitizer=" + configuration.Sanitizer}, configuration.Flags...)
+func (build Build) usesSkia(names ...string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return build.Graph.Module(name).Skia })
 }
 
-// compile builds framework's module against its imports' interfaces into
-// two outputs: "interface", the textual interfaces its clients compile
-// against and key on, and "objects", its implementation.
-func compile(framework Framework, imports []string, configuration Configuration, owner string) task.Task {
-	name := compileTask(framework.Name, configuration, owner)
+// needs are the producers a module's build reads.
+func (build Build) needs(module Module, dependencies []string, skia bool) []string {
 	var needs []string
-	for _, imported := range imports {
-		needs = append(needs, compileTask(imported, configuration, owner))
+	if module.Package != "" {
+		needs = append(needs, PackageTask(module.Package))
 	}
+	for _, name := range dependencies {
+		needs = append(needs, build.CompileTask(name))
+	}
+	if skia {
+		needs = append(needs, build.Skia)
+	}
+	return needs
+}
+
+// declaration is what a module's key reads of its own declaration and the
+// configuration.
+func (build Build) arguments(module Module) ([]string, error) {
+	declaration, err := json.Marshal(module)
+	if err != nil {
+		return nil, err
+	}
+	configuration, err := json.Marshal(build.Configuration)
+	return []string{string(declaration), string(configuration)}, err
+}
+
+// sources returns a module's source inputs and the directory to read them
+// from.
+func (build Build) sources(ctx context.Context, env *task.Env, module Module) ([]identity.Source, map[string]string, error) {
+	consumed := map[string]string{}
+	if module.Package == "" {
+		sources, err := identity.GitSources(ctx, env.Workspace, []string{module.Path})
+		return sources, consumed, err
+	}
+	digest, err := env.Digest(PackageTask(module.Package), "tree")
+	consumed["package"] = digest
+	return nil, consumed, err
+}
+
+func (build Build) root(ctx context.Context, env *task.Env, module Module) (string, error) {
+	if module.Package == "" {
+		return filepath.Join(env.Workspace, module.Path), nil
+	}
+	tree, err := env.Tree(ctx, PackageTask(module.Package))
+	return filepath.Join(tree, module.Path), err
+}
+
+// inputs are a build's key inputs: its declaration, its sources, and the
+// digests of the dependency slots it reads.
+func (build Build) inputs(ctx context.Context, env *task.Env, module Module, slots map[string]string, skia bool) (identity.Inputs, error) {
+	sources, consumed, err := build.sources(ctx, env, module)
+	if err != nil {
+		return identity.Inputs{}, err
+	}
+	for producer, slot := range slots {
+		if consumed[producer+"."+slot], err = env.Digest(producer, slot); err != nil {
+			return identity.Inputs{}, err
+		}
+	}
+	if skia {
+		if consumed["skia"], err = env.Digest(build.Skia, "tree"); err != nil {
+			return identity.Inputs{}, err
+		}
+	}
+	arguments, err := build.arguments(module)
+	return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
+}
+
+// interfaceSlots are the slots a compile against dependencies reads: a
+// Nucleus framework's interface, a third-party module's binary module, and
+// a C or system module's headers and module map.
+func (build Build) interfaceSlots(dependencies []string) map[string]string {
+	slots := map[string]string{}
+	for _, name := range dependencies {
+		slots[build.CompileTask(name)] = "interface"
+	}
+	return slots
+}
+
+// moduleSlots are what executables and test runners compile against:
+// binary modules, which @testable imports need.
+func (build Build) moduleSlots(dependencies []string) map[string]string {
+	slots := map[string]string{}
+	for _, name := range dependencies {
+		if build.Graph.Module(name).Kind == Library {
+			slots[build.CompileTask(name)] = "module"
+		} else {
+			slots[build.CompileTask(name)] = "interface"
+		}
+	}
+	return slots
+}
+
+// search extracts each dependency's slot under directory and returns the
+// search paths that reach them.
+func search(ctx context.Context, env *task.Env, slots map[string]string, directory string) ([]string, error) {
+	var paths []string
+	for _, producer := range slices.Sorted(maps.Keys(slots)) {
+		path, err := env.Fetch(ctx, producer, slots[producer])
+		if err != nil {
+			return nil, err
+		}
+		destination := filepath.Join(directory, "imports", producer)
+		if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+			return nil, err
+		}
+		if err := archive.Extract(path, destination); err != nil {
+			return nil, err
+		}
+		paths = append(paths, destination)
+	}
+	return paths, nil
+}
+
+// systemFlags are the system libraries' compiler or linker flags among
+// names, from pkg-config on Linux.
+func (build Build) systemFlags(ctx context.Context, chain toolchain, names []string, query string) ([]string, error) {
+	if chain.platform != Linux {
+		return nil, nil
+	}
+	var flags []string
+	for _, name := range names {
+		module := build.Graph.Module(name)
+		if module.Kind != SystemLibrary || module.PkgConfig == "" {
+			continue
+		}
+		found, err := chain.pkgConfig(ctx, module.PkgConfig, query)
+		if err != nil {
+			return nil, err
+		}
+		flags = append(flags, found...)
+	}
+	return flags, nil
+}
+
+func settings(values []Setting, platform Platform) []string {
+	var flags []string
+	for _, setting := range values {
+		if on(setting.Platforms, platform) {
+			flags = append(flags, setting.Values...)
+		}
+	}
+	return flags
+}
+
+// swiftFlags are the flags module's Swift compiles with.
+func (build Build) swiftFlags(module Module, chain toolchain, workspace string) []string {
+	flags := []string{"-swift-version", "6", "-g", "-debug-prefix-map", workspace + "=.", "-enable-testing"}
+	flags = append(flags, build.Configuration.Swift...)
+	if build.Configuration.Sanitizer != "" {
+		flags = append(flags, "-sanitize="+build.Configuration.Sanitizer)
+	}
+	if module.Package == "" {
+		flags = append(flags,
+			"-package-name", "Nucleus",
+			"-strict-memory-safety", "-warnings-as-errors", "-Werror", "StrictLanguageFeatures",
+			// Clients in the package load a framework's package interface,
+			// which reaches its package declarations; the compiler loads it
+			// only behind this flag.
+			"-Xfrontend", "-experimental-package-interface-load",
+		)
+	} else {
+		flags = append(flags, "-package-name", strings.ReplaceAll(module.Package, "-", "_"), "-suppress-warnings")
+		flags = append(flags, module.Flags...)
+	}
+	for _, feature := range module.Upcoming {
+		flags = append(flags, "-enable-upcoming-feature", feature)
+	}
+	for _, feature := range module.Experimental {
+		flags = append(flags, "-enable-experimental-feature", feature)
+	}
+	for _, define := range settings(module.SwiftDefines, chain.platform) {
+		flags = append(flags, "-D", define)
+	}
+	if module.Cxx {
+		flags = append(flags, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20")
+	}
+	return flags
+}
+
+// clangImporter are the flags that let Swift import C and C++ modules: the
+// toolchain's headers, Skia's when anything imported reads them, and the
+// system libraries' include paths.
+func (build Build) clangImporter(ctx context.Context, chain toolchain, env *task.Env, dependencies []string, skia bool) ([]string, error) {
+	flags := []string{"-Xcc", "-I" + chain.include}
+	if skia {
+		tree, err := env.Tree(ctx, build.Skia)
+		if err != nil {
+			return nil, err
+		}
+		flags = append(flags, skiainclude.Flags(tree)...)
+		flags = append(flags, "-Xcc", "-DSK_GRAPHITE")
+	}
+	system, err := build.systemFlags(ctx, chain, dependencies, "--cflags")
+	for _, flag := range system {
+		flags = append(flags, "-Xcc", flag)
+	}
+	return flags, err
+}
+
+// compile builds a module against its dependencies. A Swift framework
+// writes its interfaces ("interface"), which its clients key on, its binary
+// module ("module"), which tests and executables compile against, and its
+// objects; a C module its headers and module map ("interface") and
+// objects; a system module its module map.
+func (build Build) compile(module Module) task.Task {
+	name := build.CompileTask(module.Name)
+	dependencies := build.dependencies(module)
+	skia := build.usesSkia(append([]string{module.Name}, dependencies...)...)
+	outputs := map[Kind][]string{
+		Library: {"interface", "module", "objects"}, CLibrary: {"interface", "objects"}, SystemLibrary: {"interface"},
+	}[module.Kind]
 	return task.Task{
-		Name: name, Role: owner, Group: group, Needs: needs, Recipe: recipe,
-		Outputs: []string{"interface", "objects"}, Tools: tools(owner),
+		Name: name, Role: build.Role, Group: build.Configuration.Group,
+		Needs: build.needs(module, dependencies, skia), Recipe: recipe, Outputs: outputs, Tools: build.tools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{framework.Sources})
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			consumed, err := digests(env, needs, "interface")
-			return identity.Inputs{Arguments: arguments(configuration), Sources: sources, Consumed: consumed}, err
+			return build.inputs(ctx, env, module, build.interfaceSlots(dependencies), skia)
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			chain, err := newToolchain(ctx, owner, env.Workspace)
+			chain, err := newToolchain(ctx, build.Role, env.Workspace)
 			if err != nil {
 				return nil, err
 			}
-			search, err := interfaces(ctx, env, needs, directory)
+			root, err := build.root(ctx, env, module)
 			if err != nil {
 				return nil, err
 			}
-			files, err := swiftFiles(filepath.Join(env.Workspace, framework.Sources))
+			// The compile keys on its dependencies' interfaces but reads
+			// their binary modules: library evolution keeps a framework
+			// binary-compatible while its interface is unchanged, and
+			// textual interfaces do not yet round-trip C++ types.
+			paths, err := search(ctx, env, build.moduleSlots(dependencies), directory)
 			if err != nil {
 				return nil, err
 			}
-			interfaceDir := filepath.Join(directory, "interface")
-			objects := filepath.Join(directory, "objects")
-			for _, path := range []string{interfaceDir, objects} {
-				if err := os.Mkdir(path, 0755); err != nil {
-					return nil, err
+			switch module.Kind {
+			case SystemLibrary:
+				return build.compileSystem(module, root, directory)
+			case CLibrary:
+				return build.compileC(ctx, env, chain, module, root, directory, dependencies, paths, skia)
+			default:
+				return build.compileSwift(ctx, env, chain, module, root, directory, dependencies, paths, skia)
+			}
+		},
+	}
+}
+
+func (build Build) compileSystem(module Module, root, directory string) (map[string]string, error) {
+	output := filepath.Join(directory, "interface.tar")
+	return map[string]string{"interface": output}, archive.Write(root, output)
+}
+
+func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolchain, module Module, root, directory string, dependencies, paths []string, skia bool) (map[string]string, error) {
+	files, err := sourceFiles(root, module, ".swift")
+	if err != nil {
+		return nil, err
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("%s has no Swift sources under %s", module.Name, module.Path)
+	}
+	objects := filepath.Join(directory, "objects")
+	interfaces := filepath.Join(directory, "interface")
+	modules := filepath.Join(directory, "module")
+	for _, path := range []string{objects, interfaces, modules} {
+		if err := os.Mkdir(path, 0755); err != nil {
+			return nil, err
+		}
+	}
+	if len(module.Resources) > 0 {
+		accessor, err := build.resources(ctx, env, chain, module, root, objects)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, accessor)
+	}
+	testing, err := importsTesting(files)
+	if err != nil {
+		return nil, err
+	}
+	binary := filepath.Join(modules, module.Name+".swiftmodule")
+	args := []string{
+		"-c", "-wmo", "-parse-as-library", "-module-name", module.Name,
+		"-emit-module-path", binary,
+		"-module-cache-path", filepath.Join(directory, "module-cache"),
+		"-o", filepath.Join(objects, module.Name+".o"),
+	}
+	if module.Package == "" {
+		stem := filepath.Join(interfaces, module.Name)
+		// Clients read binary modules, so the interfaces are keys and are
+		// not verified here: the compiler cannot yet reload every
+		// interface it prints, such as an isolated deinit's.
+		args = append(args, "-enable-library-evolution", "-no-verify-emitted-module-interface",
+			"-emit-module-interface-path", stem+".swiftinterface",
+			"-emit-private-module-interface-path", stem+".private.swiftinterface",
+			"-emit-package-module-interface-path", stem+".package.swiftinterface")
+	}
+	args = append(args, chain.swiftTarget...)
+	args = append(args, build.swiftFlags(module, chain, env.Workspace)...)
+	if testing {
+		args = append(args, chain.testing...)
+	}
+	importer, err := build.clangImporter(ctx, chain, env, dependencies, skia)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, importer...)
+	for _, path := range paths {
+		args = append(args, "-I", path)
+	}
+	args = append(args, files...)
+	if err := env.Execute(ctx, []task.Action{{
+		Name:    build.CompileTask(module.Name) + ".compile",
+		Command: process.Command{Path: chain.swiftc, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+	}}); err != nil {
+		return nil, err
+	}
+	if module.Package != "" {
+		// A third-party module has no interface: clients compile against
+		// its binary module.
+		interfaces = modules
+	}
+	result := map[string]string{
+		"interface": filepath.Join(directory, "interface.tar"),
+		"module":    filepath.Join(directory, "module.tar"),
+		"objects":   filepath.Join(directory, "objects.tar"),
+	}
+	for slot, tree := range map[string]string{"interface": interfaces, "module": modules, "objects": objects} {
+		if err := archive.Write(tree, result[slot]); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// compileC compiles a C or C++ module's sources and publishes its headers
+// under a module map: its own, or the one SwiftPM's conventions would
+// generate.
+func (build Build) compileC(ctx context.Context, env *task.Env, chain toolchain, module Module, root, directory string, dependencies, paths []string, skia bool) (map[string]string, error) {
+	files, err := sourceFiles(root, module, ".c", ".cpp", ".cc", ".m", ".mm")
+	if err != nil {
+		return nil, err
+	}
+	objects := filepath.Join(directory, "objects")
+	interfaces := filepath.Join(directory, "interface")
+	if err := os.Mkdir(objects, 0755); err != nil {
+		return nil, err
+	}
+	if err := publishHeaders(module, root, interfaces); err != nil {
+		return nil, err
+	}
+	flags, err := build.cFlags(ctx, env, chain, module, root, dependencies, paths, skia)
+	if err != nil {
+		return nil, err
+	}
+	var actions []task.Action
+	for i, file := range files {
+		args := append(slices.Clone(flags), "-c", file, "-o", filepath.Join(objects, fmt.Sprintf("%03d-%s.o", i, filepath.Base(file))))
+		if ext := filepath.Ext(file); ext == ".cpp" || ext == ".cc" || ext == ".mm" {
+			args = append([]string{"-x", "c++", "-std=c++20"}, args...)
+		}
+		actions = append(actions, task.Action{
+			Name:    build.CompileTask(module.Name) + "." + strings.TrimPrefix(file, root+"/"),
+			Command: process.Command{Path: chain.clang, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+		})
+	}
+	if err := env.Execute(ctx, actions); err != nil {
+		return nil, err
+	}
+	result := map[string]string{
+		"interface": filepath.Join(directory, "interface.tar"),
+		"objects":   filepath.Join(directory, "objects.tar"),
+	}
+	if err := archive.Write(interfaces, result["interface"]); err != nil {
+		return nil, err
+	}
+	return result, archive.Write(objects, result["objects"])
+}
+
+// cFlags are the flags a C or C++ module's sources compile with.
+func (build Build) cFlags(ctx context.Context, env *task.Env, chain toolchain, module Module, root string, dependencies, paths []string, skia bool) ([]string, error) {
+	flags := append(slices.Clone(chain.clangTarget), "-fPIC", "-g", "-fdebug-prefix-map="+env.Workspace+"=.")
+	if module.Package == "" {
+		flags = append(flags, "-Werror")
+	}
+	flags = append(flags, build.Configuration.C...)
+	if build.Configuration.Sanitizer != "" {
+		flags = append(flags, "-fsanitize="+build.Configuration.Sanitizer)
+	}
+	flags = append(flags, "-I", filepath.Join(root, "include"), "-I", root, "-I", chain.include)
+	for _, directory := range module.HeaderSearch {
+		flags = append(flags, "-I", filepath.Join(root, directory))
+	}
+	for _, path := range paths {
+		flags = append(flags, "-I", path)
+	}
+	for _, define := range settings(module.Defines, chain.platform) {
+		flags = append(flags, "-D"+define)
+	}
+	if skia {
+		tree, err := env.Tree(ctx, build.Skia)
+		if err != nil {
+			return nil, err
+		}
+		// The Swift importer's -Xcc flags, as clang's own.
+		for _, flag := range skiainclude.Flags(tree) {
+			if flag != "-Xcc" {
+				flags = append(flags, flag)
+			}
+		}
+		flags = append(flags, "-DSK_GRAPHITE")
+	}
+	system, err := build.systemFlags(ctx, chain, dependencies, "--cflags")
+	return append(flags, system...), err
+}
+
+// publishHeaders copies a C module's public headers to destination with a
+// module.modulemap at its root.
+func publishHeaders(module Module, root, destination string) error {
+	include := filepath.Join(root, "include")
+	if _, err := os.Stat(include); err != nil {
+		return os.MkdirAll(destination, 0755)
+	}
+	if err := os.CopyFS(destination, os.DirFS(include)); err != nil {
+		return err
+	}
+	maps, err := filepath.Glob(filepath.Join(destination, "*.modulemap"))
+	if err != nil {
+		return err
+	}
+	if len(maps) > 0 {
+		if filepath.Base(maps[0]) == "module.modulemap" {
+			return nil
+		}
+		return os.Rename(maps[0], filepath.Join(destination, "module.modulemap"))
+	}
+	var umbrella string
+	switch {
+	case exists(filepath.Join(include, module.Name+".h")):
+		umbrella = fmt.Sprintf("umbrella header %q", module.Name+".h")
+	case exists(filepath.Join(include, module.Name, module.Name+".h")):
+		umbrella = fmt.Sprintf("umbrella header %q", module.Name+"/"+module.Name+".h")
+	case exists(filepath.Join(include, module.Name)):
+		umbrella = fmt.Sprintf("umbrella %q", module.Name)
+	default:
+		umbrella = `umbrella "."`
+	}
+	contents := fmt.Sprintf("module %s {\n    %s\n    export *\n}\n", module.Name, umbrella)
+	return os.WriteFile(filepath.Join(destination, "module.modulemap"), []byte(contents), 0644)
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// link links a unit's members into its shared library against the units
+// they import, as a "tree" holding lib/.
+func (build Build) link(unit string) task.Task {
+	name := build.LinkTask(unit)
+	members := build.members(unit)
+	var dependencies []string
+	for _, member := range members {
+		for _, dependency := range build.dependencies(build.Graph.Module(member)) {
+			if !slices.Contains(dependencies, dependency) && !slices.Contains(members, dependency) {
+				dependencies = append(dependencies, dependency)
+			}
+		}
+	}
+	units := build.units(dependencies)
+	units = slices.DeleteFunc(units, func(u string) bool { return u == unit })
+	// Only the Skia unit links the prebuilt; every other unit reaches Skia
+	// through it.
+	skia := unit == SkiaUnit
+	needs := []string{}
+	for _, member := range members {
+		needs = append(needs, build.CompileTask(member))
+	}
+	for _, dependency := range units {
+		needs = append(needs, build.LinkTask(dependency))
+	}
+	if skia {
+		needs = append(needs, build.Skia)
+	}
+	swift := build.Graph.Module(members[0]).Kind == Library
+	return task.Task{
+		Name: name, Role: build.Role, Group: build.Configuration.Group, Needs: needs, Recipe: recipe,
+		Outputs: []string{"tree"}, Tools: build.tools(),
+		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
+			consumed := map[string]string{}
+			var err error
+			for _, member := range members {
+				if consumed[member], err = env.Digest(build.CompileTask(member), "objects"); err != nil {
+					return identity.Inputs{}, err
 				}
 			}
-			module := filepath.Join(interfaceDir, framework.Name)
-			args := append([]string{
-				"-c", "-wmo", "-parse-as-library", "-enable-library-evolution",
-				"-module-name", framework.Name,
-				"-emit-module-path", filepath.Join(directory, framework.Name+".swiftmodule"),
-				"-emit-module-interface-path", module + ".swiftinterface",
-				"-emit-private-module-interface-path", module + ".private.swiftinterface",
-				"-emit-package-module-interface-path", module + ".package.swiftinterface",
-				"-module-cache-path", filepath.Join(directory, "module-cache"),
-				"-o", filepath.Join(objects, framework.Name+".o"),
-			}, chain.target...)
-			args = append(args, languageFlags(configuration, env.Workspace)...)
-			args = append(args, search...)
-			args = append(args, files...)
-			if err := env.Execute(ctx, []task.Action{{
-				Name:    name + ".compile",
-				Command: process.Command{Path: chain.swiftc, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
-			}}); err != nil {
-				return nil, err
+			for _, dependency := range units {
+				if consumed[dependency], err = env.Digest(build.LinkTask(dependency), "tree"); err != nil {
+					return identity.Inputs{}, err
+				}
 			}
-			outputs := map[string]string{
-				"interface": filepath.Join(directory, "interface.tar"),
-				"objects":   filepath.Join(directory, "objects.tar"),
+			if skia {
+				if consumed["skia"], err = env.Digest(build.Skia, "tree"); err != nil {
+					return identity.Inputs{}, err
+				}
 			}
-			if err := archive.Write(interfaceDir, outputs["interface"]); err != nil {
-				return nil, err
+			var arguments []string
+			for _, member := range members {
+				declaration, err := build.arguments(build.Graph.Module(member))
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				arguments = append(arguments, declaration...)
 			}
-			return outputs, archive.Write(objects, outputs["objects"])
-		},
-	}
-}
-
-// link links framework's objects into its shared library against its
-// imports' libraries, as a "tree" holding lib/.
-func link(framework Framework, imports []string, configuration Configuration, owner string) task.Task {
-	name := linkTask(framework.Name, configuration, owner)
-	own := compileTask(framework.Name, configuration, owner)
-	var libraries []string
-	for _, imported := range imports {
-		libraries = append(libraries, linkTask(imported, configuration, owner))
-	}
-	return task.Task{
-		Name: name, Role: owner, Group: group, Needs: append([]string{own}, libraries...), Recipe: recipe,
-		Outputs: []string{"tree"}, Tools: tools(owner),
-		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			consumed, err := digests(env, libraries, "tree")
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			consumed[own+".objects"], err = env.Digest(own, "objects")
-			return identity.Inputs{Arguments: arguments(configuration), Consumed: consumed}, err
+			arguments = append(arguments, strings.Join(dependencies, " "))
+			return identity.Inputs{Arguments: arguments, Consumed: consumed}, nil
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			chain, err := newToolchain(ctx, owner, env.Workspace)
-			if err != nil {
-				return nil, err
-			}
-			objectsArchive, err := env.Fetch(ctx, own, "objects")
-			if err != nil {
-				return nil, err
-			}
-			objects := filepath.Join(directory, "objects")
-			if err := archive.Extract(objectsArchive, objects); err != nil {
-				return nil, err
-			}
-			linked, err := linkFlags(ctx, env, imports, libraries)
+			chain, err := newToolchain(ctx, build.Role, env.Workspace)
 			if err != nil {
 				return nil, err
 			}
 			tree := filepath.Join(directory, "tree")
-			if err := os.MkdirAll(filepath.Join(tree, "lib"), 0755); err != nil {
+			lib := filepath.Join(tree, "lib")
+			if err := os.MkdirAll(lib, 0755); err != nil {
 				return nil, err
 			}
-			file := libraryName(framework.Name, owner)
-			args := append([]string{"-emit-library", "-module-name", framework.Name, "-o", filepath.Join(tree, "lib", file)}, chain.target...)
-			if owner == role.MacOS {
+			var objects []string
+			for _, member := range members {
+				path, err := env.Fetch(ctx, build.CompileTask(member), "objects")
+				if err != nil {
+					return nil, err
+				}
+				extracted := filepath.Join(directory, "objects", member)
+				if err := os.MkdirAll(filepath.Dir(extracted), 0755); err != nil {
+					return nil, err
+				}
+				if err := archive.Extract(path, extracted); err != nil {
+					return nil, err
+				}
+				found, err := filepath.Glob(filepath.Join(extracted, "*.o"))
+				if err != nil {
+					return nil, err
+				}
+				objects = append(objects, found...)
+				resources := filepath.Join(extracted, "resources")
+				if exists(resources) {
+					if err := os.CopyFS(filepath.Join(lib, member+".resources"), os.DirFS(resources)); err != nil {
+						return nil, err
+					}
+				}
+			}
+			linked, err := build.linkFlags(ctx, env, chain, units, dependencies, members)
+			if err != nil {
+				return nil, err
+			}
+			if skia {
+				skiaTree, err := env.Tree(ctx, build.Skia)
+				if err != nil {
+					return nil, err
+				}
+				linked = append(linked, skiaLink(chain.platform, filepath.Join(skiaTree, "lib"))...)
+			}
+			file := libraryName(unit, chain.platform)
+			compiler := chain.clang
+			args := slices.Clone(chain.clangTarget)
+			if swift {
+				compiler = chain.swiftc
+				args = append([]string{"-emit-library", "-module-name", unit}, chain.swiftTarget...)
+			} else if chain.platform == MacOS {
+				args = append(args, "-dynamiclib", "-lc++")
+			} else {
+				args = append(args, "-shared", "-lstdc++")
+			}
+			args = append(args, "-o", filepath.Join(lib, file))
+			if chain.platform == MacOS {
 				args = append(args, "-Xlinker", "-install_name", "-Xlinker", "@rpath/"+file)
 			} else {
 				args = append(args, "-Xlinker", "-soname="+file)
 			}
-			args = append(args, sanitizerLinkFlags(configuration, owner)...)
+			args = append(args, build.sanitizerLink(swift)...)
+			for _, member := range members {
+				module := build.Graph.Module(member)
+				if module.Kind != Library {
+					continue
+				}
+				root, err := build.root(ctx, env, module)
+				if err != nil {
+					return nil, err
+				}
+				files, err := sourceFiles(root, module, ".swift")
+				if err != nil {
+					return nil, err
+				}
+				if testing, err := importsTesting(files); err != nil {
+					return nil, err
+				} else if testing {
+					args = append(args, chain.testingLink...)
+					break
+				}
+			}
+			args = append(args, objects...)
 			args = append(args, linked...)
-			args = append(args, filepath.Join(objects, framework.Name+".o"))
 			if err := env.Execute(ctx, []task.Action{{
 				Name:    name + ".link",
-				Command: process.Command{Path: chain.swiftc, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+				Command: process.Command{Path: compiler, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
 			}}); err != nil {
 				return nil, err
 			}
@@ -193,107 +840,182 @@ func link(framework Framework, imports []string, configuration Configuration, ow
 	}
 }
 
-// Record is what a passing test task leaves: the tests it ran and the
-// selection it ran them under.
-type Record struct {
-	Tests     string             `json:"tests"`
-	Selection task.TestSelection `json:"selection"`
+func (build Build) members(unit string) []string { return build.Graph.members(unit) }
+
+// sanitizerLink instruments a link with the configuration's sanitizer: on
+// Linux, UBSan's handlers come from libubsan, which -sanitize does not
+// link; on macOS clang's own runtime carries them.
+func (build Build) sanitizerLink(swift bool) []string {
+	sanitizer := build.Configuration.Sanitizer
+	if sanitizer == "" {
+		return nil
+	}
+	flags := []string{"-fsanitize=" + sanitizer}
+	if swift {
+		flags = []string{"-sanitize=" + sanitizer}
+	}
+	if sanitizer == "undefined" && build.Role == role.Linux {
+		flags = append(flags, "-Xlinker", "-lubsan")
+	}
+	return flags
 }
 
-// test compiles a test module against its imports' interfaces, links a
-// Swift Testing runner against their libraries, and runs it.
-func test(tests Tests, imports []string, configuration Configuration, owner string) task.Task {
-	name := testTask(tests.Name, configuration, owner)
-	var modules, libraries []string
-	for _, imported := range imports {
-		modules = append(modules, compileTask(imported, configuration, owner))
-		libraries = append(libraries, linkTask(imported, configuration, owner))
+// linkFlags link against units, the system libraries among dependencies,
+// and the members' own linker settings. Each unit loads through a run path
+// relative to the linked file: beside it once installed, and from its
+// content-addressed tree while the products run where Collider extracts
+// them, every tree under one directory named by its digest.
+func (build Build) linkFlags(ctx context.Context, env *task.Env, chain toolchain, units, dependencies, members []string) ([]string, error) {
+	origin := "$ORIGIN"
+	if chain.platform == MacOS {
+		origin = "@loader_path"
+	}
+	flags := []string{"-Xlinker", "-rpath", "-Xlinker", origin, "-Xlinker", "-rpath", "-Xlinker", origin + "/../lib"}
+	if chain.platform == Linux {
+		// Every library and executable binds its symbols at load and maps
+		// its relocations read-only.
+		flags = append(flags, "-Xlinker", "-z", "-Xlinker", "relro", "-Xlinker", "-z", "-Xlinker", "now")
+	}
+	for _, unit := range units {
+		tree, err := env.Tree(ctx, build.LinkTask(unit))
+		if err != nil {
+			return nil, err
+		}
+		digest, err := env.Digest(build.LinkTask(unit), "tree")
+		if err != nil {
+			return nil, err
+		}
+		flags = append(flags, "-L", filepath.Join(tree, "lib"), "-l"+unit,
+			"-Xlinker", "-rpath", "-Xlinker", origin+"/../../"+strings.TrimPrefix(digest, "sha256:")+"/lib")
+	}
+	system, err := build.systemFlags(ctx, chain, dependencies, "--libs")
+	if err != nil {
+		return nil, err
+	}
+	flags = append(flags, system...)
+	for _, member := range members {
+		flags = append(flags, settings(build.Graph.Module(member).Link, chain.platform)...)
+	}
+	return flags, nil
+}
+
+// product builds an executable or a test suite's runner as a "tree"
+// holding bin/: a runner sits beside the executables its tests launch.
+func (build Build) product(module Module) task.Task {
+	name := build.ProductTask(module.Name)
+	dependencies := build.dependencies(module)
+	units := build.units(dependencies)
+	executables := build.executables(module)
+	skia := build.usesSkia(dependencies...)
+	needs := build.needs(module, dependencies, skia)
+	for _, unit := range units {
+		needs = append(needs, build.LinkTask(unit))
+	}
+	for _, executable := range executables {
+		needs = append(needs, build.ProductTask(executable))
+	}
+	slots := func() map[string]string {
+		slots := build.moduleSlots(dependencies)
+		for _, unit := range units {
+			slots[build.LinkTask(unit)] = "tree"
+		}
+		for _, executable := range executables {
+			slots[build.ProductTask(executable)] = "tree"
+		}
+		return slots
 	}
 	return task.Task{
-		Name: name, Role: owner, Group: group, Needs: append(slices.Clone(modules), libraries...), Recipe: recipe,
-		Outputs: []string{"record"}, Tools: tools(owner),
+		Name: name, Role: build.Role, Group: build.Configuration.Group, Needs: needs, Recipe: recipe,
+		Outputs: []string{"tree"}, Tools: build.tools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{tests.Sources})
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			consumed, err := digests(env, modules, "interface")
-			if err != nil {
-				return identity.Inputs{}, err
-			}
-			linked, err := digests(env, libraries, "tree")
-			for key, digest := range linked {
-				consumed[key] = digest
-			}
-			selection, marshalErr := json.Marshal(env.Test)
-			if err == nil {
-				err = marshalErr
-			}
-			return identity.Inputs{
-				Arguments: append(arguments(configuration), string(selection)),
-				Sources:   sources, Consumed: consumed,
-			}, err
+			return build.inputs(ctx, env, module, slots(), skia)
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			chain, err := newToolchain(ctx, owner, env.Workspace)
+			chain, err := newToolchain(ctx, build.Role, env.Workspace)
 			if err != nil {
 				return nil, err
 			}
-			search, err := interfaces(ctx, env, modules, directory)
+			root, err := build.root(ctx, env, module)
 			if err != nil {
 				return nil, err
 			}
-			linked, err := linkFlags(ctx, env, imports, libraries)
+			bin := filepath.Join(directory, "tree", "bin")
+			if err := os.MkdirAll(bin, 0755); err != nil {
+				return nil, err
+			}
+			for _, executable := range executables {
+				tree, err := env.Tree(ctx, build.ProductTask(executable))
+				if err != nil {
+					return nil, err
+				}
+				if err := os.CopyFS(bin, os.DirFS(filepath.Join(tree, "bin"))); err != nil {
+					return nil, err
+				}
+			}
+			product := module.Product
+			if product == "" {
+				product = module.Name
+			}
+			paths, err := search(ctx, env, build.moduleSlots(dependencies), directory)
 			if err != nil {
 				return nil, err
 			}
-			files, err := swiftFiles(filepath.Join(env.Workspace, tests.Sources))
+			linked, err := build.linkFlags(ctx, env, chain, units, dependencies, []string{module.Name})
 			if err != nil {
 				return nil, err
 			}
-			entry := filepath.Join(directory, "entry.swift")
-			if err := os.WriteFile(entry, []byte(entryPoint), 0644); err != nil {
+			var args []string
+			compiler := chain.swiftc
+			files, err := sourceFiles(root, module, ".swift")
+			if err != nil {
 				return nil, err
 			}
-			runner := filepath.Join(directory, tests.Name)
-			args := append([]string{
-				"-parse-as-library", "-module-name", tests.Name,
-				"-module-cache-path", filepath.Join(directory, "module-cache"), "-o", runner,
-			}, chain.target...)
-			args = append(args, languageFlags(configuration, env.Workspace)...)
-			// languageFlags already instrument the compile; the link needs
-			// the sanitizer's runtime as well.
-			args = append(args, sanitizerRuntime(configuration, owner)...)
-			args = append(args, search...)
+			if len(files) == 0 {
+				// A C program.
+				compiler = chain.clang
+				cflags, err := build.cFlags(ctx, env, chain, module, root, dependencies, paths, skia)
+				if err != nil {
+					return nil, err
+				}
+				if files, err = sourceFiles(root, module, ".c"); err != nil {
+					return nil, err
+				}
+				args = append(cflags, build.sanitizerLink(false)...)
+			} else {
+				args = append([]string{"-module-name", strings.ReplaceAll(module.Name, "-", "_")}, chain.swiftTarget...)
+				args = append(args, "-module-cache-path", filepath.Join(directory, "module-cache"))
+				args = append(args, build.swiftFlags(module, chain, env.Workspace)...)
+				importer, err := build.clangImporter(ctx, chain, env, dependencies, skia)
+				if err != nil {
+					return nil, err
+				}
+				args = append(args, importer...)
+				for _, path := range paths {
+					args = append(args, "-I", path)
+				}
+				if module.Kind == TestSuite {
+					entry := filepath.Join(directory, "entry.swift")
+					if err := os.WriteFile(entry, []byte(entryPoint), 0644); err != nil {
+						return nil, err
+					}
+					files = append(files, entry)
+					args = append(append(args, chain.testing...), chain.testingLink...)
+				}
+				if module.Kind == TestSuite || !slices.ContainsFunc(files, func(file string) bool { return filepath.Base(file) == "main.swift" }) {
+					args = append(args, "-parse-as-library")
+				}
+			}
+			args = append(args, "-o", filepath.Join(bin, product))
 			args = append(args, linked...)
-			args = append(args, chain.testing...)
 			args = append(args, files...)
-			args = append(args, entry)
-			var run []string
-			for _, filter := range env.Test.Filters {
-				run = append(run, "--filter", filter)
-			}
-			for _, skip := range env.Test.Skips {
-				run = append(run, "--skip", skip)
-			}
-			if err := env.Execute(ctx, []task.Action{
-				{
-					Name:    name + ".runner",
-					Command: process.Command{Path: chain.swiftc, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
-				},
-				{
-					Name: name, After: []string{name + ".runner"},
-					Command: process.Command{Path: runner, Args: run, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
-				},
-			}); err != nil {
+			if err := env.Execute(ctx, []task.Action{{
+				Name:    name + ".link",
+				Command: process.Command{Path: compiler, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+			}}); err != nil {
 				return nil, err
 			}
-			data, err := json.Marshal(Record{Tests: tests.Name, Selection: env.Test})
-			if err != nil {
-				return nil, err
-			}
-			output := filepath.Join(directory, "record.json")
-			return map[string]string{"record": output}, os.WriteFile(output, data, 0644)
+			output := filepath.Join(directory, "tree.tar")
+			return map[string]string{"tree": output}, archive.Write(filepath.Join(directory, "tree"), output)
 		},
 	}
 }
@@ -309,69 +1031,94 @@ const entryPoint = `import Testing
 }
 `
 
-// digests reads each producer's slot digest, keyed by producer and slot.
-func digests(env *task.Env, producers []string, slot string) (map[string]string, error) {
-	consumed := map[string]string{}
-	for _, producer := range producers {
-		digest, err := env.Digest(producer, slot)
+// resources compiles a module's Metal shaders into default.metallib under
+// objects/resources and returns the accessor that finds them beside the
+// module's library.
+func (build Build) resources(ctx context.Context, env *task.Env, chain toolchain, module Module, root, objects string) (string, error) {
+	if chain.platform != MacOS {
+		return "", fmt.Errorf("%s: resources build only on macOS", module.Name)
+	}
+	resources := filepath.Join(objects, "resources")
+	if err := os.MkdirAll(resources, 0755); err != nil {
+		return "", err
+	}
+	var shaders []string
+	for _, directory := range module.Resources {
+		found, err := filepath.Glob(filepath.Join(root, directory, "*.metal"))
 		if err != nil {
-			return nil, err
+			return "", err
 		}
-		consumed[producer+"."+slot] = digest
+		shaders = append(shaders, found...)
 	}
-	return consumed, nil
+	var actions []task.Action
+	var air []string
+	for _, shader := range shaders {
+		output := filepath.Join(objects, strings.TrimSuffix(filepath.Base(shader), ".metal")+".air")
+		air = append(air, output)
+		actions = append(actions, task.Action{
+			Name: build.CompileTask(module.Name) + "." + filepath.Base(shader),
+			Command: process.Command{
+				Path: "/usr/bin/xcrun", Args: []string{"-sdk", "macosx", "metal", "-c", shader, "-o", output},
+				Dir: root, Env: chain.variables,
+			},
+		})
+	}
+	library := build.CompileTask(module.Name) + ".metallib"
+	var after []string
+	for _, action := range actions {
+		after = append(after, action.Name)
+	}
+	actions = append(actions, task.Action{
+		Name: library, After: after,
+		Command: process.Command{
+			Path: "/usr/bin/xcrun", Args: append([]string{"-sdk", "macosx", "metallib", "-o", filepath.Join(resources, "default.metallib")}, air...),
+			Dir: root, Env: chain.variables,
+		},
+	})
+	if err := env.Execute(ctx, actions); err != nil {
+		return "", err
+	}
+	accessor := filepath.Join(filepath.Dir(objects), "resource-accessor.swift")
+	return accessor, os.WriteFile(accessor, fmt.Appendf(nil, resourceAccessor, module.Name), 0644)
 }
 
-// interfaces extracts each compile producer's interfaces under directory
-// and returns the search flags that reach them.
-func interfaces(ctx context.Context, env *task.Env, producers []string, directory string) ([]string, error) {
-	var flags []string
-	for _, producer := range producers {
-		path, err := env.Fetch(ctx, producer, "interface")
-		if err != nil {
-			return nil, err
-		}
-		destination := filepath.Join(directory, "imports", producer)
-		if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
-			return nil, err
-		}
-		if err := archive.Extract(path, destination); err != nil {
-			return nil, err
-		}
-		flags = append(flags, "-I", destination)
-	}
-	return flags, nil
-}
+// resourceAccessor finds a module's resources beside the library that
+// holds its code.
+const resourceAccessor = `import Foundation
 
-// linkFlags link against each library producer's framework and record
-// where it loads from.
-func linkFlags(ctx context.Context, env *task.Env, names, producers []string) ([]string, error) {
-	var flags []string
-	for i, producer := range producers {
-		tree, err := env.Tree(ctx, producer)
-		if err != nil {
-			return nil, err
-		}
-		lib := filepath.Join(tree, "lib")
-		flags = append(flags, "-L", lib, "-l"+names[i], "-Xlinker", "-rpath", "-Xlinker", lib)
-	}
-	return flags, nil
+extension Foundation.Bundle {
+    static let module: Bundle = {
+        var info = unsafe Dl_info()
+        guard unsafe dladdr(#dsohandle, &info) != 0, let path = unsafe info.dli_fname else {
+            fatalError("%[1]s cannot locate its library")
+        }
+        let library = URL(fileURLWithPath: unsafe String(cString: path))
+        guard let bundle = Bundle(url: library.deletingLastPathComponent().appendingPathComponent("%[1]s.resources")) else {
+            fatalError("%[1]s cannot open its resources")
+        }
+        return bundle
+    }()
 }
+`
 
-// sanitizerLinkFlags instrument a link with the configuration's sanitizer.
-func sanitizerLinkFlags(configuration Configuration, owner string) []string {
-	if configuration.Sanitizer == "" {
-		return nil
+// Packages declares each third-party package's pinned sources as a tree.
+func PackageTasks() []task.Task {
+	var tasks []task.Task
+	for _, pkg := range Packages {
+		tasks = append(tasks, task.Task{
+			Name: PackageTask(pkg.Name), Recipe: recipe, Outputs: []string{"tree"},
+			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
+				return identity.Inputs{Arguments: []string{pkg.URL, pkg.Revision}}, nil
+			},
+			Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+				source := filepath.Join(directory, "source")
+				if err := acquire.ExportCommit(ctx, pkg.URL, pkg.Revision, source); err != nil {
+					return nil, fmt.Errorf("acquire %s %s: %w", pkg.Name, pkg.Revision, err)
+				}
+				output := filepath.Join(directory, "tree.tar")
+				return map[string]string{"tree": output}, archive.Write(source, output)
+			},
+		})
 	}
-	return append([]string{"-sanitize=" + configuration.Sanitizer}, sanitizerRuntime(configuration, owner)...)
-}
-
-// sanitizerRuntime is the runtime a sanitized link needs beyond what
-// -sanitize links: on Linux, UBSan's handlers come from libubsan. On macOS,
-// clang's own runtime carries them.
-func sanitizerRuntime(configuration Configuration, owner string) []string {
-	if owner != role.Linux {
-		return nil
-	}
-	return swiftbuild.SanitizerFlags(configuration.Sanitizer)
+	return tasks
 }

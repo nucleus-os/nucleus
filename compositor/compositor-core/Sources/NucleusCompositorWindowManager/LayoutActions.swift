@@ -1,7 +1,7 @@
 package import NucleusCompositorServer
 import Tracy
 
-package import struct NucleusCompositorServerTypes.WireLogicalRect
+package import NucleusCompositorServerTypes
 
 package enum TileCommand: UInt32 {
     case left = 1

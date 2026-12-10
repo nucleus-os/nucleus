@@ -1,0 +1,122 @@
+package framework
+
+import "slices"
+
+// Platform is an operating system a module builds for.
+type Platform string
+
+const (
+	MacOS   Platform = "macos"
+	Linux   Platform = "linux"
+	Android Platform = "android"
+)
+
+// Kind is what a module builds into.
+type Kind int
+
+const (
+	// Library is a Swift framework: a library-evolution shared library and
+	// its interfaces.
+	Library Kind = iota
+	// CLibrary is C or C++ compiled into a shared library, imported through
+	// its module map.
+	CLibrary
+	// SystemLibrary is a module map over a library the system provides,
+	// found through pkg-config on Linux.
+	SystemLibrary
+	// Executable is a program, in Swift or C.
+	Executable
+	// TestSuite is a Swift Testing module its runner links and runs.
+	TestSuite
+)
+
+// Module is one declared module. Its fields mirror what the build reads:
+// where its sources are, what it imports, and the settings it compiles and
+// links with.
+type Module struct {
+	Name string
+	Kind Kind
+	// Path is the module's directory, relative to the checkout.
+	Path string
+	// Sources narrow the module to these subdirectories of Path.
+	Sources []string
+	// Exclude removes these paths, relative to Path, from its sources.
+	Exclude []string
+	Imports []Import
+	// Upcoming and Experimental are the Swift language features it enables
+	// beyond the uniform settings.
+	Upcoming     []string
+	Experimental []string
+	// Cxx compiles its Swift with C++ interoperability.
+	Cxx bool
+	// SwiftDefines are Swift compilation conditions for its own sources.
+	SwiftDefines []Setting
+	// Flags are further swiftc arguments a third-party module's own
+	// package compiles it with.
+	Flags []string
+	// Defines are C and C++ preprocessor definitions for its own sources.
+	Defines []Setting
+	// HeaderSearch are include directories, relative to Path, for its own
+	// C and C++ sources.
+	HeaderSearch []string
+	// Link are linker arguments for anything that links it.
+	Link []Setting
+	// PkgConfig names the system library's pkg-config module on Linux.
+	PkgConfig string
+	// Product is an executable's file name, when it differs from Name.
+	Product string
+	// Resources are directories, relative to Path, of resources the module
+	// processes into its bundle.
+	Resources []string
+	// Platforms limit a test suite or executable to these platforms. Every
+	// other module builds wherever a module that imports it does.
+	Platforms []Platform
+	// Unit is the shared library a C or C++ module links into, when several
+	// share one: the Skia unit holds Skia once for every module that uses it.
+	Unit string
+	// Skia compiles the module against Skia's headers.
+	Skia bool
+	// Package is the third-party package the module comes from; Path is
+	// relative to its pinned checkout. Nucleus's own modules have none.
+	Package string
+}
+
+// Import is a module another imports, on every platform or on Platforms.
+type Import struct {
+	Name      string
+	Platforms []Platform
+}
+
+// Setting is a group of arguments, on every platform or on Platforms.
+type Setting struct {
+	Values    []string
+	Platforms []Platform
+}
+
+// on reports whether something conditioned on platforms applies to
+// platform.
+func on(platforms []Platform, platform Platform) bool {
+	return len(platforms) == 0 || slices.Contains(platforms, platform)
+}
+
+// imports are unconditional imports, in order.
+func imports(names ...string) []Import {
+	result := make([]Import, len(names))
+	for i, name := range names {
+		result[i] = Import{Name: name}
+	}
+	return result
+}
+
+// only conditions an import on platforms.
+func only(name string, platforms ...Platform) Import {
+	return Import{Name: name, Platforms: platforms}
+}
+
+// all is a setting on every platform.
+func all(values ...string) Setting { return Setting{Values: values} }
+
+// when conditions a setting on platforms.
+func when(platforms []Platform, values ...string) Setting {
+	return Setting{Values: values, Platforms: platforms}
+}

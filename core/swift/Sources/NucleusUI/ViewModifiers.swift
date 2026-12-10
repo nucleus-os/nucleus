@@ -1,3 +1,4 @@
+import NucleusTypes
 /// Chainable configuration for builder expressions.
 ///
 /// Every modifier here sets the same stored property a caller could set

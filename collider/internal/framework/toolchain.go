@@ -13,17 +13,26 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/swiftbuild"
 )
 
-// toolchain is the role's swiftc and the flags every compile and link takes.
+// toolchain is the role's compilers and the flags every compile and link
+// takes.
 type toolchain struct {
-	swiftc    string
-	variables []string
-	// target names the platform: the macOS target and SDK, or nothing on
-	// Linux, whose toolchain targets its host.
-	target []string
-	// testing reaches Swift Testing's module, macros, and library.
-	testing []string
+	swiftc, clang string
+	variables     []string
+	// swiftTarget and clangTarget name the platform: the macOS target and
+	// SDK, or nothing on Linux, whose toolchain targets its host.
+	swiftTarget, clangTarget []string
+	// include holds <swift/bridging>, which C++ modules include.
+	include string
+	// testing reaches Swift Testing's module and macros, testingLink its
+	// library, and runtime the variables that load the toolchain's
+	// libraries when a product runs: products carry no path into a
+	// toolchain, which differs between machines.
+	testing, testingLink, runtimeVariables []string
+	// runtime is the Swift runtime's library directory on Linux.
+	runtime string
 	// isolated runs the role's commands in the sandbox.
 	isolated bool
+	platform Platform
 }
 
 func newToolchain(ctx context.Context, owner, workspace string) (toolchain, error) {
@@ -47,6 +56,10 @@ func newToolchain(ctx context.Context, owner, workspace string) (toolchain, erro
 		if err != nil {
 			return toolchain{}, err
 		}
+		clang, err := query("--find", "clang")
+		if err != nil {
+			return toolchain{}, err
+		}
 		sdk, err := query("--sdk", "macosx", "--show-sdk-path")
 		if err != nil {
 			return toolchain{}, err
@@ -58,24 +71,31 @@ func newToolchain(ctx context.Context, owner, workspace string) (toolchain, erro
 		frameworks := filepath.Join(platform, "Developer", "Library", "Frameworks")
 		libraries := filepath.Join(platform, "Developer", "usr", "lib")
 		return toolchain{
-			swiftc:    swiftc,
-			variables: variables,
-			target:    []string{"-target", "arm64-apple-macos27", "-sdk", sdk},
-			testing: []string{
-				"-F", frameworks, "-plugin-path", plugins(swiftc),
-				"-Xlinker", "-rpath", "-Xlinker", frameworks, "-Xlinker", "-rpath", "-Xlinker", libraries,
-			},
+			swiftc: swiftc, clang: clang, variables: variables,
+			swiftTarget:      []string{"-target", macOSTarget, "-sdk", sdk},
+			clangTarget:      []string{"-target", macOSTarget, "-isysroot", sdk},
+			include:          filepath.Join(filepath.Dir(filepath.Dir(swiftc)), "include"),
+			testing:          []string{"-F", frameworks, "-plugin-path", plugins(swiftc)},
+			testingLink:      []string{"-F", frameworks},
+			runtimeVariables: []string{"DYLD_FRAMEWORK_PATH=" + frameworks, "DYLD_LIBRARY_PATH=" + libraries},
+			platform:         MacOS,
 		}, nil
 	}
-	swiftc := filepath.Join(filepath.Dir(swift), "swiftc")
-	runtime := filepath.Join(filepath.Dir(filepath.Dir(swift)), "lib", "swift", "linux")
+	bin := filepath.Dir(swift)
+	runtime := filepath.Join(filepath.Dir(bin), "lib", "swift", "linux")
+	swiftc := filepath.Join(bin, "swiftc")
 	return toolchain{
-		swiftc:    swiftc,
-		variables: variables,
-		testing:   []string{"-plugin-path", plugins(swiftc), "-Xlinker", "-rpath", "-Xlinker", runtime},
-		isolated:  true,
+		swiftc: swiftc, clang: filepath.Join(bin, "clang"), variables: variables,
+		include:          filepath.Join(filepath.Dir(bin), "include"),
+		testing:          []string{"-plugin-path", plugins(swiftc)},
+		runtime:          runtime,
+		runtimeVariables: []string{"LD_LIBRARY_PATH=" + runtime},
+		isolated:         true,
+		platform:         Linux,
 	}, nil
 }
+
+const macOSTarget = "arm64-apple-macos27"
 
 // plugins is the directory of Swift Testing's macro plugin, which the
 // compiler's default plugin path does not search.
@@ -83,46 +103,83 @@ func plugins(swiftc string) string {
 	return filepath.Join(filepath.Dir(filepath.Dir(swiftc)), "lib", "swift", "host", "plugins", "testing")
 }
 
-// languageFlags are the settings every Nucleus module compiles with.
-func languageFlags(configuration Configuration, workspace string) []string {
-	flags := []string{
-		"-swift-version", "6", "-package-name", "Nucleus",
-		"-strict-memory-safety", "-warnings-as-errors", "-Werror", "StrictLanguageFeatures",
-		"-g", "-debug-prefix-map", workspace + "=.",
-		// Clients in the package load a framework's package interface,
-		// which reaches its package declarations; the compiler loads it
-		// only behind this flag.
-		"-Xfrontend", "-experimental-package-interface-load",
+// pkgConfig reads a system library's compiler or linker flags on Linux.
+func (chain toolchain) pkgConfig(ctx context.Context, module, query string) ([]string, error) {
+	command := exec.CommandContext(ctx, "pkg-config", query, module)
+	command.Env = chain.variables
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	output, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("pkg-config %s %s: %w: %s", query, module, err, stderr.String())
 	}
-	flags = append(flags, configuration.Flags...)
-	if configuration.Sanitizer != "" {
-		flags = append(flags, "-sanitize="+configuration.Sanitizer)
-	}
-	return flags
+	return strings.Fields(string(output)), nil
 }
 
-// libraryName is a framework's shared library file on owner.
-func libraryName(name, owner string) string {
-	if owner == role.MacOS {
+// libraryName is a unit's shared library file on platform.
+func libraryName(name string, platform Platform) string {
+	if platform == MacOS {
 		return "lib" + name + ".dylib"
 	}
 	return "lib" + name + ".so"
 }
 
-// swiftFiles lists a directory's Swift sources, sorted.
-func swiftFiles(directory string) ([]string, error) {
-	var files []string
-	err := filepath.WalkDir(directory, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
+// sourceFiles lists the files under a module's sources with one of
+// extensions, sorted, leaving out its exclusions.
+func sourceFiles(root string, module Module, extensions ...string) ([]string, error) {
+	roots := []string{root}
+	if len(module.Sources) > 0 {
+		roots = nil
+		for _, source := range module.Sources {
+			roots = append(roots, filepath.Join(root, source))
 		}
-		if !entry.IsDir() && filepath.Ext(path) == ".swift" {
-			files = append(files, path)
-		}
-		return nil
-	})
-	if err == nil && len(files) == 0 {
-		err = fmt.Errorf("%s has no Swift sources", directory)
 	}
-	return files, err
+	excluded := map[string]bool{}
+	for _, exclusion := range module.Exclude {
+		excluded[filepath.Join(root, exclusion)] = true
+	}
+	var files []string
+	for _, start := range roots {
+		err := filepath.WalkDir(start, func(path string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if excluded[path] {
+				if entry.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !entry.IsDir() {
+				for _, extension := range extensions {
+					if filepath.Ext(path) == extension {
+						files = append(files, path)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// importsTesting reports whether any of files imports Swift Testing, which
+// test suites and their support modules do.
+func importsTesting(files []string) (bool, error) {
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return false, err
+		}
+		for line := range strings.Lines(string(data)) {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && fields[len(fields)-1] == "Testing" && fields[len(fields)-2] == "import" {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }

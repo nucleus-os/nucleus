@@ -1,3 +1,4 @@
+public import NucleusTypes
 /// Which side of its anchor a popup prefers to sit on.
 public enum PopupEdge: Sendable, Equatable {
     case above
