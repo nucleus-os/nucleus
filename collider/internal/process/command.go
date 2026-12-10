@@ -17,6 +17,9 @@ type Command struct {
 	Interactive bool
 	// Isolated runs the command without network access.
 	Isolated bool
+	// Succeeds lists exit statuses besides zero that mean the command
+	// succeeded.
+	Succeeds []int
 }
 
 // Exec returns the command ready to start, wrapped in its network isolation.

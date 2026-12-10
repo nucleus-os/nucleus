@@ -58,3 +58,22 @@ func TestSilentCommandStops(t *testing.T) {
 		t.Fatalf("expected silence timeout, got %v", err)
 	}
 }
+
+// An exit status the command names as success succeeds; any other nonzero
+// status still fails.
+func TestNamedExitStatusesSucceed(t *testing.T) {
+	exit := func(status string, succeeds []int) error {
+		return Runner{}.Run(context.Background(), process.Command{
+			Path: "/bin/sh", Args: []string{"-c", "exit " + status}, Succeeds: succeeds,
+		}, io.Discard)
+	}
+	if err := exit("69", []int{69}); err != nil {
+		t.Fatalf("a named status failed: %v", err)
+	}
+	if err := exit("1", []int{69}); err == nil {
+		t.Fatal("an unnamed status succeeded")
+	}
+	if err := exit("69", nil); err == nil {
+		t.Fatal("a status succeeded without being named")
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -71,6 +72,10 @@ func (runner Runner) Run(ctx context.Context, command process.Command, output io
 		case err := <-done:
 			if errors.Is(err, exec.ErrWaitDelay) {
 				return errors.Join(err, signalGroup(cmd.Process, syscall.SIGKILL))
+			}
+			var exit *exec.ExitError
+			if errors.As(err, &exit) && slices.Contains(command.Succeeds, exit.ExitCode()) {
+				return nil
 			}
 			return err
 		case <-ctx.Done():

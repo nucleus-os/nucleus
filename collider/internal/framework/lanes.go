@@ -87,10 +87,31 @@ func (lane Lane) group() string {
 	return lane.Build.Configuration.Group
 }
 
-// selection is the lane's own selection with the run's added.
+// swiftTestingNoTestsFound is the status a Swift Testing runner exits with
+// when no test matches its filters.
+const swiftTestingNoTestsFound = 69
+
+// selection is the lane's own selection narrowed by the run's: a test runs
+// when it matches one of the lane's filters and one of the run's, and no skip
+// of either. Swift Testing runs a test matching any one of its filters, so
+// each pair of filters becomes one expression that requires both.
 func (lane Lane) selection(env *task.Env) task.TestSelection {
+	filters := slices.Clone(lane.Selection.Filters)
+	if len(env.Test.Filters) > 0 {
+		if len(filters) == 0 {
+			filters = slices.Clone(env.Test.Filters)
+		} else {
+			var both []string
+			for _, own := range lane.Selection.Filters {
+				for _, run := range env.Test.Filters {
+					both = append(both, "(?=.*(?:"+own+"))(?=.*(?:"+run+"))")
+				}
+			}
+			filters = both
+		}
+	}
 	return task.TestSelection{
-		Filters: append(slices.Clone(lane.Selection.Filters), env.Test.Filters...),
+		Filters: filters,
 		Skips:   append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
 	}
 }
@@ -171,12 +192,18 @@ func (lane Lane) Task() task.Task {
 					product = module.Name
 				}
 				var args []string
+				var succeeds []int
 				if module.Kind == TestSuite {
 					for _, filter := range selection.Filters {
 						args = append(args, "--filter", filter)
 					}
 					for _, skip := range selection.Skips {
 						args = append(args, "--skip", skip)
+					}
+					// A run's filter may select none of a runner's tests,
+					// which Swift Testing reports by exiting 69.
+					if len(env.Test.Filters) > 0 {
+						succeeds = []int{swiftTestingNoTestsFound}
 					}
 				} else if lane.Measure {
 					args = []string{"--output", filepath.Join(results, product), "--iterations", "3"}
@@ -187,7 +214,7 @@ func (lane Lane) Task() task.Task {
 					Name: lane.Name + "." + root, After: previous,
 					Command: process.Command{
 						Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
-						Env: variables, Isolated: chain.isolated,
+						Env: variables, Isolated: chain.isolated, Succeeds: succeeds,
 					},
 				})
 				previous = []string{lane.Name + "." + root}
