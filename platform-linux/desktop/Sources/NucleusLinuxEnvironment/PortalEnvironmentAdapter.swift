@@ -1,5 +1,5 @@
 package import NucleusLinuxDBus
-package import NucleusLinuxReactor
+internal import NucleusLinuxReactor
 package import NucleusUI
 
 #if canImport(Glibc)
