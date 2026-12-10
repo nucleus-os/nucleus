@@ -237,7 +237,9 @@ other internal work. Move runtime-effect and pipeline precompilation off the
 deadline-critical recording path where Graphite's API permits it. The gap is
 measurable today: in the `gpu-drm` lane on an RTX 4070 Ti, the first frame
 that draws a window's content opaque after its open fade costs about 13 ms
-against about 0.3 ms for its neighbors, and misses its presentation. Establish
+against about 0.3 ms for its neighbors, and misses its presentation; the
+window-motion test there tolerates one such late frame per motion, and this
+phase tightens it to none. Establish
 explicit cache and memory budgets for every recorder so additional concurrency
 cannot multiply transient GPU memory without a bound.
 

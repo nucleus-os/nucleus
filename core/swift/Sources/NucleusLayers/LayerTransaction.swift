@@ -176,7 +176,7 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
     public mutating func commit() throws(LayerError) {
         let batch = self.materializedBatch()
         _ = context.nextRevision()
-        try context.commitSink.commit(batch)
+        try context.submit(batch)
         completed = true
     }
 
@@ -205,6 +205,7 @@ public struct LayerTransaction: ~Copyable, ~Sendable {
         _ mutation: LayerMutation, in context: Context
     ) {
         context.transactionStack.append(mutation)
+        context.requestFrameForHeldWork()
     }
 
     /// Flushes the per-context implicit ambient buffer through the

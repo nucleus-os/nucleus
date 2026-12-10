@@ -85,6 +85,12 @@ public final class Context: ~Sendable {
     package var layers: [LayerID: Layer]
     package let transactionStack: TransactionStack
     package var activeGroup: ActiveGroup?
+    /// Requests the host's next frame while the context paces its commits.
+    private var frameRequest: (@MainActor () -> Void)?
+    /// Batches committed since the last frame, oldest first.
+    private var pendingFrameBatches: [LayerTransactionBatch] = []
+    /// Whether a frame was requested for the held work and has not flushed.
+    private var frameRequested = false
 
     /// `commitSink` is required — there is no implicit default. Consumers that
     /// don't link a real host should pass `InMemoryCommitSink()` (the test sink
@@ -214,6 +220,72 @@ public final class Context: ~Sendable {
                 nextLayerOrdinal = 1
             }
         }
+    }
+
+    // MARK: - Frame pacing
+
+    /// The most batches a paced context holds before handing them to its sink.
+    /// A scene the platform shows nowhere gets no frames, so its commits must
+    /// not accumulate without bound; nothing presents them before its next
+    /// frame either way.
+    package static let pendingFrameBatchLimit = 64
+
+    /// Pace the context's commits to its host's frames, the way Core Animation
+    /// flushes one transaction per update: a commit, or a mutation appended to
+    /// the implicit transaction, is held and calls `requestFrame`, and
+    /// `flushFrame()` hands everything held to the sink in commit order, so
+    /// what changed between two frames publishes at the second.
+    /// Passing `nil` stops pacing; the caller flushes what is held first.
+    package func paceCommits(requestingFramesWith requestFrame: (@MainActor () -> Void)?) {
+        frameRequest = requestFrame
+        frameRequested = false
+    }
+
+    /// Whether work waits for the next frame.
+    package var hasPendingFrameCommits: Bool {
+        !pendingFrameBatches.isEmpty || !transactionStack.implicit.isEmpty
+    }
+
+    /// Hand what was committed since the last frame to the sink, in commit
+    /// order, followed by the implicit transaction. A batch the sink rejects
+    /// drops the ones after it and throws.
+    package func flushFrame() throws(LayerError) {
+        let request = frameRequest
+        frameRequest = nil
+        defer {
+            frameRequest = request
+            frameRequested = false
+        }
+        let batches = pendingFrameBatches
+        pendingFrameBatches.removeAll(keepingCapacity: true)
+        for batch in batches {
+            try commitSink.commit(batch)
+        }
+        try LayerTransaction.flushImplicit(in: self)
+    }
+
+    /// Commit `batch` now, or hold it for the next frame while paced.
+    package func submit(_ batch: LayerTransactionBatch) throws(LayerError) {
+        guard frameRequest != nil else {
+            try commitSink.commit(batch)
+            return
+        }
+        pendingFrameBatches.append(batch)
+        if pendingFrameBatches.count >= Self.pendingFrameBatchLimit {
+            let batches = pendingFrameBatches
+            pendingFrameBatches.removeAll(keepingCapacity: true)
+            for batch in batches {
+                try commitSink.commit(batch)
+            }
+        }
+        requestFrameForHeldWork()
+    }
+
+    /// Ask the host for a frame once for whatever the context holds.
+    package func requestFrameForHeldWork() {
+        guard let frameRequest, !frameRequested else { return }
+        frameRequested = true
+        frameRequest()
     }
 
     package func nextRevision() -> UInt32 {

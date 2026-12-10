@@ -104,8 +104,12 @@ public final class UIContext: ~Sendable {
     private var pendingTransactionCompletions: [TransactionCompletionHandle] = []
     package var valueAnimationRecords: [UInt64: ValueAnimationRecord] = [:]
     package var valueAnimationSlots: [ValueAnimationSlot: UInt64] = [:]
-    package var valueAnimationFrameRequest: (@MainActor () -> Void)?
-    package var valueAnimationFrameRequestPending = false
+    package var frameRequestHandler: (@MainActor () -> Void)?
+    /// Whether a frame was requested and has not run.
+    package var frameRequestPending = false
+    /// Whether the context's frame is running: work it produces is the
+    /// frame's own and asks for no other.
+    package var isRunningFrame = false
     package var valueAnimationLastPresentationNanoseconds: UInt64?
     var frameCallbackRecords: [UInt64: FrameCallbackRecord] = [:]
 

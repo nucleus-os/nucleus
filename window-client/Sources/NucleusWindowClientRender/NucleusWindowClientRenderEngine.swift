@@ -343,6 +343,19 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         frameClocks[id]?.isDue ?? false
     }
 
+    /// The frame about to render on surface `id` shows input that occurred
+    /// at `timestamps`; the surface's presentation feedback closes their
+    /// latency.
+    package func noteFrameInput(_ timestamps: [UInt64], forSurface id: UInt64) {
+        guard !timestamps.isEmpty else { return }
+        frameClocks[id]?.noteFrameInput(timestamps)
+    }
+
+    /// Input-to-presentation latency on surface `id`.
+    package func inputLatency(of id: UInt64) -> InputLatencyLog? {
+        frameClocks[id]?.inputLatency
+    }
+
     /// The target of surface `id`'s latest tick, while it is due.
     package func target(of id: UInt64) -> FrameTarget? {
         frameClocks[id]?.target
@@ -351,8 +364,18 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     /// The earliest target among due surfaces: the presentation a scene's
     /// per-frame work samples before its surfaces render.
     package var earliestDueTarget: FrameTarget? {
-        frameClocks.values.compactMap(\.target)
-            .min { $0.presentationNanoseconds < $1.presentationNanoseconds }
+        earliestDue?.target
+    }
+
+    /// The due surface whose target is earliest: the one a scene spanning
+    /// several surfaces runs its frame for.
+    package var earliestDueSurfaceID: UInt64? {
+        earliestDue?.id
+    }
+
+    private var earliestDue: (id: UInt64, target: FrameTarget)? {
+        frameClocks.compactMap { id, clock in clock.target.map { (id, $0) } }
+            .min { $0.1.presentationNanoseconds < $1.1.presentationNanoseconds }
     }
 
     /// Render every due surface with damage, each with the retained tree's

@@ -140,7 +140,7 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
             scene.cancelInputSequences()
             // Nothing is under the pointer any more, so any tracked view must be
             // told it was exited.
-            _ = scene.dispatchEvent(
+            scene.receiveInput(
                 Event(
                     type: .pointerExited,
                     location: pointerLocation,
@@ -159,7 +159,7 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
                 nucleon.location = rebased(nucleon.location, forSurface: surfaceID)
                 pointerLocation = nucleon.location
             }
-            _ = scene.dispatchEvent(nucleon)
+            scene.receiveInput(nucleon)
         }
     }
 

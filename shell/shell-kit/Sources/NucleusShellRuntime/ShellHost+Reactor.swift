@@ -173,7 +173,7 @@ extension ShellHost {
             outcome.shouldStop = true
         } else if displayDispatch > 0 || displayResult.isReadable {
             outcome.hadHostEvent = true
-            requestRender(nativeSceneChanged: true)
+            requestRender()
         }
         if displayResult.isTerminal {
             client.markCompositorDisconnected()
@@ -214,7 +214,7 @@ extension ShellHost {
                     authenticator?.failPendingAttempt(
                         "Authentication helper descriptor failed")
                     outcome.hadHostEvent = true
-                    requestRender(nativeSceneChanged: true)
+                    requestRender()
                 } else if result.isReadable || result.isHungUp {
                     authenticator?.process(
                         kind == .authenticationResponse
@@ -222,7 +222,7 @@ extension ShellHost {
                             : .process,
                         nowNanoseconds: nowNanoseconds)
                     outcome.hadHostEvent = true
-                    requestRender(nativeSceneChanged: true)
+                    requestRender()
                 }
             case .systemBus:
                 outcome.processedSystemBus = true
@@ -232,7 +232,7 @@ extension ShellHost {
                 } else if let systemBus {
                     do {
                         if try systemBus.process() {
-                            requestRender(nativeSceneChanged: true)
+                            requestRender()
                         }
                         outcome.hadHostEvent = true
                     } catch {
@@ -304,7 +304,7 @@ extension ShellHost {
                 applyShellPolicyPreferences()
             }
             if actionDispatcher.receive(publication) {
-                requestRender(nativeSceneChanged: true)
+                requestRender()
             }
         } catch {
             writeErr(
@@ -323,7 +323,7 @@ extension ShellHost {
         {
             do {
                 if try systemBus.process() {
-                    requestRender(nativeSceneChanged: true)
+                    requestRender()
                 }
                 hadHostEvent = true
             } catch {
@@ -398,7 +398,7 @@ extension ShellHost {
                 || source.timeoutMicroseconds() == 0
         else { return false }
         if source.process() {
-            requestRender(nativeSceneChanged: true)
+            requestRender()
         }
         return true
     }

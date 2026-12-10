@@ -27,8 +27,8 @@ import Testing
         }
         moving.animate(
             .positionX, from: 0, to: 300, timing: AnimationTiming(duration: 1, curve: .linear))
-        _ = container.uiContext.advanceAnimations(predictedPresentationNanoseconds: 0)
-        _ = container.uiContext.advanceAnimations(predictedPresentationNanoseconds: 100_000_000)
+        _ = container.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 0))
+        _ = container.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 100_000_000))
 
         // The presented layer is still near the start; the model is at the end.
         #expect(container.hitTest(Point(x: 310, y: 10)) === moving)
@@ -52,8 +52,8 @@ import Testing
             return (scroll, rows)
         }
         scroll.setContentOffset(Point(x: 0, y: 600), animated: true)
-        _ = scroll.uiContext.advanceAnimations(predictedPresentationNanoseconds: 0)
-        _ = scroll.uiContext.advanceAnimations(predictedPresentationNanoseconds: 120_000_000)
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 0))
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 120_000_000))
         let presented = scroll.contentOffset.y
         #expect(presented > 0 && presented < 600, "mid-flight")
 

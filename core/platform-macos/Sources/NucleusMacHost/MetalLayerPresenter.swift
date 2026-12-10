@@ -9,6 +9,7 @@
 #if os(macOS)
 import CoreGraphics
 import Metal
+import NucleusAppHostProtocols
 import NucleusRenderer
 import NucleusRendererMetal
 import QuartzCore
@@ -29,6 +30,10 @@ final class MetalLayerPresenter: PresentationBackend {
     /// Set when the layer could not supply a drawable, so the frame must be
     /// retried rather than treated as presented.
     private(set) var acquisitionFailed = false
+    /// Latency from input to the presentation that showed it.
+    private(set) var inputLatency = InputLatencyLog()
+    /// When the input the next drawable shows occurred.
+    private var pendingInput: [UInt64] = []
 
     init(gpu: MetalRenderGPU, outputID: UInt64, layer: CAMetalLayer) {
         self.gpu = gpu
@@ -104,6 +109,20 @@ final class MetalLayerPresenter: PresentationBackend {
         }
         acquisitionFailed = false
         acquired = drawable
+        let input = pendingInput
+        pendingInput.removeAll()
+        if !input.isEmpty {
+            // The drawable reports when it reached the display, on the Core
+            // Animation clock the frame's target and input timestamps use.
+            drawable.addPresentedHandler { [weak self] drawable in
+                let presented = drawable.presentedTime
+                guard presented > 0 else { return }
+                Task { @MainActor in
+                    self?.inputLatency.presented(
+                        input, atNanoseconds: FrameTarget.nanoseconds(presented))
+                }
+            }
+        }
         return MetalFrameTarget(
             texture: drawable.texture,
             drawable: drawable,
@@ -134,6 +153,12 @@ final class MetalLayerPresenter: PresentationBackend {
     }
 
     func didPresentFrame() {}
+
+    /// The frame about to render shows input that occurred at `timestamps`;
+    /// its drawable's presentation closes their latency.
+    func noteFrameInput(_ timestamps: [UInt64]) {
+        pendingInput.append(contentsOf: timestamps)
+    }
 
     /// The window left the screen (occluded or minimized).
     func pauseSession() { isVisible = false }

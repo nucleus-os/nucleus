@@ -75,7 +75,7 @@ extension ShellHost {
                 epoch: configurationEpoch,
                 generation: configurationGeneration)
             _ = lockController?.lock()
-            requestRender(nativeSceneChanged: true)
+            requestRender()
         }
         notification.onResumed = { [weak self] in
             guard let self else { return }

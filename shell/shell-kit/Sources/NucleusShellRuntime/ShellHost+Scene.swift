@@ -28,7 +28,7 @@ extension ShellHost {
                 resourceHost: resourceHost,
                 runtimeHost: hostBundle.layersHost,
                 requestFrame: { [weak self] in
-                    self?.requestRender(nativeSceneChanged: true)
+                    self?.requestRender()
                 })
             let services = UIHostServices(
                 textSystem: textSystem,
@@ -46,10 +46,6 @@ extension ShellHost {
                 environment: environment
             )
             self.nativePublicationContext = nativePublicationContext
-            nativePublicationContext.semanticContext
-                .setAnimationFrameRequestHandler { [weak self] in
-                    self?.animationFrameRequested()
-                }
         } catch {
             writeErr("shell: failed to build render context: \(error)")
         }
@@ -61,7 +57,7 @@ extension ShellHost {
             guard let self, let nativePublicationContext else { return }
             nativePublicationContext.semanticContext.updateEnvironment(
                 environment)
-            requestRender(nativeSceneChanged: true)
+            requestRender()
         }
         let initial = adapter.start()
         environmentAdapter = adapter
@@ -84,6 +80,9 @@ extension ShellHost {
             writeErr("shell: no wl_seat available; running without input")
         }
         inputScene = scene
+        scene.setFrameRequestHandler { [weak self] in
+            self?.frameRequested()
+        }
         self.seat = seat
         configurePasteboard(for: seat)
         // Where the two cursor vocabularies meet. NucleusUI decides *which*
@@ -103,7 +102,7 @@ extension ShellHost {
             publicationContext: nativePublicationContext,
             inputRouter: router,
             didChange: { [weak self] in
-                self?.requestRender(nativeSceneChanged: true)
+                self?.requestRender()
             })
         self.surfaceRegistry = surfaceRegistry
         configureDragDrop(for: seat)
@@ -201,7 +200,7 @@ extension ShellHost {
         adapter.onAction = { [weak self, weak bridge] request in
             let handled = bridge?.perform(request) ?? false
             if handled {
-                self?.requestRender(nativeSceneChanged: true)
+                self?.requestRender()
             }
             return handled
         }

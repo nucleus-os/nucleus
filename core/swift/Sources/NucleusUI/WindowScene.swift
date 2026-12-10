@@ -26,6 +26,10 @@ public final class WindowScene: ~Sendable {
 
     package let visualContext: Context
     public let uiContext: UIContext
+    /// Continuous input held for the next frame, oldest first.
+    var heldInput: [Event] = []
+    /// When the input dispatched since the last frame occurred.
+    var frameInputTimestamps: [UInt64] = []
     public private(set) var windows: [Window] = []
     public private(set) var keyWindow: Window?
     public private(set) var activationState: SceneActivationState = .background
@@ -146,6 +150,7 @@ public final class WindowScene: ~Sendable {
             "a WindowScene cannot adopt a window from another UIContext")
         windows.append(window)
         window.windowScene = self
+        uiContext.requestFrame()
     }
 
     /// Apply a lifecycle transition authored by the platform host.
@@ -241,6 +246,7 @@ public final class WindowScene: ~Sendable {
         windows.removeAll { $0 === window }
         windows.append(window)
         window.setVisible(true)
+        uiContext.requestFrame()
     }
 
     public func orderOut(_ window: Window) {
@@ -453,12 +459,12 @@ public final class WindowScene: ~Sendable {
                 cancelCapturedSequence(key: key, record: capture)
                 capture.view = taker
                 let hit = WindowHitTestResult(window: window, view: taker)
-                let local = convert(event.location, toViewIn: hit)
-                return normalized(taker.deliverEventRoute(event.relocated(to: local)).handling)
+                let local = event.relocated { convert($0, toViewIn: hit) }
+                return normalized(taker.deliverEventRoute(local).handling)
             }
             let hit = WindowHitTestResult(window: window, view: view)
-            let local = convert(event.location, toViewIn: hit)
-            let route = view.deliverEventRoute(event.relocated(to: local))
+            let route = view.deliverEventRoute(
+                event.relocated { convert($0, toViewIn: hit) })
             if eventEndsSequence(event) {
                 captures[key] = nil
             }
@@ -470,7 +476,7 @@ public final class WindowScene: ~Sendable {
             updateHover(nil, event: event)
             return .notHandled
         }
-        let localEvent = event.relocated(to: convert(event.location, toViewIn: hit))
+        let localEvent = event.relocated { convert($0, toViewIn: hit) }
 
         if event.type == .pointerDragged
             || event.type == .touchMoved,
@@ -580,7 +586,7 @@ public final class WindowScene: ~Sendable {
         var node = view.parentView
         while let ancestor = node {
             let hit = WindowHitTestResult(window: window, view: ancestor)
-            let local = event.relocated(to: convert(event.location, toViewIn: hit))
+            let local = event.relocated { convert($0, toViewIn: hit) }
             let start = convert(record.startSceneLocation, toViewIn: hit)
             if ancestor.shouldTakeCapturedSequence(local, startedAt: start) {
                 return ancestor

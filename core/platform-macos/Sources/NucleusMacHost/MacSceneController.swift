@@ -4,12 +4,12 @@
 // runs the scene's frames.
 //
 // A frame, whether the window's display-link clock or a live-resize step asks
-// for it: sample the scene's animations and per-frame callbacks at the frame's
-// target presentation, publish the scene, advance the retained tree's layer
-// animations, and let the render core record and present the window's output.
-// The clock ticks once per request: a frame re-arms it while something
-// animates or waits to present, and anything that changes the scene asks for
-// a frame again.
+// for it: run the scene's frame at the frame's target presentation (its held
+// input, per-frame callbacks, value animations, layout, and one publication),
+// advance the retained tree's layer animations, and let the render core record
+// and present the window's output. The clock ticks once per request: a frame
+// re-arms it while something animates or waits to present, and the scene asks
+// for a frame whenever anything would change what it shows.
 
 #if os(macOS)
 import AppKit
@@ -32,9 +32,6 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private let view: MacSceneView
     private let presenter: MetalLayerPresenter
 
-    /// Set when the scene's animation clock asked for frames; cleared by the
-    /// frame that samples it unless work remains.
-    private var animationDemand = false
     /// Set when something changed that a frame has not presented yet.
     private var framePending = true
     private var cursor: Cursor = .arrow
@@ -85,8 +82,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
             self?.cursor = cursor
             self?.applyCursor()
         }
-        scene.uiContext.setAnimationFrameRequestHandler { [weak self] in
-            self?.animationDemand = true
+        scene.setFrameRequestHandler { [weak self] in
             self?.requestFrame()
         }
         window.orderFront()
@@ -111,11 +107,8 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private func renderFrame(target: FrameTarget) {
         guard !isClosed else { return }
         let time = target.presentationNanoseconds
-        if animationDemand {
-            animationDemand = scene.uiContext.advanceAnimations(
-                predictedPresentationNanoseconds: time)
-        }
-        publish()
+        // The scene asks for its own next frame while it animates.
+        runSceneFrame(target)
         let layersAnimating = host.evaluateLayerAnimations(at: time)
         if presenter.isReadyToPresent(outputID) {
             _ = host.core.renderReady(backend: presenter)
@@ -127,20 +120,26 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         if host.core.gpu.hasRetiredClientImages { host.core.releaseRetiredGpuResources() }
         // A hidden window draws nothing; becoming visible asks for a frame.
         if presenter.isVisible,
-            animationDemand || layersAnimating || framePending
+            layersAnimating || framePending
                 || host.core.gpu.hasRetiredClientImages
         {
             view.clock.arm()
         }
     }
 
-    /// Publish the scene into the retained tree and route the window's
-    /// published root to this window's output. Publishing an unchanged scene
-    /// commits nothing.
-    func publish() {
+    /// Run the scene's frame and route the window's published root to this
+    /// window's output, handing the input the frame shows to the presenter,
+    /// whose drawable's presentation closes its latency.
+    private func runSceneFrame(_ target: FrameTarget) {
         guard !isClosed, scene.activationState != .disconnected else { return }
         do {
-            let published = try scene.publish()
+            let frame = try scene.runFrame(
+                FrameTime(
+                    targetPresentationNanoseconds: target.presentationNanoseconds,
+                    deadlineNanoseconds: target.deadlineNanoseconds,
+                    refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
+            presenter.noteFrameInput(frame.inputTimestampsNanoseconds)
+            let published = frame.published
             let root = published.visualContent.first {
                 $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
             }?.rootLayerID
@@ -200,8 +199,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         if event.isPointerEvent {
             event.location = scene.scenePoint(event.location, in: window)
         }
-        _ = scene.dispatchEvent(event)
-        requestFrame()
+        scene.receiveInput(event)
     }
 
     /// Show the scene's cursor while the pointer is over the view.
@@ -257,7 +255,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         isClosed = true
         view.clock.detach()
         presenter.waitForIdle()
-        scene.uiContext.setAnimationFrameRequestHandler(nil)
+        scene.setFrameRequestHandler(nil)
         scene.onCursorChange = nil
         do {
             try scene.disconnect()

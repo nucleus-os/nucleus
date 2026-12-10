@@ -24,6 +24,10 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     /// Frames whose presentation came later than their target.
     package private(set) var missedFrames: UInt64 = 0
     package private(set) var grid = PresentationGrid()
+    /// Latency from input to the presentation that showed it.
+    package private(set) var inputLatency = InputLatencyLog()
+    /// When the input the next present shows occurred.
+    private var pendingInput: [UInt64] = []
 
     private let surface: WaylandProxy<WlSurfaceClient>
     /// The presentation-time global, when the compositor's presentation
@@ -34,8 +38,10 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     /// Whether the present in progress queued a feedback request.
     private var presentingFeedback = false
     private var feedbacks:
-        [(proxy: WaylandProxy<WpPresentationFeedbackClient>, target: FrameTarget)] =
-            []
+        [(
+            proxy: WaylandProxy<WpPresentationFeedbackClient>, target: FrameTarget,
+            input: [UInt64]
+        )] = []
 
     package init(
         surface: WaylandProxy<WlSurfaceClient>,
@@ -54,6 +60,11 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
         isDue ? grid.target(tickedAt: now()) : nil
     }
 
+    /// The frame about to render shows input that occurred at `timestamps`.
+    package func noteFrameInput(_ timestamps: [UInt64]) {
+        pendingInput.append(contentsOf: timestamps)
+    }
+
     /// Request the next tick. A due surface has its tick already, and an
     /// armed one has its request outstanding.
     package func arm() {
@@ -68,6 +79,7 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     package func requestTick() {
         guard isDue else { return }
         isDue = false
+        pendingInput.removeAll()
         requestFrame()
         commitRequest()
     }
@@ -77,6 +89,8 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     /// present's own commit carries both.
     package func willPresent() {
         let presentingTarget = grid.target(tickedAt: now())
+        let input = pendingInput
+        pendingInput.removeAll()
         isDue = false
         presentingFeedback = false
         requestFrame()
@@ -84,7 +98,7 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
         do {
             let feedback = try presentation.feedback(surface: surface)
             try feedback.installListener(self)
-            feedbacks.append((feedback, presentingTarget))
+            feedbacks.append((feedback, presentingTarget, input))
             presentingFeedback = true
         } catch {
             NucleusLogger(subsystem: "window-client-frame-clock").error(
@@ -97,7 +111,9 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     /// then arrive on destroyed proxies and are ignored.
     package func presentFailed() {
         callback = nil
-        if presentingFeedback { feedbacks.removeLast() }
+        if presentingFeedback {
+            pendingInput.insert(contentsOf: feedbacks.removeLast().input, at: 0)
+        }
         presentingFeedback = false
         isDue = true
     }
@@ -106,6 +122,7 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
     package func disarm() {
         callback = nil
         feedbacks.removeAll()
+        pendingInput.removeAll()
         isDue = false
     }
 
@@ -132,10 +149,11 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
 
     private func takeFeedback(
         _ proxy: WaylandBorrowedProxy<WpPresentationFeedbackClient>
-    ) -> FrameTarget? {
+    ) -> (target: FrameTarget, input: [UInt64])? {
         guard let index = feedbacks.firstIndex(where: { $0.proxy.identity == proxy.identity })
         else { return nil }
-        return feedbacks.remove(at: index).target
+        let feedback = feedbacks.remove(at: index)
+        return (feedback.target, feedback.input)
     }
 }
 
@@ -165,7 +183,7 @@ extension NucleusSurfaceFrameClock: WpPresentationFeedbackEvents {
         tv_sec_hi: UInt32, tv_sec_lo: UInt32, tv_nsec: UInt32, refresh: UInt32,
         seq_hi: UInt32, seq_lo: UInt32, flags: WpPresentationFeedbackKind
     ) {
-        guard let target = takeFeedback(proxy) else { return }
+        guard let (target, input) = takeFeedback(proxy) else { return }
         let seconds = UInt64(tv_sec_hi) << 32 | UInt64(tv_sec_lo)
         let presented = seconds &* 1_000_000_000 &+ UInt64(tv_nsec)
         grid.presented(
@@ -176,6 +194,7 @@ extension NucleusSurfaceFrameClock: WpPresentationFeedbackEvents {
         if presented > target.presentationNanoseconds &+ UInt64(refresh) / 2 {
             missedFrames &+= 1
         }
+        inputLatency.presented(input, atNanoseconds: presented)
     }
 
     /// A discarded frame never reached the display, so the grid keeps the

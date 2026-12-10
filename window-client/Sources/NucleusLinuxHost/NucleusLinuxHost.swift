@@ -178,7 +178,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
             stop(status: 1, "Wayland read preparation failed")
             return false
         }
-        if preparation.dispatchedEventCount > 0 { requestRender() }
         guard flushDisplay() else {
             preparation.read.cancel()
             return false
@@ -234,8 +233,6 @@ package final class NucleusLinuxHost: PlatformAppHost {
             stop(status: 1, "the Wayland compositor disconnected")
             return false
         }
-        if dispatched > 0 { requestRender() }
-
         renderFrameIfDue()
         if controllers.isEmpty { stop(status: 0, nil) }
         return running
@@ -253,15 +250,12 @@ package final class NucleusLinuxHost: PlatformAppHost {
         let renderer = desktop.renderer
         let due = controllers.values.filter { $0.needsFrame && $0.isDue(renderer) }
         guard !due.isEmpty else { return }
-        // Each scene's per-frame work samples the earliest due target; the
-        // renderer evaluates layer animations per surface at its own. A scene
-        // without a swapchain yet presents as soon as it can.
+        // Each scene runs its frame at its own window's target, where the
+        // renderer also evaluates its layer animations. A scene without a
+        // swapchain yet presents as soon as it can.
         let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
-        let target =
-            due.map { $0.target(renderer) ?? .immediate(now) }
-            .min { $0.presentationNanoseconds < $1.presentationNanoseconds } ?? .immediate(now)
         for controller in due {
-            controller.prepareFrame(target: target)
+            controller.prepareFrame(target: controller.target(renderer) ?? .immediate(now))
         }
         // Retained-layer animations and external frames awaiting release
         // belong to no one scene.

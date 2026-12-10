@@ -59,7 +59,7 @@ extension ShellHost {
                     isCharging: reading.state.isPluggedIn,
                     isPresent: reading.isPresent,
                     secondsRemaining: reading.secondsRemaining))
-            self?.requestRender(nativeSceneChanged: true)
+            self?.requestRender()
         }
         do {
             try upower.start()
@@ -196,7 +196,7 @@ extension ShellHost {
             reconcileNotificationSurface(notifications.notifications)
         }
         updateSceneDisplayBounds()
-        requestRender(nativeSceneChanged: true)
+        requestRender()
     }
 
     func updateSceneDisplayBounds() {
@@ -237,7 +237,7 @@ extension ShellHost {
         let delta = UInt64(
             min(Double(UInt64.max), untilNextMinute * 1_000_000_000))
         nextClockUpdateNanoseconds = clampedAdd(nowNanoseconds, delta)
-        requestRender(nativeSceneChanged: true)
+        requestRender()
     }
 
     // MARK: - Foreign toplevels
@@ -269,7 +269,7 @@ extension ShellHost {
                 productController.updateWindows(snapshots)
             }
         }
-        requestRender(nativeSceneChanged: true)
+        requestRender()
     }
 
     func applyWindowAction(

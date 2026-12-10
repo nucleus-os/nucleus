@@ -100,19 +100,18 @@ package final class ValueAnimationRecord: ~Sendable {
 }
 
 extension UIContext {
-    /// Install the host's coalesced frame-demand hook. The callback is invoked
-    /// once when animation work begins and once after each sampled frame while
-    /// work remains. Value animations and per-frame view callbacks
-    /// (`View.requestFrames`) are both animation work.
-    public func setAnimationFrameRequestHandler(
-        _ handler: (@MainActor () -> Void)?
-    ) {
-        valueAnimationFrameRequest = handler
-        valueAnimationFrameRequestPending = false
+    /// Install the host's frame request. The context asks for a frame once,
+    /// however many times work arrives before it: a value animation, a
+    /// per-frame view callback (`View.requestFrames`), a view's mutation or
+    /// invalidation, input held for the frame, or a layer commit waiting for
+    /// it. A frame that leaves animation work asks for the next.
+    public func setFrameRequestHandler(_ handler: (@MainActor () -> Void)?) {
+        frameRequestHandler = handler
+        frameRequestPending = false
         if handler != nil,
             !valueAnimationRecords.isEmpty || !frameCallbackRecords.isEmpty
         {
-            requestValueAnimationFrame()
+            requestFrame()
         }
     }
 
@@ -193,7 +192,7 @@ extension UIContext {
         record.startNanoseconds = valueAnimationLastPresentationNanoseconds
         valueAnimationRecords[id] = record
         valueAnimationSlots[slot] = id
-        requestValueAnimationFrame()
+        requestFrame()
         return handle
     }
 
@@ -219,15 +218,18 @@ extension UIContext {
         finishValueAnimation(id: id, outcome: .cancelled)
     }
 
-    /// Sample every main-actor animation at one host-predicted presentation
-    /// timestamp, then call every per-frame view callback with it. Returns
-    /// whether continuous frame demand remains.
+    /// Run the context's main-actor frame work at `time`: every per-frame view
+    /// callback, then every value animation, sampled at the frame's target.
+    /// Returns whether animation work remains, in which case the context has
+    /// asked for the next frame.
     @discardableResult
-    public func advanceAnimations(
-        predictedPresentationNanoseconds now: UInt64
-    ) -> Bool {
-        valueAnimationFrameRequestPending = false
+    public func advanceFrame(_ time: FrameTime) -> Bool {
+        let now = time.targetPresentationNanoseconds
+        let wasRunning = isRunningFrame
+        isRunningFrame = true
+        frameRequestPending = false
         valueAnimationLastPresentationNanoseconds = now
+        deliverFrameCallbacks(time)
         let ids = valueAnimationRecords.keys.sorted()
         for id in ids {
             guard let record = valueAnimationRecords[id] else { continue }
@@ -242,13 +244,11 @@ extension UIContext {
             let elapsed = now >= start ? now - start : 0
             sample(record, id: id, elapsedNanoseconds: elapsed)
         }
-
-        deliverFrameCallbacks(FrameTime(predictedPresentationNanoseconds: now))
-
+        isRunningFrame = wasRunning
         let remainsActive =
             !valueAnimationRecords.isEmpty || !frameCallbackRecords.isEmpty
-        if remainsActive {
-            requestValueAnimationFrame()
+        if remainsActive, !isRunningFrame {
+            requestFrame()
         }
         return remainsActive
     }
@@ -419,9 +419,11 @@ extension UIContext {
         }
     }
 
-    func requestValueAnimationFrame() {
-        guard !valueAnimationFrameRequestPending else { return }
-        valueAnimationFrameRequestPending = true
-        valueAnimationFrameRequest?()
+    /// Ask the host for a frame, once until the frame runs. Work arriving
+    /// while a frame runs is that frame's own and asks for nothing.
+    package func requestFrame() {
+        guard !frameRequestPending, !isRunningFrame else { return }
+        frameRequestPending = true
+        frameRequestHandler?()
     }
 }

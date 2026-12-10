@@ -16,15 +16,15 @@ import WaylandClient
 
 @MainActor
 extension ShellHost {
-    func animationFrameRequested() {
-        animationDemand = true
-        requestRender(nativeSceneChanged: true)
+    /// The shell's scene asked for a frame: input it holds, a view's change,
+    /// an animation, or a layer commit.
+    func frameRequested() {
+        requestRender()
         renderWake.signalRenderWork()
     }
 
-    func requestRender(nativeSceneChanged: Bool = false) {
+    func requestRender() {
         renderWorkDue = true
-        if nativeSceneChanged { nativeSceneDirty = true }
     }
 
     func loop() async {
@@ -36,9 +36,6 @@ extension ShellHost {
             guard let preparation = client.prepareRead() else {
                 writeErr("nucleus-shell: Wayland read preparation failed")
                 break
-            }
-            if preparation.dispatchedEventCount > 0 {
-                requestRender(nativeSceneChanged: true)
             }
             guard flushDisplay(needsWrite: &displayNeedsWrite) else {
                 preparation.read.cancel()
@@ -107,13 +104,13 @@ extension ShellHost {
         let nowNanoseconds = monotonicNowNs()
         if inputRouter?.nanosecondsUntilNextRepeat(nowNs: nowNanoseconds) == 0 {
             inputRouter?.advanceKeyRepeat(nowNs: nowNanoseconds)
-            requestRender(nativeSceneChanged: true)
+            requestRender()
         }
         if inputScene?.nanosecondsUntilToolTip(
             atNanoseconds: nowNanoseconds) == 0
         {
             inputScene?.updateToolTip(atNanoseconds: nowNanoseconds)
-            requestRender(nativeSceneChanged: true)
+            requestRender()
         }
     }
 
@@ -129,31 +126,26 @@ extension ShellHost {
 
         renderWorkDue = false
 
-        if animationDemand {
-            animationDemand = false
-            let remainsActive =
-                nativePublicationContext?
-                .semanticContext
-                .advanceAnimations(
-                    predictedPresentationNanoseconds: target.presentationNanoseconds)
-                ?? false
-            animationDemand = remainsActive
-            nativeSceneDirty = true
-        }
-
-        if nativeSceneDirty {
-            nativeSceneDirty = false
+        // The shell's one scene spans every surface: it runs its frame at the
+        // earliest due surface's target, and each surface renders its layer
+        // animations at its own.
+        if let inputScene {
             do {
-                let published = try inputScene?.publish()
-                if let published {
-                    surfaceRegistry?.updatePublishedScene(published)
+                let frame = try inputScene.runFrame(
+                    FrameTime(
+                        targetPresentationNanoseconds: target.presentationNanoseconds,
+                        deadlineNanoseconds: target.deadlineNanoseconds,
+                        refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
+                surfaceRegistry?.updatePublishedScene(frame.published)
+                if let surface = engine.earliestDueSurfaceID {
+                    engine.noteFrameInput(frame.inputTimestampsNanoseconds, forSurface: surface)
                 }
                 _ = accessibilityBridge?.publish()
                 if startupFrameDiagnosticsRemaining > 0 {
                     writeErr(
                         "nucleus-shell: scene published windows="
-                            + "\(inputScene?.windows.count ?? 0) "
-                            + "roots=\(published?.visualContent.count ?? 0)")
+                            + "\(inputScene.windows.count) "
+                            + "roots=\(frame.published.visualContent.count)")
                 }
             } catch {
                 writeErr(
@@ -161,11 +153,9 @@ extension ShellHost {
             }
         }
 
-        // Animations and external frames awaiting release continue past this
-        // frame; the shell's one scene spans every surface.
-        if animationDemand || engine.externalImages.awaitingRelease
-            || engine.core.store.hasActiveAnimations
-        {
+        // External frames awaiting release and layer animations continue past
+        // this frame; the scene asks for its own next frame while it animates.
+        if engine.externalImages.awaitingRelease || engine.core.store.hasActiveAnimations {
             renderWorkDue = true
         }
         let postedOutputIDs = engine.renderDueSurfaces(

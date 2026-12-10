@@ -1,0 +1,51 @@
+import NucleusAppHostProtocols
+import NucleusTypes
+import Testing
+
+@testable import NucleusWindowClientWayland
+
+/// A `wl_pointer.frame` groups the events of one logical pointer event, and a
+/// surface's presentation closes the latency of the input it shows.
+@Suite struct PointerFrameTests {
+    private func axis(x: Double = 0, y: Double = 0, detentsY: Double = 0) -> ApplicationInputEvent {
+        ApplicationInputEvent(
+            kind: .pointerAxis, scrollX: x, scrollY: y, scrollDetentsY: detentsY,
+            scrollPhase: .changed)
+    }
+
+    @Test func aFramesScrollOnBothAxesIsOneScroll() {
+        let grouped = NucleusDesktopSeat.groupPointerFrame([
+            axis(y: 10, detentsY: 1), axis(x: 4),
+        ])
+        #expect(grouped.count == 1)
+        #expect(grouped[0].scrollX == 4 && grouped[0].scrollY == 10)
+        #expect(grouped[0].scrollDetentsY == 1)
+    }
+
+    @Test func aFramesAxisStopsAreOneScrollEnding() {
+        var stop = ApplicationInputEvent(kind: .pointerAxis)
+        stop.scrollPhase = .ended
+        let grouped = NucleusDesktopSeat.groupPointerFrame([stop, stop])
+        #expect(grouped.map(\.scrollPhase) == [.ended])
+    }
+
+    @Test func enterMotionAndButtonsKeepTheirOrder() {
+        let enter = ApplicationInputEvent(kind: .pointerEnter)
+        let early = ApplicationInputEvent(kind: .pointerMotion, location: Point(x: 1, y: 1))
+        let late = ApplicationInputEvent(kind: .pointerMotion, location: Point(x: 2, y: 2))
+        let down = ApplicationInputEvent(kind: .pointerButtonDown)
+        let grouped = NucleusDesktopSeat.groupPointerFrame([enter, early, late, down])
+        #expect(grouped.map(\.kind) == [.pointerEnter, .pointerMotion, .pointerButtonDown])
+        #expect(grouped[1].location == Point(x: 2, y: 2))
+    }
+
+    @Test func aPresentationClosesTheLatencyOfTheInputItShows() {
+        var log = InputLatencyLog()
+        log.presented([1_000, 4_000], atNanoseconds: 20_000)
+        #expect(log.recentNanoseconds == [19_000, 16_000])
+        #expect(log.count == 2)
+        // Input timestamped after the presentation was not shown by it.
+        log.presented([30_000], atNanoseconds: 20_000)
+        #expect(log.count == 2)
+    }
+}

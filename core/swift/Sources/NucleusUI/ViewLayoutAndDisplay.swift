@@ -94,6 +94,7 @@ extension View {
             self.pendingDisplayDamage = pendingDisplayDamage.union(damage)
         }
         displayNeedsUpdate = true
+        uiContext.requestFrame()
         parentView?.markSubtreeNeedsDisplay()
     }
 

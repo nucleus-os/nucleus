@@ -36,7 +36,7 @@ final class FixtureRootView: View {
         marker.backgroundColor = Color(0.9, 0.5, 0.1, 1)
         addSubview(marker)
         requestFrames { [weak self] time in
-            self?.frameDidArrive(at: time.predictedPresentationNanoseconds)
+            self?.frameDidArrive(at: time.targetPresentationNanoseconds)
         }
     }
 

@@ -30,7 +30,7 @@ import Testing
     @Test func registeringAsksTheHostForFrames() throws {
         let (context, root) = try presentScene()
         let requests = FrameRequestCounter()
-        context.setAnimationFrameRequestHandler { requests.count += 1 }
+        context.setFrameRequestHandler { requests.count += 1 }
         #expect(requests.count == 0)
 
         let request = root.requestFrames { _ in }
@@ -44,7 +44,7 @@ import Testing
         root.requestFrames { _ in }
         let requests = FrameRequestCounter()
 
-        context.setAnimationFrameRequestHandler { requests.count += 1 }
+        context.setFrameRequestHandler { requests.count += 1 }
 
         #expect(requests.count == 1)
     }
@@ -52,12 +52,12 @@ import Testing
     @Test func everyFrameDeliversItsPredictedPresentationTime() throws {
         let (context, root) = try presentScene()
         let requests = FrameRequestCounter()
-        context.setAnimationFrameRequestHandler { requests.count += 1 }
+        context.setFrameRequestHandler { requests.count += 1 }
         var delivered: [UInt64] = []
-        root.requestFrames { delivered.append($0.predictedPresentationNanoseconds) }
+        root.requestFrames { delivered.append($0.targetPresentationNanoseconds) }
 
         for time: UInt64 in [16_666_667, 33_333_333, 50_000_000] {
-            #expect(context.advanceAnimations(predictedPresentationNanoseconds: time))
+            #expect(context.advanceFrame(FrameTime(targetPresentationNanoseconds: time)))
         }
 
         #expect(delivered == [16_666_667, 33_333_333, 50_000_000])
@@ -71,7 +71,7 @@ import Testing
         root.requestFrames { _ in order.append("first") }
         root.requestFrames { _ in order.append("second") }
 
-        _ = context.advanceAnimations(predictedPresentationNanoseconds: 1)
+        _ = context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1))
 
         #expect(order == ["first", "second"])
     }
@@ -79,17 +79,17 @@ import Testing
     @Test func cancellingStopsDeliveryAndReleasesFrameDemand() throws {
         let (context, root) = try presentScene()
         let requests = FrameRequestCounter()
-        context.setAnimationFrameRequestHandler { requests.count += 1 }
+        context.setFrameRequestHandler { requests.count += 1 }
         var delivered = 0
         let request = root.requestFrames { _ in delivered += 1 }
-        #expect(context.advanceAnimations(predictedPresentationNanoseconds: 1))
+        #expect(context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1)))
         let requestsBeforeCancel = requests.count
 
         request.cancel()
         request.cancel()
 
         #expect(request.isCancelled)
-        #expect(!context.advanceAnimations(predictedPresentationNanoseconds: 2))
+        #expect(!context.advanceFrame(FrameTime(targetPresentationNanoseconds: 2)))
         #expect(delivered == 1)
         #expect(requests.count == requestsBeforeCancel)
     }
@@ -103,8 +103,8 @@ import Testing
             request?.cancel()
         }
 
-        #expect(!context.advanceAnimations(predictedPresentationNanoseconds: 1))
-        #expect(!context.advanceAnimations(predictedPresentationNanoseconds: 2))
+        #expect(!context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1)))
+        #expect(!context.advanceFrame(FrameTime(targetPresentationNanoseconds: 2)))
 
         #expect(delivered == 1)
         #expect(request?.isCancelled == true)
@@ -120,7 +120,7 @@ import Testing
         }
         later = root.requestFrames { _ in order.append("second") }
 
-        _ = context.advanceAnimations(predictedPresentationNanoseconds: 1)
+        _ = context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1))
 
         #expect(order == ["first"])
     }
@@ -133,11 +133,11 @@ import Testing
             let child = Application.withUIContext(context) { View() }
             root.addSubview(child)
             request = child.requestFrames { _ in delivered += 1 }
-            #expect(context.advanceAnimations(predictedPresentationNanoseconds: 1))
+            #expect(context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1)))
             child.removeFromSuperview()
         }
 
-        #expect(!context.advanceAnimations(predictedPresentationNanoseconds: 2))
+        #expect(!context.advanceFrame(FrameTime(targetPresentationNanoseconds: 2)))
         #expect(delivered == 1)
         #expect(request?.isCancelled == true)
     }

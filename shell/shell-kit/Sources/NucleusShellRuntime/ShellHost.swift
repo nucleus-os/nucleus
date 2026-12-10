@@ -125,8 +125,6 @@ package final class ShellHost {
     var running = false
     let exitSignalFD: Int32
     var renderWorkDue = true
-    var nativeSceneDirty = true
-    var animationDemand = false
     var nextClockUpdateNanoseconds: UInt64?
     var startupFrameDiagnosticsRemaining = 8
     var readinessReporter: SessionReadinessReporter?

@@ -98,10 +98,12 @@ final class RootView: View {
 - Views are main-actor classes. Override `layout()` to place subviews by `frame`; colours come
   from `effectivePalette`, which follows the system appearance.
 - `requestFrames { time in … }` calls back once per display frame; time animation from
-  `time.predictedPresentationNanoseconds`, not wall-clock time.
+  `time.targetPresentationNanoseconds`, the presentation the frame aims at, not wall-clock time.
 - Override `handleEvent(_:)` and return `.handled`, or defer to `super.handleEvent(_:)`. Events
   cover pointer, scroll, magnify, rotate, and keys. A view that takes keys overrides
   `acceptsFirstResponder` to return `true`.
+- Pointer motion and scrolling arrive once per frame: a drag event's `coalescedEvents` holds
+  the samples merged into it, oldest first, for a view that follows the whole stroke.
 
 ## Engine frames in a window
 

@@ -755,32 +755,22 @@ import Testing
         #expect(second.alphaValue == 1)
         #expect(second.frame.origin.y == initialSecondY)
 
-        _ = stack.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 1_000_000
-        )
-        _ = stack.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 101_000_000
-        )
+        _ = stack.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000))
+        _ = stack.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 101_000_000))
         #expect(removed == [1])
         #expect(!stack.arrangedSubviews.contains { $0 === first })
         #expect(second.frame.origin.y == initialSecondY)
         #expect(second.alphaValue == 1)
 
-        _ = stack.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 201_000_000
-        )
+        _ = stack.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 201_000_000))
         #expect(second.frame.origin.y == 0)
         #expect(second.alphaValue == 1)
         #expect(stack.arrangedSubviews.contains { $0 === second })
 
-        _ = stack.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 301_000_000
-        )
+        _ = stack.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 301_000_000))
         #expect(removed == [1, 2])
         #expect(!stack.arrangedSubviews.contains { $0 === second })
-        _ = stack.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 401_000_000
-        )
+        _ = stack.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 401_000_000))
         #expect(third.frame.origin.y == 0)
     }
 }

@@ -294,6 +294,7 @@ open class Window: Responder, ~Sendable {
             return
         }
         isVisible = visible
+        uiContext.requestFrame()
         if visible {
             contentViewController?.viewWillAppear()
         } else {
@@ -377,6 +378,7 @@ open class Window: Responder, ~Sendable {
     package func setOrderedOut() {
         isVisible = false
         isKeyWindow = false
+        uiContext.requestFrame()
     }
 
     private func syncContentViewFrame() {

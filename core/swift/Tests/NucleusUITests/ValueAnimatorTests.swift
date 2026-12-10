@@ -12,7 +12,7 @@ import Testing
         let owner = Owner()
         var values: [Double] = []
         var frameRequests = 0
-        context.setAnimationFrameRequestHandler {
+        context.setFrameRequestHandler {
             frameRequests += 1
         }
 
@@ -30,18 +30,12 @@ import Testing
 
         #expect(frameRequests == 1)
         #expect(
-            context.advanceAnimations(
-                predictedPresentationNanoseconds: 1_000_000_000
-            ))
+            context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000)))
         #expect(
-            context.advanceAnimations(
-                predictedPresentationNanoseconds: 1_500_000_000
-            ))
+            context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_500_000_000)))
         #expect(values.last == 5)
         #expect(
-            !context.advanceAnimations(
-                predictedPresentationNanoseconds: 2_000_000_000
-            ))
+            !context.advanceFrame(FrameTime(targetPresentationNanoseconds: 2_000_000_000)))
         #expect(values.last == 10)
         #expect(handle.outcome == .completed)
     }
@@ -50,7 +44,7 @@ import Testing
         let context = UIContext(services: .inMemory(), runtimeHost: .inMemory())
         let owner = Owner()
         var requests = 0
-        context.setAnimationFrameRequestHandler { requests += 1 }
+        context.setFrameRequestHandler { requests += 1 }
 
         context.animateValue(
             owner: owner,
@@ -111,9 +105,7 @@ import Testing
         #expect(setterCount == 1)
 
         owner = nil
-        _ = context.advanceAnimations(
-            predictedPresentationNanoseconds: 1_000_000_000
-        )
+        _ = context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000))
         #expect(setterCount == 1)
         #expect(handle.outcome == .cancelled)
     }
@@ -137,12 +129,8 @@ import Testing
         )
 
         #expect(handle.outcome == nil)
-        _ = context.advanceAnimations(
-            predictedPresentationNanoseconds: 10_000_000_000
-        )
-        _ = context.advanceAnimations(
-            predictedPresentationNanoseconds: 10_500_000_000
-        )
+        _ = context.advanceFrame(FrameTime(targetPresentationNanoseconds: 10_000_000_000))
+        _ = context.advanceFrame(FrameTime(targetPresentationNanoseconds: 10_500_000_000))
         #expect(value == 0.5)
     }
 

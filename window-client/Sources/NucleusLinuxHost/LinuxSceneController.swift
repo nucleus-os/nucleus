@@ -32,11 +32,9 @@ final class LinuxSceneController {
     private var logicalHeight: Int32 = 600
     private var scale = 1.0
     private var isConfigured = false
-    /// Set when the scene's animation clock asked for frames; cleared by the
-    /// frame that samples it unless work remains.
-    private var animationDemand = false
     /// Whether the scene has work for its next frame: a change to publish,
-    /// new geometry, or an animation to advance.
+    /// new geometry, held input, or an animation to advance. The scene asks
+    /// for frames itself through its frame request handler.
     private(set) var needsFrame = true
     private var isClosed = false
 
@@ -58,8 +56,7 @@ final class LinuxSceneController {
         desktopWindow.onEvent = { [weak self] event in
             self?.handle(event)
         }
-        scene.uiContext.setAnimationFrameRequestHandler { [weak self] in
-            self?.animationDemand = true
+        scene.setFrameRequestHandler { [weak self] in
             self?.needsFrame = true
         }
         window.orderFront()
@@ -150,30 +147,32 @@ final class LinuxSceneController {
         renderOutputID.flatMap(renderer.target(of:))
     }
 
-    /// Sample the scene's animations at the frame's target and publish it,
-    /// routing the window's root to its swapchain. The scene keeps work only
-    /// while it still animates.
+    /// Run the scene's frame at `target` and route the window's root to its
+    /// swapchain, handing the input the frame shows to the surface's clock,
+    /// whose presentation feedback closes its latency. The scene asks for its
+    /// next frame itself while it still animates.
     func prepareFrame(target: FrameTarget) {
         needsFrame = false
         guard !isClosed, scene.activationState != .disconnected else { return }
-        if animationDemand {
-            animationDemand = scene.uiContext.advanceAnimations(
-                predictedPresentationNanoseconds: target.presentationNanoseconds)
-        }
         do {
-            let published = try scene.publish()
+            let frame = try scene.runFrame(
+                FrameTime(
+                    targetPresentationNanoseconds: target.presentationNanoseconds,
+                    deadlineNanoseconds: target.deadlineNanoseconds,
+                    refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
             if let renderOutputID {
-                let root = published.visualContent.first {
+                let root = frame.published.visualContent.first {
                     $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
                 }?.rootLayerID
-                host.desktop.renderer.setSurfaceRoot(
-                    root, forSurface: renderOutputID, label: window.title)
+                let renderer = host.desktop.renderer
+                renderer.setSurfaceRoot(root, forSurface: renderOutputID, label: window.title)
+                renderer.noteFrameInput(
+                    frame.inputTimestampsNanoseconds, forSurface: renderOutputID)
             }
         } catch {
             NucleusLogger(subsystem: "linux-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")
         }
-        if animationDemand { needsFrame = true }
     }
 
     /// The swapchain this scene presents to, once the first configure has
@@ -187,7 +186,7 @@ final class LinuxSceneController {
     func close() {
         guard !isClosed else { return }
         isClosed = true
-        scene.uiContext.setAnimationFrameRequestHandler(nil)
+        scene.setFrameRequestHandler(nil)
         do {
             try scene.disconnect()
         } catch {

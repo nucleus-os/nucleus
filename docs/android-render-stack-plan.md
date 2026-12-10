@@ -15,9 +15,11 @@
 
 Build Hermes, Nitro, Starlight, and Worklets for Android, run the
 [NitroUI platform](nitro-ui-platform-plan.md)'s views on the Android render
-engine, and drive animation frames from Choreographer through NucleusUI's
-frame callbacks. Keep the Android framework wrapper limited to lifecycle and
-platform handles.
+engine, and drive each scene's frames from Choreographer through
+`WindowScene.runFrame`, with the scene's frame requests arming the vsync
+callback and touch reaching the scene through `receiveInput`, as on the other
+hosts (Phase 5.3 of the [presentation clock plan](presentation-clock-plan.md)).
+Keep the Android framework wrapper limited to lifecycle and platform handles.
 
 Gate: the signed smoke APK renders a deterministic NitroUI scene with text and
 images through Vulkan Graphite.

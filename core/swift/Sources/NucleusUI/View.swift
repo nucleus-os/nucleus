@@ -527,6 +527,7 @@ open class View: Responder, Accessible, ~Sendable {
     @discardableResult
     package func recordMutation(_ domain: ViewDirtyDomain) -> UInt64 {
         let generation = uiContext.allocateGeneration()
+        uiContext.requestFrame()
         dirtyGenerations[domain] = generation
         if domain != .accessibility {
             storedMutationActionPolicies[domain] = uiContext.currentActionPolicy
@@ -731,6 +732,7 @@ open class View: Responder, Accessible, ~Sendable {
     open func setNeedsLayout() {
         guard !layoutNeedsUpdate else { return }
         layoutNeedsUpdate = true
+        uiContext.requestFrame()
         parentView?.markSubtreeNeedsLayout()
     }
 

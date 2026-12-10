@@ -1,20 +1,35 @@
 // Per-frame view callbacks. A view that renders continuously — a game, a
 // video, an external producer pacing itself to the display — registers once and
-// is called on every presented frame with that frame's predicted presentation
-// time. Delivery rides `UIContext.advanceAnimations`, so whatever host drives a
-// context's animations (the AppKit display link, the shell's frame loop) drives
-// these callbacks at the same timestamp, and a registration keeps that host
+// is called on every frame with the presentation that frame targets. Delivery
+// rides `UIContext.advanceFrame`, so whatever host drives a context's frames
+// (the display link on macOS, the surface's frame callback on Wayland) drives
+// these callbacks at the same target, and a registration keeps that host
 // producing frames until it is cancelled.
 
-/// One presented frame, as the host predicts it.
+/// The presentation a frame targets, as the platform names it.
+///
+/// Times are nanoseconds on the host's monotonic presentation clock, the clock
+/// that also times the context's value animations and the scene's layer
+/// animations, so everything a frame samples agrees on when it shows.
 public struct FrameTime: Sendable, Equatable {
-    /// When the frame is predicted to reach the display, in nanoseconds on the
-    /// host's monotonic presentation clock — the clock that also times the
-    /// context's value animations.
-    public let predictedPresentationNanoseconds: UInt64
+    /// When the frame is expected to reach the display.
+    public let targetPresentationNanoseconds: UInt64
+    /// The latest time to submit the frame and still make that presentation.
+    public let deadlineNanoseconds: UInt64
+    /// The display's refresh interval, or `nil` when it presents without a
+    /// fixed rate.
+    public let refreshIntervalNanoseconds: UInt64?
 
-    public init(predictedPresentationNanoseconds: UInt64) {
-        self.predictedPresentationNanoseconds = predictedPresentationNanoseconds
+    /// A frame targeting `targetPresentationNanoseconds`. The deadline defaults
+    /// to the target itself, and the refresh interval to none.
+    public init(
+        targetPresentationNanoseconds: UInt64,
+        deadlineNanoseconds: UInt64? = nil,
+        refreshIntervalNanoseconds: UInt64? = nil
+    ) {
+        self.targetPresentationNanoseconds = targetPresentationNanoseconds
+        self.deadlineNanoseconds = deadlineNanoseconds ?? targetPresentationNanoseconds
+        self.refreshIntervalNanoseconds = refreshIntervalNanoseconds
     }
 }
 
@@ -67,13 +82,12 @@ final class FrameCallbackRecord: ~Sendable {
 }
 
 extension View {
-    /// Call `callback` on every presented frame with the frame's predicted
-    /// presentation time, until the returned request is cancelled or this view
-    /// is destroyed.
+    /// Call `callback` on every frame with the presentation it targets, until
+    /// the returned request is cancelled or this view is destroyed.
     ///
-    /// The callback runs on the main actor while the host samples animations,
-    /// before the frame's scene is published, so state it changes appears in
-    /// that same frame. The context holds the callback until cancellation;
+    /// The callback runs on the main actor after the frame's input and before
+    /// its value animations, layout, and publication, so state it changes
+    /// appears in that same frame. The context holds the callback until cancellation;
     /// capture the view weakly to let it be destroyed while registered.
     @discardableResult
     public func requestFrames(
@@ -93,7 +107,7 @@ extension UIContext {
             owner: owner,
             request: request,
             callback: callback)
-        requestValueAnimationFrame()
+        requestFrame()
         return request
     }
 

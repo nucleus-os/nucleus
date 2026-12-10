@@ -398,6 +398,19 @@ public struct Event: Sendable, Equatable {
     /// Whether this key event came from auto-repeat rather than a fresh press.
     public var isARepeat: Bool
 
+    // Coalescing
+    /// The earlier samples this event merged, oldest first, in the same
+    /// coordinate space as `location`.
+    ///
+    /// Continuous input reaches a scene once per frame: pointer and touch
+    /// motion, scrolling, and magnify and rotate changes that arrive between
+    /// two frames are delivered as one event carrying the newest sample, with
+    /// the samples before it here, the way a web page reads
+    /// `getCoalescedEvents()`. A drawing view reads them to follow the whole
+    /// stroke; everything else reads the event itself. Empty for discrete
+    /// input and for motion that arrived alone.
+    public var coalescedEvents: [Event] = []
+
     public init(
         type: EventType,
         modifierFlags: EventModifierFlags = [],
@@ -471,19 +484,67 @@ public struct Event: Sendable, Equatable {
         }
     }
 
-    /// A copy with `location` moved into a child's coordinate space.
-    public func offsetting(by origin: Point) -> Event {
+    /// The same event with `location`, and the location of every coalesced
+    /// sample, converted by `convert`. Dispatch converts through the view tree
+    /// with the same function for the event and its history.
+    public func relocated(by convert: (Point) -> Point) -> Event {
         var copy = self
-        copy.location = Point(x: location.x - origin.x, y: location.y - origin.y)
+        copy.location = convert(location)
+        copy.coalescedEvents = coalescedEvents.map {
+            var sample = $0
+            sample.location = convert($0.location)
+            return sample
+        }
         return copy
     }
 
-    /// The same event at an already-converted location. Dispatch converts
-    /// through the view tree rather than by accumulating offsets, so it has the
-    /// final point in hand and nothing left to subtract.
-    public func relocated(to point: Point) -> Event {
-        var copy = self
-        copy.location = point
-        return copy
+    /// Whether the event is continuous input, which waits for the scene's
+    /// next frame and merges with the samples before it.
+    package var isContinuous: Bool {
+        switch type {
+        case .pointerMoved, .pointerDragged, .touchMoved:
+            true
+        case .scrollWheel, .magnify, .rotate:
+            scrollPhase == .none || scrollPhase == .changed
+        default:
+            false
+        }
+    }
+
+    /// `next` merged into this event, or `nil` when the two are not samples
+    /// of the same continuous input: motion of the same pointer with the
+    /// same buttons and modifiers, or changes of the same scroll or gesture.
+    /// The merged event is `next`, with this event's samples before it.
+    package func coalescing(_ next: Event) -> Event? {
+        guard isContinuous, next.isContinuous, type == next.type,
+            deviceID == next.deviceID, sequenceID == next.sequenceID,
+            modifierFlags == next.modifierFlags
+        else { return nil }
+        var merged = next
+        var sample = self
+        sample.coalescedEvents = []
+        merged.coalescedEvents = coalescedEvents + [sample] + next.coalescedEvents
+        switch type {
+        case .pointerMoved, .pointerDragged, .touchMoved:
+            guard activeButtons == next.activeButtons, pointerTool == next.pointerTool
+            else { return nil }
+        case .scrollWheel:
+            guard scrollSource == next.scrollSource, scrollPhase == next.scrollPhase,
+                scrollMomentumPhase == next.scrollMomentumPhase
+            else { return nil }
+            merged.scrollDeltaX = scrollDeltaX + next.scrollDeltaX
+            merged.scrollDeltaY = scrollDeltaY + next.scrollDeltaY
+            merged.scrollDetentsX = scrollDetentsX + next.scrollDetentsX
+            merged.scrollDetentsY = scrollDetentsY + next.scrollDetentsY
+        case .magnify:
+            guard scrollPhase == next.scrollPhase else { return nil }
+            merged.magnification = (1 + magnification) * (1 + next.magnification) - 1
+        case .rotate:
+            guard scrollPhase == next.scrollPhase else { return nil }
+            merged.rotation = rotation + next.rotation
+        default:
+            return nil
+        }
+        return merged
     }
 }

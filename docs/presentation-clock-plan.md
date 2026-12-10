@@ -1,7 +1,6 @@
 # Presentation clock plan
 
-Status: active. Phases 1 through 4 are complete. Phase 5 is in progress: 5.1 and
-5.2 are complete, and 5.3 is next.
+Status: active. Phases 1 through 5 are complete, and Phase 6 is next.
 
 ## Invariant
 
@@ -308,7 +307,7 @@ render-server, window-client, Linux host, shell, UI, render, `gpu-drm`, and
 `gpu-headless` lanes, the macOS render, UI, host, and `apple-gpu` lanes, and
 `android.host` pass.
 
-## Phase 5 — One frame lifecycle for the compositor and every scene
+## Phase 5 — One frame lifecycle for the compositor and every scene (complete)
 
 This phase lands three parts together, because each depends on the others:
 
@@ -618,6 +617,49 @@ layout, then the scene author's flush and the render.
   - This is the measurement Phase 3 of the
     [desktop foundations plan](nucleus-ui-desktop-foundations-plan.md)
     reports.
+
+**Complete.** `WindowScene.runFrame(_:)` is the one frame entry every host
+calls at its window's target: the input held since the last frame,
+per-frame view callbacks, value animations, layout and display, and one
+publication. `FrameTime` carries the target, the deadline, and the refresh
+interval. A scene asks for its own frames through
+`WindowScene.setFrameRequestHandler(_:)`: a view's mutation, layout, or
+display invalidation, a window ordering in or out, a value animation or
+frame callback, held input, and a layer commit each ask once, and work a
+frame produces asks for none; the macOS host's per-run-loop publication
+observer and the Wayland hosts' frame-per-dispatch are deleted. The scene's
+layer `Context` paces its commits: between frames a commit or an implicit
+mutation is held and asks for a frame, and the frame hands everything held
+to the sink in commit order; a context the platform stops framing hands its
+commits over at 64 held batches. Each app scene owns its UI and layer
+contexts, so the Linux host runs each scene at its own window's target; the
+shell's one scene spans its surfaces and runs at the earliest due one.
+Hosts deliver input through `WindowScene.receiveInput(_:)`: continuous
+input waits for the frame and merges into one event whose
+`Event.coalescedEvents` holds the earlier samples, discrete input dispatches
+at once after what is held, and continuous input arriving while no frame is
+requested dispatches at once. On Wayland the seat groups each
+`wl_pointer.frame` into one logical event first. The frame returns the
+timestamps of the input it dispatched; the Wayland surface clock and the
+macOS drawable's presented handler close each one's latency into an
+`InputLatencyLog` at the presentation that shows it. Android has no
+NucleusUI scene yet; the [Android render stack](android-render-stack-plan.md)
+brings it up on this entry. The Linux app host's seat arrives with
+[Linux app host](linux-app-host-plan.md) Phase 2 through the same
+`receiveInput`.
+Gate evidence: `SceneFrameTests` checks the frame's order, one frame
+request for many commits and view changes and none from the frame's own
+work, commits published at the frame, a burst of motion arriving as one
+event with its history, a button splitting motion and arriving at once in
+order, motion over an idle scene arriving at once, scroll changes summing,
+and history relocating with its event. `PointerFrameTests` checks a
+`wl_pointer.frame`'s scroll on both axes forming one scroll, its axis stops
+one ending, and enter, motion, and buttons keeping their order, and that a
+presentation closes the latency of the input it shows. Every NucleusUI,
+app, render-host, embedder, window-client, shell, compositor, and Linux host
+lane passes on Linux with `gpu-drm` and `gpu-headless`, and the macOS host,
+UI, and app lanes pass with `apple-gpu`. A key press's latency measured end
+to end through a seat lands with the Linux app host's input.
 
 ### Gate
 

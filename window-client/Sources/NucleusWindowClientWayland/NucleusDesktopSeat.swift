@@ -343,6 +343,63 @@ package protocol NucleusDesktopSeatDelegate: AnyObject {
         delegate?.seat(self, didProduce: event)
     }
 
+    /// Pointer events of the `wl_pointer.frame` in progress, oldest first.
+    private var pointerFrame: [ApplicationInputEvent] = []
+
+    /// Hold a pointer event until its `wl_pointer.frame` ends.
+    func emitPointer(_ event: ApplicationInputEvent) {
+        pointerFrame.append(event)
+    }
+
+    /// The `wl_pointer.frame` ended: its events form one logical event.
+    func endPointerFrame() {
+        let events = Self.groupPointerFrame(pointerFrame)
+        pointerFrame.removeAll(keepingCapacity: true)
+        for event in events { emit(event) }
+    }
+
+    /// The events of one `wl_pointer.frame` as the logical events they
+    /// describe: a frame's scroll on both axes is one scroll carrying both
+    /// deltas, its axis stops are one scroll ending, and its last motion is
+    /// its position. Enter, leave, and buttons keep their order.
+    nonisolated package static func groupPointerFrame(
+        _ events: [ApplicationInputEvent]
+    ) -> [ApplicationInputEvent] {
+        var grouped: [ApplicationInputEvent] = []
+        var scrollIndex: Int?
+        var stopIndex: Int?
+        var motionIndex: Int?
+        for event in events {
+            switch event.kind {
+            case .pointerMotion:
+                if let index = motionIndex {
+                    grouped[index] = event
+                } else {
+                    motionIndex = grouped.count
+                    grouped.append(event)
+                }
+            case .pointerAxis where event.scrollPhase == .ended:
+                if stopIndex == nil {
+                    stopIndex = grouped.count
+                    grouped.append(event)
+                }
+            case .pointerAxis:
+                if let index = scrollIndex {
+                    grouped[index].scrollX += event.scrollX
+                    grouped[index].scrollY += event.scrollY
+                    grouped[index].scrollDetentsX += event.scrollDetentsX
+                    grouped[index].scrollDetentsY += event.scrollDetentsY
+                } else {
+                    scrollIndex = grouped.count
+                    grouped.append(event)
+                }
+            default:
+                grouped.append(event)
+            }
+        }
+        return grouped
+    }
+
     func makeEvent(_ kind: InputEventKind) -> ApplicationInputEvent {
         ApplicationInputEvent(
             kind: kind,
@@ -594,7 +651,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         event.location = Point(x: surface_x, y: surface_y)
         event.activeButtons = seat.pointerButtons(seat.currentPointerButtons)
         event.pointerTool = .mouse
-        seat.emit(event)
+        seat.emitPointer(event)
     }
 
     func leave(
@@ -604,7 +661,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         guard let seat else { return }
         var event = seat.makeEvent(.pointerLeave)
         event.surfaceID = seat.surfaceID(surface.identity)
-        seat.emit(event)
+        seat.emitPointer(event)
         seat.clearPointerButtons()
         seat.notePointerSurface(0)
     }
@@ -620,7 +677,7 @@ final class WindowClientPointerListener: WlPointerEvents {
         event.location = Point(x: surface_x, y: surface_y)
         event.activeButtons = seat.pointerButtons(seat.currentPointerButtons)
         event.pointerTool = .mouse
-        seat.emit(event)
+        seat.emitPointer(event)
     }
 
     /// The pointer's surface-local position changed without the device moving.
@@ -661,7 +718,7 @@ final class WindowClientPointerListener: WlPointerEvents {
             y: seat.pointerPosition.y)
         event.activeButtons = seat.pointerButtons(seat.currentPointerButtons)
         event.pointerTool = .mouse
-        seat.emit(event)
+        seat.emitPointer(event)
     }
 
     func axis(
@@ -684,10 +741,12 @@ final class WindowClientPointerListener: WlPointerEvents {
         event.scrollDetentsX = seat.pendingAxisDetents.x
         event.scrollDetentsY = seat.pendingAxisDetents.y
         seat.pendingAxisDetents = (0, 0)
-        seat.emit(event)
+        seat.emitPointer(event)
     }
 
-    func frame(_ proxy: WaylandBorrowedProxy<WlPointerClient>) {}
+    func frame(_ proxy: WaylandBorrowedProxy<WlPointerClient>) {
+        seat?.endPointerFrame()
+    }
 
     func axisSource(
         _ proxy: WaylandBorrowedProxy<WlPointerClient>,
@@ -713,7 +772,7 @@ final class WindowClientPointerListener: WlPointerEvents {
             y: seat.pointerPosition.y)
         event.scrollSource = seat.scrollSource(seat.currentAxisSource)
         event.scrollPhase = .ended
-        seat.emit(event)
+        seat.emitPointer(event)
     }
 
     /// Superseded by `axis_value120` since `wl_pointer` v8, and ignored here:

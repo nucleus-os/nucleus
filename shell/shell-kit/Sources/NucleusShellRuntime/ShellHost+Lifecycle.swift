@@ -84,8 +84,7 @@ extension ShellHost {
         accessibilityAdapter?.close()
         accessibilityBridge = nil
         accessibilityAdapter = nil
-        nativePublicationContext?.semanticContext
-            .setAnimationFrameRequestHandler(nil)
+        inputScene?.setFrameRequestHandler(nil)
         nativePublicationContext?.semanticContext.services.pasteboard.shutdown()
         productController = nil
         inputScene = nil

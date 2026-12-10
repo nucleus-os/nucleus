@@ -36,7 +36,6 @@ package final class NucleusMacHost: PlatformAppHost {
     private var controllers: [SceneID: MacSceneController] = [:]
     private var nextOutputID: UInt64 = 1
     private var colorScheme: MacColorScheme
-    private var publicationObserver: CFRunLoopObserver?
     private var appearanceObservation: NSKeyValueObservation?
     private var notificationObservers: [any NSObjectProtocol] = []
     private var isShutDown = false
@@ -86,7 +85,6 @@ package final class NucleusMacHost: PlatformAppHost {
         application.delegate = applicationDelegate
         application.mainMenu = Self.makeMainMenu()
         observeSystemAppearance(of: application)
-        installPublicationObserver()
     }
 
     // MARK: PlatformAppHost
@@ -174,26 +172,6 @@ package final class NucleusMacHost: PlatformAppHost {
         if controllers[controller.request.id] === controller {
             controllers[controller.request.id] = nil
         }
-    }
-
-    // MARK: Publication
-
-    /// Publish every scene once per run-loop pass, after the pass's events and
-    /// callbacks have changed it and before the loop sleeps.
-    private func installPublicationObserver() {
-        let observer = CFRunLoopObserverCreateWithHandler(
-            kCFAllocatorDefault, CFRunLoopActivity.beforeWaiting.rawValue, true, 0
-        ) { [weak self] _, _ in
-            MainActor.assumeIsolated {
-                self?.publishScenes()
-            }
-        }
-        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        publicationObserver = observer
-    }
-
-    private func publishScenes() {
-        for controller in controllers.values { controller.publish() }
     }
 
     // MARK: Appearance and activation
@@ -289,10 +267,6 @@ package final class NucleusMacHost: PlatformAppHost {
         isShutDown = true
         for controller in Array(controllers.values) { controller.close() }
         externalImages.invalidate()
-        if let publicationObserver {
-            CFRunLoopRemoveObserver(CFRunLoopGetMain(), publicationObserver, .commonModes)
-        }
-        publicationObserver = nil
         appearanceObservation = nil
         for observer in notificationObservers {
             NotificationCenter.default.removeObserver(observer)

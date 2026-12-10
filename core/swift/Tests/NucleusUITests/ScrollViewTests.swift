@@ -232,11 +232,9 @@ import Testing
                     scrollPhase: .ended)) == .handled)
         #expect(scroll.interactionPhase == .decelerating)
 
-        _ = scroll.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 200_000_000)
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 200_000_000))
         #expect(abs(scroll.contentOffset.y - atLift) < 0.001)
-        _ = scroll.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 1_200_000_000)
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_200_000_000))
         #expect(scroll.contentOffset.y > atLift)
         #expect(scroll.interactionPhase == .idle)
     }
@@ -332,8 +330,7 @@ import Testing
                 scrollPhase: .ended,
                 deliversScrollMomentum: true))
         #expect(scroll.interactionPhase == .idle)
-        _ = scroll.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 1_200_000_000)
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_200_000_000))
         #expect(scroll.contentOffset.y == 30)
 
         #expect(
@@ -502,9 +499,8 @@ import Testing
         #expect(scroll.restingTarget == Point(x: 0, y: 200))
         #expect(scroll.contentOffset == .zero, "it moves on presentation frames")
 
-        _ = scroll.uiContext.advanceAnimations(predictedPresentationNanoseconds: 0)
-        _ = scroll.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 1_000_000_000)
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 0))
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000))
         #expect(scroll.contentOffset.y == 200)
         #expect(phases == [.animating, .idle])
         #expect(scroll.restingTarget == nil)
@@ -533,9 +529,8 @@ import Testing
         #expect(scroll.contentOffset.y == 70)
         #expect(scroll.restingTarget == Point(x: 0, y: 100))
 
-        _ = scroll.uiContext.advanceAnimations(predictedPresentationNanoseconds: 0)
-        _ = scroll.uiContext.advanceAnimations(
-            predictedPresentationNanoseconds: 1_000_000_000)
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 0))
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000))
         #expect(scroll.contentOffset.y == 100)
         #expect(phases == [.dragging, .decelerating, .idle])
     }

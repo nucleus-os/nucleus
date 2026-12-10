@@ -98,9 +98,8 @@ extension View {
     @discardableResult
     public func dispatchEvent(_ event: Event) -> EventHandling {
         guard let target = hitTest(event.location) else { return .notHandled }
-        let localInSelf = convertFromParent(event.location)
-        let local = target.convert(localInSelf, from: self)
-        return target.deliverEvent(event.relocated(to: local))
+        return target.deliverEvent(
+            event.relocated { target.convert(convertFromParent($0), from: self) })
     }
 
     package func semanticHitTest(_ point: Point) -> View? {

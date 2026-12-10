@@ -140,8 +140,7 @@ import Testing
             #expect(value == 42)
             #expect(handle.outcome == .skippedReducedMotion)
             #expect(
-                !context.advanceAnimations(
-                    predictedPresentationNanoseconds: 1))
+                !context.advanceFrame(FrameTime(targetPresentationNanoseconds: 1)))
         }
     }
 
