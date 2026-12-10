@@ -68,9 +68,10 @@ ownership follow [Swift Wayland Architecture](swift-wayland-architecture.md).
 | Text input | text-input-v3, input-method-v2 |
 | Trusted synthetic input | virtual-keyboard-v1, virtual-pointer-v2, discoverable and bindable only by the current shell generation's supervisor-issued private connection |
 
-FIFO, commit-timing, and tearing control are not registered. Candidates that start work only
-when a consumer names them: primary selection, output power management, pointer warp, DRM
-lease, ext-foreign-toplevel-list, and the color-management family.
+FIFO, commit-timing, and tearing control are not registered; the presentation clock plan
+registers FIFO and commit-timing, and the color management plan registers the
+color-management family. Candidates that start work only when a consumer names them: primary
+selection, output power management, pointer warp, DRM lease, and ext-foreign-toplevel-list.
 `productionRegistryMatchesSupportedProtocolContract` asserts the exact public global names
 and versions and the absence of every unregistered or privileged global; every registry
 change updates it.

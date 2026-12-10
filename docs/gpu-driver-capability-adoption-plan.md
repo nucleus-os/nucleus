@@ -1,7 +1,8 @@
 # GPU driver capability adoption plan
 
-Status: active. Phases 1 through 4 are complete. Phases 5 and 6 begin once
-their entry conditions hold.
+Status: active. Phases 1 through 4 are complete. Phase 5 begins once its
+entry condition holds. Phase 6 is superseded by the
+[color management plan](color-management-plan.md).
 
 ## Invariant
 
@@ -202,40 +203,12 @@ Gate: import, sample, and release a planar buffer end to end, and reject every
 malformed planar layout with a named error. The `NucleusCompositor*` lanes and
 `collider test gpu-drm`.
 
-## Phase 6 — Output color management on the DRM color pipeline
+## Phase 6 — Output color management
 
-`color-management-v1` has complete generated server and client bindings and no
-server implementation: no state machine, no global registration, no per-surface
-or per-output color state. Under the Wayland protocol coverage plan, generated
-bindings are not an implementation, and the color-management family is an
-explicit consumer-gated candidate rather than scheduled work.
-
-KMS color state today is the legacy set: CRTC `GAMMA_LUT`, `DEGAMMA_LUT`, and
-`CTM`, plane `COLOR_RANGE`, and connector Broadcast RGB. Scanout format
-preference is fixed, taking eight-bit `XRGB8888` ahead of `ABGR2101010`
-specifically to avoid HDMI and Nvidia color behavior. Graphite applies the sRGB
-transfer function in fragment shaders, and the blending model that follows from
-it is a deliberate choice recorded in the color debugging document.
-
-Entry condition: a named product client that declares color and HDR metadata
-exists. The enabling platform
-is the per-plane DRM color pipeline introduced in kernel 6.19 with a driver that
-implements it; on Nvidia the 610 branch is the first proprietary branch that
-does. Target the upstream per-plane interface, never a vendor-specific color
-control.
-
-Implement the `wp_color_manager_v1` state machine with per-surface image
-descriptions and per-output preferred descriptions. Decide the compositor
-blending space once and record it in the graphics contract rather than changing
-it implicitly. Represent output transfer function and primaries as compositor
-state. Program the per-plane color pipeline where the kernel exposes it, and
-composite the conversion where it does not. Make ten-bit scanout selection a
-consequence of the output's declared color state instead of a fixed preference
-order.
-
-Gate: protocol conformance and hostile-client coverage, per-output color state
-across mode change and hot-plug, and a DRM session capture proving the
-programmed pipeline and the composited path agree.
+Superseded by the [color management plan](color-management-plan.md), which
+characterizes each output, composes in one working space, converts once per
+output, and adopts the per-plane DRM color pipeline in its Phase 7, with no
+client entry condition.
 
 ## Explicit exclusions
 

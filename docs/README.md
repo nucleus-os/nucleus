@@ -73,6 +73,17 @@ developer machine checks exposed, and later platform work builds on them.
    helper, with configuration and control in the session process and bounded
    relaunch.
 
+### Color
+
+Apple-tier color on desktop monitors follows the compositor and render
+foundations, whose output owner it builds on.
+
+1. The [color management plan](color-management-plan.md): tagged colors and
+   images, composition in extended sRGB, each output characterized from EDID
+   or an ICC profile and converted once in a final pass with dithering,
+   ten-bit scanout, Wayland color management, HDR output, and the per-plane
+   KMS color pipeline.
+
 ### macOS application host
 
 1. Complete Phase 6 of the
@@ -262,9 +273,9 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 2. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
 3. [Android render stack](android-render-stack-plan.md)
 4. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
-5. Phases 5 and 6 of the
+5. Phase 5 of the
    [GPU driver capability adoption plan](gpu-driver-capability-adoption-plan.md)
-   once their entry conditions hold.
+   once its entry condition holds.
 6. [Native shell completion](native-shell-completion-plan.md)
 7. Complete the [distributed actors plan](distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over

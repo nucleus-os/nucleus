@@ -1,0 +1,411 @@
+# Color management plan
+
+Status: active. Phase 1 is next, after the compositor and render foundations
+in the [execution order](README.md); Phase 3 builds on the
+[output topology ownership plan](output-topology-ownership-plan.md).
+
+## Invariant
+
+Every color Nucleus handles is tagged, converted exactly once, and quantized
+once, at the edge of the display:
+
+- **Tagged.** Every color, image, surface, and client buffer carries the color
+  space it is encoded in. Untagged means sRGB, stated explicitly, never left to
+  a library's "unmanaged" default.
+- **One working space.** Rendering and composition happen in *extended sRGB*:
+  sRGB primaries and the sRGB transfer function, extended sign-symmetrically
+  beyond `0...1`. Colors outside the sRGB gamut are negative or above one;
+  brightness above SDR white is above one. Blending happens on these encoded
+  values, so translucent UI, text, shadows, and gradients look on an sRGB
+  display exactly as they do today and as they do on a Mac.
+- **One conversion per output.** Each output carries a characterized color
+  state: primaries, white point, transfer function, luminance range, and bit
+  depth. A single final pass converts the working space into that state,
+  applies the night-light adaptation and any gamma-control ramp, dithers, and
+  quantizes into the scanout buffer. Nothing else on the path changes colors.
+- **Exact or excluded.** A buffer bypasses composition (direct scanout) only
+  when its color state equals the output's, or when the output's per-plane
+  KMS color pipeline is programmed to perform the same conversion.
+
+This is the macOS model, as it shows on desktop monitors: ColorSync converts
+every window from its own color space into each display's profile, AppKit
+colors and images carry color spaces, extended sRGB carries wide-gamut and EDR
+values, and the WindowServer drives ten-bit links and dithers.
+
+## State today
+
+- **Unmanaged composition.** Skia wraps the compositor's scanout target and
+  every client buffer with a null color space
+  (`core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp`, the
+  `WrapBackendTexture` and `WrapTexture` calls). Skia performs no conversion:
+  sRGB-encoded values go to the panel as they are, whatever the panel's
+  gamut. On a wide-gamut monitor all content is oversaturated.
+- **No display characterization.** Nothing reads EDID chromaticity, white
+  point, gamma, or HDR metadata, and there is no ICC profile support.
+- **sRGB-only content model.** `NucleusTypes.Color` has no color space and
+  clamps every channel to `0...1`. Image decoding forces 8-bit sRGB, so an
+  embedded Display P3 or other ICC profile is converted down and clipped. The
+  graphics contract states that Nucleus exposes no color spaces.
+- **sRGB-only hosts.** The macOS host's `CAMetalLayer` is `bgra8Unorm` in sRGB
+  (`core/platform-macos/Sources/NucleusMacHost/MetalLayerPresenter.swift`). The
+  Vulkan swapchain presenter picks `B8G8R8A8_UNORM` with
+  `SRGB_NONLINEAR`.
+- **8-bit scanout without dither.** `scanoutFormatPreference` takes
+  `XRGB8888` ahead of `ABGR2101010`
+  (`compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmFormats.swift`).
+  Nothing sets the connector's `max bpc`, and nothing dithers, so gradients,
+  blurs, and dark UI band.
+- **No client color management.** `wp_color_manager_v1` and
+  `wp_color_representation_v1` have generated bindings in `swift-wayland` and
+  no server implementation. Every client buffer is treated as sRGB.
+- **No HDR.** No `HDR_OUTPUT_METADATA`, no connector `Colorspace`, no PQ or
+  HLG, no reference white or headroom.
+- **Legacy KMS color state.** The output sets full-range RGB (connector
+  Broadcast RGB and plane `COLOR_RANGE`), clears `DEGAMMA_LUT` and `CTM`, and
+  carries `wlr-gamma-control` ramps in the CRTC `GAMMA_LUT`
+  (`drm/DrmColorCursor.swift`, `NucleusCompositorWaylandRuntime/Gamma.swift`).
+- **Direct scanout ignores color.** Eligibility in `drm/DrmScanout.swift`
+  checks format, modifier, and geometry only.
+
+What is right today stays: decoded images are explicitly sRGB, image
+downscaling filters in linear FP16, full-range output is forced, and the
+encoded-space blending recorded in [DRM color debugging](drm-color-debugging.md)
+becomes the working space's defined blending rule rather than an accident of
+unmanaged surfaces.
+
+## Design
+
+### Why extended sRGB
+
+The working space decides how blending looks and what values can be
+represented. Extended sRGB is the one choice that keeps today's appearance
+and represents everything:
+
+- Blending on sRGB-encoded values is how every sRGB desktop, and macOS for
+  ordinary UI, composes translucency, anti-aliased text, and shadows. Linear
+  blending makes translucent UI lighter and text thinner; switching to it
+  would be a visible redesign, not a correctness fix.
+- Extended range represents Display P3, Rec. 2020, and HDR headroom without a
+  second working space. Apple's EDR uses the same encoding.
+- One working space for every output means a window looks the same, and
+  composites the same, on mixed monitors. Moving a window between a P3 and an
+  sRGB monitor re-renders nothing; only each output's final pass differs.
+- Screen capture reads one well-defined space.
+
+Linear-light operations that need physical correctness keep using linear
+intermediates explicitly, as image downscaling already does: resampling, and
+the Gaussian blur of backdrop materials. Each such operation names its
+intermediate in the graphics contract.
+
+### Precision
+
+The compositor composes into an `RGBA16F` target. 8-bit targets cannot carry
+extended range, and the final pass needs headroom to dither. The final pass
+writes only the damaged region, so its bandwidth follows damage, not
+resolution.
+
+An application scene's backing store is 8-bit sRGB while its content is
+entirely sRGB and within SDR, and `RGBA16F` extended sRGB once it contains a
+wide-gamut color, a wide-gamut or HDR image, or an EDR value. The render model
+tracks this per scene, as Core Animation chooses a layer's `contentsFormat`
+from its content. Most windows stay 8-bit.
+
+### The output's color state
+
+`OutputColorState` is part of the output topology plan's `OutputState` value,
+per output generation:
+
+- primaries and white point, as CIE 1931 xy chromaticities;
+- the transfer function: a parametric curve (sRGB, gamma, PQ, HLG) or a
+  sampled tone response curve;
+- the luminance range: minimum, SDR reference white, and maximum;
+- the link's bit depth;
+- the source: EDID, an ICC profile, or the sRGB default.
+
+EDID and DisplayID parsing uses `libdisplay-info`, the parser wlroots, Weston,
+and KWin share; it reads the base block's chromaticities and gamma, CTA-861
+colorimetry, and HDR static metadata. ICC profiles parse through Little CMS
+(`lcms2`). Both are declared system packages of the Linux role. An output with
+no usable data is sRGB with gamma 2.2 at 80 nits, which is what an
+uncharacterized desktop monitor approximates.
+
+The configuration names an ICC profile per output, by connector or by make,
+model, and serial, and overrides EDID. A calibrated profile is the only way to
+match a Mac's display rendering on a monitor whose EDID is wrong, which is
+common.
+
+### The final pass
+
+One shader per output, run over the damaged region after composition:
+
+1. Decode extended sRGB to linear, sign-preserving.
+2. Convert primaries with a 3×3 matrix to the output's primaries, with
+   Bradford chromatic adaptation when the white points differ. Night light
+   folds in here as an adaptation to a lower color temperature, applied in
+   linear light, not as a gamma ramp.
+3. Map luminance: SDR outputs clip above one with a soft shoulder over the
+   last few percent; HDR outputs map one to reference white and tone-map
+   headroom beyond the display's maximum with the BT.2390 EETF.
+4. Encode with the output's transfer function: a parametric curve, or a 1D LUT
+   from the ICC tone response curve. A LUT-based ICC profile instead bakes
+   steps 2 to 4 into a 33³ 3D LUT, which the shader samples tetrahedrally.
+5. Apply any `wlr-gamma-control` ramp as a per-channel 1D LUT. The protocol
+   gives clients the final ramp; it stays the last color stage.
+6. Dither with blue noise to the scanout depth, ten-bit included, and
+   quantize.
+
+The CRTC's legacy `DEGAMMA_LUT`, `CTM`, and `GAMMA_LUT` stay identity: one
+conversion in one place keeps capture, the composited path, and the scanout
+path in agreement. Phase 7 offloads the pass to the per-plane pipeline where
+the kernel offers one that can express it.
+
+### Scanout depth
+
+The scanout format follows the output: `XRGB2101010` or `ABGR2101010` when the
+primary plane and renderer share it and the connector's `max bpc` range
+reaches ten, eight-bit otherwise. The compositor sets `max bpc` to the
+connector's maximum and lets the driver lower the link depth when bandwidth
+requires it. Every depth is dithered. The fixed preference order and its
+HDMI and Nvidia caveat are replaced by evidence: a DRM session capture of
+ten-bit scanout on the qualification GPU is part of Phase 4's gate.
+
+### Clients
+
+- **Nucleus applications** tag their surfaces: `wp_color_management_v1` on
+  Wayland, and the `CAMetalLayer` color space and pixel format on macOS. An
+  8-bit scene is sRGB; an `RGBA16F` scene is extended sRGB, which
+  `color-management-v1` describes parametrically as sRGB primaries with the
+  extended-linear or extended-sRGB transfer, and macOS as
+  `extendedSRGB` with `wantsExtendedDynamicRangeContent`.
+- **Other Wayland clients** declare their content with
+  `wp_color_manager_v1`: parametric descriptions (named primaries and
+  transfer functions, mastering metadata) and ICC files. A surface without a
+  description is sRGB. The compositor tells clients each output's description
+  and a surface's preferred description, so clients that can render directly
+  in the display's space do.
+- **`wp_color_representation_v1`** carries alpha mode, matrix coefficients,
+  and range for YUV buffers, alongside the GPU driver plan's planar import.
+
+### Capture
+
+Screen capture converts the working space into the capture buffer's space:
+sRGB for 8-bit formats, extended sRGB for `ABGR16161616F`. A capture is
+reproducible on another machine; capturing the output's encoded scanout
+values would make it depend on this monitor's profile.
+
+## Phase 1 — Tagged color vocabulary
+
+`NucleusTypes` gains `ColorSpace`: `sRGB`, `displayP3`, `extendedSRGB`,
+`extendedLinearSRGB`, `rec2020`, and ICC data. `Color` takes a color space,
+clamps only in a bounded space, and stores its components in the working
+space, so the render model and its wire format carry one representation and
+no tags. A Display P3 color outside sRGB becomes negative or above-one
+extended sRGB components. Animations and gradients interpolate in the working
+space, which preserves today's interpolation exactly for sRGB colors.
+
+Image decoding keeps an embedded ICC profile or CICP tag as the image's color
+space and decodes 16-bit and wide-gamut sources to `RGBA16F`; 8-bit sRGB
+sources stay 8-bit. Every `SkImage` and `SkSurface` the renderer creates or
+wraps carries a color space; the null color space is gone from
+`Graphite.cpp`.
+
+The render model records, per scene, whether its content needs extended
+range: the input to each host's backing-store choice.
+
+Update the [NucleusUI graphics contract](nucleus-ui-graphics-contract.md):
+the working space, the blending rule, and which operations use linear
+intermediates. `Color` and `ColorSpace` are public: doc comments ship with
+them, and the SDK skill's color guidance changes in the same change.
+
+Gate: on an sRGB target, a pixel comparison of the UI, image, gradient, and
+blending fixtures against today's output is identical. A Display P3 color and
+a P3-tagged PNG round-trip into extended sRGB within one 16-bit step, and an
+untagged PNG decodes as sRGB. `NucleusUITests`, `NucleusRenderHostTests`, and
+the foundation tests, on Linux and through the peer on macOS.
+
+## Phase 2 — Content-driven backing stores on the hosts
+
+Each host sizes a scene's backing store from Phase 1's content flag:
+
+- **macOS.** The `CAMetalLayer` is `bgra8Unorm` in sRGB for SDR sRGB content,
+  and `rgba16Float` in `extendedSRGB` with
+  `wantsExtendedDynamicRangeContent` otherwise. A scene learns its screen's
+  headroom from `NSScreen.maximumExtendedDynamicRangeColorComponentValue` and
+  its potential headroom, exposed through `WindowScene` as the maximum
+  component value a color can use.
+- **Linux window client.** The engine allocates `ABGR16161616F` DMA-BUFs for
+  an extended scene, and `ARGB8888` otherwise. Until Phase 5 tags them, an
+  extended surface presents converted to sRGB, so a compositor without color
+  management shows correct sRGB rather than misread floats.
+- **Android.** The swapchain keeps sRGB; Android's wide-color path waits for
+  the Android render stack plan.
+
+Switching format reallocates the swapchain or buffer pool at the next frame,
+never mid-frame.
+
+Gate: a scene with only sRGB content stays 8-bit on both hosts; adding a P3
+color switches it to 16-bit and removing it switches it back. On macOS, a P3
+fixture's presented layer reads back as P3 through the layer's color space.
+`NucleusMacHost*` lanes on the peer, `NucleusWindowClient*` and
+`NucleusLinuxHost*` lanes, and `gpu-drm`.
+
+## Phase 3 — Output color state
+
+Add `OutputColorState` to the output topology plan's `OutputState`:
+
+- The DRM backend parses each connector's EDID with `libdisplay-info`,
+  including the CTA-861 colorimetry and HDR static metadata blocks, and reads
+  the connector's `max bpc` range and `Colorspace` and `HDR_OUTPUT_METADATA`
+  properties.
+- The configuration gains a per-output ICC profile, matched by connector or
+  by make, model, and serial; `lcms2` parses it into primaries, white point,
+  and tone curves for a matrix profile, or a 3D LUT for a LUT profile. A
+  profile that fails to parse is a configuration error naming the file, and
+  the output falls back to its EDID state.
+- The virtual backend takes a color state as an output fact, so tests drive
+  every characterization through the same owner.
+- `nucleus msg outputs` and wlr-output-management report each output's color
+  source, primaries, white point, transfer function, luminance, and depth.
+
+Declare `libdisplay-info-dev` and `liblcms2-dev` in the Linux role.
+
+Gate: EDID fixtures from an sRGB monitor, a wide-gamut monitor, an HDR10
+monitor, and a malformed block produce the expected states or a named parse
+failure. ICC matrix and LUT fixtures parse, and an ICC profile overrides EDID.
+Color state survives a mode change and a hot-plug. `NucleusCompositor*`
+lanes.
+
+## Phase 4 — Composition in the working space and the final pass
+
+The compositor composes each output into an `RGBA16F` target tagged
+extended sRGB. Client buffers import with their declared color space, sRGB
+until Phase 5. The final pass converts that target into the scanout buffer as
+the design specifies, over the damaged region, from the output's color state.
+
+- Night light becomes a compositor setting, a color temperature with a
+  schedule, applied in the final pass. `wlr-gamma-control` ramps move from
+  the CRTC `GAMMA_LUT` into the final pass's last stage. The CRTC's legacy
+  color properties stay identity.
+- Scanout depth follows the output and `max bpc` is set, replacing
+  `scanoutFormatPreference`.
+- Direct scanout requires the buffer's color state to equal the output's
+  encoded state; otherwise it is blocked with a named reason, and the
+  scanout-layout feedback advertises the formats only to surfaces whose color
+  matches.
+- Screen capture converts as the design specifies.
+- `docs/drm-color-debugging.md` is rewritten around the final pass: where to
+  look when colors are wrong, and how to dump a frame's working target and
+  output transform.
+
+Gate:
+- On an sRGB output, the final pass is an identity within one 8-bit step,
+  and the captured composition matches Phase 1's fixtures.
+- On a characterized P3 output, an sRGB red lands on the panel's sRGB red
+  coordinates rather than its native primary, verified by reading back the
+  scanout buffer against the expected conversion.
+- A smooth gradient on an 8-bit output shows no run of equal values longer
+  than the dither pattern allows.
+- A `wlr-gamma-control` ramp and night light compose in the documented order.
+- On the RTX 4070 Ti, a DRM session capture shows ten-bit scanout with
+  `max bpc` at ten or above, and the documented colors on the panel.
+- `NucleusCompositor*` lanes and `gpu-drm`.
+
+## Phase 5 — Wayland color management
+
+Implement `wp_color_manager_v1`:
+
+- parametric image descriptions with every named primary set and transfer
+  function the compositor can convert, and mastering luminance and
+  target-color-volume metadata;
+- ICC image descriptions, parsed through `lcms2`;
+- output image descriptions from each output's color state, re-sent when it
+  changes;
+- per-surface image descriptions, applied atomically with the surface commit;
+- preferred surface feedback, following the surface's primary output.
+
+Implement `wp_color_representation_v1` for alpha mode, matrix coefficients,
+and range, consumed by the planar import of the GPU driver plan's Phase 5.
+
+The renderer imports each client buffer in its declared space and converts at
+sampling time. Direct scanout compares the declared description with the
+output's.
+
+Nucleus's window client tags every surface with its scene's description, and
+follows the preferred description when the compositor offers one. Under a
+compositor without the protocol, it presents sRGB as Phase 2 left it.
+
+Gate: protocol conformance for every request, error, and event in both
+protocols; hostile-client coverage for malformed ICC data, out-of-range
+parametric values, and descriptions destroyed while in use; a P3-tagged
+client buffer and an sRGB one showing the same color land on the same panel
+values; and a Nucleus application under KWin's color management presenting
+the same values as under Nucleus. `NucleusCompositorWaylandRuntimeTests`,
+`NucleusWindowClient*`, and `gpu-drm`.
+
+## Phase 6 — HDR output
+
+An output whose EDID advertises PQ support can run in HDR, a per-output
+setting:
+
+- The output signals BT.2020 primaries through the connector's `Colorspace`
+  and PQ through `HDR_OUTPUT_METADATA`, with the display's luminance range.
+- SDR reference white is a per-output setting, 203 nits by default after
+  ITU-R BT.2408. The working space's one maps to reference white, and values
+  above one are EDR headroom up to the display's maximum, tone-mapped beyond
+  it.
+- Display brightness in HDR mode scales reference white, as macOS does, so
+  SDR content dims while HDR highlights keep their headroom.
+- Hosts expose the current headroom; on Linux it comes from the output's
+  state, on macOS from `NSScreen`.
+- PQ and HLG client buffers convert into the working space. HDR images decode
+  with their gain maps (Ultra HDR and ISO 21496-1) through Skia and render
+  with the available headroom.
+
+Gate: an HDR10 EDID fixture enables HDR; reference white and peak values land
+on the expected PQ code values in a readback; SDR content at reference white
+matches its SDR-mode appearance through the documented mapping; and a DRM
+session capture on HDR hardware shows the infoframe and the panel in HDR.
+`NucleusCompositor*` lanes and `gpu-drm`.
+
+## Phase 7 — Per-plane KMS color pipeline
+
+Where the kernel's per-plane color pipeline (kernel 6.19 and later, with a
+driver that implements it) can express a conversion, program it instead of
+composing:
+
+- Direct scanout of a client buffer whose color differs from the output's:
+  the plane's pipeline performs the buffer-to-output conversion, and
+  eligibility requires a pipeline that can.
+- The final pass offloads to the primary plane's pipeline when it can express
+  every stage in use, dither excepted only at ten bits or more.
+
+Target the upstream interface only, never a vendor control. A pipeline
+missing a needed stage leaves the conversion in the shader.
+
+Gate: a DRM session capture proving the plane pipeline and the composited
+path produce the same values for each fixture, and direct scanout engaging
+for a P3 fullscreen client on a P3-capable pipeline. `gpu-drm`.
+
+## Phase 8 — Durable documentation
+
+Move the working space, the conversion rule, the output color state, and the
+direct-scanout color rule into the graphics contract and the runtime
+architecture. Retire this plan.
+
+## Relationship to other plans
+
+- This plan supersedes Phase 6 of the
+  [GPU driver capability adoption plan](gpu-driver-capability-adoption-plan.md).
+  Its entry condition, a product client that declares color metadata, no
+  longer gates the work: correct color on wide-gamut monitors needs no client
+  cooperation.
+- Phase 3 needs the [output topology ownership plan](output-topology-ownership-plan.md)'s
+  owner, `OutputState`, and virtual backend.
+- Phase 4's final pass runs at the end of each output's composition, which the
+  [presentation clock plan](presentation-clock-plan.md)'s Phase 6 schedules
+  against the repaint deadline; its cost is part of the measured composition
+  cost.
+- The [render concurrency plan](render-concurrency-and-presentation-pipeline-plan.md)
+  moves composition off the main thread; the final pass moves with it.
+- [Glyph dilation](text-glyph-dilation-plan.md) validates against the
+  color-managed outputs this plan produces.
