@@ -259,8 +259,15 @@ and `Color`. Linux remains to be exercised on a Linux host.
 - **Release package optimization.** The release configuration adds
   `-allow-non-resilient-access` and `-package-cmo`, and its compiles key on
   the binary modules they import.
-- **Frameworks across compilers.** A host whose toolchain differs from the
-  declared one reuses the declared frameworks instead of rebuilding them.
+- **Frameworks across compilers.** A macOS host whose Xcode differs from
+  the declared one reuses the declared frameworks instead of rebuilding
+  them. This holds on Apple platforms only, where the Swift runtime ships
+  with the OS and is ABI-stable across compiler versions. A Linux toolchain
+  ships its own runtime, which is not, and the Linux role also pins the
+  system headers frameworks compile against; a Linux host matches the
+  declared role by running `collider setup --install`, which installs the
+  pinned swift.org toolchain beside any other and the declared packages,
+  and a Linux host that still differs builds locally.
   Each framework product splits in two: its library, headers, and
   interfaces, keyed by the declared toolchain and fetched from CI; and the
   binary module this host compiles from the `.package.swiftinterface` with
@@ -272,14 +279,16 @@ and `Color`. Linux remains to be exercised on a Linux host.
   builds locally as before, and the plan names the framework and the
   failure. The same path is what Phase 7's binary SDK gives clients on a
   newer Xcode, so this host exercises it on every build.
-- **Local edits under a newer compiler.** A framework the developer edits
-  has no declared product, so it builds from source with this host's
-  toolchain, as `--debug` builds do. The frameworks that import it keep
+- **Local edits under a newer compiler.** On macOS, a framework the
+  developer edits has no declared product, so it builds from source with
+  this host's toolchain, as `--debug` builds do. The frameworks that import it keep
   their declared keys as long as its interface does: every key consumes the
   interfaces of what it imports, never a binary module compiled on this
   host, so a body-only edit leaves them fetched and only an interface change
   rebuilds them. Their declared libraries call into the edited framework's
-  local build through library evolution's stable ABI.
+  local build through library evolution's stable ABI. A Linux host that
+  matches the declared role already behaves this way, compiling with the
+  declared toolchain itself.
 
 Gate: an intentional ABI break in a public framework fails the release check
 naming the declaration, and passes once recorded; the release benchmarks
