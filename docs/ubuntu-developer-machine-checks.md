@@ -102,7 +102,18 @@ across frameworks, and diagnostics after an edit in a Linux-only framework
 such as `NucleusWindowClientHost`. Once SourceKit-LSP finishes its first
 background index, confirm find-references returns results across frameworks.
 
-## 4. GPU and seat checks
+## 4. Wayland binding edit scope
+
+The frameworks plan's Phase 2 gate: an edit to a Wayland protocol's
+generated binding recompiles only the Wayland framework and the frameworks
+whose interface it changes. Add a comment inside a function body in one of
+the generated binding sources under `swift-wayland`, build
+`framework.NucleusWindowClientHost.release.linux-x86_64`, and confirm the
+plan output shows only that Wayland framework executing. Then make an edit
+that changes a public declaration and confirm its importers execute too.
+Restore the sources with `git checkout`.
+
+## 5. GPU and seat checks
 
 These need hardware hosted runners lack:
 
