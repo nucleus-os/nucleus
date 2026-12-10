@@ -189,8 +189,21 @@ while it differs.
 
 ## Observation
 
-`collider runs` lists recorded runs and `collider logs` prints a task's log.
-A failure names the run and the log to read. A Linux test lane prints a
+A run reports every failure its selection has. A failed task stops only the
+tasks that need it: every independent task still runs, and each module
+compiles as its own task, so every module whose dependencies built compiles.
+One red run therefore shows every breakage at its revision. Interruption is
+not failure: the first interrupt stops the whole run, and its stopped tasks
+are cancelled, never failed or blocked.
+
+The run ends by naming each failed task with its reason and the
+`collider logs` command that prints its log, then counting the blocked
+tasks behind each set of failures. On Actions every failed task is an error
+annotation, compiler errors are annotated at their source, and the job
+summary lists each task's state with the end of every failure's log. The
+run's record keeps each failed and blocked task, with what blocked it and
+the failures behind that: `collider runs` lists them under each run, and
+`collider logs` prints a task's log. A Linux test lane prints a
 crashing test's backtrace into its log, from any thread: Dispatch's and Swift
 concurrency's threads block SIGABRT, which the runtime's fatal errors raise
 through abort(), so the lane's runner supplies its own abort that unblocks it

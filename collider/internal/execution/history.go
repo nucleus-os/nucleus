@@ -21,11 +21,30 @@ type Plan struct {
 type Summary struct {
 	State   string  `json:"state"`
 	Results []Event `json:"results,omitempty"`
+	// Outcomes are the run's tasks that failed or were blocked.
+	Outcomes []Outcome `json:"outcomes,omitempty"`
+}
+
+// Outcome is a task that did not produce its outputs: it failed, or it was
+// blocked by a task that did not.
+type Outcome struct {
+	Task  string `json:"task"`
+	State string `json:"state"`
+	// Error says why a failed task failed.
+	Error string `json:"error,omitempty"`
+	// Log names the failed action whose log holds the failure, which
+	// collider logs prints.
+	Log string `json:"log,omitempty"`
+	// Blocked names the needs a blocked task waited on, and Causes the
+	// failed tasks behind them.
+	Blocked []string `json:"blocked,omitempty"`
+	Causes  []string `json:"causes,omitempty"`
 }
 
 type RunInfo struct {
-	ID    string `json:"id"`
-	State string `json:"state"`
+	ID       string    `json:"id"`
+	State    string    `json:"state"`
+	Outcomes []Outcome `json:"outcomes,omitempty"`
 }
 
 func History(workspace string) ([]RunInfo, error) {
@@ -54,7 +73,7 @@ func history(root string) ([]RunInfo, error) {
 		if err != nil {
 			return nil, err
 		}
-		state, err := runState(dir, lease)
+		summary, err := runSummary(dir, lease)
 		lease.Close()
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -62,26 +81,28 @@ func history(root string) ([]RunInfo, error) {
 		if err != nil {
 			return nil, fmt.Errorf("inspect run %s: %w", entry.Name(), err)
 		}
-		runs = append(runs, RunInfo{ID: entry.Name(), State: state})
+		runs = append(runs, RunInfo{ID: entry.Name(), State: summary.State, Outcomes: summary.Outcomes})
 	}
 	return runs, nil
 }
 
-func runState(dir string, lease *os.File) (string, error) {
+// runSummary is a finished run's summary, or the state of one that has none:
+// running while its command holds the lease, interrupted once it does not.
+func runSummary(dir string, lease *os.File) (Summary, error) {
 	err := syscall.Flock(int(lease.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
 	locked := err == nil
 	if err != nil && !errors.Is(err, syscall.EWOULDBLOCK) {
-		return "", err
+		return Summary{}, err
 	}
 	var summary Summary
 	err = readJSON(filepath.Join(dir, "summary.json"), &summary)
 	if !errors.Is(err, os.ErrNotExist) {
-		return summary.State, err
+		return summary, err
 	}
 	if locked {
-		return "interrupted", nil
+		return Summary{State: "interrupted"}, nil
 	}
-	return "running", nil
+	return Summary{State: "running"}, nil
 }
 
 func maintainRuns(root string) error {

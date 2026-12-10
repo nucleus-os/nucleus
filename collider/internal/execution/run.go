@@ -59,6 +59,7 @@ type Session struct {
 	plan     Plan
 	results  []Event
 	failed   bool
+	outcomes []Outcome
 	recorded error
 }
 
@@ -295,14 +296,22 @@ func (session *Session) record(event Event) error {
 	return session.recorded
 }
 
+// Conclude records the tasks that failed or were blocked, which the run's
+// summary keeps and a failed task alone makes the run failed.
+func (session *Session) Conclude(outcomes []Outcome) {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	session.outcomes = outcomes
+}
+
 // Close records the run's summary and releases the checkout.
 func (session *Session) Close() error {
 	session.stop()
 	defer session.cancel()
 	session.mu.Lock()
-	summary := Summary{State: "passed", Results: session.results}
+	summary := Summary{State: "passed", Results: session.results, Outcomes: session.outcomes}
 	switch {
-	case session.recorded != nil, session.failed:
+	case session.recorded != nil, session.failed, len(session.outcomes) > 0:
 		summary.State = "failed"
 	case session.ctx.Err() != nil:
 		summary.State = "cancelled"

@@ -270,20 +270,185 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 			return session, fmt.Errorf("no task matches %q", pattern)
 		}
 	}
-	err = p.resolveAll(ctx, catalog, selected)
-	if p.session != nil {
-		err = errors.Join(err, p.session.Close())
-		fmt.Fprintln(p.Log, "Run:", p.session.Dir())
-	}
-	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !p.DryRun {
-		err = errors.Join(err, p.appendSummary(path, catalog, selected))
-	}
+	err = p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected))
 	return session, err
+}
+
+// conclude ends a resolution that returned err: it records the run's
+// outcomes, closes its execution, and reports every failure and what it
+// blocked.
+func (p *planner) conclude(ctx context.Context, catalog []task.Task, selected map[string]bool, err error) error {
+	var closed error
+	var outcomes []execution.Outcome
+	if ctx.Err() == nil {
+		// An interrupted run stopped its tasks; it did not fail them.
+		outcomes = p.outcomes(catalog, selected)
+	}
+	run := ""
+	if p.session != nil {
+		p.session.Conclude(outcomes)
+		closed = p.session.Close()
+		fmt.Fprintln(p.Log, "Run:", p.session.Dir())
+		run = filepath.Base(p.session.Dir())
+	}
+	if failure := p.reportOutcomes(outcomes, run); failure != nil {
+		// The report named every failure; the error only counts them.
+		err = failure
+	}
+	err = errors.Join(err, closed)
+	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" && !p.DryRun {
+		err = errors.Join(err, p.appendSummary(path, catalog, selected, outcomes))
+	}
+	return err
+}
+
+// Failures is a run whose tasks failed, which Run has already reported with
+// the tasks they blocked; its message only counts them.
+type Failures struct {
+	Failed, Blocked int
+	err             error
+}
+
+func (failures *Failures) Error() string {
+	text := fmt.Sprintf("%d %s failed", failures.Failed, plural(failures.Failed, "task", "tasks"))
+	if failures.Blocked > 0 {
+		text += fmt.Sprintf(" and blocked %d more", failures.Blocked)
+	}
+	return text
+}
+
+// Unwrap is each failed task's error.
+func (failures *Failures) Unwrap() error { return failures.err }
+
+func plural(count int, one, many string) string {
+	if count == 1 {
+		return one
+	}
+	return many
+}
+
+// outcomes are the selected tasks that failed or were blocked, in catalog
+// order, each blocked one with the failed tasks behind it.
+func (p *planner) outcomes(catalog []task.Task, selected map[string]bool) []execution.Outcome {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	causes := map[string][]string{}
+	var behind func(name string) []string
+	behind = func(name string) []string {
+		if found, ok := causes[name]; ok {
+			return found
+		}
+		var found []string
+		for _, need := range p.results[name].Blocked {
+			switch p.results[need].State {
+			case StateFailed:
+				found = append(found, need)
+			case StateBlocked:
+				found = append(found, behind(need)...)
+			}
+		}
+		slices.Sort(found)
+		found = slices.Compact(found)
+		causes[name] = found
+		return found
+	}
+	var outcomes []execution.Outcome
+	for _, t := range catalog {
+		result := p.results[t.Name]
+		if !selected[t.Name] || result == nil {
+			continue
+		}
+		switch result.State {
+		case StateFailed:
+			log, _ := p.report.Failure(t.Name)
+			outcomes = append(outcomes, execution.Outcome{Task: t.Name, State: StateFailed, Error: result.Error, Log: log})
+		case StateBlocked:
+			outcomes = append(outcomes, execution.Outcome{
+				Task: t.Name, State: StateBlocked, Blocked: result.Blocked, Causes: behind(t.Name),
+			})
+		}
+	}
+	return outcomes
+}
+
+// reportOutcomes ends the console's output with each failed task, its reason
+// and the command that prints its log, then the tasks each failure blocked;
+// on Actions, a task that failed outside any action gets its annotation
+// here. It returns the run's failure, or nil when no task failed.
+func (p *planner) reportOutcomes(outcomes []execution.Outcome, run string) error {
+	var failed, blocked int
+	var errs []error
+	for _, outcome := range outcomes {
+		if outcome.State == StateFailed {
+			failed++
+			errs = append(errs, fmt.Errorf("%s: %s", outcome.Task, outcome.Error))
+		} else {
+			blocked++
+		}
+	}
+	if failed == 0 {
+		return nil
+	}
+	var text strings.Builder
+	fmt.Fprintf(&text, "%d failed", failed)
+	if blocked > 0 {
+		fmt.Fprintf(&text, ", %d blocked", blocked)
+	}
+	text.WriteString(":\n")
+	for _, outcome := range outcomes {
+		if outcome.State != StateFailed {
+			continue
+		}
+		fmt.Fprintf(&text, "  %s failed: %s\n", outcome.Task, outcome.Error)
+		if outcome.Log != "" && run != "" {
+			fmt.Fprintf(&text, "    collider logs %s %s\n", run, outcome.Log)
+		}
+	}
+	for _, cause := range blockedPerCause(outcomes) {
+		fmt.Fprintf(&text, "  %d blocked by %s\n", cause.count, strings.Join(cause.failed, ", "))
+	}
+	if p.report.Actions {
+		for _, outcome := range outcomes {
+			if outcome.State == StateFailed && outcome.Log == "" {
+				fmt.Fprintf(&text, "::error title=%s::%s: %s\n", outcome.Task, outcome.Task,
+					strings.ReplaceAll(outcome.Error, "\n", "%0A"))
+			}
+		}
+	}
+	fmt.Fprint(p.Log, text.String())
+	return &Failures{Failed: failed, Blocked: blocked, err: errors.Join(errs...)}
+}
+
+// cause is the failed tasks behind some blocked tasks, and how many.
+type cause struct {
+	failed []string
+	count  int
+}
+
+// blockedPerCause counts the blocked tasks behind each set of failed tasks,
+// the most blocked first.
+func blockedPerCause(outcomes []execution.Outcome) []cause {
+	index := map[string]int{}
+	var causes []cause
+	for _, outcome := range outcomes {
+		if outcome.State != StateBlocked {
+			continue
+		}
+		key := strings.Join(outcome.Causes, "\x00")
+		if i, ok := index[key]; ok {
+			causes[i].count++
+			continue
+		}
+		index[key] = len(causes)
+		causes = append(causes, cause{failed: outcome.Causes, count: 1})
+	}
+	slices.SortStableFunc(causes, func(a, b cause) int { return b.count - a.count })
+	return causes
 }
 
 // appendSummary adds the run's tasks to the job summary: each task's state,
 // key, and time, then the end of every failure's output.
-func (p *planner) appendSummary(path string, catalog []task.Task, selected map[string]bool) error {
+func (p *planner) appendSummary(path string, catalog []task.Task, selected map[string]bool, outcomes []execution.Outcome) error {
 	var text strings.Builder
 	text.WriteString("### Collider\n\n| Task | State | Key | Time | Waited |\n| --- | --- | --- | --- | --- |\n")
 	var failed []*Result
@@ -313,6 +478,12 @@ func (p *planner) appendSummary(path string, catalog []task.Task, selected map[s
 		fmt.Fprintf(&text, "| `%s` | %s | %s | %s | %s |\n", t.Name, state, key, elapsed, waited)
 		if result.State == StateFailed {
 			failed = append(failed, result)
+		}
+	}
+	if causes := blockedPerCause(outcomes); len(causes) > 0 {
+		text.WriteString("\n")
+		for _, cause := range causes {
+			fmt.Fprintf(&text, "- %d blocked by `%s`\n", cause.count, strings.Join(cause.failed, "`, `"))
 		}
 	}
 	if idle := p.activity.idle(); idle >= time.Second {

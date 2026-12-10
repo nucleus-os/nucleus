@@ -17,7 +17,7 @@ Subcommands:
 - `lsp`: Run this host's SourceKit-LSP over standard input and output
 - `plan`: Show what build would fetch, reuse, and execute, and why
 - `run`: Build the development runtime and run a Nucleus session on this seat
-- `runs`: List recent Collider runs
+- `runs`: List recent Collider runs, with each run's failed and blocked tasks
 - `setup`: Compare this host with its declared role, and install what is missing
 - `test`: Run the test lanes whose names match, reusing passing records
 
@@ -191,7 +191,7 @@ Flags:
 
 ## `collider runs`
 
-List recent Collider runs
+List recent Collider runs, with each run's failed and blocked tasks
 
 Usage: `collider runs [flags]`
 

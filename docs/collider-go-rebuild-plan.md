@@ -705,8 +705,7 @@ improves the measured critical path and still meets the unchanged and
 changed-input gates. A single job per role is a complete outcome when it
 wins that comparison.
 
-The [complete failure reporting](collider-complete-failure-reporting-plan.md),
-[contributor CI](contributor-ci-plan.md), and
+The [contributor CI](contributor-ci-plan.md) and
 [Linux distribution](linux-package-distribution-and-update-plan.md) plans
 retain ownership of their product and qualification gates. Recheck the
 remaining phases against each completed phase's evidence before proceeding.

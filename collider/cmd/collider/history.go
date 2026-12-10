@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/execution"
 	"github.com/spf13/cobra"
@@ -14,7 +15,7 @@ func runsCommand() *cobra.Command {
 	var asJSON bool
 	command := &cobra.Command{
 		Use:   "runs",
-		Short: "List recent Collider runs",
+		Short: "List recent Collider runs, with each run's failed and blocked tasks",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			runs, err := execution.History(os.Getenv("NUCLEUS_WORKSPACE_ROOT"))
@@ -26,6 +27,13 @@ func runsCommand() *cobra.Command {
 			}
 			for _, run := range runs {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s\t%s\n", run.ID, run.State)
+				for _, outcome := range run.Outcomes {
+					why := outcome.Error
+					if outcome.State == "blocked" {
+						why = "by " + strings.Join(outcome.Causes, ", ")
+					}
+					fmt.Fprintf(cmd.OutOrStdout(), "  %s %s: %s\n", outcome.Task, outcome.State, why)
+				}
 			}
 			return nil
 		},

@@ -45,12 +45,6 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Build feedback
-
-1. Complete the [Collider complete failure reporting plan](collider-complete-failure-reporting-plan.md):
-   every report names every failure and what it blocked, so one red run
-   shows every breakage.
-
 ### Color
 
 Apple-tier color on desktop monitors builds on the compositor's output
