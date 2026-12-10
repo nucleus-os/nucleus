@@ -462,11 +462,10 @@ struct LinuxHostPresentationTests {
     @MainActor
     final class LaunchedApp {
         let fixture: WaylandRouterTestFixture
-        let child: pid_t
-        private let outputDescriptor: Int32
-        private(set) var transcript = ""
-        private(set) var exitStatus: Int32?
-        private var finished = false
+        private let process: SpawnedClient
+
+        var transcript: String { process.transcript }
+        var exitStatus: Int32? { process.exitStatus }
 
         init(
             test: LinuxHostPresentationTests, executable: String = "NucleusLinuxHostFixtureApp",
@@ -488,29 +487,10 @@ struct LinuxHostPresentationTests {
                             id: 7, name: "DP-1", pixelWidth: 2880, pixelHeight: 1620)
                     ] + (neighbor.map { [$0] } ?? []),
                     configuredOutputs: [OutputConfig(name: "DP-1", scale: 1.5)]))
-
-            var sockets: [Int32] = [-1, -1]
-            try #require(
-                unsafe socketpair(
-                    AF_UNIX, Int32(SOCK_STREAM.rawValue) | Int32(SOCK_CLOEXEC.rawValue), 0,
-                    &sockets) == 0)
-            try #require(fixture.runtime.attachClient(fileDescriptor: sockets[0]))
-            var output: [Int32] = [-1, -1]
-            try #require(unsafe pipe2(&output, O_CLOEXEC | O_NONBLOCK) == 0)
-            child = try test.spawnFixture(
-                executable, waylandSocket: sockets[1], standardOutput: output[1],
-                environment: environment)
-            close(sockets[1])
-            close(output[1])
-            outputDescriptor = output[0]
+            process = try SpawnedClient(
+                fixture: fixture, path: test.fixturePath(executable), environment: environment)
         }
 
-        isolated deinit {
-            if !finished { _ = finish() }
-        }
-
-        /// Render and present one frame on `outputIDs` (nil: every output)
-        /// at `time` or now.
         /// Serve the outputs in real time for one pass: flip what is due and
         /// compose each output whose repaint deadline has come. Returns
         /// whether an output submitted a frame.
@@ -520,7 +500,7 @@ struct LinuxHostPresentationTests {
         }
 
         func terminate() {
-            kill(child, SIGTERM)
+            process.terminate()
         }
 
         /// Serve the client and run `pass` until `done` holds, the
@@ -530,29 +510,15 @@ struct LinuxHostPresentationTests {
             while !done(), exitStatus == nil, monotonicNanoseconds() < deadline {
                 fixture.runtime.dispatchClientsNonBlocking()
                 pass()
-                transcript += readAvailable(outputDescriptor)
-                var status: Int32 = 0
-                if unsafe waitpid(child, &status, WNOHANG) == child {
-                    exitStatus = status
-                } else {
-                    usleep(2_000)
-                }
+                process.poll()
+                if exitStatus == nil { usleep(2_000) }
             }
         }
 
         /// Reap the application, killing it if it has not exited, and
         /// return everything it wrote.
         func finish() -> String {
-            guard !finished else { return transcript }
-            finished = true
-            if exitStatus == nil {
-                kill(child, SIGKILL)
-                var status: Int32 = 0
-                _ = unsafe waitpid(child, &status, 0)
-            }
-            transcript += readAvailable(outputDescriptor)
-            close(outputDescriptor)
-            return transcript
+            process.finish()
         }
     }
 
@@ -584,41 +550,7 @@ struct LinuxHostPresentationTests {
         }
     }
 
-    /// Start the fixture with the Wayland connection as descriptor 3, named
-    /// by `WAYLAND_SOCKET` the way a compositor hands a client its socket.
-    fileprivate func spawnFixture(
-        _ executable: String,
-        waylandSocket: Int32,
-        standardOutput: Int32,
-        environment extra: [String]
-    ) throws -> pid_t {
-        var actions = unsafe posix_spawn_file_actions_t()
-        unsafe posix_spawn_file_actions_init(&actions)
-        defer { unsafe posix_spawn_file_actions_destroy(&actions) }
-        unsafe posix_spawn_file_actions_adddup2(&actions, waylandSocket, 3)
-        unsafe posix_spawn_file_actions_adddup2(&actions, standardOutput, STDOUT_FILENO)
-        // The application's log joins its transcript, which every failure prints.
-        unsafe posix_spawn_file_actions_adddup2(&actions, standardOutput, STDERR_FILENO)
-
-        let path = fixturePath(executable)
-        var environment = ProcessEnvironment.current.filter {
-            !$0.hasPrefix("WAYLAND_DISPLAY=") && !$0.hasPrefix("WAYLAND_SOCKET=")
-        }
-        environment.append("WAYLAND_SOCKET=3")
-        environment += extra
-        let argv = unsafe [strdup(path)] + [nil]
-        let envp = unsafe environment.map { unsafe strdup($0) } + [nil]
-        defer {
-            for unsafe pointer in unsafe argv { unsafe free(pointer) }
-            for unsafe pointer in unsafe envp { unsafe free(pointer) }
-        }
-        var pid: pid_t = 0
-        let result = unsafe posix_spawn(&pid, path, &actions, nil, argv, envp)
-        try #require(result == 0, "posix_spawn \(path) failed: \(result)")
-        return pid
-    }
-
-    private func fixturePath(_ name: String) -> String {
+    fileprivate func fixturePath(_ name: String) -> String {
         let executable = CommandLine.arguments[0]
         let directory = String(executable[..<executable.lastIndex(of: "/")!])
         let candidates = [
@@ -630,35 +562,4 @@ struct LinuxHostPresentationTests {
 
 }
 
-private func readAvailable(_ descriptor: Int32) -> String {
-    var collected: [UInt8] = []
-    var buffer = [UInt8](repeating: 0, count: 4096)
-    while true {
-        let count = buffer.withUnsafeMutableBytes {
-            unsafe read(descriptor, $0.baseAddress, $0.count)
-        }
-        guard count > 0 else { break }
-        collected += buffer[0..<count]
-    }
-    return String(decoding: collected, as: UTF8.self)
-}
-
-private func monotonicNanoseconds() -> UInt64 {
-    var value = timespec(tv_sec: 0, tv_nsec: 0)
-    unsafe clock_gettime(CLOCK_MONOTONIC, &value)
-    return UInt64(value.tv_sec) * 1_000_000_000 + UInt64(value.tv_nsec)
-}
-
-/// The test process's environment as `NAME=value` strings.
-private enum ProcessEnvironment {
-    static var current: [String] {
-        var entries: [String] = []
-        var cursor = unsafe environ
-        while let entry = unsafe cursor.pointee {
-            entries.append(unsafe String(cString: entry))
-            unsafe cursor += 1
-        }
-        return entries
-    }
-}
 #endif

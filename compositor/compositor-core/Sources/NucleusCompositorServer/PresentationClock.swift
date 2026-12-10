@@ -274,8 +274,11 @@ package struct PresentationClock: Sendable {
         arm(nowNs: nowNs)
     }
 
+    /// Arm the first frame what the clock holds asks for: demand at the next
+    /// deadline, a timer at its own. An armed frame only moves earlier: a
+    /// frame armed for a timer gives way to demand that arrives before it.
     private mutating func arm(nowNs: UInt64) {
-        guard !suspended, armed == nil, composing == nil, flight == nil else { return }
+        guard !suspended, composing == nil, flight == nil else { return }
         let notBefore: UInt64
         if !demand.isEmpty {
             notBefore = nowNs
@@ -285,6 +288,7 @@ package struct PresentationClock: Sendable {
             return
         }
         let target = target(composingNoEarlierThan: notBefore)
+        if let armed, armed.tickNs <= target - leadNs { return }
         armed = (target, target - leadNs)
     }
 }

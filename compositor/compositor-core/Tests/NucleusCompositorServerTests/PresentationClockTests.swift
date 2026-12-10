@@ -164,6 +164,24 @@ import Testing
         #expect(clock.nextTickNs! >= Self.flip + 100_000_000)
     }
 
+    /// A frame armed for a later timer does not hold back demand: an
+    /// animation asking for its next frame after a flip composes at the next
+    /// deadline, not at a layout transaction's timeout still pending.
+    @Test func demandAfterAFlipComposesBeforeAPendingTimer() {
+        var clock = Self.clock()
+        clock.wake(atNs: Self.flip + 150_000_000, nowNs: Self.flip)
+        #expect(clock.nextTickNs! >= Self.flip + 150_000_000)
+        let now = Self.flip + 2_000_000
+        clock.request(.animation, nowNs: now)
+        let vblank = Self.flip + Self.refresh
+        #expect(clock.nextTickNs == vblank - Self.margin)
+        #expect(clock.tick(nowNs: vblank - Self.margin) == vblank)
+        // The timer still composes at its own deadline afterward.
+        _ = clock.submitted()
+        clock.presented(atNs: vblank, readyNs: nil, nowNs: vblank)
+        #expect(clock.nextTickNs! >= Self.flip + 150_000_000)
+    }
+
     @Test func theCursorCommitsAtOnceOnAnIdleOutput() {
         var clock = Self.clock()
         let commitsNow = clock.cursorMoved(nowNs: Self.flip + 2_000_000)

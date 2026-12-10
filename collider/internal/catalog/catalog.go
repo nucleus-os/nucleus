@@ -205,7 +205,8 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 			Name: "test.gpu-drm." + role.Linux, Build: linux(test),
 			Suites:    []string{"NucleusCompositorRendererLinuxTests", "NucleusLinuxHostIntegrationTests"},
 			Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}, RenderNode: true, Hardware: "a GPU's DRM render node",
-			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers"},
+			// kitty is the real client window motion runs against.
+			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers", "kitty"},
 		},
 		// The Wayland loopback suites again against the newest libwayland, so
 		// the messages newer than the distribution's run rather than compile.
