@@ -1,0 +1,97 @@
+import Foundation
+import NucleusControlClient
+import NucleusControlProtocol
+import NucleusFoundation
+import NucleusSessionTestSupport
+import Testing
+
+private struct Planted: Error {}
+
+/// `nucleus session` on the test seat's vkms display: it starts, presents,
+/// answers its control socket, and stops without leaving anything behind.
+@MainActor
+@Suite(.serialized)
+struct SessionLifecycleTests {
+    @Test func aSessionStartsAndStopsCleanlyTwentyTimes() async throws {
+        for cycle in 1...20 {
+            try await TestSession.run { session in
+                let frames = try await Self.firstPresentation(of: session)
+                #expect(frames.count == 1, "cycle \(cycle)")
+            }
+            Self.expectNothingRemains(connectors: 1, cycle: cycle)
+        }
+    }
+
+    @Test func aTestFailingMidSessionStillStopsIt() async throws {
+        await #expect(throws: Planted.self) {
+            try await TestSession.run { _ in throw Planted() }
+        }
+        Self.expectNothingRemains(connectors: 1, cycle: 0)
+    }
+
+    @Test func theControlSocketObservesTheRunningSession() async throws {
+        try await TestSession.run(connectors: 2) { session in
+            let frames = try await Self.firstPresentation(of: session)
+            #expect(frames.count == 2)
+            for output in frames {
+                #expect(output.refreshNanoseconds > 0)
+            }
+            guard case .outputs(let outputs) = try session.client.send(.outputs) else {
+                Issue.record("expected outputs")
+                return
+            }
+            #expect(outputs.outputs.count == 2)
+            guard case .windows = try session.client.send(.windows) else {
+                Issue.record("expected windows")
+                return
+            }
+
+            let output = try #require(outputs.outputs.first)
+            for source in [ControlCaptureSource.composited, .writeback] {
+                let result = try session.client.capture(
+                    ControlCaptureRequest(output: output.id, source: source))
+                guard case .success(let (capture, pixels)) = result else {
+                    Issue.record("\(source.rawValue) capture failed: \(result)")
+                    continue
+                }
+                #expect(capture.width > 0 && capture.height > 0)
+                #expect(pixels.count == Int(capture.stride) * Int(capture.height))
+            }
+
+            var presented: ControlEvent?
+            let ended = try session.client.watch(ControlWatch(framesPerSecond: 30)) { event in
+                guard event.kind == .framePresented else { return true }
+                presented = event
+                return false
+            }
+            #expect(ended == nil)
+            #expect(presented?.presentation != nil)
+        }
+        Self.expectNothingRemains(connectors: 2, cycle: 0)
+    }
+
+    /// The session's outputs once each has presented a frame.
+    private static func firstPresentation(
+        of session: TestSession
+    ) async throws -> [ControlOutputFrames] {
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            if case .frames(let frames) = try session.client.send(.frames), !frames.isEmpty,
+                frames.allSatisfy({ $0.presentedFrames > 0 })
+            {
+                return frames
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw TestSessionFailure("no output presented a frame in 20 s")
+    }
+
+    private static func expectNothingRemains(connectors: Int, cycle: Int) {
+        #expect(
+            !TestSession.virtualDisplayExists(connectors: connectors),
+            "cycle \(cycle) left its vkms device")
+        #expect(
+            TestSeatInputDevice.existing.isEmpty,
+            "cycle \(cycle) left \(TestSeatInputDevice.existing)")
+    }
+}

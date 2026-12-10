@@ -20,7 +20,8 @@ the store, and execution.
 - **Linux x86_64** runs on the standard `ubuntu-26.04` runner with swift.org's
   pinned Swift, the declared Ubuntu packages, and the image's Android NDK:
   every Linux and Android task, offline in a bubblewrap sandbox. The
-  `gpu-drm` lane needs a GPU render node and runs by hand.
+  `gpu-drm` and `session-kms` lanes need a GPU render node and the test seat
+  `collider setup --install` adds, and run by hand.
 
 Tasks without a role run in the job of their first need with a role, or in
 the Linux role's main job. A task's key names its toolchains by their

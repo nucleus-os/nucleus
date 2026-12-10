@@ -74,14 +74,20 @@ func Tasks(test framework.Configuration) []task.Task {
 		// programming error the catalog's tests catch.
 		panic(err)
 	}
-	tasks = append(tasks, framework.Tasks(lanes)...)
-	// The default development runtime, so a change that breaks it fails
-	// before anyone runs it; collider run adds the other selections.
+	// The builds the lanes run, then the default development runtime, so a
+	// change that breaks it fails before anyone runs it (collider run adds
+	// the other selections), then the lanes, one of which runs the runtime.
+	laneTasks := framework.Tasks(lanes)
+	isLane := func(t task.Task) bool {
+		return slices.ContainsFunc(lanes, func(lane framework.Lane) bool { return lane.Name == t.Name })
+	}
+	tasks = Merge(tasks, slices.DeleteFunc(slices.Clone(laneTasks), isLane))
 	runtime, err := devruntime.Tasks(devruntime.Selection{Debug: test.Name == framework.Debug.Name}, linuxPrebuilt.Name, LinuxTools)
 	if err != nil {
 		panic(err)
 	}
 	tasks = Merge(tasks, runtime)
+	tasks = append(tasks, slices.DeleteFunc(laneTasks, func(t task.Task) bool { return !isLane(t) })...)
 	tasks = append(tasks, tracy.Task())
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
@@ -209,6 +215,16 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
 			// kitty is the real client window motion runs against.
 			Tools: []string{"mesa-vulkan-drivers", "vulkan-validationlayers", "kitty"},
+		},
+		// The session as it ships: nucleus session on the test seat's vkms
+		// displays, rendering on the GPU, driven through uinput devices and
+		// observed through its control socket.
+		framework.Lane{
+			Name: "test.session-kms." + role.Linux, Build: linux(test),
+			Suites: []string{"NucleusSessionTests"}, RenderNode: true,
+			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
+			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
+			Tools:    []string{"mesa-vulkan-drivers", "kitty"},
 		},
 		// The Wayland loopback suites again against the newest libwayland, so
 		// the messages newer than the distribution's run rather than compile.

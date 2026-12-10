@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phases 1 through 3 are complete and Phase 4 is next.
+Status: active. Phases 1 through 4 are complete and Phase 5 is next.
 
 ## Invariant
 
@@ -229,43 +229,50 @@ Gate evidence:
   the virtual backend: the window is listed with its process, its mapping
   event carries the presentation that showed it, and closing it reports the
   window closed.
-- Against a running session the requests are exercised by Phase 4's harness,
-  which drives `nucleus session` on vkms.
+- Against a running session, Phase 4's `session-kms` lane exercises every
+  request on vkms.
 
 ## Phase 4: The KMS lane and its harness
 
-The `session-kms` lane runs `NucleusSessionTests` against the runtime
-`collider run` assembles.
+Complete. The `session-kms` lane runs `NucleusSessionTests` against the
+release runtime `collider run` assembles, which the lane extracts and names in
+`NUCLEUS_TEST_SESSION_RUNTIME`.
 
-- **Harness:** `NucleusSessionTestSupport` provides `TestSession`.
-  - **Start:** it builds a configfs vkms device with the outputs a test asks
-    for (one or two connectors, mode, refresh, writeback). It starts
-    `nucleus session` on that device, the GPU's render node, and the test seat,
-    in a private runtime directory.
-  - **Ready:** it waits for the supervisor's `shellReady` milestone.
-  - **Clients and input:** it creates a uinput keyboard and pointer. It
-    launches clients (kitty and the fixture app) into the session's socket.
-  - **Stop:** it removes the vkms device and the uinput devices, and stops the
-    session.
-  - **Failure output:** on a failure it prints the session's logs, the
+- **Harness:** `NucleusSessionTestSupport` provides `TestSession`, and
+  `TestSeatInputDevice`, the uinput keyboard and pointer the GPU lane's input
+  test also uses.
+  - **Start:** `TestSession.run(connectors:)` builds the vkms device with that
+    many connectors through `nucleus-vkms@N.service`, then a keyboard and a
+    pointer, before the session starts: a sandboxed lane hears no udev
+    announcement of a device added later, so libinput and the compositor must
+    find them when they enumerate. It starts `nucleus session` on that device,
+    the GPU's render node, and the test seat, with a private
+    `XDG_RUNTIME_DIR`, home, and state root, and waits for the `shellReady`
+    milestone.
+  - **Observe:** a test holds the session's `ControlClient`.
+  - **Stop:** whether the body returns or throws, it sends the supervisor
+    SIGTERM, then checks that no process carrying the session's ID survives,
+    removes the vkms device, and releases the input devices. A survivor or a
+    remaining device fails the test.
+  - **Failure output:** the session's log, which carries the compositor's
     `window-transactions` trace, and the last `frames` report.
-- **Environment:** the lane declares the vkms module, the test seat's udev
-  rule, and `/dev/uinput` access. Collider's lane checks them before running
-  and fails naming the missing piece and the `collider setup` step that adds
-  it.
-- **One-time setup:** `collider setup --install` runs
-  `tools/session-testing/install` with `sudo`, after saying what each piece
-  is:
-  - `vkms` in `/etc/modules-load.d`, with `create_default_dev=0` so no device
-    exists until a test builds one;
-  - the test seat's udev rule;
-  - the vkms helper, its unit template, and the polkit rule for that template.
+- **Environment:** a lane that builds virtual displays or runs a session
+  first checks for vkms, the test seat's udev rule, the vkms unit and helper,
+  and a writable `/dev/uinput`, and fails naming the missing piece and
+  `collider setup --install`.
+- **One-time setup:** `collider setup --install` says what the test seat is
+  and runs `tools/session-testing/install` with `sudo`.
 - **Placement:** the lane runs where `gpu-drm` runs: it needs a GPU render
   node.
 
-Gate: a `TestSession` starts and stops cleanly 20 times in a row, with no
-vkms device, uinput device, or process left behind, including after a test
-fails mid-session.
+Gate evidence: on the RTX 4070 Ti workstation, a session starts, presents on
+its vkms connector, and stops cleanly 20 times in a row (42 s), and a test
+that throws mid-session leaves no vkms device, input device, or process. A
+two-connector session answers `outputs`, `windows`, and `frames`, returns a
+composited and a writeback capture of an output, and streams presented
+frames through `watch`, which is also Phase 3's evidence against a running
+session. A writeback capture asks the output for the frame it rides, since an
+idle output makes no commit.
 
 ## Phase 5: The first KMS suites
 

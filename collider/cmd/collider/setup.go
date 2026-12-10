@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -12,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
@@ -26,7 +28,8 @@ func setupCommand() *cobra.Command {
 			"differs builds under its own toolchains' keys and keeps those results local.\n" +
 			"With --install, setup checks out the Android package's local packages that\n" +
 			"were never checked out, installs the collider command in ~/.local/bin, and\n" +
-			"on Linux installs the declared packages that are missing through apt. Setup\n" +
+			"on Linux installs the declared packages that are missing through apt and,\n" +
+			"with sudo, the test seat the GPU and session test lanes run on. Setup\n" +
 			"installs no Swift toolchain: on macOS, select the declared Xcode with\n" +
 			"xcode-select or DEVELOPER_DIR; on Linux, put the declared Swift release\n" +
 			"first on PATH, for example with swiftly.",
@@ -138,12 +141,36 @@ func setupCommand() *cobra.Command {
 			if !swift {
 				fmt.Fprintf(out, "\nPut Swift %s first on PATH, for example with swiftly, to build under the declared keys.\n", baseline.SwiftLinux)
 			}
+			// The test seat the GPU and session lanes run on.
+			if err := framework.TestSeatReady(); err != nil {
+				if !install {
+					fmt.Fprintf(out, "\nThe test seat is not installed (%v).\n", err)
+					fmt.Fprintln(out, testSeatPieces)
+					fmt.Fprintln(out, "Run collider setup --install to install it.")
+					return nil
+				}
+				fmt.Fprintln(out, "\nInstalling the test seat with sudo:")
+				fmt.Fprintln(out, testSeatPieces)
+				user := os.Getenv("USER")
+				if user == "" {
+					return fmt.Errorf("USER is not set; the test seat's devices belong to the user it names")
+				}
+				return run(cmd, workspace, "sudo", filepath.Join(workspace, "tools/session-testing/install"), user)
+			}
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&install, "install", false, "Check out the local packages, install the collider command, and on Linux the declared packages that are missing")
+	command.Flags().BoolVar(&install, "install", false, "Check out the local packages, install the collider command, and on Linux the declared packages that are missing and the test seat")
 	return command
 }
+
+// testSeatPieces says what tools/session-testing/install puts in place.
+const testSeatPieces = `It holds the virtual displays and input devices the gpu-drm and session-kms
+lanes run on, apart from the desktop on seat0:
+  - vkms, loaded at boot with no default device (/etc/modules-load.d, /etc/modprobe.d)
+  - the test seat's udev rule (/etc/udev/rules.d/72-nucleus-test-seat.rules)
+  - the vkms device helper and its unit template (nucleus-vkms@.service)
+  - a polkit rule letting this user start and stop that template only`
 
 // requireDebian rejects Linux hosts whose package versions dpkg cannot
 // report, since those versions are what such a host's keys record.

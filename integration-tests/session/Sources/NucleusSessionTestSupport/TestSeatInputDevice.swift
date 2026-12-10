@@ -1,31 +1,55 @@
+import Foundation
 import Glibc
 
-/// A keyboard on the kernel's input subsystem, made through uinput and named
-/// so the test seat's udev rule assigns it to that seat. libinput on the test
-/// seat reads it as it reads a physical keyboard; the desktop on `seat0` never
-/// sees it. Removed with this object.
-@safe package final class TestSeatKeyboard {
-    /// The name the test seat's udev rule matches.
-    package static let name = "nucleus-test-keyboard"
+/// A keyboard or pointer on the kernel's input subsystem, made through
+/// uinput and named so the test seat's udev rule assigns it to that seat.
+/// libinput on the test seat reads it as it reads a physical device; the
+/// desktop on `seat0` never sees it. Removed with this object.
+@safe package final class TestSeatInputDevice {
+    /// The prefix of every name the test seat's udev rule matches.
+    package static let namePrefix = "nucleus-test-"
+
+    /// Linux evdev codes from linux/input-event-codes.h.
+    package enum Code {
+        package static let buttonLeft: UInt16 = 0x110  // BTN_LEFT
+        package static let buttonRight: UInt16 = 0x111  // BTN_RIGHT
+    }
 
     private let descriptor: Int32
+    /// The device's name, which starts with `namePrefix`.
+    package let name: String
     /// The device's event node, as `/dev/input/eventN`.
     package let eventNode: String
 
     // linux/uinput.h and linux/input.h, which Glibc's module does not export.
     private static let setEventBit: UInt = 0x4004_5564  // UI_SET_EVBIT
     private static let setKeyBit: UInt = 0x4004_5565  // UI_SET_KEYBIT
+    private static let setRelativeBit: UInt = 0x4004_5566  // UI_SET_RELBIT
     private static let deviceSetup: UInt = 0x405c_5503  // UI_DEV_SETUP
     private static let deviceCreate: UInt = 0x5501  // UI_DEV_CREATE
     private static let deviceDestroy: UInt = 0x5502  // UI_DEV_DESTROY
     private static let getSystemName: UInt = 0x8040_552c  // UI_GET_SYSNAME(64)
-    private static let eventKey: UInt16 = 1  // EV_KEY
     private static let eventSync: UInt16 = 0  // EV_SYN
+    private static let eventKey: UInt16 = 1  // EV_KEY
+    private static let eventRelative: UInt16 = 2  // EV_REL
+    private static let relativeX: UInt16 = 0  // REL_X
+    private static let relativeY: UInt16 = 1  // REL_Y
     private static let busVirtual: UInt16 = 0x06  // BUS_VIRTUAL
 
-    /// Make a keyboard with `keys`, Linux evdev key codes. Nil without
+    /// A keyboard with `keys`, Linux evdev key codes. Nil without
     /// `/dev/uinput` or when the kernel refuses the device.
-    package init?(keys: [UInt16]) {
+    package static func keyboard(keys: [UInt16]) -> TestSeatInputDevice? {
+        TestSeatInputDevice(name: namePrefix + "keyboard", product: 1, keys: keys, relative: false)
+    }
+
+    /// A relative pointer with left and right buttons.
+    package static func pointer() -> TestSeatInputDevice? {
+        TestSeatInputDevice(
+            name: namePrefix + "pointer", product: 2,
+            keys: [Code.buttonLeft, Code.buttonRight], relative: true)
+    }
+
+    private init?(name: String, product: UInt16, keys: [UInt16], relative: Bool) {
         let descriptor = unsafe open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         // struct uinput_setup: struct input_id (bustype, vendor, product,
@@ -34,12 +58,21 @@ import Glibc
         setup.withUnsafeMutableBytes { bytes in
             unsafe bytes.storeBytes(of: Self.busVirtual, toByteOffset: 0, as: UInt16.self)
             unsafe bytes.storeBytes(of: 0x4e75, toByteOffset: 2, as: UInt16.self)
-            unsafe bytes.storeBytes(of: 0x0001, toByteOffset: 4, as: UInt16.self)
-            for (index, byte) in Self.name.utf8.enumerated() { unsafe bytes[8 + index] = byte }
+            unsafe bytes.storeBytes(of: product, toByteOffset: 4, as: UInt16.self)
+            for (index, byte) in name.utf8.prefix(79).enumerated() {
+                unsafe bytes[8 + index] = byte
+            }
         }
         var created =
             ioctl(descriptor, Self.setEventBit, Int32(Self.eventKey)) == 0
             && keys.allSatisfy { ioctl(descriptor, Self.setKeyBit, Int32($0)) == 0 }
+        if relative {
+            created =
+                created
+                && ioctl(descriptor, Self.setEventBit, Int32(Self.eventRelative)) == 0
+                && ioctl(descriptor, Self.setRelativeBit, Int32(Self.relativeX)) == 0
+                && ioctl(descriptor, Self.setRelativeBit, Int32(Self.relativeY)) == 0
+        }
         created =
             created
             && setup.withUnsafeMutableBytes {
@@ -63,7 +96,21 @@ import Glibc
             return nil
         }
         self.descriptor = descriptor
+        self.name = name
         self.eventNode = event
+    }
+
+    /// The names of the test seat's input devices that exist now.
+    package static var existing: [String] {
+        let classes = "/sys/class/input"
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: classes)) ?? []
+        return entries.compactMap { entry in
+            guard entry.hasPrefix("input"),
+                let name = try? String(contentsOfFile: "\(classes)/\(entry)/name", encoding: .utf8)
+            else { return nil }
+            let trimmed = name.trimmingSuffix("\n")
+            return trimmed.hasPrefix(namePrefix) ? trimmed : nil
+        }
     }
 
     deinit {
@@ -73,9 +120,26 @@ import Glibc
 
     /// Press and release `key`, an evdev key code, as one key stroke.
     package func strike(_ key: UInt16) {
+        press(key)
+        release(key)
+    }
+
+    /// Press `key` or button, an evdev code.
+    package func press(_ key: UInt16) {
         emit(type: Self.eventKey, code: key, value: 1)
         emit(type: Self.eventSync, code: 0, value: 0)
+    }
+
+    /// Release `key` or button, an evdev code.
+    package func release(_ key: UInt16) {
         emit(type: Self.eventKey, code: key, value: 0)
+        emit(type: Self.eventSync, code: 0, value: 0)
+    }
+
+    /// Move a pointer by `dx`, `dy` device units, as one motion.
+    package func move(dx: Int32, dy: Int32) {
+        emit(type: Self.eventRelative, code: Self.relativeX, value: dx)
+        emit(type: Self.eventRelative, code: Self.relativeY, value: dy)
         emit(type: Self.eventSync, code: 0, value: 0)
     }
 

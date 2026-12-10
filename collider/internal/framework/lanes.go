@@ -40,7 +40,11 @@ type Lane struct {
 	// seat to them; 0 builds none. Lanes that run at once each need their own
 	// count, which names the device.
 	VirtualDisplay int
-	Hardware       string
+	// Runtime is a development runtime task whose prefix the runs read from
+	// NUCLEUS_TEST_SESSION_RUNTIME; it also opens the test seat to them, on
+	// which they build their own virtual displays.
+	Runtime  string
+	Hardware string
 	// Tools are what the runs need beyond the build.
 	Tools []string
 }
@@ -137,6 +141,9 @@ func (lane Lane) Task() task.Task {
 	if lane.Libraries != "" {
 		needs = append(needs, lane.Libraries)
 	}
+	if lane.Runtime != "" {
+		needs = append(needs, lane.Runtime)
+	}
 	outputs := []string{"record"}
 	if lane.Measure {
 		outputs = append(outputs, "results")
@@ -154,6 +161,11 @@ func (lane Lane) Task() task.Task {
 			}
 			if lane.Libraries != "" {
 				if consumed["libraries"], err = env.Digest(lane.Libraries, "tree"); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			if lane.Runtime != "" {
+				if consumed["runtime"], err = env.Digest(lane.Runtime, "runtime"); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -175,6 +187,23 @@ func (lane Lane) Task() task.Task {
 			variables, err := lane.variables(ctx, env, chain)
 			if err != nil {
 				return nil, err
+			}
+			if lane.VirtualDisplay > 0 || lane.Runtime != "" {
+				if err := TestSeatReady(); err != nil {
+					return nil, fmt.Errorf("%s: %w", lane.Name, err)
+				}
+			}
+			if lane.Runtime != "" {
+				archived, err := env.Fetch(ctx, lane.Runtime, "runtime")
+				if err != nil {
+					return nil, err
+				}
+				prefix := filepath.Join(directory, "runtime")
+				if err := archive.Extract(archived, prefix); err != nil {
+					return nil, err
+				}
+				variables = append(variables, "NUCLEUS_TEST_SESSION_RUNTIME="+prefix,
+					"NUCLEUS_TEST_SEAT="+testSeat, "LIBSEAT_BACKEND=noop")
 			}
 			if lane.VirtualDisplay > 0 {
 				card, remove, err := virtualDisplay(ctx, lane.VirtualDisplay)
@@ -319,6 +348,32 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain toolchain) 
 // testSeat is the seat tools/session-testing assigns virtual displays and
 // test input devices to.
 const testSeat = "seat-nucleus-test"
+
+// TestSeatReady reports the first piece of the test seat
+// tools/session-testing/install provides that this machine lacks: vkms
+// loaded, the seat's udev rule, the virtual display unit, and a writable
+// /dev/uinput.
+func TestSeatReady() error {
+	const install = "; collider setup --install installs it (tools/session-testing/install)"
+	if _, err := os.Stat("/sys/kernel/config/vkms"); err != nil {
+		return fmt.Errorf("vkms is not loaded with configfs%s", install)
+	}
+	for _, file := range []string{
+		"/etc/udev/rules.d/72-nucleus-test-seat.rules",
+		"/etc/systemd/system/nucleus-vkms@.service",
+		"/usr/local/libexec/nucleus-vkms-device",
+	} {
+		if _, err := os.Stat(file); err != nil {
+			return fmt.Errorf("%s is missing%s", file, install)
+		}
+	}
+	if file, err := os.OpenFile("/dev/uinput", os.O_WRONLY, 0); err != nil {
+		return fmt.Errorf("/dev/uinput is not writable by this user%s", install)
+	} else {
+		file.Close()
+	}
+	return nil
+}
 
 // virtualDisplay builds the vkms device nucleus-test-<connectors> through
 // the nucleus-vkms@ unit tools/session-testing/install provides, and returns

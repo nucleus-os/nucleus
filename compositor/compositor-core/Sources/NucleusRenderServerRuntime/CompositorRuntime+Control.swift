@@ -1,5 +1,6 @@
 import Glibc
 internal import NucleusCompositorRendererLinux
+internal import NucleusCompositorServer
 internal import NucleusConfig
 internal import NucleusControlProtocol
 import NucleusFoundation
@@ -131,7 +132,12 @@ extension CompositorRuntime {
                     pixels: frame.pixels)
             }
         }
-        if !started { respond(id, unavailable) }
+        guard started else { return respond(id, unavailable) }
+        // A writeback rides the output's next commit, which an idle output
+        // would never make.
+        if capture.source == .writeback {
+            desktop.server.layout.display(id: output.rawValue)?.requestRedraw(.screencopy)
+        }
     }
 
     /// Answer with `capture`, its pixels in a sealed memfd.

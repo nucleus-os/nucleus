@@ -3,6 +3,7 @@ import Foundation
 import Glibc
 import NucleusCompositorRenderRuntime
 import NucleusRenderServerTestSupport
+import NucleusSessionTestSupport
 import NucleusTypes
 import NucleusWindowClientWayland
 import Testing
@@ -57,7 +58,7 @@ struct TestSeatInputTests {
         // a network namespace of its own, which udev's announcements of
         // devices added later never reach.
         let keyboard = try #require(
-            TestSeatKeyboard(keys: [Self.keyA]), "uinput made no keyboard")
+            TestSeatInputDevice.keyboard(keys: [Self.keyA]), "uinput made no keyboard")
         try #require(fixture.desktop.wayland.openSeat(seatName), "libseat did not open \(seatName)")
         try #require(
             fixture.desktop.wayland.startLibinput(), "libinput did not start on \(seatName)")

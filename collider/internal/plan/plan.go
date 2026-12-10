@@ -196,7 +196,10 @@ func (session Session) Results() []Result {
 	defer p.mu.Unlock()
 	results := make([]Result, 0, len(p.order))
 	for _, name := range p.order {
-		results = append(results, *p.results[name])
+		// A task a failed run never reached has no result.
+		if result := p.results[name]; result != nil {
+			results = append(results, *result)
+		}
 	}
 	return results
 }
