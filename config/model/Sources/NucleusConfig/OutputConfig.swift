@@ -1,8 +1,13 @@
 /// Where an output sits in the desktop's logical coordinate space.
 public struct OutputPosition: Codable, Equatable, Sendable {
+    /// Horizontal position of the output's top-left corner, in logical
+    /// coordinates.
     public var x: Double
+    /// Vertical position of the output's top-left corner, in logical
+    /// coordinates.
     public var y: Double
 
+    /// Creates a position at (`x`, `y`).
     public init(x: Double, y: Double) {
         self.x = x
         self.y = y
@@ -31,6 +36,8 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     /// that flickers or shifts brightness under it.
     public var adaptiveSync: Bool?
 
+    /// Creates the override for connector `name`. A `nil` setting keeps its
+    /// default.
     public init(
         name: String,
         scale: Double? = nil,

@@ -11,6 +11,8 @@
 #if os(Linux)
 package import WaylandClientDispatch
 
+/// The lock surface for one output while the session is locked. It must present a buffer
+/// of exactly the size the compositor configures.
 @MainActor
 @safe public final class NucleusDesktopSessionLockSurface {
     package let wlSurface: WaylandProxy<WlSurfaceClient>

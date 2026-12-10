@@ -86,6 +86,8 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
 
 }
 
+/// A shell surface, such as a panel or overlay, placed on a compositor layer over
+/// `zwlr_layer_shell_v1` and anchored to output edges.
 @MainActor
 @safe public final class NucleusDesktopLayerSurface {
     package let wlSurface: WaylandProxy<WlSurfaceClient>

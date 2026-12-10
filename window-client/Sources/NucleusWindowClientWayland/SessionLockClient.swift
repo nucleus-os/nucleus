@@ -7,6 +7,8 @@
 #if os(Linux)
 package import WaylandClientDispatch
 
+/// The lock-screen client over `ext_session_lock_manager_v1`: it requests the session
+/// lock, creates one lock surface per output, and unlocks after authentication.
 @MainActor
 @safe public final class NucleusDesktopSessionLock {
     private let manager: WaylandProxy<ExtSessionLockManagerV1Client>

@@ -1,6 +1,6 @@
 import Foundation
 import Glibc
-import NucleusIPCTransportC
+internal import NucleusIPCTransportC
 
 package struct IPCPeerCredentials: Equatable, Sendable {
     package var processID: Int32
@@ -21,15 +21,21 @@ package enum IPCTransportError: Error, Equatable, Sendable {
     case unauthorizedPeer(expectedUserID: UInt32, actualUserID: UInt32)
 }
 
+/// A file descriptor that closes itself on deinitialization unless ownership is taken back
+/// with ``take()``.
 public final class OwnedFileDescriptor: @unchecked Sendable {
     private var storage: Int32
 
+    /// Takes ownership of `descriptor`, which the instance closes when it is released.
     public init(owning descriptor: Int32) {
         storage = descriptor
     }
 
+    /// The owned descriptor, or `-1` after ``take()`` has released it.
     public var rawValue: Int32 { storage }
 
+    /// Releases ownership and returns the descriptor; the caller becomes responsible for
+    /// closing it, and the instance no longer closes anything.
     public func take() -> Int32 {
         let descriptor = storage
         storage = -1

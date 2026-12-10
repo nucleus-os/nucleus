@@ -14,12 +14,15 @@ that applications, engine users, and third-party developers build against.
 
 - **An explicit set of public frameworks is the ABI.** The five products
   (`Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, and
-  `NucleusSessionProtocol`) and the modules they re-export form the public
-  frameworks, as SwiftUI and the SwiftUICore it re-exports both ship public
-  interfaces: `NucleusUI`, `NucleusApp`, `NucleusTypes`,
-  `NucleusDiagnostics`, `NucleusAppHostProtocols`, `NucleusMetal`,
-  `NucleusDmaBuf`, `NucleusWindowClientContracts`, `NucleusWindowClientHost`,
-  and the engine's `EngineGPU`, `EngineGPUMetal`, `EngineMath`,
+  `NucleusSessionProtocol`) and the modules they re-export or whose types
+  their interfaces use form the public frameworks, as SwiftUI and the
+  SwiftUICore it re-exports both ship public interfaces: `NucleusUI`,
+  `NucleusApp`, `NucleusTypes`, `NucleusDiagnostics`,
+  `NucleusAppHostProtocols`, `NucleusMetal`, `NucleusDmaBuf`,
+  `NucleusWindowClientContracts`, `NucleusWindowClientHost`, and
+  `NucleusWindowClientWayland` for the Linux host's windows, `NucleusConfig`
+  and `NucleusIPCTransport` for the session protocol's messages, and the
+  engine's `EngineGPU`, `EngineGPUMetal`, `EngineMath`,
   `EngineProfile`, and `EngineShaders`. Collider declares the set. A public
   framework's interface imports only public frameworks and the system; every
   other module is implementation, imported with `internal import`, so it

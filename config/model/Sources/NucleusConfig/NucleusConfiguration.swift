@@ -16,15 +16,19 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
     /// Schema version of the file this was resolved from. Written by the
     /// exporter so a future reader knows which migrations to run.
     public var configVersion: Int
+    /// Input device settings for every device class.
     public var input: InputConfig
     /// The complete binding table. A file's `binds` replaces this outright
     /// rather than merging, so the file is the whole truth about what is bound.
     public var binds: [KeyBind]
+    /// Preferences the shell process applies.
     public var shell: ShellPreferences
     /// Per-output overrides, keyed by connector name. Empty by default: an
     /// unnamed output takes the session defaults and automatic placement.
     public var outputs: [OutputConfig]
 
+    /// Creates a complete configuration. Omitted shell preferences take
+    /// `ShellPreferences.defaults`.
     public init(
         configVersion: Int,
         input: InputConfig,
@@ -39,8 +43,11 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
         self.shell = shell
     }
 
+    /// The configuration schema version this build reads and writes.
     public static let currentVersion = 1
 
+    /// The built-in configuration: default input and shell settings, the
+    /// default binding table, and no per-output overrides.
     public static let defaults = NucleusConfiguration(
         configVersion: currentVersion,
         input: .defaults,
@@ -72,6 +79,9 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
         ],
         shell: .defaults)
 
+    /// Returns this configuration with every field `part` sets replaced.
+    /// `binds` and `outputs` replace whole arrays; nested sections merge field
+    /// by field.
     public func applying(_ part: NucleusConfigurationPart) -> NucleusConfiguration {
         NucleusConfiguration(
             configVersion: part.configVersion ?? configVersion,
@@ -83,12 +93,20 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
     }
 }
 
+/// A configuration as a file states it. Every field is optional, and an absent
+/// field leaves the base value in place when the part is applied.
 public struct NucleusConfigurationPart: Decodable, Equatable, Sendable {
+    /// The schema version the file declares.
     public var configVersion: Int?
+    /// Input settings the file sets.
     public var input: InputConfigPart?
+    /// A binding table that replaces the base table outright.
     public var binds: [KeyBind]?
+    /// Per-output overrides that replace the base list outright.
     public var outputs: [OutputConfig]?
+    /// Shell preferences the file sets.
     public var shell: ShellPreferencesPart?
 
+    /// Creates a part that sets nothing.
     public init() {}
 }

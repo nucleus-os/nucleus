@@ -5,12 +5,19 @@ import Foundation
 /// Names carry aliases because users arrive from different desktops and all of
 /// `Super`, `Mod`, `Logo`, and `Cmd` mean the same physical key.
 public struct KeyModifiers: OptionSet, Hashable, Sendable {
+    /// The modifier bits.
     public let rawValue: UInt32
+    /// Creates a modifier set from its bits.
     public init(rawValue: UInt32) { self.rawValue = rawValue }
 
+    /// The Shift key.
     public static let shift = KeyModifiers(rawValue: 1 << 0)
+    /// The Control key, also spelled `Ctrl` in a chord.
     public static let control = KeyModifiers(rawValue: 1 << 1)
+    /// The Alt key, also spelled `Option` or `Mod1` in a chord.
     public static let alt = KeyModifiers(rawValue: 1 << 2)
+    /// The Super key, also spelled `Mod`, `Logo`, `Meta`, `Cmd`, `Command`, or
+    /// `Win` in a chord.
     public static let superKey = KeyModifiers(rawValue: 1 << 3)
 
     static let names: [String: KeyModifiers] = [
@@ -40,21 +47,29 @@ public struct KeyModifiers: OptionSet, Hashable, Sendable {
 /// AZERTY, or Dvorak. Names in the file denote those positions using their US
 /// layout labels, which is the only naming that is both readable and stable.
 public struct KeyChord: Hashable, Sendable {
+    /// Modifiers that must be held when the key is pressed.
     public var modifiers: KeyModifiers
     /// Linux evdev keycode (`KEY_*` in `input-event-codes.h`).
     public var keyCode: UInt32
 
+    /// Creates a chord for the evdev `keyCode` with `modifiers` held.
     public init(modifiers: KeyModifiers = [], keyCode: UInt32) {
         self.modifiers = modifiers
         self.keyCode = keyCode
     }
 
+    /// Why a chord's text failed to parse.
     public enum ParseError: Error, Equatable, Sendable {
+        /// The text is empty.
         case empty
+        /// A component before the last one names no known modifier.
         case unknownModifier(String)
+        /// The last component names no known key.
         case unknownKey(String)
+        /// The text ends in `+`, so its modifiers have no key.
         case missingKey
 
+        /// A one-line description for configuration diagnostics.
         public var message: String {
             switch self {
             case .empty:
@@ -99,6 +114,7 @@ public struct KeyChord: Hashable, Sendable {
 }
 
 extension KeyChord: Codable {
+    /// Decodes a chord from its text form, such as `"Super+Shift+Left"`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         let text = try container.decode(String.self)
@@ -112,6 +128,7 @@ extension KeyChord: Codable {
         }
     }
 
+    /// Encodes the chord as its canonical text form.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(text)
@@ -119,6 +136,7 @@ extension KeyChord: Codable {
 }
 
 extension KeyChord: CustomStringConvertible {
+    /// The canonical text form, as `text` gives it.
     public var description: String { text }
 }
 
@@ -158,10 +176,14 @@ public enum KeyNames {
         return table
     }()
 
+    /// Returns the evdev code a key name denotes, matching canonical names and
+    /// aliases case-insensitively, or `nil` for an unknown name.
     public static func code(for name: some StringProtocol) -> UInt32? {
         lookup[name.lowercased()]
     }
 
+    /// Returns the canonical name for an evdev code, or `nil` when no key name
+    /// maps to it.
     public static func name(for code: UInt32) -> String? {
         canonical[code]
     }

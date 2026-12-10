@@ -42,6 +42,8 @@ public final class NucleusDesktopSubsurface {
 
     isolated deinit {}
 
+    /// Queue this child's offset from its parent surface's origin, in logical pixels. Like
+    /// other synchronized state, it applies when the parent commits.
     public func setPosition(
         x: Int32,
         y: Int32
@@ -53,6 +55,8 @@ public final class NucleusDesktopSubsurface {
         }
     }
 
+    /// Restack this child directly above `sibling`, another child of the same parent. The
+    /// new order applies when the parent commits.
     public func placeAbove(
         _ sibling: NucleusDesktopSubsurface
     ) throws(NucleusDesktopWindowError) {
@@ -63,6 +67,8 @@ public final class NucleusDesktopSubsurface {
         }
     }
 
+    /// Restack this child directly below `sibling`, another child of the same parent. The
+    /// new order applies when the parent commits.
     public func placeBelow(
         _ sibling: NucleusDesktopSubsurface
     ) throws(NucleusDesktopWindowError) {
@@ -108,6 +114,7 @@ public final class NucleusDesktopSubsurface {
         }
     }
 
+    /// Destroy the child's role and surface. Further calls do nothing.
     public func close() {
         guard !closed else { return }
         closed = true

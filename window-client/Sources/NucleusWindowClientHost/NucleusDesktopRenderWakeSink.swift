@@ -2,7 +2,7 @@
 import Dispatch
 import Glibc
 internal import NucleusAppHostProtocols
-import NucleusWindowClientProcessC
+internal import NucleusWindowClientProcessC
 internal import NucleusSynchronization
 
 /// Thread-safe eventfd wake owned by a Wayland client's event loop: the

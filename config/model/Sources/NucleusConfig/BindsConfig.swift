@@ -6,6 +6,9 @@
 /// Replacement keeps the file the whole truth; `ConfigExport` writes the
 /// complete default table, so starting from it is copy-and-edit.
 public enum DefaultBinds {
+    /// The built-in bindings: application launchers, window and overlay
+    /// controls, backdrop intensity, tiling, Super+1…9 to switch workspace, and
+    /// Super+Shift+1…9 to move the focused window to a workspace.
     public static let table: [KeyBind] = {
         var binds: [KeyBind] = [
             // Applications.

@@ -2,11 +2,17 @@ import Foundation
 
 /// Where a window goes when tiled.
 public enum TileDirection: String, Codable, Sendable, CaseIterable {
+    /// The half of the output on the named side.
     case left, right, top, bottom
+    /// The top-left quarter of the output.
     case topLeft = "top-left"
+    /// The top-right quarter of the output.
     case topRight = "top-right"
+    /// The bottom-left quarter of the output.
     case bottomLeft = "bottom-left"
+    /// The bottom-right quarter of the output.
     case bottomRight = "bottom-right"
+    /// The whole output, as a maximized window.
     case maximize
 }
 
@@ -22,11 +28,18 @@ public enum TileDirection: String, Codable, Sendable, CaseIterable {
 /// keeps decoding errors anchored to a real coding path, so a bad parameter
 /// reports as `binds.[3].index` rather than as an opaque failure.
 public enum BindAction: Equatable, Sendable {
+    /// Close the focused window.
     case closeWindow
+    /// Open the window menu for the focused window.
     case showWindowMenu
+    /// Show the overlay that lists the key bindings, or hide it if it is
+    /// showing.
     case toggleHotkeyOverlay
+    /// Hide the key binding overlay.
     case dismissHotkeyOverlay
+    /// Tile the focused window into a region of its output.
     case tile(TileDirection)
+    /// Add a delta, positive or negative, to the backdrop's current intensity.
     case adjustBackdropIntensity(Double)
     /// Switch the focused output to a 1-based workspace index.
     case activateWorkspace(UInt32)
@@ -50,14 +63,19 @@ public enum BindAction: Equatable, Sendable {
         }
     }
 
+    /// Every action discriminator. A decoding error for an unknown action lists
+    /// these.
     public static let allNames = [
         "close-window", "show-window-menu", "toggle-hotkey-overlay",
         "dismiss-hotkey-overlay", "tile", "adjust-backdrop-intensity",
         "activate-workspace", "move-window-to-workspace", "launch",
     ]
 
+    /// The process that carries out an action's effect.
     public enum RuntimeOwner: Sendable, Equatable {
+        /// The render server, which owns windows, workspaces, and the backdrop.
         case renderServer
+        /// The shell, which owns launching, overlays, and the window menu.
         case shell
     }
 
@@ -87,6 +105,9 @@ extension BindAction: Codable {
         case command
     }
 
+    /// Decodes the tagged form: an `action` discriminator plus that action's
+    /// parameters. Throws for an unknown action, a workspace index of 0, or a
+    /// `launch` with neither `app_ids` nor `command`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let name = try container.decode(String.self, forKey: .action)
@@ -146,6 +167,9 @@ extension BindAction: Codable {
         return index
     }
 
+    /// Encodes the tagged form: the `action` discriminator plus only the
+    /// parameters the case carries. A `launch` omits an empty `app_ids` or
+    /// `command`.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(name, forKey: .action)
@@ -171,9 +195,12 @@ extension BindAction: Codable {
 
 /// One binding: a chord and what it does.
 public struct KeyBind: Codable, Equatable, Sendable {
+    /// The chord that triggers the binding.
     public var keys: KeyChord
+    /// What the binding does when its chord is pressed.
     public var action: BindAction
 
+    /// Creates a binding that performs `action` when `keys` is pressed.
     public init(keys: KeyChord, action: BindAction) {
         self.keys = keys
         self.action = action
@@ -183,6 +210,8 @@ public struct KeyBind: Codable, Equatable, Sendable {
         case keys
     }
 
+    /// Decodes a binding whose action fields sit beside `keys` in the same
+    /// object.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         keys = try container.decode(KeyChord.self, forKey: .keys)
@@ -191,6 +220,7 @@ public struct KeyBind: Codable, Equatable, Sendable {
         action = try BindAction(from: decoder)
     }
 
+    /// Encodes `keys` and the action's fields into one flat object.
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(keys, forKey: .keys)

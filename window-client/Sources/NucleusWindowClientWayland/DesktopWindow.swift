@@ -4,6 +4,10 @@ public import NucleusAppHostProtocols
 public import NucleusWindowClientContracts
 package import WaylandClientDispatch
 
+/// A top-level application window: an `xdg_toplevel` surface on the desktop compositor.
+///
+/// Creating the window sets its title and application ID and commits the empty surface;
+/// the compositor answers with a configure delivered through `onEvent`.
 @MainActor
 public final class NucleusDesktopWindow {
     package let surface: WaylandProxy<WlSurfaceClient>
@@ -20,6 +24,8 @@ public final class NucleusDesktopWindow {
         NucleusPresentationFrameTimestamp()
     private var closed = false
 
+    /// Receives configures, close requests, and preferred-scale changes from the
+    /// compositor. A configure is acknowledged before it is delivered.
     public var onEvent: ((NucleusDesktopWindowEvent) -> Void)?
 
     init(
@@ -61,6 +67,8 @@ public final class NucleusDesktopWindow {
 
     isolated deinit {}
 
+    /// Destroy the window and its surface, cancelling any pending presentation frame.
+    /// Further calls do nothing.
     public func close() {
         guard !closed else { return }
         closed = true
@@ -78,6 +86,8 @@ public final class NucleusDesktopWindow {
         try? surface.destroy()
     }
 
+    /// Declare the window's visible content as the rectangle from the surface origin to
+    /// `width` by `height` logical pixels, and commit. Both must be positive.
     public func setContentGeometry(
         width: Int32,
         height: Int32
@@ -151,6 +161,10 @@ public final class NucleusDesktopWindow {
         }
     }
 
+    /// Ask the compositor for a frame callback and commit the surface. `completion` runs
+    /// once, on the main actor, with the frame time in monotonic-clock nanoseconds.
+    ///
+    /// Throws `protocolFailure` when the window is closed or a request is already pending.
     public func requestPresentationFrame(
         _ completion: @escaping @MainActor @Sendable (UInt64) -> Void
     ) throws(NucleusDesktopWindowError) {
@@ -170,6 +184,7 @@ public final class NucleusDesktopWindow {
         }
     }
 
+    /// Drop the pending presentation frame request so its completion never runs.
     public func cancelPresentationFrame() {
         presentationFrameCompletion = nil
         presentationFrameCallback = nil
@@ -259,6 +274,7 @@ extension NucleusDesktopWindow:
     WpFractionalScaleV1Events
 {}
 
+/// A popup surface, such as a menu, anchored to a rectangle within a parent window.
 @MainActor
 public final class NucleusDesktopPopup {
     private let surface: WaylandProxy<WlSurfaceClient>
@@ -270,6 +286,8 @@ public final class NucleusDesktopPopup {
         ) = (0, 0, 0, 0)
     private var closed = false
 
+    /// Receives the compositor's placement configures and the popup's dismissal. A
+    /// configure is acknowledged before it is delivered.
     public var onEvent: ((NucleusDesktopPopupEvent) -> Void)?
 
     init(
@@ -310,6 +328,7 @@ public final class NucleusDesktopPopup {
 
     isolated deinit {}
 
+    /// Destroy the popup and its surface. Further calls do nothing.
     public func close() {
         guard !closed else { return }
         closed = true

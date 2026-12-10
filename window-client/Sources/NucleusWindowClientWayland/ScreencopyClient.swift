@@ -8,6 +8,7 @@
 package import WaylandClientDispatch
 package import WaylandProtocolTypes
 
+/// Requests captures of output contents over `zwlr_screencopy_manager_v1`.
 @MainActor
 @safe public final class NucleusDesktopScreencopyClient {
     private let manager: WaylandProxy<ZwlrScreencopyManagerV1Client>

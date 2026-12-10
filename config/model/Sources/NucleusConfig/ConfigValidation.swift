@@ -5,6 +5,8 @@
 /// user believes they changed, so out-of-range values are reported rather than
 /// quietly corrected — the clamp still happens, but it is not a secret.
 extension NucleusConfiguration {
+    /// Returns every setting whose value decoded but lies outside the range the
+    /// runtime accepts, or an empty array when every value is in range.
     public func validate() -> [ConfigValidationIssue] {
         var issues: [ConfigValidationIssue] = []
         input.validate(into: &issues)
@@ -36,16 +38,27 @@ extension ShellPreferences {
     }
 }
 
+/// One setting whose value decoded but lies outside the range the runtime
+/// accepts.
 public struct ConfigValidationIssue: Equatable, Sendable {
+    /// How the runtime treats an out-of-range value.
     public enum Severity: Equatable, Sendable {
+        /// The value cannot take effect.
         case error
+        /// The runtime clamps the value into range.
         case warning
     }
 
+    /// Whether the value cannot take effect or is clamped.
     public var severity: Severity
+    /// The accepted range in words, such as `must be between -1 and 1;
+    /// clamped`.
     public var message: String
+    /// The file keys leading to the setting, such as `["input", "mouse",
+    /// "accel_speed"]`.
     public var keyPath: [String]
 
+    /// Creates an issue for the setting at `keyPath`.
     public init(
         severity: Severity,
         message: String,

@@ -21,6 +21,8 @@ package struct NucleusDesktopToplevel: Identifiable, Sendable {
     package var fullscreen: Bool = false
 }
 
+/// Tracks every toplevel window the compositor exposes over
+/// `zwlr_foreign_toplevel_manager_v1`, for taskbars and window switchers.
 @MainActor
 @safe public final class NucleusDesktopForeignToplevelManager {
     private let manager: WaylandProxy<ZwlrForeignToplevelManagerV1Client>

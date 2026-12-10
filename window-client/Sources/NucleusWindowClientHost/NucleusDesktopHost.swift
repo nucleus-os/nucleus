@@ -4,7 +4,7 @@ public import NucleusAppHostProtocols
 import NucleusDiagnostics
 package import NucleusLinuxReactor
 package import NucleusRenderModel
-import NucleusTextBackend
+internal import NucleusTextBackend
 package import NucleusUI
 public import NucleusWindowClientContracts
 package import NucleusWindowClientRender
