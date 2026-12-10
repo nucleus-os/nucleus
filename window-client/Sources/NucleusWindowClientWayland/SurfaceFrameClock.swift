@@ -86,9 +86,11 @@ package final class NucleusSurfaceFrameClock: PresentationClock {
 
     /// The present about to commit takes the tick: queue a frame request and
     /// a presentation feedback request on the surface's pending state, so the
-    /// present's own commit carries both.
-    package func willPresent() {
-        let presentingTarget = grid.target(tickedAt: now())
+    /// present's own commit carries both. The feedback measures the frame
+    /// against `targetNanoseconds`, the presentation it was rendered for.
+    package func willPresent(aimingAt targetNanoseconds: UInt64?) {
+        var presentingTarget = grid.target(tickedAt: now())
+        if let targetNanoseconds { presentingTarget.presentationNanoseconds = targetNanoseconds }
         let input = pendingInput
         pendingInput.removeAll()
         isDue = false

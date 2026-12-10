@@ -56,17 +56,12 @@ verification below.
 These execute first, in this order: each fixes a defect class the Ubuntu
 developer machine checks exposed, and later platform work builds on them.
 
-1. Phase 5 of the [presentation clock plan](presentation-clock-plan.md): one
-   frame lifecycle. Each output's clock latches client commits at its repaint
-   deadline on that owner; the compositor's window scene becomes model events
-   and layout transactions on that latch; client scenes run one frame order
-   with frame-aligned input.
-2. Phases 6 and 7 of the presentation clock plan: FIFO and commit timing for
-   clients, then the durable contract.
-3. The [structural resource lifetime plan](structural-resource-lifetime-plan.md):
+1. Phase 7 of the [presentation clock plan](presentation-clock-plan.md): the
+   durable contract.
+2. The [structural resource lifetime plan](structural-resource-lifetime-plan.md):
    every resource retains its parent, and teardown reduces to protocol
    actions.
-4. The [session consolidation plan](session-consolidation-plan.md): the Linux
+3. The [session consolidation plan](session-consolidation-plan.md): the Linux
    session as `nucleus session`, the compositor, the shell, and the PAM
    helper, with configuration and control in the session process and bounded
    relaunch.

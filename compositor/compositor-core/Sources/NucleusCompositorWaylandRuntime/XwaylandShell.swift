@@ -75,9 +75,16 @@ extension XwaylandShellManager: XwaylandShellV1Requests {
         self.surface = surface
         self.host = host
     }
-    func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool) {
-        guard let pending = pendingSerial else { return }
-        pendingSerial = nil
+    func captureCommitState(_ surface: WlSurface) -> SurfaceRoleState {
+        defer { pendingSerial = nil }
+        return .xwaylandSurface(serial: pendingSerial)
+    }
+
+    func roleSurfaceCommit(
+        _ surface: WlSurface, isInitial: Bool, state: SurfaceRoleState
+    ) {
+        guard case .xwaylandSurface(let committedSerial) = state, let pending = committedSerial
+        else { return }
         if serialCommitted {
             resource.postError(
                 .alreadyAssociated,

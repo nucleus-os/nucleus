@@ -55,6 +55,8 @@ enum SurfaceAuxKind: Hashable {
     case kdeBlur
     case backgroundEffect
     case syncobj
+    case fifo
+    case commitTimer
 }
 
 @MainActor
@@ -122,13 +124,17 @@ struct SurfacePendingState {
     var viewportDestinationSet = false
     var alphaMultiplier: UInt32 = .max
     var alphaMultiplierSet = false
+    var constraints = ContentUpdateConstraints()
 
     mutating func capture(
         commitID: UInt64,
         isInitial: Bool,
         syncAcquire: SyncPoint?,
         syncRelease: SyncPoint?,
-        effects: [() -> Void]
+        effects: [() -> Void],
+        roleState: SurfaceRoleState,
+        topology: SubsurfaceTopologyUpdate,
+        descendants: [SurfaceDescendantUpdate]
     ) -> SurfaceTransaction {
         let transaction = SurfaceTransaction(
             commitID: commitID,
@@ -154,7 +160,11 @@ struct SurfacePendingState {
             auxAlphaMultiplierSet: alphaMultiplierSet,
             syncAcquire: syncAcquire,
             syncRelease: syncRelease,
-            effects: effects)
+            effects: effects,
+            roleState: roleState,
+            topology: topology,
+            descendants: descendants,
+            constraints: constraints)
 
         bufferAttached = false
         buffer = nil
@@ -170,6 +180,7 @@ struct SurfacePendingState {
         viewportSourceSet = false
         viewportDestinationSet = false
         alphaMultiplierSet = false
+        constraints = ContentUpdateConstraints()
         return transaction
     }
 }

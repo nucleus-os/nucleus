@@ -150,10 +150,13 @@ package final class Desktop<Backend: OutputBackend> {
         // The latch: layout transactions that are ready apply, and the scene
         // publishes what changed since the last frame, once for every output
         // composing now.
-        wayland.latchScene(nowNs: nowNs)
+        wayland.latchScene(nowNs: nowNs, targets: presentations)
         backend.setLockComposition(wayland.sessionLockComposition())
         prepare(backend)
         let submitted = backend.renderOutputs(presentations)
+        // The frames sampled their content: what the latch held applies for
+        // the next one.
+        wayland.finishContentLatch(nowNs: nowNs, targets: presentations)
         if traceFrameDemand {
             logRuntime(
                 "frame-demand: outputs=\(presentations.keys.sorted()) submitted=\(submitted)")

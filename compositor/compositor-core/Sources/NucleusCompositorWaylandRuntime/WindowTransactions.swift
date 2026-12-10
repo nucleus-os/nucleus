@@ -253,10 +253,14 @@ final class WindowTransactions {
 }
 
 extension RouterHost {
-    /// Apply the layout transactions ready at `nowNs`, then publish the scene.
-    /// A transaction still waiting keeps a wake armed for its timeout on every
-    /// output, so the latch comes even when nothing else redraws.
-    func latchScene(nowNs: UInt64) {
+    /// Apply the content updates and layout transactions ready at `nowNs`,
+    /// then publish the scene. `targets` holds the presentation each output
+    /// composing now aims at. A transaction still waiting keeps a wake armed
+    /// for its timeout on every output, so the latch comes even when nothing
+    /// else redraws. Once the outputs have sampled the frame,
+    /// `finishContentLatch` releases what the latch held.
+    func latchScene(nowNs: UInt64, targets: [UInt64: UInt64]) {
+        runtime?.compositor.latchContentUpdates(ContentLatch(nowNs: nowNs, targets: targets))
         for applied in transactions.latch(nowNs: nowNs) {
             guard let window = server.window(id: applied.windowID) else { continue }
             window.setFrame(applied.frame, motion: applied.animated ? .animated : .immediate)
@@ -269,5 +273,12 @@ extension RouterHost {
             for display in server.layout.displays { display.wake(atNanoseconds: deadline) }
         }
         feeder?.flush()
+    }
+
+    /// The outputs composing at the latch sampled their frames: the content
+    /// they latched is active for the refresh, so its FIFO barriers clear,
+    /// and the updates they held apply for the next frame.
+    func finishContentLatch(nowNs: UInt64, targets: [UInt64: UInt64]) {
+        runtime?.compositor.finishContentLatch(ContentLatch(nowNs: nowNs, targets: targets))
     }
 }

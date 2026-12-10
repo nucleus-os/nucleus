@@ -391,7 +391,7 @@ final class InputPopupSurfaceV2: ZwpInputPopupSurfaceV2Requests,
         resource.destroy()
     }
 
-    func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool) {}
+    func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool, state: SurfaceRoleState) {}
 
     func roleSurfaceDestroyed(_ surface: WlSurface) {
         self.surface = nil

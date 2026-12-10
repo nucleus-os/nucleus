@@ -1,6 +1,6 @@
 # Presentation clock plan
 
-Status: active. Phases 1 through 5 are complete, and Phase 6 is next.
+Status: active. Phases 1 through 6 are complete, and Phase 7 is next.
 
 ## Invariant
 
@@ -722,35 +722,66 @@ scene author against the real retained store, on virtual outputs:
 - **Latency.** Latency reported for a key press runs from its timestamp to
   the feedback of the frame that shows it.
 
-## Phase 6 — FIFO and commit timing
+## Phase 6 — FIFO and commit timing (complete)
 
 The compositor implements `wp_fifo_manager_v1` and
 `wp_commit_timing_manager_v1` on the latch model of Phase 5.
 
-- **Third-party clients.**
-  - A commit carrying `wait_barrier` waits until a presentation of an output
-    that shows the surface clears the barrier, and once a second while the
-    surface is shown nowhere.
-  - A commit with `set_timestamp` applies at the first refresh at or after
-    its timestamp on an output that shows it.
-  - Queued commits apply in order, within the protocol's per-surface limits.
-- **Nucleus clients.** A window-client present carries `set_timestamp` with
-  its frame's target when the compositor offers commit timing. A frame
-  finished early then waits for the presentation its animations were sampled
-  for.
+- **Content updates.** Each commit captures one content update: its buffer
+  and surface state, its role state (xdg geometry and the configure it
+  acknowledges, layer-surface state, the Xwayland serial), its subsurface
+  stack, and the cached updates of its synchronized children. An update
+  applies whole, whenever it applies, so a queued update never reads state
+  committed after it.
+- **The queue.** A surface's updates apply in order. One that waits on the
+  FIFO barrier or a commit timestamp holds itself and every update behind
+  it; past sixteen held updates the oldest applies regardless.
+- **Barriers.** An update with `set_barrier` sets the barrier when it
+  applies. The barrier clears once the outputs composing at a latch have
+  sampled a frame that shows the surface, so the update after it shows in
+  the next frame and never replaces content no refresh showed. A surface
+  shown nowhere clears its barrier once a second.
+- **Timestamps.** A stamped update applies at the first latch whose frame,
+  on an output showing the surface, aims at or after its timestamp less a
+  quarter refresh, or between latches once the next frame such an output
+  can make does. A surface shown nowhere applies it when its time comes.
+- **Frame callbacks.** A frame composed after a callback's update applied
+  takes the callback, and its presentation completes it; a frame composed
+  before cannot, and a frame that never presents hands it on. A FIFO driver
+  now gets its next tick only once the frame showing its last commit has
+  presented.
+- **Nucleus clients.** A window-client or Android present carries its
+  frame's target through `VK_EXT_present_timing`, an optional device
+  capability, presenting at the nearest refresh to the target. The Vulkan
+  driver owns the surface's commits, so the client never creates its own
+  `wp_commit_timer_v1`: the driver turns the target into the commit
+  timestamp. A swapchain whose clock is not `CLOCK_MONOTONIC` calibrates
+  its present-stage clock against it at each present. Each output logs
+  whether it presents at its targets.
 - **The boundary.** The
   [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md)
-  moves both protocols into the supported contract, and the production
-  registry test changes with it.
+  lists both protocols in the supported contract, and the production
+  registry test advertises them.
 
-Gate: conformance and hostile-client tests covering:
+Gate evidence:
 
-- barriers held and released by presentation;
-- a hidden surface's barrier clearing at the fallback rate;
-- timestamps in the past, future, and far future;
-- queue limits;
-- destruction mid-queue;
-- a Nucleus client's early frame presenting at its target.
+- Conformance and hostile-client tests in `PresentationTimingTests` cover
+  barriers held and released, each frame sampling the update its barrier
+  admitted, a FIFO driver's frame committed after its predecessor presented
+  showing in the next frame, a hidden surface's barrier clearing after a
+  second, timestamps in the past, just past a refresh, in the future, and
+  far in the future, a hidden surface's timestamp, the queue limit,
+  destruction mid-queue, a parent carrying its child's update, and each
+  protocol error. `FrameCallbackVisibilityTests` covers a frame composed
+  before a callback's commit leaving it for the next, and a discarded frame
+  returning the callbacks it took.
+- On the RTX 4070 Ti (NVIDIA 620.73.04), every window-client surface logs
+  that it presents at its target. NVIDIA reports only its present-stage
+  clock, which the presenter calibrates. Each present reaches the
+  compositor as an empty commit waiting on the barrier and a buffer commit
+  that sets it, stamped 40 ns before the frame's target. The `gpu-drm` lane,
+  including the grid-sampling tests, passes with FIFO and commit timing
+  advertised.
 
 ## Phase 7 — The durable contract
 

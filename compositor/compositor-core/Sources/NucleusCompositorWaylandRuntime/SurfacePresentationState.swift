@@ -4,8 +4,11 @@ import WaylandServerC
 import WaylandServerDispatch
 
 /// A surface's two presentation contracts. Frame callbacks follow visibility:
-/// they wait on the surface until an output presents a frame that shows it,
-/// whatever commit that frame sampled. Presentation feedback is exact-content:
+/// they wait on the surface until an output composes a frame that shows it,
+/// whatever commit that frame sampled, and complete when that frame
+/// presents. A frame composed before a callback's commit applied cannot
+/// complete it: its presentation says nothing about when the client's next
+/// frame can show. Presentation feedback is exact-content:
 /// it belongs to the commit it was requested with and reports only that
 /// commit's presentation, or its discard.
 @MainActor
@@ -33,6 +36,10 @@ import WaylandServerDispatch
     /// Callbacks from every applied commit, waiting for a frame that shows
     /// the surface.
     private var pendingFrameCallbacks: [WaylandResourceReference<WlCallbackServer>] = []
+    /// Callbacks a composed frame took, by its submission, waiting for it to
+    /// present.
+    private var submittedFrameCallbacks: [UInt64: [WaylandResourceReference<WlCallbackServer>]] =
+        [:]
     private(set) var currentCommitID: UInt64 = 0
     private(set) var completedFrameCallbacks = 0
 
@@ -60,13 +67,19 @@ import WaylandServerDispatch
         commits[commitID] = CommitResources(feedbacks: feedbacks)
     }
 
-    var hasPendingFrameCallbacks: Bool { !pendingFrameCallbacks.isEmpty }
-
-    /// An output presented a frame that showed the surface: complete every
-    /// pending frame callback with the frame's time.
-    func completeFrameCallbacks(timeMs: UInt32) {
-        let callbacks = pendingFrameCallbacks
+    /// An output composed a frame that shows the surface: the frame takes
+    /// every pending callback, which its presentation completes.
+    func takeFrameCallbacks(submissionID: UInt64) {
+        guard !pendingFrameCallbacks.isEmpty else { return }
+        submittedFrameCallbacks[submissionID, default: []] += pendingFrameCallbacks
         pendingFrameCallbacks.removeAll()
+    }
+
+    /// The frame `submissionID` presented: complete the callbacks it took
+    /// with the frame's time.
+    func completeFrameCallbacks(submissionID: UInt64, timeMs: UInt32) {
+        guard let callbacks = submittedFrameCallbacks.removeValue(forKey: submissionID)
+        else { return }
         for callback in callbacks {
             guard callback.handle.sendDone(callback_data: timeMs) else { continue }
             callback.destroy()
@@ -140,6 +153,14 @@ import WaylandServerDispatch
         storeOrRemove(resources, commitID: commitID)
     }
 
+    /// The frame `submissionID` will never present: the callbacks it took
+    /// wait for the next frame that shows the surface.
+    func returnFrameCallbacks(submissionID: UInt64) {
+        guard let callbacks = submittedFrameCallbacks.removeValue(forKey: submissionID)
+        else { return }
+        pendingFrameCallbacks = callbacks + pendingFrameCallbacks
+    }
+
     func discard(commitID: UInt64, submissionID: UInt64) {
         guard var resources = commits[commitID],
             resources.sampledSubmissionIDs.remove(submissionID) != nil
@@ -149,10 +170,11 @@ import WaylandServerDispatch
     }
 
     func destroyAll() {
-        for callback in pendingFrameCallbacks {
+        for callback in pendingFrameCallbacks + submittedFrameCallbacks.values.joined() {
             callback.destroy()
         }
         pendingFrameCallbacks.removeAll()
+        submittedFrameCallbacks.removeAll()
         for resources in commits.values {
             for feedback in resources.feedbacks {
                 feedback.handle.sendDiscarded()

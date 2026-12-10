@@ -3,10 +3,20 @@ enum XdgConfigureLedgerError: Error, Equatable {
 }
 
 /// Ordered configure/ack/commit state for one xdg_surface.
+///
+/// An `ack_configure` is double-buffered: the commit after it carries the
+/// acknowledgement in its content update, and the acknowledgement applies
+/// when that update does. A buffered update consumes the configure applied
+/// with it or before it.
 @MainActor
 final class XdgConfigureLedger {
     private(set) var outstanding: [XdgConfigureRecord] = []
-    private(set) var acknowledged: XdgConfigureRecord?
+    /// Acknowledged since the last commit; the next commit takes it.
+    private var pendingAcknowledgement: XdgConfigureRecord?
+    /// The latest acknowledgement any commit took, applied or still queued.
+    private var latestAcknowledgement: XdgConfigureRecord?
+    /// Applied with an update, and not yet consumed by a buffer.
+    private(set) var applied: XdgConfigureRecord?
     private(set) var lastConsumed: XdgConfigureRecord?
 
     func append(_ record: XdgConfigureRecord) {
@@ -15,7 +25,9 @@ final class XdgConfigureLedger {
 
     func contains(serial: XdgConfigureSerial) -> Bool {
         outstanding.contains { $0.serial == serial }
-            || acknowledged?.serial == serial
+            || pendingAcknowledgement?.serial == serial
+            || latestAcknowledgement?.serial == serial
+            || applied?.serial == serial
             || lastConsumed?.serial == serial
     }
 
@@ -29,21 +41,35 @@ final class XdgConfigureLedger {
         else {
             throw .invalidSerial
         }
-        acknowledged = outstanding[index]
+        pendingAcknowledgement = outstanding[index]
         outstanding.removeFirst(index + 1)
     }
 
+    /// The acknowledgement a commit's content update carries.
+    func takePendingAcknowledgement() -> XdgConfigureRecord? {
+        defer { pendingAcknowledgement = nil }
+        if let pendingAcknowledgement { latestAcknowledgement = pendingAcknowledgement }
+        return pendingAcknowledgement
+    }
+
+    /// An update carrying `record` applied.
+    func apply(_ record: XdgConfigureRecord?) {
+        if let record { applied = record }
+    }
+
+    /// A buffered update applied: it consumes the applied acknowledgement.
     @discardableResult
-    func consumeAcknowledged() -> XdgConfigureRecord? {
-        guard let acknowledged else { return nil }
-        self.acknowledged = nil
-        lastConsumed = acknowledged
-        return acknowledged
+    func consumeApplied() -> XdgConfigureRecord? {
+        guard let applied else { return nil }
+        self.applied = nil
+        lastConsumed = applied
+        return applied
     }
 
     func resetForUnmap() {
         outstanding.removeAll(keepingCapacity: true)
-        acknowledged = nil
+        applied = nil
         lastConsumed = nil
+        latestAcknowledgement = nil
     }
 }

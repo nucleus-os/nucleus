@@ -263,7 +263,7 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
         return true
     }
 
-    func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool) {
+    func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool, state: SurfaceRoleState) {
         manager?.surfaceMapped(surface, output: output)
     }
 

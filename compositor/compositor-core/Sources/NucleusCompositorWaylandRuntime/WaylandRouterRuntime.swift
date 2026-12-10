@@ -94,6 +94,8 @@ package final class WaylandRouterRuntime {
         let presentation = WpPresentation()
         let dmabuf = ZwpLinuxDmabuf()
         let syncobj = WpLinuxDrmSyncobjManager()
+        let fifo = WpFifoManager()
+        let commitTiming = WpCommitTimingManager()
         let screencopy = ScreencopyManager()
         let gamma = ZwlrGammaControlManager()
         let dataDevice = WlDataDeviceManager(
@@ -230,6 +232,12 @@ package final class WaylandRouterRuntime {
         router.addGlobal(
             WpViewporterServer.global(
                 implementation: viewporter))
+        router.addGlobal(
+            WpFifoManagerV1Server.global(
+                implementation: fifo))
+        router.addGlobal(
+            WpCommitTimingManagerV1Server.global(
+                implementation: commitTiming))
         router.addGlobal(
             WpFractionalScaleManagerV1Server.global(
                 implementation: fractionalScale))

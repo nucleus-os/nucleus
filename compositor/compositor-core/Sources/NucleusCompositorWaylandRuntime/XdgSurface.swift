@@ -112,6 +112,15 @@ import WaylandServerDispatch
 
     // MARK: WlSurfaceRole
 
+    func captureCommitState(_ surface: WlSurface) -> SurfaceRoleState {
+        defer { pendingWindowGeometrySet = false }
+        return .xdgSurface(
+            XdgSurfaceCommitState(
+                windowGeometryChanged: pendingWindowGeometrySet,
+                windowGeometry: pendingWindowGeometry,
+                acknowledgement: configureLedger.takePendingAcknowledgement()))
+    }
+
     func validateSurfaceCommit(
         _ surface: WlSurface,
         context: SurfaceRoleCommitContext
@@ -131,7 +140,8 @@ import WaylandServerDispatch
                     "popup must be adopted by a valid parent before mapping")
             return false
         }
-        guard configureLedger.acknowledged != nil else {
+        let state = context.roleState.xdgSurface
+        guard state?.acknowledgement ?? configureLedger.applied != nil else {
             resource.postError(
                 .unconfiguredBuffer,
                 message:
@@ -141,11 +151,15 @@ import WaylandServerDispatch
         return true
     }
 
-    func roleSurfaceCommit(_ surface: WlSurface, isInitial _: Bool) {
-        if pendingWindowGeometrySet {
-            windowGeometry = clampedWindowGeometry(
-                pendingWindowGeometry, surface: surface)
-            pendingWindowGeometrySet = false
+    func roleSurfaceCommit(
+        _ surface: WlSurface, isInitial _: Bool, state: SurfaceRoleState
+    ) {
+        if let state = state.xdgSurface {
+            if state.windowGeometryChanged {
+                windowGeometry = clampedWindowGeometry(
+                    state.windowGeometry, surface: surface)
+            }
+            configureLedger.apply(state.acknowledgement)
         }
         if !surface.hasCurrentBuffer {
             if mapped {
@@ -171,7 +185,7 @@ import WaylandServerDispatch
             }
             return
         }
-        _ = configureLedger.consumeAcknowledged()
+        configureLedger.consumeApplied()
         mapped = true
         if let toplevel, let consumed = lastConsumedConfigure {
             shell.delegate?.toplevelDidCommit(
@@ -316,6 +330,21 @@ extension XdgSurface: XdgSurfaceRequests {
                     "configure serial was not outstanding on this xdg_surface")
             return
         }
+    }
+}
+
+/// The xdg_surface state one content update carries.
+struct XdgSurfaceCommitState {
+    let windowGeometryChanged: Bool
+    let windowGeometry: WlRect?
+    /// The configure acknowledged since the previous commit.
+    let acknowledgement: XdgConfigureRecord?
+}
+
+extension SurfaceRoleState {
+    fileprivate var xdgSurface: XdgSurfaceCommitState? {
+        if case .xdgSurface(let state) = self { return state }
+        return nil
     }
 }
 

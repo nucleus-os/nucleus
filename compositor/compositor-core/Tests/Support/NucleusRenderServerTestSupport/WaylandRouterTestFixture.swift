@@ -141,13 +141,19 @@ package final class WaylandRouterTestFixture {
     /// each output whose deadline comes, as the render loop does.
     package func run(untilNanoseconds nanoseconds: UInt64) {
         while true {
+            desktop.wayland.serviceContentUpdates(nowNs: desktop.backend.nowNs)
             desktop.collectFrameDemand()
-            let next = [desktop.nextTickNs(), desktop.backend.nextFlipNs()].compactMap { $0 }.min()
+            let next = [
+                desktop.nextTickNs(), desktop.backend.nextFlipNs(),
+                desktop.wayland.nextContentDeadlineNs(),
+            ].compactMap { $0 }.min()
             guard let next, next <= nanoseconds else {
                 desktop.backend.advance(toNanoseconds: nanoseconds)
+                desktop.wayland.serviceContentUpdates(nowNs: nanoseconds)
                 return
             }
             desktop.backend.advance(toNanoseconds: next)
+            desktop.wayland.serviceContentUpdates(nowNs: next)
             desktop.renderDueOutputs()
         }
     }
@@ -159,6 +165,7 @@ package final class WaylandRouterTestFixture {
     @discardableResult
     package func serveFrames() -> Bool {
         desktop.backend.advanceToMonotonicNow()
+        desktop.wayland.serviceContentUpdates(nowNs: desktop.backend.nowNs)
         desktop.collectFrameDemand()
         return desktop.renderDueOutputs()
     }

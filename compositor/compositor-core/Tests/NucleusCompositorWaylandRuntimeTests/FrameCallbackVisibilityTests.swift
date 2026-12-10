@@ -145,17 +145,38 @@ private final class FrameCallbackScene {
     /// clock and the page flip do, and returns what the client received.
     @discardableResult
     func presentFrame(on outputID: UInt64, sampling iosurfaceIDs: [UInt64] = []) -> [WireMessage] {
+        let submissionID = submitFrame(on: outputID, sampling: iosurfaceIDs)
+        return present(submissionID, on: outputID)
+    }
+
+    /// Composes and submits one frame on `outputID`, and returns its
+    /// submission, which has not presented.
+    func submitFrame(on outputID: UInt64, sampling iosurfaceIDs: [UInt64] = []) -> UInt64 {
         clock += 16_666_666
         let submissionID = nextSubmissionID
         nextSubmissionID += 1
-        graph.host.latchScene(nowNs: clock)
+        graph.host.latchScene(nowNs: clock, targets: [outputID: clock])
         runtime.compositor.submitFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
             sampledIOSurfaceIDs: iosurfaceIDs,
             shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
+        graph.host.finishContentLatch(nowNs: clock, targets: [outputID: clock])
+        return submissionID
+    }
+
+    /// The submitted frame `submissionID` presents, as its page flip
+    /// completes; returns what the client received.
+    func present(_ submissionID: UInt64, on outputID: UInt64) -> [WireMessage] {
         runtime.compositor.presentSubmittedFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
             timestampNs: clock, refreshNs: 16_666_666, sequence: submissionID, flags: 0)
+        return client.drainEvents()
+    }
+
+    /// The submitted frame `submissionID` will never present.
+    func discard(_ submissionID: UInt64, on outputID: UInt64) -> [WireMessage] {
+        runtime.compositor.discardSubmittedFrames(
+            outputID: outputID, outputGeneration: 1, submissionID: submissionID)
         return client.drainEvents()
     }
 
@@ -186,6 +207,33 @@ struct FrameCallbackVisibilityTests {
         let callback = scene.requestFrame(wire)
         #expect(scene.redrawQueued(on: FrameCallbackScene.leftOutput))
         #expect(!scene.redrawQueued(on: FrameCallbackScene.rightOutput))
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    /// A frame composed before a callback's commit applied cannot show what
+    /// that commit drew, so its presentation leaves the callback for the
+    /// next frame.
+    @Test func aFrameComposedBeforeTheCallbacksCommitLeavesItForTheNext() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        scene.presentFrame(on: FrameCallbackScene.leftOutput)
+
+        let composed = scene.submitFrame(on: FrameCallbackScene.leftOutput)
+        let callback = scene.requestFrame(wire)
+        #expect(!done(scene.present(composed, on: FrameCallbackScene.leftOutput), callback))
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    /// A frame that took a callback and then never presents hands it to the
+    /// next frame that shows the surface.
+    @Test func aDiscardedFrameReturnsTheCallbacksItTook() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let callback = scene.requestFrame(wire)
+        let lost = scene.submitFrame(on: FrameCallbackScene.leftOutput)
+        #expect(!done(scene.discard(lost, on: FrameCallbackScene.leftOutput), callback))
         #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
     }
 

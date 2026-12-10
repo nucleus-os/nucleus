@@ -123,6 +123,46 @@ package import VulkanC
     return required.allSatisfy(available.contains)
 }
 
+/// The extensions `VK_EXT_present_timing` needs on `physicalDevice`, when it
+/// offers them and the features to present at an absolute time; empty
+/// otherwise. Present timing is a capability, not a requirement: a device
+/// without it presents each frame as soon as it is ready.
+@unsafe private func presentTimingExtensions(
+    physicalDevice: VkPhysicalDevice,
+    dispatch: VK.InstanceDispatch,
+    enumerate: (
+        _ count: UnsafeMutablePointer<UInt32>, _ out: UnsafeMutablePointer<VkExtensionProperties>?
+    ) -> VkResult
+) -> [String] {
+    guard let properties = unsafe VkEnumerate.array(enumerate),
+        let getFeatures = unsafe dispatch.vkGetPhysicalDeviceFeatures2
+    else { return [] }
+    let available = unsafe Set(properties.map(extensionName))
+    guard available.contains(VK.Ext.extPresentTiming), available.contains(VK.Ext.khrPresentId2)
+    else { return [] }
+    // Calibration maps a swapchain's own time domain to the monotonic clock
+    // frame targets are on.
+    guard available.contains(VK.Ext.khrCalibratedTimestamps) else { return [] }
+    var presentId2 = unsafe VkPhysicalDevicePresentId2FeaturesKHR()
+    unsafe presentId2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR
+    var timing = unsafe VkPhysicalDevicePresentTimingFeaturesEXT()
+    unsafe timing.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT
+    var features = unsafe VkPhysicalDeviceFeatures2()
+    unsafe features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2
+    let supported = withUnsafeMutablePointer(to: &presentId2) { id2 in
+        withUnsafeMutablePointer(to: &timing) { timingPointer in
+            unsafe timingPointer.pointee.pNext = UnsafeMutableRawPointer(id2)
+            unsafe features.pNext = UnsafeMutableRawPointer(timingPointer)
+            unsafe getFeatures(physicalDevice, &features)
+            return unsafe timingPointer.pointee.presentTiming != 0
+                && timingPointer.pointee.presentAtAbsoluteTime != 0
+                && id2.pointee.presentId2 != 0
+        }
+    }
+    return supported
+        ? [VK.Ext.extPresentTiming, VK.Ext.khrPresentId2, VK.Ext.khrCalibratedTimestamps] : []
+}
+
 @unsafe private func supportsFeatures(
     physicalDevice: VkPhysicalDevice,
     dispatch: VK.InstanceDispatch,
@@ -282,6 +322,10 @@ package import VulkanC
         package var physicalDevice: VkPhysicalDevice
         package var graphicsQueueFamily: UInt32
         package var identity: VulkanDeviceIdentity
+        /// The extensions present timing needs, when the device presents at
+        /// an absolute time; empty otherwise. Device creation enables them
+        /// with their features.
+        package var presentTimingExtensions: [String] = []
     }
 
     /// Pick the first physical device satisfying the complete Nucleus contract.
@@ -354,9 +398,16 @@ package import VulkanC
                     let identity = unsafe VulkanDeviceIdentity.query(
                         physicalDevice: device, dispatch: dispatch)
                 else { break }
+                let presentTiming =
+                    contract.requiresSwapchainMaintenance1
+                    ? unsafe presentTimingExtensions(
+                        physicalDevice: device, dispatch: dispatch,
+                        enumerate: { count, out in
+                            unsafe enumerateExtensions(device, nil, count, out)
+                        }) : []
                 return unsafe PhysicalSelection(
                     physicalDevice: device, graphicsQueueFamily: familyIndex,
-                    identity: identity)
+                    identity: identity, presentTimingExtensions: presentTiming)
             }
         }
         return nil
@@ -383,11 +434,20 @@ package import VulkanC
             unsafe queueInfo.queueCount = 1
             unsafe queueInfo.pQueuePriorities = unsafe priorityPtr
 
+            let presentTiming = !selection.presentTimingExtensions.isEmpty
+            var presentId2 = unsafe VkPhysicalDevicePresentId2FeaturesKHR()
+            unsafe presentId2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_2_FEATURES_KHR
+            unsafe presentId2.presentId2 = 1
+            var timing = unsafe VkPhysicalDevicePresentTimingFeaturesEXT()
+            unsafe timing.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_TIMING_FEATURES_EXT
+            unsafe timing.presentTiming = 1
+            unsafe timing.presentAtAbsoluteTime = 1
             withUnsafePointer(to: &queueInfo) { queuePtr in
                 unsafe withRequiredFeatureEnableChain(
                     contract: contract
                 ) { featuresPtr in
-                    unsafe withCStringArray(contract.deviceExtensions) { extPtr, extCount in
+                    let extensions = contract.deviceExtensions + selection.presentTimingExtensions
+                    unsafe withCStringArray(extensions) { extPtr, extCount in
                         var ci = unsafe VkDeviceCreateInfo()
                         unsafe ci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO
                         unsafe ci.pNext = unsafe UnsafeRawPointer(featuresPtr)
@@ -396,11 +456,25 @@ package import VulkanC
                         unsafe ci.enabledExtensionCount = extCount
                         unsafe ci.ppEnabledExtensionNames = unsafe extPtr
 
-                        var device: VkDevice? = nil
-                        if unsafe createFn(selection.physicalDevice, &ci, nil, &device)
-                            == VK_SUCCESS
-                        {
-                            unsafe created = unsafe device
+                        // Present timing's features chain ahead of the
+                        // required ones when the device has them.
+                        func create() {
+                            var device: VkDevice? = nil
+                            if unsafe createFn(selection.physicalDevice, &ci, nil, &device)
+                                == VK_SUCCESS
+                            {
+                                unsafe created = unsafe device
+                            }
+                        }
+                        guard presentTiming else { return create() }
+                        withUnsafeMutablePointer(to: &presentId2) { id2 in
+                            unsafe id2.pointee.pNext = UnsafeMutableRawPointer(
+                                mutating: UnsafeRawPointer(featuresPtr))
+                            withUnsafeMutablePointer(to: &timing) { timingPointer in
+                                unsafe timingPointer.pointee.pNext = UnsafeMutableRawPointer(id2)
+                                unsafe ci.pNext = UnsafeRawPointer(timingPointer)
+                                create()
+                            }
                         }
                     }
                 }

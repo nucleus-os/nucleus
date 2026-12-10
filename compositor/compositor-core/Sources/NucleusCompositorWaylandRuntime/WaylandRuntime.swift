@@ -242,13 +242,33 @@ package final class WaylandRuntime {
 
     // MARK: - Per-frame authoring + presentation
 
-    /// The latch, at `nowNs`, ahead of composing outputs whose repaint
-    /// deadline came: every layout transaction that is ready applies, so the
-    /// windows it changes move in the same publication, and the scene feeder
-    /// publishes everything that changed since the last latch. Animation runs
-    /// in the renderer from there; nothing here re-authors a window per frame.
-    package func latchScene(nowNs: UInt64) {
-        host.latchScene(nowNs: nowNs)
+    /// The latch, at `nowNs`, ahead of composing the outputs in `targets`,
+    /// each aimed at its presentation: every queued content update and
+    /// layout transaction that is ready applies, so what it changes shows in
+    /// the same publication, and the scene feeder publishes everything that
+    /// changed since the last latch. Animation runs in the renderer from
+    /// there; nothing here re-authors a window per frame.
+    package func latchScene(nowNs: UInt64, targets: [UInt64: UInt64]) {
+        host.latchScene(nowNs: nowNs, targets: targets)
+    }
+
+    /// The outputs composing at the latch at `nowNs` sampled their frames:
+    /// release the content updates the latch held for the next frame.
+    package func finishContentLatch(nowNs: UInt64, targets: [UInt64: UInt64]) {
+        host.finishContentLatch(nowNs: nowNs, targets: targets)
+    }
+
+    /// Releases content updates held for surfaces no output shows: a
+    /// `wp_fifo_v1` barrier clears once a second, and a timestamp applies
+    /// when its time comes.
+    package func serviceContentUpdates(nowNs: UInt64) {
+        host.runtime?.compositor.serviceContentUpdates(nowNs: nowNs)
+    }
+
+    /// When a surface no output shows next releases a content update, nil
+    /// when none waits.
+    package func nextContentDeadlineNs() -> UInt64? {
+        host.runtime?.compositor.nextContentDeadlineNs
     }
 
     /// An atomic KMS commit was accepted. Freeze the exact surface commits sampled

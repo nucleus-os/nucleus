@@ -39,6 +39,19 @@ import WaylandServerDispatch
 
     private var pending = SurfacePendingState()
     private var current = SurfaceCurrentState()
+    /// Content updates committed before they were ready, oldest first. Each
+    /// applies once its `wp_fifo_v1` barrier clears and its
+    /// `wp_commit_timer_v1` timestamp comes, and none overtakes another.
+    private(set) var contentQueue: [SurfaceTransaction] = []
+    /// When the surface's `wp_fifo_v1` barrier was set; nil while it is
+    /// clear.
+    var fifoBarrierSetNs: UInt64?
+    /// Whether a `wp_fifo_v1` and a `wp_commit_timer_v1` set constraints
+    /// this surface's pending state carries.
+    var pendingConstraints: ContentUpdateConstraints {
+        get { pending.constraints }
+        set { pending.constraints = newValue }
+    }
 
     /// The live wire resource for the committed buffer. Clients may destroy a
     /// wl_buffer while its pixels remain current, so this is nil once the wire
@@ -513,6 +526,17 @@ import WaylandServerDispatch
         var capturedAux = SurfaceAuxState()
         var effects: [() -> Void] = []
         var observerStateValid = true
+        let roleState = role?.captureCommitState(self) ?? .none
+        let topology = subsurfaceTopology.captureCommit()
+        // The children's cached updates apply with this one, so they travel
+        // with it, even when it waits in the queue.
+        var descendants: [SurfaceDescendantUpdate] = []
+        for child in subsurfaceTopology.committedChildren where child.isEffectivelySync {
+            guard let cached = child.subsurfaceTopology.cachedCommit else { continue }
+            child.subsurfaceTopology.cachedCommit = nil
+            descendants.append(
+                SurfaceDescendantUpdate(surface: WeakReference(child), update: cached))
+        }
         if !commitObservers.isEmpty {
             commitObservers.removeAll { $0.observer == nil }
             for box in commitObservers {
@@ -535,7 +559,10 @@ import WaylandServerDispatch
             isInitial: isInitial,
             syncAcquire: capturedAux.syncAcquire,
             syncRelease: capturedAux.syncRelease,
-            effects: effects
+            effects: effects,
+            roleState: roleState,
+            topology: topology,
+            descendants: descendants
         )
 
         guard observerStateValid else {
@@ -564,14 +591,14 @@ import WaylandServerDispatch
             }
             subsurfaceTopology.cachedCommit = next
         } else {
-            applyLatch(latch)
+            submitContentUpdate(latch)
         }
         return commitID
     }
 
     /// Apply a latched commit to current state, snapshot it to the scene, then —
     /// per parent-commit semantics — apply the cached commits of sync children.
-    private func applyLatch(_ latch: SurfaceTransaction) {
+    func applyLatch(_ latch: SurfaceTransaction) {
         guard validateViewport(latch) else {
             discardUnapplied(latch)
             return
@@ -591,7 +618,8 @@ import WaylandServerDispatch
                     bufferAttached: latch.bufferAttached,
                     willHaveBuffer: willHaveBuffer,
                     bufferPixelSize: roleBufferPixelSize,
-                    bufferScale: latch.bufferScale)) ?? true
+                    bufferScale: latch.bufferScale,
+                    roleState: latch.roleState)) ?? true
         else {
             discardUnapplied(latch)
             return
@@ -696,31 +724,87 @@ import WaylandServerDispatch
         )
         compositor?.sceneDelegate?.surfaceCommitted(info)
 
-        role?.roleSurfaceCommit(self, isInitial: latch.isInitial)
-        applyPendingSubsurfaceTopology()
-        for child in subsurfaceChildren where child.isEffectivelySync {
-            if let cached = child.subsurfaceTopology.cachedCommit {
-                child.subsurfaceTopology.cachedCommit = nil
-                child.applyLatch(cached)
+        role?.roleSurfaceCommit(self, isInitial: latch.isInitial, state: latch.roleState)
+        subsurfaceTopology.apply(latch.topology, owner: self)
+        for descendant in latch.descendants {
+            guard let child = descendant.surface.value, child.subsurfaceParent === self else {
+                Self.discardUnapplied(descendant.update)
+                continue
             }
+            child.applyLatch(descendant.update)
+        }
+        if latch.constraints.setsBarrier, let compositor {
+            fifoBarrierSetNs = compositor.contentClockNow()
+            compositor.trackTimedSurface(self)
         }
     }
 
+    /// Applies a synchronized subsurface's cached update once it becomes
+    /// desynchronized, as its own commit.
     func applyCachedSubsurfaceCommit(_ transaction: SurfaceTransaction) {
-        applyLatch(transaction)
+        submitContentUpdate(transaction)
+    }
+
+    /// Applies `update` now when nothing is queued ahead of it and it is
+    /// ready, and queues it otherwise.
+    private func submitContentUpdate(_ update: SurfaceTransaction) {
+        guard let compositor else {
+            applyLatch(update)
+            return
+        }
+        if contentQueue.isEmpty, compositor.contentUpdateIsReady(update, of: self, at: nil) {
+            applyLatch(update)
+            return
+        }
+        contentQueue.append(update)
+        // A client that queues past the limit makes no forward progress on
+        // its own; the oldest update applies whatever it waits for.
+        while contentQueue.count > Self.contentQueueLimit {
+            applyLatch(contentQueue.removeFirst())
+        }
+        compositor.trackTimedSurface(self)
+    }
+
+    /// The updates one surface may hold queued.
+    static let contentQueueLimit = 16
+
+    /// Applies the queued updates that are ready at `latch` (nil: between
+    /// latches), in order, stopping at the first that is not. Returns whether
+    /// any applied.
+    @discardableResult
+    func applyReadyContentUpdates(at latch: ContentLatch?) -> Bool {
+        guard let compositor else { return false }
+        var applied = false
+        while let head = contentQueue.first,
+            compositor.contentUpdateIsReady(head, of: self, at: latch)
+        {
+            contentQueue.removeFirst()
+            applyLatch(head)
+            applied = true
+        }
+        return applied
     }
 
     private func discardUnapplied(_ latch: SurfaceTransaction) {
-        if latch.bufferAttached {
-            latch.buffer?.handle.sendRelease()
-        }
-        latch.releaseCallback?.destroy()
-        for callback in latch.frameCallbacks {
-            callback.destroy()
-        }
-        for feedback in latch.presentationFeedbacks {
-            feedback.handle.sendDiscarded()
-            feedback.destroy()
+        Self.discardUnapplied(latch)
+    }
+
+    /// Returns an update's resources to the client unapplied: its buffers
+    /// are released, its callbacks destroyed, and its feedback discarded,
+    /// through its synchronized descendants.
+    static func discardUnapplied(_ latch: SurfaceTransaction) {
+        for update in latch.subtree {
+            if update.bufferAttached {
+                update.buffer?.handle.sendRelease()
+            }
+            update.releaseCallback?.destroy()
+            for callback in update.frameCallbacks {
+                callback.destroy()
+            }
+            for feedback in update.presentationFeedbacks {
+                feedback.handle.sendDiscarded()
+                feedback.destroy()
+            }
         }
     }
 
@@ -825,9 +909,15 @@ import WaylandServerDispatch
             flags: flags)
     }
 
-    /// An output presented a frame that showed this surface.
-    func completeFrameCallbacks(timeMs: UInt32) {
-        presentation.completeFrameCallbacks(timeMs: timeMs)
+    /// An output composed a frame that shows this surface: the frame takes
+    /// its pending frame callbacks.
+    func takeFrameCallbacks(submissionID: UInt64) {
+        presentation.takeFrameCallbacks(submissionID: submissionID)
+    }
+
+    /// The frame `submissionID`, which showed this surface, presented.
+    func completeFrameCallbacks(submissionID: UInt64, timeMs: UInt32) {
+        presentation.completeFrameCallbacks(submissionID: submissionID, timeMs: timeMs)
     }
 
     /// An accepted frame will never present. Feedback is exact-content and is
@@ -837,7 +927,18 @@ import WaylandServerDispatch
             commitID: commitID, submissionID: submissionID)
     }
 
+    /// An accepted frame that showed this surface will never present: the
+    /// callbacks it took wait for the next frame that shows the surface.
+    func returnFrameCallbacks(submissionID: UInt64) {
+        presentation.returnFrameCallbacks(submissionID: submissionID)
+    }
+
     isolated deinit {
+        // Updates still queued or cached never applied; their content goes
+        // back unshown. A surface destroyed through its resource discarded
+        // its queue then.
+        for update in contentQueue { Self.discardUnapplied(update) }
+        if let cached = subsurfaceTopology.cachedCommit { Self.discardUnapplied(cached) }
         // Outstanding frame callbacks never presented: destroy their resources so
         // they don't dangle. (Their wl_resources belong to the client and would
         // otherwise be cleaned up only at client teardown.)
@@ -845,21 +946,10 @@ import WaylandServerDispatch
         for cb in pending.frameCallbacks {
             cb.destroy()
         }
-        if let latch = subsurfaceTopology.cachedCommit {
-            for cb in latch.frameCallbacks {
-                cb.destroy()
-            }
-        }
         // Presentation feedbacks for never-presented content are discarded.
         for fb in pending.presentationFeedbacks {
             fb.handle.sendDiscarded()
             fb.destroy()
-        }
-        if let latch = subsurfaceTopology.cachedCommit {
-            for fb in latch.presentationFeedbacks {
-                fb.handle.sendDiscarded()
-                fb.destroy()
-            }
         }
         // Retire the current buffer under the same GPU-lifetime contract as a
         // replacement. The compositor outlives this surface and owns the deferred
@@ -880,11 +970,6 @@ import WaylandServerDispatch
             }
         }
         pending.releaseCallback?.destroy()
-        if let latch = subsurfaceTopology.cachedCommit,
-            let callback = latch.releaseCallback
-        {
-            callback.destroy()
-        }
     }
 
     /// Announce this surface's destruction to the graph around it.
@@ -901,6 +986,10 @@ import WaylandServerDispatch
     /// A surface built without a resource, as the state-machine fixtures are,
     /// is never announced. Such a fixture has no client to have destroyed it.
     func willDestroyResourceOwner() {
+        // Updates still queued never apply; their content goes back unshown.
+        for update in contentQueue { Self.discardUnapplied(update) }
+        contentQueue.removeAll()
+        fifoBarrierSetNs = nil
         role?.roleSurfaceDestroyed(self)
         detachFromParent()
         detachSubsurfaceChildren()

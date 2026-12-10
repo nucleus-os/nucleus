@@ -52,6 +52,10 @@ import Android
     package let graphicsFamily: UInt32
     /// The selected device and its driver, recorded as qualification evidence.
     package let deviceIdentity: VulkanDeviceIdentity
+    /// Whether the device presents a swapchain's images at an absolute time
+    /// (`VK_EXT_present_timing`), so a frame can wait for the presentation
+    /// it was rendered for.
+    package let presentsAtAbsoluteTime: Bool
     /// The graphics+present queue (borrowed from the device). A presentation
     /// backend that shares this device (the WSI swapchain presenter) submits and
     /// presents on it.
@@ -89,7 +93,7 @@ import Android
     private init(
         instanceLifetime: VulkanInstanceLifetime, device: consuming DeviceOwner,
         queue: VkQueue, physicalDevice: VkPhysicalDevice, graphicsFamily: UInt32,
-        deviceIdentity: VulkanDeviceIdentity,
+        deviceIdentity: VulkanDeviceIdentity, presentsAtAbsoluteTime: Bool,
         context: nucleus.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
     ) {
         // Copy the Copyable handles/dispatch out (borrow) before boxing the owners.
@@ -105,6 +109,7 @@ import Android
         self.deviceDispatch = device.dispatch
         self.graphicsFamily = graphicsFamily
         self.deviceIdentity = deviceIdentity
+        self.presentsAtAbsoluteTime = presentsAtAbsoluteTime
         unsafe self.graphicsQueue = unsafe queue
         self.vulkanContract = vulkanContract
         unsafe self.graphiteContext = unsafe context
@@ -176,6 +181,7 @@ import Android
             physicalDevice: selection.physicalDevice,
             graphicsFamily: selection.graphicsQueueFamily,
             deviceIdentity: selection.identity,
+            presentsAtAbsoluteTime: !selection.presentTimingExtensions.isEmpty,
             context: context, vulkanContract: contract)
     }
 

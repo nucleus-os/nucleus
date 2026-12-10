@@ -38,6 +38,13 @@ final class AndroidVulkanPresenter: PresentationBackend {
 
     func teardown() { swapchain.teardown() }
 
+    /// The presentation the next frame was rendered for; see
+    /// `SwapchainPresenter.targetPresentationNanoseconds`.
+    var targetPresentationNanoseconds: UInt64? {
+        get { swapchain.targetPresentationNanoseconds }
+        set { swapchain.targetPresentationNanoseconds = newValue }
+    }
+
     var lastExtentWidth: Int32 { swapchain.lastExtentWidth }
     var lastExtentHeight: Int32 { swapchain.lastExtentHeight }
     var lastStatus: RenderStatus { Self.map(swapchain.lastStatus) }

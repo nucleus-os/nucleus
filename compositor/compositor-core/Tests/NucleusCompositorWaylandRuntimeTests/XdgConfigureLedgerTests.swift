@@ -26,9 +26,11 @@ import Testing
         ledger.append(Self.record(3))
 
         try ledger.acknowledge(serial: Self.configureSerial(2))
-        #expect(ledger.acknowledged?.serial.rawValue == 2)
         #expect(ledger.outstanding.map(\.serial.rawValue) == [3])
-        #expect(ledger.consumeAcknowledged()?.serial.rawValue == 2)
+        let committed = ledger.takePendingAcknowledgement()
+        #expect(committed?.serial.rawValue == 2)
+        ledger.apply(committed)
+        #expect(ledger.consumeApplied()?.serial.rawValue == 2)
         #expect(ledger.lastConsumed?.serial.rawValue == 2)
     }
 
@@ -43,7 +45,8 @@ import Testing
         #expect(throws: XdgConfigureLedgerError.invalidSerial) {
             try ledger.acknowledge(serial: Self.configureSerial(9))
         }
-        _ = ledger.consumeAcknowledged()
+        ledger.apply(ledger.takePendingAcknowledgement())
+        ledger.consumeApplied()
         #expect(throws: XdgConfigureLedgerError.invalidSerial) {
             try ledger.acknowledge(serial: Self.configureSerial(10))
         }
@@ -55,20 +58,43 @@ import Testing
         try ledger.acknowledge(serial: Self.configureSerial(20))
         ledger.append(Self.record(21))
 
-        #expect(ledger.consumeAcknowledged()?.serial.rawValue == 20)
+        ledger.apply(ledger.takePendingAcknowledgement())
+        #expect(ledger.consumeApplied()?.serial.rawValue == 20)
         #expect(ledger.outstanding.map(\.serial.rawValue) == [21])
+    }
+
+    /// An acknowledgement belongs to the commit after it: a commit waiting in
+    /// the surface's queue carries its own, and a later acknowledgement waits
+    /// for the later commit.
+    @Test func anAcknowledgementAppliesWithTheCommitThatTookIt() throws {
+        let ledger = XdgConfigureLedger()
+        ledger.append(Self.record(40))
+        ledger.append(Self.record(41))
+        try ledger.acknowledge(serial: Self.configureSerial(40))
+        let queued = ledger.takePendingAcknowledgement()
+        try ledger.acknowledge(serial: Self.configureSerial(41))
+        #expect(ledger.applied == nil)
+
+        ledger.apply(queued)
+        #expect(ledger.consumeApplied()?.serial.rawValue == 40)
+        let later = ledger.takePendingAcknowledgement()
+        #expect(later?.serial.rawValue == 41)
+        #expect(ledger.contains(serial: Self.configureSerial(41)))
+        ledger.apply(later)
+        #expect(ledger.consumeApplied()?.serial.rawValue == 41)
     }
 
     @Test func unmapResetsEveryConfigureEpoch() throws {
         let ledger = XdgConfigureLedger()
         ledger.append(Self.record(30))
         try ledger.acknowledge(serial: Self.configureSerial(30))
-        _ = ledger.consumeAcknowledged()
+        ledger.apply(ledger.takePendingAcknowledgement())
+        ledger.consumeApplied()
         ledger.append(Self.record(31))
         ledger.resetForUnmap()
 
         #expect(ledger.outstanding.isEmpty)
-        #expect(ledger.acknowledged == nil)
+        #expect(ledger.applied == nil)
         #expect(ledger.lastConsumed == nil)
         #expect(!ledger.contains(serial: Self.configureSerial(30)))
         #expect(!ledger.contains(serial: Self.configureSerial(31)))

@@ -63,14 +63,17 @@ ownership follow [Swift Wayland Architecture](swift-wayland-architecture.md).
 | Core | compositor, subcompositor, output, seat, SHM, region, data device |
 | Shell surfaces | xdg-shell, layer-shell, xdg-output, xdg-decoration, xdg-activation, xdg-foreign, Xwayland shell (privileged, hidden from ordinary clients), ext-session-lock |
 | Surface and input | viewporter, fractional scale, alpha modifier, cursor shape, keyboard shortcut inhibition, pointer constraints, relative pointer, pointer-gestures-v1, tablet-v2, idle inhibition, idle notification |
-| Presentation and display | presentation time, Linux DMA-BUF, Linux DRM syncobj, gamma control, output management |
+| Presentation and display | presentation time, FIFO, commit timing, Linux DMA-BUF, Linux DRM syncobj, gamma control, output management |
 | Desktop management | blur, background effect, ext-workspace, ext-data-control, foreign-toplevel management, screencopy, security context |
 | Text input | text-input-v3, input-method-v2 |
 | Trusted synthetic input | virtual-keyboard-v1, virtual-pointer-v2, discoverable and bindable only by the current shell generation's supervisor-issued private connection |
 
-FIFO, commit-timing, and tearing control are not registered; the presentation clock plan
-registers FIFO and commit-timing, and the color management plan registers the
-color-management family. Candidates that start work only when a consumer names them: primary
+FIFO and commit timing hold a surface's content updates in its queue, applied in commit order:
+a FIFO barrier releases the next update once an output showing the surface has sampled a frame
+with the content that set it, or once a second while no output shows it, and a timestamp
+releases its update at the first latch whose frame aims at or after it. A frame callback
+completes with the first presentation of a frame composed after its update applied. Tearing control is not registered, and the color management
+plan registers the color-management family. Candidates that start work only when a consumer names them: primary
 selection, output power management, pointer warp, DRM lease, and ext-foreign-toplevel-list.
 `productionRegistryMatchesSupportedProtocolContract` asserts the exact public global names
 and versions and the absence of every unregistered or privileged global; every registry

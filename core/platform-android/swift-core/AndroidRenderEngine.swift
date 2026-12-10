@@ -92,8 +92,9 @@ final class AndroidRenderEngine {
     }
 
     /// Render one frame to the ANativeWindow. (Re)configures the swapchain when the
-    /// surface generation changes, advances animations to `frameTimeNanos`, then
-    /// records + presents the NucleusUI scene (or clears when there is no damage).
+    /// surface generation changes, advances animations to `frameTimeNanos`, the
+    /// presentation the frame aims at, then records + presents the NucleusUI scene
+    /// for that presentation (or clears when there is no damage).
     func frame(
         width: Int32, height: Int32,
         generation: UInt64, frameTimeNanos: Int64
@@ -115,7 +116,10 @@ final class AndroidRenderEngine {
             configuredGeneration = generation
         }
 
-        core.store.evaluateAnimations(atPresentationNs: UInt64(max(0, frameTimeNanos)))
+        let target = UInt64(max(0, frameTimeNanos))
+        core.store.evaluateAnimations(atPresentationNs: target)
+        presenter.targetPresentationNanoseconds = target
+        defer { presenter.targetPresentationNanoseconds = nil }
         if core.renderReady(backend: presenter) { return .posted }
         return .none
     }

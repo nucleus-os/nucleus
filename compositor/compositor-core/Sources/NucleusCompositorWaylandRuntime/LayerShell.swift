@@ -119,17 +119,8 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     private let resource: WaylandResourceHandle<ZwlrLayerSurfaceV1Server>
     private var outputRect: WlRect
 
-    // Pending (request) state.
-    private var pendingWidth: Int32 = 0
-    private var pendingHeight: Int32 = 0
-    private var pendingAnchor: UInt32 = 0
-    private var pendingExclusiveZone: Int32 = 0
-    private var pendingMarginTop: Int32 = 0
-    private var pendingMarginRight: Int32 = 0
-    private var pendingMarginBottom: Int32 = 0
-    private var pendingMarginLeft: Int32 = 0
-    private var pendingKeyboard: UInt32 = 0
-    private var pendingLayer: UInt32
+    // Pending (request) state: double-buffered, and sticky across commits.
+    private var pending: LayerSurfaceCommitState
 
     // Applied (committed) state.
     private var width: Int32 = 0
@@ -199,12 +190,16 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
         self.outputID = outputID
         self.outputRect = outputRect
         self.layer = layer
-        self.pendingLayer = layer
+        self.pending = LayerSurfaceCommitState(layer: layer)
         self.namespace = namespace
         self.surfaceObjectID = surface.objectId
     }
 
     // MARK: WlSurfaceRole
+
+    func captureCommitState(_ surface: WlSurface) -> SurfaceRoleState {
+        .layerSurface(pending)
+    }
 
     func validateSurfaceCommit(
         _ surface: WlSurface,
@@ -228,16 +223,20 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
                 "buffer committed before acknowledging a configure")
             return false
         }
-        if let error = sizeAnchorError() {
+        if case .layerSurface(let state) = context.roleState,
+            let error = sizeAnchorError(state)
+        {
             postSurfaceError(.invalidSize, error)
             return false
         }
         return true
     }
 
-    func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool) {
+    func roleSurfaceCommit(
+        _ surface: WlSurface, isInitial: Bool, state roleState: SurfaceRoleState
+    ) {
         // After `closed`, "further changes to the surface will be ignored."
-        guard !closed else { return }
+        guard !closed, case .layerSurface(let state) = roleState else { return }
         if isInitial {
             // A buffer attached before the first configure is a protocol error.
             guard !surface.hasCurrentBuffer else {
@@ -246,11 +245,11 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
                     "buffer attached before first configure")
                 return
             }
-            if let err = sizeAnchorError() {
+            if let err = sizeAnchorError(state) {
                 postSurfaceError(.invalidSize, err)
                 return
             }
-            applyAndArrange()
+            applyAndArrange(state)
             sendConfigure()
             diagnostic(
                 "configure surface=\(surfaceObjectID) output=\(outputID) layer=\(layer) size=\(configuredWidth)x\(configuredHeight) namespace=\(namespace)"
@@ -263,12 +262,12 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
                 shell?.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID)
             }
         } else {
-            if let err = sizeAnchorError() {
+            if let err = sizeAnchorError(state) {
                 postSurfaceError(.invalidSize, err)
                 return
             }
             mapped = true
-            applyAndArrange()
+            applyAndArrange(state)
             if !reportedMap {
                 reportedMap = true
                 diagnostic(
@@ -291,14 +290,14 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
 
     /// invalid_size guard: a 0 width/height requires the surface to be anchored to
     /// both opposing edges in that axis (the compositor fills the omitted span).
-    /// Returns a diagnostic when the pending state violates it, else nil.
-    private func sizeAnchorError() -> String? {
+    /// Returns a diagnostic when `state` violates it, else nil.
+    private func sizeAnchorError(_ state: LayerSurfaceCommitState) -> String? {
         let leftRight: UInt32 = 4 | 8
         let topBottom: UInt32 = 1 | 2
-        if pendingWidth == 0, pendingAnchor & leftRight != leftRight {
+        if state.width == 0, state.anchor & leftRight != leftRight {
             return "width 0 requires left+right anchors"
         }
-        if pendingHeight == 0, pendingAnchor & topBottom != topBottom {
+        if state.height == 0, state.anchor & topBottom != topBottom {
             return "height 0 requires top+bottom anchors"
         }
         return nil
@@ -350,17 +349,17 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
 
     // MARK: arrange
 
-    private func applyAndArrange() {
-        width = pendingWidth
-        height = pendingHeight
-        anchor = pendingAnchor
-        exclusiveZone = pendingExclusiveZone
-        marginTop = pendingMarginTop
-        marginRight = pendingMarginRight
-        marginBottom = pendingMarginBottom
-        marginLeft = pendingMarginLeft
-        keyboardInteractivity = pendingKeyboard
-        layer = pendingLayer
+    private func applyAndArrange(_ state: LayerSurfaceCommitState) {
+        width = state.width
+        height = state.height
+        anchor = state.anchor
+        exclusiveZone = state.exclusiveZone
+        marginTop = state.marginTop
+        marginRight = state.marginRight
+        marginBottom = state.marginBottom
+        marginLeft = state.marginLeft
+        keyboardInteractivity = state.keyboardInteractivity
+        layer = state.layer
         arrange()
     }
 
@@ -428,8 +427,8 @@ extension ZwlrLayerSurface: ZwlrLayerSurfaceV1Requests {
     func setSize(
         _ request: WaylandRequest<ZwlrLayerSurfaceV1Server>, width w: UInt32, height h: UInt32
     ) {
-        pendingWidth = Int32(bitPattern: w)
-        pendingHeight = Int32(bitPattern: h)
+        pending.width = Int32(bitPattern: w)
+        pending.height = Int32(bitPattern: h)
     }
 
     func setAnchor(
@@ -441,21 +440,21 @@ extension ZwlrLayerSurface: ZwlrLayerSurfaceV1Requests {
             request.postError(.invalidAnchor, message: "anchor bits out of range")
             return
         }
-        pendingAnchor = a.rawValue
+        pending.anchor = a.rawValue
     }
 
     func setExclusiveZone(_ request: WaylandRequest<ZwlrLayerSurfaceV1Server>, zone z: Int32) {
-        pendingExclusiveZone = z
+        pending.exclusiveZone = z
     }
 
     func setMargin(
         _ request: WaylandRequest<ZwlrLayerSurfaceV1Server>, top: Int32, right: Int32,
         bottom: Int32, left: Int32
     ) {
-        pendingMarginTop = top
-        pendingMarginRight = right
-        pendingMarginBottom = bottom
-        pendingMarginLeft = left
+        pending.marginTop = top
+        pending.marginRight = right
+        pending.marginBottom = bottom
+        pending.marginLeft = left
     }
 
     func setKeyboardInteractivity(
@@ -466,7 +465,7 @@ extension ZwlrLayerSurface: ZwlrLayerSurfaceV1Requests {
             request.postError(.invalidKeyboardInteractivity, message: "bad keyboard interactivity")
             return
         }
-        pendingKeyboard = ki.rawValue
+        pending.keyboardInteractivity = ki.rawValue
     }
 
     func setLayer(_ request: WaylandRequest<ZwlrLayerSurfaceV1Server>, layer: ZwlrLayerShellV1Layer)
@@ -478,7 +477,7 @@ extension ZwlrLayerSurface: ZwlrLayerSurfaceV1Requests {
                 message: "layer out of range")
             return
         }
-        pendingLayer = layer.rawValue
+        pending.layer = layer.rawValue
     }
 
     func setExclusiveEdge(
@@ -513,4 +512,18 @@ extension ZwlrLayerSurface: ZwlrLayerSurfaceV1Requests {
         outstandingConfigureSerials.removeSubrange(
             ...index)
     }
+}
+
+/// The layer-surface state one content update carries.
+struct LayerSurfaceCommitState {
+    var width: Int32 = 0
+    var height: Int32 = 0
+    var anchor: UInt32 = 0
+    var exclusiveZone: Int32 = 0
+    var marginTop: Int32 = 0
+    var marginRight: Int32 = 0
+    var marginBottom: Int32 = 0
+    var marginLeft: Int32 = 0
+    var keyboardInteractivity: UInt32 = 0
+    var layer: UInt32
 }

@@ -183,6 +183,8 @@ struct WaylandProtocolConformanceTests {
             "zxdg_output_manager_v1": 3,
             "wp_cursor_shape_manager_v1": 1,
             "wp_alpha_modifier_v1": 1,
+            "wp_commit_timing_manager_v1": 1,
+            "wp_fifo_manager_v1": 1,
             "wp_fractional_scale_manager_v1": 1,
             "wp_linux_drm_syncobj_manager_v1": 1,
             "wp_presentation": 3,
@@ -211,8 +213,6 @@ struct WaylandProtocolConformanceTests {
         ]
 
         #expect(actual == expected)
-        #expect(actual["wp_commit_timing_manager_v1"] == nil)
-        #expect(actual["wp_fifo_manager_v1"] == nil)
         #expect(actual["wp_tearing_control_manager_v1"] == nil)
         // Xwayland's protocol is registered but filtered to the Xwayland client;
         // an ordinary client must never see it, or it could claim X11 windows.

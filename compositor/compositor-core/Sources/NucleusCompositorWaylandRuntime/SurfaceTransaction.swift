@@ -36,6 +36,15 @@ struct SurfaceTransaction {
     let syncAcquire: SyncPoint?
     let syncRelease: SyncPoint?
     let effects: [() -> Void]
+    /// The role's double-buffered state committed with this update.
+    let roleState: SurfaceRoleState
+    /// The subsurface stacking and child positions this update sets.
+    let topology: SubsurfaceTopologyUpdate
+    /// Synchronized children's cached updates, which apply with this one.
+    let descendants: [SurfaceDescendantUpdate]
+    /// When this update may apply, under `wp_fifo_v1` and
+    /// `wp_commit_timer_v1`.
+    let constraints: ContentUpdateConstraints
 
     /// Fold a later synchronized-subsurface commit into the state already
     /// cached for its parent. Wayland cached state accumulates until the parent
@@ -104,8 +113,43 @@ struct SurfaceTransaction {
                 bufferAttached
                 ? syncRelease
                 : previous.syncRelease,
-            effects: previous.effects + effects)
+            effects: previous.effects + effects,
+            roleState: previous.roleState.merging(roleState),
+            topology: previous.topology.merging(topology),
+            descendants: previous.descendants + descendants,
+            // A synchronized subsurface's update applies with its parent's,
+            // so only a barrier it sets survives: the protocols ignore its
+            // wait and its timestamp.
+            constraints: ContentUpdateConstraints(
+                setsBarrier: previous.constraints.setsBarrier || constraints.setsBarrier))
     }
+
+    /// Every update this one carries, itself first, then its synchronized
+    /// descendants' depth first.
+    var subtree: [SurfaceTransaction] {
+        [self] + descendants.flatMap(\.update.subtree)
+    }
+}
+
+/// A synchronized child's cached update, carried by its parent's update.
+struct SurfaceDescendantUpdate {
+    let surface: WeakReference<WlSurface>
+    let update: SurfaceTransaction
+}
+
+/// The readiness constraints of one content update.
+struct ContentUpdateConstraints: Equatable {
+    /// `wp_fifo_v1.set_barrier`: applying the update sets the surface's
+    /// barrier.
+    var setsBarrier = false
+    /// `wp_fifo_v1.wait_barrier`: the update is not ready while the surface's
+    /// barrier is set.
+    var waitsForBarrier = false
+    /// `wp_commit_timer_v1.set_timestamp`: the presentation, on
+    /// `CLOCK_MONOTONIC`, the update must not show before.
+    var timestampNs: UInt64?
+
+    var constrainsTiming: Bool { waitsForBarrier || timestampNs != nil }
 }
 
 extension SurfacePendingField {

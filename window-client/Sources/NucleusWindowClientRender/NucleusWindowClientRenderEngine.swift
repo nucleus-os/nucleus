@@ -379,8 +379,10 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     }
 
     /// Render every due surface with damage, each with the retained tree's
-    /// animations evaluated at that surface's own target, earliest first. A
-    /// surface without a clock yet presents as soon as it can. Each group in
+    /// animations evaluated at that surface's own target, earliest first, and
+    /// presented for that target: a swapchain that presents at an absolute
+    /// time holds a frame finished early until then. A surface without a
+    /// clock yet presents as soon as it can. Each group in
     /// `ticking` is work that continues past this
     /// frame, such as a running animation: when none of its surfaces
     /// presented, its first due surface asks its clock for the next tick, so
@@ -406,9 +408,14 @@ package enum WindowClientImageResidency: Sendable, Equatable {
                 // A surface that is not due renders nothing this frame.
                 guard let target, let presenter = presenters[outputID] else { continue }
                 core.store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
+                // A surface with a clock aims at a presentation, and its frame
+                // waits for it; one without presents as soon as it is ready.
+                presenter.targetPresentationNanoseconds =
+                    frameClocks[outputID] != nil ? target.presentationNanoseconds : nil
                 if core.renderReady(backend: presenter) {
                     postedOutputIDs.insert(outputID)
                 }
+                presenter.targetPresentationNanoseconds = nil
             }
             for group in ticking where group.isDisjoint(with: postedOutputIDs) {
                 let clock = group.sorted().lazy.compactMap { self.frameClocks[$0] }

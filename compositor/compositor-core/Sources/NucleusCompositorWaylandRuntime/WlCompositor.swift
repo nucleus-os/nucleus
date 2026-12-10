@@ -24,8 +24,9 @@ struct SubmittedOutputFrame: Sendable, Equatable {
     let outputGeneration: UInt64
     let submissionID: UInt64
     let sampledCommits: [PresentedSurfaceCommit]
-    /// Every surface the frame showed on its output, whose frame callbacks
-    /// its presentation completes.
+    /// Every surface the frame showed on its output. The frame took their
+    /// pending frame callbacks when it was composed, and its presentation
+    /// completes them.
     let shownSurfaceIDs: Set<WlSurfaceID>
     /// The frame scanned a client buffer out directly, without composition.
     let zeroCopy: Bool
@@ -90,6 +91,9 @@ final class WlCompositor {
     /// for every visible scene node.
     private var surfacesByRenderIOSurfaceID: [UInt32: WeakSurface] = [:]
     private var submittedFrames: [SubmittedFrameKey: SubmittedOutputFrame] = [:]
+    /// Surfaces holding queued content updates or a set `wp_fifo_v1`
+    /// barrier.
+    var timedSurfaces: [WeakReference<WlSurface>] = []
     private struct DeferredBufferRelease {
         let buffer: WaylandResourceReference<WlBufferServer>
         let callback: WaylandResourceReference<WlCallbackServer>?
@@ -260,12 +264,16 @@ final class WlCompositor {
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID)
+        let shown = shownSurfaceIDs(rootSurfaceIDs: shownRootSurfaceIDs)
+        for surfaceID in shown {
+            surface(id: surfaceID.rawValue)?.takeFrameCallbacks(submissionID: submissionID)
+        }
         submittedFrames[key] = SubmittedOutputFrame(
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             sampledCommits: sampled,
-            shownSurfaceIDs: shownSurfaceIDs(rootSurfaceIDs: shownRootSurfaceIDs),
+            shownSurfaceIDs: shown,
             zeroCopy: zeroCopy)
     }
 
@@ -338,7 +346,8 @@ final class WlCompositor {
         let output = output(id: outputID)
         let timeMs = UInt32(truncatingIfNeeded: timestampNs / 1_000_000)
         for surfaceID in frame.shownSurfaceIDs {
-            surface(id: surfaceID.rawValue)?.completeFrameCallbacks(timeMs: timeMs)
+            surface(id: surfaceID.rawValue)?.completeFrameCallbacks(
+                submissionID: submissionID, timeMs: timeMs)
         }
         for sampled in frame.sampledCommits {
             surface(id: sampled.surfaceID.rawValue)?.completePresentation(
@@ -375,6 +384,10 @@ final class WlCompositor {
             for sampled in frame.sampledCommits {
                 surface(id: sampled.surfaceID.rawValue)?.discardPresentation(
                     commitID: sampled.commitID,
+                    submissionID: frame.submissionID)
+            }
+            for surfaceID in frame.shownSurfaceIDs {
+                surface(id: surfaceID.rawValue)?.returnFrameCallbacks(
                     submissionID: frame.submissionID)
             }
         }

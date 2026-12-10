@@ -1,4 +1,5 @@
 #if os(Linux) || os(Android)
+import NucleusDiagnostics
 internal import NucleusRenderer
 import Vulkan
 import VulkanC
@@ -17,7 +18,9 @@ package protocol SwapchainFrameClock: AnyObject {
     var isDue: Bool { get }
     /// The next present carries the clock's request: the clock asks for its
     /// next tick on the surface's pending state, which that present commits.
-    func willPresent()
+    /// `targetNanoseconds` is the presentation the frame was rendered for,
+    /// nil when it presents as soon as it is ready.
+    func willPresent(aimingAt targetNanoseconds: UInt64?)
     /// The present the clock armed for never reached the display system.
     func presentFailed()
 }
@@ -65,17 +68,28 @@ package protocol SwapchainFrameClock: AnyObject {
         let presentSemaphores: [VkSemaphore]
         let presentFences: [VkFence]
         var presentFenceArmed: [Bool]
+        /// The time domain the swapchain takes absolute present times in;
+        /// nil when it presents each image when ready.
+        let presentTimeDomain: PresentTimeDomain?
 
         init(
             swapchain: VkSwapchainKHR, images: [VkImage?],
-            presentSemaphores: [VkSemaphore], presentFences: [VkFence]
+            presentSemaphores: [VkSemaphore], presentFences: [VkFence],
+            presentTimeDomain: PresentTimeDomain?
         ) {
             unsafe self.swapchain = swapchain
             unsafe self.images = images
             unsafe self.presentSemaphores = presentSemaphores
             unsafe self.presentFences = presentFences
+            self.presentTimeDomain = presentTimeDomain
             self.presentFenceArmed = unsafe [Bool](repeating: false, count: images.count)
         }
+    }
+
+    /// A swapchain time domain absolute present times are given in.
+    private struct PresentTimeDomain {
+        let domain: VkTimeDomainKHR
+        let id: UInt64
     }
 
     private struct Acquired {
@@ -93,6 +107,8 @@ package protocol SwapchainFrameClock: AnyObject {
     private let device: VkDevice
     private let deviceDispatch: VK.DeviceDispatch
     private let queue: VkQueue
+    private let presentsAtAbsoluteTime: Bool
+    private var nextPresentID: UInt64 = 0
 
     private var surface: VkSurfaceKHR?
     private var surfaceOwner: VulkanSurface?
@@ -110,6 +126,12 @@ package protocol SwapchainFrameClock: AnyObject {
     package private(set) var lastStatus: SwapchainStatus = .none
     /// Paces presents: while it is not due, the presenter accepts no frame.
     package var frameClock: (any SwapchainFrameClock)?
+    /// The presentation, on `CLOCK_MONOTONIC`, the next frame's content was
+    /// rendered for. A swapchain that presents at an absolute time holds the
+    /// frame until then, so a frame finished early shows when its animations
+    /// meant it to; one that cannot presents it when ready. Each present
+    /// takes it.
+    package var targetPresentationNanoseconds: UInt64?
     package private(set) var lastExtentWidth: Int32 = 0
     package private(set) var lastExtentHeight: Int32 = 0
 
@@ -125,6 +147,7 @@ package protocol SwapchainFrameClock: AnyObject {
         unsafe self.device = gpu.deviceHandle
         self.deviceDispatch = gpu.deviceDispatch
         unsafe self.queue = gpu.graphicsQueue
+        self.presentsAtAbsoluteTime = gpu.presentsAtAbsoluteTime
         guard unsafe surface.instance == gpu.instanceHandle else { return nil }
         unsafe self.surface = surface.handle
         self.surfaceOwner = surface
@@ -291,6 +314,12 @@ package protocol SwapchainFrameClock: AnyObject {
         unsafe info.presentMode = VK_PRESENT_MODE_FIFO_KHR
         unsafe info.clipped = 1
         unsafe info.oldSwapchain = activeGeneration?.swapchain
+        let timed = unsafe presentsAtAbsoluteTime && surfacePresentsAtAbsoluteTime(surface)
+        if timed {
+            unsafe info.flags |=
+                VK_SWAPCHAIN_CREATE_PRESENT_TIMING_BIT_EXT.rawValue
+                | VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR.rawValue
+        }
 
         var handle: VkSwapchainKHR? = nil
         guard unsafe createSwapchain(device, &info, nil, &handle) == VK_SUCCESS,
@@ -299,12 +328,26 @@ package protocol SwapchainFrameClock: AnyObject {
             lastStatus = .invalidSurface
             return false
         }
-        guard let generation = unsafe makeGeneration(swapchain: handle, getImages: getImages) else {
+        guard
+            let generation = unsafe makeGeneration(
+                swapchain: handle, getImages: getImages,
+                presentTimeDomain: timed ? presentTimeDomain(of: handle) : nil)
+        else {
             unsafe deviceDispatch.vkDestroySwapchainKHR?(device, handle, nil)
             lastStatus = .invalidSurface
             return false
         }
 
+        let presentsAtTarget = generation.presentTimeDomain != nil
+        if activeGeneration.map({ ($0.presentTimeDomain != nil) != presentsAtTarget }) ?? true {
+            NucleusLogger(subsystem: "vulkan-swapchain").info(
+                "output \(outputID) presents "
+                    + (presentsAtTarget
+                        ? "each frame at its target presentation"
+                        : presentsAtAbsoluteTime
+                            ? "each frame when ready: its surface takes no absolute present time"
+                            : "each frame when ready: the device has no present timing"))
+        }
         if let old = activeGeneration { retiredGenerations.append(old) }
         activeGeneration = generation
         extent = newExtent
@@ -315,8 +358,78 @@ package protocol SwapchainFrameClock: AnyObject {
         return true
     }
 
+    /// Whether `surface` presents at an absolute time and numbers presents,
+    /// as present timing needs.
+    private func surfacePresentsAtAbsoluteTime(_ surface: VkSurfaceKHR) -> Bool {
+        guard
+            let getCapabilities =
+                unsafe instanceDispatch.vkGetPhysicalDeviceSurfaceCapabilities2KHR
+        else { return false }
+        var surfaceInfo = unsafe VkPhysicalDeviceSurfaceInfo2KHR()
+        unsafe surfaceInfo.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR
+        unsafe surfaceInfo.surface = surface
+        var presentId2 = unsafe VkSurfaceCapabilitiesPresentId2KHR()
+        unsafe presentId2.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR
+        var timing = unsafe VkPresentTimingSurfaceCapabilitiesEXT()
+        unsafe timing.sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_SURFACE_CAPABILITIES_EXT
+        var capabilities = unsafe VkSurfaceCapabilities2KHR()
+        unsafe capabilities.sType = VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR
+        return withUnsafeMutablePointer(to: &presentId2) { id2 in
+            withUnsafeMutablePointer(to: &timing) { timingPointer in
+                unsafe timingPointer.pointee.pNext = UnsafeMutableRawPointer(id2)
+                unsafe capabilities.pNext = UnsafeMutableRawPointer(timingPointer)
+                guard
+                    unsafe getCapabilities(physicalDevice, &surfaceInfo, &capabilities)
+                        == VK_SUCCESS
+                else { return false }
+                return unsafe timingPointer.pointee.presentTimingSupported != 0
+                    && timingPointer.pointee.presentAtAbsoluteTimeSupported != 0
+                    && id2.pointee.presentId2Supported != 0
+            }
+        }
+    }
+
+    /// The time domain `swapchain` takes present times in: `CLOCK_MONOTONIC`,
+    /// the one frame targets are on, when it offers it, and otherwise its
+    /// first-pixel-out stage's or its own clock, which a present calibrates
+    /// against the monotonic clock. Nil when it offers none of them.
+    private func presentTimeDomain(of swapchain: VkSwapchainKHR) -> PresentTimeDomain? {
+        guard let getDomains = unsafe deviceDispatch.vkGetSwapchainTimeDomainPropertiesEXT
+        else { return nil }
+        var properties = unsafe VkSwapchainTimeDomainPropertiesEXT()
+        unsafe properties.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_TIME_DOMAIN_PROPERTIES_EXT
+        guard unsafe getDomains(device, swapchain, &properties, nil) == VK_SUCCESS,
+            unsafe properties.timeDomainCount > 0
+        else { return nil }
+        let count = unsafe Int(properties.timeDomainCount)
+        var domains = [VkTimeDomainKHR](repeating: VkTimeDomainKHR(rawValue: 0), count: count)
+        var ids = [UInt64](repeating: 0, count: count)
+        let result = domains.withUnsafeMutableBufferPointer { domainBuffer in
+            ids.withUnsafeMutableBufferPointer { idBuffer in
+                unsafe properties.pTimeDomains = domainBuffer.baseAddress
+                unsafe properties.pTimeDomainIds = idBuffer.baseAddress
+                let result = unsafe getDomains(device, swapchain, &properties, nil)
+                unsafe properties.pTimeDomains = nil
+                unsafe properties.pTimeDomainIds = nil
+                return result
+            }
+        }
+        guard result == VK_SUCCESS || result == VK_INCOMPLETE else { return nil }
+        let filled = unsafe min(count, Int(properties.timeDomainCount))
+        for preferred in [
+            VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR, VK_TIME_DOMAIN_PRESENT_STAGE_LOCAL_EXT,
+            VK_TIME_DOMAIN_SWAPCHAIN_LOCAL_EXT,
+        ] {
+            if let index = (0..<filled).first(where: { domains[$0] == preferred }) {
+                return PresentTimeDomain(domain: preferred, id: ids[index])
+            }
+        }
+        return nil
+    }
+
     private func makeGeneration(
-        swapchain: VkSwapchainKHR, getImages: PFN_vkGetSwapchainImagesKHR
+        swapchain: VkSwapchainKHR, getImages: PFN_vkGetSwapchainImagesKHR,
+        presentTimeDomain: PresentTimeDomain?
     ) -> Generation? {
         guard let createSemaphore = unsafe deviceDispatch.vkCreateSemaphore,
             let createFence = unsafe deviceDispatch.vkCreateFence
@@ -362,7 +475,8 @@ package protocol SwapchainFrameClock: AnyObject {
         }
         return unsafe Generation(
             swapchain: swapchain, images: images,
-            presentSemaphores: semaphores, presentFences: fences)
+            presentSemaphores: semaphores, presentFences: fences,
+            presentTimeDomain: presentTimeDomain)
     }
 
     package func presentableOutputIDs() -> [UInt64] {
@@ -454,6 +568,81 @@ package protocol SwapchainFrameClock: AnyObject {
         return true
     }
 
+    /// Runs `body` with the head of a present's `pNext` chain: `next`, behind
+    /// the frame's target presentation when the swapchain presents at an
+    /// absolute time. The target is the refresh the frame was rendered for,
+    /// so the swapchain presents at the refresh nearest it rather than
+    /// rounding a stamp that falls just past it to the next. Every pointer
+    /// lives only for `body`.
+    private func withPresentTiming(
+        generation: Generation, target: UInt64?, next: UnsafeRawPointer,
+        _ body: (UnsafeRawPointer) -> Void
+    ) {
+        guard let domain = generation.presentTimeDomain, let target,
+            let targetTime = unsafe time(of: target, in: domain, swapchain: generation.swapchain)
+        else {
+            return unsafe body(next)
+        }
+        nextPresentID &+= 1
+        var presentID = nextPresentID
+        var timingInfo = unsafe VkPresentTimingInfoEXT()
+        unsafe timingInfo.sType = VK_STRUCTURE_TYPE_PRESENT_TIMING_INFO_EXT
+        unsafe timingInfo.flags =
+            VK_PRESENT_TIMING_INFO_PRESENT_AT_NEAREST_REFRESH_CYCLE_BIT_EXT.rawValue
+        unsafe timingInfo.targetTime = targetTime
+        unsafe timingInfo.timeDomainId = domain.id
+        unsafe timingInfo.targetTimeDomainPresentStage =
+            VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT.rawValue
+        withUnsafePointer(to: &presentID) { idPointer in
+            var ids = unsafe VkPresentId2KHR()
+            unsafe ids.sType = VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR
+            unsafe ids.pNext = next
+            unsafe ids.swapchainCount = 1
+            unsafe ids.pPresentIds = idPointer
+            withUnsafePointer(to: &ids) { idsPointer in
+                withUnsafePointer(to: &timingInfo) { timingPointer in
+                    var timings = unsafe VkPresentTimingsInfoEXT()
+                    unsafe timings.sType = VK_STRUCTURE_TYPE_PRESENT_TIMINGS_INFO_EXT
+                    unsafe timings.pNext = UnsafeRawPointer(idsPointer)
+                    unsafe timings.swapchainCount = 1
+                    unsafe timings.pTimingInfos = timingPointer
+                    withUnsafePointer(to: &timings) { unsafe body(UnsafeRawPointer($0)) }
+                }
+            }
+        }
+    }
+
+    /// `monotonicNanoseconds` in `domain`: itself on the monotonic clock,
+    /// and otherwise offset by a calibration of `domain` against it taken
+    /// now. Nil when the calibration fails.
+    private func time(
+        of monotonicNanoseconds: UInt64, in domain: PresentTimeDomain, swapchain: VkSwapchainKHR
+    ) -> UInt64? {
+        guard domain.domain != VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR else {
+            return monotonicNanoseconds
+        }
+        guard let calibrate = unsafe deviceDispatch.vkGetCalibratedTimestampsKHR else { return nil }
+        var stage = unsafe VkSwapchainCalibratedTimestampInfoEXT()
+        unsafe stage.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CALIBRATED_TIMESTAMP_INFO_EXT
+        unsafe stage.swapchain = swapchain
+        unsafe stage.presentStage = VK_PRESENT_STAGE_IMAGE_FIRST_PIXEL_OUT_BIT_EXT.rawValue
+        unsafe stage.timeDomainId = domain.id
+        var timestamps: [UInt64] = [0, 0]
+        var deviation: UInt64 = 0
+        let result = withUnsafePointer(to: &stage) { stagePointer in
+            var infos = unsafe [VkCalibratedTimestampInfoKHR](
+                repeating: VkCalibratedTimestampInfoKHR(), count: 2)
+            unsafe infos[0].sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR
+            unsafe infos[0].pNext = UnsafeRawPointer(stagePointer)
+            unsafe infos[0].timeDomain = domain.domain
+            unsafe infos[1].sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR
+            unsafe infos[1].timeDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR
+            return unsafe calibrate(device, 2, infos, &timestamps, &deviation)
+        }
+        guard result == VK_SUCCESS else { return nil }
+        return monotonicNanoseconds &+ timestamps[0] &- timestamps[1]
+    }
+
     package func present(_ outputID: UInt64) -> Bool {
         guard outputID == self.outputID, let acquired, acquired.completionEnqueued,
             let present = unsafe deviceDispatch.vkQueuePresentKHR
@@ -462,6 +651,8 @@ package protocol SwapchainFrameClock: AnyObject {
             return false
         }
         self.acquired = nil
+        let target = targetPresentationNanoseconds
+        targetPresentationNanoseconds = nil
 
         let generation = acquired.generation
         let index = Int(acquired.imageIndex)
@@ -503,14 +694,19 @@ package protocol SwapchainFrameClock: AnyObject {
                         withUnsafePointer(to: &imageIndex) { indexPointer in
                             var info = unsafe VkPresentInfoKHR()
                             unsafe info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR
-                            unsafe info.pNext = UnsafeRawPointer(fenceInfoPointer)
                             unsafe info.waitSemaphoreCount = 1
                             unsafe info.pWaitSemaphores = waitPointer
                             unsafe info.swapchainCount = 1
                             unsafe info.pSwapchains = swapchainPointer
                             unsafe info.pImageIndices = indexPointer
-                            frameClock?.willPresent()
-                            result = unsafe present(queue, &info)
+                            unsafe withPresentTiming(
+                                generation: generation, target: target,
+                                next: UnsafeRawPointer(fenceInfoPointer)
+                            ) { head in
+                                unsafe info.pNext = head
+                                frameClock?.willPresent(aimingAt: target)
+                                result = unsafe present(queue, &info)
+                            }
                         }
                     }
                 }

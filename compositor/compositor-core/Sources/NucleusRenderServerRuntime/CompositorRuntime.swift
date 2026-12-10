@@ -468,6 +468,7 @@ final class CompositorRuntime {
             recordIdleWakeupRate()
 
             desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
+            desktop.wayland.serviceContentUpdates(nowNs: desktop.server.layout.now())
             if let renderService =
                 desktop.server.renderService
             {
@@ -519,6 +520,9 @@ final class CompositorRuntime {
         var earliest: UInt64 = .max
         if let idleDeadline = desktop.wayland.nextIdleDeadlineNs() {
             earliest = min(earliest, idleDeadline)
+        }
+        if let contentDeadline = desktop.wayland.nextContentDeadlineNs() {
+            earliest = min(earliest, contentDeadline)
         }
         if let captureDelay =
             desktop.server.renderService?.capturePollDelay
