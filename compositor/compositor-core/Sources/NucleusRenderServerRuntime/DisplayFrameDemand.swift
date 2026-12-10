@@ -66,13 +66,16 @@ final class DisplayFrameDemand {
         }
 
         let animationActive = renderRuntime.hasActiveAnimations
+        // Outputs stay due until each has presented the scene's latest values;
+        // one that already has skips the render.
+        let unpresented = animationActive || renderRuntime.hasUnpresentedScene
         for display in layout.displays {
             display.displayLink.continuous = DisplayLink.ContinuousDemand(
                 animation: animationActive,
                 notification: false,
                 screenshot: false,
                 background: false)
-            if animationActive {
+            if unpresented {
                 display.requestRedraw(.animation)
             }
             emitTimelinePlots(display)

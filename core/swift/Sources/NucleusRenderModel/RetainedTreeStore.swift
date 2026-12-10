@@ -20,14 +20,17 @@ package final class RetainedTreeStore {
     /// The authoritative scene. Read by the frame-plan walk each frame.
     package private(set) var tree = LayerTree()
 
-    /// Monotonic counter bumped on every non-empty ingest. The frame loop pairs
-    /// it with the last-presented revision to detect un-presented work without
-    /// re-scanning the tree.
+    /// The version of the values the tree presents. It advances on every
+    /// non-empty ingest, every animation added, and every evaluation that
+    /// animated a layer, since each changes what a frame shows. Each output
+    /// pairs it with the revision it last presented to tell whether it has
+    /// anything new to draw.
     package private(set) var revision: UInt64 = 0
 
-    /// True when committed work has not yet been presented. Set by any non-empty
-    /// ingest, cleared by `markPresented`. Drives the render-demand `frameDue`
-    /// term.
+    /// True while some output has not presented the latest revision. Set
+    /// wherever `revision` advances, cleared by `markPresented` once every
+    /// output has presented it. The frame loop keeps outputs due while it is
+    /// set.
     package private(set) var presentDirty = false
 
     /// Accumulated animation lifecycle events (started on add, stopped on evaluation),
@@ -169,13 +172,14 @@ package final class RetainedTreeStore {
     /// the latest presentation any surface evaluated. Evaluation depends only
     /// on the time, so each surface or output evaluates at its own target,
     /// in any order. Marks property damage on every node an animation touched
-    /// so the frame renders it, and sets `presentDirty` while animations
-    /// remain active. Returns true when any animation is still running.
+    /// and advances `revision`, so every output draws the new values. Returns
+    /// true when any animation is still running.
     @discardableResult
     package func evaluateAnimations(atPresentationNs presentationNs: UInt64) -> Bool {
         let presentTimeS = Double(presentationNs) / 1_000_000_000.0
 
         var anyActive = false
+        var animated = false
         let firstNewEvent = animationEvents.count
         // Snapshot stable indices before taking exclusive MutableRefs. Iterating
         // the dictionary directly would keep an overlapping read access alive;
@@ -188,10 +192,16 @@ package final class RetainedTreeStore {
             // Evaluation wrote presentation overrides / model values; mark the
             // node dirty so the frame loop re-composites it.
             node.value.damage.flags.property = true
+            animated = true
             if active { anyActive = true }
         }
         processAnimationLifecycle(Array(animationEvents[firstNewEvent...]))
-        if anyActive { presentDirty = true }
+        // Every evaluation that animated a layer presents new values, the one
+        // that completes an animation included, so every output must draw it.
+        if animated {
+            revision &+= 1
+            presentDirty = true
+        }
         return anyActive
     }
 
@@ -212,6 +222,7 @@ package final class RetainedTreeStore {
         if seedStartValue && !replaced { node.value.seedAnimationStartValue(record) }
         node.value.damage.flags.property = true
         processAnimationLifecycle(Array(animationEvents[firstNewEvent...]))
+        revision &+= 1
         presentDirty = true
     }
 

@@ -478,6 +478,13 @@ package final class RenderRuntime {
         retainedStore?.hasActiveAnimations ?? false
     }
 
+    /// Whether some output has yet to present the scene's latest values: an
+    /// animation that completed on one output's frame still has to reach the
+    /// others.
+    package var hasUnpresentedScene: Bool {
+        retainedStore?.presentDirty ?? false
+    }
+
     /// Tear down after every KMS output retired transactionally.
     package func shutdown() {
         server.renderService = nil
