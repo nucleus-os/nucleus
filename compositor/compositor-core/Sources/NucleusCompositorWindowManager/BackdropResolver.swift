@@ -1,6 +1,6 @@
 package import NucleusLayers
 
-package import NucleusTypes
+internal import NucleusTypes
 
 /// Single Swift authority for backdrop dynamics, material identity, state,
 /// appearance, accessibility, visibility, occlusion, and grouping. The caller

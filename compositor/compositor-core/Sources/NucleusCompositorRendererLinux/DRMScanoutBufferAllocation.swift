@@ -24,8 +24,8 @@ import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderer
 internal import NucleusRendererVulkan
-package import Vulkan
-package import VulkanC
+internal import Vulkan
+internal import VulkanC
 
 /// One plane's GBM-reported layout, as needed for both the Vulkan import
 /// (offset/stride) and a KMS `drmModeAddFB2WithModifiers` (handle/offset/stride).
