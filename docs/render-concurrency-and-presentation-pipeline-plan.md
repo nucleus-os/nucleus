@@ -110,7 +110,19 @@ resources, then destroys the Graphite context and Vulkan owners.
 
 DRM readiness remains reactor-driven, but the compositor loop forwards the
 readiness event without executing renderer work. The render executor drains DRM
-events and reports pageflips without accessing Wayland objects. Android stops
+events and reports pageflips without accessing Wayland objects.
+
+Presentation clocks move with render authority, so a surface keeps presenting
+while its main actor is busy:
+
+- A Wayland surface's frame callbacks and presentation feedback use a
+  dedicated `wl_event_queue` that the render executor dispatches.
+- macOS windows present from a `CAMetalDisplayLink` on the render executor's
+  run loop.
+- Android's vsync callback runs on the render executor's looper.
+- Each tick that also starts a main-actor frame, as the
+  [presentation clock plan](presentation-clock-plan.md) orders it, reaches
+  the main actor as a message carrying its `FrameTarget`. Android stops
 treating the JNI frame-callback thread as `MainActor`; its host uses the same
 render-device owner and typed handoff as the compositor.
 
@@ -128,13 +140,14 @@ browser's compositor thread move them. React renders on the main actor under
 the [NitroUI platform plan](nitro-ui-platform-plan.md), so this is what keeps
 an application's motion smooth while it renders.
 
-- **Animations are intent.** The main actor commits each animation to the
-  snapshot as its property, its from and to values, its timing curve or
-  spring, and its start time. The render executor evaluates every running
-  animation at each frame's target presentation time. The main actor's views
-  hold model values, as Core Animation's model layers do; completion, and the
-  presented value of an interrupted animation, return as revision-bearing
-  messages applied on the main actor.
+- **Animations evaluate on the render executor.** Since Phase 4 of the
+  [presentation clock plan](presentation-clock-plan.md), an animation is
+  intent: its property, its from and to values, its curve or analytic
+  spring, and its begin time, evaluated at each surface's target. The
+  snapshot carries that intent, and the render executor evaluates it. The
+  main actor's views hold model values, as Core Animation's model layers do.
+  Completion, and the presented value and velocity of an interrupted
+  animation, return as revision-bearing messages applied on the main actor.
 - **Momentum is presentation state.** Input that drags or wheels a scroll view
   reaches it through the main actor, which publishes the new offset and
   velocity. Deceleration, bounce, and snapping then run on the render
@@ -187,13 +200,14 @@ comparisons for representative scenes.
 
 ## Phase 6: Add deadline-driven scheduling and bounded back pressure
 
-Make every output presentation request carry a target presentation timestamp,
-CPU submission deadline, refresh interval, variable-refresh state, and allowed
-frames in flight. Derive those values from DRM presentation history and the
-platform frame source rather than sampling the clock only when rendering begins.
-Schedule preparation early enough to meet the deadline using measured stage
-costs, but keep submission latency bounded to one or two frames as declared by
-the presentation policy.
+Every output presentation request carries its clock's `FrameTarget` (the
+target presentation, submission deadline, and refresh interval or variable
+refresh) and its allowed frames in flight. The
+[presentation clock plan](presentation-clock-plan.md) defines those targets
+and the compositor's repaint deadline. This phase schedules the render
+executor's stages against them: preparation starts early enough to meet the
+deadline using measured stage costs, and submission latency stays bounded to
+one or two frames as the presentation policy declares.
 
 Coalesce unpublished snapshots and reject obsolete prepared frames. When work
 cannot meet its deadline, prefer the newest semantically complete frame and

@@ -4,40 +4,89 @@ Status: active. Phases 1 and 2 are complete; Phase 3 is next.
 
 ## Invariant
 
-Every presented surface has one presentation clock, and the platform that
-displays the surface supplies it: `wl_surface.frame` on Wayland, the view's
-`CADisplayLink` on macOS, and `Choreographer` on Android. A host renders a
-surface only when the surface has work and its clock has fired since its last
-present. No host thread waits for the display inside a platform present call,
-so a surface the platform stops showing stops rendering while its process
-keeps serving input, signals, and its connection.
+Every frame Nucleus produces is aimed at a presentation the platform names,
+and everything in the frame is sampled at that presentation's time.
 
-A frame's predicted presentation time comes from the platform's presentation
-feedback: `wp_presentation` on Wayland, the display link's target timestamp,
-the `Choreographer` frame time. A host-side timer never stands in for it.
-
-The compositor completes a surface's frame callbacks each time an output that
-shows the surface presents, whether or not that frame sampled new content from
-it, and withholds them from a surface it shows nowhere. Presentation feedback
-stays exact-content: it reports the presentation of the commit a frame sampled
-and is discarded for a commit no frame showed.
+- **One time base per platform.** Every presentation time, animation begin
+  time, input timestamp, and deadline is nanoseconds on the platform's
+  presentation clock: `CLOCK_MONOTONIC` on Linux and Android, the host time
+  base of `CACurrentMediaTime` on macOS. A host's "now" reads the same clock.
+- **One clock per presented surface, and one per output.** Each surface an
+  application or the shell presents, and each output the compositor drives,
+  has a `PresentationClock`. Work arms it; when it ticks it delivers a
+  `FrameTarget`: the presentation the frame aims at, the deadline by which
+  the frame must be submitted to make it, and the refresh interval, absent
+  under variable refresh. A clock with nothing armed fires nothing.
+- **The platform supplies every target.** The compositor's output clock
+  reads DRM page flips and the mode's timings. A Wayland surface's clock
+  ticks on `wl_surface.frame` and places its target on the grid
+  `wp_presentation` feedback reports. macOS uses the display link's target
+  timestamp, and Android its `Choreographer` frame timeline. A host timer or
+  an assumed refresh interval never stands in for any of them.
+- **Animations are functions of presentation time.** A running animation's
+  presented value depends only on its parameters, its begin time, and the
+  target it is evaluated at, so each presented surface evaluates it at its own
+  target. An animation begins at the target of the frame that commits it.
+- **A frame has one order.** For a scene: input that arrived since its last
+  frame, coalesced; frame callbacks; main-actor animations; layout; then one
+  publication stamped with the frame's target.
+- **No thread waits for the display.** A host renders a surface only when it
+  has work and its clock has ticked since its last present, so a surface the
+  platform stops showing stops rendering while its process keeps serving
+  input, signals, and its connection.
+- **The compositor's contracts to clients.**
+  - It completes a surface's frame callbacks each time an output that shows
+    the surface presents, and withholds them from a surface it shows nowhere.
+  - Presentation feedback is exact to content. It reports the presentation of
+    the commit a frame sampled, with the kernel's flip time, sequence, and
+    refresh (zero under variable refresh), and is discarded for a commit no
+    frame showed.
+  - A commit made before an output's repaint deadline appears at that
+    output's next presentation.
 
 ## State today
 
-- **Client prediction is a stand-in.** A window-client surface predicts its
-  next presentation from the interval between its last two frame callbacks
-  (`NucleusSurfaceFrameClock.predictedPresentation`). No client requests
-  `wp_presentation` feedback.
-- **One frame source remains for Android.** `NucleusPresentationFrameSource`
-  and its `NucleusPresentationFrameRelay` serve only Android's
-  `Choreographer`. The runtime architecture document describes a
-  `NucleusAnimationFrameClock` that does not exist.
+- **Two clocks, one of them invented.** Layer animations take their begin
+  time from `SwiftDisplayLinkSource`, which returns monotonic now plus a fixed
+  16.67 ms on every host. They are then ticked at the host's frame time. On
+  macOS that frame time is the display link's `targetTimestamp`, which is on
+  a different time base. The compositor's retained-store animations tick at
+  monotonic now, while its window springs and close fades sample the output's
+  predicted vblank.
+- **One sample per process.** Each host ticks its one `RetainedTreeStore`
+  once per render pass and bakes values into layer overrides.
+  - A window client renders every due surface at the earliest due surface's
+    time.
+  - macOS keeps the store's time moving forward across windows whose display
+    links fire out of step.
+  - The compositor's window springs keep state per window, not per output,
+    so with two outputs due the last output's time wins.
+  - Springs integrate numerically from one store-wide previous time, so they
+    cannot be evaluated at two times.
+- **Window-client targets are guessed.** The committed client extrapolates
+  from the interval between frame callbacks.
+- **The compositor repaints late.** An idle output that takes damage composes
+  at its predicted vblank, not before it, so the frame lands a refresh later.
+  - The output's refresh comes only from the mode's nominal rate.
+  - Prediction extrapolates one flip timestamp.
+  - `DisplayLink` carries unused deadline, request, and source APIs.
+  - `SubmittedOutputFrame.targetPresentationNs` is never read.
+  - Feedback sends flags 0.
+- **Android paces by frame start.** `Choreographer`'s frame time is the vsync
+  that starts the frame, not its presentation. Its loop re-posts every frame
+  whether or not there is work. Its `NucleusPresentationFrameRelay` has no
+  requester.
+- **Input is not frame-aligned.** The shell dispatches every pointer motion
+  as it is read, and `wl_pointer.frame` is ignored.
 - **No pacing protocols for third-party clients.** The compositor registers
-  `wp_presentation` but not `wp_fifo_v1` or `wp_commit_timing_v1`, so a Mesa or
-  NVIDIA FIFO client throttles on frame callbacks and blocks while hidden.
-- **macOS already conforms.** Each window has its own `CADisplayLink`, paused
-  with no work or while hidden, and renders at its target timestamp. Android
-  paces by `Choreographer`.
+  `wp_presentation` but not `wp_fifo_v1` or `wp_commit_timing_v1`.
+
+The [render concurrency plan](render-concurrency-and-presentation-pipeline-plan.md)
+moves rendering and animation evaluation onto a render executor. This plan
+fixes what time every frame is aimed at and what it samples; that plan fixes
+which executor does the work. Its Phase 3 moves the clocks with render
+authority, and its Phase 6 schedules preparation from the targets and
+deadlines this plan defines.
 
 ## Phase 1 — Complete frame callbacks by visibility (complete)
 
@@ -147,85 +196,218 @@ Gate evidence: on the RTX 4070 Ti, `LinuxHostPresentationTests` in
   and clocks the hidden-window test covers, and its seat behavior is part of
   the [Ubuntu developer machine checks](ubuntu-developer-machine-checks.md).
 
-## Phase 3 — Predict presentation from presentation feedback
+## Phase 3 — The frame target contract on every host
 
-Each presented frame requests `wp_presentation` feedback. A surface's
-`SurfaceFramePredictor` keeps its last presented timestamp, the refresh
-interval and VRR flag from feedback, and the output that presented it. Its
-predicted presentation time for the next frame is the first refresh boundary
-after now plus the surface's measured render time. Before the first feedback it
-uses the refresh of the output the surface entered, from `wl_output`'s current
-mode. A discarded feedback keeps the prior estimate; a VRR presentation
-predicts at the earliest accepted time. Animations sample at the predicted
-time, and the input-latency measurement planned in the
-[desktop foundations plan](nucleus-ui-desktop-foundations-plan.md) reads the
-same feedback.
+`PresentationClock` and `FrameTarget` replace `DisplayLinkSource`,
+`SwiftDisplayLinkSource`, `NucleusPresentationFrameSource`, and
+`NucleusPresentationFrameRelay`. They are `package` types in
+`NucleusAppHostProtocols`.
+
+- **The contract.** `arm()` requests one tick. A tick delivers a
+  `FrameTarget`: `presentation`, `deadline`, `refreshInterval` (absent under
+  variable refresh), and `sequence`. A clock's owner reads "now" from the
+  same base.
+- **Wayland surfaces.** `NucleusSurfaceFrameClock` keeps the state machine of
+  Phase 2 and gains its target.
+  - Every present requests `wp_presentation` feedback, used when the
+    compositor announces `CLOCK_MONOTONIC`.
+  - A tick's target is the first refresh after the tick on the grid the
+    latest feedback reports. A discarded frame and a buffer-less tick leave
+    the grid where it was, and skipped refreshes fall on it.
+  - Under variable refresh, which feedback reports as refresh zero, and
+    before the first feedback, the target is the tick itself.
+  - The deadline is the target less one refresh interval, since a Wayland
+    client cannot learn the compositor's latch time; Phase 7 makes an early
+    frame wait for its target instead.
+  - Feedback later than its target records a missed frame.
+- **macOS.** Each window's `CADisplayLink` delivers `targetTimestamp` as the
+  presentation, on the `CACurrentMediaTime` base. The deadline is the target
+  less one refresh interval.
+- **Android.** The minimum API level rises to 33. The host posts
+  `AChoreographer_postVsyncCallback` only while armed. It targets the
+  preferred frame timeline's expected presentation time and deadline.
+- **Animation begin times.** A scene learns the target of the frame it is
+  building when its clock ticks, and a transaction committed while it builds
+  begins its animations at that target. A transaction committed between
+  frames begins at the scene's next target. `InMemoryDisplayLinkSource`,
+  `PresentReport`, and the unused `PresentationTimestamp` and
+  `PresentationCapabilities` are deleted.
+- **The compositor's feedback.**
+  - Refresh is zero for a flip timed by variable refresh.
+  - Flags carry `vsync`, `hw_clock`, and `hw_completion` for kernel flip
+    times, and `zero_copy` for a surface on direct scanout.
 
 Gate:
 
-- **Predictor tests** over feedback sequences: fixed refresh, a refresh change
-  when the surface moves outputs, VRR, discarded frames, and missed refreshes.
-- **Animation timing.** An integration test in which the fixture compositor
-  presents at known timestamps sees animation samples taken at those
-  timestamps.
+- **Clock tests** on each implementation, driven with synthetic platform
+  events:
+  - fixed refresh, a refresh change on another output, variable refresh,
+    discarded frames, skipped refreshes, a buffer-less tick, and a
+    non-monotonic presentation clock on Wayland;
+  - target timestamps and deadlines on macOS and Android.
+- **Samples on the grid.** In `LinuxHostPresentationTests`, the fixture
+  compositor presents on a fixed grid, and every frame the application
+  samples after the first feedback lands on that grid.
+- **Begin times.** A layer animation begins at the target of the frame that
+  committed it, on all three hosts.
+- **Lanes.** The macOS, Linux, and Android host lanes pass with the old
+  sources deleted.
 
-## Phase 4 — Serve FIFO and commit timing to third-party clients
+## Phase 4 — Animations as functions of presentation time
+
+Every animation evaluates as a pure function of its parameters, its begin
+time, and a target time, and each presented surface evaluates the scene at its
+own target.
+
+- **Analytic springs.** Springs use the closed-form damped oscillator with an
+  initial velocity, as Core Animation's do. The store-wide previous present
+  time and the 50 ms step clamp are deleted.
+- **Interruption keeps motion continuous.** An animation that replaces a
+  running one on the same property starts from the replaced one's value and
+  velocity at the new begin time.
+- **Evaluation per render target.** `RetainedTreeStore.tick(presentTimeNs:)`
+  is replaced by evaluation inside each render pass at that surface's or
+  output's target. Presentation values become an output of rendering, not
+  state written into layers.
+  - Completion is a revision-bearing event, raised once the latest target
+    any presenting surface evaluated passes the animation's end.
+  - Removal commits the model value once.
+- **Every host renders surfaces at their own targets.** The macOS host's
+  forward-only store time and the window client's minimum-over-surfaces
+  target are deleted.
+- **The compositor's window motion is layer animation.** Tile springs and
+  close fades become retained-store animations of the window layers. Each
+  output then samples them at its own target, and `SceneFeeder`'s per-window
+  spring state is deleted.
+
+Gate:
+
+- **Spring tests.** Analytic springs match reference values across damping
+  ratios. An interrupted spring keeps value and velocity continuous.
+- **Two targets.** Two surfaces with targets a half refresh apart render the
+  same animation at their own targets.
+- **The compositor.** Two outputs with different refresh rates show a window
+  spring at each output's own target.
+- **Pixels.** Pixel tests of representative animations match before and
+  after.
+
+## Phase 5 — The frame lifecycle and frame-aligned input
+
+A scene's frame runs in one order on the main actor, when its clock ticks:
+
+1. input delivered since its last frame;
+2. frame callbacks, `View.requestFrames` and React's animation-frame
+   callbacks, with the frame's target;
+3. main-actor value animations;
+4. layout;
+5. one publication stamped with the frame's target.
+
+- **Input.** Continuous input is coalesced to the frame.
+  - Pointer motion, scroll, and touch motion between frames reach the scene
+    as one event carrying the coalesced history, as AppKit's coalesced
+    events do. Discrete events — keys, buttons, touch down and up, and
+    gesture phases — are delivered at once, in order, after any motion before
+    them.
+  - On Wayland, events within one `wl_pointer.frame` form one event.
+  - A scene whose clock is not armed delivers coalesced motion at once, so
+    input never waits on a hidden or idle surface.
+- **One target per scene.** A scene with surfaces on several outputs runs
+  its main-actor frame at the earliest due surface's target. Each surface
+  still renders at its own target (Phase 4).
+- **Latency measurement.** Each input event's timestamp travels with the
+  publication it caused, and the presentation feedback of the first frame
+  that shows it closes its latency. This is the measurement the
+  [desktop foundations plan](nucleus-ui-desktop-foundations-plan.md)'s
+  Phase 3 reports.
+
+Gate:
+
+- **Order.** Frame-lifecycle tests on each host check the order of input,
+  callbacks, animations, layout, and publication.
+- **Coalescing.** A burst of pointer motion within one frame arrives as one
+  event with its history. A button press between motions splits them.
+- **Idle scenes.** Motion over an idle scene arrives without waiting for a
+  frame.
+- **Latency.** Latency reported for a key press runs from its timestamp to the
+  feedback of the frame that shows it.
+
+## Phase 6 — The compositor's output clock and repaint deadline
+
+This phase follows the
+[output topology ownership plan](output-topology-ownership-plan.md): the
+clock belongs to the output's owner, and its scheduler tests drive that
+plan's virtual backend.
+
+Each output's `PresentationClock` ticks at its repaint deadline, ahead of the
+vblank it targets, and the compositor latches client commits there.
+
+- **The vblank grid.**
+  - Period comes from the mode's timings: pixel clock over total pixels.
+  - Phase comes from each page flip's kernel timestamp.
+  - Under variable refresh, the earliest next presentation is the last flip
+    plus the shortest interval the panel accepts.
+- **The deadline.** Repaint deadline = target vblank − (measured
+  composition cost + commit margin).
+  - Cost is the decaying maximum of recent latch-to-flip-ready times.
+  - The deadline is bounded below by one margin and above by one refresh.
+  - An idle output that takes damage before the deadline presents at the next
+    vblank.
+- **The latch.** Client commits applied before the deadline appear in that
+  frame. Later commits wait for the next one.
+- **Dead code.** `DisplayLink`'s unused deadline, request, source, and
+  deferred states are deleted. `SubmittedOutputFrame.targetPresentationNs` is
+  read: a flip after its target records a missed frame for the output.
+
+Gate:
+
+- **Scheduler tests.** Deterministic tests with synthetic flips cover:
+  - fixed refresh;
+  - a mode change;
+  - variable refresh;
+  - a composition that overruns its deadline;
+  - two outputs at different rates;
+  - damage just before and just after a deadline.
+- **Latency on hardware.** The `gpu-drm` lane and the seat checks measure
+  damage-to-flip latency below two refreshes on an idle output.
+
+## Phase 7 — FIFO and commit timing
 
 The compositor implements `wp_fifo_manager_v1` and
-`wp_commit_timing_manager_v1`, so third-party Vulkan and EGL clients that
-present FIFO or at a target time stop throttling on frame callbacks.
+`wp_commit_timing_manager_v1` on the latch model of Phase 6.
 
-- **FIFO.** A commit carrying `wait_barrier` stays in the surface's queue until
-  the barrier a previous `set_barrier` placed clears. A barrier clears when an
-  output that shows the surface presents. For a surface shown nowhere, it
-  clears once per second, so a hidden FIFO client stays live without rendering
-  at the display's rate.
-- **Commit timing.** A commit with `set_timestamp` applies at the first output
-  refresh at or after its timestamp on an output that shows the surface. A
-  hidden surface applies it at that time.
-- Queued commits apply in order. A surface's queue is bounded by the
-  protocol's per-surface limits, and a client that exceeds them receives the
-  protocol error.
+- **Third-party clients.**
+  - A commit carrying `wait_barrier` waits until a presentation of an output
+    that shows the surface clears the barrier, and once a second while the
+    surface is shown nowhere.
+  - A commit with `set_timestamp` applies at the first refresh at or after
+    its timestamp on an output that shows it.
+  - Queued commits apply in order, within the protocol's per-surface limits.
+- **Nucleus clients.** A window-client present carries `set_timestamp` with
+  its frame's target when the compositor offers commit timing. A frame
+  finished early then waits for the presentation its animations were sampled
+  for.
+- **The boundary.** The
+  [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md)
+  moves both protocols into the supported contract, and the production
+  registry test changes with it.
 
-The [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md)
-moves both protocols from "not registered" to the supported protocol
-contract, and the production registry test changes with it.
-
-Gate: conformance and hostile-client tests for both protocols, covering:
+Gate: conformance and hostile-client tests covering:
 
 - barriers held and released by presentation;
 - a hidden surface's barrier clearing at the fallback rate;
 - timestamps in the past, future, and far future;
 - queue limits;
-- destruction mid-queue.
+- destruction mid-queue;
+- a Nucleus client's early frame presenting at its target.
 
-## Phase 5 — One presentation clock contract on every host
+## Phase 8 — The durable contract
 
-`PresentationClock` replaces `NucleusPresentationFrameSource` and
-`NucleusPresentationFrameRelay` as the host-side contract. It is a `package`
-protocol in `NucleusAppHostProtocols`.
+- **Runtime architecture.** The
+  [runtime architecture](nucleus-runtime-architecture.md) replaces its
+  `NucleusAnimationFrameClock` section with the invariant of this plan.
+- **macOS host plan.** The
+  [macOS Metal app host plan](macos-metal-app-host-plan.md)'s note that "the
+  compositor drives no frame callbacks" is corrected.
+- **This plan.** It completes and leaves the execution order.
 
-- **What it does.** Each presented surface has a clock. `arm()` requests the
-  next tick, and a tick delivers the predicted presentation time.
-- **Implementations.** The Linux host's clock is `SurfaceFrameClock` with
-  `SurfaceFramePredictor`. The macOS host's is the window's `CADisplayLink`,
-  with `targetTimestamp`. Android's is `Choreographer`, with the frame time
-  plus the refresh period.
-- **Consumers.** The scene controllers on all three hosts arm and consume
-  their clocks the same way, and React's animation-frame callbacks under the
-  [NitroUI platform plan](nitro-ui-platform-plan.md) tick from them.
-- **Documents.**
-  - The [runtime architecture](nucleus-runtime-architecture.md) replaces its
-    `NucleusAnimationFrameClock` section with this contract.
-  - The [render concurrency plan](render-concurrency-and-presentation-pipeline-plan.md)'s
-    Phase 6 names it as the platform frame source its deadlines derive from.
-  - The [macOS Metal app host plan](macos-metal-app-host-plan.md)'s stale note
-    that "the compositor drives no frame callbacks" is corrected.
-
-Gate:
-
-- `PresentationClock` tests on each host's implementation.
-- The macOS, Linux, and Android host lanes pass with the old frame source and
-  relay deleted.
-- Durable rules move into the runtime architecture document and this plan
-  completes.
+Gate: the documents describe the code as it stands.
