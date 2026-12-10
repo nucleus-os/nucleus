@@ -164,6 +164,10 @@ struct XwaylandProcessSecurityTests {
     @Test func childReapingNeverBlocksTheCallingExecutor() async throws {
         let child = fork()
         if child == 0 {
+            // A forked child holds a copy of every descriptor the test
+            // process has open until it is reaped. Give them up, so a test
+            // running alongside sees its peers close when their owners do.
+            _ = close_range(3, UInt32.max, 0)
             while true {
                 _ = pause()
             }
