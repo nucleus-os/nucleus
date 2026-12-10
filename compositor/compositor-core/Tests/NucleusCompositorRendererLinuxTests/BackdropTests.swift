@@ -70,7 +70,7 @@ import VulkanC
             presentation: .headless,
             applicationName: "BackdropTests"
         ) { _, context, recorder in
-            let surface = unsafe recorder.makeOffscreenSurface(200, 120)
+            let surface = unsafe recorder.makeOffscreenSurface(200, 120, .standard)
             let surfaceIsValid = unsafe surface.isValid()
             try requireTrue(
                 surfaceIsValid,

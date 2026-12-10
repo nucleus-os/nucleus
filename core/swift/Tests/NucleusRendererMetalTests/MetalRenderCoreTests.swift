@@ -112,10 +112,70 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         #expect(Array(pixels.pixels[offset..<offset + 4]) == [0, 0, 255, 255])
     }
 
+    /// The presented target holds what the scene draws: 8-bit sRGB for sRGB
+    /// colors, half-float extended sRGB from the frame that draws a Display
+    /// P3 color beyond sRGB, keeping that color, and 8-bit again once the
+    /// color is gone.
+    @Test func theTargetFollowsTheRangeOfTheColorsDrawn() throws {
+        var layer = LayerCreated(
+            nodeId: 1, kind: .container,
+            position: Point2D(x: 0, y: 0), anchorPoint: Point2D(x: 0, y: 0),
+            bounds: Bounds(w: Float(Self.size), h: Float(Self.size)))
+        layer.visualStyle = VisualStyle(backgroundColor: Color(0.9, 0.5, 0.1, 1))
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [layer]
+        transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        guard case .success = core.store.ingest(transaction) else {
+            throw MetalRenderCoreTestFailure.treeRejected
+        }
+
+        func present(_ color: Color?) throws -> any MTLTexture {
+            if let color {
+                var update = LayerPropertyUpdate(nodeId: 1)
+                update.backgroundColor = color
+                var transaction = Transaction(contextId: compositorContextId)
+                transaction.propertyUpdates = [update]
+                guard case .success = core.store.ingest(transaction) else {
+                    throw MetalRenderCoreTestFailure.treeRejected
+                }
+            }
+            try #require(core.renderReady(backend: presenter))
+            presenter.waitForPresentation()
+            return try #require(presenter.presentedTexture)
+        }
+
+        let srgb = try present(nil)
+        #expect(srgb.pixelFormat == .bgra8Unorm)
+
+        let wide = try present(Color(1, 0, 0, 1, in: .displayP3))
+        #expect(wide.pixelFormat == .rgba16Float)
+        // Display P3 red in extended sRGB: red above one, green and blue
+        // below zero.
+        let red = halfFloatPixel(wide, x: 32, y: 32)
+        let expected = Color(1, 0, 0, 1, in: .displayP3)
+        #expect(abs(red[0] - expected.r) < 0.01 && red[0] > 1, "\(red)")
+        #expect(abs(red[1] - expected.g) < 0.01 && red[1] < 0, "\(red)")
+        #expect(abs(red[2] - expected.b) < 0.01 && red[2] < 0, "\(red)")
+
+        let again = try present(Color(0.9, 0.5, 0.1, 1))
+        #expect(again.pixelFormat == .bgra8Unorm)
+        #expect(bgraPixel(again, x: 32, y: 32) == bgraPixel(srgb, x: 32, y: 32))
+    }
+
     @Test func theOffscreenBackendSatisfiesThePresentationContract() {
         let adapter = MetalOffscreenContractAdapter(
             core: core, presenter: presenter, outputID: Self.outputID)
         #expect(validatePresentationBackendContract(adapter).isEmpty)
+    }
+
+    private func halfFloatPixel(_ texture: any MTLTexture, x: Int, y: Int) -> [Float] {
+        var halves: [Float16] = [0, 0, 0, 0]
+        halves.withUnsafeMutableBytes {
+            unsafe texture.getBytes(
+                $0.baseAddress!, bytesPerRow: 8 * texture.width,
+                from: MTLRegionMake2D(x, y, 1, 1), mipmapLevel: 0)
+        }
+        return halves.map(Float.init)
     }
 
     private func bgraPixel(_ texture: any MTLTexture, x: Int, y: Int) -> [UInt8] {
@@ -170,7 +230,8 @@ private struct MetalOffscreenContractAdapter: @MainActor PresentationBackendCont
     mutating func submit() {
         guard let target = acquired else { return }
         acquired = nil
-        guard core.recordFrame(outputID: outputID, target: target, forceFullDamage: true),
+        guard let planned = core.planFrame(outputID: outputID, forceFullDamage: true),
+            core.recordFrame(planned, target: target),
             presenter.didSubmitTarget(outputID)
         else {
             presenter.discardAcquiredTarget(outputID)

@@ -140,6 +140,8 @@ package enum VkRequirements {
                 VK.Ext.khrGetSurfaceCapabilities2,
                 VK.Ext.khrSurfaceMaintenance1,
                 VK.Ext.khrWaylandSurface,
+                // Lets a surface offer extended sRGB for extended content.
+                VK.Ext.extSwapchainColorspace,
             ]
         case .platformDefault:
             #if os(Android)

@@ -306,6 +306,40 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
+    /// A window holds what it draws: its frames are standard range until a
+    /// Display P3 color appears, extended from the frame that draws it, and
+    /// standard again once the color is gone. Its swapchain presents
+    /// half-float for the extended frames where the driver's Wayland WSI
+    /// offers a half-float format, and says it clips them where it does not.
+    @Test func gpuDRM_aWideGamutColorMovesTheWindowToExtendedRangeAndBack() throws {
+        let app = try LaunchedApp(test: self, environment: ["NUCLEUS_FIXTURE_WIDE_GAMUT=1"])
+        app.run(until: { frameLines(app.transcript).count >= 150 }) { app.serve() }
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) { app.serve() }
+        let transcript = app.finish()
+
+        let lines = transcript.split(separator: "\n")
+        func values(after marker: String) -> [String] {
+            lines.compactMap { line in
+                line.range(of: marker).map { String(line[$0.upperBound...]) }
+            }
+        }
+        #expect(
+            values(after: "output 1 holds ") == [
+                "extended-range content", "standard-range content",
+            ],
+            "\(transcript)")
+        let formats = values(after: "output 1 presents ").filter { !$0.hasPrefix("each frame") }
+        let clipped = transcript.contains("output 1 has no half-float surface format")
+        #expect(
+            clipped
+                ? formats == ["8-bit sRGB"]
+                : formats == ["8-bit sRGB", "half-float sRGB", "8-bit sRGB"]
+                    || formats == ["8-bit sRGB", "half-float extended sRGB", "8-bit sRGB"],
+            "\(formats)\n\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     private func expectCleanExit(_ app: LaunchedApp, _ transcript: String) throws {
         let status = try #require(
             app.exitStatus, "the application did not exit:\n\(transcript)")
@@ -456,6 +490,8 @@ struct LinuxHostPresentationTests {
         defer { unsafe posix_spawn_file_actions_destroy(&actions) }
         unsafe posix_spawn_file_actions_adddup2(&actions, waylandSocket, 3)
         unsafe posix_spawn_file_actions_adddup2(&actions, standardOutput, STDOUT_FILENO)
+        // The application's log joins its transcript, which every failure prints.
+        unsafe posix_spawn_file_actions_adddup2(&actions, standardOutput, STDERR_FILENO)
 
         let path = fixturePath(executable)
         var environment = ProcessEnvironment.current.filter {

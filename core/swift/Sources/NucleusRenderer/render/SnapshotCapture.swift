@@ -46,11 +46,11 @@ enum SnapshotCapture {
 
     /// Allocate a render texture to draw a capture into. Mirrors
     /// `RenderTextureCapture.begin`. Nil if the surface cannot be allocated.
-    static func begin(recorder: nucleus.skia.Recorder, width: Int32, height: Int32)
-        -> CaptureTarget?
-    {
+    static func begin(
+        recorder: nucleus.skia.Recorder, width: Int32, height: Int32, range: ContentRange
+    ) -> CaptureTarget? {
         guard width > 0, height > 0 else { return nil }
-        let surface = unsafe recorder.makeOffscreenSurface(width, height)
+        let surface = unsafe recorder.makeOffscreenSurface(width, height, range.surfaceRange)
         guard unsafe surface.isValid() else { return nil }
         return unsafe CaptureTarget(surface: surface, width: width, height: height)
     }
@@ -64,7 +64,9 @@ enum SnapshotCapture {
         into registry: TextureRegistry, contentRevision: UInt64
     ) -> UInt64? {
         guard unsafe source.isValid(),
-            let target = unsafe begin(recorder: recorder, width: width, height: height)
+            let target = unsafe begin(
+                recorder: recorder, width: width, height: height,
+                range: source.isExtendedRange() ? .extended : .standard)
         else { return nil }
         let canvas = unsafe target.canvas
         var clear = nucleus.skia.Color()

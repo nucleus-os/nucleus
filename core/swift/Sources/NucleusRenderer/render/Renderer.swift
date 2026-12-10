@@ -162,7 +162,7 @@ struct RenderResult {
     ) -> RenderResult? {
         let recorder = unsafe context.makeRecorder()
         guard unsafe recorder.isValid() else { return nil }
-        let surface = unsafe recorder.makeOffscreenSurface(width, height)
+        let surface = unsafe recorder.makeOffscreenSurface(width, height, .standard)
         guard unsafe surface.isValid() else { return nil }
 
         let canvas = unsafe surface.getCanvas()

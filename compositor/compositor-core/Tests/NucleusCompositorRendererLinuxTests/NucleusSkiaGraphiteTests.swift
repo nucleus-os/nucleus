@@ -97,7 +97,7 @@ import VulkanC
             let textureImageIsValid = unsafe textureImage.isValid()
             #expect(textureImageIsValid, "raster-image-promoted-to-graphite")
 
-            let imageProbe = unsafe recorder.makeOffscreenSurface(2, 2)
+            let imageProbe = unsafe recorder.makeOffscreenSurface(2, 2, .standard)
             let imageProbeIsValid = unsafe imageProbe.isValid()
             #expect(imageProbeIsValid, "texture-image-probe-surface")
             var imageProbeRect = nucleus.skia.RectF()
@@ -122,7 +122,7 @@ import VulkanC
                 Array(pixels.prefix(4)) == Array(srcPixels.prefix(4)),
                 "promoted-image-draws-decoded-pixels")
 
-            let surface = unsafe recorder.makeOffscreenSurface(256, 128)
+            let surface = unsafe recorder.makeOffscreenSurface(256, 128, .standard)
             let surfaceIsValid = unsafe surface.isValid()
             try requireTrue(surfaceIsValid, "could not create Graphite draw surface")
 
@@ -206,7 +206,7 @@ import VulkanC
                 if generation == 2 { uploadPixels[0] = 32 }
                 let updated = unsafe texture.updateRGBA(uploadPixels.span)
                 #expect(updated, "upload-texture-updated-\(generation)")
-                let target = unsafe recorder.makeOffscreenSurface(8, 8)
+                let target = unsafe recorder.makeOffscreenSurface(8, 8, .standard)
                 let image = unsafe texture.image()
                 let targetIsValid = unsafe target.isValid()
                 let imageIsValid = unsafe image.isValid()
@@ -247,7 +247,7 @@ import VulkanC
                 presentation: .headless,
                 applicationName: "Nucleus insert-status \(simulated.rawValue)"
             ) { _, context, recorder in
-                let surface = unsafe recorder.makeOffscreenSurface(2, 2)
+                let surface = unsafe recorder.makeOffscreenSurface(2, 2, .standard)
                 let surfaceIsValid = unsafe surface.isValid()
                 try requireTrue(
                     surfaceIsValid,
@@ -307,7 +307,7 @@ import VulkanC
         ) { _, context, recorder in
             let waits: [UInt] = []
             for serial in 1...257 {
-                let surface = unsafe recorder.makeOffscreenSurface(1, 1)
+                let surface = unsafe recorder.makeOffscreenSurface(1, 1, .standard)
                 let surfaceIsValid = unsafe surface.isValid()
                 try requireTrue(
                     surfaceIsValid,

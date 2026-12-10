@@ -1,7 +1,7 @@
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
-internal import NucleusRenderer
+package import NucleusRenderer
 package import NucleusRendererVulkan
 import Tracy
 internal import Vulkan
@@ -229,6 +229,11 @@ extension DRMScanoutPresenter {
         else { return false }
         return true
     }
+
+    /// The scanout format is the output's, not the content's: the final pass
+    /// converts the accumulator, whatever its range, into the output's color
+    /// state.
+    package func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
 
     package func acquireTarget(
         _ outputID: UInt64

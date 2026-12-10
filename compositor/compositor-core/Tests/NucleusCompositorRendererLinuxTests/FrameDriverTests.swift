@@ -332,7 +332,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 16, 16, pixels.span)
             let source = unsafe driver.recorder.makeTextureImage(decodedSource)
 
-            let scanout = unsafe driver.recorder.makeOffscreenSurface(400, 400)
+            let scanout = unsafe driver.recorder.makeOffscreenSurface(400, 400, .standard)
 
             let resolver = TestFrameResourceResolver()
             resolver.paintContents[PaintContentHandle(raw: 9)] =
@@ -352,13 +352,15 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                     handle: TextureHandle(raw: 5))] = source
 
             var resolveCalls = 0
-            let firstRequest = unsafe FrameDriver.FrameRenderRequest(
+            let firstRequest = FrameDriver.FramePlanRequest(
                 tree: tree,
                 target: target,
-                frame: FrameInfo(outputId: 1, frameSerial: 1),
-                scanout: scanout)
+                frame: FrameInfo(outputId: 1, frameSerial: 1))
             let result = try unsafe requireValue(
-                driver.renderFrame(firstRequest, resolver: resolver) { recording, _ in
+                driver.renderFrame(
+                    driver.planFrame(firstRequest, resolver: resolver), scanout: scanout,
+                    resolver: resolver
+                ) { recording, _ in
                     unsafe context.submitAsync(recording, firstRequest.frame.frameSerial)
                 },
                 "first end-to-end frame failed")
@@ -369,13 +371,15 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
 
             // A second frame reuses the persistent accumulator (no re-create).
             resolver.textureCalls.removeAll()
-            let secondRequest = unsafe FrameDriver.FrameRenderRequest(
+            let secondRequest = FrameDriver.FramePlanRequest(
                 tree: tree,
                 target: target,
-                frame: FrameInfo(outputId: 1, frameSerial: 2),
-                scanout: scanout)
+                frame: FrameInfo(outputId: 1, frameSerial: 2))
             let second = try unsafe requireValue(
-                driver.renderFrame(secondRequest, resolver: resolver) { recording, _ in
+                driver.renderFrame(
+                    driver.planFrame(secondRequest, resolver: resolver), scanout: scanout,
+                    resolver: resolver
+                ) { recording, _ in
                     unsafe context.submitAsync(recording, secondRequest.frame.frameSerial)
                 },
                 "second end-to-end frame failed")
@@ -422,7 +426,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                     height: 2),
                 "initial upload failed")
             let image = unsafe texture.image()
-            let initialTarget = unsafe driver.recorder.makeOffscreenSurface(2, 2)
+            let initialTarget = unsafe driver.recorder.makeOffscreenSurface(2, 2, .standard)
             var rect = nucleus.skia.RectF()
             rect.width = 2
             rect.height = 2
@@ -451,7 +455,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             driver.abandonSubmissionScope()
 
             let verificationTarget =
-                unsafe driver.recorder.makeOffscreenSurface(2, 2)
+                unsafe driver.recorder.makeOffscreenSurface(2, 2, .standard)
             unsafe verificationTarget.getCanvas().drawImage(image, rect, 1)
             let verificationResult = unsafe context.submitAsync(
                 driver.recorder.snapRecording(), 2)

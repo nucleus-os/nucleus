@@ -50,6 +50,7 @@ struct ProducerCacheKey: Hashable {
     var width: Int32
     var height: Int32
     var kind: ProducerKind
+    var range: ContentRange = .standard
 }
 
 /// A drop-shadow decoration to rasterize: a blurred rounded rect.
@@ -127,21 +128,21 @@ final class TextureProducer {
     func produce(
         recorder: nucleus.skia.Recorder, layerId: UInt64, revision: UInt64,
         imageDependencies: PaintImageDependencies = PaintImageDependencies(),
-        width: Int32, height: Int32, kind: ProducerKind,
+        width: Int32, height: Int32, kind: ProducerKind, range: ContentRange,
         damage: PlanRect? = nil,
         draw: (nucleus.skia.Canvas) -> Void
     ) -> UInt64? {
         let key = ProducerCacheKey(
             layerId: layerId, revision: revision,
             imageDependencies: imageDependencies,
-            width: width, height: height, kind: kind)
+            width: width, height: height, kind: kind, range: range)
         if let existing = handlesByKey[key] {
             // Cache hit: nothing to repaint.
             return existing
         }
         guard !failedKeys.contains(key) else { return nil }
 
-        let surface = unsafe recorder.makeOffscreenSurface(width, height)
+        let surface = unsafe recorder.makeOffscreenSurface(width, height, range.surfaceRange)
         guard unsafe surface.isValid() else {
             failedKeys.insert(key)
             return nil
@@ -155,6 +156,7 @@ final class TextureProducer {
                         || $0.imageDependencies != imageDependencies)
                     && $0.width == width
                     && $0.height == height
+                    && $0.range == range
             }
             guard let oldKey,
                 let oldHandle = handlesByKey[oldKey]
@@ -282,6 +284,7 @@ final class TextureProducer {
         authoredHeight: Float,
         contentWidth: Int32,
         contentHeight: Int32,
+        range: ContentRange,
         localDamage: NucleusRenderModel.RenderRect? = nil,
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
@@ -302,7 +305,7 @@ final class TextureProducer {
         return unsafe produce(
             recorder: recorder, layerId: layerId, revision: revision,
             imageDependencies: imageDependencies,
-            width: width, height: height, kind: .paint,
+            width: width, height: height, kind: .paint, range: range,
             damage: rasterDamage
         ) { canvas in
             unsafe PaintRasterizer.draw(
@@ -359,9 +362,13 @@ final class TextureProducer {
     func produceShadow(
         recorder: nucleus.skia.Recorder, layerId: UInt64, revision: UInt64, shadow: ShadowDecoration
     ) -> UInt64? {
-        unsafe produce(
+        let extended = [shadow.color.r, shadow.color.g, shadow.color.b].contains {
+            $0 < 0 || $0 > 1
+        }
+        return unsafe produce(
             recorder: recorder, layerId: layerId, revision: revision,
-            width: shadow.width, height: shadow.height, kind: .shadow
+            width: shadow.width, height: shadow.height, kind: .shadow,
+            range: extended ? .extended : .standard
         ) { canvas in
             var rect = nucleus.skia.RectF()
             rect.x = shadow.shapeRect.x

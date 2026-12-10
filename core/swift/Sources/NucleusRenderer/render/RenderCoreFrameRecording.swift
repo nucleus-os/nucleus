@@ -3,18 +3,27 @@ internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
 
+/// One output's frame, planned before its target is acquired.
+package struct PlannedOutputFrame {
+    package let outputID: UInt64
+    let frame: FrameDriver.PlannedFrame
+    let frameSerial: UInt64
+    let treeSnapshotNs: UInt64
+
+    /// The colors the frame draws, which its target must hold.
+    package var contentRange: ContentRange { frame.contentRange }
+}
+
 @MainActor
 extension RenderCore {
-    package func recordFrame(
+    /// Plan `outputID`'s next frame: drain resource mutations, snapshot the
+    /// tree, and find the colors the frame draws, before any target exists.
+    package func planFrame(
         outputID: UInt64,
-        target: GPU.FrameTarget,
         forceFullDamage: Bool = false
-    ) -> Bool {
-        let renderStarted = telemetryClock.now
-        lastFrameRenderStarted = renderStarted
-        lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)
+    ) -> PlannedOutputFrame? {
         guard let driver = frameDriver, let renderTarget = outputTargets[outputID] else {
-            return false
+            return nil
         }
         for mutation in resourceHost.images.takeMutations() {
             switch mutation {
@@ -30,10 +39,49 @@ extension RenderCore {
             driver.evictCompiledEffect(handle)
         }
         frameSerial &+= 1
+        let frame = FrameInfo(
+            outputId: outputID,
+            width: renderTarget.pixelSize.width,
+            height: renderTarget.pixelSize.height,
+            scale: renderTarget.scale, frameSerial: frameSerial,
+            fullDamage: forceFullDamage
+                || outputsNeedingInitialFrame.contains(outputID))
+
+        let started = telemetryClock.now
+        let tree = store.snapshot()
+        let treeSnapshotNs = elapsedNanoseconds(started, telemetryClock.now)
+        // Session-lock choke point: while locked, restrict this output's composition
+        // to its allowed lock-surface contexts (empty/absent → fully blanked). nil is
+        // the normal, unrestricted composition.
+        let lockContexts: Set<ContextID>? = lockComposition.map { $0[outputID] ?? [] }
+        let planned = driver.planFrame(
+            FrameDriver.FramePlanRequest(
+                tree: tree,
+                target: renderTarget,
+                frame: frame,
+                rootContexts: outputRootContexts[outputID] ?? [compositorContextId],
+                rootLayerIDs: outputRootLayerIDs[outputID],
+                lockContexts: lockContexts),
+            resolver: RenderCoreFrameResourceResolver(owner: self))
+        return PlannedOutputFrame(
+            outputID: outputID, frame: planned, frameSerial: frameSerial,
+            treeSnapshotNs: treeSnapshotNs)
+    }
+
+    /// Record `planned` into `target`, which the backend prepared for the
+    /// frame's content range.
+    package func recordFrame(_ planned: PlannedOutputFrame, target: GPU.FrameTarget) -> Bool {
+        let renderStarted = telemetryClock.now
+        lastFrameRenderStarted = renderStarted
+        lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)
+        let outputID = planned.outputID
+        guard let driver = frameDriver, planned.frameSerial == frameSerial else {
+            return false
+        }
 
         // Wrap a TRANSIENT surface over the borrowed image, render into it, and let
         // it drop at the end of this scope. No long-lived surface outlives the image.
-        var phaseStarted = telemetryClock.now
+        let phaseStarted = telemetryClock.now
         // The GPU refuses a target that cannot honour its submission contract
         // before anything is recorded, so a DRM target without its exportable
         // signal never degrades into an ordinary or CPU-synchronous submit.
@@ -41,39 +89,16 @@ extension RenderCore {
             unsafe surface.isValid()
         else { return false }
         let targetWrapNs = elapsedNanoseconds(phaseStarted, telemetryClock.now)
-        let frame = FrameInfo(
-            outputId: outputID,
-            width: UInt32(clamping: unsafe surface.width()),
-            height: UInt32(clamping: unsafe surface.height()),
-            scale: renderTarget.scale, frameSerial: frameSerial,
-            fullDamage: forceFullDamage
-                || outputsNeedingInitialFrame.contains(outputID))
 
         // Materialize the latest coalesced SHM generations only after the target
         // and its submission contract are both valid. Uploads and frame work share
         // this recorder and the one recording snapped below.
         drainPendingShmUploads()
-
-        phaseStarted = telemetryClock.now
-        let tree = store.snapshot()
-        let treeSnapshotNs = elapsedNanoseconds(phaseStarted, telemetryClock.now)
-        // Session-lock choke point: while locked, restrict this output's composition
-        // to its allowed lock-surface contexts (empty/absent → fully blanked). nil is
-        // the normal, unrestricted composition.
-        let lockContexts: Set<ContextID>? = lockComposition.map { $0[outputID] ?? [] }
-        let rootContexts = outputRootContexts[outputID] ?? [compositorContextId]
-        let rootLayerIDs = outputRootLayerIDs[outputID]
-        let request = unsafe FrameDriver.FrameRenderRequest(
-            tree: tree,
-            target: renderTarget,
-            frame: frame,
-            scanout: surface,
-            rootContexts: rootContexts,
-            rootLayerIDs: rootLayerIDs,
-            lockContexts: lockContexts)
+        let treeSnapshotNs = planned.treeSnapshotNs
         let submissionSerial = frameSerial
         let result = unsafe driver.renderFrame(
-            request,
+            planned.frame,
+            scanout: surface,
             resolver: RenderCoreFrameResourceResolver(owner: self)
         ) { recording, acquiredSurfaceIDs in
             unsafe gpu.submit(
@@ -232,6 +257,13 @@ extension RenderCore {
                 any = true
                 continue
             }
+            guard
+                let planned = planFrame(
+                    outputID: outputID, forceFullDamage: invalidation.forceFullDamage)
+            else { continue }
+            // The backend prepares a target that holds the frame's colors
+            // before acquiring it, so no frame presents clipped.
+            backend.prepareTarget(outputID, contentRange: planned.contentRange)
             let acquireStarted = telemetryClock.now
             guard let target = backend.acquireTarget(outputID) else { continue }
             outputAcquisitionCount &+= 1
@@ -240,12 +272,7 @@ extension RenderCore {
                 outputAcquisitionCount)
             let acquireTargetNs = elapsedNanoseconds(acquireStarted, telemetryClock.now)
             let recordStarted = telemetryClock.now
-            guard
-                recordFrame(
-                    outputID: outputID,
-                    target: target,
-                    forceFullDamage: invalidation.forceFullDamage)
-            else {
+            guard recordFrame(planned, target: target) else {
                 // The acquire succeeded but the frame could not be recorded. Let the
                 // backend undo the acquire (WSI: consume the acquire semaphore +
                 // return the image via a blank present), so the next acquire does not

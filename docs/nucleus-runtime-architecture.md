@@ -140,6 +140,13 @@ from any state it can reach, including a failed bring-up and a thrown error.
   after the loop disabled the outputs. Releasing the runtime frees the rest,
   and the seat closes the DRM device after its last user. The shell's
   teardown is ending its scene.
+- **Drivers stay loaded.** The Vulkan loader unloads its drivers with a
+  process's last instance and loads them again for the next. A driver with
+  initial-exec thread-local storage takes glibc's static TLS space on each
+  load and never returns it; NVIDIA's stops loading after about ten. Each new
+  instance therefore pins every library loaded so far for the process's
+  lifetime, so a process sees the same devices however many instances it
+  creates and destroys.
 - **Release is tested from every stage.** Tests release a graph mid-operation:
   the renderer at each bring-up stage and with frames in flight, window-client
   surfaces and swapchains in every order, the Wayland runtime mid-drag,

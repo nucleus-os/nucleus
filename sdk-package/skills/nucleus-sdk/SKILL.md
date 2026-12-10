@@ -109,6 +109,10 @@ final class RootView: View {
   `.extendedSRGB` keeps components outside it. Read components back in any space with
   `components(in:)`. Images keep their embedded color profile, so a Display P3 photo is not
   clipped to sRGB.
+- A scene's backing store follows its content: 8-bit sRGB until something draws a color beyond
+  sRGB, then half-float extended sRGB. `WindowScene.displayHeadroom` says how far above
+  standard white (`1`) the display shows colors now (`current`) and at most (`potential`);
+  `onDisplayHeadroomChange` reports changes. A standard display has `1` for both.
 
 ## Engine frames in a window
 

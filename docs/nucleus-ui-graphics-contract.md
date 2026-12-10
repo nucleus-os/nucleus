@@ -83,8 +83,14 @@ Image decoding converts into the working space once. An untagged or sRGB
 source decodes to 8-bit sRGB; a source tagged with another color profile, or
 deeper than 8 bits, decodes to half-float extended sRGB, so wide-gamut colors
 are kept rather than clipped. Each frame records whether it draws a color
-beyond sRGB, which is what lets a host keep an 8-bit backing store for
-sRGB-only content.
+beyond sRGB: its content range, standard or extended. A frame is planned
+before its target is acquired, and the presenter learns the range through
+`PresentationBackend.prepareTarget`, so a scene's backing store is 8-bit sRGB
+while it draws only sRGB colors and half-float extended sRGB while it draws
+anything beyond, switching between frames. The renderer's accumulator, paint
+and shadow textures, and snapshots follow the same range.
+`WindowScene.displayHeadroom` reports how far above standard white the
+display shows colors.
 
 Gradient locations are finite, clamped to `0...1`, and sorted before encoding.
 Stops at the same location preserve input order and form a deterministic hard

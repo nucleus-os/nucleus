@@ -18,15 +18,18 @@ import NucleusSkiaGraphiteBridge
 struct AccumulatorState: Equatable {
     private(set) var width: Int32
     private(set) var height: Int32
+    /// The colors the backing holds: 8-bit sRGB, or half-float extended sRGB.
+    private(set) var range: ContentRange
     /// Bumped on resize or explicit invalidation. Starts at 1 so a fresh
     /// accumulator (redrawnGen 0) is below it and needs a full redraw.
     private(set) var invalidationGen: UInt64
     /// The generation this accumulator was last fully redrawn at.
     private(set) var redrawnGen: UInt64
 
-    init(width: Int32, height: Int32) {
+    init(width: Int32, height: Int32, range: ContentRange = .standard) {
         self.width = width
         self.height = height
+        self.range = range
         self.invalidationGen = 1
         self.redrawnGen = 0
     }
@@ -46,6 +49,16 @@ struct AccumulatorState: Equatable {
         if width == self.width && height == self.height { return false }
         self.width = width
         self.height = height
+        invalidationGen += 1
+        return true
+    }
+
+    /// Reconcile to `range`. Returns true when the range changed and the
+    /// backing must be reallocated in the other format, which also
+    /// invalidates prior contents.
+    mutating func reformat(_ range: ContentRange) -> Bool {
+        if range == self.range { return false }
+        self.range = range
         invalidationGen += 1
         return true
     }
@@ -76,22 +89,30 @@ struct AccumulatorState: Equatable {
     /// Allocate the persistent accumulator surface for `outputId`. Returns nil if
     /// the recorder cannot make the render target (no GPU / unsupported size).
     static func create(
-        recorder: nucleus.skia.Recorder, outputId: UInt64, width: Int32, height: Int32
+        recorder: nucleus.skia.Recorder, outputId: UInt64, width: Int32, height: Int32,
+        range: ContentRange
     ) -> OutputAccumulator? {
-        let surface = unsafe recorder.makeOffscreenSurface(width, height)
+        let surface = unsafe recorder.makeOffscreenSurface(width, height, range.surfaceRange)
         guard unsafe surface.isValid() else { return nil }
         return unsafe OutputAccumulator(
-            outputId: outputId, state: AccumulatorState(width: width, height: height),
+            outputId: outputId,
+            state: AccumulatorState(width: width, height: height, range: range),
             surface: surface)
     }
 
-    /// Reconcile the accumulator to `width`×`height`, reallocating the surface on
-    /// a dimension change. Returns false if a needed reallocation failed.
-    func ensure(recorder: nucleus.skia.Recorder, width: Int32, height: Int32) -> Bool {
-        guard state.resize(width: width, height: height) else { return true }
-        let resized = unsafe recorder.makeOffscreenSurface(width, height)
-        guard unsafe resized.isValid() else { return false }
-        unsafe surface = resized
+    /// Reconcile the accumulator to `width`×`height` and `range`, reallocating
+    /// the surface when either changes. Returns false if a needed reallocation
+    /// failed.
+    func ensure(
+        recorder: nucleus.skia.Recorder, width: Int32, height: Int32, range: ContentRange
+    ) -> Bool {
+        let resized = state.resize(width: width, height: height)
+        let reformatted = state.reformat(range)
+        guard resized || reformatted else { return true }
+        let reallocated = unsafe recorder.makeOffscreenSurface(
+            width, height, range.surfaceRange)
+        guard unsafe reallocated.isValid() else { return false }
+        unsafe surface = reallocated
         unsafe prefix = nil
         return true
     }

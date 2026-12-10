@@ -29,7 +29,7 @@ import Testing
     }
 
     @Test func anOffscreenDrawReadsBackThroughGraphite() throws {
-        let surface = unsafe recorder.makeOffscreenSurface(8, 8)
+        let surface = unsafe recorder.makeOffscreenSurface(8, 8, .standard)
         try #require(unsafe surface.isValid())
         let canvas = unsafe surface.getCanvas()
         unsafe canvas.clear(color(0, 0, 1, 1))
@@ -69,7 +69,7 @@ import Testing
         let image = unsafe recorder.wrapBackendImage(describe(texture))
         try #require(unsafe image.isValid())
 
-        let surface = unsafe recorder.makeOffscreenSurface(4, 4)
+        let surface = unsafe recorder.makeOffscreenSurface(4, 4, .standard)
         try #require(unsafe surface.isValid())
         let canvas = unsafe surface.getCanvas()
         unsafe canvas.clear(color(0, 0, 0, 1))

@@ -55,6 +55,9 @@ final class AndroidVulkanPresenter: PresentationBackend {
     // MARK: PresentationBackend — forwarded to the shared presenter.
     func presentableOutputIDs() -> [UInt64] { swapchain.presentableOutputIDs() }
     func isReadyToPresent(_ outputID: UInt64) -> Bool { swapchain.isReadyToPresent(outputID) }
+    /// Android presents sRGB until its wide-color path lands with the Android
+    /// render stack plan; the accumulator still follows the content.
+    func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         swapchain.acquireTarget(outputID)
     }

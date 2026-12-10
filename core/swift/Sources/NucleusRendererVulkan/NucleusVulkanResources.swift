@@ -5,6 +5,7 @@
 
 #if os(Linux) || os(Android)
 import NucleusDiagnostics
+import NucleusRendererVulkanC
 package import Vulkan
 package import VulkanC
 
@@ -291,6 +292,9 @@ extension VulkanInstanceLifetime {
             }
         }
         guard let inst = unsafe created else { return nil }
+        // The drivers and layers this instance loaded stay loaded, so a later
+        // instance reuses them rather than loading them again.
+        nucleus_vulkan_keep_loaded_drivers()
         let hasEntryPoints = contract.requiredInstanceEntryPoints.allSatisfy { name in
             name.withCString { unsafe base.vkGetInstanceProcAddr(inst, $0) != nil }
         }
@@ -350,25 +354,51 @@ extension VulkanDeviceLifetime {
             let enumerateExtensions = unsafe dispatch.vkEnumerateDeviceExtensionProperties
         else { return nil }
 
+        let log = NucleusLogger(subsystem: "vulkan-device")
         guard
             let devices = unsafe VkEnumerate.array({ count, out in
                 unsafe enumerate(instance, count, out)
             })
-        else { return nil }
+        else {
+            log.error("enumerating physical devices failed")
+            return nil
+        }
+        if unsafe devices.isEmpty { log.error("the Vulkan instance has no physical devices") }
 
         for index in unsafe devices.indices {
             guard let device = unsafe devices[index] else { continue }
             var properties = VkPhysicalDeviceProperties()
             unsafe getProperties(device, &properties)
-            guard VkVersion(raw: properties.apiVersion) >= contract.minimumApiVersion,
-                unsafe supportsExtensions(
-                    contract.deviceExtensions,
-                    enumerate: { count, out in
-                        unsafe enumerateExtensions(device, nil, count, out)
-                    }),
+            let name = withUnsafeBytes(of: &properties.deviceName) { bytes in
+                let end = unsafe bytes.firstIndex(of: 0) ?? bytes.endIndex
+                return unsafe String(decoding: bytes[..<end], as: UTF8.self)
+            }
+            guard VkVersion(raw: properties.apiVersion) >= contract.minimumApiVersion else {
+                log.info("\(name) is below the required Vulkan version")
+                continue
+            }
+            guard
+                let available = unsafe VkEnumerate.array({ count, out in
+                    unsafe enumerateExtensions(device, nil, count, out)
+                })
+            else {
+                log.info("\(name) did not list its extensions")
+                continue
+            }
+            let offered = contract.deviceExtensions.filter(
+                unsafe Set(available.map(extensionName)).contains)
+            let absent = contract.deviceExtensions.filter { !offered.contains($0) }
+            guard absent.isEmpty else {
+                log.info("\(name) lacks \(absent.joined(separator: ", "))")
+                continue
+            }
+            guard
                 unsafe supportsFeatures(
                     physicalDevice: device, dispatch: dispatch, contract: contract)
-            else { continue }
+            else {
+                log.info("\(name) lacks a required feature")
+                continue
+            }
             var count: UInt32 = 0
             unsafe queueProps(device, &count, nil)
             if count == 0 { continue }

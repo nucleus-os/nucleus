@@ -626,6 +626,9 @@ Image::Image(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool Image::isValid() const noexcept { return impl_ && impl_->image != nullptr; }
 int32_t Image::width() const noexcept { return isValid() ? impl_->image->width() : 0; }
 int32_t Image::height() const noexcept { return isValid() ? impl_->image->height() : 0; }
+bool Image::isExtendedRange() const noexcept {
+    return isValid() && impl_->image->colorType() == kRGBA_F16_SkColorType;
+}
 
 // MARK: - UploadTexture
 
@@ -1794,11 +1797,14 @@ bool Recording::isValid() const noexcept { return impl_ && impl_->recording != n
 Recorder::Recorder(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool Recorder::isValid() const noexcept { return impl_ && impl_->recorder != nullptr; }
 
-Surface Recorder::makeOffscreenSurface(int32_t width, int32_t height) const noexcept {
+Surface Recorder::makeOffscreenSurface(
+    int32_t width, int32_t height, SurfaceRange range) const noexcept {
     return interopOr(Surface(nullptr), [&] {
         if (!isValid() || width <= 0 || height <= 0) return Surface(nullptr);
+        const SkColorType colorType =
+            range == SurfaceRange::extended ? kRGBA_F16_SkColorType : kRGBA_8888_SkColorType;
         SkImageInfo info = SkImageInfo::Make(
-            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
+            width, height, colorType, kPremul_SkAlphaType, workingColorSpace());
         sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(impl_->recorder.get(), info);
         if (!surface) return Surface(nullptr);
         auto impl = std::make_shared<Surface::Impl>();
@@ -1993,6 +1999,8 @@ static SkColorType skColorTypeForVkFormat(uint32_t format) {
             return kRGBA_1010102_SkColorType;
         case VK_FORMAT_A2R10G10B10_UNORM_PACK32:
             return kBGRA_1010102_SkColorType;
+        case VK_FORMAT_R16G16B16A16_SFLOAT:
+            return kRGBA_F16_SkColorType;
         default:
             return kRGBA_8888_SkColorType;
     }

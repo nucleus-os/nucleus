@@ -38,6 +38,13 @@ package protocol PresentationBackend: AnyObject {
     /// backend always composites).
     func tryDirectScanout(_ outputID: UInt64) -> Bool
 
+    /// Prepare `outputID`'s next target to hold `contentRange`'s colors. The
+    /// core calls this before every `acquireTarget`; a backend whose target
+    /// format follows its content reallocates here, between frames, so the
+    /// frame that first draws a color beyond sRGB is already recorded into
+    /// a target that holds it.
+    func prepareTarget(_ outputID: UInt64, contentRange: ContentRange)
+
     /// Acquire the GPU image the core records this frame into for `outputID`
     /// (advancing the scanout ring or acquiring the next swapchain image). Returns
     /// nil when no image is available this turn (the core skips the output). The

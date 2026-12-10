@@ -153,7 +153,7 @@ import VulkanC
                 recorder: recorder, layerId: 12, revision: 1,
                 commands: paintCommands, payload: linePayload,
                 authoredWidth: 24, authoredHeight: 18,
-                contentWidth: 48, contentHeight: 36,
+                contentWidth: 48, contentHeight: 36, range: .standard,
                 resolveImage: { handle in
                     unsafe handle == 77 ? paintImage : nil
                 },
@@ -163,7 +163,7 @@ import VulkanC
                 recorder: recorder, layerId: 12, revision: 1,
                 commands: paintCommands, payload: linePayload,
                 authoredWidth: 24, authoredHeight: 18,
-                contentWidth: 48, contentHeight: 36,
+                contentWidth: 48, contentHeight: 36, range: .standard,
                 resolveImage: { handle in
                     unsafe handle == 77 ? paintImage : nil
                 },

@@ -153,6 +153,9 @@ internal import VulkanC
         targets[outputID] != nil
     }
 
+    /// Like a DRM output, the ring's format is the output's, not the content's.
+    package func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
+
     package func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? {
         guard let target = targets[outputID] else { return nil }
         return unsafe VulkanFrameTarget(

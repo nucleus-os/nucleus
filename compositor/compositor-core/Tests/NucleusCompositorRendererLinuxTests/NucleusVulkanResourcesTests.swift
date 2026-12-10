@@ -142,6 +142,36 @@ import VulkanC
         #expect(released == nil, "the device ends with its last child")
     }
 
+    /// A process sees the same devices however many instances it creates
+    /// and destroys: the loader's drivers stay loaded between instances. A
+    /// driver reloaded for each instance exhausts glibc's static TLS, as
+    /// NVIDIA's does after about ten, and then its devices vanish.
+    @Test func gpuHeadless_devicesSurviveManyInstances() throws {
+        try withExclusiveVulkan {
+            let contract = VkRequirements.contract(for: .headless)
+            func deviceCount() throws -> Int {
+                let instance = try requireValue(
+                    unsafe VulkanInstanceLifetime.create(
+                        base: VK.loadBaseDispatch(),
+                        applicationName: "NucleusVulkanResourcesTests",
+                        contract: contract, enableValidation: false),
+                    "could not create a Vulkan instance")
+                let dispatch = instance.dispatch
+                let handle = unsafe instance.handle
+                let devices = try unsafe requireValue(
+                    unsafe VkEnumerate.array { count, out in
+                        unsafe dispatch.vkEnumeratePhysicalDevices!(handle, count, out)
+                    },
+                    "could not enumerate physical devices")
+                return unsafe devices.count
+            }
+            let first = try deviceCount()
+            for round in 1..<24 {
+                #expect(try deviceCount() == first, "instance \(round + 1)")
+            }
+        }
+    }
+
     @Test func gpuHeadless_liveResources() throws {
         try unsafe withRequiredVulkanGraphite(
             presentation: .headless,
@@ -163,7 +193,7 @@ import VulkanC
                 throw VulkanLaneTestFailure.requirement(
                     "could not create the required Vulkan command pool")
             }
-            let surface = unsafe recorder.makeOffscreenSurface(4, 4)
+            let surface = unsafe recorder.makeOffscreenSurface(4, 4, .standard)
             let surfaceIsValid = unsafe surface.isValid()
             try requireTrue(
                 surfaceIsValid, "headless Graphite surface creation failed")

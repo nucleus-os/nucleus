@@ -30,6 +30,8 @@ final class MetalLayerPresenter: PresentationBackend {
     /// Set when the layer could not supply a drawable, so the frame must be
     /// retried rather than treated as presented.
     private(set) var acquisitionFailed = false
+    /// The colors the layer's drawables hold, chosen from the content.
+    private(set) var contentRange: ContentRange = .standard
     /// Latency from input to the presentation that showed it.
     private(set) var inputLatency = InputLatencyLog()
     /// When the input the next drawable shows occurred.
@@ -99,6 +101,25 @@ final class MetalLayerPresenter: PresentationBackend {
 
     func isReadyToPresent(_ outputID: UInt64) -> Bool {
         outputID == self.outputID && isVisible && acquired == nil && hasFrameSlot
+    }
+
+    /// Standard content presents as 8-bit sRGB. Extended content presents as
+    /// half-float extended sRGB with extended dynamic range, so Core Animation
+    /// shows wide-gamut colors on a wide-gamut display and values above one
+    /// as EDR. The next drawable takes the new format.
+    func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {
+        guard outputID == self.outputID, contentRange != self.contentRange else { return }
+        self.contentRange = contentRange
+        switch contentRange {
+        case .standard:
+            layer.pixelFormat = .bgra8Unorm
+            layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+            layer.wantsExtendedDynamicRangeContent = false
+        case .extended:
+            layer.pixelFormat = .rgba16Float
+            layer.colorspace = CGColorSpace(name: CGColorSpace.extendedSRGB)
+            layer.wantsExtendedDynamicRangeContent = true
+        }
     }
 
     func acquireTarget(_ outputID: UInt64) -> MetalFrameTarget? {

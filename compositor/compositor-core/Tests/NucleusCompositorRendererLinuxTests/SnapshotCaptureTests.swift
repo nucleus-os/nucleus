@@ -37,7 +37,7 @@ import VulkanC
             // begin() allocates a render texture of the requested size.
             let target = try requireValue(
                 unsafe SnapshotCapture.begin(
-                    recorder: recorder, width: 16, height: 16),
+                    recorder: recorder, width: 16, height: 16, range: .standard),
                 "could not allocate the snapshot target")
             #expect(target.width == 16)
             #expect(target.height == 16)

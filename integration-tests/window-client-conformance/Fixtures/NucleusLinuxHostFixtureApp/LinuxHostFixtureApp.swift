@@ -4,7 +4,8 @@
 // draw, its window's configured size, the scale its window renders at, and
 // whether its main-actor code runs on the main thread. With
 // `NUCLEUS_FIXTURE_SECOND_WINDOW` set it opens a second window, and each line
-// names the window it reports.
+// names the window it reports. With `NUCLEUS_FIXTURE_WIDE_GAMUT` set its
+// marker is Display P3 red, outside sRGB, from frame 40 to frame 100.
 
 import Foundation
 import Nucleus
@@ -45,8 +46,16 @@ final class FixtureRootView: View {
         marker.frame = Rect(x: 16 + Double(frames % 32), y: 16, width: 64, height: 64)
     }
 
+    private static let showsWideGamut =
+        ProcessInfo.processInfo.environment["NUCLEUS_FIXTURE_WIDE_GAMUT"] != nil
+
     private func frameDidArrive(at time: UInt64) {
         frames += 1
+        if Self.showsWideGamut {
+            marker.backgroundColor =
+                (40..<100).contains(frames)
+                ? Color(r: 1, g: 0, b: 0, a: 1, in: .displayP3) : Color(0.9, 0.5, 0.1, 1)
+        }
         // Moving content keeps frames coming, as an animating app would.
         setNeedsLayout()
         let size = bounds.size

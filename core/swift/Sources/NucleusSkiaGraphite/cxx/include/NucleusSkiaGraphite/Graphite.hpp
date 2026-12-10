@@ -291,6 +291,8 @@ public:
     bool isValid() const noexcept;
     int32_t width() const noexcept;
     int32_t height() const noexcept;
+    /// Whether the image is half-float, holding colors beyond sRGB.
+    bool isExtendedRange() const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;
@@ -641,13 +643,23 @@ private:
     std::shared_ptr<Impl> impl_;
 };
 
+/// The colors a surface holds, both in the extended sRGB working space.
+enum class SurfaceRange : int32_t {
+    /// 8-bit sRGB: colors inside the sRGB gamut, at SDR brightness.
+    standard = 0,
+    /// Half-float extended sRGB: wide-gamut colors and brightness above SDR
+    /// white, as negative or above-one components.
+    extended = 1,
+};
+
 /// Records drawing into surfaces and snaps the result into a Recording.
 class Recorder {
 public:
     struct Impl;
     explicit Recorder(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
-    Surface makeOffscreenSurface(int32_t width, int32_t height) const noexcept;
+    /// A render-target surface holding `range`'s colors.
+    Surface makeOffscreenSurface(int32_t width, int32_t height, SurfaceRange range) const noexcept;
     /// Copy a CPU/lazy image into a Graphite-backed texture owned by this
     /// recorder. The upload is ordered before later draws in the same recording.
     /// Returned invalid when `image` is invalid or the texture cannot be made.

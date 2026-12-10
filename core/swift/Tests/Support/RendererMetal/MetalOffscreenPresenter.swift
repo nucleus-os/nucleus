@@ -31,7 +31,12 @@ package final class MetalOffscreenPresenter: PresentationBackend {
 
     package let outputID: UInt64
     private let gpu: MetalRenderGPU
-    private let slots: [Slot]
+    private let width: Int
+    private let height: Int
+    private var slots: [Slot]
+    /// The colors the targets hold, chosen from the content: 8-bit BGRA for
+    /// standard content and half-float RGBA for extended content.
+    package private(set) var contentRange: ContentRange = .standard
     private var acquiredSlot: Int?
     /// The slot holding the most recently presented frame.
     private var frontSlot: Int?
@@ -41,30 +46,41 @@ package final class MetalOffscreenPresenter: PresentationBackend {
     private var paused = false
     private var removed = false
 
-    /// `slotCount` offscreen `width`×`height` targets of `pixelFormat`.
+    /// `slotCount` offscreen `width`×`height` targets.
     package init?(
         gpu: MetalRenderGPU,
         outputID: UInt64 = 1,
         width: Int,
         height: Int,
-        pixelFormat: MTLPixelFormat = .bgra8Unorm,
         slotCount: Int = 3
     ) {
-        guard width > 0, height > 0, slotCount >= 2 else { return nil }
+        guard width > 0, height > 0, slotCount >= 2,
+            let slots = Self.makeSlots(
+                gpu: gpu, count: slotCount, width: width, height: height, range: .standard)
+        else { return nil }
+        self.gpu = gpu
+        self.outputID = outputID
+        self.width = width
+        self.height = height
+        self.slots = slots
+    }
+
+    private static func makeSlots(
+        gpu: MetalRenderGPU, count: Int, width: Int, height: Int, range: ContentRange
+    ) -> [Slot]? {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: pixelFormat, width: width, height: height, mipmapped: false)
+            pixelFormat: range == .extended ? .rgba16Float : .bgra8Unorm,
+            width: width, height: height, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead]
         descriptor.storageMode = .shared
         var slots: [Slot] = []
-        for _ in 0..<slotCount {
+        for _ in 0..<count {
             guard let texture = gpu.device.makeTexture(descriptor: descriptor) else {
                 return nil
             }
             slots.append(Slot(texture: texture))
         }
-        self.gpu = gpu
-        self.outputID = outputID
-        self.slots = slots
+        return slots
     }
 
     /// The texture holding the most recently presented frame.
@@ -119,6 +135,21 @@ package final class MetalOffscreenPresenter: PresentationBackend {
         }
         if let frontSlot, !slots[frontSlot].isComplete { return false }
         return slots.indices.contains { isFree($0) }
+    }
+
+    /// Reallocate the targets in the format that holds `contentRange` once the
+    /// frames using the old ones complete. The ring starts over: nothing is
+    /// presented until the next frame.
+    package func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {
+        guard outputID == self.outputID, contentRange != self.contentRange, acquiredSlot == nil,
+            let replacement = Self.makeSlots(
+                gpu: gpu, count: slots.count, width: width, height: height, range: contentRange)
+        else { return }
+        for slot in slots { slot.completion?.waitUntilCompleted() }
+        self.contentRange = contentRange
+        slots = replacement
+        frontSlot = nil
+        replacedSlot = nil
     }
 
     package func acquireTarget(_ outputID: UInt64) -> MetalFrameTarget? {

@@ -124,7 +124,8 @@ extension RenderCore {
             return nil
         }
         let startedAt = telemetryClock.now
-        let surface = unsafe driver.recorder.makeOffscreenSurface(width, height)
+        // The capture reads back 8-bit pixels, so its copy holds sRGB.
+        let surface = unsafe driver.recorder.makeOffscreenSurface(width, height, .standard)
         guard unsafe surface.isValid() else { return nil }
         var source = nucleus.skia.RectF()
         source.width = Float(width)

@@ -109,10 +109,6 @@ struct FrameRenderResult {
     var callbackDuringRecord: Bool
     var submissionResult: nucleus.skia.SubmissionResult?
     var timings: RenderFrameTimings
-    /// Whether the frame drew a color beyond sRGB: an extended color, paint
-    /// that uses one, or a wide-gamut or HDR image. A host keeps an 8-bit
-    /// backing store only while this stays false.
-    var needsExtendedRange: Bool
 }
 
 /// Stable render-owner boundary used only during frame pre-resolution.
@@ -238,9 +234,12 @@ package protocol FrameResourceResolver: AnyObject {
         imageResources.drainCompletions()
     }
 
-    /// Whether `handle`'s decoded image holds colors beyond sRGB.
-    func imageIsExtendedRange(handle: UInt64) -> Bool {
-        imageResources.isExtendedRange(handle: handle)
+    /// The colors paint content draws: its own commands' colors and the
+    /// images it draws, which are known once decoded.
+    func paintRange(_ content: PaintContentStore.Content) -> ContentRange {
+        content.needsExtendedRange
+            || content.imageDependencies.contains { imageResources.isExtendedRange(handle: $0) }
+            ? .extended : .standard
     }
 
     func imageResourceRevision(outputID: UInt64) -> UInt64 {
@@ -345,16 +344,18 @@ package protocol FrameResourceResolver: AnyObject {
         accumulators[output]
     }
 
-    private func ensureAccumulator(output: UInt64, width: Int32, height: Int32)
-        -> OutputAccumulator?
-    {
+    private func ensureAccumulator(
+        output: UInt64, width: Int32, height: Int32, range: ContentRange
+    ) -> OutputAccumulator? {
         if let existing = accumulators[output] {
-            return unsafe existing.ensure(recorder: recorder, width: width, height: height)
+            return unsafe existing.ensure(
+                recorder: recorder, width: width, height: height, range: range)
                 ? existing : nil
         }
         guard
             let created = unsafe OutputAccumulator.create(
-                recorder: recorder, outputId: output, width: width, height: height)
+                recorder: recorder, outputId: output, width: width, height: height,
+                range: range)
         else { return nil }
         accumulators[output] = created
         return created
@@ -398,6 +399,7 @@ package protocol FrameResourceResolver: AnyObject {
                 authoredHeight: content.height,
                 contentWidth: pixelExtent(content.width * Float(target.fractionalScale)),
                 contentHeight: pixelExtent(content.height * Float(target.fractionalScale)),
+                range: paintRange(content),
                 localDamage: request.localDamage,
                 resolveImage: { unsafe paintImages[$0] },
                 resolveEffect: resolvePaintEffect)
@@ -484,35 +486,62 @@ package protocol FrameResourceResolver: AnyObject {
 
     /// The scanout surface is borrowed only for the synchronous recording and
     /// submission performed by `renderFrame`.
-    @safe struct FrameRenderRequest {
+    /// What one output's frame composes: the tree, the output, and the
+    /// composition filters that apply to it.
+    struct FramePlanRequest {
         var tree: LayerTree
         var target: RenderTarget
         var frame: FrameInfo
-        var scanout: nucleus.skia.Surface
-        var rootContexts: [ContextID]
-        var rootLayerIDs: [UInt64]?
-        var lockContexts: Set<ContextID>?
-
-        init(
-            tree: LayerTree,
-            target: RenderTarget,
-            frame: FrameInfo,
-            scanout: nucleus.skia.Surface,
-            rootContexts: [ContextID] = [compositorContextId],
-            rootLayerIDs: [UInt64]? = nil,
-            lockContexts: Set<ContextID>? = nil
-        ) {
-            self.tree = tree
-            self.target = target
-            self.frame = frame
-            unsafe self.scanout = unsafe scanout
-            self.rootContexts = rootContexts
-            self.rootLayerIDs = rootLayerIDs
-            self.lockContexts = lockContexts
-        }
+        var rootContexts: [ContextID] = [compositorContextId]
+        var rootLayerIDs: [UInt64]? = nil
+        var lockContexts: Set<ContextID>? = nil
     }
 
-    /// Render one frame into the requested scanout. The stable resolver is
+    /// A frame planned before its target is acquired, so the presentation
+    /// backend can prepare a target that holds the frame's colors.
+    struct PlannedFrame {
+        let target: RenderTarget
+        let plan: FramePlan
+        /// The colors the frame draws: extended when anything in it lies
+        /// beyond sRGB.
+        let contentRange: ContentRange
+        let planNs: UInt64
+    }
+
+    /// Plan one output's frame and find the range of colors it draws: a
+    /// layer's own colors, paint content and the images it draws, which are
+    /// known once decoded.
+    @MainActor
+    func planFrame(
+        _ request: FramePlanRequest,
+        resolver: any FrameResourceResolver
+    ) -> PlannedFrame {
+        let clock = ContinuousClock()
+        let started = clock.now
+        let plan = PresentationWalk.buildFramePlan(
+            tree: request.tree,
+            target: request.target,
+            frame: request.frame,
+            rootContexts: request.rootContexts,
+            rootLayerIDs: request.rootLayerIDs,
+            lockContexts: request.lockContexts
+        )
+        let extended =
+            plan.needsExtendedRange
+            || plan.resourceSummary.paintRequests.contains { paint in
+                guard
+                    let content = resolver.paintContent(
+                        for: PaintContentHandle(raw: paint.reference.handle.raw))
+                else { return false }
+                return paintRange(content) == .extended
+            }
+        return PlannedFrame(
+            target: request.target, plan: plan,
+            contentRange: extended ? .extended : .standard,
+            planNs: elapsedNanoseconds(started, clock.now))
+    }
+
+    /// Render a planned frame into `scanout`. The stable resolver is
     /// consulted only before recording; recording consumes the resolved snapshot
     /// without calling back into Swift ownership. `submit` receives the snapped
     /// recording and the client surfaces whose pending acquires it must wait on,
@@ -520,7 +549,8 @@ package protocol FrameResourceResolver: AnyObject {
     /// Returns nil if the accumulator could not be prepared.
     @MainActor
     func renderFrame(
-        _ request: FrameRenderRequest,
+        _ planned: PlannedFrame,
+        scanout: nucleus.skia.Surface,
         resolver: any FrameResourceResolver,
         submit: (
             _ recording: nucleus.skia.Recording,
@@ -530,16 +560,10 @@ package protocol FrameResourceResolver: AnyObject {
         let clock = ContinuousClock()
         let totalStart = clock.now
         var phaseStart = totalStart
-        let plan = PresentationWalk.buildFramePlan(
-            tree: request.tree,
-            target: request.target,
-            frame: request.frame,
-            rootContexts: request.rootContexts,
-            rootLayerIDs: request.rootLayerIDs,
-            lockContexts: request.lockContexts
-        )
+        let plan = planned.plan
+        let target = planned.target
         var timings = RenderFrameTimings()
-        timings.planNs = elapsedNanoseconds(phaseStart, clock.now)
+        timings.planNs = planned.planNs
         timings.resourceSummaryNs = plan.resourceSummaryConstructionNs
 
         phaseStart = clock.now
@@ -553,20 +577,10 @@ package protocol FrameResourceResolver: AnyObject {
         // references guarantee that missing resources are attempted only once.
         var resolved = unsafe producePaintTextures(
             summary: summary,
-            target: request.target,
-            outputID: request.target.outputId,
+            target: target,
+            outputID: target.outputId,
             resolver: resolver)
         let resolvedShadows = unsafe produceShadowTextures(summary: summary)
-        let needsExtendedRange =
-            plan.needsExtendedRange
-            || summary.paintRequests.contains { request in
-                guard
-                    let content = resolver.paintContent(
-                        for: PaintContentHandle(raw: request.reference.handle.raw))
-                else { return false }
-                return content.needsExtendedRange
-                    || content.imageDependencies.contains { imageIsExtendedRange(handle: $0) }
-            }
         unsafe Self.resolveGenericTextures(
             summary: summary,
             resolver: resolver,
@@ -576,21 +590,22 @@ package protocol FrameResourceResolver: AnyObject {
         phaseStart = clock.now
         guard
             let accumulator = ensureAccumulator(
-                output: request.target.outputId,
-                width: Int32(request.target.pixelSize.width),
-                height: Int32(request.target.pixelSize.height))
+                output: target.outputId,
+                width: Int32(target.pixelSize.width),
+                height: Int32(target.pixelSize.height),
+                range: planned.contentRange)
         else {
             return nil
         }
         timings.accumulatorNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
-        let previous = previousLayerSnapshots[request.target.outputId]
+        let previous = previousLayerSnapshots[target.outputId]
         let damage = Self.planFrameDamage(
             plan: plan, previous: previous,
-            forceFull: request.frame.fullDamage || accumulator.needsFullRedraw,
-            width: request.target.pixelSize.width,
-            height: request.target.pixelSize.height)
+            forceFull: plan.frame.fullDamage || accumulator.needsFullRedraw,
+            width: target.pixelSize.width,
+            height: target.pixelSize.height)
         plan.frame.fullDamage = damage.full
         plan.frame.damageBounds = damage.bounds.map(planRectFromDamageRect)
         for rect in damage.rects { plan.appendDamageRect(planRectFromDamageRect(rect)) }
@@ -636,7 +651,7 @@ package protocol FrameResourceResolver: AnyObject {
 
         // Present the composited accumulator into the scanout surface.
         phaseStart = clock.now
-        let presented = unsafe accumulator.present(onto: request.scanout)
+        let presented = unsafe accumulator.present(onto: scanout)
         timings.blitNs = elapsedNanoseconds(phaseStart, clock.now)
         guard presented else {
             timings.totalNs = elapsedNanoseconds(totalStart, clock.now)
@@ -657,8 +672,7 @@ package protocol FrameResourceResolver: AnyObject {
                 backdropBlurRegionCount: summary.backdropBlurRegions.count,
                 callbackDuringRecord: sawCallbackWhileRecording,
                 submissionResult: nil,
-                timings: timings,
-                needsExtendedRange: needsExtendedRange)
+                timings: timings)
         }
 
         // Submission is pure C++ beneath the backend — no Swift callback fires
@@ -674,7 +688,7 @@ package protocol FrameResourceResolver: AnyObject {
 
         let submitted = submissionResult.isOk()
         if presented && submitted {
-            submittedLayerSnapshots[request.target.outputId] = plan.layerSnapshots
+            submittedLayerSnapshots[target.outputId] = plan.layerSnapshots
         }
         timings.totalNs = elapsedNanoseconds(totalStart, clock.now)
         return FrameRenderResult(
@@ -694,8 +708,7 @@ package protocol FrameResourceResolver: AnyObject {
             backdropBlurRegionCount: summary.backdropBlurRegions.count,
             callbackDuringRecord: sawCallbackWhileRecording,
             submissionResult: submissionResult,
-            timings: timings,
-            needsExtendedRange: needsExtendedRange)
+            timings: timings)
     }
 
     struct FrameDamage {

@@ -22,7 +22,7 @@ import VulkanC
             presentation: .headless,
             applicationName: "ScreenshotTests"
         ) { _, context, recorder in
-            let surface = unsafe recorder.makeOffscreenSurface(8, 8)
+            let surface = unsafe recorder.makeOffscreenSurface(8, 8, .standard)
             let surfaceIsValid = unsafe surface.isValid()
             try requireTrue(surfaceIsValid, "could not create the screenshot surface")
 

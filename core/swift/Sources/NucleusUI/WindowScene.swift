@@ -699,6 +699,21 @@ public final class WindowScene: ~Sendable {
         }
     }
 
+    /// How bright colors can be on the display the scene is shown on. Colors
+    /// with extended sRGB components above ``DisplayHeadroom/current`` clip
+    /// there; on a standard display that is `1`, standard white. The host
+    /// updates it as the scene moves between displays and as the display's
+    /// headroom changes.
+    public package(set) var displayHeadroom: DisplayHeadroom = .standard {
+        didSet {
+            guard displayHeadroom != oldValue else { return }
+            onDisplayHeadroomChange?(displayHeadroom)
+        }
+    }
+
+    /// Called after the scene's ``displayHeadroom`` changes.
+    public var onDisplayHeadroomChange: (@MainActor (DisplayHeadroom) -> Void)?
+
     /// The area popovers are placed within — the display, in scene coordinates.
     /// Set by the host once the output geometry is known.
     public var displayBounds: Rect = .zero {

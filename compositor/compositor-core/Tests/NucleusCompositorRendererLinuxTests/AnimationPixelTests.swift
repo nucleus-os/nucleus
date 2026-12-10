@@ -131,12 +131,15 @@ import Testing
                     role: .content, handle: TextureHandle(raw: UInt64(Self.surface)))] = image
 
             @MainActor func render(_ tree: LayerTree, serial: UInt64) throws -> [UInt8] {
-                let surface = unsafe driver.recorder.makeOffscreenSurface(400, 200)
-                let request = unsafe FrameDriver.FrameRenderRequest(
+                let surface = unsafe driver.recorder.makeOffscreenSurface(400, 200, .standard)
+                let request = FrameDriver.FramePlanRequest(
                     tree: tree, target: target,
-                    frame: FrameInfo(outputId: 1, frameSerial: serial), scanout: surface)
+                    frame: FrameInfo(outputId: 1, frameSerial: serial))
                 let result = try unsafe requireValue(
-                    driver.renderFrame(request, resolver: resolver) { recording, _ in
+                    driver.renderFrame(
+                        driver.planFrame(request, resolver: resolver), scanout: surface,
+                        resolver: resolver
+                    ) { recording, _ in
                         unsafe context.submitAsync(recording, serial)
                     },
                     "frame \(serial) failed")

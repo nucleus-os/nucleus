@@ -167,7 +167,7 @@ import VulkanC
         // Graphite objects, with a recording still in flight on the queue.
         let recorder = unsafe gpu.graphiteContext.makeRecorder()
         try requireTrue(unsafe recorder.isValid(), "could not create a recorder")
-        let surface = unsafe recorder.makeOffscreenSurface(64, 64)
+        let surface = unsafe recorder.makeOffscreenSurface(64, 64, .standard)
         try requireTrue(unsafe surface.isValid(), "could not create a surface")
         unsafe surface.getCanvas().clear(nucleus.skia.Color(r: 0, g: 0.5, b: 1, a: 1))
         let image = unsafe surface.snapshotImage()

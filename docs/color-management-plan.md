@@ -1,7 +1,7 @@
 # Color management plan
 
-Status: active. Phase 1 is complete and Phase 2 is next, after the compositor
-and render foundations in the [execution order](README.md); Phase 3 builds on the output owner the
+Status: active. Phases 1 and 2 are complete and Phase 3 is next; Phase 4
+builds on the output owner the
 [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
 ## Invariant
@@ -156,7 +156,7 @@ One shader per output, run over the damaged region after composition:
 
 The CRTC's legacy `DEGAMMA_LUT`, `CTM`, and `GAMMA_LUT` stay identity: one
 conversion in one place keeps capture, the composited path, and the scanout
-path in agreement. Phase 7 offloads the pass to the per-plane pipeline where
+path in agreement. Phase 8 offloads the pass to the per-plane pipeline where
 the kernel offers one that can express it.
 
 ### Scanout depth
@@ -167,7 +167,7 @@ reaches ten, eight-bit otherwise. The compositor sets `max bpc` to the
 connector's maximum and lets the driver lower the link depth when bandwidth
 requires it. Every depth is dithered. The fixed preference order and its
 HDMI and Nvidia caveat are replaced by evidence: a DRM session capture of
-ten-bit scanout on the qualification GPU is part of Phase 4's gate.
+ten-bit scanout on the qualification GPU is part of Phase 5's gate.
 
 ### Clients
 
@@ -201,7 +201,7 @@ Conversion matrices derive from each space's chromaticities and the D65
 white, and transfer functions extend sign-symmetrically. `Color` takes a
 color space, clamps only in a bounded space, and stores extended sRGB, so the
 render model and its wire format carry one representation and no tags. ICC
-profiles describe outputs, and Phase 3 reads them; content colors need none.
+profiles describe outputs, and Phase 4 reads them; content colors need none.
 
 Image decoding converts into the working space once: an untagged or sRGB
 source stays 8-bit sRGB, and a source tagged with another profile, or deeper
@@ -229,33 +229,100 @@ untagged PNG decodes as 8-bit sRGB. `NucleusTypesTests`,
 `NucleusRenderHostTests`, and `NucleusRenderModelTests` pass on Linux and
 through the peer on macOS.
 
-## Phase 2 — Content-driven backing stores on the hosts
+## Phase 2 — Content-driven backing stores on the hosts (complete)
 
-Each host sizes a scene's backing store from Phase 1's content flag:
+Each host sizes a scene's backing store from Phase 1's content flag. A frame
+is planned before its target is acquired; the plan's content range, extended
+when the frame draws a color beyond sRGB, reaches the presenter through
+`PresentationBackend.prepareTarget`, and the presenter reformats between
+frames, never mid-frame. The renderer's per-output accumulator, paint and
+shadow textures, and snapshots follow the same range.
 
-- **macOS.** The `CAMetalLayer` is `bgra8Unorm` in sRGB for SDR sRGB content,
-  and `rgba16Float` in `extendedSRGB` with
-  `wantsExtendedDynamicRangeContent` otherwise. A scene learns its screen's
-  headroom from `NSScreen.maximumExtendedDynamicRangeColorComponentValue` and
-  its potential headroom, exposed through `WindowScene` as the maximum
-  component value a color can use.
-- **Linux window client.** The engine allocates `ABGR16161616F` DMA-BUFs for
-  an extended scene, and `ARGB8888` otherwise. Until Phase 5 tags them, an
-  extended surface presents converted to sRGB, so a compositor without color
-  management shows correct sRGB rather than misread floats.
+- **macOS.** The `CAMetalLayer` is `bgra8Unorm` in sRGB for standard
+  content, and `rgba16Float` in `extendedSRGB` with
+  `wantsExtendedDynamicRangeContent` for extended content.
+  `WindowScene.displayHeadroom` carries the screen's current and potential
+  headroom from `NSScreen`, read each frame and on a screen change, with
+  `onDisplayHeadroomChange`.
+- **Linux window client.** The Vulkan swapchain prefers a half-float surface
+  format for an extended scene where the driver's Wayland WSI offers one, and
+  otherwise presents 8-bit sRGB, logging that extended content is clipped.
+  NVIDIA's Wayland WSI offers no half-float format; Phase 3 replaces the
+  swapchain with buffers the client allocates.
 - **Android.** The swapchain keeps sRGB; Android's wide-color path waits for
   the Android render stack plan.
 
-Switching format reallocates the swapchain or buffer pool at the next frame,
-never mid-frame.
+Gate evidence: on the RTX 4070 Ti, a frame plans standard for sRGB colors,
+extended for a Display P3 red, and standard again, each rendered into a
+target of its range (`ContentRangeTests` on `gpu-headless`); the Linux host
+fixture app moves its window to extended range for the frames that draw P3
+red and back, and its swapchain reports clipping on NVIDIA
+(`NucleusLinuxHostIntegrationTests` on `gpu-drm`). On the Mac, the offscreen
+Metal presenter keeps `bgra8Unorm` for sRGB, switches to `rgba16Float` for P3
+red, which reads back as P3 red in extended sRGB (red above one, green and
+blue below zero, each within 0.01), and returns to `bgra8Unorm`
+(`NucleusRendererMetalTests` on `apple-gpu`); `DisplayHeadroomTests` cover
+the headroom's range and its change callback. The `NucleusMacHost*`,
+`NucleusUITests`, `NucleusRendererTests`, `NucleusRenderHostTests`, Linux
+window client, and compositor renderer lanes pass.
 
-Gate: a scene with only sRGB content stays 8-bit on both hosts; adding a P3
-color switches it to 16-bit and removing it switches it back. On macOS, a P3
-fixture's presented layer reads back as P3 through the layer's color space.
-`NucleusMacHost*` lanes on the peer, `NucleusWindowClient*` and
-`NucleusLinuxHost*` lanes, and `gpu-drm`.
+## Phase 3 — Client-owned buffers on Linux
 
-## Phase 3 — Output color state
+Invariant: a Nucleus application on Wayland chooses every property of the
+buffer it presents (format, modifier, size, color description) and commits
+it itself, with its synchronization and timing, in one surface commit.
+
+Vulkan's Wayland WSI breaks that invariant. It chooses formats from the
+driver's list, and NVIDIA's offers only 8-bit ones; it commits the surface
+inside `vkQueuePresentKHR`, so a color description, a FIFO barrier, or a
+commit time cannot join the buffer's commit; and it hides each buffer's
+release. Chromium and Firefox present through their own DMA-BUF pools for
+the same reasons. The window client does too:
+
+- **Allocation.** Each surface owns a pool of three images that the
+  renderer creates exportable, with `VK_EXT_image_drm_format_modifier` and an
+  explicit modifier list, and exports as DMA-BUFs. `ARGB8888` holds a
+  standard scene and `ABGR16161616F` an extended one. The modifier list is
+  the surface's `zwp_linux_dmabuf_feedback_v1` tranches, in order, scanout
+  tranches first, intersected with what the renderer can render to; the
+  driver never picks a layout implicitly, as the GPU driver plan requires of
+  every allocation.
+- **Buffers.** Each image becomes a `wl_buffer` through
+  `zwp_linux_buffer_params_v1.create_immed`. An image returns to the pool
+  when its release point signals.
+- **Synchronization.** `wp_linux_drm_syncobj_surface_v1` carries an acquire
+  point the frame's submission signals and a release point the compositor
+  signals, on timeline syncobjs exported from the renderer's timeline
+  semaphores. The window client requires explicit synchronization; a
+  compositor without `linux-drm-syncobj-v1` fails the surface with an error
+  naming the protocol.
+- **The commit.** One commit carries the buffer, its damage, the
+  presentation feedback and frame callback requests the frame clock makes,
+  the `wp_fifo_v1` barrier and `wp_commit_timer_v1` time the presentation
+  clock asks for, and, from Phase 6, the surface's image description.
+- **Reallocation.** A new size, content range, or feedback tranche set
+  reallocates the pool through `prepareTarget` before the next frame;
+  in-flight buffers stay alive until released.
+- **Fractional scale.** The buffer is sized in device pixels and
+  `wp_viewport` sets its logical destination, as the swapchain path does
+  today.
+
+The window client's Wayland swapchain path is deleted: its Vulkan Wayland
+surface, the `waylandSwapchain` requirement set, and the swapchain's
+extended surface-format selection, which Android, keeping sRGB, never uses.
+Until Phase 6 tags them, an extended surface's buffers carry extended sRGB
+values a compositor without color management reads as sRGB, clipped.
+
+Gate: the window client presents `ABGR16161616F` buffers on the RTX 4070 Ti
+for a P3 scene and `ARGB8888` for an sRGB one, switching between frames;
+every allocated buffer's modifier comes from the surface's feedback; a
+fullscreen surface allocates from its scanout tranche and the compositor
+logs it eligible for direct scanout; buffers are never reused before their
+release point; and a resize under a held release point never reuses the old
+buffers. `NucleusWindowClient*`, `NucleusLinuxHostIntegrationTests`, and
+`gpu-drm`.
+
+## Phase 4 — Output color state
 
 Add `OutputColorState` to the output topology plan's `OutputState`:
 
@@ -284,11 +351,11 @@ failure. ICC matrix and LUT fixtures parse, and an ICC profile overrides EDID.
 Color state survives a mode change and a hot-plug. `NucleusCompositor*`
 lanes.
 
-## Phase 4 — Composition in the working space and the final pass
+## Phase 5 — Composition in the working space and the final pass
 
 The compositor composes each output into an `RGBA16F` target tagged
 extended sRGB. Client buffers import with their declared color space, sRGB
-until Phase 5. The final pass converts that target into the scanout buffer as
+until Phase 6. The final pass converts that target into the scanout buffer as
 the design specifies, over the damaged region, from the output's color state.
 
 - Night light becomes a compositor setting, a color temperature with a
@@ -319,7 +386,7 @@ Gate:
   `max bpc` at ten or above, and the documented colors on the panel.
 - `NucleusCompositor*` lanes and `gpu-drm`.
 
-## Phase 5 — Wayland color management
+## Phase 6 — Wayland color management
 
 Implement `wp_color_manager_v1`:
 
@@ -341,7 +408,7 @@ output's.
 
 Nucleus's window client tags every surface with its scene's description, and
 follows the preferred description when the compositor offers one. Under a
-compositor without the protocol, it presents sRGB as Phase 2 left it.
+compositor without the protocol, it presents sRGB as Phase 3 left it.
 
 Gate: protocol conformance for every request, error, and event in both
 protocols; hostile-client coverage for malformed ICC data, out-of-range
@@ -351,7 +418,7 @@ values; and a Nucleus application under KWin's color management presenting
 the same values as under Nucleus. `NucleusCompositorWaylandRuntimeTests`,
 `NucleusWindowClient*`, and `gpu-drm`.
 
-## Phase 6 — HDR output
+## Phase 7 — HDR output
 
 An output whose EDID advertises PQ support can run in HDR, a per-output
 setting:
@@ -376,7 +443,7 @@ matches its SDR-mode appearance through the documented mapping; and a DRM
 session capture on HDR hardware shows the infoframe and the panel in HDR.
 `NucleusCompositor*` lanes and `gpu-drm`.
 
-## Phase 7 — Per-plane KMS color pipeline
+## Phase 8 — Per-plane KMS color pipeline
 
 Where the kernel's per-plane color pipeline (kernel 6.19 and later, with a
 driver that implements it) can express a conversion, program it instead of
@@ -395,7 +462,7 @@ Gate: a DRM session capture proving the plane pipeline and the composited
 path produce the same values for each fixture, and direct scanout engaging
 for a P3 fullscreen client on a P3-capable pipeline. `gpu-drm`.
 
-## Phase 8 — Durable documentation
+## Phase 9 — Durable documentation
 
 Move the working space, the conversion rule, the output color state, and the
 direct-scanout color rule into the graphics contract and the runtime
@@ -408,9 +475,9 @@ architecture. Retire this plan.
   Its entry condition, a product client that declares color metadata, no
   longer gates the work: correct color on wide-gamut monitors needs no client
   cooperation.
-- Phase 3 builds on the output owner, `OutputState`, and the virtual
+- Phase 4 builds on the output owner, `OutputState`, and the virtual
   backend, as the [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes them.
-- Phase 4's final pass runs at the end of each output's composition, which
+- Phase 5's final pass runs at the end of each output's composition, which
   each output's clock schedules against its repaint deadline, as the
   [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks) describes; its cost is part of
   the measured composition cost.

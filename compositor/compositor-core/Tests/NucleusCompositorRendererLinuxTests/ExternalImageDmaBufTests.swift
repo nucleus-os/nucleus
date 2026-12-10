@@ -362,6 +362,7 @@ private final class DmaBufTestPresenter: PresentationBackend {
 
     func presentableOutputIDs() -> [UInt64] { [1] }
     func isReadyToPresent(_ outputID: UInt64) -> Bool { outputID == 1 }
+    func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
     func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? { outputID == 1 ? target : nil }
     func present(_ outputID: UInt64) -> Bool { outputID == 1 }
     func didPresentFrame() {}

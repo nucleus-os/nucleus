@@ -107,6 +107,9 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     private func renderFrame(target: FrameTarget) {
         guard !isClosed else { return }
         let time = target.presentationNanoseconds
+        // A display's headroom changes with its brightness, which posts no
+        // notification; each frame reads it.
+        updateDisplayHeadroom()
         // The scene asks for its own next frame while it animates.
         runSceneFrame(target)
         let layersAnimating = host.evaluateLayerAnimations(at: time)
@@ -223,7 +226,20 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         requestFrame()
     }
 
+    /// The headroom of the screen the window is on, which the scene reads.
+    private func updateDisplayHeadroom() {
+        guard let screen = nsWindow.screen else { return }
+        scene.displayHeadroom = DisplayHeadroom(
+            current: Float(screen.maximumExtendedDynamicRangeColorComponentValue),
+            potential: Float(screen.maximumPotentialExtendedDynamicRangeColorComponentValue))
+    }
+
     // MARK: NSWindowDelegate
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        updateDisplayHeadroom()
+        requestFrame()
+    }
 
     func windowDidBecomeKey(_ notification: Notification) {
         scene.makeKey(window)
