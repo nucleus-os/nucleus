@@ -404,10 +404,10 @@ architecture. Retire this plan.
   cooperation.
 - Phase 3 builds on the output owner, `OutputState`, and the virtual
   backend, as the [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes them.
-- Phase 4's final pass runs at the end of each output's composition, which the
-  [presentation clock plan](presentation-clock-plan.md)'s Phase 5 schedules
-  against the repaint deadline; its cost is part of the measured composition
-  cost.
+- Phase 4's final pass runs at the end of each output's composition, which
+  each output's clock schedules against its repaint deadline, as the
+  [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks) describes; its cost is part of
+  the measured composition cost.
 - The [render concurrency plan](render-concurrency-and-presentation-pipeline-plan.md)
   moves composition off the main thread; the final pass moves with it.
 - [Glyph dilation](text-glyph-dilation-plan.md) validates against the

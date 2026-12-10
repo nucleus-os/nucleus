@@ -1,7 +1,6 @@
 # Structural resource lifetime plan
 
-Status: active. Phase 1 is next, after Phases 5 through 7 of the
-[presentation clock plan](presentation-clock-plan.md).
+Status: active. Phase 1 is next.
 
 ## Invariant
 

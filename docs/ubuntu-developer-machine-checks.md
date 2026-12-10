@@ -29,9 +29,8 @@ The same session closes the hardware half of Phases 3 and 4 of the
   tranche scans out directly: the log reports `direct-scanout eligible` for
   its output.
 
-It also covers the shell's half of Phase 2 of the
-[presentation clock plan](presentation-clock-plan.md), which no lane can
-drive:
+It also covers the shell's frame pacing under the presentation clocks of the
+[runtime architecture](nucleus-runtime-architecture.md#presentation-clocks), which no lane can drive:
 
 - The bar, wallpaper, and notification surfaces animate at the display's
   rate, and stay idle, using no CPU, once their animations settle.

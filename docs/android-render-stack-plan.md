@@ -18,7 +18,8 @@ Build Hermes, Nitro, Starlight, and Worklets for Android, run the
 engine, and drive each scene's frames from Choreographer through
 `WindowScene.runFrame`, with the scene's frame requests arming the vsync
 callback and touch reaching the scene through `receiveInput`, as on the other
-hosts (Phase 5.3 of the [presentation clock plan](presentation-clock-plan.md)).
+hosts (the frame order of the
+[runtime architecture](nucleus-runtime-architecture.md#presentation-clocks)).
 Keep the Android framework wrapper limited to lifecycle and platform handles.
 
 Gate: the signed smoke APK renders a deterministic NitroUI scene with text and

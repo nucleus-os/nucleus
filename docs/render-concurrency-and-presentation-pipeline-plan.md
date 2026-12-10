@@ -38,7 +38,7 @@ retains its device, so a resource's lifetime no longer depends on which
 executor releases it last. It moves the render owner off the compositor loop,
 then introduces concurrency only at immutable and independently recordable
 boundaries. Its deadlines take their platform frame source from the
-[presentation clock plan](presentation-clock-plan.md).
+presentation clocks of the [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks).
 
 ## Phase 1: Establish complete frame-stage evidence
 
@@ -120,8 +120,8 @@ while its main actor is busy:
 - macOS windows present from a `CAMetalDisplayLink` on the render executor's
   run loop.
 - Android's vsync callback runs on the render executor's looper.
-- Each tick that also starts a main-actor frame, as the
-  [presentation clock plan](presentation-clock-plan.md) orders it, reaches
+- Each tick that also starts a main-actor frame, in the frame order of the
+  [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks), reaches
   the main actor as a message carrying its `FrameTarget`. Android stops
 treating the JNI frame-callback thread as `MainActor`; its host uses the same
 render-device owner and typed handoff as the compositor.
@@ -140,9 +140,9 @@ browser's compositor thread move them. React renders on the main actor under
 the [NitroUI platform plan](nitro-ui-platform-plan.md), so this is what keeps
 an application's motion smooth while it renders.
 
-- **Animations evaluate on the render executor.** Since Phase 4 of the
-  [presentation clock plan](presentation-clock-plan.md), an animation is
-  intent: its property, its from and to values, its curve or analytic
+- **Animations evaluate on the render executor.** An animation is intent, as
+  the [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks)
+  defines it: its property, its from and to values, its curve or analytic
   spring, and its begin time, evaluated at each surface's target. The
   snapshot carries that intent, and the render executor evaluates it. The
   main actor's views hold model values, as Core Animation's model layers do.
@@ -202,9 +202,9 @@ comparisons for representative scenes.
 
 Every output presentation request carries its clock's `FrameTarget` (the
 target presentation, submission deadline, and refresh interval or variable
-refresh) and its allowed frames in flight. The
-[presentation clock plan](presentation-clock-plan.md) defines those targets
-and the compositor's repaint deadline. This phase schedules the render
+refresh) and its allowed frames in flight. The presentation clocks of the
+[runtime architecture](nucleus-runtime-architecture.md#presentation-clocks) define those targets and the
+compositor's repaint deadline. This phase schedules the render
 executor's stages against them: preparation starts early enough to meet the
 deadline using measured stage costs, and submission latency stays bounded to
 one or two frames as the presentation policy declares.

@@ -56,12 +56,10 @@ verification below.
 These execute first, in this order: each fixes a defect class the Ubuntu
 developer machine checks exposed, and later platform work builds on them.
 
-1. Phase 7 of the [presentation clock plan](presentation-clock-plan.md): the
-   durable contract.
-2. The [structural resource lifetime plan](structural-resource-lifetime-plan.md):
+1. The [structural resource lifetime plan](structural-resource-lifetime-plan.md):
    every resource retains its parent, and teardown reduces to protocol
    actions.
-3. The [session consolidation plan](session-consolidation-plan.md): the Linux
+2. The [session consolidation plan](session-consolidation-plan.md): the Linux
    session as `nucleus session`, the compositor, the shell, and the PAM
    helper, with configuration and control in the session process and bounded
    relaunch.

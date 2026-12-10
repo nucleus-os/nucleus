@@ -225,8 +225,9 @@ lives on as the cross-platform `ui-basics` sample in `nucleus-os/samples`.
 through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
 `App.main()` and passes the AppKit host as the default on macOS; an installed
 host wins. Wayland does not yet produce `magnify` or `rotate`, because the
-window client receives no pointer-gesture events, and the compositor drives no
-frame callbacks because it never calls `advanceAnimations`. Gate evidence: the
+window client receives no pointer-gesture events. Frame pacing on every host
+follows the presentation clocks of the
+[runtime architecture](nucleus-runtime-architecture.md). Gate evidence: the
 twelve macOS-lane bundles pass under plain SwiftPM, including 19
 `NucleusMacHostTests`, the `FrameCallbackTests`, and a tabular-digits layout
 test on the Skia text stack.

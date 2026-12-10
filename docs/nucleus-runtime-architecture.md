@@ -72,21 +72,69 @@ The retained render model and renderer are platform-neutral. Platform presenters
 
 The shell uses the same render core through Wayland WSI. Android application hosting uses an Android Vulkan swapchain. The Android desktop runtime exports broker-owned buffers to the compositor with explicit acquire/release synchronization. No supported path copies a full framebuffer through CPU memory each frame.
 
-### Animation frames
+### Presentation clocks
 
-Frame demand coalesces into one outstanding one-shot request through
-`NucleusAnimationFrameClock`, and presentation callbacks deliver timestamps.
+Every frame Nucleus produces aims at a presentation the platform names, and
+everything in the frame is sampled at that presentation's time.
 
-On Wayland, the window arms and commits a `wl_surface.frame` callback and
-releases it before delivery so the consumer can rearm. Cancellation and window
-closure destroy the proxy. The clock anchors protocol milliseconds to monotonic
-time and handles wraparound without moving backwards. A replacement source can
-satisfy demand left pending after a failed request.
+- **One time base per platform.** Presentation times, animation begin
+  times, input timestamps, and deadlines are nanoseconds on the platform's
+  presentation clock: `CLOCK_MONOTONIC` on Linux and Android, and the host
+  time base of `CACurrentMediaTime` on macOS. A host's "now" reads the same
+  clock.
+- **One clock per presented surface and per output.** Each surface a host
+  presents has a `PresentationClock`; each output the compositor drives has
+  its own clock on its `Display`. Work arms a clock, and its tick delivers a
+  `FrameTarget`: the presentation the frame aims at, the deadline to submit
+  by, and the refresh interval, absent under variable refresh. A clock with
+  nothing armed delivers nothing, so a surface without work, or one the
+  platform shows nowhere, renders nothing while its process keeps serving
+  input and its connection.
+- **The platform supplies every target.** The compositor's output clock
+  reads DRM page flips and the mode's timings, and latches client commits
+  at its repaint deadline, the vblank less the measured composition cost. A
+  Wayland surface ticks on `wl_surface.frame` and aims at the next refresh
+  on the grid its `wp_presentation` feedback reports. macOS uses the display
+  link's target timestamp, and Android the expected presentation and
+  deadline of `Choreographer`'s vsync callback. No host timer or assumed
+  refresh interval stands in for any of them.
+- **Animations are functions of presentation time.** A running animation's
+  value depends only on its parameters, its begin time, and the target it is
+  evaluated at, so each surface and each output evaluates it at its own
+  target. An animation begins at the target of the frame that commits it.
+  The compositor's window motion is layer animation in the retained store.
+- **A frame has one order.** A scene's frame runs input that arrived since
+  its last frame, with pointer motion coalesced; frame callbacks; main-actor
+  animations; layout; then one publication stamped with the frame's target.
+  Input-to-presentation latency is measured from each event's timestamp to
+  the presentation feedback of the frame that shows it.
+- **The window scene is model events.** A window has one frame. Layout
+  changes are transactions applied at an output's latch once every client
+  they resize has drawn, and the scene author turns each model event into
+  layer animations once.
+- **A frame waits for its target.** Where the Vulkan device and surface
+  offer `VK_EXT_present_timing`, a window-client or Android present carries
+  its target, and the driver holds the frame until then: on Wayland it turns
+  the target into a `wp_commit_timer_v1` timestamp.
 
-On Android, the existing Choreographer frame loop delivers its nanosecond
-timestamp through `NucleusPresentationFrameRelay`. Stop, surface loss, and
-teardown cancel pending callbacks before releasing the surface or runtime.
-Repeated start and replacement notifications coalesce.
+The compositor's contracts to clients:
+
+- A commit is one content update: its buffer and surface state, role state,
+  subsurface stack, and its synchronized children's cached updates, applied
+  whole and in commit order.
+- A `wp_fifo_v1` barrier holds the next update until the outputs showing
+  the surface have sampled a frame with the content that set it, or for a
+  second while no output shows it. A `wp_commit_timer_v1` timestamp holds its
+  update until the first frame aimed at or after it. Otherwise a commit made
+  before an output's repaint deadline appears at that output's next
+  presentation.
+- A frame callback completes with the first presentation, on an output that
+  shows the surface, of a frame composed after its update applied. A surface
+  shown nowhere gets none.
+- Presentation feedback is exact to content: it reports the presentation of
+  the commit a frame sampled, with the flip's time, sequence, refresh (zero
+  under variable refresh), and kind flags including zero-copy, and is
+  discarded for a commit no frame showed.
 
 ## Session and configuration
 

@@ -82,8 +82,8 @@ a trackpad stop a scroll view's fling. Text input uses text-input-v3, the
 clipboard uses `NucleusWindowClientPasteboard`, and cursors use
 cursor-shape-v1.
 
-Frame pacing and input coalescing are the
-[presentation clock plan](presentation-clock-plan.md)'s: each surface renders
+Frame pacing and input coalescing follow the presentation clocks of the
+[runtime architecture](nucleus-runtime-architecture.md#presentation-clocks): each surface renders
 by its own frame callback, never inside a blocking present, and continuous
 input reaches a scene once per frame.
 
