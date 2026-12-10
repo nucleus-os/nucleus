@@ -411,7 +411,7 @@ struct LinuxHostReactorTests {
         await warmup.shutdown()
 
         let baselineDescriptors = try processEntryCount(at: "/proc/self/fd")
-        let baselineTasks = try processEntryCount(at: "/proc/self/task")
+        let baselineWorkers = try ioUringWorkerCount()
 
         for _ in 0..<32 {
             let reactor = try LinuxHostReactor(queueDepth: 16)
@@ -425,9 +425,14 @@ struct LinuxHostReactorTests {
                     == baselineDescriptors)
         }
 
-        #expect(
-            try processEntryCount(at: "/proc/self/task")
-                <= baselineTasks + 1)
+        // A ring's io_uring workers exit after the ring closes, not with it;
+        // a reactor that leaked its ring would keep them.
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(2))
+        while try ioUringWorkerCount() > baselineWorkers, clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(try ioUringWorkerCount() <= baselineWorkers)
     }
 
     private func signal(_ descriptor: Int32) {
@@ -450,5 +455,16 @@ struct LinuxHostReactorTests {
 
     private func processEntryCount(at path: String) throws -> Int {
         try FileManager.default.contentsOfDirectory(atPath: path).count
+    }
+
+    /// The process's io_uring worker threads, which the kernel names
+    /// `iou-*`. Every other thread belongs to pools the process shares, such
+    /// as Dispatch's and Swift concurrency's, which grow with whatever else
+    /// runs.
+    private func ioUringWorkerCount() throws -> Int {
+        try FileManager.default.contentsOfDirectory(atPath: "/proc/self/task").count { task in
+            let comm = try? String(contentsOfFile: "/proc/self/task/\(task)/comm", encoding: .utf8)
+            return comm?.hasPrefix("iou-") == true
+        }
     }
 }
