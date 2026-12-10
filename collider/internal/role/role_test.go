@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -52,24 +51,41 @@ func TestAndroidNDKPrefersTheDeclaredRevision(t *testing.T) {
 	expect(installed, "30.0.16248370")
 }
 
-func TestLinuxSwiftReportsTheInstalledArchive(t *testing.T) {
-	prefix, err := filepath.EvalSymlinks(t.TempDir())
+func TestLinuxToolchainFollowsTheSwiftOnPath(t *testing.T) {
+	root := t.TempDir()
+	toolchain := filepath.Join(root, "toolchains", "6.4.3", "usr")
+	// A version manager's proxy on PATH runs the toolchain it selects, which
+	// lives elsewhere.
+	proxy := func(info string) {
+		t.Helper()
+		bin := t.TempDir()
+		writeFile(t, filepath.Join(bin, "swift"), "#!/bin/sh\n[ \"$1\" = -print-target-info ] || exit 1\necho '"+info+"'\n", 0755)
+		t.Setenv("PATH", bin)
+	}
+	ctx := context.Background()
+	proxy(`{"compilerVersion": "Swift version 6.4.3 (swift-6.4.3-RELEASE)", "swiftCompilerTag": "swift-6.4.3-RELEASE",
+		"paths": {"runtimeResourcePath": "` + filepath.Join(toolchain, "lib", "swift") + `"}}`)
+	found, err := FindLinuxToolchain(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	swift := filepath.Join(prefix, "usr", "bin", "swift")
-	writeFile(t, swift, "#!/bin/sh\necho 'Swift version 6.4.3 (swift-6.4.3-RELEASE)'\necho 'Target: x86_64-unknown-linux-gnu'\n", 0755)
-	t.Setenv("PATH", filepath.Dir(swift))
-	ctx := context.Background()
-	if found, identity, err := LinuxSwift(ctx); err != nil || found != swift || identity != "unpinned Swift version 6.4.3 (swift-6.4.3-RELEASE)" {
-		t.Fatalf("LinuxSwift() = %q, %q, %v for a toolchain without the installer's receipt", found, identity, err)
+	if found.Bin != filepath.Join(toolchain, "bin") || found.Swift() != filepath.Join(toolchain, "bin", "swift") || found.Usr() != toolchain {
+		t.Fatalf("FindLinuxToolchain() = %+v; want the toolchain under %s, not the proxy", found, toolchain)
 	}
-	writeFile(t, filepath.Join(prefix, SwiftToolchainReceipt), strings.Repeat("a", 64)+"\n", 0644)
-	if _, identity, err := LinuxSwift(ctx); err != nil || identity != "swift.org "+strings.Repeat("a", 64) {
-		t.Fatalf("LinuxSwift() identity = %q, %v; want the receipt's archive", identity, err)
+	baseline := Baseline{SwiftLinux: "swift-6.4.3-RELEASE"}
+	if declared, _ := baseline.Swift(Linux); declared != found.Release {
+		t.Fatalf("the declared identity %q has another form than the observed %q", declared, found.Release)
 	}
-	baseline := Baseline{SwiftLinux: strings.Repeat("a", 64)}
-	if declared, _ := baseline.Swift(Linux); declared != "swift.org "+strings.Repeat("a", 64) {
-		t.Fatalf("the declared identity %q has another form than the observed one", declared)
+
+	// A compiler that names no release is identified by its whole version.
+	proxy(`{"compilerVersion": "Swift version 6.5-dev (LLVM abc, Swift def)",
+		"paths": {"runtimeResourcePath": "` + filepath.Join(toolchain, "lib", "swift") + `"}}`)
+	if found, err := FindLinuxToolchain(ctx); err != nil || found.Release != "Swift version 6.5-dev (LLVM abc, Swift def)" {
+		t.Fatalf("FindLinuxToolchain() = %+v, %v; want the whole version for a development build", found, err)
+	}
+
+	proxy(`{"compilerVersion": "Swift version 6.4.3 (swift-6.4.3-RELEASE)", "paths": {"runtimeResourcePath": "/opt/elsewhere"}}`)
+	if _, err := FindLinuxToolchain(ctx); err == nil {
+		t.Fatal("FindLinuxToolchain() accepted runtime resources outside a toolchain's usr/lib/swift")
 	}
 }

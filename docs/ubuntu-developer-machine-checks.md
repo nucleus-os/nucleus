@@ -1,19 +1,15 @@
 # Ubuntu developer machine checks
 
-Status: open. Each check below needs an Ubuntu 26.04 x86_64 machine set up
-as the Linux role declares; hosted CI cannot run it, or cannot run it with
-the access it needs. A finished check records its result in the plan or
-document it serves, and leaves this list.
+Status: open. Each check below needs an Ubuntu x86_64 developer machine,
+26.04 or newer; hosted CI cannot run it, or cannot run it with the access it
+needs. A finished check records its result in the plan or document it serves,
+and leaves this list.
 
-Set the machine up once:
-
-```sh
-tools/collider setup --install
-collider setup
-```
-
-`collider setup` must report no difference from `collider/roles.json`;
-measurements on a machine that differs are not the role's.
+Set the machine up once with `tools/collider setup --install`, with the
+declared Swift release first on PATH. A machine whose packages differ from
+`collider/roles.json` builds what it cannot fetch under its own keys; its
+results stand, and a measurement records the machine's Ubuntu release beside
+it.
 
 ## 1. Window-client unowned-reference crash
 

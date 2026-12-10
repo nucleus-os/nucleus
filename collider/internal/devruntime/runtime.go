@@ -171,7 +171,7 @@ func Tasks(s Selection, skia string, tools []string) ([]task.Task, error) {
 					return nil, err
 				}
 			}
-			swift, _, err := framework.Toolchain(role.Linux, env.Workspace)
+			swift, _, err := framework.Toolchain(ctx, role.Linux, env.Workspace)
 			if err != nil {
 				return nil, err
 			}

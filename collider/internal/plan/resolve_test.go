@@ -145,7 +145,7 @@ func planWorkspace(t *testing.T) (string, role.Baseline) {
 		}
 	}
 	write("collider/roles.json", `{"linux-x86_64":{"system":"ubuntu","packages":{"clang-21":"21"}},"macos-arm64":{"system":"macos","xcode":"Xcode 1 (1A)"}}`)
-	write("swift-sdk/toolchain-inputs.json", `{"linuxToolchain":{"sha256":"`+strings.Repeat("a", 64)+`"}}`)
+	write("swift-sdk/toolchain-inputs.json", `{"snapshot":"swift-6.4.3-RELEASE"}`)
 	write("collider/go.mod", "module "+identity.Module+"\n\ngo 1.27.0\n\ntoolchain go1.27.5\n")
 	write("collider/internal/recipe/recipe.go", "package recipe\n")
 	for _, args := range [][]string{{"init", "-q"}, {"add", "."}} {

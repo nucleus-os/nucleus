@@ -94,10 +94,11 @@ func Check(name, owner string, slice Slice) task.Task {
 func declaredPaths(ctx context.Context, owner, pkg, directory string) ([]string, error) {
 	swift := "/usr/bin/swift"
 	if owner == role.Linux {
-		var err error
-		if swift, err = exec.LookPath("swift"); err != nil {
+		toolchain, err := role.FindLinuxToolchain(ctx)
+		if err != nil {
 			return nil, err
 		}
+		swift = toolchain.Swift()
 	}
 	// SwiftPM's scratch stays out of the package whose entries are checked.
 	dump := exec.CommandContext(ctx, swift, "package", "--scratch-path", filepath.Join(directory, "scratch"), "dump-package")

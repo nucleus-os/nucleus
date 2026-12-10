@@ -41,11 +41,11 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 			}
 			differ(name, xcode)
 		case name == "swift":
-			_, swift, err := role.LinuxSwift(ctx)
+			swift, err := role.FindLinuxToolchain(ctx)
 			if err != nil {
 				return nil, nil, err
 			}
-			differ(name, swift)
+			differ(name, swift.Release)
 		case name == role.AndroidNDKTool:
 			_, revision, err := baseline.AndroidNDK()
 			if err != nil {
@@ -55,12 +55,11 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 		default:
 			// A missing package is a difference like any other: the plan
 			// before installation reports what this host would execute.
-			output, err := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${Version}", name).Output()
-			if err != nil {
+			installed, ok := installedPackage(ctx, name)
+			if !ok {
 				differ(name, name+" (not installed)")
 				continue
 			}
-			installed := strings.TrimSpace(string(output))
 			if version := strings.TrimPrefix(declared[name], name+"="); !matches(version, installed) {
 				differ(name, name+"="+installed)
 			}
@@ -80,6 +79,30 @@ func observedXcode(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("unexpected xcodebuild -version output %q", output)
 	}
 	return fmt.Sprintf("%s (%s)", lines[0], strings.TrimPrefix(lines[1], "Build version ")), nil
+}
+
+// installedPackage returns the installed version of a Debian package. A
+// package installed for several architectures, as 32-bit graphics drivers
+// are, reports each architecture's version; one version they share is the
+// package's, and versions that disagree are all reported, so they match no
+// declaration.
+func installedPackage(ctx context.Context, name string) (string, bool) {
+	output, err := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${db:Status-Abbrev}${Version}\n", name).Output()
+	if err != nil {
+		return "", false
+	}
+	var versions []string
+	for line := range strings.Lines(string(output)) {
+		// Abbreviated status "ii " marks an installed package; dpkg also
+		// lists removed packages whose configuration remains.
+		if version, ok := strings.CutPrefix(strings.TrimRight(line, "\n"), "ii "); ok && !slices.Contains(versions, version) {
+			versions = append(versions, version)
+		}
+	}
+	if len(versions) == 0 {
+		return "", false
+	}
+	return strings.Join(versions, ", "), true
 }
 
 // matches compares a declared Debian package version with the installed one.
@@ -118,9 +141,9 @@ func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, e
 	if err != nil {
 		return nil, err
 	}
-	_, swift, err := role.LinuxSwift(ctx)
-	if err != nil {
-		swift = ""
+	var swift string
+	if toolchain, err := role.FindLinuxToolchain(ctx); err == nil {
+		swift = toolchain.Release
 	}
 	facts = append(facts, Fact{"swift", declaredSwift, swift, swift == declaredSwift})
 	_, ndk, err := baseline.AndroidNDK()
@@ -130,12 +153,8 @@ func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, e
 	facts = append(facts, Fact{role.AndroidNDKTool, baseline.Linux.AndroidNDK, ndk, ndk == baseline.Linux.AndroidNDK})
 	for _, name := range slices.Sorted(maps.Keys(baseline.Linux.Packages)) {
 		declared := baseline.Linux.Packages[name]
-		output, err := exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${Version}", name).Output()
-		installed := strings.TrimSpace(string(output))
-		if err != nil {
-			installed = ""
-		}
-		facts = append(facts, Fact{name, declared, installed, installed != "" && matches(declared, installed)})
+		installed, ok := installedPackage(ctx, name)
+		facts = append(facts, Fact{name, declared, installed, ok && matches(declared, installed)})
 	}
 	return facts, nil
 }

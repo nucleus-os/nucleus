@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 )
 
 const (
@@ -40,13 +41,14 @@ type Baseline struct {
 		System string `json:"system"`
 		Xcode  string `json:"xcode"`
 	} `json:"macos-arm64"`
-	// SwiftLinux is the SHA-256 of the pinned Linux Swift toolchain archive.
+	// SwiftLinux is the Swift release the Linux role builds with, as swift
+	// --version names it, such as swift-6.4.3-RELEASE.
 	SwiftLinux string `json:"-"`
 	// Go is the exact Go toolchain that builds Collider.
 	Go string `json:"-"`
 }
 
-// Load reads collider/roles.json, the pinned Linux Swift toolchain, and the Go
+// Load reads collider/roles.json, the Swift release swift-sdk pins, and the Go
 // toolchain recorded in the Collider module.
 func Load(workspace string) (Baseline, error) {
 	var baseline Baseline
@@ -64,18 +66,16 @@ func Load(workspace string) (Baseline, error) {
 	}
 
 	var toolchain struct {
-		Linux struct {
-			SHA256 string `json:"sha256"`
-		} `json:"linuxToolchain"`
+		Snapshot string `json:"snapshot"`
 	}
 	data, err = os.ReadFile(filepath.Join(workspace, "swift-sdk", "toolchain-inputs.json"))
 	if err != nil {
 		return baseline, fmt.Errorf("read the Swift toolchain inputs: %w", err)
 	}
-	if err := json.Unmarshal(data, &toolchain); err != nil || len(toolchain.Linux.SHA256) != 64 {
-		return baseline, fmt.Errorf("the Swift toolchain inputs must pin the Linux toolchain by SHA-256")
+	if err := json.Unmarshal(data, &toolchain); err != nil || toolchain.Snapshot == "" {
+		return baseline, fmt.Errorf("the Swift toolchain inputs must name the Swift release")
 	}
-	baseline.SwiftLinux = toolchain.Linux.SHA256
+	baseline.SwiftLinux = toolchain.Snapshot
 
 	module, err := os.Open(filepath.Join(workspace, "collider", "go.mod"))
 	if err != nil {
@@ -162,40 +162,82 @@ func ndkRevision(root string) (string, error) {
 	return "", fmt.Errorf("source.properties records no Pkg.Revision")
 }
 
-// SwiftToolchainReceipt is the file in which the Linux toolchain installer
-// records the SHA-256 of the archive it verified and installed.
-const SwiftToolchainReceipt = "swift-toolchain.sha256"
+// LinuxToolchain is the Swift toolchain a Linux host builds with: the one
+// the swift on PATH runs, whoever installed it. A version manager such as
+// swiftly puts proxies on PATH; the toolchain is where they lead.
+type LinuxToolchain struct {
+	// Bin is the toolchain's own bin directory, which holds swift, swiftc,
+	// clang, and sourcekit-lsp.
+	Bin string
+	// Release identifies the toolchain as Swift(Linux) declares it: the
+	// release its compiler names, such as swift-6.4.3-RELEASE. Every build of
+	// one release shares its compiler and runtime. A compiler that names no
+	// release is identified by its whole version.
+	Release string
+}
 
-// LinuxSwift returns the swift executable on PATH and its identity in the
-// form Swift(Linux) declares: the installed archive's SHA-256 from the
-// installer's receipt, or, for a toolchain installed otherwise, its version.
-func LinuxSwift(ctx context.Context) (path, identity string, err error) {
+// Swift is the toolchain's swift driver.
+func (toolchain LinuxToolchain) Swift() string { return filepath.Join(toolchain.Bin, "swift") }
+
+// Usr is the toolchain's usr directory, which holds its include and lib.
+func (toolchain LinuxToolchain) Usr() string { return filepath.Dir(toolchain.Bin) }
+
+var linuxToolchains struct {
+	sync.Mutex
+	found map[string]LinuxToolchain
+}
+
+// FindLinuxToolchain asks the swift on PATH where its toolchain is and which
+// release it is. The answer is kept for each PATH.
+func FindLinuxToolchain(ctx context.Context) (LinuxToolchain, error) {
+	path := os.Getenv("PATH")
+	linuxToolchains.Lock()
+	defer linuxToolchains.Unlock()
+	if toolchain, ok := linuxToolchains.found[path]; ok {
+		return toolchain, nil
+	}
 	swift, err := exec.LookPath("swift")
 	if err != nil {
-		return "", "", fmt.Errorf("no swift on PATH: install the pinned toolchain with tools/install-swift-toolchain-linux.sh")
+		return LinuxToolchain{}, fmt.Errorf("no swift on PATH: install Swift, for example with swiftly")
 	}
-	resolved := swift
-	if target, err := filepath.EvalSymlinks(swift); err == nil {
-		resolved = target
-	}
-	// The installer's prefix holds usr/bin/swift.
-	prefix := filepath.Dir(filepath.Dir(filepath.Dir(resolved)))
-	if data, err := os.ReadFile(filepath.Join(prefix, SwiftToolchainReceipt)); err == nil {
-		return swift, "swift.org " + strings.TrimSpace(string(data)), nil
-	}
-	version, err := exec.CommandContext(ctx, swift, "--version").Output()
+	output, err := exec.CommandContext(ctx, swift, "-print-target-info").Output()
 	if err != nil {
-		return "", "", fmt.Errorf("read %s's version: %w", swift, err)
+		return LinuxToolchain{}, fmt.Errorf("ask %s for its toolchain: %w", swift, err)
 	}
-	line, _, _ := strings.Cut(strings.TrimSpace(string(version)), "\n")
-	return swift, "unpinned " + line, nil
+	var info struct {
+		CompilerVersion string `json:"compilerVersion"`
+		Tag             string `json:"swiftCompilerTag"`
+		Paths           struct {
+			RuntimeResources string `json:"runtimeResourcePath"`
+		} `json:"paths"`
+	}
+	if err := json.Unmarshal(output, &info); err != nil {
+		return LinuxToolchain{}, fmt.Errorf("read %s's target information: %w", swift, err)
+	}
+	// The runtime resources are usr/lib/swift.
+	resources := info.Paths.RuntimeResources
+	if filepath.Base(resources) != "swift" || filepath.Base(filepath.Dir(resources)) != "lib" {
+		return LinuxToolchain{}, fmt.Errorf("%s reports runtime resources at %q, outside a toolchain's usr/lib/swift", swift, resources)
+	}
+	toolchain := LinuxToolchain{Bin: filepath.Join(filepath.Dir(filepath.Dir(resources)), "bin"), Release: info.Tag}
+	if toolchain.Release == "" {
+		toolchain.Release = info.CompilerVersion
+	}
+	if toolchain.Release == "" {
+		return LinuxToolchain{}, fmt.Errorf("%s reports no compiler version", swift)
+	}
+	if linuxToolchains.found == nil {
+		linuxToolchains.found = make(map[string]LinuxToolchain)
+	}
+	linuxToolchains.found[path] = toolchain
+	return toolchain, nil
 }
 
 // Swift returns the declared Swift toolchain identity of a role.
 func (baseline Baseline) Swift(role string) (string, error) {
 	switch role {
 	case Linux:
-		return "swift.org " + baseline.SwiftLinux, nil
+		return baseline.SwiftLinux, nil
 	case MacOS:
 		return baseline.MacOS.Xcode, nil
 	}

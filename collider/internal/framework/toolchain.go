@@ -35,7 +35,7 @@ type toolchain struct {
 }
 
 func newToolchain(ctx context.Context, owner, workspace string) (toolchain, error) {
-	swift, variables, err := Toolchain(owner, workspace)
+	swift, variables, err := Toolchain(ctx, owner, workspace)
 	if err != nil {
 		return toolchain{}, err
 	}
@@ -184,8 +184,9 @@ func importsTesting(files []string) (bool, error) {
 }
 
 // Toolchain returns the swift owner builds with and the environment it runs
-// in: Xcode's on macOS, the swift on PATH, which setup checks, on Linux.
-func Toolchain(owner, workspace string) (string, []string, error) {
+// in: Xcode's on macOS; on Linux, the toolchain's own swift, which the swift
+// on PATH leads to.
+func Toolchain(ctx context.Context, owner, workspace string) (string, []string, error) {
 	variables := []string{"HOME=" + os.Getenv("HOME")}
 	if temporary, ok := os.LookupEnv("TMPDIR"); ok {
 		variables = append(variables, "TMPDIR="+temporary)
@@ -196,14 +197,14 @@ func Toolchain(owner, workspace string) (string, []string, error) {
 		}
 		return "/usr/bin/swift", append(variables, "PATH=/usr/bin:/bin"), nil
 	}
-	swift, err := exec.LookPath("swift")
+	linux, err := role.FindLinuxToolchain(ctx)
 	if err != nil {
 		return "", nil, err
 	}
 	// The compositor's system libraries resolve through the checkout's
 	// pkg-config aggregates.
-	return swift, append(variables,
-		"PATH="+filepath.Dir(swift)+":/usr/bin:/bin",
+	return linux.Swift(), append(variables,
+		"PATH="+linux.Bin+":/usr/bin:/bin",
 		"PKG_CONFIG_PATH="+filepath.Join(workspace, "swift-sdk", "pkgconfig"),
 	), nil
 }

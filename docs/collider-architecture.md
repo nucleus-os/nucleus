@@ -35,10 +35,16 @@ runs the launcher of the checkout at or above the working directory.
 ## Roles
 
 `collider/roles.json` declares the build roles: `macos-arm64`, built with a
-declared Xcode, and `linux-x86_64`, built with swift.org's pinned Swift, the
-declared Ubuntu package versions, and the Android NDK. A task names the one
-role that executes its miss; a task with no role reads no toolchain, and any
-host executes it.
+declared Xcode, and `linux-x86_64`, built with the Swift release
+`swift-sdk/toolchain-inputs.json` pins, the declared Ubuntu package versions,
+and the Android NDK. A task names the one role that executes its miss; a task
+with no role reads no toolchain, and any host executes it.
+
+Linux Swift is identified by the release its compiler names, as Xcode is by
+its version and build: every installation of one release shares its compiler
+and runtime, so swiftly's matches the swift.org archive CI installs. Collider
+asks the `swift` on PATH for its toolchain's location, so a version manager's
+proxies lead to the toolchain they select.
 
 Keys use the declared toolchains, never the host's. A host that matches its
 role builds under the declared keys and, in protected-main CI, publishes. A
@@ -46,7 +52,9 @@ host that differs, such as a developer's Mac with a newer Xcode, builds under
 keys of its own toolchains and keeps those results in its local cache. Its
 other tasks still fetch published products, because their keys are the
 declared ones. `collider setup` compares the host with its role and installs
-what is missing.
+what is missing: the collider command and, on Linux, the declared packages
+that are not installed. It installs no Swift toolchain and replaces no
+installed package; a newer one is the host's own.
 
 ## Tasks and keys
 

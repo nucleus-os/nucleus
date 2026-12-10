@@ -105,11 +105,11 @@ func Host(name, prebuilt string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			swift, err := exec.LookPath("swift")
+			linux, err := role.FindLinuxToolchain(ctx)
 			if err != nil {
 				return nil, err
 			}
-			toolchain := filepath.Dir(filepath.Dir(swift))
+			swift, toolchain := linux.Swift(), linux.Usr()
 			// swift-build finds the NDK only through ANDROID_NDK_ROOT.
 			variables := []string{"HOME=" + os.Getenv("HOME"), "PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "ANDROID_NDK_ROOT=" + ndk}
 			scratch := filepath.Join(env.Workspace, ".nucleus", "swiftpm", "android-arm64")

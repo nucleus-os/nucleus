@@ -304,9 +304,8 @@ Linux measurement is a [developer machine check](ubuntu-developer-machine-checks
   with the OS and is ABI-stable across compiler versions. A Linux toolchain
   ships its own runtime, which is not, and the Linux role also pins the
   system headers frameworks compile against; a Linux host matches the
-  declared role by running `collider setup --install`, which installs the
-  pinned swift.org toolchain beside any other and the declared packages,
-  and a Linux host that still differs builds locally.
+  declared role with the declared Swift release, from swiftly or swift.org,
+  and the declared packages, and a Linux host that differs builds locally.
   Each framework product splits in two: its library, headers, and
   interfaces, keyed by the declared toolchain and fetched from CI; and the
   binary module this host compiles from the `.package.swiftinterface` with

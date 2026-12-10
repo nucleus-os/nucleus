@@ -38,8 +38,10 @@ entirely on GitHub-hosted runners, as the
 
 Clone with submodules, then set up Collider once. Setup compares the machine
 with its build role in `collider/roles.json`: on macOS the declared Xcode; on
-Linux, Ubuntu 26.04 or newer on x86_64 with the declared packages and
-swift.org's pinned Swift, which `--install` installs:
+Linux, Ubuntu 26.04 or newer on x86_64 with the declared packages, which
+`--install` installs when they are missing, and the declared Swift release,
+from swiftly or swift.org. A machine that differs builds what it cannot
+fetch under its own toolchains' keys:
 
 ```sh
 git clone --recurse-submodules git@github.com:nucleus-os/nucleus.git

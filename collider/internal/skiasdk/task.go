@@ -60,7 +60,7 @@ func LinuxBundle(name, prebuilt string) task.Task {
 			if err != nil {
 				return nil, err
 			}
-			include, err := swiftInclude()
+			include, err := swiftInclude(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -195,20 +195,16 @@ func stagePrebuilt(ctx context.Context, env *task.Env, prebuilt, directory strin
 	return skia, sources, nil
 }
 
-// swiftInclude finds the C++ interoperability headers of the Swift toolchain
-// on PATH.
-func swiftInclude() (string, error) {
-	executable, err := exec.LookPath("swift")
+// swiftInclude finds the C++ interoperability headers of the Linux Swift
+// toolchain.
+func swiftInclude(ctx context.Context) (string, error) {
+	toolchain, err := role.FindLinuxToolchain(ctx)
 	if err != nil {
 		return "", err
 	}
-	executable, err = filepath.EvalSymlinks(executable)
-	if err != nil {
-		return "", err
-	}
-	include := filepath.Join(filepath.Dir(filepath.Dir(executable)), "include")
+	include := filepath.Join(toolchain.Usr(), "include")
 	if _, err := os.Stat(filepath.Join(include, "swift")); err != nil {
-		return "", fmt.Errorf("the Swift toolchain at %s lacks its C++ interop headers: %w", executable, err)
+		return "", fmt.Errorf("the Swift toolchain at %s lacks its C++ interop headers: %w", toolchain.Bin, err)
 	}
 	return include, nil
 }

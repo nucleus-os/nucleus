@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"syscall"
 
@@ -20,8 +19,8 @@ func lspCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "lsp",
 		Short: "Run this host's SourceKit-LSP over standard input and output",
-		Long: "Replace this process with the SourceKit-LSP of this host's declared toolchain: " +
-			"Xcode's on macOS, the one beside the pinned swift on Linux. It serves the checkout " +
+		Long: "Replace this process with the SourceKit-LSP of the toolchain this host builds with: " +
+			"Xcode's on macOS, and on Linux the toolchain of the swift on PATH. It serves the checkout " +
 			"through collider bsp. Workspace trust is the client's to grant, as Claude Code does " +
 			"before it starts a project's language servers, so SourceKit-LSP does not ask again.",
 		Args: cobra.NoArgs,
@@ -36,11 +35,11 @@ func lspCommand() *cobra.Command {
 			if host == role.MacOS {
 				argv = append([]string{"xcrun"}, argv...)
 			} else {
-				swift, err := exec.LookPath("swift")
+				toolchain, err := role.FindLinuxToolchain(cmd.Context())
 				if err != nil {
-					return fmt.Errorf("find the Swift toolchain: %w; run collider setup --install", err)
+					return fmt.Errorf("find the Swift toolchain: %w", err)
 				}
-				path = filepath.Join(filepath.Dir(swift), "sourcekit-lsp")
+				path = filepath.Join(toolchain.Bin, "sourcekit-lsp")
 			}
 			if err := os.Chdir(workspace); err != nil {
 				return err

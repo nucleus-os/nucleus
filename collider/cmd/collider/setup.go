@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -13,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
@@ -28,9 +26,10 @@ func setupCommand() *cobra.Command {
 			"differs builds under its own toolchains' keys and keeps those results local.\n" +
 			"With --install, setup checks out the Android package's local packages that\n" +
 			"were never checked out, installs the collider command in ~/.local/bin, and\n" +
-			"on Linux installs the declared packages through apt and the pinned Swift\n" +
-			"toolchain into the account cache. On macOS, select the declared Xcode with\n" +
-			"xcode-select or DEVELOPER_DIR.",
+			"on Linux installs the declared packages that are missing through apt. Setup\n" +
+			"installs no Swift toolchain: on macOS, select the declared Xcode with\n" +
+			"xcode-select or DEVELOPER_DIR; on Linux, put the declared Swift release\n" +
+			"first on PATH, for example with swiftly.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
@@ -71,7 +70,9 @@ func setupCommand() *cobra.Command {
 					swift = false
 				case fact.Name == role.AndroidNDKTool:
 					ndk = false
-				case fact.Name != "xcode":
+				case fact.Name != "xcode" && fact.Observed == "":
+					// An installed package of another version is this
+					// host's own: apt installs only what is missing.
 					packages = append(packages, fact.Name)
 				}
 			}
@@ -124,41 +125,23 @@ func setupCommand() *cobra.Command {
 			if _, err := exec.LookPath("bwrap"); err != nil {
 				packages = append(packages, "bubblewrap")
 			}
-			prefix, err := toolchainPrefix(baseline)
-			if err != nil {
-				return err
-			}
 			if !ndk {
 				fmt.Fprintf(out, "\nInstall NDK %s with the Android SDK manager: sdkmanager \"ndk;%s\"\n", baseline.Linux.AndroidNDK, baseline.Linux.AndroidNDK)
 			}
-			if !install {
-				if len(packages) > 0 {
-					fmt.Fprintf(out, "\nInstall the packages: sudo apt-get install %s\n", strings.Join(packages, " "))
-				}
-				if !swift {
-					fmt.Fprintf(out, "Install the pinned Swift toolchain: tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json %s\n", prefix)
-				}
-				if len(packages) > 0 || !swift {
-					fmt.Fprintln(out, "Or run collider setup --install.")
-				}
-				return nil
-			}
-			if len(packages) > 0 {
+			if len(packages) > 0 && !install {
+				fmt.Fprintf(out, "\nInstall the missing packages: sudo apt-get install %s\nOr run collider setup --install.\n", strings.Join(packages, " "))
+			} else if len(packages) > 0 {
 				if err := run(cmd, workspace, "sudo", append([]string{"apt-get", "install", "-y"}, packages...)...); err != nil {
 					return err
 				}
 			}
 			if !swift {
-				installer := filepath.Join(workspace, "tools", "install-swift-toolchain-linux.sh")
-				if err := run(cmd, workspace, installer, filepath.Join(workspace, "swift-sdk", "toolchain-inputs.json"), prefix); err != nil {
-					return err
-				}
-				fmt.Fprintf(out, "\nPut the pinned toolchain first on PATH: export PATH=%s:$PATH\n", filepath.Join(prefix, "usr", "bin"))
+				fmt.Fprintf(out, "\nPut Swift %s first on PATH, for example with swiftly, to build under the declared keys.\n", baseline.SwiftLinux)
 			}
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&install, "install", false, "Check out the local packages, install the collider command, and on Linux the declared packages and Swift toolchain")
+	command.Flags().BoolVar(&install, "install", false, "Check out the local packages, install the collider command, and on Linux the declared packages that are missing")
 	return command
 }
 
@@ -179,15 +162,6 @@ func requireDebian() error {
 		}
 	}
 	return fmt.Errorf("Linux development hosts are Debian-based: their keys record dpkg's package versions")
-}
-
-// toolchainPrefix is where setup installs the pinned Swift toolchain.
-func toolchainPrefix(baseline role.Baseline) (string, error) {
-	root, err := cache.Root()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, "toolchains", "swift-"+baseline.SwiftLinux[:16]), nil
 }
 
 func run(cmd *cobra.Command, directory, name string, args ...string) error {

@@ -144,7 +144,7 @@ Usage: `collider logs RUN TASK`
 
 ## `collider lsp`
 
-Replace this process with the SourceKit-LSP of this host's declared toolchain: Xcode's on macOS, the one beside the pinned swift on Linux. It serves the checkout through collider bsp. Workspace trust is the client's to grant, as Claude Code does before it starts a project's language servers, so SourceKit-LSP does not ask again.
+Replace this process with the SourceKit-LSP of the toolchain this host builds with: Xcode's on macOS, and on Linux the toolchain of the swift on PATH. It serves the checkout through collider bsp. Workspace trust is the client's to grant, as Claude Code does before it starts a project's language servers, so SourceKit-LSP does not ask again.
 
 Usage: `collider lsp`
 
@@ -207,15 +207,16 @@ A host that matches builds under the declared keys and can publish; one that
 differs builds under its own toolchains' keys and keeps those results local.
 With --install, setup checks out the Android package's local packages that
 were never checked out, installs the collider command in ~/.local/bin, and
-on Linux installs the declared packages through apt and the pinned Swift
-toolchain into the account cache. On macOS, select the declared Xcode with
-xcode-select or DEVELOPER_DIR.
+on Linux installs the declared packages that are missing through apt. Setup
+installs no Swift toolchain: on macOS, select the declared Xcode with
+xcode-select or DEVELOPER_DIR; on Linux, put the declared Swift release
+first on PATH, for example with swiftly.
 
 Usage: `collider setup [flags]`
 
 Flags:
 
-- `--install`: Check out the local packages, install the collider command, and on Linux the declared packages and Swift toolchain
+- `--install`: Check out the local packages, install the collider command, and on Linux the declared packages that are missing
 
 ## `collider test`
 
