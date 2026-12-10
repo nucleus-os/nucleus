@@ -113,8 +113,8 @@ The supervisor launches the shell only after the compositor completes a real
 KMS presentation. Shell readiness means every live output has configured
 wallpaper and bar surfaces and accepted a frame after the wallpaper image became
 GPU-resident. A bounded startup deadline turns a stalled child into a typed
-failure. Either sibling exiting retires both process groups, so a partially
-alive desktop is never considered a session. The compositor remains
+failure. A shell that exits is relaunched while the compositor keeps every
+client; a compositor that exits is relaunched with a fresh shell. The compositor remains
 shell-agnostic: it serves standard Wayland protocols and never invokes a shell
 command line. Window-management and system keybinds (tile, VT switch, exit)
 stay compositor-owned.

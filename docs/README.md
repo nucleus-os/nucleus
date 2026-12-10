@@ -242,14 +242,18 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 4. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
 5. [GPU driver capability adoption](gpu-driver-capability-adoption-plan.md)
 6. [Native shell completion](native-shell-completion-plan.md)
-7. Complete the [distributed actors plan](distributed-actors-plan.md): the
+7. [Session consolidation](session-consolidation-plan.md): the Linux
+   session as `nucleus session`, the compositor, the shell, and the PAM
+   helper, with configuration and control in the session process and
+   bounded relaunch.
+8. Complete the [distributed actors plan](distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
-8. [Screen capture and recording](screen-recording-plan.md)
-9. [View pixel alignment](view-pixel-alignment-plan.md)
-10. [Glyph dilation](text-glyph-dilation-plan.md)
-11. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
+9. [Screen capture and recording](screen-recording-plan.md)
+10. [View pixel alignment](view-pixel-alignment-plan.md)
+11. [Glyph dilation](text-glyph-dilation-plan.md)
+12. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
     runtimes from the Linux role's toolchain, every sanitizer selection
     passing, and sanitizers in the hosted Linux role job.
 

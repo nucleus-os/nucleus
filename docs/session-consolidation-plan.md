@@ -1,0 +1,139 @@
+# Session consolidation plan
+
+Status: active. Phase 1 is next.
+
+## Invariant
+
+A Nucleus session is three long-running processes and one short-lived helper,
+and every process boundary buys privilege separation, fault isolation that a
+restart can use, a different lifetime, or a part a third party replaces. A
+boundary that only separates responsibilities is a module boundary instead.
+
+| Executable | Lifetime | Owns |
+|---|---|---|
+| `nucleus` | `nucleus session` runs for the whole session; `nucleus msg` runs once | The session: its environment, private bus, children, readiness, the user's configuration, and the control socket. `nucleus msg` is the control client. |
+| `NucleusCompositor` | The session, relaunched by `nucleus session` | DRM, Wayland, and the desktop model |
+| `NucleusShell` | Relaunched by `nucleus session` | The bar, launcher, notifications, and lock screen |
+| `NucleusShellPamHelper` | One authentication | PAM, whose modules are arbitrary system code |
+
+- **The compositor is apart from everything else.** It holds DRM master, and
+  every client dies with it, so it never parses configuration, manages
+  processes, or serves the control socket.
+- **The shell is apart from the compositor.** The compositor is
+  shell-agnostic, and a third-party shell replaces the first-party one over
+  Wayland alone.
+- **The session process is the root.** It outlives both children, so it can
+  relaunch either. It already holds a connection to each, so it serves their
+  configuration and the control socket itself, with no broker process and no
+  attachment protocol between processes it owns.
+- **The PAM helper is apart from the shell.** A PAM module that hangs or
+  crashes ends one authentication, never the shell holding the lock screen.
+- **Relaunch is bounded.** The shell relaunches while the compositor keeps
+  every client; the compositor relaunches with a fresh shell. A child that
+  exits again within its relaunch window ends the session with a typed
+  failure instead of looping. The `ext-session-lock` protocol keeps the
+  screen locked while a relaunched shell reconnects.
+
+## State today
+
+`nucleus-session`, a 374-line Bash launcher, builds the environment and runs
+`NucleusSessionSupervisor` under `dbus-run-session`. The supervisor starts
+four children: `NucleusConfigService`, `NucleusControlService`, the
+compositor, and the shell. It relaunches the shell when the shell exits and
+the compositor and shell when the compositor exits, without a bound on
+either. When the configuration service exits, it relaunches the service, the
+compositor, and the shell, so a configuration fault already costs every
+client, and the separate process isolates nothing. When the control service
+exits, the session ends. The control service is a broker that owns no state:
+it routes `nucleus msg` requests to the configuration service or the
+compositor. `nucleus` is its own executable, `NucleusControlCLI`. The shell
+starts `NucleusShellPamHelper` for each authentication.
+
+The supervisor runs `poll` loops; the configuration service runs a `poll`
+loop; the control service runs `LinuxHostReactor`.
+
+## Phase 1 — Run the supervisor on the main run loop
+
+The supervisor enters the main actor through `LinuxMainRunLoop`, as the
+[Linux application host plan](linux-app-host-plan.md) requires of every
+process that runs the main actor. Each child's pidfd, the readiness pipe,
+and the attachment channels become run-loop sources, and its `poll` loops are
+deleted. Relaunch gains its bound: a shell or compositor that exits within
+its relaunch window of its last start ends the session with a typed failure
+naming it.
+
+Gate: the supervisor acceptance tests pass with unchanged behavior for
+bounded startup ordered by typed readiness, shell relaunch, compositor
+relaunch, and shutdown order; a shell that exits immediately after every
+start ends the session with the typed failure after its second exit.
+
+## Phase 2 — Own the configuration in the session process
+
+`NucleusConfigService` stays a library, and the supervisor hosts it: it
+reads and watches the configuration document as a run-loop source, validates
+reloads, and publishes the render-server and shell projections to the
+children over the subscription channels it creates for them. A child's
+relaunch subscribes its new process to the current generation directly. An
+invalid reload keeps the last valid generation and reaches every subscriber
+as diagnostics, as today.
+
+`NucleusConfigServiceExecutable`, the `configService` child role and its
+relaunch path, the configuration roles of `SupervisorAttachmentChannel`, the
+`--config-service` argument, and the `configServiceReady` milestone are
+deleted. The control service reaches configuration through the supervisor
+until Phase 3.
+
+Gate: `NucleusConfigServiceTests` and the supervisor acceptance tests pass;
+an invalid reload preserves the last valid generation in both children; a
+relaunched compositor and a relaunched shell each receive the current
+generation; and a configuration edit reaches both children without
+relaunching either.
+
+## Phase 3 — Serve the control socket from the session process
+
+The supervisor binds the control socket, which still accepts only the user's
+own user ID, and answers configuration requests itself and render-server
+requests over its connection to the compositor. Elevated requests still
+present the elevated capability, which the supervisor compares with its own.
+`ControlRouting` moves into the supervisor with its tests.
+
+`NucleusControlServiceExecutable`, the `controlService` child role, the
+control roles of `SupervisorAttachmentChannel`, the `--control-service`
+argument, `controlServiceReady`, and `controlServiceExitedAfterReady` are
+deleted, and with them the last use of `SupervisorAttachmentChannel`.
+
+Gate: every `nucleus msg` subcommand produces byte-identical output and exit
+codes against a running session; an elevated request without the capability,
+or with another descriptor, is refused; and `nucleus msg` against a
+relaunched compositor reaches the new process.
+
+## Phase 4 — One `nucleus` executable
+
+`nucleus session` replaces `nucleus-session` and `NucleusSessionSupervisor`:
+it validates and constructs the environment the
+[session contract](nucleus-session-contract.md) defines, starts the private
+session bus as a supervised child instead of under `dbus-run-session`, and
+runs the supervisor. `nucleus msg` is `NucleusControlCLI`'s command tree.
+`nucleus session --validate` replaces `nucleus-session-validate`. The systemd
+unit and the Wayland session entry start `nucleus session`, and `collider run`
+installs `nucleus`, `NucleusCompositor`, `NucleusShell`, and
+`NucleusShellPamHelper`.
+
+`nucleus-session`, `nucleus-session-validate`, the
+`NucleusSessionSupervisor` executable, and `NucleusControlCLI` as a product
+are deleted.
+
+Gate: `collider run` starts a session from a virtual terminal and every
+verification check of the session contract passes inside a terminal it
+launches; the supervisor acceptance tests pass against `nucleus session`;
+`nucleus msg` keeps Phase 3's byte-identical output; and the runtime's
+`bin` and `libexec` hold the four executables and nothing else from this
+plan.
+
+## Later plans
+
+The [distributed actors plan](distributed-actors-plan.md) executes after
+this one, over the topology it leaves: its conversations are the shell
+policy channel between the compositor and the shell, and the configuration
+and control channels between `nucleus session` and each child, with no
+service processes and no supervisor attachments.

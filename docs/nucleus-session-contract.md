@@ -118,8 +118,8 @@ behavioral tests is required cleanup, not a supported compatibility decision.
 The native supervisor publishes typed readiness. Compositor readiness follows
 the first physical KMS presentation; shell readiness follows a GPU-resident
 wallpaper and accepted wallpaper/bar presentation on every live output. Startup
-is bounded, and either required sibling exiting terminates the other process
-group.
+is bounded. A shell that exits is relaunched alone; a compositor that exits is
+relaunched with a fresh shell.
 
 ## Modes
 
