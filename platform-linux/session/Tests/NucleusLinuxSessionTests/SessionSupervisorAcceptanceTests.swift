@@ -166,8 +166,6 @@ private final class SupervisorFixture {
     var configurationArguments: [String] {
         var arguments = [
             "--output-scale", String(configuration.outputScale),
-            "--present-mode",
-            configuration.presentMode == .vsync ? "vsync" : "mailbox-latest-wins",
         ]
         if configuration.enableVulkanValidation { arguments.append("--vulkan-validation") }
         if configuration.traceProtocol { arguments.append("--trace-protocol") }
@@ -247,7 +245,6 @@ private func processIsGone(_ processID: pid_t) -> Bool {
     {
         let configuration = try SessionConfiguration(
             outputScale: 1.75,
-            presentMode: .mailboxLatestWins,
             enableVulkanValidation: true,
             drmDevicePath: "/dev/dri/renderD129",
             wallpaperPath: "/tmp/acceptance-wallpaper.jpeg")

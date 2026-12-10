@@ -1,0 +1,318 @@
+import NucleusCompositorServer
+import NucleusCompositorServerTypes
+import NucleusCompositorWindowScene
+import NucleusLayers
+import Testing
+import WaylandProtocolTypes
+
+@testable import NucleusCompositorWaylandRuntime
+
+/// A router graph with two 640×480 outputs side by side, a wire client, and
+/// the frame loop a render server drives: author an output's scene, submit
+/// it, present it.
+@MainActor
+private final class FrameCallbackScene {
+    static let leftOutput: UInt64 = 1
+    static let rightOutput: UInt64 = 2
+
+    let graph = WaylandTestGraph()
+    let runtime: WaylandRouterRuntime
+    let client: WaylandTestClient
+    private let globals: [(name: UInt32, interface: String, version: UInt32)]
+    private var nextObjectID: UInt32 = 3
+    private var nextSubmissionID: UInt64 = 1
+    private var nextWindowID: UInt64 = 9_000
+    private var clock: UInt64 = 1_000_000_000
+    private let compositorObject: UInt32
+    private let subcompositorObject: UInt32
+    let presentationObject: UInt32
+
+    var server: NucleusCompositorServer { graph.server }
+
+    init() throws {
+        let sink = InMemoryCommitSink()
+        runtime = try #require(
+            graph.routerRuntime(author: WindowSceneAuthor(commitSinkFactory: { sink })))
+        for (id, x) in [(Self.leftOutput, 0.0), (Self.rightOutput, 640.0)] {
+            var mode = WireDisplayMode()
+            mode.pixelWidth = 640
+            mode.pixelHeight = 480
+            mode.refreshMhz = 60_000
+            var configuration = WireDisplayConfiguration()
+            configuration.enabled = true
+            configuration.primary = id == Self.leftOutput
+            configuration.scale = 1
+            configuration.logicalX = x
+            configuration.logicalWidth = 640
+            configuration.logicalHeight = 480
+            configuration.fractionalScale = 1
+            configuration.mode = mode
+            try graph.server.displayAdd(id: id, configuration: configuration)
+        }
+        client = try #require(WaylandTestClient(display: runtime.router.display))
+        globals = client.globals()
+        compositorObject = 3
+        subcompositorObject = 4
+        presentationObject = 5
+        nextObjectID = 6
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", compositorObject)
+        try bind(&setup, "wl_subcompositor", subcompositorObject)
+        try bind(&setup, "wp_presentation", presentationObject)
+        client.send(setup)
+        client.pump()
+        _ = client.drainEvents()
+    }
+
+    private func bind(_ builder: inout WireBuilder, _ interface: String, _ id: UInt32) throws {
+        let global = try #require(globals.first { $0.interface == interface })
+        builder.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
+            $0.uint(global.name)
+            $0.string(interface)
+            $0.uint(global.version)
+            $0.newId(id)
+        }
+    }
+
+    func allocateObject() -> UInt32 {
+        defer { nextObjectID += 1 }
+        return nextObjectID
+    }
+
+    /// Creates a surface and returns its wire id and its compositor model.
+    func makeSurface() throws -> (wire: UInt32, surface: WlSurface) {
+        let wire = allocateObject()
+        var request = WireBuilder()
+        request.message(object: compositorObject, opcode: 0) { $0.newId(wire) }
+        client.send(request)
+        client.pump()
+        let surface = try #require(
+            runtime.compositor.liveSurfaceIDs.lazy
+                .compactMap { self.runtime.compositor.surface(id: $0) }
+                .first { $0.protocolResource?.objectID == wire })
+        return (wire, surface)
+    }
+
+    /// Makes `child` a subsurface of `parent`.
+    func attachSubsurface(_ child: UInt32, to parent: UInt32) {
+        var request = WireBuilder()
+        request.message(object: subcompositorObject, opcode: 1) {
+            $0.newId(allocateObject())
+            $0.object(child)
+            $0.object(parent)
+        }
+        client.send(request)
+        client.pump()
+    }
+
+    /// Commits a frame request on `surface`, without a buffer, and returns
+    /// the callback's wire id.
+    @discardableResult
+    func requestFrame(_ surface: UInt32) -> UInt32 {
+        let callback = allocateObject()
+        var request = WireBuilder()
+        request.message(object: surface, opcode: 3) { $0.newId(callback) }
+        request.message(object: surface, opcode: 6) { _ in }
+        client.send(request)
+        client.pump()
+        return callback
+    }
+
+    func commit(_ surface: UInt32) {
+        var request = WireBuilder()
+        request.message(object: surface, opcode: 6) { _ in }
+        client.send(request)
+        client.pump()
+    }
+
+    /// Maps a window whose root is `surface` at `rect`, as the window
+    /// driver does when its role maps.
+    @discardableResult
+    func mapWindow(
+        _ surface: WlSurface,
+        source: WindowSource = .xdg,
+        at rect: WindowRect = WindowRect(x: 40, y: 40, width: 200, height: 100)
+    ) -> Window {
+        let window = server.createWindow(source: source, id: nextWindowID)
+        nextWindowID += 1
+        window.surfaceObjectId = surface.objectId
+        let size = RenderSize(w: Double(rect.width), h: Double(rect.height))
+        window.committedLogicalSize = size
+        window.committedBufferSize = size
+        window.setGeometry(rect)
+        window.seedPresentationActorToRect(
+            PresentationRect(
+                x: Double(rect.x), y: Double(rect.y),
+                w: Double(rect.width), h: Double(rect.height)),
+            slotGeneration: 1)
+        window.mapped = true
+        runtime.feeder.windowMapped(
+            surfaceID: surface.objectId,
+            x: Double(rect.x), y: Double(rect.y),
+            width: Double(rect.width), height: Double(rect.height))
+        return window
+    }
+
+    /// Composes, submits, and presents one frame on `outputID` as its frame
+    /// clock and the page flip do, and returns what the client received.
+    @discardableResult
+    func presentFrame(on outputID: UInt64, sampling iosurfaceIDs: [UInt64] = []) -> [WireMessage] {
+        clock += 16_666_666
+        let submissionID = nextSubmissionID
+        nextSubmissionID += 1
+        _ = runtime.feeder.authorFrame(outputID: outputID, predictedPresentNs: clock)
+        runtime.compositor.submitFrame(
+            outputID: outputID, outputGeneration: 1, submissionID: submissionID,
+            targetPresentationNs: clock, sampledIOSurfaceIDs: iosurfaceIDs,
+            shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
+        runtime.compositor.presentSubmittedFrame(
+            outputID: outputID, outputGeneration: 1, submissionID: submissionID,
+            timestampNs: clock, refreshNs: 16_666_666, sequence: submissionID, flags: 0)
+        runtime.feeder.outputPresented(outputID)
+        return client.drainEvents()
+    }
+
+    func redrawQueued(on outputID: UInt64) -> Bool {
+        guard let display = server.layout.display(id: outputID) else { return false }
+        if case .queued = display.redrawState { return true }
+        return false
+    }
+}
+
+private func done(_ events: [WireMessage], _ callback: UInt32) -> Bool {
+    WireMessage.first(events, object: callback, opcode: 0) != nil
+}
+
+/// Frame callbacks follow visibility: an output's presentation completes the
+/// callbacks of every surface its frame showed, whatever commit it sampled,
+/// and no others.
+@Suite(.serialized)
+@MainActor
+struct FrameCallbackVisibilityTests {
+    @Test func aFrameRequestWithoutABufferSchedulesAFrameAndCompletesOnIt() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        // The first frame enters the window on its output.
+        scene.presentFrame(on: FrameCallbackScene.leftOutput)
+        #expect(!scene.redrawQueued(on: FrameCallbackScene.leftOutput))
+
+        let callback = scene.requestFrame(wire)
+        #expect(scene.redrawQueued(on: FrameCallbackScene.leftOutput))
+        #expect(!scene.redrawQueued(on: FrameCallbackScene.rightOutput))
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    @Test func onlyTheOutputShowingTheSurfaceCompletesItsCallback() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let callback = scene.requestFrame(wire)
+        #expect(!done(scene.presentFrame(on: FrameCallbackScene.rightOutput), callback))
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    @Test func aHiddenWorkspaceHoldsCallbacksUntilShown() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        let window = scene.mapWindow(surface)
+        window.spaceHidden = true
+        let callback = scene.requestFrame(wire)
+        #expect(!done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+        window.spaceHidden = false
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    @Test func aMinimizedWindowHoldsCallbacksUntilRestored() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        let window = scene.mapWindow(surface)
+        window.minimized = true
+        let callback = scene.requestFrame(wire)
+        #expect(!done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+        window.minimized = false
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    @Test func aWindowBehindAFullscreenWindowHoldsCallbacksUntilUncovered() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let (_, fullscreenSurface) = try scene.makeSurface()
+        let fullscreen = scene.mapWindow(
+            fullscreenSurface, at: WindowRect(x: 0, y: 0, width: 640, height: 480))
+        fullscreen.specialOutputID = FrameCallbackScene.leftOutput
+        fullscreen.activeFullscreen = true
+
+        let callback = scene.requestFrame(wire)
+        #expect(!done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+        fullscreen.activeFullscreen = false
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    @Test func whileLockedOnlyLockSurfacesCompleteCallbacks() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let (lockWire, lockSurface) = try scene.makeSurface()
+        scene.mapWindow(
+            lockSurface, source: .lock, at: WindowRect(x: 0, y: 0, width: 640, height: 480))
+        scene.graph.host.sessionLockGate.begin()
+
+        let callback = scene.requestFrame(wire)
+        let lockCallback = scene.requestFrame(lockWire)
+        let locked = scene.presentFrame(on: FrameCallbackScene.leftOutput)
+        #expect(done(locked, lockCallback))
+        #expect(!done(locked, callback))
+
+        scene.graph.host.sessionLockGate.end()
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    @Test func subsurfaceCallbacksCompleteWithTheirRoot() throws {
+        let scene = try FrameCallbackScene()
+        let (rootWire, root) = try scene.makeSurface()
+        let (childWire, _) = try scene.makeSurface()
+        scene.attachSubsurface(childWire, to: rootWire)
+        let window = scene.mapWindow(root)
+        window.minimized = true
+
+        // A synchronized subsurface's commit applies with its parent's.
+        let callback = scene.requestFrame(childWire)
+        scene.commit(rootWire)
+        #expect(!done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+        window.minimized = false
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
+    }
+
+    /// Presentation feedback stays exact while callbacks follow visibility:
+    /// a frame that shows the surface but samples older content completes
+    /// the callback and leaves the feedback waiting for its own commit.
+    @Test func feedbackWaitsForItsOwnCommitWhileCallbacksFollowVisibility() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let callback = scene.allocateObject()
+        let feedback = scene.allocateObject()
+        var request = WireBuilder()
+        request.message(object: wire, opcode: 3) { $0.newId(callback) }
+        request.message(object: scene.presentationObject, opcode: 1) {
+            $0.object(wire)
+            $0.newId(feedback)
+        }
+        request.message(object: wire, opcode: 6) { _ in }
+        scene.client.send(request)
+        scene.client.pump()
+        // The surface's content now lives under 100; 99 is older content a
+        // frame may still sample.
+        surface.renderIosurfaceId = 99
+        surface.renderIosurfaceId = 100
+
+        let stale = scene.presentFrame(on: FrameCallbackScene.leftOutput, sampling: [99])
+        #expect(done(stale, callback))
+        #expect(WireMessage.first(stale, object: feedback, opcode: 1) == nil)
+
+        let current = scene.presentFrame(on: FrameCallbackScene.leftOutput, sampling: [100])
+        #expect(WireMessage.first(current, object: feedback, opcode: 1) != nil)
+    }
+}

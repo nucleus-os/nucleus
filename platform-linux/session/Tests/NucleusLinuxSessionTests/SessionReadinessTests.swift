@@ -6,7 +6,6 @@ import Testing
     @Test func typedConfigurationRoundTripsBinaryAndHexEncoding() throws {
         let expected = try SessionConfiguration(
             outputScale: 1.75,
-            presentMode: .mailboxLatestWins,
             enableVulkanValidation: true,
             traceProtocol: true,
             traceDrmDemand: true,
@@ -49,7 +48,6 @@ import Testing
     @Test func childReadsConfigurationFromItsInheritedDescriptor() throws {
         let expected = try SessionConfiguration(
             outputScale: 2,
-            presentMode: .mailboxLatestWins,
             wallpaperPath: "/tmp/wallpaper.jpeg")
         let descriptors = try SessionChannel.socketPair()
         let bytes = expected.encoded

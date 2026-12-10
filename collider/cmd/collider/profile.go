@@ -44,8 +44,8 @@ func (p profiling) run(ctx context.Context, launch devruntime.Launch, prefix str
 	if err != nil {
 		return err
 	}
-	metadata := fmt.Sprintf("created_at=%s\nselection=%s\nport=%d\nseconds=%d\nscale=%g\npresent_mode=%s\nvk_validation=%t\n",
-		time.Now().UTC().Format(time.RFC3339), selection.Name(), port, p.seconds, launch.Scale, launch.PresentMode, launch.Validation)
+	metadata := fmt.Sprintf("created_at=%s\nselection=%s\nport=%d\nseconds=%d\nscale=%g\nvk_validation=%t\n",
+		time.Now().UTC().Format(time.RFC3339), selection.Name(), port, p.seconds, launch.Scale, launch.Validation)
 	if err := os.WriteFile(filepath.Join(p.directory, "metadata.txt"), []byte(metadata), 0644); err != nil {
 		return err
 	}

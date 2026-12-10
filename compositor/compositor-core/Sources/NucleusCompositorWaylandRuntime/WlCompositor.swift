@@ -23,6 +23,9 @@ struct SubmittedOutputFrame: Sendable, Equatable {
     let outputGeneration: UInt64
     let submissionID: UInt64
     let sampledCommits: [PresentedSurfaceCommit]
+    /// Every surface the frame showed on its output, whose frame callbacks
+    /// its presentation completes.
+    let shownSurfaceIDs: Set<WlSurfaceID>
     let targetPresentationNs: UInt64
 }
 
@@ -219,12 +222,16 @@ final class WlCompositor {
     /// Freeze the exact applied commits sampled by an accepted KMS submission.
     /// Page-flip completion consumes this immutable record and never scans mutable
     /// live-surface targeting state.
+    ///
+    /// `shownRootSurfaceIDs` are the window surfaces the frame showed on the
+    /// output; their subsurfaces and popups are shown with them.
     func submitFrame(
         outputID: UInt64,
         outputGeneration: UInt64,
         submissionID: UInt64,
         targetPresentationNs: UInt64,
-        sampledIOSurfaceIDs: [UInt64]
+        sampledIOSurfaceIDs: [UInt64],
+        shownRootSurfaceIDs: Set<UInt32>
     ) {
         var sampled: [PresentedSurfaceCommit] = []
         sampled.reserveCapacity(sampledIOSurfaceIDs.count)
@@ -252,7 +259,57 @@ final class WlCompositor {
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             sampledCommits: sampled,
+            shownSurfaceIDs: shownSurfaceIDs(rootSurfaceIDs: shownRootSurfaceIDs),
             targetPresentationNs: targetPresentationNs)
+    }
+
+    /// The surfaces shown with these window roots: each root and every
+    /// subsurface and popup that leads to it.
+    private func shownSurfaceIDs(rootSurfaceIDs: Set<UInt32>) -> Set<WlSurfaceID> {
+        guard !rootSurfaceIDs.isEmpty else { return [] }
+        var shown: Set<WlSurfaceID> = []
+        var sawDead = false
+        for box in surfaces {
+            guard let surface = box.surface else {
+                sawDead = true
+                continue
+            }
+            if rootSurfaceIDs.contains(rootSurface(of: surface).objectId) {
+                shown.insert(surface.id)
+            }
+        }
+        if sawDead { compactDeadSurfaces() }
+        return shown
+    }
+
+    /// The window surface `surface` belongs to: the surface its subsurface
+    /// and popup parents lead to, or `surface` itself.
+    func rootSurface(of surface: WlSurface) -> WlSurface {
+        var current = surface
+        var visited: Set<WlSurfaceID> = [current.id]
+        while true {
+            let parent: WlSurface?
+            if let subsurfaceParent = current.subsurfaceTopology.parent {
+                parent = subsurfaceParent
+            } else if let xdg = current.role as? XdgSurface,
+                let popupParent = xdg.popup?.parent?.surface
+            {
+                parent = popupParent
+            } else {
+                parent = nil
+            }
+            guard let parent, visited.insert(parent.id).inserted else { return current }
+            current = parent
+        }
+    }
+
+    /// A commit added frame callbacks to `surface`: every output its window
+    /// is on presents next, so the callbacks complete without waiting on an
+    /// unrelated redraw.
+    func requestFrames(showing surface: WlSurface) {
+        for outputID in rootSurface(of: surface).enteredOutputIDs {
+            RenderBridge.requestFrame(server: host.server, outputId: outputID)
+        }
     }
 
     func presentSubmittedFrame(
@@ -273,12 +330,16 @@ final class WlCompositor {
         }
         let tvSec = timestampNs / 1_000_000_000
         let output = output(id: outputID)
+        let timeMs = UInt32(truncatingIfNeeded: timestampNs / 1_000_000)
+        for surfaceID in frame.shownSurfaceIDs {
+            surface(id: surfaceID.rawValue)?.completeFrameCallbacks(timeMs: timeMs)
+        }
         for sampled in frame.sampledCommits {
             surface(id: sampled.surfaceID.rawValue)?.completePresentation(
                 commitID: sampled.commitID,
                 submissionID: submissionID,
                 output: output,
-                timeMs: UInt32(truncatingIfNeeded: timestampNs / 1_000_000),
+                timeMs: timeMs,
                 tvSecHi: UInt32(truncatingIfNeeded: tvSec >> 32),
                 tvSecLo: UInt32(truncatingIfNeeded: tvSec),
                 tvNsec: UInt32(timestampNs % 1_000_000_000),
@@ -496,7 +557,6 @@ final class WlCompositor {
         return true
     }
 
-    /// Complete frame callbacks on every live surface (presentation tick).
     func makeRegion(id: WlNewId<WlRegionServer>) -> WlRegion? {
         id.create { handle in
             WlRegion(resource: handle)

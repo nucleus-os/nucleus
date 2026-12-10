@@ -3,22 +3,19 @@ package devruntime
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // Launch is how collider run starts a built runtime.
 type Launch struct {
-	Scale       float64
-	PresentMode string // "vsync" or "mailbox-latest-wins"
-	DRMDevice   string
-	Wallpaper   string
-	Xwayland    string
-	Validation  bool
+	Scale      float64
+	DRMDevice  string
+	Wallpaper  string
+	Xwayland   string
+	Validation bool
 	// Diagnostics traces the compositor's protocol and DRM demand.
 	Diagnostics bool
 	// Valgrind runs the compositor under memcheck, logging to this file.
@@ -29,15 +26,9 @@ type Launch struct {
 	Compositor []string
 }
 
-// PresentModes are the session's accepted present modes.
-var PresentModes = []string{"vsync", "mailbox-latest-wins"}
-
 // Command is the session launcher and its arguments for the runtime at
 // prefix; the session supervisor validates them.
 func (l Launch) Command(prefix string) (string, []string, error) {
-	if !slices.Contains(PresentModes, l.PresentMode) {
-		return "", nil, fmt.Errorf("--present-mode must be one of %s", strings.Join(PresentModes, ", "))
-	}
 	if l.Scale <= 0 {
 		return "", nil, errors.New("--scale must be positive")
 	}
@@ -45,7 +36,7 @@ func (l Launch) Command(prefix string) (string, []string, error) {
 	if l.StatusFile != "" {
 		args = append(args, "--status-file", l.StatusFile)
 	}
-	args = append(args, "--output-scale", strconv.FormatFloat(l.Scale, 'f', -1, 64), "--present-mode", l.PresentMode)
+	args = append(args, "--output-scale", strconv.FormatFloat(l.Scale, 'f', -1, 64))
 	if l.Validation {
 		args = append(args, "--vulkan-validation")
 	}

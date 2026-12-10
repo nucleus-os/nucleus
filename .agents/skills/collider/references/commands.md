@@ -175,7 +175,6 @@ Flags:
 
 - `--debug`: Build the runtime without optimization, to step through it in a debugger; nothing published serves it
 - `--drm-device` `<string>`: DRM device to drive (default: the session's choice)
-- `--present-mode` `<string>`: Present mode: vsync or mailbox-latest-wins (default `vsync`)
 - `--profile`: Build with Tracy and record the session with Tracy's capture tool
 - `--profile-name` `<string>`: Profile directory name under .nucleus/profiles (default: the start time)
 - `--profile-port` `<int>`: First TCP port to try for the Tracy client (default `8086`)

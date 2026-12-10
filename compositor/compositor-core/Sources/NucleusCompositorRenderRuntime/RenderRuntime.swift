@@ -61,7 +61,6 @@ package final class RenderRuntime {
         drmDeviceFd: Int32,
         dmabufMainDevice: UInt64,
         enableValidation: Bool,
-        presentPolicy: RendererPresentPolicy,
         store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
@@ -74,7 +73,6 @@ package final class RenderRuntime {
             let runtime = DRMScanoutPresenter.create(
                 drmDeviceFd: drmDeviceFd,
                 enableValidation: enableValidation,
-                presentPolicy: presentPolicy,
                 store: store,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)

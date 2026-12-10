@@ -48,7 +48,6 @@ private struct SupervisorArguments {
         var statusFile: String?
         let defaults = SessionConfiguration.defaults
         var outputScale = defaults.outputScale
-        var presentMode = defaults.presentMode
         var enableVulkanValidation = defaults.enableVulkanValidation
         var traceProtocol = defaults.traceProtocol
         var traceDrmDemand = defaults.traceDrmDemand
@@ -98,15 +97,6 @@ private struct SupervisorArguments {
                 }
                 outputScale = scale
                 index += 1
-            case "--present-mode":
-                switch try value(after: index) {
-                case "vsync": presentMode = .vsync
-                case "mailbox-latest-wins": presentMode = .mailboxLatestWins
-                default:
-                    throw SupervisorFailure.usage(
-                        "--present-mode must be vsync or mailbox-latest-wins")
-                }
-                index += 1
             case "--vulkan-validation":
                 enableVulkanValidation = true
             case "--trace-protocol":
@@ -145,7 +135,6 @@ private struct SupervisorArguments {
                 do {
                     configuration = try SessionConfiguration(
                         outputScale: outputScale,
-                        presentMode: presentMode,
                         enableVulkanValidation: enableVulkanValidation,
                         traceProtocol: traceProtocol,
                         traceDrmDemand: traceDrmDemand,
@@ -178,7 +167,7 @@ private struct SupervisorArguments {
         usage: nucleus-session-supervisor [--status-file PATH] [SESSION OPTIONS] [--startup-timeout-seconds N] --config-service PATH --control-service PATH --shell PATH -- COMMAND [ARGS...]
 
         session options:
-          --output-scale N  --present-mode vsync|mailbox-latest-wins
+          --output-scale N
           --vulkan-validation  --trace-protocol  --trace-drm-demand
           --drm-device PATH  --wallpaper PATH  --xwayland PATH
 

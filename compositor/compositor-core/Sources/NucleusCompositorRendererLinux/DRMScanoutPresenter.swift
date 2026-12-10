@@ -49,7 +49,6 @@ internal import VulkanC
     let drmDevice: DrmDeviceLifetime
     var drmDeviceFd: Int32 { drmDevice.fileDescriptor }
     let drmCaps: DrmCaps
-    let presentPolicy: RendererPresentPolicy
     let presentationClock: DrmPresentationClock
     package var presentationClockID: UInt32 {
         DrmPresentationClock.clockID
@@ -185,14 +184,12 @@ internal import VulkanC
         gbm: consuming GbmDevice,
         gbmHandle: OpaquePointer,
         drmDevice: DrmDeviceLifetime,
-        drmCaps: DrmCaps,
-        presentPolicy: RendererPresentPolicy
+        drmCaps: DrmCaps
     ) {
         self.core = core
         unsafe self.gbmHandle = gbmHandle
         self.drmDevice = drmDevice
         self.drmCaps = drmCaps
-        self.presentPolicy = presentPolicy
         self.presentationClock = DrmPresentationClock(
             kernelUsesMonotonic: drmCaps.timestampMonotonic)
         self.gemHandleTable = GemHandleTable(device: drmDevice)

@@ -26,7 +26,6 @@ import Testing
             DRMScanoutPresenter.create(
                 drmDeviceFd: -1,
                 enableValidation: false,
-                presentPolicy: .vsync,
                 store: store,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: RendererTestWakeSink()) == nil,

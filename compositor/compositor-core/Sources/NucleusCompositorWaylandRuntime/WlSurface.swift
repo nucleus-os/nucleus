@@ -652,6 +652,12 @@ import WaylandServerDispatch
             commitID: latch.commitID,
             frameCallbacks: latch.frameCallbacks,
             feedbacks: latch.presentationFeedbacks)
+        // A frame request is frame demand: the outputs that show the surface
+        // present next, damage or not, so the client never waits on an
+        // unrelated redraw.
+        if !latch.frameCallbacks.isEmpty {
+            compositor?.requestFrames(showing: self)
+        }
 
         // Latch surface-adjacent state: sticky fields update only when set this
         // commit.
@@ -818,9 +824,13 @@ import WaylandServerDispatch
             flags: flags)
     }
 
+    /// An output presented a frame that showed this surface.
+    func completeFrameCallbacks(timeMs: UInt32) {
+        presentation.completeFrameCallbacks(timeMs: timeMs)
+    }
+
     /// An accepted frame will never present. Feedback is exact-content and is
-    /// discarded; frame callbacks remain eligible for a later redraw when this is
-    /// still the current commit, or move to the newer current commit.
+    /// discarded; frame callbacks wait for the next frame that shows the surface.
     func discardPresentation(commitID: UInt64, submissionID: UInt64) {
         presentation.discard(
             commitID: commitID, submissionID: submissionID)

@@ -88,9 +88,6 @@ extension CompositorRuntime {
                 drmDeviceFd: primaryFd,
                 dmabufMainDevice: renderMainDevice,
                 enableValidation: configuration.enableVulkanValidation,
-                presentPolicy: configuration.presentMode == .mailboxLatestWins
-                    ? .mailboxLatestWins
-                    : .vsync,
                 store: retainedStore,
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: renderWake)

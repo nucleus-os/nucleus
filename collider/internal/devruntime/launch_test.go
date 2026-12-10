@@ -9,12 +9,12 @@ import (
 )
 
 func TestCommandLaunchesTheCompositorThroughTheSession(t *testing.T) {
-	launch := Launch{Scale: 1.5, PresentMode: "vsync", Validation: true, Xwayland: "/usr/bin/Xwayland", Compositor: []string{"--extra"}}
+	launch := Launch{Scale: 1.5, Validation: true, Xwayland: "/usr/bin/Xwayland", Compositor: []string{"--extra"}}
 	path, args, err := launch.Command("/prefix")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--output-scale", "1.5", "--present-mode", "vsync", "--vulkan-validation",
+	want := []string{"--output-scale", "1.5", "--vulkan-validation",
 		"--xwayland", "/usr/bin/Xwayland", "--", "/prefix/bin/NucleusCompositor", "--extra"}
 	if path != "/prefix/bin/nucleus-session" || !slices.Equal(args, want) {
 		t.Fatalf("got %s %q", path, args)
@@ -24,8 +24,8 @@ func TestCommandLaunchesTheCompositorThroughTheSession(t *testing.T) {
 	if i := slices.Index(args, "--"); args[i+1] != "valgrind" || args[len(args)-2] != "/prefix/bin/NucleusCompositor" {
 		t.Fatalf("valgrind does not wrap the compositor: %q", args)
 	}
-	if _, _, err := (Launch{Scale: 1, PresentMode: "immediate"}).Command("/prefix"); err == nil {
-		t.Fatal("an unknown present mode was accepted")
+	if _, _, err := (Launch{Scale: 0}).Command("/prefix"); err == nil {
+		t.Fatal("a zero scale was accepted")
 	}
 }
 

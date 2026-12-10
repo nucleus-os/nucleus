@@ -27,7 +27,7 @@ func runCommand() *cobra.Command {
 	var options plan.Options
 	var repositoryName, trustedRoot, valgrindLog string
 	var selection devruntime.Selection
-	launch := devruntime.Launch{Scale: 1, PresentMode: "vsync"}
+	launch := devruntime.Launch{Scale: 1}
 	var seconds, profilePort int
 	var valgrind, profile bool
 	var profileName string
@@ -149,7 +149,6 @@ func runCommand() *cobra.Command {
 	flags.BoolVar(&selection.Debug, "debug", false, "Build the runtime without optimization, to step through it in a debugger; nothing published serves it")
 	flags.StringVar(&selection.Sanitizer, "sanitize", "", "Build the runtime with a SwiftPM sanitizer: address, undefined, or thread")
 	flags.Float64Var(&launch.Scale, "scale", 1, "Output scale")
-	flags.StringVar(&launch.PresentMode, "present-mode", "vsync", "Present mode: "+strings.Join(devruntime.PresentModes, " or "))
 	flags.StringVar(&launch.DRMDevice, "drm-device", "", "DRM device to drive (default: the session's choice)")
 	flags.StringVar(&launch.Wallpaper, "wallpaper", "", "Wallpaper image")
 	flags.BoolVar(&launch.Validation, "vk-validation", false, "Enable the Vulkan validation layer")

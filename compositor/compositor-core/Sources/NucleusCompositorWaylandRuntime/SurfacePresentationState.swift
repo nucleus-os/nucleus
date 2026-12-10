@@ -3,7 +3,11 @@ import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
 
-/// Exact commit-owned frame callback and presentation-feedback state.
+/// A surface's two presentation contracts. Frame callbacks follow visibility:
+/// they wait on the surface until an output presents a frame that shows it,
+/// whatever commit that frame sampled. Presentation feedback is exact-content:
+/// it belongs to the commit it was requested with and reports only that
+/// commit's presentation, or its discard.
 @MainActor
 @safe final class SurfacePresentationState {
     private struct PresentedSample {
@@ -20,13 +24,15 @@ import WaylandServerDispatch
     }
 
     private struct CommitResources {
-        var frameCallbacks: [WaylandResourceReference<WlCallbackServer>]
         var feedbacks: [WaylandResourceReference<WpPresentationFeedbackServer>]
         var sampledSubmissionIDs: Set<UInt64> = []
         var presented: PresentedSample?
     }
 
     private var commits: [UInt64: CommitResources] = [:]
+    /// Callbacks from every applied commit, waiting for a frame that shows
+    /// the surface.
+    private var pendingFrameCallbacks: [WaylandResourceReference<WlCallbackServer>] = []
     private(set) var currentCommitID: UInt64 = 0
     private(set) var completedFrameCallbacks = 0
 
@@ -36,23 +42,36 @@ import WaylandServerDispatch
         feedbacks:
             [WaylandResourceReference<WpPresentationFeedbackServer>]
     ) {
-        var callbacks = frameCallbacks
+        pendingFrameCallbacks += frameCallbacks
+        // A commit no submission sampled is superseded unseen: its feedback
+        // reports the discard.
         if currentCommitID != 0,
             var superseded = commits[currentCommitID],
             superseded.sampledSubmissionIDs.isEmpty
         {
-            callbacks = superseded.frameCallbacks + callbacks
             for feedback in superseded.feedbacks {
                 feedback.handle.sendDiscarded()
                 feedback.destroy()
             }
-            superseded.frameCallbacks.removeAll()
             superseded.feedbacks.removeAll()
             commits[currentCommitID] = nil
         }
         currentCommitID = commitID
-        commits[commitID] = CommitResources(
-            frameCallbacks: callbacks, feedbacks: feedbacks)
+        commits[commitID] = CommitResources(feedbacks: feedbacks)
+    }
+
+    var hasPendingFrameCallbacks: Bool { !pendingFrameCallbacks.isEmpty }
+
+    /// An output presented a frame that showed the surface: complete every
+    /// pending frame callback with the frame's time.
+    func completeFrameCallbacks(timeMs: UInt32) {
+        let callbacks = pendingFrameCallbacks
+        pendingFrameCallbacks.removeAll()
+        for callback in callbacks {
+            guard callback.handle.sendDone(callback_data: timeMs) else { continue }
+            callback.destroy()
+            completedFrameCallbacks += 1
+        }
     }
 
     func noteSampled(submissionID: UInt64) -> UInt64? {
@@ -84,14 +103,6 @@ import WaylandServerDispatch
             (UInt64(tvSecHi) << 32 | UInt64(tvSecLo))
             &* 1_000_000_000
             &+ UInt64(tvNsec)
-        for callback in resources.frameCallbacks {
-            guard callback.handle.sendDone(callback_data: timeMs) else {
-                continue
-            }
-            callback.destroy()
-            completedFrameCallbacks += 1
-        }
-        resources.frameCallbacks.removeAll()
         if var presented = resources.presented {
             if let output,
                 !presented.outputs.contains(where: {
@@ -134,23 +145,15 @@ import WaylandServerDispatch
             resources.sampledSubmissionIDs.remove(submissionID) != nil
         else { return }
         settleFeedbackIfReady(&resources)
-        if commitID != currentCommitID,
-            !resources.frameCallbacks.isEmpty,
-            var current = commits[currentCommitID]
-        {
-            current.frameCallbacks =
-                resources.frameCallbacks + current.frameCallbacks
-            resources.frameCallbacks.removeAll()
-            commits[currentCommitID] = current
-        }
         storeOrRemove(resources, commitID: commitID)
     }
 
     func destroyAll() {
+        for callback in pendingFrameCallbacks {
+            callback.destroy()
+        }
+        pendingFrameCallbacks.removeAll()
         for resources in commits.values {
-            for callback in resources.frameCallbacks {
-                callback.destroy()
-            }
             for feedback in resources.feedbacks {
                 feedback.handle.sendDiscarded()
                 feedback.destroy()
@@ -163,8 +166,7 @@ import WaylandServerDispatch
         _ resources: CommitResources,
         commitID: UInt64
     ) {
-        if resources.frameCallbacks.isEmpty,
-            resources.feedbacks.isEmpty,
+        if resources.feedbacks.isEmpty,
             resources.sampledSubmissionIDs.isEmpty,
             resources.presented == nil
         {

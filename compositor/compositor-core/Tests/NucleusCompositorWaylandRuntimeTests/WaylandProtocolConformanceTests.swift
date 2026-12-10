@@ -2326,7 +2326,8 @@ struct WaylandProtocolConformanceTests {
     // MARK: - present tick (M0: the live driver for wl_surface.frame + wp_presentation_feedback)
 
     /// An accepted frame freezes the exact sampled surface commit, and only the
-    /// matching page flip completes its callback and presentation feedback.
+    /// matching page flip completes its presentation feedback; the callback
+    /// completes with the first presented frame that shows the surface.
     @MainActor @Test func presentTickDeliversFrameCallbackAndFeedback() throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()
@@ -2365,7 +2366,8 @@ struct WaylandProtocolConformanceTests {
         compositor.submitFrame(
             outputID: 1, outputGeneration: 2, submissionID: 2,
             targetPresentationNs: 6_000_000_123,
-            sampledIOSurfaceIDs: [99])
+            sampledIOSurfaceIDs: [99],
+            shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
             outputID: 1, outputGeneration: 2, submissionID: 2,
             timestampNs: 6_000_000_123,
@@ -2375,7 +2377,8 @@ struct WaylandProtocolConformanceTests {
         compositor.submitFrame(
             outputID: 1, outputGeneration: 2, submissionID: 3,
             targetPresentationNs: 7_000_000_123,
-            sampledIOSurfaceIDs: [100])
+            sampledIOSurfaceIDs: [100],
+            shownRootSurfaceIDs: [surface.objectId])
         compositor.presentSubmittedFrame(
             outputID: 1, outputGeneration: 2, submissionID: 3,
             timestampNs: 7_000_000_123,
@@ -2479,13 +2482,15 @@ struct WaylandProtocolConformanceTests {
             outputGeneration: 1,
             submissionID: 100,
             targetPresentationNs: 1_000,
-            sampledIOSurfaceIDs: [101])
+            sampledIOSurfaceIDs: [101],
+            shownRootSurfaceIDs: [])
         compositor.submitFrame(
             outputID: 22,
             outputGeneration: 1,
             submissionID: 200,
             targetPresentationNs: 2_000,
-            sampledIOSurfaceIDs: [101])
+            sampledIOSurfaceIDs: [101],
+            shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
             outputID: 11,
             outputGeneration: 1,

@@ -23,7 +23,6 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
             drmDeviceFd: -1,
             dmabufMainDevice: 0,
             enableValidation: false,
-            presentPolicy: .vsync,
             store: store,
             resourceHost: resourceHost,
             asyncRenderWakeSink: LifecycleTestWakeSink()))

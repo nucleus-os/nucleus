@@ -38,7 +38,6 @@ extension DRMScanoutPresenter {
                 height: pixelHeight,
                 vrrCapable: vrrCapable,
                 adaptiveSync: adaptiveSync,
-                presentPolicy: presentPolicy,
                 onPageFlip: { [weak self] event in
                     self?.notePageFlipComplete(
                         outputId, generation, event)

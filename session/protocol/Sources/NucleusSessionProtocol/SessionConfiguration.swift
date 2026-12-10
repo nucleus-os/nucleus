@@ -1,11 +1,6 @@
 import Glibc
 internal import NucleusIPCTransport
 
-public enum SessionPresentMode: UInt8, Sendable, Equatable {
-    case vsync = 0
-    case mailboxLatestWins = 1
-}
-
 public enum SessionConfigurationFailure: Error, CustomStringConvertible {
     case invalidScale
     case invalidDevicePath
@@ -48,7 +43,6 @@ public struct SessionConfiguration: Sendable, Equatable {
     private static let maximumEncodedSize = 64 * 1024
 
     public let outputScale: Double
-    public let presentMode: SessionPresentMode
     public let enableVulkanValidation: Bool
     public let traceProtocol: Bool
     public let traceDrmDemand: Bool
@@ -58,7 +52,6 @@ public struct SessionConfiguration: Sendable, Equatable {
 
     public init(
         outputScale: Double = 1,
-        presentMode: SessionPresentMode = .vsync,
         enableVulkanValidation: Bool = false,
         traceProtocol: Bool = false,
         traceDrmDemand: Bool = false,
@@ -85,7 +78,6 @@ public struct SessionConfiguration: Sendable, Equatable {
             throw SessionConfigurationFailure.encodingTooLarge
         }
         self.outputScale = outputScale
-        self.presentMode = presentMode
         self.enableVulkanValidation = enableVulkanValidation
         self.traceProtocol = traceProtocol
         self.traceDrmDemand = traceDrmDemand
@@ -115,8 +107,7 @@ public struct SessionConfiguration: Sendable, Equatable {
         if traceDrmDemand { flags |= 1 << 2 }
         Self.store(flags, in: &bytes, at: 6)
         Self.store(outputScale.bitPattern, in: &bytes, at: 8)
-        bytes[16] = presentMode.rawValue
-        // Byte 17 is reserved and must remain zero.
+        // Bytes 16 through 19 are reserved and must remain zero.
         Self.store(UInt32(drm.count), in: &bytes, at: 20)
         Self.store(UInt32(wallpaper.count), in: &bytes, at: 24)
         Self.store(UInt32(xwayland.count), in: &bytes, at: 28)
@@ -135,7 +126,7 @@ public struct SessionConfiguration: Sendable, Equatable {
             bytes.count <= Self.maximumEncodedSize,
             Self.loadUInt32(bytes, at: 0) == Self.magic,
             Self.loadUInt16(bytes, at: 4) == Self.version,
-            let presentMode = SessionPresentMode(rawValue: bytes[16]),
+            bytes[16] == 0,
             bytes[17] == 0,
             bytes[18] == 0,
             bytes[19] == 0,
@@ -162,7 +153,6 @@ public struct SessionConfiguration: Sendable, Equatable {
         let flags = Self.loadUInt16(bytes, at: 6)
         try self.init(
             outputScale: Double(bitPattern: Self.loadUInt64(bytes, at: 8)),
-            presentMode: presentMode,
             enableVulkanValidation: flags & (1 << 0) != 0,
             traceProtocol: flags & (1 << 1) != 0,
             traceDrmDemand: flags & (1 << 2) != 0,

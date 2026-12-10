@@ -1,6 +1,6 @@
 # Presentation clock plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 1 is complete; Phase 2 is next.
 
 ## Invariant
 
@@ -39,22 +39,12 @@ and is discarded for a commit no frame showed.
   main thread. Its signalfd, input, and display then go unserved; the Linux
   host presentation test reproduced this as an application that ignored
   SIGTERM.
-- **The compositor ties frame callbacks to sampled content.** Callbacks attach
-  to a commit (`SurfacePresentationState`) and complete only when a KMS
-  submission that sampled that commit presents. Composite submissions report
-  as sampled only the surfaces whose new buffer the frame acquired
-  (`FrameDriver.lastFrameAcquiredSurfaceIDs`). A visible surface that commits
-  a frame request without a new buffer waits until it attaches one, and an
-  unsampled commit's callbacks carry forward with no bound.
 - **An unused frame source.** `NucleusDesktopWindow` conforms to
   `NucleusPresentationFrameSource`, whose `requestPresentationFrame` requests a
   callback and commits at once, which cannot precede a swapchain present's
   commit. No production code calls it; only Android creates a
   `NucleusPresentationFrameRelay`. The runtime architecture document describes
   a `NucleusAnimationFrameClock` that does not exist.
-- **The compositor's present mode is inert.** `SessionConfiguration.presentMode`
-  reaches `MailboxQueue(policy:)` in the DRM output, and no code reads the
-  policy.
 - **No pacing protocols for third-party clients.** The compositor registers
   `wp_presentation` but not `wp_fifo_v1` or `wp_commit_timing_v1`, so a Mesa or
   NVIDIA FIFO client throttles on frame callbacks and blocks while hidden.
@@ -62,47 +52,49 @@ and is discarded for a commit no frame showed.
   with no work or while hidden, and renders at its target timestamp. Android
   paces by `Choreographer`.
 
-## Phase 1 — Complete frame callbacks by visibility
+## Phase 1 — Complete frame callbacks by visibility (complete)
 
-Separate the two contracts `SurfacePresentationState` merges.
+The compositor keeps the two contracts apart.
 
-- **Frame callbacks follow visibility.** When an output presents a frame, the
-  compositor completes the pending frame callbacks of every surface that frame
-  showed on that output, whatever commit's content it showed. "Showed" is the
-  scene feeder's membership for that frame: the surface was mapped, placed on
-  the output, on a visible workspace, not minimized, and not wholly covered by
-  opaque content above it. While a session lock is active, only lock surfaces
-  are shown. A surface shown on no output keeps its callbacks until a frame
-  shows it again. A callback completes with the presented frame's timestamp.
-- **A callback request is frame demand.** A commit that adds a frame callback
-  to a shown surface requests a frame from each output that shows it, damage
-  or not, so a client waiting on its callback never waits on an unrelated
-  redraw.
-- **Presentation feedback stays exact.** `wp_presentation_feedback` keeps its
-  current rule: `presented` for the commit a submission sampled, `discarded`
-  when a newer commit supersedes it or a submission is discarded.
-- **Subsurfaces follow their root.** A subsurface is shown when its root is
-  shown and its own geometry intersects the output; its callbacks complete with
-  the root's frame.
-- **Delete the inert present mode.** Remove `SessionConfiguration.presentMode`,
-  `SessionPresentMode`, the supervisor's `--present-mode` flag,
-  `RendererPresentPolicy`, and `MailboxQueue`'s policy. The DRM output presents
-  each frame at the next vblank, which is what it does today.
-  [Render benchmarking](render-benchmarking.md) drops the experimental mode.
-- Delete the stale comment above unrelated code at `WlCompositor.swift`
-  ("Complete frame callbacks on every live surface").
+- **Frame callbacks follow visibility.** A surface's callbacks wait on the
+  surface itself (`SurfacePresentationState`), not on a commit. When a KMS
+  submission is accepted, the compositor freezes the surfaces its frame shows
+  on that output (`SceneFeeder.shownRootSurfaceIDs`), and that frame's
+  presentation completes their callbacks with its timestamp, whatever
+  content it sampled.
+  - A window surface is shown when it was authored into the frame, its
+    presented rect overlaps the output, and no fullscreen window above it
+    covers it.
+  - Authoring already excludes unmapped, minimized and hidden-workspace
+    windows, and while locked, everything but lock surfaces.
+- **Subsurfaces and popups are shown with their root window surface**
+  (`WlCompositor.rootSurface(of:)`).
+- **A callback request is frame demand.** A commit that adds callbacks asks
+  every output its root has entered for a frame.
+- **Presentation feedback is unchanged and exact.** `presented` goes to the
+  sampled commit; `discarded` goes to a superseded or discarded one.
+- **The inert present mode is gone.** Deleted:
+  - `SessionConfiguration.presentMode` and `SessionPresentMode` (their byte
+    is reserved);
+  - the `--present-mode` flag of the supervisor, the session launcher and
+    `collider run`;
+  - `RendererPresentPolicy`;
+  - `DrmFrameQueue.swift` entire: its mailbox queue, rendered-frame queue and
+    in-flight timing were never written by production code.
 
-Gate: Wayland runtime tests in which an output presents:
+Gate evidence: `FrameCallbackVisibilityTests` in the Wayland runtime lane. An
+output presents and:
 
-- A shown surface that commits a frame request without a new buffer receives
-  `done` on the next presentation, and that request alone schedules it.
-- A surface on a hidden workspace, a minimized surface, a surface covered by
-  an opaque window, and a non-lock surface while locked receive no `done`.
-  Each receives it on the first presentation after it is shown again.
-- A subsurface's callbacks complete with its root's frame.
-- Presentation feedback for an unsampled commit is still discarded, and for a
-  sampled one still presented.
-- The `NucleusCompositor*` lanes pass.
+- a buffer-less frame request queues a redraw only on the output showing the
+  surface, and completes on that output's next presentation;
+- a hidden-workspace, minimized, fullscreen-covered, or non-lock-while-locked
+  surface gets no `done` until it is shown again;
+- a subsurface's callback completes with its root;
+- a frame sampling older content completes the callback while feedback waits
+  for its own commit.
+
+The `NucleusCompositor*`, `NucleusWindowClient*`, `NucleusLinuxHost*`,
+`NucleusLinuxSession*` and `NucleusRenderServer*` lanes pass.
 
 ## Phase 2 — Pace window-client surfaces by their frame callbacks
 

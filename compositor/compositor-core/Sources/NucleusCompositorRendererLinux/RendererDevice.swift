@@ -112,7 +112,6 @@ extension DRMScanoutPresenter {
     package static func create(
         drmDeviceFd: Int32,
         enableValidation: Bool,
-        presentPolicy: RendererPresentPolicy,
         store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
@@ -215,7 +214,6 @@ extension DRMScanoutPresenter {
             gbm: consume gbm,
             gbmHandle: gbmHandle,
             drmDevice: drmDevice,
-            drmCaps: caps,
-            presentPolicy: presentPolicy)
+            drmCaps: caps)
     }
 }

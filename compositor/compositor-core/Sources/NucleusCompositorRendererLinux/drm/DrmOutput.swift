@@ -99,9 +99,6 @@ final class DrmOutput {
     var vrr: VrrState
     var recovery = RecoveryState()
     var telemetry = FrameTelemetry()
-    var timing = PresentationTiming()
-    var mailbox: MailboxQueue
-    var rendered = RenderedFrameQueue()
     var gamma = GammaState()
 
     // A newly discovered pipeline has not yet committed this owner's MODE_ID and
@@ -137,7 +134,6 @@ final class DrmOutput {
         cursorProps: CursorPlaneProps = CursorPlaneProps(),
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
-        presentPolicy: RendererPresentPolicy = .vsync,
         onPageFlip: @escaping @MainActor @Sendable (DrmPageFlipEvent) -> Void = { _ in }
     ) {
         self.device = device
@@ -151,7 +147,6 @@ final class DrmOutput {
         self.props = props
         self.cursorProps = cursorProps
         self.vrr = VrrState(capable: vrrCapable, adaptiveSync: adaptiveSync)
-        self.mailbox = MailboxQueue(policy: presentPolicy)
         self.flipToken = DrmPageFlipToken(onFlip: onPageFlip)
     }
 
@@ -180,7 +175,6 @@ final class DrmOutput {
         height: UInt32,
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
-        presentPolicy: RendererPresentPolicy = .vsync,
         onPageFlip: @escaping @MainActor @Sendable (DrmPageFlipEvent) -> Void = { _ in }
     ) -> DrmOutput? {
         let props = AtomicPropsDiscovery.discover(
@@ -194,7 +188,7 @@ final class DrmOutput {
             device: device, connectorId: connectorId, crtcId: crtcId, planeId: planeId,
             cursorPlaneId: cursorPlaneId, modeBlobId: modeBlobId, width: width, height: height,
             props: props, cursorProps: cursor, vrrCapable: vrrCapable,
-            adaptiveSync: adaptiveSync, presentPolicy: presentPolicy,
+            adaptiveSync: adaptiveSync,
             onPageFlip: onPageFlip)
     }
 
@@ -486,7 +480,6 @@ final class DrmOutput {
         case .disabled, .active, .drainingReady, .deviceLost:
             return false
         }
-        timing.clearInFlight()
         frontScanout = pendingScanout
         pendingScanout = nil
         return true
@@ -517,7 +510,6 @@ final class DrmOutput {
             lifecycleState == .disabled
                 || lifecycleState == .drainingReady)
         lifecycleState = .disabled
-        timing.clearInFlight()
         frontScanout = nil
         pendingScanout = nil
     }
@@ -527,7 +519,6 @@ final class DrmOutput {
     /// retained scanout owners.
     func noteDeviceLost() {
         lifecycleState = .deviceLost
-        timing.clearInFlight()
         frontScanout = nil
         pendingScanout = nil
     }
@@ -538,8 +529,7 @@ final class DrmOutput {
 
     /// Whether the degraded output is due for a recovery attempt and idle.
     func shouldAttemptRecovery(nowNs: UInt64) -> Bool {
-        recovery.isRecoveryDue(nowNs: nowNs) && !pageFlipPending && rendered.count == 0
-            && mailbox.pendingCount == 0
+        recovery.isRecoveryDue(nowNs: nowNs) && !pageFlipPending
     }
 
     func clearRecovery() {

@@ -262,7 +262,8 @@ package final class WaylandRuntime {
     }
 
     /// An atomic KMS commit was accepted. Freeze the exact surface commits sampled
-    /// by this output frame before mutable scene state can advance.
+    /// by this output frame, and the surfaces it shows, before mutable scene
+    /// state can advance.
     package func noteSubmitted(
         outputID: UInt64,
         outputGeneration: UInt64,
@@ -275,7 +276,8 @@ package final class WaylandRuntime {
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             targetPresentationNs: targetPresentationNs,
-            sampledIOSurfaceIDs: sampledIOSurfaceIDs)
+            sampledIOSurfaceIDs: sampledIOSurfaceIDs,
+            shownRootSurfaceIDs: host.feeder?.shownRootSurfaceIDs(outputID: outputID) ?? [])
         host.runtime?.screencopy.outputSubmitted(
             outputID)
     }

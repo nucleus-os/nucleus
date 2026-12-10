@@ -110,6 +110,27 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         pendingWindowsByOutput[outputID]?.first { $0.surfaceID == surfaceID }
     }
 
+    /// The window surfaces the frame authored for `outputID` shows there:
+    /// each authored window — visible in the scene, and a lock surface while
+    /// the session is locked — whose presented frame overlaps the output and
+    /// that no fullscreen window above it covers.
+    func shownRootSurfaceIDs(outputID: UInt64) -> Set<UInt32> {
+        guard let windows = pendingWindowsByOutput[outputID],
+            let output = server.layout.display(id: outputID)
+        else { return [] }
+        let occluded = server.fullscreenOccludedWindowIDs()
+        let rect = output.logicalRect
+        var shown: Set<UInt32> = []
+        for window in windows where !occluded.contains(window.windowID) {
+            let frame = window.frame
+            let overlap = Self.overlapArea(
+                x: frame.x, y: frame.y, w: frame.w, h: frame.h,
+                rx: rect.x, ry: rect.y, rw: rect.width, rh: rect.height)
+            if overlap > 0 { shown.insert(window.surfaceID) }
+        }
+        return shown
+    }
+
     func outputPresented(_ outputID: UInt64) {
         guard let pending = pendingWindowsByOutput.removeValue(forKey: outputID) else { return }
         presentedWindowsByOutput[outputID] = pending
