@@ -2,6 +2,7 @@
 import Glibc
 import NucleusCompositorRenderRuntime
 import NucleusCompositorServer
+import NucleusCompositorServerTypes
 import NucleusCompositorWindowScene
 import NucleusRenderServerTestSupport
 import Testing
@@ -120,8 +121,16 @@ struct WindowMotionTests {
         let shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
         #expect(shown.x > 0 && shown.x < 960, "shows at x \(shown.x) mid-motion")
 
-        settle(scene)
-        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
+        // The motion presents a frame at every refresh until it rests, with
+        // nothing from the client.
+        var frames = 0
+        while author(scene).isAnimating(surfaceID: scene.surfaceID), frames < 120 {
+            let before = scene.fixture.nowNs
+            #expect(scene.fixture.presentFrame(), "frame \(frames) of the motion did not submit")
+            #expect(scene.fixture.nowNs - before <= 17_000_000)
+            frames += 1
+        }
+        #expect(frames > 5 && frames < 120)
         #expect(author(scene).presentedFrame(surfaceID: scene.surfaceID)?.x == 960)
     }
 
@@ -162,6 +171,91 @@ struct WindowMotionTests {
         settle(scene)
         #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
         #expect(liveSnapshots(scene) == 0)
+    }
+
+    /// Pressing a window's titlebar while it moves stops the motion where the
+    /// window shows; the drag then moves its frame with the pointer at once.
+    @Test func gpuDRM_aDragStopsTheMotionWhereTheWindowShows() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        tile(scene, .topLeft)
+        try answer(scene)
+        settle(scene)
+        tile(scene, .topRight)
+        for _ in 0..<4 { #expect(scene.fixture.presentFrame()) }
+        let shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
+        #expect(shown.x > 0 && shown.x < 960)
+
+        // The press lands mid-titlebar on the model's frame, where input goes.
+        let frame = scene.window.frame
+        let titlebarY = frame.y + scene.window.chromeInsets.top / 2
+        #expect(scene.window.chromeInsets.top > 12)
+        movePointer(scene, toX: frame.x + Double(frame.width) / 2, y: titlebarY)
+        button(scene, down: true)
+        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
+        #expect(abs(scene.window.frame.x - shown.x) <= 1, "\(scene.window.frame.x) vs \(shown.x)")
+        // Dragging a tiled window restores its floating size under the
+        // pointer; from there the frame follows the pointer exactly, at once.
+        movePointer(scene, toX: frame.x + Double(frame.width) / 2 + 50, y: titlebarY + 30)
+        let start = scene.window.frame
+        movePointer(scene, toX: frame.x + Double(frame.width) / 2 + 80, y: titlebarY + 70)
+        #expect(
+            scene.window.frame.x == start.x + 30 && scene.window.frame.y == start.y + 40,
+            "from \(start) to \(scene.window.frame)")
+        #expect(scene.fixture.presentFrame())
+        #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
+        button(scene, down: false)
+    }
+
+    /// An interactive resize changes the frame only when the client's buffer
+    /// at the new size latches, so it never shows content stretched off its
+    /// size.
+    @Test func gpuDRM_anInteractiveResizeNeverShowsStretchedContent() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        let frame = scene.window.frame
+        let edgeX = frame.x + Double(frame.width) + 2
+        let midY = frame.y + Double(frame.height) / 2
+        movePointer(scene, toX: edgeX, y: midY)
+        button(scene, down: true)
+        var grew = false
+        for step in 1...12 {
+            movePointer(scene, toX: edgeX + Double(step * 10), y: midY)
+            // The client answers every other step.
+            if step.isMultiple(of: 2) {
+                try answer(scene)
+            } else {
+                scene.client.pump(scene.fixture)
+            }
+            scene.fixture.presentFrame()
+            let committed = scene.window.committedFrameSize()
+            #expect(
+                Double(scene.window.frame.width) == committed.w.rounded(.up),
+                "step \(step): frame \(scene.window.frame.width) over content \(committed.w)")
+            grew = grew || scene.window.frame.width > frame.width
+        }
+        button(scene, down: false)
+        #expect(grew)
+    }
+
+    /// Move the pointer to `x`, `y` through the input path.
+    private func movePointer(_ scene: Scene, toX x: Double, y: Double) {
+        let events = scene.fixture.desktop.server.events
+        var record = WireEventRecord(
+            kind: .mouseMoved, timestampNs: scene.fixture.nowNs, x: x, y: y)
+        record.data0 = (x - events.cursorX).bitPattern
+        record.data1 = (y - events.cursorY).bitPattern
+        record.data2 = record.data0
+        record.data3 = record.data1
+        scene.fixture.desktop.wayland.dispatchInputEvent(record, pointerFrame: true)
+    }
+
+    private func button(_ scene: Scene, down: Bool) {
+        let events = scene.fixture.desktop.server.events
+        let record = WireEventRecord(
+            kind: down ? .leftMouseDown : .leftMouseUp, timestampNs: scene.fixture.nowNs,
+            x: events.cursorX, y: events.cursorY, data0: 0x110)
+        scene.fixture.desktop.wayland.dispatchInputEvent(record, pointerFrame: true)
     }
 
     private func requireRenderNode() throws -> String {

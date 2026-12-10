@@ -9,6 +9,11 @@
 // when the configure's timeout passes. A window whose size is unchanged is
 // ready at once. At an output's latch every ready transaction applies, so the
 // windows it changes change frame in the same scene publication.
+//
+// The steps of an interactive resize follow the client instead: each step
+// waits for its answer with no timeout, so the window never shows content
+// stretched off its size, and a commit answering an older step applies that
+// step, so a client a configure behind the pointer still resizes with it.
 
 internal import NucleusCompositorServer
 
@@ -37,9 +42,27 @@ final class WindowTransactions {
         /// Whether the window eases to its new frame.
         let animated: Bool
         var wait: Wait
-        let deadlineNs: UInt64
+        /// When the entry lands without its client; nil for a step of an
+        /// interactive resize, which waits for its client.
+        let deadlineNs: UInt64?
         /// The frame size the client chose, once it answered.
         var answered: RenderSize?
+        /// The edges the target keeps where they are: a client that answers
+        /// with a size of its own keeps them in place.
+        var anchorsMaxX = false
+        var anchorsMaxY = false
+
+        /// The frame the entry lands at: the target, or the size the client
+        /// chose against the target's anchored edges.
+        var frame: WindowRect {
+            guard let answered else { return target }
+            let width = UInt32(max(1, answered.w.rounded(.up)))
+            let height = UInt32(max(1, answered.h.rounded(.up)))
+            return WindowRect(
+                x: anchorsMaxX ? target.x + Double(target.width) - Double(width) : target.x,
+                y: anchorsMaxY ? target.y + Double(target.height) - Double(height) : target.y,
+                width: width, height: height)
+        }
     }
 
     /// A window whose frame the latch changed.
@@ -74,6 +97,11 @@ final class WindowTransactions {
     /// Windows whose entry landed before their client answered, by what the
     /// answer must acknowledge and since when they wait.
     private var awaitingContent: [WindowID: (wait: Wait, sinceNs: UInt64)] = [:]
+    /// Interactive-resize steps a newer step replaced before their client
+    /// answered, oldest first.
+    private var supersededSteps: [WindowID: [Entry]] = [:]
+    /// Superseded steps their client answered, which land at the next latch.
+    private var answeredSteps: [WindowID: Entry] = [:]
 
     /// Record `entry` in the open transaction. It replaces the window's entry
     /// in any older transaction; the replaced configure's answer then only
@@ -82,7 +110,13 @@ final class WindowTransactions {
         if let replaced = take(entry.windowID), replaced.wait != .none,
             replaced.answered == nil
         {
-            awaitingContent[entry.windowID] = (replaced.wait, entry.deadlineNs)
+            if replaced.deadlineNs == nil {
+                supersededSteps[entry.windowID, default: []].append(replaced)
+            } else {
+                awaitingContent[entry.windowID] = (
+                    replaced.wait, entry.deadlineNs ?? replaced.deadlineNs ?? 0
+                )
+            }
         }
         open.entries[entry.windowID] = entry
     }
@@ -92,6 +126,8 @@ final class WindowTransactions {
     func cancel(_ windowID: WindowID) {
         _ = take(windowID)
         awaitingContent[windowID] = nil
+        supersededSteps[windowID] = nil
+        answeredSteps[windowID] = nil
     }
 
     func hasEntry(_ windowID: WindowID) -> Bool {
@@ -137,6 +173,8 @@ final class WindowTransactions {
             entry.wait = .none
             entry.answered = frameSize
             open.entries[windowID] = entry
+            supersededSteps[windowID] = nil
+            answeredSteps[windowID] = nil
             return .answered
         }
         for index in sealed.indices {
@@ -146,6 +184,20 @@ final class WindowTransactions {
             entry.wait = .none
             entry.answered = frameSize
             sealed[index].entries[windowID] = entry
+            supersededSteps[windowID] = nil
+            answeredSteps[windowID] = nil
+            return .answered
+        }
+        // A commit answering an older step of an interactive resize lands that
+        // step; the newest keeps waiting.
+        if let steps = supersededSteps[windowID],
+            let index = steps.lastIndex(where: { answers($0.wait) })
+        {
+            var step = steps[index]
+            step.wait = .none
+            step.answered = frameSize
+            answeredSteps[windowID] = step
+            supersededSteps[windowID] = Array(steps[(index + 1)...])
             return .answered
         }
         return .none
@@ -159,28 +211,23 @@ final class WindowTransactions {
             sealed.append(open)
             open = Transaction()
         }
-        var applied: [Applied] = []
+        var applied: [Applied] = answeredSteps.values.sorted { $0.windowID < $1.windowID }.map {
+            Applied(windowID: $0.windowID, frame: $0.frame, animated: false, contentLanded: true)
+        }
+        answeredSteps.removeAll()
         sealed.removeAll { transaction in
-            let ready = transaction.entries.values.allSatisfy {
-                $0.wait == .none || nowNs >= $0.deadlineNs
+            let ready = transaction.entries.values.allSatisfy { entry in
+                entry.wait == .none || entry.deadlineNs.map { nowNs >= $0 } ?? false
             }
             guard ready else { return false }
             for entry in transaction.entries.values.sorted(by: { $0.windowID < $1.windowID }) {
-                let answered = entry.answered
-                if answered == nil, entry.wait != .none {
+                if entry.answered == nil, entry.wait != .none {
                     awaitingContent[entry.windowID] = (entry.wait, nowNs)
                 }
                 applied.append(
                     Applied(
-                        windowID: entry.windowID,
-                        frame: answered.map {
-                            WindowRect(
-                                x: entry.target.x, y: entry.target.y,
-                                width: UInt32(max(1, $0.w.rounded(.up))),
-                                height: UInt32(max(1, $0.h.rounded(.up))))
-                        } ?? entry.target,
-                        animated: entry.animated,
-                        contentLanded: answered != nil))
+                        windowID: entry.windowID, frame: entry.frame, animated: entry.animated,
+                        contentLanded: entry.answered != nil))
             }
             return true
         }
@@ -199,7 +246,7 @@ final class WindowTransactions {
     /// dissolves.
     var nextDeadlineNs: UInt64? {
         let entries = ([open] + sealed).flatMap(\.entries.values)
-            .filter { $0.wait != .none }.map(\.deadlineNs)
+            .filter { $0.wait != .none }.compactMap(\.deadlineNs)
         let late = awaitingContent.values.map { $0.sinceNs + Self.lateContentNs }
         return (entries + late).min()
     }

@@ -212,7 +212,8 @@ final class RouterWindowDriver {
             if window.mapped {
                 recordTransaction(
                     window: window, target: plan.targetRect, animated: plan.animates,
-                    wait: .configure(serial: serial.rawValue))
+                    wait: .configure(serial: serial.rawValue),
+                    interactive: plan.stateMask.contains(.resizing))
             }
             toplevelState[toplevel.id]?.pendingPlan = nil
         }
@@ -220,30 +221,39 @@ final class RouterWindowDriver {
 
     /// Record the window's move to `target` in the open layout transaction. A
     /// size change waits for the client's answer to `wait`, or its timeout,
-    /// with a snapshot covering the content when it animates; a move is ready
-    /// at once. A configure that leaves the frame as it is changes nothing.
+    /// with a snapshot covering the content when it animates; a step of an
+    /// interactive resize waits for the client with no timeout; a move is
+    /// ready at once. A configure that leaves the frame as it is changes
+    /// nothing.
     func recordTransaction(
         window: Window, target: WindowRect, animated: Bool,
-        wait: WindowTransactions.Wait
+        wait: WindowTransactions.Wait, interactive: Bool = false
     ) {
         let transactions = host.transactions
         guard target != window.frame || transactions.hasEntry(window.id) else { return }
-        let resizes = target.width != window.frame.width || target.height != window.frame.height
+        let frame = window.frame
+        let resizes = target.width != frame.width || target.height != frame.height
         let nowNs = server.layout.now()
-        let deadlineNs = nowNs + WindowTransactions.clientTimeoutNs
+        let deadlineNs = interactive ? nil : nowNs + WindowTransactions.clientTimeoutNs
         if resizes, animated { feeder?.captureForResize(window) }
-        transactions.add(
-            WindowTransactions.Entry(
-                windowID: window.id, target: target, animated: animated,
-                wait: resizes ? wait : .none, deadlineNs: deadlineNs))
+        var entry = WindowTransactions.Entry(
+            windowID: window.id, target: target, animated: animated,
+            wait: resizes ? wait : .none, deadlineNs: deadlineNs)
+        entry.anchorsMaxX =
+            target.x != frame.x
+            && target.x + Double(target.width) == frame.x + Double(frame.width)
+        entry.anchorsMaxY =
+            target.y != frame.y
+            && target.y + Double(target.height) == frame.y + Double(frame.height)
+        transactions.add(entry)
         // The latch that applies the transaction comes at the next frame of
         // each output the window covers; a waiting one at its timeout too.
         for display in server.layout.displays
         where intersects(target, display.logicalRect)
-            || intersects(window.frame, display.logicalRect)
+            || intersects(frame, display.logicalRect)
         {
             display.requestRedraw(.surfaceDamage)
-            if resizes { display.wake(atNanoseconds: deadlineNs) }
+            if resizes, let deadlineNs { display.wake(atNanoseconds: deadlineNs) }
         }
     }
 

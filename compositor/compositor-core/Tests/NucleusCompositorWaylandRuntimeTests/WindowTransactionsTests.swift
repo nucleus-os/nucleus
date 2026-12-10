@@ -122,6 +122,63 @@ import Testing
         #expect(transactions.latch(nowNs: 1).count == 1)
     }
 
+    private func step(_ windowID: WindowID, _ target: WindowRect, serial: UInt32)
+        -> WindowTransactions.Entry
+    {
+        WindowTransactions.Entry(
+            windowID: windowID, target: target, animated: false,
+            wait: .configure(serial: serial), deadlineNs: nil, answered: nil)
+    }
+
+    @Test func anInteractiveStepWaitsForItsClientWithoutATimeout() {
+        let transactions = WindowTransactions()
+        transactions.add(step(1, WindowRect(x: 0, y: 0, width: 410, height: 300), serial: 5))
+        #expect(transactions.nextDeadlineNs == nil)
+        #expect(transactions.latch(nowNs: 10 * Self.timeout).isEmpty)
+    }
+
+    @Test func aClientBehindThePointerLandsTheStepItAnswered() {
+        let transactions = WindowTransactions()
+        transactions.add(step(1, WindowRect(x: 0, y: 0, width: 410, height: 300), serial: 5))
+        _ = transactions.latch(nowNs: 1)
+        transactions.add(step(1, WindowRect(x: 0, y: 0, width: 420, height: 300), serial: 6))
+        transactions.add(step(1, WindowRect(x: 0, y: 0, width: 430, height: 300), serial: 7))
+        // The client answers step 5 while the pointer is at step 7.
+        #expect(
+            transactions.clientCommitted(
+                1, ackedSerial: 5, x11Size: nil, frameSize: RenderSize(w: 410, h: 300))
+                == .answered)
+        #expect(
+            transactions.latch(nowNs: 2).map(\.frame)
+                == [WindowRect(x: 0, y: 0, width: 410, height: 300)])
+        // An answer to step 6 lands it; step 7 keeps waiting.
+        #expect(
+            transactions.clientCommitted(
+                1, ackedSerial: 6, x11Size: nil, frameSize: RenderSize(w: 420, h: 300))
+                == .answered)
+        #expect(transactions.latch(nowNs: 3).map(\.frame.width) == [420])
+        #expect(transactions.hasEntry(1))
+        #expect(
+            transactions.clientCommitted(
+                1, ackedSerial: 7, x11Size: nil, frameSize: RenderSize(w: 430, h: 300))
+                == .answered)
+        #expect(transactions.latch(nowNs: 4).map(\.frame.width) == [430])
+        #expect(!transactions.awaitsClient(1))
+    }
+
+    @Test func aClientsOwnSizeKeepsTheEdgesTheTargetKeptInPlace() {
+        let transactions = WindowTransactions()
+        // A left-edge resize: the right edge stays at 500.
+        var entry = step(1, WindowRect(x: 50, y: 0, width: 450, height: 300), serial: 3)
+        entry.anchorsMaxX = true
+        transactions.add(entry)
+        _ = transactions.clientCommitted(
+            1, ackedSerial: 3, x11Size: nil, frameSize: RenderSize(w: 420, h: 300))
+        #expect(
+            transactions.latch(nowNs: 1).map(\.frame)
+                == [WindowRect(x: 80, y: 0, width: 420, height: 300)])
+    }
+
     @Test func directManipulationCancelsTheWindowsEntry() {
         let transactions = WindowTransactions()
         transactions.add(

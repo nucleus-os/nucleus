@@ -553,18 +553,27 @@ motion, or the snapshot overlay changed. Its transition is `.model`,
 `.immediate`, or `.spring`. The author reads presented values from the
 renderer's store, so a retarget, a departure, and direct manipulation start
 from what shows. The shell's `set_rectangle` is recorded on the window and
-aims the minimize animation.
+aims the minimize animation. A step of an interactive resize waits for its
+client with no timeout, so the window never shows content stretched off its
+size; a commit answering an older step lands that step, so a client a
+configure behind the pointer still resizes with it, and a client that
+chooses its own size keeps the edges the step held in place.
 Gate evidence: `WindowTransactionsTests` covers moves, resizes answered and
 timed out, atomicity across windows, replacement, late and abandoned
-content, Xwayland answers, and cancellation. The scene tests cover the open
+content, Xwayland answers, cancellation, interactive steps waiting without a
+timeout, a client behind the pointer landing the step it answered, and a
+client's own size keeping the anchored edges. The scene tests cover the open
 fade, minimize keeping the window in the order until its animation ends,
 departures removed at their end, at session lock, and at shutdown, and the
 author's springs against the real store. `WindowMotionTests` in the
 `gpu-drm` lane tiles a real shm client on the RTX 4070 Ti: a same-size move
-lands at the next frame with no client round trip and no snapshot, eases,
-and settles; a resize waits for the client's buffer, then eases while the
+lands at the next frame with no client round trip and no snapshot, and
+eases with a submitted frame at every refresh until it settles; a resize waits for the client's buffer, then eases while the
 snapshot dissolves and is released; a resize the client does not answer
-lands at its timeout and dissolves when the buffer comes. Every Linux
+lands at its timeout and dissolves when the buffer comes; a press on the
+titlebar mid-motion stops the window where it shows, and the drag then
+moves the frame with the pointer at once; each step of an interactive
+resize shows the client's content at its own size. Every Linux
 compositor, render-server, window-client, Linux host, and shell lane passes,
 with `gpu-drm` and `gpu-headless`. The first frame drawing a window opaque
 after its open fade costs about 13 ms on that GPU, a first-use pipeline
