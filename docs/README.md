@@ -56,14 +56,16 @@ verification below.
 These execute first, in this order: each fixes a defect class the Ubuntu
 developer machine checks exposed, and later platform work builds on them.
 
-1. Phase 5 of the [presentation clock plan](presentation-clock-plan.md):
-   frame-aligned input in one frame lifecycle.
-2. The [output topology ownership plan](output-topology-ownership-plan.md):
+1. The [output topology ownership plan](output-topology-ownership-plan.md):
    one owner and one value per output behind a DRM or virtual backend, with
    every test output driven through it.
-3. Phases 6 to 8 of the presentation clock plan: each output's clock and
-   repaint deadline on that owner and its virtual backend, then FIFO and
-   commit timing for clients.
+2. Phase 5 of the [presentation clock plan](presentation-clock-plan.md): one
+   frame lifecycle. Each output's clock latches client commits at its repaint
+   deadline on that owner; the compositor's window scene becomes model events
+   and layout transactions on that latch; client scenes run one frame order
+   with frame-aligned input.
+3. Phases 6 and 7 of the presentation clock plan: FIFO and commit timing for
+   clients, then the durable contract.
 4. The [structural resource lifetime plan](structural-resource-lifetime-plan.md):
    every resource retains its parent, and teardown reduces to protocol
    actions.

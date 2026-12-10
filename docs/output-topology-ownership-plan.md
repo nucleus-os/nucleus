@@ -1,8 +1,9 @@
 # Output topology ownership plan
 
-Status: active. Phase 1 is next, after Phase 5 of the
-[presentation clock plan](presentation-clock-plan.md), whose Phase 6 builds
-each output's clock on this plan's owner and virtual backend.
+Status: active. Phase 1 is next. This plan precedes Phase 5 of the
+[presentation clock plan](presentation-clock-plan.md), which builds each
+output's clock and the window scene's tests on this plan's owner and virtual
+backend.
 
 ## Invariant
 

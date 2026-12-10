@@ -402,7 +402,7 @@ architecture. Retire this plan.
 - Phase 3 needs the [output topology ownership plan](output-topology-ownership-plan.md)'s
   owner, `OutputState`, and virtual backend.
 - Phase 4's final pass runs at the end of each output's composition, which the
-  [presentation clock plan](presentation-clock-plan.md)'s Phase 6 schedules
+  [presentation clock plan](presentation-clock-plan.md)'s Phase 5 schedules
   against the repaint deadline; its cost is part of the measured composition
   cost.
 - The [render concurrency plan](render-concurrency-and-presentation-pipeline-plan.md)

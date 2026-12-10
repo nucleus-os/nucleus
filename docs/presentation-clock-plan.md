@@ -1,6 +1,7 @@
 # Presentation clock plan
 
-Status: active. Phases 1 through 4 are complete; Phase 5 is next.
+Status: active. Phases 1 through 4 are complete. Phase 5 is next, after the
+[output topology ownership plan](output-topology-ownership-plan.md).
 
 ## Invariant
 
@@ -30,6 +31,10 @@ and everything in the frame is sampled at that presentation's time.
 - **A frame has one order.** For a scene: input that arrived since its last
   frame, coalesced; frame callbacks; main-actor animations; layout; then one
   publication stamped with the frame's target.
+- **The window scene is model events.** A window has one frame. Layout
+  changes are transactions, applied at an output's latch once every client
+  they resize has drawn, and the scene author turns each model event into
+  layer animations once, never re-authoring a window per frame.
 - **No thread waits for the display.** A host renders a surface only when it
   has work and its clock has ticked since its last present, so a surface the
   platform stops showing stops rendering while its process keeps serving
@@ -303,7 +308,223 @@ render-server, window-client, Linux host, shell, UI, render, `gpu-drm`, and
 `gpu-headless` lanes, the macOS render, UI, host, and `apple-gpu` lanes, and
 `android.host` pass.
 
-## Phase 5 — The frame lifecycle and frame-aligned input
+## Phase 5 — One frame lifecycle for the compositor and every scene
+
+This phase lands three parts together, because each depends on the others:
+
+- each output's clock ticking at its repaint deadline, where the compositor
+  latches client commits;
+- the compositor's window scene, built on that latch from model events and
+  layout transactions;
+- the frame order of every client scene, with input aligned to frames.
+
+It follows the
+[output topology ownership plan](output-topology-ownership-plan.md): each
+output's clock belongs to that plan's owner, and the scheduler tests drive
+its virtual backend. The parts land in the order below. The phase completes
+when all three gates pass.
+
+### Why the window scene is rebuilt
+
+Seat runs on a 120 Hz monitor found that every window-motion defect was a
+coordination defect between pieces of one state machine, never a rendering
+defect.
+
+- **The frame is stored five times:** `requestedFrame`, `committedFrame`,
+  `WindowPolicyState`'s layout rect, `WindowPresentationActor`'s model rect,
+  and a pending tile's target.
+- **The motion is a state machine re-derived every frame.**
+  `SceneFeeder.authorFrame` re-authors every window on every output's frame
+  from:
+  - a pending tile, and a tile motion with content-landed, dissolve-authored,
+    dissolve-finished, rested, and settle-grace flags;
+  - a snapshot transition enum with its own generations and retirement
+    obligations;
+  - configure slot generations and layout transition ids.
+- **Seat-run defects:**
+  - A minimized window kept drawing its last image, because the per-frame
+    window order never detached it.
+  - A tile waiting for its client requested no frames, so its deadline fired
+    only when something else redrew. In profile `20261210T081624Z`, five of
+    27 tiles drew two to four frames and then nothing for 280 to 500 ms.
+  - The pre-tile snapshot was blown up to the new size.
+  - Tiles under a titlebar always waited for the settle grace.
+- **It does work the reference systems skip.** A move that keeps the
+  window's size still captured a snapshot and waited for a client that had
+  nothing to redraw.
+
+The retained layer tree, the springs each output evaluates at its own target
+(Phase 4), the renderer, and the one keyboard-focus owner stay. The layer
+above them is replaced: how the window model becomes layer transactions.
+
+### 5.1 The output clock and the latch
+
+Each output's `PresentationClock` ticks at its repaint deadline, ahead of the
+vblank it targets. The compositor latches client commits there.
+
+- **The vblank grid.**
+  - Period comes from the mode's timings: pixel clock over total pixels.
+  - Phase comes from each page flip's kernel timestamp.
+  - Under variable refresh, the earliest next presentation is the last flip
+    plus the shortest interval the panel accepts.
+- **The deadline.** Repaint deadline = target vblank − (measured composition
+  cost + commit margin).
+  - Cost is the decaying maximum of recent latch-to-flip-ready times.
+  - The deadline is bounded below by one margin and above by one refresh.
+  - An idle output that takes damage before the deadline presents at the
+    next vblank.
+- **The latch.** Client commits applied before the deadline appear in that
+  frame; later commits wait for the next one.
+- **Timers are ticks.** Work due at a time, such as a layout transaction's
+  timeout (5.2), arms the clock of every output it affects for the first
+  deadline at or after that time. It never waits for some other frame to
+  happen.
+- **The cursor moves on the input path.** Pointer motion that changes only
+  the cursor commits the cursor plane alone, straight from the input event,
+  without waiting for the output's repaint deadline. This is how macOS's
+  WindowServer moves the hardware cursor.
+  - Atomic KMS accepts one commit per CRTC in flight. While a flip is
+    pending, the newest cursor position commits as soon as that flip
+    completes, so cursor-only commits run at most once per refresh.
+  - A software cursor, drawn into the composition, follows the deadline.
+- **Dead code.** `DisplayLink`'s unused deadline, request, source, and
+  deferred states are deleted. `SubmittedOutputFrame.targetPresentationNs` is
+  read: a flip after its target records a missed frame for the output.
+
+### 5.2 The window scene
+
+The compositor's window scene follows Core Animation's model:
+
+- A window has one model frame and one visibility.
+- A change to either is an event. The scene author turns events into layer
+  animations, published as one transaction at the output's next frame.
+- Nothing re-authors a window every frame.
+
+**One frame per window.**
+- `Window.frame` is the outer rect, chrome included.
+  - Its origin is the window manager's placement.
+  - Its size is the client's committed content plus chrome.
+- Input, stacking, placement, output membership, and the window manager all
+  read it.
+- What the compositor has asked a client for lives only in that client's
+  configure queue.
+- Deleted: `requestedFrame`, `committedFrame`, `WindowPolicyState`'s layout
+  rect, and `WindowPresentationActor`.
+
+**Layout changes are transactions.** A window-manager action that changes
+frames is one `WindowTransaction`: each window's new frame, and whether it
+lands animated. This covers tile, maximize, fullscreen, restore, moving to a
+space or an output, and a shell or foreign-toplevel request.
+- **A size change waits for the client.** The window is configured, and its
+  entry is ready either when the client commits a buffer acknowledging that
+  configure, or 150 ms after the configure went out. It lands at the size the
+  client chose. An Xwayland window is ready at its first commit after the
+  `ConfigureNotify` at the new size.
+- **A move never waits.** A window whose size is unchanged is ready at once.
+  It configures the client only when its states change, and takes no
+  snapshot.
+- **Ready transactions apply atomically at a latch.** At an output's latch,
+  every ready transaction applies: its windows' frames change in the same
+  scene transaction. Two windows tiled side by side never show one moved and
+  the other not.
+- **A newer transaction replaces an older one's entry.** The window keeps
+  one entry: the newest. It waits for the client's answer to the newest
+  configure, and the old configure's answer only updates the content.
+- **Deleted:** configure slot generations and layout transition ids. A
+  configure serial maps to its transaction.
+
+**The scene author consumes events.** `WindowSceneAuthor` takes:
+- `opened`, `closed`, `minimized`, and `restored`;
+- `frameChanged(to:animated:)`;
+- `contentCommitted`;
+- `order`;
+- the chrome state.
+
+Events between frames accumulate, and `flush()` at the frame publishes them
+as one transaction. That is 5.3's one-transaction rule, applied to the
+compositor.
+- An animated frame change adds one tiling spring per geometric key path of
+  each window layer:
+  - It runs from the presented value, by Phase 4's retargeting rule.
+  - Every layer of the window uses the same spring parameters and begin
+    time, so the layers agree at every target.
+- An immediate change removes the window's frame animations and sets the
+  model.
+
+**Content through a resize.** This is Windows DWM's snap and maximize
+crossfade, with springs instead of fixed curves.
+- Before a size-changing configure goes out, the author captures the
+  window's current content. The GPU copy is recorded into the next
+  submission, with no wait.
+- When the transaction applies:
+  - the frame springs from its presented rect to the new frame;
+  - the live buffer scales by frame(t) over the new frame, and lands at
+    identity;
+  - the snapshot scales by frame(t) over the frame it was captured at, and
+    dissolves into the live buffer on the same spring.
+- A transaction applied at its timeout springs with the snapshot covering
+  the window. When the client's buffer at the new size lands, it dissolves
+  in.
+- The titlebar band and its buttons spring their bounds on the frame's
+  curve, so they stay crisp while the content scales.
+
+**Minimize and restore.**
+- Minimizing sets `minimized` at once:
+  - input and keyboard focus leave the window;
+  - the frontmost eligible application window takes focus;
+  - the pointer is re-targeted where it rests.
+- The scene scales and fades the window toward the rectangle the shell set
+  with `zwlr_foreign_toplevel_handle_v1.set_rectangle`, else toward the
+  bottom center of its output. It detaches the window when the animation
+  completes.
+- Restoring reattaches the window and runs the reverse.
+
+**Open and close.**
+- A window that maps fades in from transparent and scales up from 0.95 on
+  the tiling spring.
+- A window that closes leaves the model at once: no window-list entry, no
+  focus, no input. Its scene becomes a departing scene:
+  - the author keeps its layers over a snapshot of its last content;
+  - it fades them out and scales them to 0.95;
+  - it removes them when the animation completes.
+- The window model has no closing state.
+- A departing scene is removed at once when the session locks, when its
+  output goes away, or at shutdown.
+
+**Direct manipulation.**
+- Starting an interactive move or resize removes the window's frame
+  animations at their presented values. The frame then follows the pointer
+  with no animation.
+- Each step of an interactive resize is a transaction. The frame changes
+  when the client's buffer at that size latches, so a drag never shows
+  stretched content, as with AppKit's live resize.
+
+**Queries read the model and the author.**
+- Hit testing reads model frames front to back.
+- Output membership and frame-callback visibility read each window's swept
+  extent. The author keeps it while the window's animations run: the union
+  of the frame the motion started from and its target.
+- Direct-scanout eligibility asks the author whether the window is
+  animating.
+
+**Xwayland.** Managed X11 windows take the same transactions and animations
+as Wayland windows. `applyGeometry` stops snapping the frame on every
+`ConfigureNotify`.
+
+**Deleted:**
+- `WindowPresentationActor`, `TileMotion`, `PendingTileMotion`,
+  `WindowTileCrossfade`, `WindowClosingFade`, `WindowPresentationTransition`,
+  and `WindowTransitionRetirement`;
+- `PresentationTiming`'s settle epsilon and grace;
+- `SceneFeeder.authorFrame`, its transition bookkeeping, and its presented
+  and pending window maps;
+- `WindowLayoutTransition` and the author's per-frame layout entry point;
+- every `seedPresentationActorToRect` call.
+
+`SceneFeeder` reduces to translating driver and model events into author
+events.
+
+### 5.3 Client scenes and frame-aligned input
 
 A scene's frame runs in one order on the main actor, when its clock ticks:
 
@@ -314,12 +535,16 @@ A scene's frame runs in one order on the main actor, when its clock ticks:
 4. layout;
 5. one publication stamped with the frame's target.
 
+The compositor's own frame runs the same order at each output's latch:
+input, latched client commits, ready transactions, the window manager's
+layout, then the scene author's flush and the render.
+
 - **Input.** Continuous input is coalesced to the frame.
   - Pointer motion, scroll, and touch motion between frames reach the scene
     as one event carrying the coalesced history, as AppKit's coalesced
-    events do. Discrete events — keys, buttons, touch down and up, and
-    gesture phases — are delivered at once, in order, after any motion before
-    them.
+    events do.
+  - Discrete events (keys, buttons, touch down and up, and gesture phases)
+    are delivered at once and in order, after any motion before them.
   - On Wayland, events within one `wl_pointer.frame` form one event.
   - A scene whose clock is not armed delivers coalesced motion at once, so
     input never waits on a hidden or idle surface.
@@ -330,14 +555,64 @@ A scene's frame runs in one order on the main actor, when its clock ticks:
 - **One target per scene.** A scene with surfaces on several outputs runs
   its main-actor frame at the earliest due surface's target. Each surface
   still renders at its own target (Phase 4).
-- **Latency measurement.** Each input event's timestamp travels with the
-  publication it caused, and the presentation feedback of the first frame
-  that shows it closes its latency. This is the measurement the
-  [desktop foundations plan](nucleus-ui-desktop-foundations-plan.md)'s
-  Phase 3 reports.
+- **Latency measurement.**
+  - Each input event's timestamp travels with the publication it caused.
+  - The presentation feedback of the first frame that shows it closes its
+    latency.
+  - This is the measurement Phase 3 of the
+    [desktop foundations plan](nucleus-ui-desktop-foundations-plan.md)
+    reports.
 
-Gate:
+### Gate
 
+**Output clock.** Deterministic scheduler tests with synthetic flips on the
+virtual backend cover:
+- fixed refresh;
+- a mode change;
+- variable refresh;
+- a composition that overruns its deadline;
+- two outputs at different rates;
+- damage just before and just after a deadline;
+- a timer tick with no other frame demand;
+- cursor motion on an idle output, which commits the cursor plane at once;
+- cursor motion while a flip is pending, which commits the newest position
+  when the flip completes, once per refresh.
+
+The `gpu-drm` lane and the seat checks measure damage-to-flip latency below
+two refreshes on an idle output.
+
+**Window scene.** These tests drive the router, the window manager, and the
+scene author against the real retained store, on virtual outputs:
+- **Moves.** A move that keeps its size springs at the next latch, with no
+  snapshot and no configure wait, and presents a frame at every refresh
+  until it rests.
+- **Resizes.**
+  - A resize springs at the latch after the client's buffer commits.
+  - A client that never answers springs at its timeout tick, with no other
+    frame demand.
+  - The snapshot's scale starts at exactly 1, the live buffer lands at
+    identity, and the snapshot dissolves when the buffer lands.
+- **Atomicity.** Two windows tiled by one action change frame in the same
+  published transaction.
+- **Minimize.** Input and focus leave the window at once, and it detaches
+  when its animation completes. Restore reattaches it.
+- **Close.**
+  - Closing removes the window from the model at once.
+  - Its departing scene is removed when its animation completes, at session
+    lock, at output removal, and at shutdown.
+- **Direct manipulation.**
+  - A drag removes the window's animations at their presented values.
+  - An interactive resize never presents a buffer stretched off its size.
+- **Xwayland.** An X11 window animates a tile.
+- **Seat run.** In a `collider run --profile` session, the user checks:
+  - tile, re-tile mid-motion, a move at the same size, and maximize;
+  - minimize and restore, and close;
+  - dragging a window across two monitors.
+
+  The profile shows each motion presenting at every refresh for its
+  duration.
+
+**Client scenes.**
 - **Order.** Frame-lifecycle tests on each host check the order of input,
   callbacks, animations, layout, and publication.
 - **Coalescing.** A burst of pointer motion within one frame arrives as one
@@ -346,63 +621,13 @@ Gate:
   frame.
 - **One transaction.** Several commits between two frames publish one
   transaction.
-- **Latency.** Latency reported for a key press runs from its timestamp to the
-  feedback of the frame that shows it.
+- **Latency.** Latency reported for a key press runs from its timestamp to
+  the feedback of the frame that shows it.
 
-## Phase 6 — The compositor's output clock and repaint deadline
-
-This phase follows the
-[output topology ownership plan](output-topology-ownership-plan.md): the
-clock belongs to the output's owner, and its scheduler tests drive that
-plan's virtual backend.
-
-Each output's `PresentationClock` ticks at its repaint deadline, ahead of the
-vblank it targets, and the compositor latches client commits there.
-
-- **The vblank grid.**
-  - Period comes from the mode's timings: pixel clock over total pixels.
-  - Phase comes from each page flip's kernel timestamp.
-  - Under variable refresh, the earliest next presentation is the last flip
-    plus the shortest interval the panel accepts.
-- **The deadline.** Repaint deadline = target vblank − (measured
-  composition cost + commit margin).
-  - Cost is the decaying maximum of recent latch-to-flip-ready times.
-  - The deadline is bounded below by one margin and above by one refresh.
-  - An idle output that takes damage before the deadline presents at the next
-    vblank.
-- **The latch.** Client commits applied before the deadline appear in that
-  frame. Later commits wait for the next one.
-- **The cursor moves on the input path.** Pointer motion that changes only
-  the cursor commits the cursor plane alone, straight from the input event,
-  as macOS's WindowServer moves the hardware cursor, without waiting for the
-  output's repaint deadline.
-  - Atomic KMS accepts one commit per CRTC in flight. While a flip is
-    pending, the newest cursor position commits as soon as that flip
-    completes, so cursor-only commits run at most once per refresh.
-  - A software cursor, drawn into the composition, follows the deadline.
-- **Dead code.** `DisplayLink`'s unused deadline, request, source, and
-  deferred states are deleted. `SubmittedOutputFrame.targetPresentationNs` is
-  read: a flip after its target records a missed frame for the output.
-
-Gate:
-
-- **Scheduler tests.** Deterministic tests with synthetic flips cover:
-  - fixed refresh;
-  - a mode change;
-  - variable refresh;
-  - a composition that overruns its deadline;
-  - two outputs at different rates;
-  - damage just before and just after a deadline;
-  - cursor motion on an idle output, which commits the cursor plane at once;
-  - cursor motion while a flip is pending, which commits the newest position
-    when the flip completes, once per refresh.
-- **Latency on hardware.** The `gpu-drm` lane and the seat checks measure
-  damage-to-flip latency below two refreshes on an idle output.
-
-## Phase 7 — FIFO and commit timing
+## Phase 6 — FIFO and commit timing
 
 The compositor implements `wp_fifo_manager_v1` and
-`wp_commit_timing_manager_v1` on the latch model of Phase 6.
+`wp_commit_timing_manager_v1` on the latch model of Phase 5.
 
 - **Third-party clients.**
   - A commit carrying `wait_barrier` waits until a presentation of an output
@@ -429,7 +654,7 @@ Gate: conformance and hostile-client tests covering:
 - destruction mid-queue;
 - a Nucleus client's early frame presenting at its target.
 
-## Phase 8 — The durable contract
+## Phase 7 — The durable contract
 
 - **Runtime architecture.** The
   [runtime architecture](nucleus-runtime-architecture.md) replaces its
