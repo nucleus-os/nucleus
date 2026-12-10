@@ -711,8 +711,10 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	// A task this host executes under toolchains that differ from the
 	// declared ones is keyed by this host's from the start: a product built
 	// with the declared toolchains is not its result, and its consumers
-	// compiled here could not load it.
-	if p.runsHere(t.Role) && !p.awaited(t) && !p.Publish && !p.Reproduce {
+	// compiled here could not load it. A CI job holds the planning job's
+	// keys instead: it installs the declared toolchains before it executes
+	// anything, and plans before installing them.
+	if p.runsHere(t.Role) && !p.awaited(t) && !p.Publish && !p.Reproduce && p.Expect == nil {
 		observed, differences, err := p.observe(ctx, t, inputs.Tools)
 		if err != nil {
 			return result, err

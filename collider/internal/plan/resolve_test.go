@@ -82,6 +82,11 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	if local, err := withPublished(Options{}); err != nil || local.State != StateExecuted || !local.Local || executions != 1 {
 		t.Fatalf("a differing host took the declared product: %+v, %v, %d executions", local, err, executions)
 	}
+	// A CI job carries the planning job's keys and installs the declared
+	// toolchains before executing, so it takes the declared product.
+	if hit, err := withPublished(Options{Expect: map[string]string{}}); err != nil || hit.State != StateHit || hit.Local || executions != 1 {
+		t.Fatalf("a CI job planning before its toolchain install: %+v, %v, %d executions", hit, err, executions)
+	}
 	executions = 0
 	if err := os.RemoveAll(os.Getenv("XDG_CACHE_HOME")); err != nil {
 		t.Fatal(err)
