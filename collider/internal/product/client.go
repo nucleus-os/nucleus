@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -86,17 +87,28 @@ func retryAfter(value string) (time.Duration, bool) {
 }
 
 // whileTransient repeats a registry write while the registry refuses it for
-// its rate limit or fails it with a server error, such as GHCR's gateway
-// timeouts. The client's transport cannot replay a streamed request body, so
-// an upload starts over here instead; every write is content-addressed, so
-// repeating one is harmless.
+// its rate limit, fails it with a server error, such as GHCR's gateway
+// timeouts, or never answers it, as when it refuses an HTTP/2 stream or drops
+// the connection. The client's transport cannot replay a streamed request
+// body, so an upload starts over here instead; every write is
+// content-addressed, so repeating one is harmless.
+// transient reports whether a registry write failed for a reason a repeat
+// can overcome: a 429 or 5xx response, or a request that got no response.
+func transient(err error) bool {
+	var response *errcode.ErrorResponse
+	if errors.As(err, &response) {
+		return response.StatusCode == http.StatusTooManyRequests ||
+			response.StatusCode >= http.StatusInternalServerError
+	}
+	var request *url.Error
+	return errors.As(err, &request) && !errors.Is(err, context.Canceled) &&
+		!errors.Is(err, context.DeadlineExceeded)
+}
+
 func whileTransient(ctx context.Context, write func() error) error {
 	for attempt := 0; ; attempt++ {
 		err := write()
-		var response *errcode.ErrorResponse
-		transient := errors.As(err, &response) &&
-			(response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError)
-		if !transient || attempt == registryPolicy.MaxRetry {
+		if !transient(err) || ctx.Err() != nil || attempt == registryPolicy.MaxRetry {
 			return err
 		}
 		timer := time.NewTimer(min(exponential(attempt, nil), registryPolicy.MaxWait))

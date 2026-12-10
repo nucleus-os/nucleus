@@ -2,9 +2,11 @@ package product
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,9 +70,11 @@ func TestClientRetriesRateLimitedWrites(t *testing.T) {
 // of their body, as a registry that refuses or drops a write would.
 type refusingTarget struct {
 	oras.Target
-	status   int
-	refusals int
-	pushed   string
+	status int
+	// transport, when set, fails the upload without a response instead.
+	transport error
+	refusals  int
+	pushed    string
 }
 
 func (target *refusingTarget) Push(_ context.Context, _ oci.Descriptor, content io.Reader) error {
@@ -81,6 +85,9 @@ func (target *refusingTarget) Push(_ context.Context, _ oci.Descriptor, content 
 	if target.refusals > 0 {
 		target.refusals--
 		io.CopyN(io.Discard, content, 3)
+		if target.transport != nil {
+			return &url.Error{Op: "Put", URL: "https://ghcr.io/v2/blobs/upload", Err: target.transport}
+		}
 		return &errcode.ErrorResponse{StatusCode: target.status}
 	}
 	data, err := io.ReadAll(content)
@@ -88,8 +95,8 @@ func (target *refusingTarget) Push(_ context.Context, _ oci.Descriptor, content 
 	return err
 }
 
-// An upload the registry rate-limits or fails with a server error starts
-// over; one it rejects outright fails.
+// An upload the registry rate-limits, fails with a server error, or never
+// answers starts over; one it rejects outright or the caller cancels fails.
 func TestRefusedUploadsStartOver(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "out")
 	if err := os.WriteFile(path, []byte("payload"), 0644); err != nil {
@@ -104,6 +111,19 @@ func TestRefusedUploadsStartOver(t *testing.T) {
 		if target.refusals != 0 || target.pushed != "payload" {
 			t.Fatalf("status %d: pushed %q with %d refusals left", status, target.pushed, target.refusals)
 		}
+	}
+	// GHCR refusing an HTTP/2 stream mid-upload: the transport cannot replay
+	// the body, and no response came.
+	refused := &refusingTarget{
+		transport: errors.New("http2: Transport: cannot retry err [stream error: stream ID 813; REFUSED_STREAM; received from peer] after Request.Body was written"),
+		refusals:  2,
+	}
+	if _, err := pushFile(context.Background(), refused, output); err != nil || refused.pushed != "payload" {
+		t.Fatalf("a refused stream: %v, pushed %q", err, refused.pushed)
+	}
+	cancelled := &refusingTarget{transport: context.Canceled, refusals: 1}
+	if _, err := pushFile(context.Background(), cancelled, output); err == nil {
+		t.Fatal("a cancelled upload was repeated until it succeeded")
 	}
 	rejecting := &refusingTarget{status: http.StatusForbidden, refusals: 1}
 	if _, err := pushFile(context.Background(), rejecting, output); err == nil {
