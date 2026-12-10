@@ -192,6 +192,8 @@ The launcher owns XDG roots, the private runtime directory, private session bus,
 
 The configuration service, which the session process hosts, is the only reader/writer of the user desktop JSON document. It validates `NucleusConfiguration` and publishes typed render-server and shell projections with epoch/generation identity. Invalid reloads preserve the last valid generation.
 
+The session process also serves the control socket that `nucleus msg` connects to. It accepts only the user's own user ID, answers configuration requests from the hosted configuration, and forwards render-server requests over its channel to the current compositor. Replacing the configuration requires the elevated capability the session grants the shell, presented as a descriptor and compared by identity.
+
 ## Product identity
 
 Each deployable name has one definition, and every producer and consumer reads

@@ -85,7 +85,7 @@ private func run() throws -> Int32 {
         try writeText(
             "valid",
             to: directory + "/shell-policy-endpoint-\(getpid())")
-    case .supervisor, .controlService:
+    case .supervisor:
         throw ConfigurationChannelFailure.unexpectedPublication
     }
     defer {
@@ -116,7 +116,7 @@ private func run() throws -> Int32 {
         guard case .some = publication.shellConfiguration else {
             throw ConfigurationChannelFailure.unexpectedPublication
         }
-    case .supervisor, .controlService:
+    case .supervisor:
         throw ConfigurationChannelFailure.unexpectedPublication
     }
     try configurationChannel.acknowledge(publication)

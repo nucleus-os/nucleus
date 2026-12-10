@@ -1,6 +1,6 @@
 # Session consolidation plan
 
-Status: active. Phase 3 is next.
+Status: active. Phase 4 is next.
 
 ## Invariant
 
@@ -38,18 +38,13 @@ boundary that only separates responsibilities is a module boundary instead.
 
 `nucleus-session`, a 374-line Bash launcher, builds the environment and runs
 `NucleusSessionSupervisor` under `dbus-run-session`. The supervisor hosts the
-session's configuration (Phase 2) and starts three children:
-`NucleusControlService`, the compositor, and the shell. It relaunches the
-shell when the shell exits and the compositor and shell when the compositor
-exits, and ends the session when either exits again within its relaunch
-window (Phase 1). When the control service exits, the session ends. The
-control service is a broker that owns no state: it routes `nucleus msg`
-requests to the supervisor's configuration or to the compositor. `nucleus`
-is its own executable, `NucleusControlCLI`. The shell starts
-`NucleusShellPamHelper` for each authentication.
-
-The supervisor runs on the main run loop; the control service runs
-`LinuxHostReactor`.
+session's configuration (Phase 2) and its control socket (Phase 3), and
+starts two children: the compositor and the shell. It relaunches the shell
+when the shell exits and the compositor and shell when the compositor exits,
+and ends the session when either exits again within its relaunch window
+(Phase 1). `nucleus` is its own executable, `NucleusControlCLI`, and
+`nucleus-session-validate` is a second Bash script beside the launcher. The
+shell starts `NucleusShellPamHelper` for each authentication.
 
 ## Phase 1 — Run the supervisor on the main run loop (complete)
 
@@ -136,7 +131,40 @@ relaunched compositor and a relaunched shell each receive the current
 generation; and a configuration edit reaches both children without
 relaunching either.
 
-## Phase 3 — Serve the control socket from the session process
+## Phase 3 — Serve the control socket from the session process (complete)
+
+Achieved:
+
+- **Hosted control.** `SessionControlHost` in the `NucleusControlService`
+  library binds the socket, accepts only the user's own user ID, and owns
+  the clients, the compositor's control channel, and the elevated
+  capability. It is served from the supervisor's reactor wait beside the
+  configuration host and waits no longer than the deadline of the request
+  the compositor has not answered. Configuration requests are calls on the
+  configuration host, so the control path has no configuration channel at
+  all; a relaunched compositor's control channel replaces its predecessor's
+  through `attachRenderServer`. `ControlRouting` stays in the library with
+  its unit tests, which the supervisor links.
+- **Deleted.** `NucleusControlServiceExecutable` and its process loop, the
+  `controlService` role, `controlServiceReady` and the five control-service
+  failure reasons, the `--control-service` argument, and
+  `SupervisorAttachmentChannel` with its attachment roles.
+
+Gate evidence: the supervisor acceptance and control routing tests pass.
+
+- `everyMessageSubcommandKeepsItsOutput` runs every `nucleus msg`
+  subcommand, its argument errors, and a reload of a document that does not
+  parse against a fixture session, and pins each exit code and output. Its
+  complete 655-line transcript, including the full `config` and `binds`
+  bodies, is byte-identical between this build and the previous build's
+  separate control service.
+- `malformedAndUnauthorizedPeersCannotDisruptTheBroker` refuses a
+  replacement without a capability and one presenting an unrelated
+  descriptor; with the identity comparison broken, the second fails.
+- `compositorExitReattachesANewRenderOwner` gets `outputs` answered by the
+  relaunched compositor over the same socket.
+
+Plan:
 
 The supervisor binds the control socket, which still accepts only the user's
 own user ID, and answers configuration requests itself and render-server

@@ -8,8 +8,8 @@ private enum HostFailure: Error {
 }
 
 /// The session's configuration: the active generation, the watch on the
-/// configuration document, and the endpoints of the subscribers and control
-/// client it publishes to.
+/// configuration document, and the endpoints of the subscribers it publishes
+/// to. The session's control socket calls `answerControlRequest(_:)`.
 ///
 /// It runs on the session process's main actor and has no loop of its own:
 /// the session merges `interests` into its reactor wait and hands every event
@@ -60,16 +60,10 @@ package final class SessionConfigurationHost {
     package var snapshot: ConfigurationServiceSnapshot { state.snapshot }
 
     /// Serve `capability` over `descriptor`, which the host takes, replacing
-    /// and closing the endpoint that served it before. A control endpoint is
-    /// told the current generation at once.
+    /// and closing the endpoint that served it before.
     package func attach(_ capability: ConfigurationCapability, descriptor: Int32) {
         if let previous = endpoints[capability] { _ = close(previous.descriptor) }
         endpoints[capability] = Endpoint(descriptor: descriptor, token: takeToken())
-        if capability == .control {
-            try? send(
-                .ready(epoch: state.snapshot.epoch, generation: state.snapshot.generation),
-                to: .control)
-        }
     }
 
     /// What the host waits on: its endpoints and the configuration watch.
@@ -157,6 +151,14 @@ package final class SessionConfigurationHost {
         publish(update)
     }
 
+    /// Answer a request from the session's control socket. Control holds no
+    /// channel of its own: the session calls this directly.
+    package func answerControlRequest(
+        _ request: ConfigurationSubscriptionRequest
+    ) -> ConfigurationPublication {
+        reply(to: request, from: .control)
+    }
+
     private func processRequest(for capability: ConfigurationCapability) throws {
         let bytes = try SessionChannel.receive(
             from: try descriptor(of: capability),
@@ -165,133 +167,97 @@ package final class SessionConfigurationHost {
             ConfigurationSubscriptionRequest.self,
             from: bytes)
         guard envelope.protocolVersion == SessionProtocolVersion.current else {
-            try send(
-                .rejected(
-                    epoch: state.snapshot.epoch,
-                    generation: state.snapshot.generation,
-                    reason: "unsupported protocol version"),
-                to: capability)
+            try send(rejection("unsupported protocol version"), to: capability)
             return
         }
         let request = envelope.payload
+        let response = reply(to: request, from: capability)
+        if request.operation == .subscribe, response.kind == .snapshot {
+            endpoints[capability]?.subscribed = true
+        }
+        try send(response, to: capability)
+    }
+
+    /// The one publication that answers `request` from a holder of
+    /// `capability`. A reload or replacement also publishes to subscribers.
+    private func reply(
+        to request: ConfigurationSubscriptionRequest,
+        from capability: ConfigurationCapability
+    ) -> ConfigurationPublication {
         let grantedRole = capability.subscriberRole
         switch request.operation {
         case .subscribe:
             guard let grantedRole, request.role == grantedRole else {
-                try send(
-                    .rejected(
-                        epoch: state.snapshot.epoch,
-                        generation: state.snapshot.generation,
-                        reason: "subscriber role does not match channel"),
-                    to: capability)
-                return
+                return rejection("subscriber role does not match channel")
             }
-            endpoints[capability]?.subscribed = true
-            try send(state.snapshot.publication(for: grantedRole), to: capability)
+            return state.snapshot.publication(for: grantedRole)
         case .currentSnapshot:
-            guard let grantedRole else {
-                try rejectUnauthorized(to: capability)
-                return
-            }
-            try send(state.snapshot.publication(for: grantedRole), to: capability)
+            guard let grantedRole else { return unauthorized }
+            return state.snapshot.publication(for: grantedRole)
         case .acknowledge, .reject:
             guard grantedRole != nil,
                 request.epoch == state.snapshot.epoch,
                 request.generation == state.snapshot.generation
-            else {
-                try send(
-                    .rejected(
-                        epoch: state.snapshot.epoch,
-                        generation: state.snapshot.generation,
-                        reason: "stale configuration identity"),
-                    to: capability)
-                return
-            }
-            try send(
-                .accepted(
-                    epoch: state.snapshot.epoch,
-                    generation: state.snapshot.generation),
-                to: capability)
+            else { return rejection("stale configuration identity") }
+            return .accepted(
+                epoch: state.snapshot.epoch,
+                generation: state.snapshot.generation)
         case .reload:
-            guard capability == .control, let activeFile else {
-                try rejectUnauthorized(to: capability)
-                return
-            }
+            guard capability == .control, let activeFile else { return unauthorized }
             let update = state.reload(activeFile.load())
             publish(update)
-            try sendCurrentResult(update, to: capability)
+            return currentResult(update)
         case .validate:
             guard capability == .control, let source = request.source else {
-                try rejectUnauthorized(to: capability)
-                return
+                return unauthorized
             }
-            try send(state.validate(source: source), to: capability)
+            return state.validate(source: source)
         case .replace:
             guard capability == .control, let source = request.source,
                 let activeFile
-            else {
-                try rejectUnauthorized(to: capability)
-                return
-            }
+            else { return unauthorized }
             do {
-                let update = try state.replace(
-                    source: source, activeFile: activeFile)
+                let update = try state.replace(source: source, activeFile: activeFile)
                 publish(update)
-                try sendCurrentResult(update, to: capability)
+                return currentResult(update)
             } catch {
-                try send(
-                    .rejected(
-                        epoch: state.snapshot.epoch,
-                        generation: state.snapshot.generation,
-                        reason: "replacement configuration is invalid"),
-                    to: capability)
+                return rejection("replacement configuration is invalid")
             }
         case .export:
-            guard capability == .control else {
-                try rejectUnauthorized(to: capability)
-                return
-            }
+            guard capability == .control else { return unauthorized }
             do {
-                try send(try state.export(), to: capability)
+                return try state.export()
             } catch {
-                try send(
-                    .rejected(
-                        epoch: state.snapshot.epoch,
-                        generation: state.snapshot.generation,
-                        reason: "configuration export failed"),
-                    to: capability)
+                return rejection("configuration export failed")
             }
         }
     }
 
-    private func sendCurrentResult(
-        _ update: ConfigurationServiceUpdate,
-        to capability: ConfigurationCapability
-    ) throws {
+    private func currentResult(
+        _ update: ConfigurationServiceUpdate
+    ) -> ConfigurationPublication {
         switch update {
         case .diagnostics(let diagnostics), .unchanged(let diagnostics):
-            try send(
-                .validated(
-                    epoch: state.snapshot.epoch,
-                    generation: state.snapshot.generation,
-                    diagnostics: diagnostics),
-                to: capability)
+            .validated(
+                epoch: state.snapshot.epoch,
+                generation: state.snapshot.generation,
+                diagnostics: diagnostics)
         case .adopted:
-            try send(
-                .accepted(
-                    epoch: state.snapshot.epoch,
-                    generation: state.snapshot.generation),
-                to: capability)
+            .accepted(
+                epoch: state.snapshot.epoch,
+                generation: state.snapshot.generation)
         }
     }
 
-    private func rejectUnauthorized(to capability: ConfigurationCapability) throws {
-        try send(
-            .rejected(
-                epoch: state.snapshot.epoch,
-                generation: state.snapshot.generation,
-                reason: "operation is not granted by this channel"),
-            to: capability)
+    private var unauthorized: ConfigurationPublication {
+        rejection("operation is not granted by this channel")
+    }
+
+    private func rejection(_ reason: String) -> ConfigurationPublication {
+        .rejected(
+            epoch: state.snapshot.epoch,
+            generation: state.snapshot.generation,
+            reason: reason)
     }
 
     private func publish(_ update: ConfigurationServiceUpdate) {

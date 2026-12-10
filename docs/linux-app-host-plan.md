@@ -12,7 +12,7 @@ and external images behave as they do on macOS.
 
 The main actor is the main thread, as it is under AppKit. Every Nucleus process
 on Linux that runs the main actor (an application, the shell, the compositor,
-the control service) enters it through `LinuxMainRunLoop`, which services
+the session supervisor) enters it through `LinuxMainRunLoop`, which services
 libdispatch's main queue on the main thread through the run-loop interface
 CoreFoundation uses. None calls `dispatchMain()`, which on Linux parks the
 main thread and lets worker threads drain the main queue, so consecutive main

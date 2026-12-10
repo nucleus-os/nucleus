@@ -31,7 +31,6 @@ var executables = []executable{
 	{"NucleusShell", "bin/NucleusShell"},
 	{"NucleusControlCLI", "bin/nucleus"},
 	{"NucleusSessionSupervisor", "libexec/NucleusSessionSupervisor"},
-	{"NucleusControlServiceExecutable", "libexec/NucleusControlService"},
 	{"NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
 }
 

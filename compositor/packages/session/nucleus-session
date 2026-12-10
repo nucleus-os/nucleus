@@ -348,7 +348,6 @@ if [ ! -x "$session_supervisor" ]; then
   exit 127
 fi
 supervisor_arguments=(
-  --control-service "$session_libexec_dir/NucleusControlService"
   --shell "$session_bin_dir/NucleusShell"
 )
 if [ -n "$status_file" ]; then

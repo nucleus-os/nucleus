@@ -8,12 +8,12 @@ package enum ControlRoute: Equatable, Sendable {
     case unauthorized
 }
 
-/// Pure request classification. The broker owns no session state; it only
-/// maps the public vocabulary onto capability-scoped owner channels.
+/// Pure request classification: maps the public vocabulary onto the
+/// session's configuration and the compositor's control channel.
 package enum ControlRouting {
     package static func route(
         _ request: ControlRequest,
-        configurationAvailability: ControlOwnerAvailability,
+        configurationVersion: String,
         renderServerAvailability: ControlOwnerAvailability,
         hasElevatedCapability: Bool
     ) -> ControlRoute {
@@ -22,25 +22,18 @@ package enum ControlRouting {
             return .local(
                 .version(
                     ControlVersionInfo(
-                        configurationService: configurationAvailability,
+                        configurationService: ControlOwnerAvailability(
+                            available: true, version: configurationVersion),
                         renderServer: renderServerAvailability)))
         case .configuration, .exportConfiguration:
-            return configurationAvailability.available
-                ? .configuration(.export)
-                : unavailable
+            return .configuration(.export)
         case .reloadConfiguration:
-            return configurationAvailability.available
-                ? .configuration(.reload)
-                : unavailable
+            return .configuration(.reload)
         case .validateConfiguration(let source):
-            return configurationAvailability.available
-                ? .configuration(.validate(source: source))
-                : unavailable
+            return .configuration(.validate(source: source))
         case .replaceConfiguration(let source):
             guard hasElevatedCapability else { return .unauthorized }
-            return configurationAvailability.available
-                ? .configuration(.replace(source: source))
-                : unavailable
+            return .configuration(.replace(source: source))
         case .outputs:
             return renderServerAvailability.available
                 ? .renderServer(.outputs)

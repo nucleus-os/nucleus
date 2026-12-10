@@ -9,7 +9,6 @@ import Testing
 private final class SupervisorFixture {
     let directory: URL
     let supervisor: URL
-    let controlService: URL
     let controlCLI: URL
     let child: URL
     let statusFile: URL
@@ -23,12 +22,9 @@ private final class SupervisorFixture {
         let supervisor = products.appendingPathComponent(
             "NucleusSessionSupervisor")
         let child = products.appendingPathComponent("NucleusSessionFixture")
-        let controlService = products.appendingPathComponent(
-            "NucleusControlService")
         let controlCLI = products.appendingPathComponent("nucleus")
         guard FileManager.default.isExecutableFile(atPath: supervisor.path),
             FileManager.default.isExecutableFile(atPath: child.path),
-            FileManager.default.isExecutableFile(atPath: controlService.path),
             FileManager.default.isExecutableFile(atPath: controlCLI.path)
         else {
             throw CocoaError(.fileNoSuchFile)
@@ -41,7 +37,6 @@ private final class SupervisorFixture {
             withIntermediateDirectories: true)
         self.directory = directory
         self.supervisor = supervisor
-        self.controlService = controlService
         self.controlCLI = controlCLI
         self.child = child
         self.statusFile = directory.appendingPathComponent("status")
@@ -64,7 +59,6 @@ private final class SupervisorFixture {
                 "--status-file", statusFile.path,
             ] + configurationArguments + [
                 "--startup-timeout-seconds", String(startupTimeoutSeconds),
-                "--control-service", controlService.path,
                 "--shell", child.path,
                 "--", child.path,
             ]
@@ -425,6 +419,13 @@ private func processIsGone(_ processID: pid_t) -> Bool {
                     ControlFailure(
                         code: .unauthorized,
                         message: "request requires an elevated capability")))
+        #expect(
+            try client.send(
+                .replaceConfiguration("{}"), capabilityDescriptor: duplicate)
+                == .error(
+                    ControlFailure(
+                        code: .unauthorized,
+                        message: "elevated capability was not granted")))
         guard case .version = try client.send(.version) else {
             Issue.record("broker stopped after invalid peer traffic")
             return
@@ -475,6 +476,125 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(action.status == 0)
         #expect(action.stdout.isEmpty)
     }
+
+    /// Every `nucleus msg` subcommand's exit code and output, which scripts
+    /// depend on. The bodies of `config` and `binds` follow the defaults, so
+    /// they are checked by content; the test prints the complete transcript
+    /// between markers so two builds can be compared byte for byte.
+    @Test func everyMessageSubcommandKeepsItsOutput() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        try fixture.writeConfiguration(#"{"input":{"keyboard":{"repeat_rate":51}}}"#)
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+
+        var transcript = ""
+        var complete = ""
+        func record(_ arguments: [String]) throws {
+            let result = try fixture.runCLI(["msg"] + arguments)
+            let command =
+                "$ nucleus msg \(arguments.joined(separator: " "))\n"
+                + "status \(result.status)\n"
+            complete += command + "stdout:\n\(result.stdout)stderr:\n\(result.stderr)"
+            switch arguments.first {
+            case "config":
+                #expect(result.stdout.contains(#""repeat_rate" : 51"#))
+                #expect(result.stdout.hasPrefix("{\n") && result.stdout.hasSuffix("}\n"))
+                transcript += command + "stdout: canonical configuration\n"
+            case "binds":
+                #expect(result.stdout.hasPrefix("Super+T\tlaunch\n"))
+                #expect(result.stdout.contains("Ctrl+Alt+Left\ttile\n"))
+                transcript += command + "stdout: active bindings\n"
+            default:
+                transcript += command + "stdout:\n\(result.stdout)"
+            }
+            transcript += "stderr:\n\(result.stderr)"
+        }
+        for arguments in [
+            [], ["version"], ["config"], ["reload"], ["outputs"], ["binds"],
+            ["close-window"], ["workspace", "2"], ["workspace", "0"],
+            ["move-to-workspace", "3"], ["tile", "left"], ["tile", "sideways"],
+        ] {
+            try record(arguments)
+        }
+        try fixture.writeConfiguration("{")
+        try record(["reload"])
+        try record(["config"])
+        print("BEGIN MESSAGE TRANSCRIPT\n\(complete)END MESSAGE TRANSCRIPT")
+        #expect(transcript == Self.messageTranscript, "\(transcript)")
+    }
+
+    private static let messageTranscript = """
+        $ nucleus msg 
+        status 0
+        stdout:
+        control 2; render fixture-render-server 1
+        stderr:
+        $ nucleus msg version
+        status 0
+        stdout:
+        control 2; render fixture-render-server 1
+        stderr:
+        $ nucleus msg config
+        status 0
+        stdout: canonical configuration
+        stderr:
+        $ nucleus msg reload
+        status 0
+        stdout:
+        stderr:
+        $ nucleus msg outputs
+        status 0
+        stdout:
+        fixture-output\t1920x1080@60.0Hz\tscale 1.0\tat 0,0
+        stderr:
+        $ nucleus msg binds
+        status 0
+        stdout: active bindings
+        stderr:
+        $ nucleus msg close-window
+        status 0
+        stdout:
+        stderr:
+        $ nucleus msg workspace 2
+        status 0
+        stdout:
+        stderr:
+        $ nucleus msg workspace 0
+        status 64
+        stdout:
+        stderr:
+        Error: workspace index is 1-based; got 0
+        Usage: nucleus msg workspace <index>
+          See 'nucleus msg workspace --help' for more information.
+        $ nucleus msg move-to-workspace 3
+        status 0
+        stdout:
+        stderr:
+        $ nucleus msg tile left
+        status 0
+        stdout:
+        stderr:
+        $ nucleus msg tile sideways
+        status 64
+        stdout:
+        stderr:
+        Error: unknown direction 'sideways'; expected one of left, right, top, \
+        bottom, top-left, top-right, bottom-left, bottom-right, maximize
+        Usage: nucleus <subcommand>
+          See 'nucleus --help' for more information.
+        $ nucleus msg reload
+        status 0
+        stdout:
+        unclosed '{'
+        stderr:
+        $ nucleus msg config
+        status 0
+        stdout: canonical configuration
+        stderr:
+
+        """
 
     @Test func shellExitRestartsTheShellWithoutReplacingTheBroker()
         throws
@@ -562,6 +682,15 @@ private func processIsGone(_ processID: pid_t) -> Bool {
             return
         }
         #expect(version.renderServer.available)
+        guard
+            case .outputs(let outputs) = try ControlClient(
+                path: fixture.controlSocketPath
+            ).send(.outputs)
+        else {
+            Issue.record("the relaunched compositor did not answer")
+            return
+        }
+        #expect(outputs.outputs.map(\.name) == ["fixture-output"])
     }
 
     @Test func anEditReachesBothChildrenWithoutARelaunch() throws {

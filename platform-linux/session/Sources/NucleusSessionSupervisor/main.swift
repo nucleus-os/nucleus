@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 import NucleusConfigService
+import NucleusControlService
 import NucleusDiagnostics
 import NucleusLinuxReactor
 import NucleusLinuxSessionC
@@ -43,7 +44,6 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
 private struct SupervisorArguments {
     var statusFile: String?
     var configuration: SessionConfiguration
-    var controlService: String
     var shell: String
     var compositor: [String]
     var startupTimeoutMilliseconds: Int32 = 30_000
@@ -64,7 +64,6 @@ private struct SupervisorArguments {
             }
             return arguments[index + 1]
         }
-        var controlService: String?
         var shell: String?
         var startupTimeoutMilliseconds: Int32 = 30_000
         var index = 1
@@ -82,12 +81,6 @@ private struct SupervisorArguments {
                 }
                 index += 1
                 shell = arguments[index]
-            case "--control-service":
-                guard index + 1 < arguments.count else {
-                    throw SupervisorFailure.usage(Self.usage)
-                }
-                index += 1
-                controlService = arguments[index]
             case "--output-scale":
                 guard let scale = Double(try value(after: index)) else {
                     throw SupervisorFailure.usage("--output-scale must be a number")
@@ -122,8 +115,7 @@ private struct SupervisorArguments {
                 startupTimeoutMilliseconds = seconds * 1_000
             case "--":
                 let compositor = Array(arguments.dropFirst(index + 1))
-                guard let controlService, !controlService.isEmpty,
-                    let shell, !shell.isEmpty, !compositor.isEmpty
+                guard let shell, !shell.isEmpty, !compositor.isEmpty
                 else {
                     throw SupervisorFailure.usage(Self.usage)
                 }
@@ -144,7 +136,6 @@ private struct SupervisorArguments {
                 return SupervisorArguments(
                     statusFile: statusFile,
                     configuration: configuration,
-                    controlService: controlService,
                     shell: shell,
                     compositor: compositor,
                     startupTimeoutMilliseconds: startupTimeoutMilliseconds)
@@ -159,7 +150,7 @@ private struct SupervisorArguments {
     }
 
     static let usage = """
-        usage: nucleus-session-supervisor [--status-file PATH] [SESSION OPTIONS] [--startup-timeout-seconds N] --control-service PATH --shell PATH -- COMMAND [ARGS...]
+        usage: nucleus-session-supervisor [--status-file PATH] [SESSION OPTIONS] [--startup-timeout-seconds N] --shell PATH -- COMMAND [ARGS...]
 
         session options:
           --output-scale N
@@ -320,12 +311,8 @@ private final class SessionSupervisor {
     private static let childReadinessDescriptor: Int32 = 198
     private static let childConfigurationDescriptor: Int32 = 197
     private static let childConfigurationChannelDescriptor: Int32 = 196
-    private static let controlServiceConfigDescriptor: Int32 = 196
-    private static let controlServiceRenderDescriptor: Int32 = 195
-    private static let controlServiceElevatedDescriptor: Int32 = 194
     private static let renderServerControlDescriptor: Int32 = 195
     private static let shellControlCapabilityDescriptor: Int32 = 195
-    private static let serviceAttachmentDescriptor: Int32 = 193
     private static let compositorShellPolicyAttachmentDescriptor: Int32 = 193
     private static let shellPolicyDescriptor: Int32 = 193
     private static let shellWaylandDescriptor: Int32 = 194
@@ -335,9 +322,10 @@ private final class SessionSupervisor {
     private let signalDescriptor: Int32
     private let reactor: LinuxHostReactor
     /// The session's configuration, which the supervisor publishes to the
-    /// compositor, the shell, and the control service.
+    /// compositor and the shell and answers control requests from.
     private let configurationHost = SessionConfigurationHost()
-    private var controlSocketPath: String?
+    /// The session's control socket, bound once the runtime directory exists.
+    private var controlHost: SessionControlHost?
     private var lastRelaunchNanoseconds: [SessionProcessRole: UInt64] = [:]
     private var nextChildSerial: UInt64 = 2
     /// Whether the session completed its first startup; exits after it are
@@ -385,10 +373,8 @@ private final class SessionSupervisor {
             }
             let renderConfigurationPair = try SessionChannel.socketPair()
             let shellConfigurationPair = try SessionChannel.socketPair()
-            let controlConfigurationPair = try SessionChannel.socketPair()
             let renderControlPair = try SessionChannel.socketPair()
             let elevatedPair = try SessionChannel.socketPair()
-            let controlAttachmentPair = try SessionChannel.socketPair()
             let shellPolicyAttachmentPair = try SessionChannel.socketPair()
             let elevatedAuthority = dup(elevatedPair.0)
             let shellElevatedCapability = dup(elevatedPair.0)
@@ -401,48 +387,14 @@ private final class SessionSupervisor {
             configurationHost.attach(
                 .renderServerSubscriber, descriptor: renderConfigurationPair.0)
             configurationHost.attach(.shellSubscriber, descriptor: shellConfigurationPair.0)
-            configurationHost.attach(.control, descriptor: controlConfigurationPair.0)
-            let controlAttachments = SupervisorAttachmentChannel(
-                owning: controlAttachmentPair.1)
             var shellPolicyAttachments = ShellPolicyAttachmentChannel(
                 owning: shellPolicyAttachmentPair.1)
-            let socketDirectory = try createControlSocketDirectory()
-            controlSocketPath = socketDirectory + "/control.sock"
-            let controlService = try spawn(
-                role: .controlService,
-                command: [
-                    arguments.controlService,
-                    "--nucleus-control-socket-directory",
-                    socketDirectory,
-                ],
-                inheritedDescriptors: [
-                    InheritedDescriptor(
-                        source: controlConfigurationPair.1,
-                        target: Self.controlServiceConfigDescriptor,
-                        argument: "--nucleus-control-config-fd"),
-                    InheritedDescriptor(
-                        source: renderControlPair.0,
-                        target: Self.controlServiceRenderDescriptor,
-                        argument:
-                            RenderServerControlChannel.descriptorArgument),
-                    InheritedDescriptor(
-                        source: elevatedPair.0,
-                        target: Self.controlServiceElevatedDescriptor,
-                        argument: "--nucleus-control-elevated-fd"),
-                    InheritedDescriptor(
-                        source: controlAttachmentPair.0,
-                        target: Self.serviceAttachmentDescriptor,
-                        argument:
-                            SupervisorAttachmentChannel.descriptorArgument),
-                ],
-                sendsSessionConfiguration: false)
-            children.append(controlService)
-            let controlReady = try await waitForReadiness(
-                controlService,
-                milestone: .controlServiceReady,
-                monitoring: children)
-            try statusPublisher.publish(controlReady)
-            log("control service ready pid=\(controlService.processID)")
+            let controlHost = try SessionControlHost(
+                socketDirectory: try createControlSocketDirectory(),
+                configuration: configurationHost,
+                elevatedCapability: elevatedPair.0)
+            self.controlHost = controlHost
+            controlHost.attachRenderServer(renderControlPair.0)
 
             var compositor = try spawn(
                 role: .compositor,
@@ -487,20 +439,9 @@ private final class SessionSupervisor {
             log("shell ready pid=\(shell.processID)")
             sessionReady = true
             while true {
-                children = [controlService, compositor, shell]
+                children = [compositor, shell]
                 let unexpectedExit = try await waitForSessionExit(children)
                 switch unexpectedExit.role {
-                case .controlService:
-                    try statusPublisher.publish(
-                        SessionReadinessMessage(
-                            role: .supervisor,
-                            milestone: .failed,
-                            detail: SessionFailureReason
-                                .controlServiceExitedAfterReady.rawValue))
-                    revokePublicControlAccess()
-                    await terminate([compositor, shell])
-                    return unexpectedExit.status == 0
-                        ? 1 : unexpectedExit.status
                 case .compositor:
                     try noteRelaunch(of: .compositor)
                     log("render server exited; replacing owner")
@@ -508,7 +449,7 @@ private final class SessionSupervisor {
                     // configuration channels belong to the new render-server
                     // generation. Its Wayland connection is ordinary.
                     await terminate([shell])
-                    children = [controlService]
+                    children = []
                     let configPair = try SessionChannel.socketPair()
                     configurationHost.attach(
                         .renderServerSubscriber, descriptor: configPair.0)
@@ -516,10 +457,7 @@ private final class SessionSupervisor {
                     configurationHost.attach(
                         .shellSubscriber, descriptor: shellConfigPair.0)
                     let controlPair = try SessionChannel.socketPair()
-                    try controlAttachments.send(
-                        role: .renderServerControl,
-                        descriptor: controlPair.0)
-                    _ = close(controlPair.0)
+                    controlHost.attachRenderServer(controlPair.0)
                     let attachmentPair = try SessionChannel.socketPair()
                     shellPolicyAttachments = ShellPolicyAttachmentChannel(
                         owning: attachmentPair.1)
@@ -547,7 +485,7 @@ private final class SessionSupervisor {
                                     ShellPolicyAttachmentChannel
                                     .descriptorArgument),
                         ])
-                    children = [controlService, compositor]
+                    children = [compositor]
                     let ready = try await waitForReadiness(
                         compositor,
                         milestone: .compositorReady,
@@ -563,7 +501,7 @@ private final class SessionSupervisor {
                         elevatedDescriptor: capability,
                         attachments: shellPolicyAttachments)
                     children = [
-                        controlService, compositor, shell,
+                        compositor, shell,
                     ]
                     let shellReady = try await waitForReadiness(
                         shell,
@@ -585,13 +523,13 @@ private final class SessionSupervisor {
                         elevatedDescriptor: capability,
                         attachments: shellPolicyAttachments)
                     children = [
-                        controlService, compositor, shell,
+                        compositor, shell,
                     ]
                     let ready = try await waitForReadiness(
                         shell,
                         milestone: .shellReady,
                         monitoring: [
-                            controlService, compositor, shell,
+                            compositor, shell,
                         ])
                     try statusPublisher.publish(ready)
                 case .supervisor:
@@ -658,26 +596,18 @@ private final class SessionSupervisor {
             return .compositorExitedBeforeReady
         case .childExited(.shell, _):
             return .shellExitedBeforeReady
-        case .childExited(.controlService, _):
-            return .controlServiceExitedBeforeReady
         case .readinessClosed(.compositor):
             return .compositorReadinessClosed
         case .readinessClosed(.shell):
             return .shellReadinessClosed
-        case .readinessClosed(.controlService):
-            return .controlServiceReadinessClosed
         case .invalidReadiness(.compositor):
             return .compositorReadinessInvalid
         case .invalidReadiness(.shell):
             return .shellReadinessInvalid
-        case .invalidReadiness(.controlService):
-            return .controlServiceReadinessInvalid
         case .startupTimedOut(.compositor):
             return .compositorStartupTimedOut
         case .startupTimedOut(.shell):
             return .shellStartupTimedOut
-        case .startupTimedOut(.controlService):
-            return .controlServiceStartupTimedOut
         case .usage, .system, .channel, .interrupted,
             .childExited(.supervisor, _),
             .readinessClosed(.supervisor),
@@ -766,7 +696,7 @@ private final class SessionSupervisor {
             runtime.hasPrefix("/"), !runtime.isEmpty
         else {
             throw SupervisorFailure.usage(
-                "XDG_RUNTIME_DIR is required for the control service")
+                "XDG_RUNTIME_DIR is required for the control socket")
         }
         if environment["NUCLEUS_SESSION_RUNTIME_DIR"] == runtime {
             return runtime
@@ -1019,7 +949,8 @@ private final class SessionSupervisor {
         return nextChildSerial
     }
 
-    /// Wait on the main actor, serving the configuration host meanwhile, for
+    /// Wait on the main actor, serving the configuration and control hosts
+    /// meanwhile, for
     /// the first of: a session signal,
     /// `readiness`'s channel holding a message, a child of `children`
     /// exiting, the channel closing, or `deadline` passing. A child that
@@ -1053,17 +984,23 @@ private final class SessionSupervisor {
         while true {
             let now = Self.monotonicNanoseconds()
             if let deadline, now >= deadline { return .deadline }
-            let timeout = [deadline.map { $0 - now }, configurationHost.wakeAfterNanoseconds]
-                .compactMap { $0 }.min()
+            let hostInterests = configurationHost.interests + (controlHost?.interests ?? [])
+            let timeout = [
+                deadline.map { $0 - now },
+                configurationHost.wakeAfterNanoseconds,
+                controlHost?.wakeAfterNanoseconds,
+            ].compactMap { $0 }.min()
             let batch: LinuxReactorBatch
             do {
                 batch = try await reactor.wait(
-                    interests: interests + configurationHost.interests,
+                    interests: interests + hostInterests,
                     timeoutNanoseconds: timeout)
             } catch {
                 throw SupervisorFailure.system("session wait: \(error)", EIO)
             }
-            for event in batch.events { configurationHost.handle(event) }
+            for event in batch.events {
+                if !configurationHost.handle(event) { controlHost?.handle(event) }
+            }
             if let signal = drainSignals().first(where: {
                 $0 == SIGINT || $0 == SIGTERM || $0 == SIGHUP
             }) {
@@ -1186,17 +1123,8 @@ private final class SessionSupervisor {
     }
 
     private func terminateSession(_ children: [SupervisedChild]) async {
-        revokePublicControlAccess()
-        let control = children.filter { $0.role == .controlService }
-        await terminate(children.filter { $0.role != .controlService })
-        await terminate(control)
-    }
-
-    private func revokePublicControlAccess() {
-        guard let controlSocketPath else { return }
-        if unsafe unlink(controlSocketPath) != 0, errno != ENOENT {
-            log("failed to revoke public control socket: errno \(errno)")
-        }
+        controlHost?.revokePublicAccess()
+        await terminate(children)
     }
 
     private static func monotonicNanoseconds() -> UInt64 {

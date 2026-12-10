@@ -1,6 +1,4 @@
-import Glibc
 import NucleusControlProtocol
-import NucleusIPCTransport
 import NucleusSessionProtocol
 import Testing
 
@@ -10,7 +8,7 @@ import Testing
     @Test func unavailableOwnersProduceStableTypedFailure() {
         let route = ControlRouting.route(
             .outputs,
-            configurationAvailability: .init(available: true),
+            configurationVersion: "fixture",
             renderServerAvailability: .init(available: false),
             hasElevatedCapability: false)
         #expect(
@@ -26,13 +24,13 @@ import Testing
         #expect(
             ControlRouting.route(
                 .replaceConfiguration("{}"),
-                configurationAvailability: .init(available: true),
+                configurationVersion: "fixture",
                 renderServerAvailability: .init(available: true),
                 hasElevatedCapability: false) == .unauthorized)
         #expect(
             ControlRouting.route(
                 .replaceConfiguration("{}"),
-                configurationAvailability: .init(available: true),
+                configurationVersion: "fixture",
                 renderServerAvailability: .init(available: true),
                 hasElevatedCapability: true)
                 == .configuration(.replace(source: "{}")))
@@ -42,7 +40,7 @@ import Testing
         #expect(
             ControlRouting.route(
                 .action(.closeWindow),
-                configurationAvailability: .init(available: true),
+                configurationVersion: "fixture",
                 renderServerAvailability: .init(available: true),
                 hasElevatedCapability: false)
                 == .renderServer(.action(.closeWindow)))
@@ -64,20 +62,5 @@ import Testing
                     message: "fixture"
                 ).code == publicCode)
         }
-    }
-
-    @Test func closedSupervisorAttachmentTerminatesTheService() {
-        #expect(
-            isSupervisorAttachmentClosure(
-                IPCTransportError.systemCall(
-                    operation: "recvmsg", errno: ECONNRESET)))
-        #expect(
-            isSupervisorAttachmentClosure(
-                IPCTransportError.systemCall(
-                    operation: "recvmsg", errno: EPIPE)))
-        #expect(
-            !isSupervisorAttachmentClosure(
-                IPCTransportError.systemCall(
-                    operation: "recvmsg", errno: EINVAL)))
     }
 }
