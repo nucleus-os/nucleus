@@ -17,7 +17,7 @@ import WaylandServerC
 import WaylandServerDispatch
 
 /// One advertised format + DRM modifier the compositor can import.
-struct DmabufFormat: Equatable {
+struct DmabufFormat: Hashable {
     var format: UInt32
     var modifier: UInt64
 }
@@ -91,12 +91,21 @@ struct DmabufProbeSnapshot: Sendable {
     }
 }
 
+/// One output's scanout tranche: the layouts its primary plane scans out that
+/// the renderer also samples, and the KMS device that scans them out.
+struct DmabufScanoutTranche: Equatable {
+    var device: UInt64
+    var formats: [DmabufFormat]
+}
+
 /// The render seam. The router asks the delegate which formats/modifiers it can
-/// import, the GPU main device, and to import a fully-specified dmabuf.
+/// import, the GPU main device, each output's scanout layouts, and to import a
+/// fully-specified dmabuf.
 @MainActor
 protocol DmabufDelegate: AnyObject {
     func dmabufSupportedFormats() -> [DmabufFormat]
     func dmabufMainDevice() -> UInt64
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche?
     func dmabufImport(_ attrs: DmabufAttrs) -> Bool
 }
 
@@ -104,31 +113,73 @@ protocol DmabufDelegate: AnyObject {
 @safe final class ZwpLinuxDmabuf {
     weak var delegate: (any DmabufDelegate)?
 
+    /// The output each direct-scanout candidate surface is a candidate on,
+    /// keyed by surface object id, as of the last refresh.
+    private var scanoutCandidates: [UInt32: UInt64] = [:]
+    /// Live surface feedback objects. Each resource owns its feedback; this
+    /// list only finds them to resend.
+    private var surfaceFeedbacks: [WeakDmabufFeedback] = []
+
     func supportedFormats() -> [DmabufFormat] { delegate?.dmabufSupportedFormats() ?? [] }
     fileprivate func mainDevice() -> UInt64 { delegate?.dmabufMainDevice() ?? 0 }
     fileprivate func importDmabuf(_ attrs: DmabufAttrs) -> Bool {
         delegate?.dmabufImport(attrs) ?? false
     }
 
-    /// Create a feedback object and emit one atomic update: a format table memfd, a
-    /// main device, and one tranche covering all formats. The feedback resource has
-    /// no per-object state, so it owns the manager (`self`) like other resources.
-    /// Feedback is destroy-only and uses generated dispatch.
+    /// Record which surfaces are direct-scanout candidates, and on which
+    /// output, then resend every surface feedback whose scanout tranche changed:
+    /// its surface moved to another output, became or stopped being a
+    /// candidate, or the output's planes changed.
+    func refreshScanoutCandidates(_ candidates: [UInt32: UInt64]) {
+        scanoutCandidates = candidates
+        surfaceFeedbacks.removeAll { $0.feedback == nil }
+        for entry in surfaceFeedbacks {
+            guard let feedback = entry.feedback else { continue }
+            let tranche = scanoutTranche(forSurface: feedback.surfaceObjectID)
+            guard tranche != feedback.scanoutTranche else { continue }
+            feedback.scanoutTranche = tranche
+            sendFeedback(feedback.resource, scanout: tranche)
+        }
+    }
+
+    /// The scanout tranche a surface's feedback carries: its candidate
+    /// output's layouts, kept to those in the advertised table.
+    private func scanoutTranche(forSurface surfaceObjectID: UInt32?) -> DmabufScanoutTranche? {
+        guard let surfaceObjectID,
+            let outputID = scanoutCandidates[surfaceObjectID],
+            let tranche = delegate?.dmabufScanoutTranche(outputID: outputID)
+        else { return nil }
+        let advertised = Set(supportedFormats())
+        let formats = tranche.formats.filter(advertised.contains)
+        return formats.isEmpty
+            ? nil : DmabufScanoutTranche(device: tranche.device, formats: formats)
+    }
+
+    /// Create a feedback object and emit one atomic update: a format table
+    /// memfd, a main device, a scanout tranche when the surface is a
+    /// direct-scanout candidate, and the render tranche covering all formats.
+    /// Default feedback (`surfaceObjectID` nil) carries the render tranche only.
     fileprivate func makeFeedback(
-        _ id: WlNewId<ZwpLinuxDmabufFeedbackV1Server>
+        _ id: WlNewId<ZwpLinuxDmabufFeedbackV1Server>,
+        surfaceObjectID: UInt32?
     ) {
         _ = id.create(
             owner: { handle in
-                DmabufFeedback(resource: handle)
+                DmabufFeedback(resource: handle, surfaceObjectID: surfaceObjectID)
             },
             installed: { feedback in
-                self.sendFeedback(feedback.resource)
+                if surfaceObjectID != nil {
+                    self.surfaceFeedbacks.append(WeakDmabufFeedback(feedback: feedback))
+                }
+                feedback.scanoutTranche = self.scanoutTranche(forSurface: surfaceObjectID)
+                self.sendFeedback(feedback.resource, scanout: feedback.scanoutTranche)
             })
     }
 
     private func sendFeedback(
         _ resource:
-            WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>
+            WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>,
+        scanout: DmabufScanoutTranche?
     ) {
         let formats = supportedFormats()
         guard formats.count <= Int(UInt16.max) else {
@@ -158,17 +209,35 @@ protocol DmabufDelegate: AnyObject {
                 size: tableSize)
         }
 
-        var device = dev_t(mainDevice())
-        let deviceBytes = withUnsafeBytes(of: &device) { unsafe Array($0) }
-        resource.sendMainDevice(device: deviceBytes)
-        resource.sendTrancheTargetDevice(device: deviceBytes)
+        let mainDeviceBytes = Self.deviceBytes(mainDevice())
+        resource.sendMainDevice(device: mainDeviceBytes)
+
+        // The scanout tranche comes first: tranches are in preference order,
+        // and a buffer the primary plane scans out skips composition.
+        if let scanout {
+            var indices: [UInt8] = []
+            for format in scanout.formats {
+                guard let index = formats.firstIndex(of: format) else { continue }
+                appendLE16(&indices, UInt16(index))
+            }
+            resource.sendTrancheTargetDevice(device: Self.deviceBytes(scanout.device))
+            resource.sendTrancheFormats(indices: indices)
+            resource.sendTrancheFlags(flags: .scanout)
+            resource.sendTrancheDone()
+        }
 
         var indices: [UInt8] = []
         for i in 0..<formats.count { appendLE16(&indices, UInt16(i)) }
+        resource.sendTrancheTargetDevice(device: mainDeviceBytes)
         resource.sendTrancheFormats(indices: indices)
         resource.sendTrancheFlags(flags: [])
         resource.sendTrancheDone()
         resource.sendDone()
+    }
+
+    private static func deviceBytes(_ device: UInt64) -> [UInt8] {
+        var device = dev_t(device)
+        return withUnsafeBytes(of: &device) { unsafe Array($0) }
     }
 }
 
@@ -186,7 +255,7 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
         _ request: WaylandRequest<ZwpLinuxDmabufV1Server>,
         id: WlNewId<ZwpLinuxDmabufFeedbackV1Server>
     ) {
-        makeFeedback(id)
+        makeFeedback(id, surfaceObjectID: nil)
     }
 
     func getSurfaceFeedback(
@@ -194,7 +263,7 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
         id: WlNewId<ZwpLinuxDmabufFeedbackV1Server>,
         surface: WaylandBorrowedObject<WlSurfaceServer>
     ) {
-        makeFeedback(id)
+        makeFeedback(id, surfaceObjectID: surface.owner(as: WlSurface.self)?.objectId)
     }
 }
 
@@ -387,12 +456,23 @@ final class DmabufBuffer {
 @MainActor
 private final class DmabufFeedback {
     let resource: WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>
+    /// The surface a surface feedback describes; nil for default feedback.
+    let surfaceObjectID: UInt32?
+    /// The scanout tranche last sent, so a refresh resends only on change.
+    var scanoutTranche: DmabufScanoutTranche?
 
     init(
-        resource: WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>
+        resource: WaylandResourceHandle<ZwpLinuxDmabufFeedbackV1Server>,
+        surfaceObjectID: UInt32?
     ) {
         self.resource = resource
+        self.surfaceObjectID = surfaceObjectID
     }
+}
+
+@MainActor
+private struct WeakDmabufFeedback {
+    weak var feedback: DmabufFeedback?
 }
 
 // MARK: - little-endian + wl_array helpers

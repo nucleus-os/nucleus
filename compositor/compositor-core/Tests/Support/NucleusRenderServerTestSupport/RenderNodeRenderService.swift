@@ -39,6 +39,11 @@ package final class RenderNodeRenderService: CompositorRenderService {
 
     package var dmabufMainDevice: UInt64 { device }
 
+    /// A render node has no KMS planes, so no output offers a scanout tranche.
+    package func dmabufScanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {
+        nil
+    }
+
     /// Linear ARGB and XRGB, which every GPU's Vulkan driver can render to.
     package func dmabufFormats() -> [RenderDmabufFormat] {
         [

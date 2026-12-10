@@ -26,6 +26,7 @@ private final class DmabufStub: DmabufDelegate {
         ]
     }
     func dmabufMainDevice() -> UInt64 { 0x1234 }
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? { nil }
     func dmabufImport(_ attrs: DmabufAttrs) -> Bool {
         importedWidth = attrs.width
         importedFormat = attrs.format

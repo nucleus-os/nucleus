@@ -89,6 +89,16 @@ extension RouterRenderDriver: DmabufDelegate {
             .dmabufMainDevice ?? 0
     }
 
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? {
+        server.renderService?.dmabufScanoutTranche(outputID: outputID).map {
+            DmabufScanoutTranche(
+                device: $0.device,
+                formats: $0.formats.map {
+                    DmabufFormat(format: $0.format, modifier: $0.modifier)
+                })
+        }
+    }
+
     func dmabufImport(_ attrs: DmabufAttrs) -> Bool {
         guard let snapshot = DmabufProbeSnapshot(attrs) else { return false }
         return server.renderService?.probeDmabuf(

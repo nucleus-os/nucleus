@@ -18,3 +18,13 @@ from installed frameworks. From a free virtual terminal on a machine with a
 GPU, run `collider run`, which installs the runtime and starts the
 development session; then `collider run --profile`, which records a Tracy
 capture and summarizes it.
+
+The same session closes the hardware half of Phases 3 and 4 of the
+[GPU driver capability adoption plan](gpu-driver-capability-adoption-plan.md):
+
+- The compositor log's attach line for each output names its scanout format
+  and each slot's modifier, chosen from the primary plane and the renderer's
+  render-target table.
+- A fullscreen client that allocates from its surface feedback's scanout
+  tranche scans out directly: the log reports `direct-scanout eligible` for
+  its output.

@@ -493,7 +493,9 @@ final class CompositorRuntime {
                 if !dueDisplays.isEmpty {
                     renderRuntime.setLockComposition(
                         waylandRuntime.sessionLockComposition())
-                    renderRuntime.setScanoutCandidates(scanoutCandidates())
+                    let facts = waylandRuntime.scanoutFacts()
+                    renderRuntime.setScanoutCandidates(scanoutCandidates(facts))
+                    waylandRuntime.refreshDmabufScanoutCandidates(facts)
                     let cursorModel = server.cursor
                     if cursorModel.generation != lastCursorGeneration {
                         lastCursorGeneration = cursorModel.generation
@@ -850,8 +852,9 @@ final class CompositorRuntime {
     /// geometry from the display layout. An output with no fullscreen root gets a
     /// candidate with a nil surface (the evaluator blocks it); the whole map is empty
     /// until the router is activated.
-    private func scanoutCandidates() -> [UInt64: ScanoutCandidate] {
-        let facts = waylandRuntime.scanoutFacts()
+    private func scanoutCandidates(
+        _ facts: [UInt64: OutputScanoutFacts]
+    ) -> [UInt64: ScanoutCandidate] {
         guard !facts.isEmpty else { return [:] }
         var result: [UInt64: ScanoutCandidate] = [:]
         for display in server.layout.displays {

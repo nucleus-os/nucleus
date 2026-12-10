@@ -66,6 +66,14 @@ extension DRMScanoutPresenter: CompositorRenderService {
         }
     }
 
+    package func dmabufScanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {
+        guard let formats = scanoutDmabufFormats(outputID: outputID), !formats.isEmpty
+        else { return nil }
+        return RenderDmabufScanoutTranche(
+            device: scanoutDevice,
+            formats: formats.map { RenderDmabufFormat(format: $0.format, modifier: $0.modifier) })
+    }
+
     package func probeDmabuf(_ request: RenderDmabufProbe) -> Bool {
         guard let firstPlane = request.planes.first else { return false }
         return canImportSurfaceDmabuf(

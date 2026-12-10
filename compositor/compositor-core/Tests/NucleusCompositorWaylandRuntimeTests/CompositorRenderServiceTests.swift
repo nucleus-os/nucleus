@@ -60,6 +60,12 @@ final class RenderServiceSpy: CompositorRenderService {
 
     func releaseIOSurface(_: UInt32) {}
 
+    var scanoutTranches: [UInt64: RenderDmabufScanoutTranche] = [:]
+
+    func dmabufScanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche? {
+        scanoutTranches[outputID]
+    }
+
     func dmabufFormats() -> [RenderDmabufFormat] {
         [
             RenderDmabufFormat(format: 0x3432_5258, modifier: 11),

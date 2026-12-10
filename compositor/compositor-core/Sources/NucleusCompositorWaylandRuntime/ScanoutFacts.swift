@@ -36,6 +36,8 @@ package struct DmabufFacts: Sendable, Equatable {
 /// The single childless fullscreen toplevel owning an output: its scanout buffer
 /// id, its layout + eased geometry, and its committed surface attributes.
 package struct FullscreenRootFacts: Sendable, Equatable {
+    /// The root surface's compositor-wide object id.
+    package var surfaceObjectID: UInt32
     package var rootIOSurfaceID: UInt64
     package var layoutX: Double
     package var layoutY: Double
@@ -50,6 +52,7 @@ package struct FullscreenRootFacts: Sendable, Equatable {
     package var dmabuf: DmabufFacts?
 
     package init(
+        surfaceObjectID: UInt32,
         rootIOSurfaceID: UInt64,
         layoutX: Double, layoutY: Double, layoutWidth: UInt32, layoutHeight: UInt32,
         animatedX: Double, animatedY: Double,
@@ -58,6 +61,7 @@ package struct FullscreenRootFacts: Sendable, Equatable {
         currentWidth: UInt32, currentHeight: UInt32,
         dmabuf: DmabufFacts?
     ) {
+        self.surfaceObjectID = surfaceObjectID
         self.rootIOSurfaceID = rootIOSurfaceID
         self.layoutX = layoutX
         self.layoutY = layoutY
@@ -90,6 +94,20 @@ package struct OutputScanoutFacts: Sendable, Equatable {
 }
 
 extension WaylandRuntime {
+    /// Hand linux-dmabuf this frame's direct-scanout candidates — each output's
+    /// fullscreen root — so surface feedback offers those surfaces their
+    /// output's scanout tranche, and drops it once they stop being one.
+    package func refreshDmabufScanoutCandidates(_ facts: [UInt64: OutputScanoutFacts]) {
+        guard let runtime = host.runtime else { return }
+        var candidates: [UInt32: UInt64] = [:]
+        for (outputID, output) in facts {
+            if let root = output.fullscreenRoot {
+                candidates[root.surfaceObjectID] = outputID
+            }
+        }
+        runtime.dmabuf.refreshScanoutCandidates(candidates)
+    }
+
     /// Gather the per-output direct-scanout facts from the live window model. Empty
     /// until the router is activated. `@MainActor`: the compositor loop calls it on
     /// the main thread each frame, before the render pass.
@@ -168,6 +186,7 @@ extension WaylandRuntime {
         }
 
         return FullscreenRootFacts(
+            surfaceObjectID: surface.objectId,
             rootIOSurfaceID: UInt64(surface.renderIosurfaceId),
             layoutX: layout.x, layoutY: layout.y,
             layoutWidth: layout.width, layoutHeight: layout.height,

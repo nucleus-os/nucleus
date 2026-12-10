@@ -188,6 +188,22 @@ extension DRMScanoutPresenter {
             iosurfaceID: iosurfaceID)
     }
 
+    /// The client layouts `outputID`'s primary plane scans out that the
+    /// renderer also samples, in the sampled table's order; nil without an
+    /// attached output.
+    package func scanoutDmabufFormats(outputID: UInt64) -> [DmaBufFormatModifier]? {
+        guard let plane = primaryPlaneFormats[outputID] else { return nil }
+        return core.dmabufSupportedFormats().filter {
+            plane.get($0.format)?.modifiers.contains($0.modifier) ?? false
+        }
+    }
+
+    /// The `dev_t` of the KMS device the outputs scan out from.
+    package var scanoutDevice: UInt64 {
+        var device = stat()
+        return unsafe fstat(drmDeviceFd, &device) == 0 ? UInt64(device.st_rdev) : 0
+    }
+
     package func dmabufSupportedFormats()
         -> [DmaBufFormatModifier]
     {

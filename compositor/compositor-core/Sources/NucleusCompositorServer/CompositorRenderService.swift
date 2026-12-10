@@ -85,6 +85,18 @@ package struct RenderDmabufFormat: Equatable, Sendable {
     }
 }
 
+/// The layouts a client buffer can take to scan out on one output's primary
+/// plane, and the KMS device that scans it out.
+package struct RenderDmabufScanoutTranche: Equatable, Sendable {
+    package let device: UInt64
+    package let formats: [RenderDmabufFormat]
+
+    package init(device: UInt64, formats: [RenderDmabufFormat]) {
+        self.device = device
+        self.formats = formats
+    }
+}
+
 package struct RenderGammaRamp: Equatable, Sendable {
     package let outputID: UInt64
     package let red: [UInt16]
@@ -202,6 +214,10 @@ package protocol CompositorRenderService: AnyObject {
 
     func dmabufFormats() -> [RenderDmabufFormat]
     var dmabufMainDevice: UInt64 { get }
+    /// The primary-plane layouts of `outputID` the renderer also samples, so a
+    /// buffer in one composites when direct scanout is blocked; nil when the
+    /// output has no attached plane or they share none.
+    func dmabufScanoutTranche(outputID: UInt64) -> RenderDmabufScanoutTranche?
     func probeDmabuf(_ request: RenderDmabufProbe) -> Bool
 
     var presentationClockID: UInt32 { get }

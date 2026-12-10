@@ -53,6 +53,8 @@ package final class WaylandRouterRuntime {
     let textInputSeat: TextInputSeat
     let tablet: TabletManager
     let screencopy: ScreencopyManager
+    /// Offers direct-scanout candidates their output's scanout tranche.
+    let dmabuf: ZwpLinuxDmabuf
     private let gamma: ZwlrGammaControlManager
     /// The input feed queries this by surface id to clamp/freeze the cursor under an
     /// active pointer constraint (the seat owns the relative/locked motion delivery).
@@ -376,6 +378,7 @@ package final class WaylandRouterRuntime {
         self.textInputSeat = textInputSeat
         self.tablet = tablet
         self.screencopy = screencopy
+        self.dmabuf = dmabuf
         self.gamma = gamma
         self.pointerConstraints = pointerConstraints
         self.securityContext = securityContext

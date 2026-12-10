@@ -39,6 +39,72 @@ private final class AcceptingDmabufDelegate: DmabufDelegate {
     }
     func dmabufImport(_: DmabufAttrs) -> Bool { true }
     func dmabufMainDevice() -> UInt64 { 0 }
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? { nil }
+}
+
+/// A renderer with two outputs whose primary planes take different layouts.
+private final class TwoOutputDmabufDelegate: DmabufDelegate {
+    static let linearXRGB = DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0)
+    static let tiledXRGB = DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0x10)
+    static let linearARGB = DmabufFormat(format: 0x3432_5241, modifier: 0)
+
+    var tranches: [UInt64: DmabufScanoutTranche] = [
+        1: DmabufScanoutTranche(
+            device: 0xA,
+            // The plane also lists a layout the renderer does not sample.
+            formats: [tiledXRGB, DmabufFormat(format: testDrmFormatXrgb8888, modifier: 0x999)]),
+        2: DmabufScanoutTranche(device: 0xB, formats: [linearXRGB]),
+    ]
+
+    func dmabufSupportedFormats() -> [DmabufFormat] {
+        [Self.linearXRGB, Self.tiledXRGB, Self.linearARGB]
+    }
+    func dmabufImport(_: DmabufAttrs) -> Bool { true }
+    func dmabufMainDevice() -> UInt64 { 0x7 }
+    func dmabufScanoutTranche(outputID: UInt64) -> DmabufScanoutTranche? { tranches[outputID] }
+}
+
+/// One decoded linux-dmabuf feedback tranche.
+private struct FeedbackTranche: Equatable {
+    var device: UInt64
+    var indices: [UInt16]
+    var flags: UInt32
+}
+
+/// The tranches of each complete feedback update `feedbackID` received, in
+/// order: one array per `done`.
+private func feedbackUpdates(_ events: [WireMessage], feedbackID: UInt32) -> [[FeedbackTranche]] {
+    func array(_ message: WireMessage) -> [UInt8] {
+        let count = Int(message.u32(0))
+        return Array(message.body[4..<(4 + count)])
+    }
+    var updates: [[FeedbackTranche]] = []
+    var tranches: [FeedbackTranche] = []
+    var current = FeedbackTranche(device: 0, indices: [], flags: 0)
+    for event in events where event.objectId == feedbackID {
+        switch event.opcode {
+        case 4:  // tranche_target_device
+            current.device = array(event).enumerated().reduce(0) {
+                $0 | UInt64($1.element) << (8 * UInt64($1.offset))
+            }
+        case 5:  // tranche_formats
+            let bytes = array(event)
+            current.indices = stride(from: 0, to: bytes.count, by: 2).map {
+                UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8
+            }
+        case 6:  // tranche_flags
+            current.flags = event.u32(0)
+        case 3:  // tranche_done
+            tranches.append(current)
+            current = FeedbackTranche(device: 0, indices: [], flags: 0)
+        case 0:  // done
+            updates.append(tranches)
+            tranches = []
+        default:
+            break
+        }
+    }
+    return updates
 }
 
 private final class RecordingSyncobjDelegate: DrmSyncobjDelegate {
@@ -1341,6 +1407,76 @@ struct WaylandProtocolConformanceTests {
             $0.uint(format)
         }
         return owned
+    }
+
+    // MARK: - dmabuf surface feedback
+
+    @Test func surfaceFeedbackOffersACandidateItsOutputsScanoutLayouts() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let dmabuf = ZwpLinuxDmabuf()
+        let delegate = TwoOutputDmabufDelegate()
+        dmabuf.delegate = delegate
+        dmabuf.register(in: router)
+
+        let client = try #require(WaylandTestClient(display: router.display))
+        let globals = client.globals()
+        let compositorID: UInt32 = 3
+        let dmabufID: UInt32 = 4
+        let surfaceID: UInt32 = 5
+        let surfaceFeedbackID: UInt32 = 6
+        let defaultFeedbackID: UInt32 = 7
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", compositorID, globals)
+        try bind(&setup, "zwp_linux_dmabuf_v1", dmabufID, globals)
+        setup.message(object: compositorID, opcode: 0) { $0.newId(surfaceID) }
+        setup.message(object: dmabufID, opcode: 3) {  // get_surface_feedback
+            $0.newId(surfaceFeedbackID)
+            $0.object(surfaceID)
+        }
+        #expect(client.send(setup))
+        client.pump()
+        let render = FeedbackTranche(device: 0x7, indices: [0, 1, 2], flags: 0)
+        // Not a candidate yet: the render tranche alone.
+        #expect(
+            feedbackUpdates(client.drainEvents(), feedbackID: surfaceFeedbackID) == [[render]])
+
+        let candidate = try #require(surface(in: compositor, withWireObjectID: surfaceID))
+        func refresh(_ candidates: [UInt32: UInt64]) -> [[FeedbackTranche]] {
+            dmabuf.refreshScanoutCandidates(candidates)
+            client.pump()
+            return feedbackUpdates(client.drainEvents(), feedbackID: surfaceFeedbackID)
+        }
+
+        // A candidate on output 1 is offered the plane's layouts the renderer
+        // samples, flagged scanout, ahead of the render tranche.
+        let onOutput1 = FeedbackTranche(device: 0xA, indices: [1], flags: 1)
+        #expect(refresh([candidate.objectId: 1]) == [[onOutput1, render]])
+        // Nothing changed, so nothing is resent.
+        #expect(refresh([candidate.objectId: 1]) == [])
+        // Moving to an output whose plane takes other layouts resends.
+        #expect(
+            refresh([candidate.objectId: 2])
+                == [[FeedbackTranche(device: 0xB, indices: [0], flags: 1), render]])
+        // The plane's layouts changing resends.
+        delegate.tranches[2] = DmabufScanoutTranche(
+            device: 0xB, formats: [TwoOutputDmabufDelegate.linearARGB])
+        #expect(
+            refresh([candidate.objectId: 2])
+                == [[FeedbackTranche(device: 0xB, indices: [2], flags: 1), render]])
+        // A surface that stops being a candidate loses the scanout tranche.
+        #expect(refresh([:]) == [[render]])
+
+        // Default feedback never carries a scanout tranche.
+        dmabuf.refreshScanoutCandidates([candidate.objectId: 1])
+        var defaultFeedback = WireBuilder()
+        defaultFeedback.message(object: dmabufID, opcode: 2) { $0.newId(defaultFeedbackID) }
+        #expect(client.send(defaultFeedback))
+        client.pump()
+        let events = client.drainEvents()
+        #expect(feedbackUpdates(events, feedbackID: defaultFeedbackID) == [[render]])
+        #expect(feedbackUpdates(events, feedbackID: surfaceFeedbackID) == [[onOutput1, render]])
     }
 
     // MARK: - explicit synchronization

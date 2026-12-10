@@ -1,8 +1,7 @@
 # GPU driver capability adoption plan
 
-Status: active. Phase 4 is next, ahead of the
-[presentation clock plan](presentation-clock-plan.md): Phases 3 and 4 fix
-allocations that let the driver choose a buffer layout the renderer cannot use.
+Status: active. Phases 1 through 4 are complete. Phases 5 and 6 begin once
+their entry conditions hold.
 
 ## Invariant
 
@@ -132,21 +131,41 @@ Gate evidence:
 
 ## Phase 4 — Scanout tranches in surface feedback
 
-Feedback is one tranche today, and `get_surface_feedback` ignores the surface,
-so a client can never learn which of its buffers an output could scan out, and
-direct scanout succeeds only by coincidence of layouts.
+Status: complete. Surface feedback now tells a client which of its buffers an
+output can scan out:
 
-Surface feedback adds a scanout tranche ahead of the render tranche for a
-surface that is a direct-scanout candidate on an output. The tranche is the
-output's primary plane `IN_FORMATS` intersected with the sampled table, flagged
-`scanout`, with the output's device as target. Feedback is resent when the
-surface moves to another output, becomes or stops being a candidate, or the
-output's planes change. Default feedback keeps the single render tranche.
+- **Candidates.** A surface is a candidate when it is an output's fullscreen
+  root, the same root the direct-scanout check evaluates. Each frame the
+  composition root hands linux-dmabuf the candidates it computes for direct
+  scanout.
+- **The tranche.** A candidate's surface feedback gains a scanout tranche
+  ahead of the render tranche, flagged `scanout`, with the output's KMS device
+  as target. It lists the output's primary plane `IN_FORMATS` that the
+  renderer also samples (`DRMScanoutPresenter.scanoutDmabufFormats`), so a
+  buffer in one still composites while scanout is blocked.
+- **Resending.** Feedback is resent only when a surface's tranche changes:
+  the surface moves to another output, becomes or stops being a candidate, or
+  the output's planes change.
+- **Default feedback** keeps the single render tranche.
 
-Gate: feedback tests for a fullscreen surface's scanout tranche, its update when
-the surface moves between outputs with different plane formats, and its removal
-when the surface stops being a candidate; a direct-scanout test with a buffer
-allocated from the scanout tranche scans out on `gpu-drm`.
+Gate evidence:
+
+- **Conformance test.** On the Ubuntu 26.10 developer machine, a protocol
+  conformance test drives one surface's feedback through these steps:
+  - the render tranche alone;
+  - a scanout tranche on one output, without the plane layouts the renderer
+    does not sample;
+  - no resend when nothing changed;
+  - a resend on moving to an output with other layouts;
+  - a resend on a plane change;
+  - the tranche's removal.
+
+  Default feedback created meanwhile carries no scanout tranche.
+- **Lanes.** Every Linux `NucleusCompositor*`, `NucleusWindowClient*`,
+  `NucleusRenderer*`, and `NucleusLinuxHost*` lane and `gpu-drm` pass.
+- **Remaining.** A buffer allocated from the tranche and scanned out needs KMS
+  master, which the render-node `gpu-drm` lane lacks. It joins the frameworks
+  plan's seat check with Phase 3's modifier log.
 
 ## Phase 5 — Multiplanar YCbCr client buffers
 
