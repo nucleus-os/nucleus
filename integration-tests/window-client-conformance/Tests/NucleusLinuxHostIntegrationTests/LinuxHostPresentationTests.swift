@@ -219,7 +219,7 @@ struct LinuxHostPresentationTests {
             service = try #require(
                 RenderNodeRenderService(renderNode: node), "cannot open the render node \(node)")
             fixture = try #require(WaylandRouterTestFixture(renderService: service))
-            try fixture.addOutput(
+            fixture.addOutput(
                 id: 7, pixelWidth: 2880, pixelHeight: 1620, refreshMhz: 60_000,
                 fractionalScale: 1.5, physicalWidthMM: 600, physicalHeightMM: 340)
 

@@ -40,7 +40,9 @@ import Testing
             currentCrtcID: currentCrtc.map { CrtcID(rawValue: $0) },
             currentMode: currentMode,
             physicalSizeMM: PhysicalSize(widthMM: 600, heightMM: 340),
-            vrrCapable: false)
+            vrrCapable: false,
+            identity: DrmConnectorIdentity(
+                connectorType: 10, connectorTypeIndex: id, edid: []))
     }
 
     private static func plane(

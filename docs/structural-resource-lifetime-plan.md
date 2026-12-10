@@ -62,7 +62,7 @@ convention:
   - 21 drivers hold `unowned let host: RouterHost`;
   - about 25 protocol objects reference their manager or global this way;
   - siblings such as `DRMOutputBackend`, `DisplayFrameDemand`, and
-    `OutputTopologyReconciler` hold `unowned` references to the server.
+    `OutputTopology` hold `unowned` references to the server.
 - **Defects so far.** This model produced the window-client teardown trap and
   NVIDIA's crash on a recorder that outlived its device. It also leaves the
   window-client engine able to destroy the device before its swapchains.

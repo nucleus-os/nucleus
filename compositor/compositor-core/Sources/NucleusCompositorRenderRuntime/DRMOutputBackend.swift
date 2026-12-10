@@ -72,36 +72,25 @@ package final class DRMOutputBackend: OutputBackend {
     /// Discover and globally allocate every connected DRM output without changing
     /// live KMS bindings. The output topology owner applies the returned proposal.
     package func proposeTopology() -> OutputTopologyProposal? {
-        guard let proposal = renderer?.proposeConnectedOutputTopology() else {
-            return nil
-        }
-        return OutputTopologyProposal(
-            generation: proposal.generation,
-            outputs: proposal.outputs.map {
-                OutputInfo(
-                    topologyGeneration: $0.topologyGeneration,
-                    id: $0.id, pixelWidth: $0.pixelWidth, pixelHeight: $0.pixelHeight,
-                    refreshMhz: $0.refreshMhz, physicalWidthMM: $0.physicalWidthMM,
-                    physicalHeightMM: $0.physicalHeightMM,
-                    crtcID: $0.crtcID, primaryPlaneID: $0.primaryPlaneID,
-                    cursorPlaneID: $0.cursorPlaneID)
-            })
+        renderer?.proposeConnectedOutputTopology()
     }
 
     /// Apply one member of the current topology proposal.
-    package func attach(_ output: OutputInfo, _ attachment: OutputAttachment) -> Bool {
-        renderer?.applyProposedOutput(
-            RendererOutputInfo(
-                topologyGeneration: output.topologyGeneration,
-                id: output.id,
-                pixelWidth: output.pixelWidth,
-                pixelHeight: output.pixelHeight,
-                refreshMhz: output.refreshMhz,
-                physicalWidthMM: output.physicalWidthMM,
-                physicalHeightMM: output.physicalHeightMM,
-                crtcID: output.crtcID,
-                primaryPlaneID: output.primaryPlaneID,
-                cursorPlaneID: output.cursorPlaneID),
+    package func attach(
+        _ output: ConnectedOutput, _ attachment: OutputAttachment
+    ) throws(OutputAttachFailure) {
+        guard let renderer else { throw .backendInactive }
+        try renderer.applyProposedOutput(
+            output,
+            logicalX: attachment.logicalX, logicalY: attachment.logicalY,
+            logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
+            fractionalScale: attachment.fractionalScale,
+            adaptiveSync: attachment.adaptiveSync)
+    }
+
+    package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {
+        renderer?.reconfigureOutput(
+            outputID,
             logicalX: attachment.logicalX, logicalY: attachment.logicalY,
             logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
             fractionalScale: attachment.fractionalScale,

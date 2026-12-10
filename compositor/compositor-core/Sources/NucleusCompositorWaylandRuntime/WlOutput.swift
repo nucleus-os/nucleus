@@ -3,46 +3,14 @@
 // description + done. libwayland owns the
 // resource/wire mechanics; this owns the advertisement semantics.
 //
-// The output description is a value (OutputInfo) the topology reconciler supplies.
-// Production constructs one WlOutput per live Display and refreshes it in place on
-// output changes; protocol fixtures can supply the same value model synthetically.
+// The output is the `OutputState` the output topology owner applies; every
+// change replaces it whole and re-advertises it to each binding.
 
+import NucleusCompositorServer
 import NucleusRenderModel
 import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
-
-/// A snapshot of one output's advertised state. Fields match wl_output's events.
-struct OutputInfo {
-    /// The compositor DisplayID this output advertises — the output analog of
-    /// `Window.surfaceObjectId`. Output-keyed render crossings (gamma, screencopy)
-    /// map a bound wl_output back to its live DRM output through this id. Zero is
-    /// reserved for synthetic protocol fixtures.
-    var outputId: UInt64 = 0
-    var x: Int32 = 0
-    var y: Int32 = 0
-    var physicalWidthMm: Int32
-    var physicalHeightMm: Int32
-    var pixelWidth: Int32
-    var pixelHeight: Int32
-    var refreshMhz: Int32
-    /// Integer compatibility scale advertised through wl_output.scale.
-    var scale: Int32
-    var make: String = "Nucleus"
-    var model: String = "Virtual"
-    var name: String
-    var description: String
-    /// Authoritative compositor-space size. Unlike wl_output.scale, this does
-    /// not round a fractional output scale up to the next integer.
-    var logicalWidth: Int32 = 0
-    var logicalHeight: Int32 = 0
-    /// Exact output scale advertised through wp_fractional_scale_v1.
-    var fractionalScale: Double = 0.0
-    /// Whether the output is currently driving variable refresh. Reported by
-    /// wlr-output-management so a display tool shows real state; a connector
-    /// that is not VRR-capable always reads false.
-    var adaptiveSyncEnabled: Bool = false
-}
 
 /// Owner bound to each wl_output resource (Rule 9). Back-links to its WlOutput so
 /// protocols that take a wl_output argument (layer-shell, xdg-output) resolve the
@@ -74,12 +42,12 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
 
 @MainActor
 @safe final class WlOutput {
-    private(set) var info: OutputInfo
+    private(set) var state: OutputState
     private let globalState = OutputGlobalState()
 
     /// The DisplayID this output advertises. Surfaces report their overlapping
     /// output set by this id; the router maps it back to bound wl_output resources.
-    var outputId: UInt64 { info.outputId }
+    var outputId: UInt64 { state.id }
 
     /// Live wl_output resources bound by clients. `wl_surface.enter`/`leave`
     /// reference one of these for the surface's own client, so the list is kept in
@@ -101,21 +69,20 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
         globalState.resources(forClient: client)
     }
 
-    /// The output's authoritative logical rect in compositor space. Layer-shell
-    /// arranges anchored surfaces against it; xdg-output advertises it.
+    /// The output's logical rect in compositor space, rounded to the wire's
+    /// integers. Layer-shell arranges anchored surfaces against it; xdg-output
+    /// advertises it.
     var logicalRect: WlRect {
-        let fractionalScale =
-            info.fractionalScale > 0 ? info.fractionalScale : Double(max(1, info.scale))
-        let fallbackWidth = Int32(max(1.0, (Double(info.pixelWidth) / fractionalScale).rounded()))
-        let fallbackHeight = Int32(max(1.0, (Double(info.pixelHeight) / fractionalScale).rounded()))
+        let rect = state.logicalRect
         return WlRect(
-            x: info.x, y: info.y,
-            width: info.logicalWidth > 0 ? info.logicalWidth : fallbackWidth,
-            height: info.logicalHeight > 0 ? info.logicalHeight : fallbackHeight)
+            x: Int32(clamping: Int(rect.x.rounded())),
+            y: Int32(clamping: Int(rect.y.rounded())),
+            width: Int32(clamping: Int(max(1, rect.width.rounded()))),
+            height: Int32(clamping: Int(max(1, rect.height.rounded()))))
     }
 
-    init(info: OutputInfo) {
-        self.info = info
+    init(state: OutputState) {
+        self.state = state
     }
 
     func installGlobal(_ handle: NucleusWaylandRouter.GlobalHandle?) -> Bool {
@@ -139,8 +106,8 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
     /// Apply one complete advertised state and refresh every extant wl_output and
     /// xdg-output binding. XDG v3 synchronizes through the subsequent
     /// wl_output.done emitted by `sendState`.
-    func apply(_ newInfo: OutputInfo) {
-        info = newInfo
+    func apply(_ newState: OutputState) {
+        state = newState
         for xdg in globalState.liveXdgOutputs() {
             xdg.sendDescription()
         }
@@ -159,25 +126,26 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
     private func sendState(
         to resource: WaylandResourceHandle<WlOutputServer>
     ) {
+        let rect = logicalRect
         resource.sendGeometry(
-            x: info.x, y: info.y,
-            physical_width: info.physicalWidthMm,
-            physical_height: info.physicalHeightMm,
+            x: rect.x, y: rect.y,
+            physical_width: state.physicalWidthMM,
+            physical_height: state.physicalHeightMM,
             subpixel: .none,
-            make: info.make,
-            model: info.model,
+            make: state.make.isEmpty ? "Unknown" : state.make,
+            model: state.model.isEmpty ? "Unknown" : state.model,
             transform: .normal)
         resource.sendMode(
             flags: [.current, .preferred],
-            width: info.pixelWidth,
-            height: info.pixelHeight,
-            refresh: info.refreshMhz)
+            width: Int32(bitPattern: state.mode.pixelWidth),
+            height: Int32(bitPattern: state.mode.pixelHeight),
+            refresh: state.mode.refreshMhz)
         if resource.supportsScale {
-            resource.sendScale(factor: info.scale)
+            resource.sendScale(factor: Int32(bitPattern: state.scale))
         }
         if resource.supportsName {
-            resource.sendName(name: info.name)
-            resource.sendDescription(description: info.description)
+            resource.sendName(name: state.name)
+            resource.sendDescription(description: state.description)
         }
         if resource.supportsDone {
             resource.sendDone()

@@ -11,23 +11,7 @@ private func has(_ mask: UInt64, _ bit: UInt64) -> Bool {
 // identity and the callers use the value directly. The converters below cover the
 // domain types that are not identical to their wire form.
 
-extension DisplayConfiguration {
-    init(wireValue c: WireDisplayConfiguration) {
-        self.init(
-            enabled: c.enabled,
-            primary: c.primary,
-            logicalX: c.logicalX,
-            logicalY: c.logicalY,
-            logicalWidth: c.logicalWidth > 0 ? c.logicalWidth : nil,
-            logicalHeight: c.logicalHeight > 0 ? c.logicalHeight : nil,
-            scale: c.scale,
-            fractionalScale: c.fractionalScale,
-            mode: c.mode
-        )
-    }
-}
-
-extension DisplayConfigurationChanges {
+extension DisplayStateChanges {
     init(wireValue c: WireDisplayConfigurationChanges) {
         self.init()
         let mask = c.mask
@@ -35,9 +19,7 @@ extension DisplayConfigurationChanges {
         if has(mask, UInt64(displayChangePrimary)) { primary = c.primary }
         if has(mask, UInt64(displayChangeLogicalX)) { logicalX = c.logicalX }
         if has(mask, UInt64(displayChangeLogicalY)) { logicalY = c.logicalY }
-        if has(mask, UInt64(displayChangeLogicalWidth)) { logicalWidth = c.logicalWidth }
-        if has(mask, UInt64(displayChangeLogicalHeight)) { logicalHeight = c.logicalHeight }
-        if has(mask, UInt64(displayChangeScale)) { scale = c.scale }
+        if has(mask, UInt64(displayChangeScale)) { fractionalScale = Double(max(1, c.scale)) }
         if has(mask, UInt64(displayChangeFractionalScale)) { fractionalScale = c.fractionalScale }
         if has(mask, UInt64(displayChangeMode)) { mode = c.mode }
     }

@@ -35,7 +35,7 @@ extension CompositorRuntime {
                 try sendControlResult(
                     requestID: envelope.requestID,
                     result: .completed,
-                    outputs: attachedControlOutputs())
+                    outputs: connectedControlOutputs())
             case .activeBindings:
                 try sendControlResult(
                     requestID: envelope.requestID,
@@ -59,23 +59,20 @@ extension CompositorRuntime {
         return "nucleus-render-server 1; \(device)"
     }
 
-    private func attachedControlOutputs() -> [RenderServerOutputSnapshot] {
-        server.layout.displays.map { display in
-            RenderServerOutputSnapshot(
-                id: display.id,
-                name: display.name,
-                width: UInt32(
-                    max(
-                        0, Int(display.logicalRect.width.rounded()))),
-                height: UInt32(
-                    max(
-                        0, Int(display.logicalRect.height.rounded()))),
-                refreshMillihertz: Self.millihertz(
-                    fromIntervalNs: display.displayLink.refreshIntervalNs),
-                scale: display.fractionalScale,
-                x: Int32(display.logicalRect.x.rounded()),
-                y: Int32(display.logicalRect.y.rounded()),
-                enabled: true)
+    /// Every connected output, enabled or not, as its state stands.
+    private func connectedControlOutputs() -> [RenderServerOutputSnapshot] {
+        outputTopology.states.map { state in
+            let rect = state.logicalRect
+            return RenderServerOutputSnapshot(
+                id: state.id,
+                name: state.name,
+                width: UInt32(max(0, Int(rect.width.rounded()))),
+                height: UInt32(max(0, Int(rect.height.rounded()))),
+                refreshMillihertz: Self.millihertz(fromIntervalNs: state.refreshIntervalNs),
+                scale: state.fractionalScale,
+                x: Int32(rect.x.rounded()),
+                y: Int32(rect.y.rounded()),
+                enabled: state.enabled)
         }
     }
 

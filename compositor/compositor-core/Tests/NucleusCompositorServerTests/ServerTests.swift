@@ -4,49 +4,13 @@ import Testing
 
 @testable import NucleusCompositorServer
 
-@Test func outputTopologyDiffIsStableAndClassifiesReplacement() {
-    func output(
-        _ id: UInt64, crtc: UInt32, width: UInt32 = 1_920
-    ) -> OutputTopologyFingerprint {
-        OutputTopologyFingerprint(
-            outputID: id,
-            pixelWidth: width,
-            pixelHeight: 1_080,
-            refreshMilliHz: 60_000,
-            crtcID: crtc,
-            primaryPlaneID: crtc + 100,
-            cursorPlaneID: crtc + 200)
-    }
-
-    let diff = OutputTopologyDiff.compute(
-        current: [output(30, crtc: 3), output(10, crtc: 1), output(20, crtc: 2)],
-        proposed: [
-            output(40, crtc: 4),
-            output(20, crtc: 8),
-            output(10, crtc: 1),
-        ])
-    #expect(diff.removed == [30])
-    #expect(diff.changed == [20])
-    #expect(diff.added == [40])
-    #expect(diff.unchanged == [10])
-
-    let forced = OutputTopologyDiff.compute(
-        current: [output(10, crtc: 1)],
-        proposed: [output(10, crtc: 1)],
-        forceChanged: true)
-    #expect(forced.changed == [10])
-    #expect(forced.unchanged.isEmpty)
-}
-
 @MainActor
 @Test func displayRefreshAndRedrawStatePreserveExactDemand() {
     var mode = DisplayMode()
     mode.pixelWidth = 1920
     mode.pixelHeight = 1080
     mode.refreshMhz = 59_940
-    let display = Display(
-        id: 1,
-        configuration: DisplayConfiguration(mode: mode))
+    let display = Display(OutputState(id: 1, name: "DP-1", mode: mode))
 
     #expect(display.displayLink.refreshIntervalNs == 16_683_350)
     #expect(display.redrawState == .idle)
@@ -113,21 +77,17 @@ import Testing
     mode.refreshMhz = 60_000
 
     let first = layout.addDisplay(
-        id: 10,
-        configuration: DisplayConfiguration(
-            logicalX: 50, logicalY: 25, mode: mode))
+        OutputState(id: 10, name: "DP-1", mode: mode, logicalX: 50, logicalY: 25))
+    let placement = layout.automaticPlacement()
     let second = layout.addDisplay(
-        id: 20,
-        configuration: DisplayConfiguration(mode: mode),
-        logicalXSpecified: false,
-        logicalYSpecified: false)
+        OutputState(
+            id: 20, name: "DP-2", mode: mode, logicalX: placement.x, logicalY: placement.y))
 
     #expect(second.logicalRect.x == first.logicalRect.maxX)
     #expect(second.logicalRect.y == first.logicalRect.y)
     #expect(layout.primaryDisplayID() == 10)
     _ = layout.removeDisplay(id: 10)
     #expect(layout.primaryDisplayID() == 20)
-    #expect(second.configuration.primary)
 }
 
 @MainActor

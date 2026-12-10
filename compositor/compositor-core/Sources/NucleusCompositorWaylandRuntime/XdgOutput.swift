@@ -50,8 +50,8 @@ extension XdgOutputManager: ZxdgOutputManagerV1Requests {
         resource.sendLogicalPosition(x: r.x, y: r.y)
         resource.sendLogicalSize(width: r.width, height: r.height)
         if resource.supportsName {
-            resource.sendName(name: output.info.name)
-            resource.sendDescription(description: output.info.description)
+            resource.sendName(name: output.state.name)
+            resource.sendDescription(description: output.state.description)
         }
         // Version 3 uses wl_output.done as the synchronization point and retires
         // zxdg_output_v1.done.

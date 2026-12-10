@@ -99,7 +99,7 @@ import Testing
         let text = String(decoding: data, as: UTF8.self)
         for key in [
             "config_version", "input", "binds", "outputs", "shell",
-            "adaptive_sync", "scale", "position",
+            "adaptive_sync", "enabled", "scale", "position",
         ] {
             #expect(text.contains("\"\(key)\""), "\(key) missing from reference")
         }

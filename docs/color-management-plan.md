@@ -253,8 +253,10 @@ fixture's presented layer reads back as P3 through the layer's color space.
 
 Add `OutputColorState` to the output topology plan's `OutputState`:
 
-- The DRM backend parses each connector's EDID with `libdisplay-info`,
-  including the CTA-861 colorimetry and HDR static metadata blocks, and reads
+- The DRM backend already parses each connector's EDID with
+  `libdisplay-info` for its make, model, and serial (`DrmConnectorIdentity`).
+  That parse extends to the CTA-861 colorimetry and HDR static metadata
+  blocks, and the backend reads
   the connector's `max bpc` range and `Colorspace` and `HDR_OUTPUT_METADATA`
   properties.
 - The configuration gains a per-output ICC profile, matched by connector or
@@ -267,7 +269,8 @@ Add `OutputColorState` to the output topology plan's `OutputState`:
 - `nucleus msg outputs` and wlr-output-management report each output's color
   source, primaries, white point, transfer function, luminance, and depth.
 
-Declare `libdisplay-info-dev` and `liblcms2-dev` in the Linux role.
+Declare `liblcms2-dev` in the Linux role; `libdisplay-info-dev` is declared
+already.
 
 Gate: EDID fixtures from an sRGB monitor, a wide-gamut monitor, an HDR10
 monitor, and a malformed block produce the expected states or a named parse

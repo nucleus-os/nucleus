@@ -96,7 +96,7 @@ package protocol ServerHost: AnyObject {
 // returns by value (or throws `HostCallError`) — there is no relay object and
 // no out-pointer/status-code wire shape between the witness boundary and the
 // state. The genuine wire-type converters this conformance leans on
-// (`DisplayConfiguration(wireValue:)`, `WindowRect.wireValue`, …) live in
+// (`DisplayStateChanges(wireValue:)`, `WindowRect.wireValue`, …) live in
 // `WireBridge.swift`.
 extension NucleusCompositorServer: ServerHost {
     package func displayOutputForPoint(x: Double, y: Double) -> UInt64 {
@@ -132,12 +132,20 @@ extension NucleusCompositorServer: ServerHost {
     package func displayAdd(id: UInt64, configuration: WireDisplayConfiguration)
         throws(HostCallError)
     {
-        _ = layout.addDisplay(
-            id: id,
-            configuration: DisplayConfiguration(wireValue: configuration),
-            logicalXSpecified: (configuration.reserved0 & 1) != 0 || configuration.logicalX != 0,
-            logicalYSpecified: (configuration.reserved0 & 2) != 0 || configuration.logicalY != 0
-        )
+        let id = id == 0 ? (layout.displays.map(\.id).max() ?? 0) + 1 : id
+        let placement = layout.automaticPlacement()
+        let xSpecified = (configuration.reserved0 & 1) != 0 || configuration.logicalX != 0
+        let ySpecified = (configuration.reserved0 & 2) != 0 || configuration.logicalY != 0
+        layout.addDisplay(
+            OutputState(
+                id: id,
+                name: "Nucleus-\(id)",
+                mode: configuration.mode,
+                logicalX: xSpecified ? configuration.logicalX : placement.x,
+                logicalY: ySpecified ? configuration.logicalY : placement.y,
+                fractionalScale: configuration.fractionalScale > 0
+                    ? configuration.fractionalScale : Double(max(1, configuration.scale))),
+            primary: configuration.primary)
         spaces.ensureDisplay(id)
     }
 
@@ -157,7 +165,7 @@ extension NucleusCompositorServer: ServerHost {
         guard !layout.displays.isEmpty else { throw .noOutputs }
         guard
             layout.configureDisplay(
-                id: id, changes: DisplayConfigurationChanges(wireValue: changes))
+                id: id, changes: DisplayStateChanges(wireValue: changes))
         else {
             throw .failed
         }

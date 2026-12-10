@@ -40,6 +40,17 @@
 /* Mesa GBM: scanout/buffer-object allocation and DMA-BUF plane export. */
 #include <gbm.h>
 
+/* libdisplay-info parses each connector's EDID and DisplayID: the make,
+ * model, and serial an output is named by. Its headers carry no `extern "C"`
+ * guards, and Swift imports this module with C++ interoperability. */
+#ifdef __cplusplus
+extern "C" {
+#endif
+#include <libdisplay-info/info.h>
+#ifdef __cplusplus
+}
+#endif
+
 /* Kernel DMA-BUF implicit-sync ioctls. Provides the `struct
  * dma_buf_{export,import}_sync_file` records and the `DMA_BUF_IOCTL_*` request
  * macros the façades below evaluate. */

@@ -1,8 +1,10 @@
 import NucleusCompositorRenderRuntime
 import NucleusCompositorServer
+import NucleusCompositorServerTypes
 import NucleusCompositorWaylandRuntime
 import NucleusCompositorWindowManager
 import NucleusCompositorWindowScene
+import NucleusConfig
 import NucleusLayers
 import NucleusRenderModel
 import Testing
@@ -20,7 +22,8 @@ private final class Topology {
     let wayland: WaylandRuntime
     let backend: VirtualOutputBackend
     let frameDemand: DisplayFrameDemand
-    let owner: OutputTopologyReconciler
+    let owner: OutputTopology
+    let policy = RecordingPolicy()
 
     init() {
         windowManager = WindowManager(server: server)
@@ -29,10 +32,14 @@ private final class Topology {
             author: WindowSceneAuthor(commitSinkFactory: { InMemoryCommitSink() }))
         backend = VirtualOutputBackend(store: store)
         frameDemand = DisplayFrameDemand(server: server, store: store)
-        owner = OutputTopologyReconciler(
+        owner = OutputTopology(
             defaultScale: 1, server: server, windowManager: windowManager,
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
+        server.policy = policy
     }
+
+    /// The state of the connected output with `id`.
+    func state(_ id: UInt64) -> OutputState? { owner.states.first { $0.id == id } }
 
     var displayIDs: [UInt64] { server.layout.displays.map(\.id).sorted() }
 
@@ -135,6 +142,182 @@ private let side = VirtualOutputBackend.Output(id: 2, pixelWidth: 1920, pixelHei
         #expect(topology.displayIDs == [1, 2])
         #expect(topology.owner.continuePendingReconcile())
         #expect(topology.displayIDs == [1])
+    }
+}
+
+/// Records the output removals the gesture policy hears of.
+@MainActor
+private final class RecordingPolicy: CompositorPolicy {
+    var outputsWillRemove: [DisplayID] = []
+
+    func gestureOutputWillRemove(_ outputID: DisplayID) { outputsWillRemove.append(outputID) }
+    func dispatchKeybind(keycode _: UInt32, modifiers _: UInt64, pressed _: Bool)
+        -> KeybindOutcome
+    { KeybindOutcome(kind: .pass, action: 0, value: 0) }
+    func dispatchGesture(_: NormalizedGestureEvent, target _: GesturePolicyTarget?)
+        -> GesturePolicyOutcome
+    { .client }
+    func cancelActiveGesture() {}
+    func cursorApplyDefault() {}
+    func cursorApplyNamed(_: String) {}
+    func acceptedShellAction(action _: UInt8, configurationIndex _: UInt32, value _: UInt32) {}
+    func showWindowMenu(windowID _: UInt64, x _: Double, y _: Double, capabilities _: UInt32) {}
+}
+
+private let dp1 = VirtualOutputBackend.Output(
+    id: 1, name: "DP-1", pixelWidth: 2560, pixelHeight: 1440)
+private let hdmi = VirtualOutputBackend.Output(
+    id: 2, name: "HDMI-A-1", pixelWidth: 1920, pixelHeight: 1080)
+
+/// One value per output: configuration, display tools, and hotplug all
+/// change an output through its `OutputState`, and everything that shows it
+/// follows that state.
+@MainActor
+@Suite struct OutputStateOwnershipTests {
+    private func request(
+        _ id: UInt64, enabled: Bool = true, scale: Double? = nil, x: Int32? = nil, y: Int32? = nil
+    ) -> OutputConfigurationRequest {
+        OutputConfigurationRequest(
+            outputID: id, enabled: enabled, scale: scale, positionX: x, positionY: y)
+    }
+
+    @Test func aConfiguredOutputStartsWithItsScaleAndPosition() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(name: "DP-1", scale: 2, position: OutputPosition(x: 100, y: 50))
+            ]))
+        let display = topology.display(1)
+        #expect(display?.fractionalScale == 2)
+        #expect(display?.logicalRect.x == 100)
+        #expect(display?.logicalRect.y == 50)
+        #expect(display?.logicalRect.width == 1280)
+        #expect(topology.backend.attachment(of: 1)?.fractionalScale == 2)
+        #expect(topology.state(1)?.name == "DP-1")
+    }
+
+    @Test func aScaleChangeAppliesWithoutAModeset() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        #expect(topology.owner.adoptConfiguration([]))
+        #expect(topology.backend.modesets[1] == 1)
+
+        #expect(topology.owner.apply([request(1, scale: 1.25)]))
+        #expect(topology.backend.modesets[1] == 1)
+        #expect(topology.display(1)?.fractionalScale == 1.25)
+        #expect(topology.display(1)?.logicalRect.width == 2048)
+        #expect(topology.backend.attachment(of: 1)?.fractionalScale == 1.25)
+        #expect(topology.backend.attachment(of: 1)?.logicalWidth == 2048)
+    }
+
+    @Test func reloadingTheConfigurationClearsADisplayToolsChanges() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        #expect(
+            topology.owner.adoptConfiguration([OutputConfig(name: "DP-1", scale: 2)]))
+        #expect(topology.owner.apply([request(1, scale: 1.5, x: 300, y: 0)]))
+        #expect(topology.display(1)?.fractionalScale == 1.5)
+        #expect(topology.display(1)?.logicalRect.x == 300)
+
+        #expect(
+            topology.owner.adoptConfiguration([OutputConfig(name: "DP-1", scale: 2)]))
+        #expect(topology.display(1)?.fractionalScale == 2)
+        #expect(topology.display(1)?.logicalRect.x == 0)
+        #expect(topology.backend.modesets[1] == 1)
+    }
+
+    @Test func aDisabledOutputStaysListedAndReturnsWhenEnabled() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        topology.backend.connect(hdmi)
+        #expect(topology.owner.adoptConfiguration([]))
+        #expect(topology.display(2)?.logicalRect.x == 2560)
+
+        #expect(topology.owner.apply([request(2, enabled: false)]))
+        #expect(topology.displayIDs == [1])
+        #expect(topology.backend.appliedOutputIDs == [1])
+        #expect(topology.state(2)?.enabled == false)
+        #expect(topology.owner.states.map(\.id) == [1, 2])
+        #expect(topology.policy.outputsWillRemove == [2])
+
+        #expect(topology.owner.apply([request(2)]))
+        #expect(topology.displayIDs == [1, 2])
+        #expect(topology.state(2)?.enabled == true)
+        // It returns home, not to wherever the desktop now ends.
+        #expect(topology.display(2)?.logicalRect.x == 2560)
+    }
+
+    @Test func theLastEnabledOutputCannotBeDisabled() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        topology.backend.connect(hdmi)
+        #expect(topology.owner.adoptConfiguration([]))
+        #expect(
+            topology.owner.rejection([request(1, enabled: false), request(2, enabled: false)])
+                == .lastEnabledOutput)
+        #expect(!topology.owner.apply([request(1, enabled: false), request(2, enabled: false)]))
+        #expect(topology.displayIDs == [1, 2])
+
+        #expect(topology.owner.apply([request(2, enabled: false)]))
+        #expect(topology.owner.rejection([request(1, enabled: false)]) == .lastEnabledOutput)
+        #expect(topology.owner.rejection([request(9)]) == .unknownHead)
+
+        // A configuration that disables every output keeps one.
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(name: "DP-1", enabled: false),
+                OutputConfig(name: "HDMI-A-1", enabled: false),
+            ]))
+        #expect(topology.displayIDs.count == 1)
+    }
+
+    @Test func removingAnOutputMovesItsWindowsToAnotherOutput() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        topology.backend.connect(hdmi)
+        #expect(topology.owner.adoptConfiguration([]))
+        let window = topology.server.createWindow(source: .xdg)
+        window.currentOutputID = 2
+        window.preferredOutputID = 2
+
+        topology.backend.disconnect(2)
+        #expect(topology.owner.reconcile())
+        #expect(topology.policy.outputsWillRemove == [2])
+        #expect(window.currentOutputID == 1)
+        #expect(topology.owner.states.map(\.id) == [1])
+    }
+
+    @Test func anOutputThatFailsToAttachIsListedDisabledWithItsReason() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        topology.backend.failingAttaches = [2]
+        topology.backend.connect(hdmi)
+        #expect(topology.owner.adoptConfiguration([]))
+        #expect(topology.displayIDs == [1])
+        #expect(topology.backend.appliedOutputIDs == [1])
+        #expect(topology.state(2)?.enabled == false)
+        #expect(topology.owner.attachFailure(of: 2) == .modeRejected)
+
+        topology.backend.failingAttaches = []
+        #expect(topology.owner.reconcile())
+        #expect(topology.displayIDs == [1, 2])
+        #expect(topology.owner.attachFailure(of: 2) == nil)
+    }
+
+    @Test func aReplugReturnsTheOutputHome() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        topology.backend.connect(hdmi)
+        #expect(topology.owner.adoptConfiguration([]))
+        topology.backend.disconnect(1)
+        #expect(topology.owner.reconcile())
+        // The remaining output keeps its place rather than sliding left.
+        #expect(topology.display(2)?.logicalRect.x == 2560)
+        topology.backend.connect(dp1)
+        #expect(topology.owner.reconcile())
+        #expect(topology.display(1)?.logicalRect.x == 0)
+        #expect(topology.display(2)?.logicalRect.x == 2560)
     }
 }
 

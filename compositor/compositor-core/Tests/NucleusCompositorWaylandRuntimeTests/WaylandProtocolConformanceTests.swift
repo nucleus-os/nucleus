@@ -845,9 +845,9 @@ struct WaylandProtocolConformanceTests {
         let router = try #require(NucleusWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600, physicalHeightMm: 340, pixelWidth: 1920, pixelHeight: 1080,
-                refreshMhz: 60000, scale: 1, name: "DP-1", description: "Out")
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 1920, pixelHeight: 1080,
+                refreshMhz: 60000, name: "DP-1")
         ).register(in: router)
         let layerShell = ZwlrLayerShell(display: router.display)
         layerShell.register(in: router)
@@ -888,9 +888,9 @@ struct WaylandProtocolConformanceTests {
         let router = try #require(NucleusWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600, physicalHeightMm: 340, pixelWidth: 1920, pixelHeight: 1080,
-                refreshMhz: 60000, scale: 1, name: "DP-1", description: "Out")
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 1920, pixelHeight: 1080,
+                refreshMhz: 60000, name: "DP-1")
         ).register(in: router)
         ZwlrLayerShell(display: router.display).register(in: router)
 
@@ -930,12 +930,9 @@ struct WaylandProtocolConformanceTests {
         let router = try #require(NucleusWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600, physicalHeightMm: 340,
-                pixelWidth: 1920, pixelHeight: 1080,
-                refreshMhz: 60_000, scale: 1,
-                name: "DP-1", description: "Out"
-            )
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 1920, pixelHeight: 1080,
+                refreshMhz: 60_000, name: "DP-1")
         ).register(in: router)
         ZwlrLayerShell(display: router.display).register(in: router)
 
@@ -1194,12 +1191,9 @@ struct WaylandProtocolConformanceTests {
         let router = try #require(NucleusWaylandRouter())
         let outputID: UInt64 = 701
         let output = WlOutput(
-            info: OutputInfo(
-                outputId: outputID,
-                physicalWidthMm: 600, physicalHeightMm: 340,
-                pixelWidth: 4, pixelHeight: 4,
-                refreshMhz: 60_000, scale: 1,
-                name: "DP-1", description: "Capture output"))
+            state: testOutput(
+                id: outputID, physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 4,
+                pixelHeight: 4, refreshMhz: 60_000, name: "DP-1"))
         #expect(output.register(in: router))
         let stub = SuccessfulScreencopyStub()
         let manager = ScreencopyManager()
@@ -1322,9 +1316,9 @@ struct WaylandProtocolConformanceTests {
         let router = try #require(NucleusWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600, physicalHeightMm: 340, pixelWidth: 64, pixelHeight: 48,
-                refreshMhz: 60000, scale: 1, name: "DP-1", description: "Out")
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 64, pixelHeight: 48,
+                refreshMhz: 60000, name: "DP-1")
         ).register(in: router)
         let stub = ScreencopyStub()
         let mgr = ScreencopyManager()
@@ -1722,12 +1716,9 @@ struct WaylandProtocolConformanceTests {
         let compositor = graph.compositor()
         compositor.register(in: router)
         let output = WlOutput(
-            info: OutputInfo(
-                outputId: 822,
-                physicalWidthMm: 600, physicalHeightMm: 340,
-                pixelWidth: 3840, pixelHeight: 2160, refreshMhz: 120_000,
-                scale: 2, name: "DP-1", description: "Fractional output",
-                logicalWidth: 2560, logicalHeight: 1440, fractionalScale: 1.5))
+            state: testOutput(
+                id: 822, physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 3840,
+                pixelHeight: 2160, refreshMhz: 120_000, fractionalScale: 1.5, name: "DP-1"))
         compositor.addOutput(output)
 
         #expect(output.logicalRect.width == 2560)
@@ -1759,20 +1750,9 @@ struct WaylandProtocolConformanceTests {
         let xdgOutputManager = XdgOutputManager()
         xdgOutputManager.register(in: router)
         let output = WlOutput(
-            info: OutputInfo(
-                outputId: 701,
-                x: 0, y: 0,
-                physicalWidthMm: 500,
-                physicalHeightMm: 300,
-                pixelWidth: 1_920,
-                pixelHeight: 1_080,
-                refreshMhz: 60_000,
-                scale: 1,
-                name: "DP-1",
-                description: "Initial",
-                logicalWidth: 1_920,
-                logicalHeight: 1_080,
-                fractionalScale: 1))
+            state: testOutput(
+                id: 701, x: 0, y: 0, physicalWidthMM: 500, physicalHeightMM: 300, pixelWidth: 1_920,
+                pixelHeight: 1_080, refreshMhz: 60_000, name: "DP-1"))
         #expect(output.register(in: router))
         compositor.addOutput(output)
 
@@ -1799,20 +1779,10 @@ struct WaylandProtocolConformanceTests {
         _ = client.drainEvents()
 
         output.apply(
-            OutputInfo(
-                outputId: 701,
-                x: 1_920, y: 40,
-                physicalWidthMm: 600,
-                physicalHeightMm: 340,
-                pixelWidth: 3_840,
-                pixelHeight: 2_160,
-                refreshMhz: 59_940,
-                scale: 2,
-                name: "DP-1",
-                description: "Updated",
-                logicalWidth: 2_560,
-                logicalHeight: 1_440,
-                fractionalScale: 1.5))
+            testOutput(
+                id: 701, x: 1_920, y: 40, physicalWidthMM: 600, physicalHeightMM: 340,
+                pixelWidth: 3_840, pixelHeight: 2_160, refreshMhz: 59_940, fractionalScale: 1.5,
+                name: "DP-1"))
         router.flushClients()
         let updated = client.drainEvents()
         let geometry = try #require(
@@ -2097,9 +2067,9 @@ struct WaylandProtocolConformanceTests {
         let router = try #require(NucleusWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600, physicalHeightMm: 340, pixelWidth: 1920, pixelHeight: 1080,
-                refreshMhz: 60000, scale: 1, name: "DP-1", description: "Out")
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 1920, pixelHeight: 1080,
+                refreshMhz: 60000, name: "DP-1")
         ).register(in: router)
         ZwlrLayerShell(display: router.display).register(in: router)
 
@@ -2197,9 +2167,9 @@ struct WaylandProtocolConformanceTests {
         let compositor = graph.compositor()
         compositor.register(in: router)
         WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600, physicalHeightMm: 340, pixelWidth: 64, pixelHeight: 48,
-                refreshMhz: 60000, scale: 1, name: "LOCK-1", description: "Lock")
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 64, pixelHeight: 48,
+                refreshMhz: 60000, name: "LOCK-1")
         ).register(in: router)
         let gate = LockGateStub()
         let lockMgr = SessionLockManager(display: router.display)
@@ -2261,9 +2231,9 @@ struct WaylandProtocolConformanceTests {
         let router = try #require(NucleusWaylandRouter())
         graph.compositor().register(in: router)
         WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600, physicalHeightMm: 340, pixelWidth: 64, pixelHeight: 48,
-                refreshMhz: 60000, scale: 1, name: "LOCK-1", description: "Lock")
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 64, pixelHeight: 48,
+                refreshMhz: 60000, name: "LOCK-1")
         ).register(in: router)
         let gate = LockGateStub()
         let lockMgr = SessionLockManager(display: router.display)
@@ -2405,27 +2375,13 @@ struct WaylandProtocolConformanceTests {
         router.compositor = compositor
         WpPresentation().register(in: router)
         let first = WlOutput(
-            info: OutputInfo(
-                outputId: 11,
-                physicalWidthMm: 500,
-                physicalHeightMm: 300,
-                pixelWidth: 1_920,
-                pixelHeight: 1_080,
-                refreshMhz: 60_000,
-                scale: 1,
-                name: "A",
-                description: "A"))
+            state: testOutput(
+                id: 11, physicalWidthMM: 500, physicalHeightMM: 300, pixelWidth: 1_920,
+                pixelHeight: 1_080, refreshMhz: 60_000, name: "A"))
         let second = WlOutput(
-            info: OutputInfo(
-                outputId: 22,
-                physicalWidthMm: 500,
-                physicalHeightMm: 300,
-                pixelWidth: 1_920,
-                pixelHeight: 1_080,
-                refreshMhz: 60_000,
-                scale: 1,
-                name: "B",
-                description: "B"))
+            state: testOutput(
+                id: 22, physicalWidthMM: 500, physicalHeightMM: 300, pixelWidth: 1_920,
+                pixelHeight: 1_080, refreshMhz: 60_000, name: "B"))
         #expect(first.register(in: router))
         #expect(second.register(in: router))
         compositor.addOutput(first)

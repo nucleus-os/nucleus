@@ -9,6 +9,7 @@
       "dbus-daemon": "1.16.2",
       "libaudit-dev": "1:4.1.2",
       "libc6-dev": "2.43",
+      "libdisplay-info-dev": "0.3.0",
       "libdrm-dev": "2.4.134",
       "libexpat1-dev": "2.7.4",
       "libffi-dev": "3.5.2",

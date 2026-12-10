@@ -469,16 +469,18 @@ import WaylandServerDispatch
     }
 
     /// Recompute the preferred buffer + fractional scale as the max scale among the
-    /// outputs the surface overlaps, and advertise it if it changed. With no live
-    /// outputs the last advertised scale is kept (sending scale 0 is invalid).
-    private func refreshPreferredScale() {
+    /// outputs the surface overlaps, and advertise it if it changed. Runs when
+    /// the surface's outputs change and when the state of one it is on does.
+    /// With no live outputs the last advertised scale is kept (sending scale 0
+    /// is invalid).
+    func refreshPreferredScale() {
         guard let resourceHandle, let compositor else { return }
         var maxScale: Int32 = 0
         var maxFractionalScale = 0.0
         for id in enteredOutputs {
             if let output = compositor.output(id: id) {
-                maxScale = max(maxScale, output.info.scale)
-                maxFractionalScale = max(maxFractionalScale, output.info.fractionalScale)
+                maxScale = max(maxScale, Int32(bitPattern: output.state.scale))
+                maxFractionalScale = max(maxFractionalScale, output.state.fractionalScale)
             }
         }
         guard maxScale > 0 else { return }
@@ -488,8 +490,7 @@ import WaylandServerDispatch
             resourceHandle.sendPreferredBufferScale(factor: maxScale)
             sentPreferredBufferScale = maxScale
         }
-        let resolvedFractionalScale = maxFractionalScale > 0 ? maxFractionalScale : Double(maxScale)
-        let frac120 = UInt32(max(1.0, (resolvedFractionalScale * 120.0).rounded()))
+        let frac120 = UInt32(max(1.0, (maxFractionalScale * 120.0).rounded()))
         if frac120 != preferredFractionalScale120 { setPreferredFractionalScale(frac120) }
     }
 

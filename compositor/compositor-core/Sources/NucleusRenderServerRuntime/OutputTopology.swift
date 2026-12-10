@@ -1,0 +1,424 @@
+import NucleusCompositorRenderRuntime  // private framework implementation
+import NucleusCompositorRendererLinux
+import NucleusCompositorServer
+import NucleusCompositorWaylandRuntime
+import NucleusCompositorWindowManager
+import NucleusConfig
+
+/// The sole owner of the session's outputs.
+///
+/// Each connected output is one record: the hardware the backend reports and
+/// the `OutputState` applied to it. One reconcile applies every change, in one
+/// order, to the backend, the layout's `Display`, and the Wayland
+/// advertisements, and republishes every connected output, enabled or not,
+/// as an output-management head. A mode or pipeline change is a modeset;
+/// placement, scale, and variable refresh change in place. Nothing else writes
+/// an output's representation.
+@MainActor
+final class OutputTopology {
+    /// One connected output.
+    private struct Record {
+        var hardware: ConnectedOutput
+        /// The state applied, or, while the output is disabled or failed to
+        /// attach, the state it would take when enabled.
+        var state: OutputState
+        /// What the backend drives the output with; nil while it is not
+        /// attached.
+        var attachment: OutputAttachment?
+        /// Why the last attach failed, until one succeeds.
+        var attachFailure: OutputAttachFailure?
+        /// Where the output sits when nothing places it: beside the desktop
+        /// as it stood when the output first joined. Fixed from then on, so
+        /// other outputs coming and going never move it.
+        var home: (x: Double, y: Double)?
+
+        var isShown: Bool { attachment != nil }
+    }
+
+    /// What a reconcile wants for one connected output.
+    private struct Desired {
+        var enabled: Bool
+        var scale: Double
+        /// Nil places the output automatically when it joins the desktop.
+        var position: (x: Double, y: Double)?
+        /// Nil keeps the backend's default.
+        var adaptiveSync: Bool?
+    }
+
+    private var records: [DisplayID: Record] = [:]
+    /// The home of an output that left, so a replug returns it there.
+    private var rememberedHomes: [DisplayID: (x: Double, y: Double)] = [:]
+    private let defaultScale: Double
+    /// Changes applied through wlr-output-management, keyed by output. They
+    /// outrank the configuration file within a session, and adopting a
+    /// configuration clears them: persistence is the client's job, which is
+    /// why kanshi re-applies on hotplug.
+    private var protocolOverrides: [DisplayID: OutputConfig] = [:]
+    /// The configuration file's entries, matched by connector name.
+    private var configuredOutputs: [OutputConfig] = []
+    private unowned let server: NucleusCompositorServer
+    private unowned let windowManager: WindowManager
+    private unowned let backend: any OutputBackend
+    private unowned let frameDemand: DisplayFrameDemand
+    private unowned let waylandRuntime: WaylandRuntime
+    private var reconcilePending = false
+
+    init(
+        defaultScale: Double,
+        server: NucleusCompositorServer,
+        windowManager: WindowManager,
+        backend: any OutputBackend,
+        frameDemand: DisplayFrameDemand,
+        waylandRuntime: WaylandRuntime
+    ) {
+        self.defaultScale = max(0.01, defaultScale)
+        self.server = server
+        self.windowManager = windowManager
+        self.backend = backend
+        self.frameDemand = frameDemand
+        self.waylandRuntime = waylandRuntime
+    }
+
+    /// Every connected output's current state, enabled or not.
+    var states: [OutputState] {
+        records.values.map(\.state).sorted { $0.id < $1.id }
+    }
+
+    /// Why the output with `id` last failed to attach, if it did.
+    func attachFailure(of id: DisplayID) -> OutputAttachFailure? {
+        records[id]?.attachFailure
+    }
+
+    // MARK: Inputs
+
+    /// Adopt the configuration file's output entries, replacing every change
+    /// a display tool applied, and apply them.
+    @discardableResult
+    func adoptConfiguration(_ outputs: [OutputConfig]) -> Bool {
+        configuredOutputs = outputs
+        protocolOverrides.removeAll()
+        return reconcile()
+    }
+
+    /// Why an output-management configuration cannot apply, or nil.
+    func rejection(
+        _ requests: [OutputConfigurationRequest]
+    ) -> OutputConfigurationRejection? {
+        var enabled = Set(records.values.filter(\.state.enabled).map(\.state.id))
+        for request in requests {
+            guard records[request.outputID] != nil else { return .unknownHead }
+            if request.enabled {
+                enabled.insert(request.outputID)
+            } else {
+                enabled.remove(request.outputID)
+            }
+        }
+        return enabled.isEmpty && !records.isEmpty ? .lastEnabledOutput : nil
+    }
+
+    /// Apply an output-management configuration atomically. Returns false,
+    /// changing nothing, when it is rejected; otherwise whether every output
+    /// it enables is shown.
+    func apply(_ requests: [OutputConfigurationRequest]) -> Bool {
+        guard rejection(requests) == nil else { return false }
+        for request in requests {
+            guard let record = records[request.outputID] else { continue }
+            let prior = protocolOverrides[request.outputID]
+            protocolOverrides[request.outputID] = OutputConfig(
+                name: record.state.name,
+                enabled: request.enabled,
+                scale: request.scale ?? prior?.scale,
+                position: request.positionX.flatMap { x in
+                    request.positionY.map { y in OutputPosition(x: Double(x), y: Double(y)) }
+                } ?? prior?.position,
+                adaptiveSync: request.adaptiveSync ?? prior?.adaptiveSync)
+        }
+        guard reconcile() else { return false }
+        return requests.allSatisfy { !$0.enabled || records[$0.outputID]?.isShown == true }
+    }
+
+    // MARK: Reconciling
+
+    /// Bring every output to what is connected and configured.
+    @discardableResult
+    func reconcile() -> Bool {
+        reconcilePending = true
+        return continuePendingReconcile()
+    }
+
+    /// Retry a reconcile whose kernel presentation state is still draining.
+    /// The latest inventory is rediscovered at the retry point, so a burst of
+    /// hotplug changes collapses into one transaction.
+    @discardableResult
+    func continuePendingReconcile() -> Bool {
+        guard reconcilePending else { return true }
+        guard let proposal = backend.proposeTopology() else {
+            logRuntime("output topology: discovery failed; preserving applied outputs")
+            reconcilePending = false
+            return false
+        }
+        let connected = Dictionary(uniqueKeysWithValues: proposal.outputs.map { ($0.id, $0) })
+        let desired = desiredStates(for: proposal.outputs)
+
+        // Classify every output against what is shown.
+        let removed = records.keys.filter { connected[$0] == nil }.sorted()
+        var modeset: [DisplayID] = []
+        var reconfigured: [DisplayID] = []
+        var hidden: [DisplayID] = []
+        for output in proposal.outputs {
+            let want = desired[output.id]!
+            guard let record = records[output.id] else {
+                if want.enabled { modeset.append(output.id) }
+                continue
+            }
+            switch (record.isShown, want.enabled) {
+            case (true, false):
+                hidden.append(output.id)
+            case (false, true):
+                modeset.append(output.id)
+            case (true, true):
+                if !output.driven || Self.pipelineChanged(record.hardware, output) {
+                    modeset.append(output.id)
+                } else if Self.attachment(
+                    for: resolvedState(output, want, previous: record.state), want)
+                    != record.attachment
+                {
+                    reconfigured.append(output.id)
+                }
+            case (false, false):
+                break
+            }
+        }
+
+        // Retire every shown output that leaves, hides, or modesets, all or
+        // none, before anything else changes.
+        let retiring = Set(
+            (removed + hidden + modeset).filter { records[$0]?.isShown == true })
+        switch backend.retire(retiring) {
+        case .draining:
+            logRuntime("output topology: waiting for kernel presentation state to retire")
+            return false
+        case .failed:
+            logRuntime("output topology: atomic retirement failed; preserving applied outputs")
+            reconcilePending = false
+            return false
+        case .complete:
+            break
+        }
+        reconcilePending = false
+
+        for id in removed {
+            if let home = records.removeValue(forKey: id)?.home {
+                rememberedHomes[id] = home
+            }
+            withdraw(id)
+        }
+        for id in hidden {
+            records[id]?.attachment = nil
+            records[id]?.state.enabled = false
+            withdraw(id)
+        }
+        for output in proposal.outputs {
+            let want = desired[output.id]!
+            if modeset.contains(output.id) {
+                attach(output, want)
+            } else if reconfigured.contains(output.id), var record = records[output.id] {
+                let state = resolvedState(output, want, previous: record.state)
+                let attachment = Self.attachment(for: state, want)
+                if backend.reconfigure(output.id, attachment) {
+                    record.attachment = attachment
+                    record.state = state
+                    record.state.adaptiveSync = backend.adaptiveSyncEnabled(outputID: output.id)
+                    record.hardware = output
+                    records[output.id] = record
+                    show(record.state)
+                } else {
+                    // The backend lost the output under us: attach it anew.
+                    _ = backend.retire([output.id])
+                    records[output.id]?.attachment = nil
+                    attach(output, want)
+                }
+            } else {
+                // Shown and unchanged, or not shown: keep the facts current.
+                var record =
+                    records[output.id]
+                    ?? Record(
+                        hardware: output,
+                        state: resolvedState(output, want, previous: nil),
+                        attachment: nil, attachFailure: nil)
+                record.hardware = output
+                let state = resolvedState(output, want, previous: record.state)
+                if record.isShown {
+                    if state != record.state {
+                        record.state = state
+                        show(state)
+                    }
+                } else {
+                    record.state = state
+                    record.state.enabled = false
+                }
+                records[output.id] = record
+            }
+        }
+
+        backend.commit(
+            generation: proposal.generation,
+            appliedOutputIDs: Set(records.values.filter(\.isShown).map(\.state.id)))
+        refreshDerivedOutputState()
+        // Every reconcile ends by republishing the heads, so a display tool
+        // cannot be left reasoning about outputs that changed, and its
+        // outstanding configurations are cancelled rather than applied
+        // against stale state.
+        waylandRuntime.publishOutputHeads(states)
+        return true
+    }
+
+    func cancelPendingReconcile() {
+        reconcilePending = false
+    }
+
+    // MARK: Steps
+
+    /// What each connected output should be: a display tool's change, else
+    /// the configuration file, else the session defaults and the output's
+    /// home. The last enabled output stays enabled.
+    private func desiredStates(for outputs: [ConnectedOutput]) -> [DisplayID: Desired] {
+        var desired: [DisplayID: Desired] = [:]
+        for output in outputs {
+            let entry =
+                protocolOverrides[output.id]
+                ?? configuredOutputs.entry(named: output.name)
+            desired[output.id] = Desired(
+                enabled: entry?.enabled ?? true,
+                scale: entry?.scale ?? defaultScale,
+                position: entry?.position.map { ($0.x, $0.y) }
+                    ?? records[output.id]?.home
+                    ?? rememberedHomes[output.id],
+                adaptiveSync: entry?.adaptiveSync)
+        }
+        if !outputs.isEmpty, !desired.values.contains(where: \.enabled) {
+            let kept =
+                records.values.first(where: \.state.enabled)?.state.id
+                ?? outputs.map(\.id).min()!
+            desired[kept]?.enabled = true
+            logRuntime("output topology: keeping output \(kept) enabled; it is the last one")
+        }
+        return desired
+    }
+
+    /// The state `output` takes under `want`. An output without a position
+    /// joins the desktop to the right of what is shown.
+    private func resolvedState(
+        _ output: ConnectedOutput, _ want: Desired, previous: OutputState?
+    ) -> OutputState {
+        let position = want.position ?? server.layout.automaticPlacement()
+        var mode = DisplayMode()
+        mode.pixelWidth = output.pixelWidth
+        mode.pixelHeight = output.pixelHeight
+        mode.refreshMhz = output.refreshMhz
+        return OutputState(
+            id: output.id,
+            name: output.name,
+            make: output.make,
+            model: output.model,
+            serial: output.serial,
+            mode: mode,
+            physicalWidthMM: output.physicalWidthMM,
+            physicalHeightMM: output.physicalHeightMM,
+            logicalX: position.x,
+            logicalY: position.y,
+            fractionalScale: want.scale,
+            adaptiveSyncCapable: output.adaptiveSyncCapable,
+            adaptiveSync: previous?.adaptiveSync ?? false,
+            enabled: want.enabled)
+    }
+
+    /// What the backend drives `state` with.
+    private static func attachment(for state: OutputState, _ want: Desired) -> OutputAttachment {
+        let rect = state.logicalRect
+        return OutputAttachment(
+            logicalX: rect.x, logicalY: rect.y,
+            logicalWidth: rect.width, logicalHeight: rect.height,
+            fractionalScale: state.fractionalScale, adaptiveSync: want.adaptiveSync)
+    }
+
+    /// Attach `output` with a modeset and show it, or record why it failed and
+    /// withdraw whatever showed it.
+    private func attach(_ output: ConnectedOutput, _ want: Desired) {
+        // An output joining for the first time takes its home beside the
+        // desktop as it stands, before the output itself is in it.
+        let home =
+            records[output.id]?.home ?? rememberedHomes[output.id]
+            ?? server.layout.automaticPlacement()
+        var want = want
+        want.position = want.position ?? home
+        var state = resolvedState(output, want, previous: records[output.id]?.state)
+        let attachment = Self.attachment(for: state, want)
+        do {
+            try backend.attach(output, attachment)
+        } catch {
+            logRuntime(
+                "output topology: \(output.name) failed to attach: \(error.description)")
+            withdraw(output.id)
+            state.enabled = false
+            records[output.id] = Record(
+                hardware: output, state: state, attachment: nil, attachFailure: error,
+                home: records[output.id]?.home)
+            return
+        }
+        state.adaptiveSync = backend.adaptiveSyncEnabled(outputID: output.id)
+        rememberedHomes[output.id] = nil
+        records[output.id] = Record(
+            hardware: output, state: state, attachment: attachment, attachFailure: nil,
+            home: home)
+        show(state)
+    }
+
+    /// Apply a shown output's state to the layout and the Wayland
+    /// advertisement.
+    private func show(_ state: OutputState) {
+        if let display = server.layout.display(id: state.id) {
+            display.apply(state)
+        } else {
+            server.layout.addDisplay(state)
+            server.spaces.ensureDisplay(state.id)
+        }
+        waylandRuntime.applyOutput(state)
+    }
+
+    /// Take an output out of the desktop, in one order whatever the reason:
+    /// gesture policy, output-bound protocol state, window migration, then the
+    /// Wayland global. The backend has already retired it.
+    private func withdraw(_ id: DisplayID) {
+        guard server.layout.display(id: id) != nil else { return }
+        server.policy?.gestureOutputWillRemove(id)
+        _ = waylandRuntime.prepareOutputRemoval(id)
+        _ = windowManager.removeOutput(id)
+        waylandRuntime.finishOutputRemoval(id)
+    }
+
+    /// Whether the backend drives `new` on a different mode or pipeline than
+    /// `old`, which only a modeset changes.
+    private static func pipelineChanged(_ old: ConnectedOutput, _ new: ConnectedOutput) -> Bool {
+        old.pixelWidth != new.pixelWidth || old.pixelHeight != new.pixelHeight
+            || old.refreshMhz != new.refreshMhz || old.crtcID != new.crtcID
+            || old.primaryPlaneID != new.primaryPlaneID
+            || old.cursorPlaneID != new.cursorPlaneID
+    }
+
+    private func refreshDerivedOutputState() {
+        let previousAvailability = server.outputAvailability
+        let nextAvailability: OutputAvailability =
+            records.values.contains(where: \.isShown) ? .available : .suspendedNoOutputs
+        server.transitionOutputAvailability(to: nextAvailability)
+
+        guard nextAvailability == .available else {
+            frameDemand.suspendForNoOutputs()
+            return
+        }
+        if previousAvailability == .suspendedNoOutputs {
+            frameDemand.resumeForOutputs()
+        }
+        frameDemand.requestFrame(reason: .outputChange)
+    }
+}

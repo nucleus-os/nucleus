@@ -1,47 +1,5 @@
 package import NucleusCompositorRendererLinux
 
-/// The hardware facts of one connected output, as a backend proposes it.
-package struct OutputInfo: Sendable, Equatable {
-    package let topologyGeneration: UInt64
-    package let id: UInt64
-    package let pixelWidth: UInt32
-    package let pixelHeight: UInt32
-    package let refreshMhz: Int32
-    package let physicalWidthMM: Int32
-    package let physicalHeightMM: Int32
-    package let crtcID: UInt32
-    package let primaryPlaneID: UInt32
-    package let cursorPlaneID: UInt32
-
-    package init(
-        topologyGeneration: UInt64, id: UInt64, pixelWidth: UInt32, pixelHeight: UInt32,
-        refreshMhz: Int32, physicalWidthMM: Int32, physicalHeightMM: Int32,
-        crtcID: UInt32, primaryPlaneID: UInt32, cursorPlaneID: UInt32
-    ) {
-        self.topologyGeneration = topologyGeneration
-        self.id = id
-        self.pixelWidth = pixelWidth
-        self.pixelHeight = pixelHeight
-        self.refreshMhz = refreshMhz
-        self.physicalWidthMM = physicalWidthMM
-        self.physicalHeightMM = physicalHeightMM
-        self.crtcID = crtcID
-        self.primaryPlaneID = primaryPlaneID
-        self.cursorPlaneID = cursorPlaneID
-    }
-}
-
-/// Every connected output, discovered without changing what is applied.
-package struct OutputTopologyProposal: Sendable, Equatable {
-    package let generation: UInt64
-    package let outputs: [OutputInfo]
-
-    package init(generation: UInt64, outputs: [OutputInfo]) {
-        self.generation = generation
-        self.outputs = outputs
-    }
-}
-
 /// Where an attached output sits in the desktop and how it is driven.
 package struct OutputAttachment: Sendable, Equatable {
     package var logicalX: Double
@@ -132,8 +90,12 @@ package protocol OutputBackend: AnyObject {
     func proposeTopology() -> OutputTopologyProposal?
     /// Retire `outputIDs` from presentation, all or none.
     func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult
-    /// Attach one output of the current proposal.
-    func attach(_ output: OutputInfo, _ attachment: OutputAttachment) -> Bool
+    /// Attach one output of the current proposal: a modeset.
+    func attach(_ output: ConnectedOutput, _ attachment: OutputAttachment)
+        throws(OutputAttachFailure)
+    /// Move or rescale an attached output, or change its variable-refresh
+    /// preference, without a modeset. Returns false when it is not attached.
+    func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool
     /// Make the proposal's attached outputs current.
     func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>)
     /// Whether the output is driving variable refresh.

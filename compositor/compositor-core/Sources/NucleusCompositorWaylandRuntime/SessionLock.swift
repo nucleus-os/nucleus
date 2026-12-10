@@ -184,7 +184,7 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
     private weak var manager: SessionLockManager?
     private weak var surface: WlSurface?
     private weak var output: WlOutput?
-    var outputID: UInt64 { output?.info.outputId ?? 0 }
+    var outputID: UInt64 { output?.outputId ?? 0 }
     private let resource: WaylandResourceHandle<ExtSessionLockSurfaceV1Server>
     private var lastConfigureSerial: UInt32 = 0
     private var ackedSerial: UInt32?

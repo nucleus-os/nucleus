@@ -73,6 +73,7 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
         outputs: [
             OutputConfig(
                 name: "",
+                enabled: true,
                 scale: 1,
                 position: OutputPosition(x: 0, y: 0),
                 adaptiveSync: true)

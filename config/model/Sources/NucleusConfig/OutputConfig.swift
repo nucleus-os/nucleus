@@ -24,6 +24,10 @@ public struct OutputPosition: Codable, Equatable, Sendable {
 public struct OutputConfig: Codable, Equatable, Sendable {
     /// Connector name, as `nucleus msg outputs` reports it — `DP-1`, `HDMI-A-1`.
     public var name: String
+    /// Whether the output is driven. Absent means enabled. A disabled output
+    /// stays connected and listed, but shows nothing and holds no place in
+    /// the desktop. The last enabled output stays enabled.
+    public var enabled: Bool?
     /// Fractional scale. Absent means the session default.
     public var scale: Double?
     /// Logical position. Absent means automatic placement, which is a real
@@ -40,11 +44,13 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     /// default.
     public init(
         name: String,
+        enabled: Bool? = nil,
         scale: Double? = nil,
         position: OutputPosition? = nil,
         adaptiveSync: Bool? = nil
     ) {
         self.name = name
+        self.enabled = enabled
         self.scale = scale
         self.position = position
         self.adaptiveSync = adaptiveSync

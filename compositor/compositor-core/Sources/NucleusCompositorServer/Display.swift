@@ -28,52 +28,16 @@ package struct PhysicalRect: Sendable, Equatable {
 }
 
 // `DisplayMode` is the generated wire type itself. Its refresh field is the
-// wire's `refreshMhz` (camelCase of `refresh_mhz`); the `Display` class keeps a
-// separate `refreshMHz` property of its own.
+// wire's `refreshMhz` (camelCase of `refresh_mhz`); a display reads its
+// rate in its `OutputState`.
 package typealias DisplayMode = WireDisplayMode
 
-package struct DisplayConfiguration: Sendable, Equatable {
-    package var enabled: Bool
-    package var primary: Bool
-    package var logicalX: Double
-    package var logicalY: Double
-    package var logicalWidth: Double?
-    package var logicalHeight: Double?
-    package var scale: UInt32
-    package var fractionalScale: Double
-    package var mode: DisplayMode
-
-    package init(
-        enabled: Bool = true,
-        primary: Bool = false,
-        logicalX: Double = 0,
-        logicalY: Double = 0,
-        logicalWidth: Double? = nil,
-        logicalHeight: Double? = nil,
-        scale: UInt32 = 1,
-        fractionalScale: Double = 1,
-        mode: DisplayMode
-    ) {
-        self.enabled = enabled
-        self.primary = primary
-        self.logicalX = logicalX
-        self.logicalY = logicalY
-        self.logicalWidth = logicalWidth
-        self.logicalHeight = logicalHeight
-        self.scale = max(1, scale)
-        self.fractionalScale = max(0.01, fractionalScale)
-        self.mode = mode
-    }
-}
-
-package struct DisplayConfigurationChanges: Sendable, Equatable {
+/// A change to one display's state, as a test drives the layout directly.
+package struct DisplayStateChanges: Sendable, Equatable {
     package var enabled: Bool?
     package var primary: Bool?
     package var logicalX: Double?
     package var logicalY: Double?
-    package var logicalWidth: Double?
-    package var logicalHeight: Double?
-    package var scale: UInt32?
     package var fractionalScale: Double?
     package var mode: DisplayMode?
 
@@ -98,12 +62,13 @@ package struct OutputRedrawMetrics: Sendable, Equatable {
 @MainActor
 package final class Display {
     package let id: DisplayID
-    package var logicalRect: LogicalRect
-    package var pixelSize: PixelSize
-    package var scale: UInt32
-    package var fractionalScale: Double
-    package var refreshMHz: Int32
-    package var configuration: DisplayConfiguration
+    /// The output's applied state, replaced whole by the output topology owner.
+    package private(set) var state: OutputState
+    package var logicalRect: LogicalRect { state.logicalRect }
+    package var pixelSize: PixelSize { state.pixelSize }
+    package var scale: UInt32 { state.scale }
+    package var fractionalScale: Double { state.fractionalScale }
+    package var name: String { state.name }
     /// Per-output frame scheduler (the native Swift owner; the reactor reaches it by
     /// output id through the display-link service).
     package var displayLink: DisplayLink
@@ -111,11 +76,6 @@ package final class Display {
     private var redrawStateSinceNs =
         Display.monotonicNowNs()
     private var redrawMetrics = OutputRedrawMetrics()
-    package var physicalWidthMM: Int32
-    package var physicalHeightMM: Int32
-    package var name: String
-    package var description: String
-    package var drmOutputAddress: UInt = 0
 
     /// The `DisplayLink` present id issued for this output's in-flight scanout
     /// (0 = none outstanding). Issued at submit (`noteFrameSubmitted`) and carried
@@ -304,51 +264,18 @@ package final class Display {
             &+ UInt64(timestamp.tv_nsec)
     }
 
-    package init(
-        id: DisplayID, configuration: DisplayConfiguration, physicalWidthMM: Int32 = 0,
-        physicalHeightMM: Int32 = 0, name: String = "", description: String = ""
-    ) {
-        self.id = id
-        self.configuration = configuration
-        self.physicalWidthMM = physicalWidthMM
-        self.physicalHeightMM = physicalHeightMM
-        self.name = name
-        self.description = description
-        self.logicalRect = .init()
-        self.pixelSize = .init(width: 0, height: 0)
-        self.scale = 1
-        self.fractionalScale = 1
-        self.refreshMHz = 0
+    package init(_ state: OutputState) {
+        self.id = state.id
+        self.state = state
         self.displayLink = DisplayLink(
-            refreshIntervalNs:
-                Self.refreshIntervalNs(
-                    forMode: configuration.mode),
-            outputTag: name.isEmpty ? "bootstrap" : name
-        )
-        apply(configuration)
+            refreshIntervalNs: state.refreshIntervalNs, outputTag: state.name)
     }
 
-    package func apply(_ configuration: DisplayConfiguration) {
-        self.configuration = configuration
-        logicalRect = LogicalRect(
-            x: configuration.logicalX,
-            y: configuration.logicalY,
-            width: configuration.logicalWidth ?? Double(configuration.mode.pixelWidth)
-                / configuration.fractionalScale,
-            height: configuration.logicalHeight ?? Double(configuration.mode.pixelHeight)
-                / configuration.fractionalScale
-        )
-        pixelSize = PixelSize(
-            width: configuration.mode.pixelWidth, height: configuration.mode.pixelHeight)
-        scale = max(1, configuration.scale)
-        fractionalScale = max(0.01, configuration.fractionalScale)
-        refreshMHz = configuration.mode.refreshMhz
-        displayLink.updateRefreshInterval(Self.refreshIntervalNs(forMode: configuration.mode))
-    }
-
-    static func refreshIntervalNs(forMode mode: DisplayMode) -> UInt64 {
-        let milliHz = UInt64(max(mode.refreshMhz, 1))
-        return (1_000_000_000_000 &+ milliHz / 2) / milliHz
+    /// Replace the output's state, retuning its frame clock to the mode.
+    package func apply(_ state: OutputState) {
+        precondition(state.id == id, "a display's state keeps its id")
+        self.state = state
+        displayLink.updateRefreshInterval(state.refreshIntervalNs)
     }
 }
 
@@ -356,46 +283,28 @@ package final class Display {
 package final class DesktopLayout {
     package private(set) var displays: [Display] = []
     package private(set) var primaryOutputID: DisplayID?
-    private var nextOutputID: DisplayID = 1
 
     package init() {}
 
+    /// Add a display for `state`, which must be enabled. The first display
+    /// added becomes primary.
     @discardableResult
-    package func addDisplay(
-        id requestedID: DisplayID = 0,
-        configuration: DisplayConfiguration,
-        name: String = "",
-        description: String = "",
-        physicalWidthMM: Int32 = 0,
-        physicalHeightMM: Int32 = 0,
-        logicalXSpecified: Bool = true,
-        logicalYSpecified: Bool = true
-    ) -> Display {
-        let id = requestedID == 0 ? nextOutputID : requestedID
-        nextOutputID = max(nextOutputID, id + 1)
-        var config = configuration
-        let placement = defaultPlacementForNewDisplay()
-        if !logicalXSpecified {
-            config.logicalX = placement.x
-        }
-        if !logicalYSpecified {
-            config.logicalY = placement.y
-        }
-        if config.primary || primaryOutputID == nil {
-            primaryOutputID = id
-            config.primary = true
-        }
-        let display = Display(
-            id: id,
-            configuration: config,
-            physicalWidthMM: physicalWidthMM,
-            physicalHeightMM: physicalHeightMM,
-            name: name.isEmpty ? "Nucleus-\(id)" : name,
-            description: description.isEmpty ? "Nucleus output \(id)" : description
-        )
+    package func addDisplay(_ state: OutputState, primary: Bool = false) -> Display {
+        precondition(state.enabled, "a disabled output holds no place in the layout")
+        let display = Display(state)
         displays.append(display)
-        syncPrimaryFlags()
+        if primary || primaryOutputID == nil {
+            primaryOutputID = state.id
+        }
         return display
+    }
+
+    /// The origin a new display takes when nothing places it: to the right of
+    /// the desktop, level with the primary display.
+    package func automaticPlacement() -> (x: Double, y: Double) {
+        guard let bounds = desktopBounds() else { return (0, 0) }
+        let anchorY = primaryDisplayID().flatMap { display(id: $0)?.logicalRect.y } ?? bounds.y
+        return (bounds.maxX, anchorY)
     }
 
     @discardableResult
@@ -405,7 +314,6 @@ package final class DesktopLayout {
         if primaryOutputID == id {
             primaryOutputID = displays.first?.id
         }
-        syncPrimaryFlags()
         return removed
     }
 
@@ -424,29 +332,25 @@ package final class DesktopLayout {
         return displays.first { $0.id != removedID }?.id
     }
 
-    package func configureDisplay(id: DisplayID, changes: DisplayConfigurationChanges) -> Bool {
+    package func configureDisplay(id: DisplayID, changes: DisplayStateChanges) -> Bool {
         guard let display = display(id: id) else { return false }
-        let before = display.configuration
+        let before = display.state
         var next = before
         if let enabled = changes.enabled { next.enabled = enabled }
-        if let primary = changes.primary { next.primary = primary }
         if let logicalX = changes.logicalX { next.logicalX = logicalX }
         if let logicalY = changes.logicalY { next.logicalY = logicalY }
-        if let logicalWidth = changes.logicalWidth { next.logicalWidth = logicalWidth }
-        if let logicalHeight = changes.logicalHeight { next.logicalHeight = logicalHeight }
-        if let scale = changes.scale { next.scale = max(1, scale) }
         if let fractionalScale = changes.fractionalScale {
             next.fractionalScale = max(0.01, fractionalScale)
         }
         if let mode = changes.mode { next.mode = mode }
         display.apply(next)
+        let wasPrimary = primaryOutputID == id
         if changes.primary == true {
             primaryOutputID = id
-        } else if changes.primary == false, primaryOutputID == id {
+        } else if changes.primary == false, wasPrimary {
             primaryOutputID = displays.first(where: { $0.id != id })?.id ?? id
         }
-        syncPrimaryFlags()
-        return before != display.configuration
+        return before != display.state || wasPrimary != (primaryOutputID == id)
     }
 
     package func desktopBounds() -> LogicalRect? {
@@ -462,17 +366,5 @@ package final class DesktopLayout {
             maxY = max(maxY, display.logicalRect.maxY)
         }
         return LogicalRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-    }
-
-    private func defaultPlacementForNewDisplay() -> (x: Double, y: Double) {
-        guard let bounds = desktopBounds() else { return (0, 0) }
-        let anchorY = primaryDisplayID().flatMap { display(id: $0)?.logicalRect.y } ?? bounds.y
-        return (bounds.maxX, anchorY)
-    }
-
-    private func syncPrimaryFlags() {
-        for display in displays {
-            display.configuration.primary = primaryOutputID == display.id
-        }
     }
 }

@@ -45,11 +45,18 @@ struct VrrState: Sendable, Equatable {
     /// was impossible while the policy was fixed at construction.
     init(capable: Bool, adaptiveSync: Bool? = nil) {
         self.capable = capable
-        self.policy =
+        self.policy = .disabled
+        self.enabled = false
+        setAdaptiveSync(adaptiveSync)
+    }
+
+    /// Adopt a new preference. The committed state follows on the next
+    /// frame's commit, which forces a modeset only when it toggles VRR.
+    mutating func setAdaptiveSync(_ adaptiveSync: Bool?) {
+        policy =
             capable && (adaptiveSync ?? true)
             ? .fullscreenDirectScanoutOnly
             : .disabled
-        self.enabled = false
     }
 
     /// Whether this frame should request VRR, given the per-frame

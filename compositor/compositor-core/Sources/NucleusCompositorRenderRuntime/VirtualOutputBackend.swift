@@ -17,27 +17,40 @@ package final class VirtualOutputBackend: OutputBackend {
     /// An output's hardware, as a test declares it.
     package struct Output: Sendable, Equatable {
         package var id: UInt64
+        /// The connector name; `Virtual-<id>` unless a test names it.
+        package var name: String
+        package var make: String
+        package var model: String
+        package var serial: String
         package var pixelWidth: UInt32
         package var pixelHeight: UInt32
         package var refreshMhz: Int32
         package var physicalWidthMM: Int32
         package var physicalHeightMM: Int32
+        package var adaptiveSyncCapable: Bool
 
         package init(
-            id: UInt64, pixelWidth: UInt32, pixelHeight: UInt32, refreshMhz: Int32 = 60_000,
-            physicalWidthMM: Int32 = 600, physicalHeightMM: Int32 = 340
+            id: UInt64, name: String? = nil, make: String = "", model: String = "",
+            serial: String = "", pixelWidth: UInt32, pixelHeight: UInt32,
+            refreshMhz: Int32 = 60_000, physicalWidthMM: Int32 = 600,
+            physicalHeightMM: Int32 = 340, adaptiveSyncCapable: Bool = false
         ) {
             self.id = id
+            self.name = name ?? "Virtual-\(id)"
+            self.make = make
+            self.model = model
+            self.serial = serial
             self.pixelWidth = pixelWidth
             self.pixelHeight = pixelHeight
             self.refreshMhz = refreshMhz
             self.physicalWidthMM = physicalWidthMM
             self.physicalHeightMM = physicalHeightMM
+            self.adaptiveSyncCapable = adaptiveSyncCapable
         }
     }
 
     private struct Attached {
-        var output: OutputInfo
+        var output: ConnectedOutput
         var attachment: OutputAttachment
         var generation: UInt64
         /// The store revision this output last presented, nil before its
@@ -64,6 +77,8 @@ package final class VirtualOutputBackend: OutputBackend {
     package var nextRetirement: RendererRetirementResult = .complete
     /// The backend's clock, in nanoseconds on `CLOCK_MONOTONIC`.
     package private(set) var nowNs: UInt64 = 0
+    /// How many times each output was attached: one modeset each.
+    package private(set) var modesets: [UInt64: Int] = [:]
 
     /// - Parameter store: The retained tree whose frames this backend
     ///   presents.
@@ -101,14 +116,17 @@ package final class VirtualOutputBackend: OutputBackend {
             outputs: declared.values.sorted { $0.id < $1.id }.map { output in
                 // The CRTC follows the mode, as a KMS modeset does, so a mode
                 // change reads as a changed output.
-                OutputInfo(
+                ConnectedOutput(
                     topologyGeneration: proposalGeneration, id: output.id,
+                    name: output.name, make: output.make, model: output.model,
+                    serial: output.serial,
                     pixelWidth: output.pixelWidth, pixelHeight: output.pixelHeight,
                     refreshMhz: output.refreshMhz,
                     physicalWidthMM: output.physicalWidthMM,
                     physicalHeightMM: output.physicalHeightMM,
+                    adaptiveSyncCapable: output.adaptiveSyncCapable,
                     crtcID: UInt32(truncatingIfNeeded: output.id), primaryPlaneID: 1,
-                    cursorPlaneID: 2)
+                    cursorPlaneID: 2, driven: attached[output.id] != nil)
             })
     }
 
@@ -128,11 +146,22 @@ package final class VirtualOutputBackend: OutputBackend {
         return .complete
     }
 
-    package func attach(_ output: OutputInfo, _ attachment: OutputAttachment) -> Bool {
-        guard !failingAttaches.contains(output.id) else { return false }
+    package func attach(
+        _ output: ConnectedOutput, _ attachment: OutputAttachment
+    ) throws(OutputAttachFailure) {
+        guard !failingAttaches.contains(output.id) else { throw .modeRejected }
         outputGeneration &+= 1
+        modesets[output.id, default: 0] += 1
         attached[output.id] = Attached(
             output: output, attachment: attachment, generation: outputGeneration)
+    }
+
+    package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {
+        guard var output = attached[outputID] else { return false }
+        output.attachment = attachment
+        // The next frame composes the new placement in full.
+        output.presentedRevision = nil
+        attached[outputID] = output
         return true
     }
 
@@ -141,7 +170,8 @@ package final class VirtualOutputBackend: OutputBackend {
     }
 
     package func adaptiveSyncEnabled(outputID: UInt64) -> Bool {
-        attached[outputID]?.attachment.adaptiveSync ?? false
+        guard let output = attached[outputID] else { return false }
+        return output.output.adaptiveSyncCapable && (output.attachment.adaptiveSync ?? true)
     }
 
     package func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?) {

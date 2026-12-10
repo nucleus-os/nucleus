@@ -11,7 +11,6 @@ extension DRMScanoutPresenter {
     /// Attach one globally allocated KMS pipeline. A replacement is retired before
     /// its new scanout owners become visible, so no framebuffer is destroyed while
     /// the kernel can still reference it.
-    @discardableResult
     package func attachOutput(
         outputId: UInt64,
         logicalX: Double, logicalY: Double,
@@ -23,7 +22,7 @@ extension DRMScanoutPresenter {
         modeBlobId: UInt32, vrrCapable: Bool,
         adaptiveSync: Bool? = nil,
         ringDepth: Int = 2
-    ) -> Bool {
+    ) throws(OutputAttachFailure) {
         let generation = nextBindingGeneration
         nextBindingGeneration &+= 1
         guard
@@ -44,19 +43,13 @@ extension DRMScanoutPresenter {
                 }
             )
         else {
-            logRendererDrm(
-                "connector \(connectorId): required atomic properties unavailable")
             if modeBlobId != 0 {
                 _ = drmModeDestroyPropertyBlob(
                     drmDeviceFd, modeBlobId)
             }
-            return false
+            throw .missingAtomicProperties
         }
-        guard drm.supportsInFence else {
-            logRendererDrm(
-                "connector \(connectorId): primary plane lacks required IN_FENCE_FD")
-            return false
-        }
+        guard drm.supportsInFence else { throw .missingRenderFence }
 
         // The slots allocate in layouts the primary plane scans out and the
         // renderer draws into, never in the driver's implicit choice.
@@ -69,7 +62,7 @@ extension DRMScanoutPresenter {
                     core.gpu.renderTargetDmaBufFormats.map { ($0.format, $0.modifier) }))
         } catch {
             logRendererDrm("connector \(connectorId): \(error)")
-            return false
+            throw .noScanoutFormat
         }
 
         var slots: [ScanoutSlot] = []
@@ -83,16 +76,14 @@ extension DRMScanoutPresenter {
             else {
                 logRendererDrm(
                     "connector \(connectorId): scanout slot \(slotIndex) allocation failed")
-                return false
+                throw .scanoutAllocationFailed
             }
             slots.append(slot)
         }
 
         if bindings[outputId] != nil {
             guard retireOutputs(Set([outputId])) == .complete else {
-                logRendererDrm(
-                    "output \(outputId): replacement deferred; prior flip did not retire")
-                return false
+                throw .priorFlipPending
             }
         }
         scanoutSurfaces.removeOutput(outputId)
@@ -126,6 +117,7 @@ extension DRMScanoutPresenter {
             fractionalScale: fractionalScale,
             cursorPlane: cursorPlane)
         primaryPlaneFormats[outputId] = planeFormats
+        staleBindings.remove(outputId)
         core.attachOutputGeometry(
             outputID: outputId,
             logicalX: logicalX,
@@ -140,7 +132,6 @@ extension DRMScanoutPresenter {
                 + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
                 + "scanout=\(drmFourccName(scanoutFormat.format)) "
                 + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })")
-        return true
     }
 
     private func makeScanoutSlot(
@@ -204,7 +195,7 @@ extension DRMScanoutPresenter {
     /// Discover and globally allocate the connected outputs without mutating live
     /// KMS bindings. The composition root applies this immutable proposal.
     package func proposeConnectedOutputTopology()
-        -> RendererTopologyProposal?
+        -> OutputTopologyProposal?
     {
         switch backendState {
         case .active, .resuming:
@@ -240,7 +231,7 @@ extension DRMScanoutPresenter {
         }
         pendingTopology = (inventory, plan)
 
-        var proposed: [RendererOutputInfo] = []
+        var proposed: [ConnectedOutput] = []
         for assignment in plan.snapshot.assignments {
             let connectorID = assignment.connectorID.rawValue
             guard
@@ -253,10 +244,15 @@ extension DRMScanoutPresenter {
                 "connector \(connectorID): proposed mode "
                     + "\(assignment.mode.hdisplay)x\(assignment.mode.vdisplay)@"
                     + "\(Double(assignment.mode.refreshMilliHz) / 1_000.0)Hz")
+            let outputID = UInt64(connectorID)
             proposed.append(
-                RendererOutputInfo(
+                ConnectedOutput(
                     topologyGeneration: generation,
-                    id: UInt64(connectorID),
+                    id: outputID,
+                    name: connector.identity.name,
+                    make: connector.identity.make,
+                    model: connector.identity.model,
+                    serial: connector.identity.serial,
                     pixelWidth: UInt32(assignment.mode.hdisplay),
                     pixelHeight: UInt32(assignment.mode.vdisplay),
                     refreshMhz: assignment.mode.refreshMilliHz,
@@ -264,30 +260,33 @@ extension DRMScanoutPresenter {
                         connector.physicalSizeMM.widthMM,
                     physicalHeightMM:
                         connector.physicalSizeMM.heightMM,
+                    adaptiveSyncCapable: connector.vrrCapable,
                     crtcID: assignment.crtcID.rawValue,
                     primaryPlaneID:
                         assignment.primaryPlaneID.rawValue,
                     cursorPlaneID:
-                        assignment.cursorPlaneID?.rawValue ?? 0))
+                        assignment.cursorPlaneID?.rawValue ?? 0,
+                    driven: bindings[outputID] != nil
+                        && !staleBindings.contains(outputID)))
         }
-        return RendererTopologyProposal(
+        return OutputTopologyProposal(
             generation: generation, outputs: proposed)
     }
 
     package func applyProposedOutput(
-        _ proposed: RendererOutputInfo,
+        _ proposed: ConnectedOutput,
         logicalX: Double,
         logicalY: Double,
         logicalWidth: Double,
         logicalHeight: Double,
         fractionalScale: Double,
         adaptiveSync: Bool? = nil
-    ) -> Bool {
+    ) throws(OutputAttachFailure) {
         switch backendState {
         case .active, .resuming:
             break
         case .pausing, .inactive, .failed:
-            return false
+            throw .backendInactive
         }
         guard let pendingTopology,
             pendingTopology.result.snapshot.generation
@@ -309,15 +308,14 @@ extension DRMScanoutPresenter {
                     where: {
                         $0.connectorID
                             == assignment.connectorID
-                    }),
-            let modeBlobID = assignment.mode.createModeBlob(
-                fd: drmDeviceFd)
+                    })
         else {
-            logRendererDrm(
-                "output \(proposed.id): rejected stale or invalid topology proposal")
-            return false
+            throw .staleProposal
         }
-        return attachOutput(
+        guard let modeBlobID = assignment.mode.createModeBlob(fd: drmDeviceFd) else {
+            throw .modeRejected
+        }
+        try attachOutput(
             outputId: proposed.id,
             logicalX: logicalX,
             logicalY: logicalY,
@@ -334,6 +332,36 @@ extension DRMScanoutPresenter {
             modeBlobId: modeBlobID,
             vrrCapable: connector.vrrCapable,
             adaptiveSync: adaptiveSync)
+    }
+
+    /// Move or rescale an attached output, or change its variable-refresh
+    /// preference, without a modeset: the scanout binding and its mode are
+    /// kept, and the next frame composes the new placement in full.
+    /// Returns false when the output is not attached.
+    package func reconfigureOutput(
+        _ outputID: UInt64,
+        logicalX: Double,
+        logicalY: Double,
+        logicalWidth: Double,
+        logicalHeight: Double,
+        fractionalScale: Double,
+        adaptiveSync: Bool?
+    ) -> Bool {
+        guard let binding = bindings[outputID], !staleBindings.contains(outputID) else {
+            return false
+        }
+        binding.logicalRect = OutputRect(
+            x: logicalX, y: logicalY, width: logicalWidth, height: logicalHeight)
+        binding.fractionalScale = fractionalScale
+        binding.drm.vrr.setAdaptiveSync(adaptiveSync)
+        core.updateOutputGeometry(
+            outputID: outputID,
+            logicalX: logicalX,
+            logicalY: logicalY,
+            logicalWidth: logicalWidth,
+            logicalHeight: logicalHeight,
+            fractionalScale: fractionalScale)
+        return true
     }
 
     /// Whether an output is currently set to drive variable refresh.
@@ -430,6 +458,7 @@ extension DRMScanoutPresenter {
     ) {
         let outputID = binding.outputId
         bindings[outputID] = nil
+        staleBindings.remove(outputID)
         primaryPlaneFormats[outputID] = nil
         scanoutCandidates[outputID] = nil
         lastScanoutDecision[outputID] = nil

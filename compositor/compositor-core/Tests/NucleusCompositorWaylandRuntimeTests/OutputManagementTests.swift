@@ -12,7 +12,7 @@ import Testing
         // `failed` — so they have to be readable on their own.
         for rejection: OutputConfigurationRejection in [
             .modeChangeUnsupported, .customModeUnsupported,
-            .transformUnsupported, .disableUnsupported, .unknownHead,
+            .transformUnsupported, .lastEnabledOutput, .unknownHead,
         ] {
             #expect(!rejection.reason.isEmpty, "\(rejection)")
         }
@@ -26,7 +26,7 @@ import Testing
                 != .customModeUnsupported)
         #expect(
             OutputConfigurationRejection.transformUnsupported
-                != .disableUnsupported)
+                != .lastEnabledOutput)
     }
 }
 
@@ -36,7 +36,7 @@ import Testing
         // can honor; nothing else appears in the request at all, so there is
         // no way to accidentally plumb an unsupported field through to it.
         let request = OutputConfigurationRequest(
-            outputID: 7, scale: 1.5, positionX: 2560, positionY: 0,
+            outputID: 7, enabled: true, scale: 1.5, positionX: 2560, positionY: 0,
             adaptiveSync: false)
         #expect(request.outputID == 7)
         #expect(request.scale == 1.5)
@@ -51,7 +51,7 @@ import Testing
         // toggle that forces a modeset — so rejecting it was a gap in the
         // plumbing, not a hardware limit.
         let request = OutputConfigurationRequest(
-            outputID: 1, scale: nil, positionX: nil, positionY: nil,
+            outputID: 1, enabled: true, scale: nil, positionX: nil, positionY: nil,
             adaptiveSync: false)
         #expect(request.adaptiveSync == false)
     }
@@ -61,7 +61,7 @@ import Testing
         // capable hardware. Collapsing them would make every configuration
         // that touched position silently disable adaptive sync.
         let untouched = OutputConfigurationRequest(
-            outputID: 1, scale: nil, positionX: 10, positionY: 20,
+            outputID: 1, enabled: true, scale: nil, positionX: 10, positionY: 20,
             adaptiveSync: nil)
         #expect(untouched.adaptiveSync == nil)
     }
@@ -70,12 +70,12 @@ import Testing
         // A configuration that sets only position must not silently reset the
         // output's scale to some default.
         let request = OutputConfigurationRequest(
-            outputID: 1, scale: nil, positionX: 100, positionY: 200,
+            outputID: 1, enabled: true, scale: nil, positionX: 100, positionY: 200,
             adaptiveSync: nil)
         #expect(request.scale == nil)
 
         let scaleOnly = OutputConfigurationRequest(
-            outputID: 1, scale: 2.0, positionX: nil, positionY: nil,
+            outputID: 1, enabled: true, scale: 2.0, positionX: nil, positionY: nil,
             adaptiveSync: nil)
         #expect(scaleOnly.positionX == nil)
         #expect(scaleOnly.positionY == nil)
@@ -83,10 +83,10 @@ import Testing
 
     @Test func requestsAreComparableSoNoOpAppliesAreDetectable() {
         let a = OutputConfigurationRequest(
-            outputID: 3, scale: 1, positionX: 0, positionY: 0,
+            outputID: 3, enabled: true, scale: 1, positionX: 0, positionY: 0,
             adaptiveSync: true)
         let b = OutputConfigurationRequest(
-            outputID: 3, scale: 1, positionX: 0, positionY: 0,
+            outputID: 3, enabled: true, scale: 1, positionX: 0, positionY: 0,
             adaptiveSync: true)
         #expect(a == b)
     }

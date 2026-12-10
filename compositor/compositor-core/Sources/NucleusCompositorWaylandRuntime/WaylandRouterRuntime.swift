@@ -406,16 +406,16 @@ package final class WaylandRouterRuntime {
     }
 
     /// Add or update one stable connector identity.
-    func applyOutput(_ info: OutputInfo) {
-        if let output = compositor.output(id: info.outputId) {
-            output.apply(info)
-            compositor.outputStateChanged(id: info.outputId)
+    func applyOutput(_ state: OutputState) {
+        if let output = compositor.output(id: state.id) {
+            output.apply(state)
+            compositor.outputStateChanged(id: state.id)
             gamma.outputRestored(output)
             xdgShell.outputTopologyChanged()
             outputTopologyChangedForXwayland()
             return
         }
-        let output = WlOutput(info: info)
+        let output = WlOutput(state: state)
         guard
             output.installGlobal(
                 router.addGlobal(

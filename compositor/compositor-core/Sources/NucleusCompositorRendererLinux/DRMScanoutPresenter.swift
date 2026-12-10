@@ -57,6 +57,9 @@ internal import VulkanC
     package var dmabufMainDevice: UInt64 = 0
 
     var bindings: [UInt64: RenderOutputBinding] = [:]
+    /// Bindings a session resume found still held: their kernel state is
+    /// unknown after another DRM master ran, so they attach again.
+    var staleBindings: Set<UInt64> = []
     /// Render-complete semaphores borrowed by submitted GPU work. Their submission
     /// serial is the lifetime fence; page-flip completion and failed KMS handoff
     /// both transfer ownership here until Graphite observes GPU completion.
@@ -258,6 +261,7 @@ internal import VulkanC
             backendState = .inactive
             return false
         }
+        staleBindings = Set(bindings.keys)
         return true
     }
 

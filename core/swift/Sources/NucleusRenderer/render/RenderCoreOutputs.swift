@@ -52,6 +52,24 @@ extension RenderCore {
         outputPresentationLedger.attach(outputID)
     }
 
+    /// Move or rescale an attached output without reattaching it. Its pixel
+    /// size stays; the next frame composes the new placement in full.
+    package func updateOutputGeometry(
+        outputID: UInt64,
+        logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
+        fractionalScale: Double
+    ) {
+        guard let target = outputTargets[outputID] else { return }
+        outputTargets[outputID] = RenderTargetAssembly.make(
+            OutputTargetMetadata(
+                outputId: outputID,
+                logicalRect: LogicalRect(
+                    x: logicalX, y: logicalY, width: logicalWidth, height: logicalHeight),
+                pixelSize: target.pixelSize,
+                fractionalScale: fractionalScale))
+        outputsNeedingInitialFrame.insert(outputID)
+    }
+
     /// Associate a presentation surface with the retained scene contexts it
     /// presents. Context order is visual back-to-front order.
     ///

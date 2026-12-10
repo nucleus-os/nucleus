@@ -74,7 +74,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
             return
         }
         let output = outputRes?.output
-        let outputID = output?.info.outputId ?? delegate?.defaultLayerOutputID() ?? 0
+        let outputID = output?.outputId ?? delegate?.defaultLayerOutputID() ?? 0
         let rect = output?.logicalRect ?? delegate?.defaultLayerOutputRect()
         guard let rect else {
             request.postError(.invalidLayer, message: "no output for layer surface")

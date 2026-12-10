@@ -72,32 +72,11 @@ package final class WaylandRuntime {
         host.feeder?.shutdown()
     }
 
-    /// Add a live wl_output global from a DRM output snapshot. `name`/`description` are NUL-terminated
-    /// UTF-8 (or null for the defaults).
-    package func addOutput(
-        _ outputId: UInt64, _ x: Int32, _ y: Int32,
-        _ physicalWidthMm: Int32, _ physicalHeightMm: Int32,
-        _ pixelWidth: Int32, _ pixelHeight: Int32, _ refreshMhz: Int32, _ scale: Int32,
-        _ logicalWidth: Int32, _ logicalHeight: Int32, _ fractionalScale: Double,
-        _ name: UnsafePointer<CChar>?, _ description: UnsafePointer<CChar>?,
-        adaptiveSyncEnabled: Bool = false
-    ) {
-        let nm = unsafe name.map { unsafe String(cString: $0) } ?? "Nucleus"
-        let desc =
-            unsafe description.map {
-                unsafe String(cString: $0)
-            } ?? nm
-        guard let runtime = host.runtime else { return }
-        runtime.applyOutput(
-            OutputInfo(
-                outputId: outputId, x: x, y: y,
-                physicalWidthMm: physicalWidthMm, physicalHeightMm: physicalHeightMm,
-                pixelWidth: pixelWidth, pixelHeight: pixelHeight, refreshMhz: refreshMhz,
-                scale: scale,
-                name: nm, description: desc,
-                logicalWidth: logicalWidth, logicalHeight: logicalHeight,
-                fractionalScale: fractionalScale,
-                adaptiveSyncEnabled: adaptiveSyncEnabled))
+    /// Advertise an enabled output, or apply its new state to the advertised
+    /// one: its `wl_output` global, the roles pinned to it, and the scale
+    /// advice of the surfaces on it.
+    package func applyOutput(_ state: OutputState) {
+        host.runtime?.applyOutput(state)
     }
 
     /// Withdraw an output global after emitting surface leaves and cleaning up
@@ -197,10 +176,11 @@ package final class WaylandRuntime {
         host.runtime?.outputManagement.delegate = delegate
     }
 
-    /// Re-advertise every head. Called when output topology or geometry
+    /// Publish every connected output, enabled or not, as an
+    /// output-management head. Called whenever output topology or state
     /// changes, which is also what invalidates outstanding configurations.
-    package func outputManagementOutputsChanged() {
-        host.runtime?.outputManagement.outputsChanged()
+    package func publishOutputHeads(_ heads: [OutputState]) {
+        host.runtime?.outputManagement.publish(heads)
     }
 
     /// Listening sockets committed by sandbox managers. Each is registered as

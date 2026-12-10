@@ -43,6 +43,7 @@ struct DrmConnectorCandidate: Sendable, Equatable {
     let currentMode: DrmModeInfo?
     let physicalSizeMM: PhysicalSize
     let vrrCapable: Bool
+    let identity: DrmConnectorIdentity
 
     var compatibleCrtcIDs: Set<CrtcID> {
         encoderCandidates.reduce(into: []) { result, encoder in
@@ -447,7 +448,11 @@ enum DrmTopologyDiscovery {
                         widthMM: Int32(clamping: connector.mmWidth),
                         heightMM: Int32(clamping: connector.mmHeight)),
                     vrrCapable: (DrmProperties.findValue(
-                        in: properties, name: "vrr_capable") ?? 0) != 0))
+                        in: properties, name: "vrr_capable") ?? 0) != 0,
+                    identity: DrmConnectorIdentity(
+                        connectorType: connector.connectorType,
+                        connectorTypeIndex: connector.connectorTypeId,
+                        edid: edid(fd: fd, properties: properties))))
         }
 
         return DrmTopologyInventory(
@@ -455,5 +460,14 @@ enum DrmTopologyDiscovery {
             crtcIDs: crtcIDs.sorted(),
             connectors: connectors.sorted { $0.connectorID < $1.connectorID },
             planes: planes.sorted { $0.planeID < $1.planeID })
+    }
+
+    /// The connector's EDID blob, empty when it reports none.
+    private static func edid(fd: Int32, properties: [DrmPropertyEntry]) -> [UInt8] {
+        let blobID = DrmProperties.findValue(in: properties, name: "EDID") ?? 0
+        guard blobID != 0,
+            let blob = DrmPropertyBlob(fd: fd, blobId: UInt32(truncatingIfNeeded: blobID))
+        else { return [] }
+        return blob.bytes
     }
 }

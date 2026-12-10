@@ -49,15 +49,9 @@ struct GammaControlTests {
         let router = try #require(NucleusWaylandRouter())
         let delegate = GammaControlTestDelegate()
         let output = WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600,
-                physicalHeightMm: 340,
-                pixelWidth: 1920,
-                pixelHeight: 1080,
-                refreshMhz: 60_000,
-                scale: 1,
-                name: "GAMMA-TEST",
-                description: "Gamma Test Output"))
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 1920, pixelHeight: 1080,
+                refreshMhz: 60_000, name: "GAMMA-TEST"))
         output.register(in: router)
         let manager = ZwlrGammaControlManager()
         manager.delegate = delegate
@@ -117,15 +111,9 @@ struct GammaControlTests {
         let router = try #require(NucleusWaylandRouter())
         let delegate = GammaControlTestDelegate()
         let output = WlOutput(
-            info: OutputInfo(
-                physicalWidthMm: 600,
-                physicalHeightMm: 340,
-                pixelWidth: 1920,
-                pixelHeight: 1080,
-                refreshMhz: 60_000,
-                scale: 1,
-                name: "GAMMA-INVALID",
-                description: "Gamma Invalid Output"))
+            state: testOutput(
+                physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 1920, pixelHeight: 1080,
+                refreshMhz: 60_000, name: "GAMMA-INVALID"))
         output.register(in: router)
         let manager = ZwlrGammaControlManager()
         manager.delegate = delegate

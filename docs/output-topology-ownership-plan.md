@@ -1,6 +1,6 @@
 # Output topology ownership plan
 
-Status: active. Phase 1 is complete; Phase 2 is next. This plan precedes Phase 5 of the
+Status: active. Phases 1 and 2 are complete; Phase 3 is next. This plan precedes Phase 5 of the
 [presentation clock plan](presentation-clock-plan.md), which builds each
 output's clock and the window scene's tests on this plan's owner and virtual
 backend.
@@ -28,49 +28,19 @@ backend contract a session does, never by writing a representation directly.
 
 ## State today
 
-`OutputTopologyReconciler` is the main writer, but each output exists as three
-separately held copies:
+`OutputTopology` owns every production output through `OutputBackend`, and
+each output is one `OutputState` (Phases 1 and 2). Tests still reach outputs
+around the owner:
 
-- the renderer binding and `RenderCore.outputTargets`;
-- the layout's `Display`;
-- `WlOutput.info`.
+- `ServerHost.displayAdd`, `displayRemove`, and `displayConfigure` have no
+  production caller. `displayAdd` places outputs with its own heuristic, and
+  `displayConfigure` changes only the layout.
+- `WaylandRouterTestFixture.addOutput` applies an `OutputState` to the layout
+  and the Wayland runtime by hand, and its `presentFrame` fakes presentation.
+- The Wayland conformance tests build `WlOutput`s directly from
+  `testOutput` states.
 
-Per-frame consumers read `Display`, protocol consumers read `WlOutput`, and
-screencopy reads both. Two more paths write representations directly:
-
-- **`seedRouter`.** The bring-up's initial reconcile runs before the Wayland
-  router activates, so `advertise` does nothing. `seedRouter` then
-  re-advertises from the layout and drops `adaptiveSyncEnabled`.
-- **Test-only entry points.** `ServerHost.displayAdd`, `displayRemove`, and
-  `displayConfigure` have no production caller. `displayAdd` places outputs
-  with its own heuristic, and `displayConfigure` changes only the layout. The
-  test fixture's `addOutput` and `presentFrame` wire outputs and fake
-  presentation by hand. Fifteen test files construct outputs this way, and
-  `OutputTopologyReconciler` itself has no tests.
-
-Defects that follow from this:
-
-- **Config names never match.** Outputs are named `DRM-<connector id>`, while
-  the configuration documents `DP-1` and `HDMI-A-1`. A configured output entry
-  never matches.
-- **Startup ignores configuration.** `outputOverrides` is installed after the
-  initial reconcile and nothing reconciles again, so configured scale and
-  position wait for a reload, resume, or protocol change.
-- **Preferred scale goes stale.** It is recomputed only when a surface's set of
-  entered outputs changes, so a surface that stays on an output whose scale
-  changed keeps the old scale.
-- **Scale and position changes reattach KMS.** A scale or position change
-  retires and reattaches every output in an atomic modeset.
-- **Reload keeps protocol overrides.** A configuration reload leaves
-  `protocolOverrides` in place, though the reconciler's own comment says a
-  reload replaces them.
-- **Removal skips the gesture policy.** The production removal path never
-  calls `gestureOutputWillRemove`; only the test-only `displayRemove` does.
-- **Enabled is stored but never read.** `DisplayConfiguration.enabled` has no
-  reader. wlr-output-management always reports `enabled=1` and rejects
-  `disable_head`.
-- **Failed attaches vanish.** An added output whose attach fails leaves no
-  record or diagnostic beyond a log line.
+So no test yet observes a client receiving what the owner applies.
 
 ## Phase 1 — Put outputs behind a backend (complete)
 
@@ -124,55 +94,51 @@ Gate evidence:
 - The DRM path: `gpu-drm.linux-x86_64` and `gpu-headless.linux-x86_64` pass,
   as do the compositor, Linux host, and shell lanes and `apple-gpu.macos-arm64`.
 
-## Phase 2 — Hold one value per output
+## Phase 2 — Hold one value per output (complete)
 
-- **`OutputState` is the record.** The reconciler, renamed `OutputTopology`,
-  stores each output's `OutputState` and its generation.
-  - `Display` and `WlOutput` hold the current `OutputState` and replace it
-    whole on change.
-  - `WlOutput.info` and the layout's per-display fields that duplicate it are
-    deleted.
-  - Surface membership and preferred scale both read `OutputState`.
-- **Scale and placement apply without a modeset.** A change of scale,
-  fractional scale, or position updates the layout, the protocol objects, and
-  the renderer's output geometry, and sends `preferred_buffer_scale` and
-  fractional-scale updates to every surface entered on that output. Only a
-  change of mode, CRTC, or planes retires and reattaches the output in KMS.
-  `reconcile(forceReattach:)` is deleted.
-- **Names come from the connector.** Names are the kernel's connector type
-  and type index (`DP-1`, `HDMI-A-1`, `eDP-1`), matching the
-  [configuration system](compositor-configuration-system.md). Descriptions
-  come from the EDID's make, model, and serial.
-- **One startup path.** Bring-up installs configuration overrides and
-  activates the Wayland router before the first reconcile, so the first
-  attach applies configuration and advertises. `seedRouter`'s output
-  re-advertisement is deleted.
-- **Overrides have one precedence.** A configuration reload replaces
-  protocol overrides, as wlr-output-management changes are session-temporary.
-- **Enabled is real.** A connected output with `enabled = false`, from
-  configuration or wlr-output-management `disable_head`, is retired from KMS
-  and withdrawn from the layout and Wayland. It stays listed as a disabled
-  head and can be enabled again. The last enabled output cannot be disabled;
-  that request fails with the protocol's `failed` event.
-- **Removal is one sequence.** Removal runs the gesture policy's
-  output-will-remove, window migration, protocol withdrawal, and renderer
-  release in one order, whether the output was unplugged, disabled, or lost a
-  failed attach.
-- **Failed attaches are reported.** A failed attach records a typed reason on
-  the head the output-management protocol reports and in the session log, and
-  leaves no other representation.
+- **`OutputState` is the record.** `OutputTopology` (formerly the
+  reconciler) holds one record per connected output: the backend's
+  `ConnectedOutput`, the applied `OutputState`, the attachment, the last typed
+  `OutputAttachFailure`, and the output's home position. `Display` and
+  `WlOutput` hold an `OutputState` and replace it whole. The Wayland
+  `OutputInfo`, `DisplayConfiguration`, the layout's duplicated per-display
+  fields, and the fingerprint diff are deleted.
+- **Scale and placement apply in place.** `OutputBackend.reconfigure` updates
+  the renderer's output geometry; the layout, the Wayland output, and every
+  surface overlapping it (`preferred_buffer_scale` and fractional scale)
+  follow the new state. Only a change of mode, CRTC, or planes, or a session
+  resume that left the binding stale (`ConnectedOutput.driven`), modesets.
+  `forceReattach` is deleted.
+- **Names come from the connector**, and make, model, and serial from the
+  EDID through `libdisplay-info`, a declared package of the Linux role.
+- **One startup path.** Bring-up activates the router and adopts the
+  configuration before the first reconcile; `seedRouter` is deleted.
+- **One precedence.** A display tool's change, else the configuration entry
+  for the connector, else the session default scale and the output's home.
+  An output's home is fixed when it first joins, so neighbors coming and
+  going never move it, and a replug returns it there. Adopting a
+  configuration clears display tools' changes.
+- **Enabled is real.** `OutputConfig.enabled` and `disable_head` retire and
+  withdraw an output while it stays listed as a disabled head. A
+  configuration that disables the last output is refused with
+  `lastEnabledOutput`; a configuration file that disables every output keeps
+  one and logs it.
+- **One withdrawal sequence** for unplug, disable, and failed attach: gesture
+  policy, output-bound protocol state, window migration, then the Wayland
+  global. A failed attach is logged with its typed reason, listed as a
+  disabled head, and retried on the next reconcile.
+- `nucleus msg outputs` lists every connected output, disabled ones included.
 
-Gate: tests over the virtual backend for:
-
-- a configured `DP-1` scale and position applied at startup;
-- a scale change reaching a surface that stays on the output, without a
-  modeset;
-- reload clearing a protocol override;
-- disabling and enabling a head, and refusing to disable the last;
-- removal migrating windows and running the gesture policy;
-- a failed attach leaving no layout display, global, or binding.
-
-The `NucleusCompositor*` lanes pass.
+Gate evidence: `OutputStateOwnershipTests` over the virtual backend cover a
+configured `DP-1` scale and position at startup, a scale change with no
+modeset, a reload clearing a display tool's change, disabling and
+re-enabling a head at its home, refusing to disable the last, removal
+migrating a window and running the gesture policy, a failed attach listed
+disabled with its reason and then recovering, and a replug returning home.
+Every `NucleusCompositor*` lane, `NucleusRenderServerRuntimeTests`,
+`NucleusLinuxHostIntegrationTests`, `NucleusShellProductTests`, the config
+suites, and both GPU lanes pass. The surface-level scale check moves to
+Phase 3, whose fixture binds real clients through the owner.
 
 ## Phase 3 — Drive every test output through the owner
 
@@ -191,7 +157,9 @@ Gate: every migrated suite passes in the `NucleusCompositor*` and
 `NucleusWindowClient*` lanes and the integration lanes, with the deleted
 entry points gone. A client's frame submitted and presented through the
 backend completes its `wp_presentation` feedback and frame callback on the
-output the window is on, and not on its neighbor.
+output the window is on, and not on its neighbor. A scale change applied
+through the owner reaches a client surface on that output as
+`preferred_buffer_scale` and fractional-scale events, with no modeset.
 
 ## Phase 4 — Composite virtual outputs for pixel tests
 

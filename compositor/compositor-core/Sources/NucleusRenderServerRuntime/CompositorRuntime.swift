@@ -102,7 +102,7 @@ final class CompositorRuntime {
     /// Output fractional scale supplied by the immutable session configuration;
     /// the udev DRM-hotplug handler re-enumerates outputs at this scale.
     let outputScale: Double
-    private(set) lazy var outputTopology = OutputTopologyReconciler(
+    private(set) lazy var outputTopology = OutputTopology(
         defaultScale: outputScale,
         server: server,
         windowManager: windowManager,
@@ -226,7 +226,7 @@ final class CompositorRuntime {
     func sessionResume() -> Bool {
         let resumed =
             drmBackend.resumeSession()
-            && outputTopology.reconcile(forceReattach: true)
+            && outputTopology.reconcile()
         retirement.noteResume(succeeded: resumed)
         guard resumed else {
             paused = true

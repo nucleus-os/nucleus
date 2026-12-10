@@ -1,5 +1,4 @@
 package import NucleusCompositorServer
-import NucleusCompositorServerTypes
 package import NucleusCompositorWaylandRuntime
 import NucleusCompositorWindowManager
 import NucleusCompositorWindowScene
@@ -45,29 +44,23 @@ package final class WaylandRouterTestFixture {
     }
 
     /// Adds an output at the layout's origin as the render server's topology
-    /// does: a display in the server's layout, which places windows and
-    /// decides the outputs each presented window enters, and the `wl_output`
-    /// global clients bind.
+    /// does: one `OutputState` that the server's layout places windows on and
+    /// decides the outputs each presented window enters by, and that the
+    /// `wl_output` global clients bind advertises.
     package func addOutput(
         id: UInt64, pixelWidth: Int32, pixelHeight: Int32, refreshMhz: Int32,
         fractionalScale: Double, physicalWidthMM: Int32, physicalHeightMM: Int32
-    ) throws {
-        let integerScale = Int32(fractionalScale.rounded(.up))
-        let logicalWidth = Int32((Double(pixelWidth) / fractionalScale).rounded())
-        let logicalHeight = Int32((Double(pixelHeight) / fractionalScale).rounded())
-        var mode = WireDisplayMode()
+    ) {
+        var mode = DisplayMode()
         mode.pixelWidth = UInt32(pixelWidth)
         mode.pixelHeight = UInt32(pixelHeight)
         mode.refreshMhz = refreshMhz
-        try server.displayAdd(
-            id: id,
-            configuration: WireDisplayConfiguration(
-                enabled: true, primary: true, scale: UInt32(integerScale),
-                logicalWidth: Double(logicalWidth), logicalHeight: Double(logicalHeight),
-                fractionalScale: fractionalScale, mode: mode))
-        unsafe wayland.addOutput(
-            id, 0, 0, physicalWidthMM, physicalHeightMM, pixelWidth, pixelHeight, refreshMhz,
-            integerScale, logicalWidth, logicalHeight, fractionalScale, nil, nil)
+        let state = OutputState(
+            id: id, name: "Virtual-\(id)", mode: mode, physicalWidthMM: physicalWidthMM,
+            physicalHeightMM: physicalHeightMM, fractionalScale: fractionalScale)
+        server.layout.addDisplay(state)
+        server.spaces.ensureDisplay(id)
+        wayland.applyOutput(state)
     }
 
     /// Minimizes or restores the window titled `title`, as the window

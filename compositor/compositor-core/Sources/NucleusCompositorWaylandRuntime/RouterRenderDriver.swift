@@ -141,7 +141,7 @@ extension ScreencopyResult {
 
 // zwlr_screencopy: advertise an output's capturable buffer, then copy the
 // composited accumulator into the client's wl_buffer. The bound wl_output resolves
-// to its live DRM output by the DisplayID it carries (WlOutput.info.outputId); the
+// to its live DRM output by the DisplayID it carries (WlOutput.outputId); the
 // client buffer (shm, or the router's own DmabufBuffer) is resolved here and handed
 // across as plain values, so no transport type crosses the render-service seam. A copy
 // queues its target output and runs only from that output's accepted-submission
@@ -150,10 +150,10 @@ extension RouterRenderDriver: ScreencopyDelegate {
     func screencopyConfiguration(
         output: WlOutput?, region: WlRect?
     ) -> ScreencopyConfiguration? {
-        guard let output, output.info.outputId != 0,
+        guard let output, output.outputId != 0,
             var params = RenderBridge.screencopyParams(
                 server: server,
-                outputId: output.info.outputId)
+                outputId: output.outputId)
         else { return nil }
         guard let region else {
             return ScreencopyConfiguration(
@@ -236,7 +236,7 @@ extension RouterRenderDriver: ScreencopyDelegate {
         preferRegionReadback: Bool,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
-        guard let id = output?.info.outputId, id != 0 else { return nil }
+        guard let id = output?.outputId, id != 0 else { return nil }
         return captureImpl(
             outputId: id, configuration: configuration,
             overlayCursor: overlayCursor,

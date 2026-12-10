@@ -197,9 +197,10 @@ final class WlCompositor {
         return finishOutputRemoval(id: id)
     }
 
-    /// Reconfigure every role whose geometry is pinned to a changed output.
-    /// This runs immediately after WlOutput applies the new logical state, so role
-    /// configures and shell geometry observe the same output generation.
+    /// Reconfigure every role whose geometry is pinned to a changed output, and
+    /// re-advise the preferred scale of every surface on it. This runs
+    /// immediately after WlOutput applies the new state, so role configures,
+    /// shell geometry, and scale advice observe the same output state.
     func outputStateChanged(id: UInt64) {
         guard let output = output(id: id) else { return }
         var sawDead = false
@@ -207,6 +208,9 @@ final class WlCompositor {
             guard let surface = box.surface else {
                 sawDead = true
                 continue
+            }
+            if surface.overlapsOutput(id) {
+                surface.refreshPreferredScale()
             }
             if let layer = surface.role as? ZwlrLayerSurface,
                 layer.outputID == id

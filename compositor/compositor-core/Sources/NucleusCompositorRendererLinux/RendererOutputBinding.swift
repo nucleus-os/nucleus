@@ -157,8 +157,8 @@ final class DiagnosticSyncFile {
     let queueFamily: UInt32
     let width: Int32
     let height: Int32
-    let logicalRect: OutputRect
-    let fractionalScale: Double
+    var logicalRect: OutputRect
+    var fractionalScale: Double
     var cursorPlane: DrmCursorPlane?
     var currentSlot: ScanoutSlot?
     var currentRenderSync: DrmRenderSync?

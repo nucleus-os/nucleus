@@ -98,18 +98,6 @@ extension CompositorRuntime {
         drmBackend.installSurfaceRetirement {
             self.waylandRuntime.noteSurfaceBufferRetired($0)
         }
-        guard outputTopology.reconcile() else {
-            logRuntime("render runtime: initial output topology discovery failed")
-            return false
-        }
-        guard !server.layout.displays.isEmpty else {
-            logRuntime("render runtime: no physical DRM outputs attached")
-            return false
-        }
-        logRuntime(
-            "render runtime: Swift render path active for "
-                + "\(server.layout.displays.count) output(s)")
-
         // Every submitted frame reports to the runtime (see
         // `OutputPresentationSink` below).
         drmBackend.presentationSink = self
@@ -123,8 +111,21 @@ extension CompositorRuntime {
         }
 
         // ── Wayland router: the sole live transport ───────────────────────
+        // The router is active before the first reconcile, so the outputs
+        // attach under their configuration and are advertised as they attach.
         waylandRuntime.activateRouter(author: windowSceneAuthor)
-        seedRouter()
+        waylandRuntime.installOutputManagementDelegate(self)
+        guard outputTopology.adoptConfiguration(sessionConfiguration.outputs) else {
+            logRuntime("render runtime: initial output topology discovery failed")
+            return false
+        }
+        guard !server.layout.displays.isEmpty else {
+            logRuntime("render runtime: no physical DRM outputs attached")
+            return false
+        }
+        logRuntime(
+            "render runtime: Swift render path active for "
+                + "\(server.layout.displays.count) output(s)")
         waylandRuntime.publishKeymap()
 
         // Build and drain the initial libinput inventory before publishing the
@@ -146,8 +147,6 @@ extension CompositorRuntime {
             binds: sessionConfiguration.binds,
             epoch: configurationEpoch,
             generation: configurationGeneration)
-        outputTopology.outputOverrides = sessionConfiguration.outputs
-        waylandRuntime.installOutputManagementDelegate(self)
 
         publishControlReadiness()
 
@@ -215,29 +214,6 @@ extension CompositorRuntime {
         waylandRuntime.shutdownInput()
         logRuntime("shutdown: complete")
     }
-
-    /// Seed the router's `wl_output` set from the Swift display layout (Swift→Swift).
-    private func seedRouter() {
-        for display in server.layout.displays {
-            display.name.withCString { namePtr in
-                display.description.withCString { descPtr in
-                    unsafe waylandRuntime.addOutput(
-                        display.id,
-                        Int32(display.logicalRect.x.rounded()),
-                        Int32(display.logicalRect.y.rounded()),
-                        display.physicalWidthMM, display.physicalHeightMM,
-                        Int32(bitPattern: display.pixelSize.width),
-                        Int32(bitPattern: display.pixelSize.height),
-                        display.refreshMHz, Int32(bitPattern: display.scale),
-                        Int32(display.logicalRect.width.rounded()),
-                        Int32(display.logicalRect.height.rounded()),
-                        display.fractionalScale,
-                        namePtr, descPtr)
-                }
-            }
-        }
-    }
-
 }
 
 /// Each output's submitted frames fold into its `DisplayLink` present-id

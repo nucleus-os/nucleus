@@ -12,12 +12,15 @@
 // entries that fail when chosen. One true mode beats a menu of lies.
 //
 // A configuration is atomic — the protocol says so, and `succeeded`/`failed`
-// exist precisely to say which happened. Scale, position, and adaptive sync are
-// applied through the topology reconciler; anything else (a different mode, a custom mode, a
-// rotation, disabling an output) fails the *whole* configuration
-// rather than being partially honored. Rejecting inside the protocol contract
-// is not a shortfall; silently applying half of an atomic request would be.
+// exist precisely to say which happened. Enabling, disabling, scale, position,
+// and adaptive sync are applied through the output topology owner; anything
+// else (a different mode, a custom mode, a rotation) fails the *whole*
+// configuration rather than being partially honored. Rejecting inside the
+// protocol contract is not a shortfall; silently applying half of an atomic
+// request would be.
 
+import NucleusCompositorServer
+import NucleusDiagnostics
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
@@ -25,15 +28,36 @@ import WaylandServerDispatch
 /// One head's requested state, after validation.
 package struct OutputConfigurationRequest: Equatable, Sendable {
     package var outputID: UInt64
+    /// False when the configuration disables the head; its settings are then
+    /// absent.
+    package var enabled: Bool
     package var scale: Double?
     package var positionX: Int32?
     package var positionY: Int32?
     package var adaptiveSync: Bool?
+
+    package init(
+        outputID: UInt64, enabled: Bool, scale: Double? = nil, positionX: Int32? = nil,
+        positionY: Int32? = nil, adaptiveSync: Bool? = nil
+    ) {
+        self.outputID = outputID
+        self.enabled = enabled
+        self.scale = scale
+        self.positionX = positionX
+        self.positionY = positionY
+        self.adaptiveSync = adaptiveSync
+    }
 }
 
-/// Where an applied configuration goes.
+/// Where a configuration is checked and applied.
 @MainActor
 package protocol OutputManagementDelegate: AnyObject {
+    /// Why the configuration cannot apply, or nil when it can. `test` reports
+    /// this alone; `apply` checks it before applying.
+    func outputConfigurationRejection(
+        _ requests: [OutputConfigurationRequest]
+    ) -> OutputConfigurationRejection?
+
     /// Apply atomically. Returning false fails the whole configuration.
     ///
     /// The compositor applies this to live state only; persistence belongs to
@@ -51,7 +75,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
     case modeChangeUnsupported
     case customModeUnsupported
     case transformUnsupported
-    case disableUnsupported
+    case lastEnabledOutput
     case unknownHead
 
     package var reason: String {
@@ -62,8 +86,8 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
             "custom modes are not supported"
         case .transformUnsupported:
             "output transforms are not supported"
-        case .disableUnsupported:
-            "disabling an output is not supported"
+        case .lastEnabledOutput:
+            "the last enabled output cannot be disabled"
         case .unknownHead:
             "head is no longer attached"
         }
@@ -84,24 +108,29 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
         self.compositor = compositor
     }
 
-    /// Current advertised state, one entry per live output.
-    func heads() -> [OutputInfo] {
-        compositor.outputs.map(\.info)
-    }
+    /// Every connected output, enabled or not, as the topology owner last
+    /// published it.
+    private(set) var heads: [OutputState] = []
 
     func register(_ client: OutputManagementClient) {
         managers.append(client)
-        client.publish(heads: heads(), serial: serial)
+        client.publish(heads: heads, serial: serial)
     }
 
-    /// Re-advertise every head. Called whenever output topology or geometry
+    /// Re-advertise every head. Called whenever output topology or state
     /// changes, which is also what invalidates outstanding configurations.
-    func outputsChanged() {
+    func publish(_ heads: [OutputState]) {
+        self.heads = heads
         serial &+= 1
-        let snapshot = heads()
         for client in managers.liveValues() {
-            client.republish(heads: snapshot, serial: serial)
+            client.republish(heads: heads, serial: serial)
         }
+    }
+
+    func rejection(
+        _ requests: [OutputConfigurationRequest]
+    ) -> OutputConfigurationRejection? {
+        delegate?.outputConfigurationRejection(requests)
     }
 
     func apply(
@@ -132,16 +161,16 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
         self.manager = manager
     }
 
-    func publish(heads infos: [OutputInfo], serial: UInt32) {
+    func publish(heads states: [OutputState], serial: UInt32) {
         guard !stopped else { return }
-        for info in infos {
+        for state in states {
             guard
                 let head = resource.createHead(owner: { handle in
-                    OutputHead(resource: handle, outputID: info.outputId)
+                    OutputHead(resource: handle, outputID: state.id)
                 })
             else { continue }
-            head.send(info)
-            heads[ObjectIdentifier(head)] = info.outputId
+            head.send(state)
+            heads[ObjectIdentifier(head)] = state.id
             headOwners.append(head)
         }
         publishedSerial = serial
@@ -153,12 +182,12 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
     /// The protocol has no way to mutate a head in place beyond re-sending its
     /// state, and a head whose output is gone must be finished so the client
     /// stops reasoning about it.
-    func republish(heads infos: [OutputInfo], serial: UInt32) {
+    func republish(heads states: [OutputState], serial: UInt32) {
         guard !stopped else { return }
         for head in headOwners { head.finish() }
         headOwners.removeAll()
         heads.removeAll()
-        publish(heads: infos, serial: serial)
+        publish(heads: states, serial: serial)
     }
 
     func outputID(forHead head: OutputHead) -> UInt64? {
@@ -203,36 +232,48 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
         self.outputID = outputID
     }
 
-    func send(_ info: OutputInfo) {
-        _ = resource.sendName(name: info.name)
-        _ = resource.sendDescription(description: info.description)
-        _ = resource.sendMake(make: info.make)
-        _ = resource.sendModel(model: info.model)
-        if info.physicalWidthMm > 0 || info.physicalHeightMm > 0 {
-            _ = resource.sendPhysicalSize(
-                width: info.physicalWidthMm, height: info.physicalHeightMm)
+    func send(_ state: OutputState) {
+        _ = resource.sendName(name: state.name)
+        _ = resource.sendDescription(description: state.description)
+        if resource.supportsMake, !state.make.isEmpty {
+            _ = resource.sendMake(make: state.make)
         }
-        // Exactly one mode: the one actually running. See the file comment.
+        if resource.supportsModel, !state.model.isEmpty {
+            _ = resource.sendModel(model: state.model)
+        }
+        if resource.supportsSerialNumber, !state.serial.isEmpty {
+            _ = resource.sendSerialNumber(serial_number: state.serial)
+        }
+        if state.physicalWidthMM > 0 || state.physicalHeightMM > 0 {
+            _ = resource.sendPhysicalSize(
+                width: state.physicalWidthMM, height: state.physicalHeightMM)
+        }
+        // Exactly one mode: the one the connector runs. See the file comment.
         if let mode = resource.createMode(owner: { handle in
             OutputMode(resource: handle)
         }) {
             mode.send(
-                width: info.pixelWidth,
-                height: info.pixelHeight,
-                refreshMillihertz: info.refreshMhz)
+                width: Int32(bitPattern: state.mode.pixelWidth),
+                height: Int32(bitPattern: state.mode.pixelHeight),
+                refreshMillihertz: state.mode.refreshMhz)
             self.mode = mode
-            _ = resource.sendCurrentMode(mode: mode.handle)
         }
-        _ = resource.sendEnabled(enabled: 1)
-        _ = resource.sendPosition(x: info.x, y: info.y)
+        _ = resource.sendEnabled(enabled: state.enabled ? 1 : 0)
+        // A disabled head reports no current mode, position, or scale: it
+        // holds none.
+        guard state.enabled else { return }
+        if let mode { _ = resource.sendCurrentMode(mode: mode.handle) }
+        let rect = state.logicalRect
+        _ = resource.sendPosition(
+            x: Int32(clamping: Int(rect.x.rounded())),
+            y: Int32(clamping: Int(rect.y.rounded())))
         _ = resource.sendTransform(transform: .normal)
-        _ = resource.sendScale(
-            scale: info.fractionalScale > 0
-                ? info.fractionalScale : Double(info.scale))
+        _ = resource.sendScale(scale: state.fractionalScale)
         // Reported so a display tool shows the state it can actually change,
         // rather than a value the compositor never confirms.
-        _ = resource.sendAdaptiveSync(
-            state: info.adaptiveSyncEnabled ? .enabled : .disabled)
+        if resource.supportsAdaptiveSync {
+            _ = resource.sendAdaptiveSync(state: state.adaptiveSync ? .enabled : .disabled)
+        }
     }
 
     /// Is `candidate` the mode this head is currently running?
@@ -275,6 +316,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
     private unowned let client: OutputManagementClient
     private let isStale: Bool
     private var configured: [UInt64: OutputConfigurationHead] = [:]
+    private var disabled: Set<UInt64> = []
     private var rejections: [OutputConfigurationRejection] = []
     private var used = false
 
@@ -306,7 +348,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
             })
             return
         }
-        guard configured[outputID] == nil else {
+        guard configured[outputID] == nil, !disabled.contains(outputID) else {
             request.postError(
                 .alreadyConfiguredHead,
                 message: "head configured twice in one configuration")
@@ -324,10 +366,19 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
         head: WaylandBorrowedObject<ZwlrOutputHeadV1Server>
     ) {
         guard guardUnused(request) else { return }
-        // Nucleus cannot bring an output down and back up through the topology
-        // reconciler yet, so this fails the configuration rather than silently
-        // leaving the output on.
-        rejections.append(.disableUnsupported)
+        guard let head = head.owner(as: OutputHead.self),
+            let outputID = client.outputID(forHead: head)
+        else {
+            rejections.append(.unknownHead)
+            return
+        }
+        guard configured[outputID] == nil, !disabled.contains(outputID) else {
+            request.postError(
+                .alreadyConfiguredHead,
+                message: "head configured twice in one configuration")
+            return
+        }
+        disabled.insert(outputID)
     }
 
     fileprivate func reject(_ rejection: OutputConfigurationRejection) {
@@ -341,19 +392,9 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
             _ = resource.sendCancelled()
             return
         }
-        guard rejections.isEmpty else {
+        guard let requests = validatedRequests() else {
             _ = resource.sendFailed()
             return
-        }
-        // Every head the client did not mention keeps its current state, which
-        // is what "enable_head" without "disable_head" means.
-        let requests = configured.map { outputID, entry in
-            OutputConfigurationRequest(
-                outputID: outputID,
-                scale: entry.scale,
-                positionX: entry.positionX,
-                positionY: entry.positionY,
-                adaptiveSync: entry.adaptiveSync)
         }
         if manager.apply(requests) {
             _ = resource.sendSucceeded()
@@ -371,11 +412,41 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
         }
         // A test answers whether apply *would* work without touching hardware,
         // so it reports the same validation apply performs and stops there.
-        if rejections.isEmpty {
+        if validatedRequests() != nil {
             _ = resource.sendSucceeded()
         } else {
             _ = resource.sendFailed()
         }
+    }
+
+    /// The configuration's requests when every check passes. Every head the
+    /// client did not mention keeps its current state.
+    private func validatedRequests() -> [OutputConfigurationRequest]? {
+        if let rejection = rejections.first {
+            logOutputConfiguration(rejection)
+            return nil
+        }
+        let requests =
+            configured.map { outputID, entry in
+                OutputConfigurationRequest(
+                    outputID: outputID,
+                    enabled: true,
+                    scale: entry.scale,
+                    positionX: entry.positionX,
+                    positionY: entry.positionY,
+                    adaptiveSync: entry.adaptiveSync)
+            }
+            + disabled.map { OutputConfigurationRequest(outputID: $0, enabled: false) }
+        if let rejection = manager.rejection(requests) {
+            logOutputConfiguration(rejection)
+            return nil
+        }
+        return requests
+    }
+
+    private func logOutputConfiguration(_ rejection: OutputConfigurationRejection) {
+        NucleusLogger(subsystem: "output-management").info(
+            "configuration failed: \(rejection.reason)")
     }
 
     private func guardUnused(

@@ -57,8 +57,7 @@ extension CompositorRuntime {
                 generation: configurationGeneration)
         }
         if projection.outputs != previous.outputs {
-            outputTopology.outputOverrides = projection.outputs
-            _ = outputTopology.reconcile(forceReattach: true)
+            outputTopology.adoptConfiguration(projection.outputs)
         }
         logRuntime("config: adopted generation \(configurationGeneration.rawValue + 1)")
     }
