@@ -23,7 +23,7 @@ import Testing
         let buffer = ClientScanoutBuffer.retain(
             device: device, gemTable: GemHandleTable(device: device),
             fd: clientFd, width: 1920, height: 1080,
-            format: drmFormatXRGB8888, modifier: drmFormatModInvalid,
+            format: drmFormatXRGB8888, modifier: drmFormatModLinear,
             planes: [DmaBufPlane(fd: -1, offset: 0, rowPitch: 1920 * 4)])
         #expect(buffer != nil)
 
@@ -77,7 +77,7 @@ import Testing
         let buffer = ClientScanoutBuffer.retain(
             device: device, gemTable: GemHandleTable(device: device),
             fd: fds[0], width: 16, height: 16,
-            format: drmFormatXRGB8888, modifier: drmFormatModInvalid,
+            format: drmFormatXRGB8888, modifier: drmFormatModLinear,
             planes: [DmaBufPlane(fd: -1, offset: 0, rowPitch: 64)],
             acquireFenceFd: ownedFence)
         let transferred = buffer?.takeAcquireFenceFd() ?? -1

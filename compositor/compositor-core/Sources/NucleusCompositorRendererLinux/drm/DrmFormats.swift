@@ -1,10 +1,11 @@
 // Swift scanout format/modifier model + intersection.
 //
-// `FormatModifiers`/`FormatSet` are the per-fourcc capability records
-// (the three formats Nucleus advertises). `collectPlaneFormats`
-// reads a plane's format list + its IN_FORMATS modifier blob through the
-// noncopyable result owners; `selectScanoutFormat` intersects the plane's and the
-// renderer's importable formats into one scanout choice.
+// `FormatModifiers`/`FormatSet` record every format and modifier a KMS plane
+// lists in `IN_FORMATS`. `collectPlaneFormats` reads them through the
+// noncopyable result owners; `selectScanoutFormat` intersects the primary
+// plane's layouts with the renderer's render-target layouts into the explicit
+// modifier list an output allocates from. No buffer is allocated with the
+// driver's implicit choice.
 
 import BinaryParsing
 import NucleusCompositorDrmC
@@ -13,6 +14,8 @@ import NucleusCompositorDrmC
 
 /// `DRM_FORMAT_MOD_INVALID` — the implicit-modifier sentinel.
 let drmFormatModInvalid: UInt64 = 0x00ff_ffff_ffff_ffff
+/// `DRM_FORMAT_MOD_LINEAR` — row-major memory, the only layout the CPU writes.
+let drmFormatModLinear: UInt64 = 0
 
 private func fourcc(_ a: UInt8, _ b: UInt8, _ c: UInt8, _ d: UInt8) -> UInt32 {
     UInt32(a) | (UInt32(b) << 8) | (UInt32(c) << 16) | (UInt32(d) << 24)
@@ -23,165 +26,113 @@ let drmFormatXBGR8888 = fourcc(0x58, 0x42, 0x32, 0x34)  // 'X','B','2','4'
 let drmFormatARGB8888 = fourcc(0x41, 0x52, 0x32, 0x34)  // 'A','R','2','4' (cursor plane)
 let drmFormatABGR2101010 = fourcc(0x41, 0x42, 0x33, 0x30)  // 'A','B','3','0'
 
-func drmFormatName(_ format: UInt32) -> String {
-    switch format {
-    case drmFormatABGR2101010: return "ABGR2101010"
-    case drmFormatXRGB8888: return "XRGB8888"
-    case drmFormatXBGR8888: return "XBGR8888"
-    default: return "unknown"
-    }
+/// A fourcc's four characters, as DRM tools print it.
+func drmFourccName(_ format: UInt32) -> String {
+    String(
+        decoding: (0..<4).map { UInt8(truncatingIfNeeded: format >> ($0 * 8)) }, as: UTF8.self)
 }
 
 // MARK: - Format capability records
 
-let maxFormatModifiers = 128
-
-/// The explicit modifier list + implicit flag for one fourcc.
+/// The modifiers a plane lists for one fourcc, in listing order, and whether
+/// it also takes the format without a modifier.
 struct FormatModifiers: Sendable, Equatable {
-    var supported = false
     var implicit = false
     var modifiers: [UInt64] = []
 
-    var count: Int { modifiers.count }
-
     mutating func add(_ modifier: UInt64) {
-        supported = true
         if modifier == drmFormatModInvalid {
             implicit = true
-            return
+        } else if !modifiers.contains(modifier) {
+            modifiers.append(modifier)
         }
-        if contains(modifier) || modifiers.count >= maxFormatModifiers { return }
-        modifiers.append(modifier)
     }
 
     func contains(_ modifier: UInt64) -> Bool {
-        if modifier == drmFormatModInvalid { return implicit }
-        return modifiers.contains(modifier)
+        modifier == drmFormatModInvalid ? implicit : modifiers.contains(modifier)
     }
 }
 
-/// Per-fourcc capability records for the formats Nucleus advertises. Unknown
-/// fourcc values return nil (no aliasing to XRGB8888).
+/// Every format and modifier one plane, or one device, takes.
 struct FormatSet: Sendable, Equatable {
-    var abgr2101010 = FormatModifiers()
-    var xrgb8888 = FormatModifiers()
-    var xbgr8888 = FormatModifiers()
+    private(set) var formats: [UInt32: FormatModifiers] = [:]
 
-    func get(_ format: UInt32) -> FormatModifiers? {
-        switch format {
-        case drmFormatABGR2101010: return abgr2101010
-        case drmFormatXRGB8888: return xrgb8888
-        case drmFormatXBGR8888: return xbgr8888
-        default: return nil
-        }
+    init() {}
+
+    /// A set holding each `(format, modifier)` pair.
+    init(_ pairs: [(UInt32, UInt64)]) {
+        for (format, modifier) in pairs { add(format, modifier) }
     }
 
+    func get(_ format: UInt32) -> FormatModifiers? { formats[format] }
+
     mutating func add(_ format: UInt32, _ modifier: UInt64) {
-        switch format {
-        case drmFormatABGR2101010: abgr2101010.add(modifier)
-        case drmFormatXRGB8888: xrgb8888.add(modifier)
-        case drmFormatXBGR8888: xbgr8888.add(modifier)
-        default: break
-        }
+        formats[format, default: FormatModifiers()].add(modifier)
     }
 
     func supportsFormatModifier(_ format: UInt32, _ modifier: UInt64) -> Bool {
-        guard let mods = get(format), mods.supported else { return false }
-        if mods.count == 0 {
-            return mods.implicit || modifier == 0 || modifier == drmFormatModInvalid
+        formats[format]?.contains(modifier) ?? false
+    }
+}
+
+extension FormatSet: CustomStringConvertible {
+    var description: String {
+        let entries = formats.keys.sorted().map { format in
+            let layouts = formats[format]!
+            var names = layouts.modifiers.map { "0x" + String($0, radix: 16) }
+            if layouts.implicit { names.append("implicit") }
+            return "\(drmFourccName(format)) [\(names.joined(separator: " "))]"
         }
-        return mods.contains(modifier)
+        return entries.isEmpty ? "none" : entries.joined(separator: ", ")
     }
 }
 
 // MARK: - Scanout choice
 
-/// The format + modifier list a scanout swapchain allocates against.
+/// The format and explicit modifiers an output's scanout slots allocate from:
+/// layouts its primary plane scans out and the renderer draws into.
 struct ScanoutFormat: Sendable, Equatable {
-    var format: UInt32 = drmFormatXRGB8888
-    var modifiers: [UInt64] = []
-    var useModifiers = false
+    var format: UInt32
+    var modifiers: [UInt64]
+}
+
+/// No preferred format has a modifier both the primary plane and the renderer
+/// take. Lists both sets, so the log names what each side offered.
+struct ScanoutFormatUnavailable: Error, Equatable, CustomStringConvertible {
+    let plane: FormatSet
+    let renderTarget: FormatSet
+
+    var description: String {
+        "no scanout layout is shared: primary plane takes \(plane); "
+            + "renderer draws into \(renderTarget)"
+    }
 }
 
 /// The format preference order — 8-bit XRGB first (avoids HDMI/Nvidia color
 /// issues with 10-bit), 10-bit ABGR as fallback.
 let scanoutFormatPreference: [UInt32] = [drmFormatXRGB8888, drmFormatABGR2101010]
 
-/// Intersect the plane's and the renderer's modifier lists for one format into a
-/// scanout choice, or nil if they don't overlap. Pure (the `intersectFormatModifiers`
-/// logic): explicit modifiers preferred when `allowModifiers`, implicit as fallback.
-func intersectFormatModifiers(
-    format: UInt32,
-    planeMods: FormatModifiers,
-    importMods: FormatModifiers,
-    allowModifiers: Bool
-) -> ScanoutFormat? {
-    guard planeMods.supported, importMods.supported else { return nil }
-
-    if allowModifiers {
-        var shared: [UInt64] = []
-        for modifier in planeMods.modifiers where importMods.contains(modifier) {
-            shared.append(modifier)
-            if shared.count >= maxFormatModifiers { break }
-        }
-        if !shared.isEmpty {
-            return ScanoutFormat(format: format, modifiers: shared, useModifiers: true)
-        }
-    }
-
-    if planeMods.implicit, importMods.implicit {
-        return ScanoutFormat(format: format, modifiers: [], useModifiers: false)
-    }
-    return nil
-}
-
-/// Choose a scanout format by intersecting plane + importable formats in
-/// preference order. Mirrors `selectScanoutFormat`.
+/// Choose the first preferred format whose explicit modifiers the primary
+/// plane and the renderer share, keeping the plane's listing order.
 func selectScanoutFormat(
-    planeFormats: FormatSet,
-    importFormats: FormatSet,
-    allowModifiers: Bool
-) -> ScanoutFormat? {
+    plane: FormatSet,
+    renderTarget: FormatSet
+) throws(ScanoutFormatUnavailable) -> ScanoutFormat {
     for format in scanoutFormatPreference {
-        guard let planeMods = planeFormats.get(format),
-            let importMods = importFormats.get(format)
+        guard let planeModifiers = plane.get(format),
+            let renderModifiers = renderTarget.get(format)
         else { continue }
-        if let choice = intersectFormatModifiers(
-            format: format, planeMods: planeMods, importMods: importMods,
-            allowModifiers: allowModifiers)
-        {
-            return choice
+        let shared = planeModifiers.modifiers.filter { renderModifiers.contains($0) }
+        if !shared.isEmpty {
+            return ScanoutFormat(format: format, modifiers: shared)
         }
     }
-    return nil
+    throw ScanoutFormatUnavailable(plane: plane, renderTarget: renderTarget)
 }
 
-/// Choose the next scanout format after `current` in preference order — the
-/// recovery fallback when the current format stops importing. Mirrors
-/// `fallbackScanoutFormatAfter`.
-func fallbackScanoutFormat(
-    after current: UInt32,
-    planeFormats: FormatSet,
-    importFormats: FormatSet,
-    allowModifiers: Bool
-) -> ScanoutFormat? {
-    var passedCurrent = false
-    for format in scanoutFormatPreference {
-        if !passedCurrent {
-            passedCurrent = (format == current)
-            continue
-        }
-        guard let planeMods = planeFormats.get(format),
-            let importMods = importFormats.get(format)
-        else { continue }
-        if let choice = intersectFormatModifiers(
-            format: format, planeMods: planeMods, importMods: importMods,
-            allowModifiers: allowModifiers)
-        {
-            return choice
-        }
-    }
-    return nil
+/// Whether a cursor plane scans out the linear ARGB8888 buffer the CPU writes.
+func cursorPlaneTakesLinearARGB8888(_ formats: FormatSet) -> Bool {
+    formats.get(drmFormatARGB8888)?.modifiers.contains(drmFormatModLinear) ?? false
 }
 
 // MARK: - IN_FORMATS blob parsing + plane collection

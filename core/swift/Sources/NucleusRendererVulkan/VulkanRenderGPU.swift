@@ -58,8 +58,12 @@ import Android
     package let graphicsQueue: VkQueue
     private let vulkanContract: VkRequirements.Contract
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
-    /// The device's importable sampled DMA-BUF format/modifier table.
-    package let sampleableDmaBufFormats: [DmaBufFormatModifier]
+    /// The DMA-BUF formats and modifiers the device imports as sampled client
+    /// content.
+    package let sampledDmaBufFormats: [DmaBufFormatModifier]
+    /// The DMA-BUF formats and modifiers the device imports as render targets:
+    /// scanout slots and capture targets.
+    package let renderTargetDmaBufFormats: [DmaBufFormatModifier]
 
     // Imported client-surface DMA-BUF images, keyed by IOSurface id. The texture
     // registry wraps these as sampleable Graphite images but does NOT own the
@@ -104,8 +108,12 @@ import Android
         unsafe self.graphicsQueue = unsafe queue
         self.vulkanContract = vulkanContract
         unsafe self.graphiteContext = unsafe context
-        self.sampleableDmaBufFormats = unsafe querySampleableDmaBufFormats(
-            physicalDevice: physicalDevice, instanceDispatch: ownedInstanceDispatch)
+        self.sampledDmaBufFormats = unsafe queryDmaBufFormats(
+            physicalDevice: physicalDevice, instanceDispatch: ownedInstanceDispatch,
+            use: .sampled)
+        self.renderTargetDmaBufFormats = unsafe queryDmaBufFormats(
+            physicalDevice: physicalDevice, instanceDispatch: ownedInstanceDispatch,
+            use: .renderTarget)
         self.instanceLifetime = instanceLifetime
         self.deviceBox = consume device
     }
@@ -360,7 +368,7 @@ import Android
             format: vulkanFormatForDrm(image.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageDescriptor.sampledUsage, queueFamilyIndex: graphicsFamily,
+            usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: graphicsFamily,
             hasAlpha: true)
         let wrapped = unsafe recorder.wrapBackendImage(ScanoutSurface.descriptor(params))
         // The imported VkImage drops here (VkOwned deinit) when the wrap failed.
@@ -388,7 +396,7 @@ import Android
         planes: [DmaBufPlane]
     ) -> Bool {
         guard width > 0, height > 0, !planes.isEmpty,
-            sampleableDmaBufFormats.contains(
+            sampledDmaBufFormats.contains(
                 DmaBufFormatModifier(format: drmFormat, modifier: modifier)),
             let descriptor = Self.duplicatedImportDescriptor(
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
@@ -405,7 +413,7 @@ import Android
     /// nil means duplication failed and every duplicate made so far is closed.
     private static func duplicatedImportDescriptor(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane]
+        planes: [DmaBufPlane], use: DmaBufImageUse = .sampled
     ) -> DmaBufImageDescriptor? {
         var importedFdBySource: [Int32: Int32] = [:]
         var importPlanes: [DmaBufPlane] = []
@@ -432,18 +440,31 @@ import Android
         }
         return DmaBufImageDescriptor(
             fd: importFd, width: width, height: height, drmFormat: drmFormat,
-            modifier: modifier, planes: importPlanes, usage: DmaBufImageDescriptor.sampledUsage)
+            modifier: modifier, planes: importPlanes, use: use)
     }
 
-    /// Import a client DMA-BUF as a render target for a capture blit. The
-    /// import consumes the caller's fds.
+    /// Import a client DMA-BUF as a render target for a capture blit, or nil
+    /// when its format and modifier are outside the render-target table. The
+    /// caller keeps its fds: the client's `wl_buffer` still owns them, so the
+    /// import consumes duplicates.
     func importCaptureTarget(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
         planes: [DmaBufPlane]
     ) -> (target: VulkanFrameTarget, backing: VkOwnedImageBox)? {
-        let descriptor = DmaBufImageDescriptor(
-            fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
-            planes: planes, usage: DmaBufImageDescriptor.scanoutUsage)
+        guard
+            renderTargetDmaBufFormats.contains(
+                DmaBufFormatModifier(format: drmFormat, modifier: modifier))
+        else {
+            NucleusLogger(subsystem: "dmabuf-import").error(
+                "capture target refused: format=\(drmFormat) modifier=\(modifier) "
+                    + "is not a render-target layout on this device")
+            return nil
+        }
+        guard
+            let descriptor = Self.duplicatedImportDescriptor(
+                fd: fd, width: width, height: height, drmFormat: drmFormat,
+                modifier: modifier, planes: planes, use: .renderTarget)
+        else { return nil }
         guard
             let imported = unsafe importDmaBufImage(
                 device: deviceHandle, dispatch: deviceDispatch, descriptor: descriptor
@@ -456,7 +477,7 @@ import Android
             format: vulkanFormatForDrm(drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageDescriptor.scanoutUsage,
+            usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: graphicsFamily,
             hasAlpha: false,
             kind: .clientBackingStore)

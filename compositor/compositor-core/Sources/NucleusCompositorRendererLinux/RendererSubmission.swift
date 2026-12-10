@@ -255,7 +255,7 @@ extension DRMScanoutPresenter {
             tiling:
                 VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageDescriptor.scanoutUsage,
+            usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: binding.queueFamily,
             hasAlpha: false,
             kind: .drmScanout,

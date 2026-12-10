@@ -229,6 +229,7 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
             return nil
         }
         used = true
+        let modifier: UInt64
         do {
             let validated = try DmabufLayoutValidator.validate(
                 width: width, height: height, format: format, flags: flags,
@@ -239,13 +240,13 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
                 try DmabufLayoutValidator.validateExtent(
                     plane, bufferSize: planes[index]!.bufferSize())
             }
+            modifier = try DmabufLayoutValidator.explicitModifier(self.modifier)
         } catch {
             let (protocolError, message) = Self.protocolError(for: error)
             resource.postError(protocolError, message: message)
             return nil
         }
         let ordered = (0..<planes.count).map { planes[$0]! }
-        let modifier = self.modifier ?? 0
         let supported =
             manager?.supportedFormats().contains(
                 DmabufFormat(format: format, modifier: modifier)) ?? false
@@ -273,6 +274,7 @@ extension ZwpLinuxDmabuf: ZwpLinuxDmabufV1Requests {
         case .layoutOverflow: (.outOfBounds, "plane layout overflows")
         case .planeOutOfBounds: (.outOfBounds, "plane extends past its buffer")
         case .mixedModifiers: (.invalidFormat, "all planes must use the same modifier")
+        case .implicitModifier: (.invalidFormat, "buffers must name an explicit modifier")
         }
     }
 }

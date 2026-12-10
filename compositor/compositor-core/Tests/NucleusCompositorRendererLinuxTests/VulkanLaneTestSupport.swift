@@ -93,6 +93,20 @@ func requireTrue(
 
 func keepAlive<T: ~Copyable>(_ value: borrowing T) {}
 
+/// The physical device a lane's Vulkan device was created on, with the
+/// instance dispatch that queries it.
+@unsafe struct VulkanLaneSelection {
+    let physicalDevice: VkPhysicalDevice
+    let graphicsQueueFamily: UInt32
+    let instanceDispatch: VK.InstanceDispatch
+
+    /// The DMA-BUF formats and modifiers the device imports for `use`.
+    func dmaBufFormats(_ use: DmaBufImageUse) -> [DmaBufFormatModifier] {
+        unsafe queryDmaBufFormats(
+            physicalDevice: physicalDevice, instanceDispatch: instanceDispatch, use: use)
+    }
+}
+
 func withRequiredVulkanGraphite<Result>(
     presentation: VkRequirements.PresentationMode,
     applicationName: String,
@@ -103,7 +117,7 @@ func withRequiredVulkanGraphite<Result>(
     )? = nil,
     _ body: (
         borrowing DeviceOwner,
-        DeviceOwner.PhysicalSelection,
+        VulkanLaneSelection,
         nucleus.skia.GraphiteContext,
         nucleus.skia.Recorder
     ) throws -> Result
@@ -127,7 +141,7 @@ private func withExclusiveRequiredVulkanGraphite<Result>(
     )?,
     _ body: (
         borrowing DeviceOwner,
-        DeviceOwner.PhysicalSelection,
+        VulkanLaneSelection,
         nucleus.skia.GraphiteContext,
         nucleus.skia.Recorder
     ) throws -> Result
@@ -186,7 +200,7 @@ private func withExclusiveRequiredVulkanGraphite<Result>(
     func useRecorder(
         _ body: (
             borrowing DeviceOwner,
-            DeviceOwner.PhysicalSelection,
+            VulkanLaneSelection,
             nucleus.skia.GraphiteContext,
             nucleus.skia.Recorder
         ) throws -> Result
@@ -195,7 +209,13 @@ private func withExclusiveRequiredVulkanGraphite<Result>(
         guard unsafe recorder.isValid() else {
             throw VulkanLaneTestFailure.graphiteRecorder
         }
-        return try unsafe body(device, selection, context, recorder)
+        return try unsafe body(
+            device,
+            unsafe VulkanLaneSelection(
+                physicalDevice: selection.physicalDevice,
+                graphicsQueueFamily: selection.graphicsQueueFamily,
+                instanceDispatch: instance.dispatch),
+            context, recorder)
     }
 
     do {

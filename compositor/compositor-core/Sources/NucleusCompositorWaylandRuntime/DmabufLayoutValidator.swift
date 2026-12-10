@@ -23,6 +23,7 @@ enum DmabufLayoutError: Error, Equatable {
     case layoutOverflow
     case planeOutOfBounds
     case mixedModifiers
+    case implicitModifier
 }
 
 /// Pure creation-time validation for the single-plane formats Nucleus
@@ -97,5 +98,16 @@ enum DmabufLayoutValidator {
         guard current == nil || current == incoming else {
             throw .mixedModifiers
         }
+    }
+
+    /// `DRM_FORMAT_MOD_INVALID`: the client names no layout and leaves it to
+    /// the driver.
+    static let implicitModifier: UInt64 = 0x00ff_ffff_ffff_ffff
+
+    /// The buffer's explicit modifier. Every import names its layout, so a
+    /// buffer whose planes carry `DRM_FORMAT_MOD_INVALID` is refused.
+    static func explicitModifier(_ modifier: UInt64?) throws(DmabufLayoutError) -> UInt64 {
+        guard let modifier, modifier != implicitModifier else { throw .implicitModifier }
+        return modifier
     }
 }

@@ -48,6 +48,17 @@ import Testing
         }
     }
 
+    @Test func aBufferMustNameAnExplicitModifier() throws {
+        #expect(try DmabufLayoutValidator.explicitModifier(0) == 0)
+        #expect(try DmabufLayoutValidator.explicitModifier(0x0300_0000_0000_0010) != 0)
+        #expect(throws: DmabufLayoutError.implicitModifier) {
+            try DmabufLayoutValidator.explicitModifier(DmabufLayoutValidator.implicitModifier)
+        }
+        #expect(throws: DmabufLayoutError.implicitModifier) {
+            try DmabufLayoutValidator.explicitModifier(nil)
+        }
+    }
+
     @Test func aPlaneMustFitTheBufferBehindIt() throws {
         let plane = DmabufValidatedPlane(
             layout: DmabufPlaneLayout(offset: 64, stride: 64), requiredEnd: 576)

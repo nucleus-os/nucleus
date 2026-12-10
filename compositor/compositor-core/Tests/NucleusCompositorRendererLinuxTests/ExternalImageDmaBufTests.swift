@@ -73,11 +73,30 @@ private final class ReleaseLog {
 
         // A client allocates from the format table the compositor advertises,
         // as linux-dmabuf feedback hands it, never with the driver's free choice:
-        // a driver may pick a compressed layout the renderer cannot sample.
+        // a driver may pick a compressed layout the renderer cannot sample. This
+        // test also draws each buffer's content on the GPU, so it keeps the
+        // advertised modifiers the device can render into as well.
+        let renderable = Set(
+            core.gpu.renderTargetDmaBufFormats
+                .filter { $0.format == DrmFourcc.argb8888 }
+                .map(\.modifier))
         let advertised = images.dmaBufTarget.formats
-            .filter { $0.fourcc == DrmFourcc.argb8888 }
+            .filter { $0.fourcc == DrmFourcc.argb8888 && renderable.contains($0.modifier) }
             .map(\.modifier)
-        try requireTrue(!advertised.isEmpty, "the renderer samples no ARGB8888 dma-buf")
+        try requireTrue(
+            !advertised.isEmpty, "the renderer samples and renders no common ARGB8888 dma-buf")
+
+        // A capture target in a layout the device cannot render into is refused
+        // before any import. The client's buffer keeps its descriptor.
+        let captureFd = unsafe memfd_create("nucleus-capture-target", 0)
+        try requireTrue(
+            captureFd >= 0 && ftruncate(captureFd, 64 * 64 * 4) == 0, "capture memfd")
+        let refused = core.gpu.importCaptureTarget(
+            fd: captureFd, width: 64, height: 64, drmFormat: DrmFourcc.argb8888,
+            modifier: drmFormatModInvalid, planes: [DmaBufPlane(offset: 0, rowPitch: 256)])
+        #expect(refused == nil, "an implicit layout is no render target")
+        #expect(fcntl(captureFd, F_GETFD) != -1, "a refused target leaves the client's fd open")
+        close(captureFd)
         let log = ReleaseLog()
         do {
             guard
@@ -96,6 +115,19 @@ private final class ReleaseLog {
             else {
                 throw VulkanLaneTestFailure.requirement(
                     "GBM allocation or DMA-BUF import failed")
+            }
+            // A capture into a client buffer imports duplicates: the client's
+            // descriptor stays open for the buffer that owns it.
+            do {
+                let clientFd = unsafe firstBuffer.keptDmaBufFd
+                let target = unsafe core.gpu.importCaptureTarget(
+                    fd: clientFd, width: 48, height: 48, drmFormat: DrmFourcc.argb8888,
+                    modifier: firstBuffer.modifier,
+                    planes: firstBuffer.planes.map {
+                        DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                    })
+                #expect(target != nil, "a render-target layout imports as a capture target")
+                #expect(fcntl(clientFd, F_GETFD) != -1, "a capture target borrows the client's fd")
             }
             // A noncopyable buffer cannot be consumed in a `defer`, so the
             // frames are checked while borrowing the buffers, which are
@@ -172,7 +204,7 @@ private final class ReleaseLog {
             format: vulkanFormatForDrm(outputBuffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageDescriptor.scanoutUsage,
+            usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamily: core.gpu.graphicsFamily, hasAlpha: true, kind: .clientBackingStore)
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         try checkComposition(core: core, surface: surface, target: target)
@@ -229,7 +261,7 @@ private final class ReleaseLog {
             width: size, height: size, format: vulkanFormatForDrm(buffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-            usageFlags: DmaBufImageDescriptor.scanoutUsage,
+            usageFlags: DmaBufImageUse.renderTarget.usage,
             queueFamilyIndex: core.gpu.graphicsFamily, hasAlpha: true)
         let producerSurface = unsafe ScanoutSurface.wrap(
             recorder: recorder, params: producerParams)

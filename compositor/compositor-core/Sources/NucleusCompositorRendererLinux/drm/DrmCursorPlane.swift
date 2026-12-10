@@ -1,7 +1,7 @@
 // Per-output hardware KMS cursor plane.
 //
-// A GBM cursor BO (ARGB8888, GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE) with a KMS
-// framebuffer over it, double-buffered so a cursor-image change never overwrites
+// A GBM cursor BO (linear ARGB8888, GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE) with a
+// KMS framebuffer over it, double-buffered so a cursor-image change never overwrites
 // the BO the kernel is still scanning. The image is CPU-uploaded (packed into the
 // BO's stride via `packCursorPixels`, written with `gbm_bo_write`), so there is no
 // Vulkan import here — this is the light, compositor-owned path, distinct from the
@@ -48,13 +48,21 @@ final class DrmCursorPlane {
     }
 
     /// Allocate a double-buffered cursor plane, or nil if the plane has no discovered
-    /// props or any BO/fb allocation fails (the compositor then runs without a hardware
-    /// cursor on this output).
+    /// props, does not take a linear ARGB8888 buffer, or any BO/fb allocation fails
+    /// (the compositor then runs without a hardware cursor on this output).
+    /// `planeFormats` is the plane's `IN_FORMATS`. The CPU writes the image, so the
+    /// buffer is linear: the one layout both the CPU and the plane agree on.
     static func create(
-        gbmDevice: OpaquePointer, device: DrmDeviceLifetime, planeId: UInt32, crtcId: UInt32,
+        gbmDevice: OpaquePointer, device: DrmDeviceLifetime, planeId: UInt32,
+        planeFormats: FormatSet, crtcId: UInt32,
         props: CursorPlaneProps, width: UInt32, height: UInt32
     ) -> DrmCursorPlane? {
         guard planeId != 0, props.fbId != 0, width > 0, height > 0 else { return nil }
+        guard cursorPlaneTakesLinearARGB8888(planeFormats) else {
+            logRendererDrm(
+                "cursor plane \(planeId) takes no linear ARGB8888 buffer: \(planeFormats)")
+            return nil
+        }
 
         var buffers: [Buffer] = []
         func rollback() {
@@ -67,12 +75,15 @@ final class DrmCursorPlane {
         }
 
         for _ in 0..<2 {
+            var linear = drmFormatModLinear
             guard
-                let bo = unsafe gbm_bo_create(
-                    gbmDevice, width, height, drmFormatARGB8888,
+                let bo = unsafe gbm_bo_create_with_modifiers2(
+                    gbmDevice, width, height, drmFormatARGB8888, &linear, 1,
                     GBM_BO_USE_CURSOR.rawValue | GBM_BO_USE_WRITE.rawValue
                 )
             else {
+                logRendererDrm(
+                    "cursor plane \(planeId): linear BO allocation failed errno=\(rendererErrno())")
                 rollback()
                 return nil
             }
@@ -83,7 +94,8 @@ final class DrmCursorPlane {
                 let fb = DrmFramebuffer(
                     deviceFd: device.fileDescriptor, width: width, height: height,
                     pixelFormat: drmFormatARGB8888,
-                    handles: [handle], pitches: [stride], offsets: [0]
+                    handles: [handle], pitches: [stride], offsets: [0],
+                    modifiers: [drmFormatModLinear]
                 )
             else {
                 unsafe gbm_bo_destroy(bo)

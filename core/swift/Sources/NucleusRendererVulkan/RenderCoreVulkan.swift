@@ -105,7 +105,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
 
     /// The renderer device's importable sampled dmabuf format/modifier table.
     package func dmabufSupportedFormats() -> [DmaBufFormatModifier] {
-        gpu.sampleableDmaBufFormats
+        gpu.sampledDmaBufFormats
     }
 
     /// Probe the complete Vulkan external-memory path without registering client
@@ -134,8 +134,8 @@ extension RenderCore where GPU == VulkanRenderGPU {
 
     /// Queue a compositor-accumulator blit into a client dmabuf without waiting on
     /// the CPU. The imported image and Graphite surface are retained until the GPU
-    /// completion serial advances past this capture. The import consumes `fd` and
-    /// the plane fds.
+    /// completion serial advances past this capture. The caller keeps `fd` and
+    /// the plane fds; the import consumes duplicates.
     @discardableResult
     package func beginCaptureOutputToDmabuf(
         outputID: UInt64,

@@ -42,20 +42,12 @@ package struct DmaBufImageDescriptor {
     package var drmFormat: UInt32
     package var modifier: UInt64
     package var planes: [DmaBufPlane]
-    /// The image usage the import is created with. The default
-    /// (`sampled | colorAttachment`) suits a sampled client buffer; a GBM scanout
-    /// BO that Graphite wraps as a render target must add `inputAttachment` (Skia
-    /// `transferSrc` for readback.
+    /// The image usage the import is created with, fixed by its use.
     package var usage: VK.ImageUsageFlags
-
-    package static let sampledUsage: VK.ImageUsageFlags = [.sampledBit, .colorAttachmentBit]
-    package static let scanoutUsage: VK.ImageUsageFlags = [
-        .colorAttachmentBit, .inputAttachmentBit, .transferSrcBit,
-    ]
 
     package init(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane], usage: VK.ImageUsageFlags = DmaBufImageDescriptor.sampledUsage
+        planes: [DmaBufPlane], use: DmaBufImageUse = .sampled
     ) {
         self.fd = fd
         self.width = width
@@ -63,7 +55,39 @@ package struct DmaBufImageDescriptor {
         self.drmFormat = drmFormat
         self.modifier = modifier
         self.planes = planes
-        self.usage = usage
+        self.usage = use.usage
+    }
+}
+
+/// What the renderer does with an imported DMA-BUF. The use fixes both the
+/// usage the image is created with and the format features its modifier must
+/// offer, so the modifier table a use advertises and the import it performs
+/// agree.
+package enum DmaBufImageUse: Sendable, CaseIterable {
+    /// Client content the compositor samples.
+    case sampled
+    /// A buffer the renderer draws into and reads back: an output's scanout
+    /// slot or a capture target. Graphite wraps it as a render target, which
+    /// needs input-attachment usage for its blends and transfer-source usage
+    /// for readback.
+    case renderTarget
+
+    package var usage: VK.ImageUsageFlags {
+        switch self {
+        case .sampled: [.sampledBit]
+        case .renderTarget: [.colorAttachmentBit, .inputAttachmentBit, .transferSrcBit]
+        }
+    }
+
+    /// The `VkFormatFeatureFlags2` a modifier must offer for `usage`.
+    var requiredFeatures: UInt64 {
+        switch self {
+        case .sampled:
+            UInt64(VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT)
+        case .renderTarget:
+            UInt64(VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT)
+                | UInt64(VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT)
+        }
     }
 }
 
@@ -170,13 +194,15 @@ package func vulkanFormatForDrm(_ fourcc: UInt32) -> VkFormat {
     return features & requiredExternalFeature != 0
 }
 
-/// Query the selected Vulkan physical device for DRM format modifiers that can be
-/// sampled as imported client textures. This is the source for
-/// zwp_linux_dmabuf feedback; clients should only allocate buffers the renderer's
-/// actual Vulkan device says it can sample.
-package func querySampleableDmaBufFormats(
+/// Query the selected Vulkan physical device for the DRM format modifiers it
+/// can import as DMA-BUF memory for `use`: each modifier offers the use's format
+/// features and admits an image created with exactly the use's usage. The
+/// sampled table is the source for zwp_linux_dmabuf feedback; the render-target
+/// table bounds scanout allocation and capture targets.
+package func queryDmaBufFormats(
     physicalDevice: VkPhysicalDevice,
     instanceDispatch: VK.InstanceDispatch,
+    use: DmaBufImageUse,
     drmFormats: [UInt32] = DrmFourcc.dmaBufFormats
 ) -> [DmaBufFormatModifier] {
     guard let getFormatProperties = unsafe instanceDispatch.vkGetPhysicalDeviceFormatProperties2,
@@ -214,7 +240,7 @@ package func querySampleableDmaBufFormats(
 
         for modifier in modifiers {
             let features = modifier.drmFormatModifierTilingFeatures
-            if features & UInt64(VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT) == 0 { continue }
+            if features & use.requiredFeatures != use.requiredFeatures { continue }
 
             let value = modifier.drmFormatModifier
             guard
@@ -223,7 +249,7 @@ package func querySampleableDmaBufFormats(
                     getImageFormatProperties: getImageFormatProperties,
                     format: vulkanFormat,
                     modifier: value,
-                    usage: DmaBufImageDescriptor.sampledUsage,
+                    usage: use.usage,
                     requiredExternalFeature:
                         VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT.rawValue)
             else { continue }

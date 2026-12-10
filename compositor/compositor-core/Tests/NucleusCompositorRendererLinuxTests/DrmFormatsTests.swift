@@ -37,63 +37,85 @@ import Testing
     }
 
     @Test func formatModifierModel() {
-        var fm = FormatModifiers()
-        fm.add(drmFormatModInvalid)
-        #expect(fm.supported && fm.implicit && fm.count == 0)
-        fm.add(0x100)
-        fm.add(0x100)
-        fm.add(0x200)
-        #expect(fm.count == 2 && fm.contains(0x100) && fm.contains(0x200))
-        #expect(fm.contains(drmFormatModInvalid))
+        var layouts = FormatModifiers()
+        layouts.add(drmFormatModInvalid)
+        #expect(layouts.implicit && layouts.modifiers.isEmpty)
+        layouts.add(0x100)
+        layouts.add(0x100)
+        layouts.add(0x200)
+        #expect(layouts.modifiers == [0x100, 0x200])
+        #expect(layouts.contains(drmFormatModInvalid))
 
+        // Every format a plane lists is kept, not only the ones Nucleus renders.
+        let xrgb2101010: UInt32 = 0x3033_5258
         var set = FormatSet()
-        #expect(set.get(0xdead_beef) == nil && set.get(drmFormatXRGB8888) != nil)
+        #expect(set.get(drmFormatXRGB8888) == nil)
+        set.add(xrgb2101010, 0x300)
         set.add(drmFormatXRGB8888, drmFormatModInvalid)
+        #expect(set.supportsFormatModifier(xrgb2101010, 0x300))
         #expect(set.supportsFormatModifier(drmFormatXRGB8888, drmFormatModInvalid))
+        #expect(!set.supportsFormatModifier(drmFormatXRGB8888, 0x300))
         #expect(!set.supportsFormatModifier(0xdead_beef, drmFormatModInvalid))
     }
 
-    @Test func scanoutIntersection() {
+    @Test func scanoutAllocatesFromTheSharedModifiersInPlaneOrder() throws {
         var plane = FormatSet()
+        plane.add(drmFormatXRGB8888, 0x300)
         plane.add(drmFormatXRGB8888, 0x100)
         plane.add(drmFormatXRGB8888, 0x200)
-        var imp = FormatSet()
-        imp.add(drmFormatXRGB8888, 0x200)
-        imp.add(drmFormatXRGB8888, 0x300)
-        let choice = selectScanoutFormat(
-            planeFormats: plane, importFormats: imp, allowModifiers: true)
-        #expect(
-            choice?.format == drmFormatXRGB8888 && choice?.useModifiers == true
-                && choice?.modifiers == [0x200])
+        plane.add(drmFormatXRGB8888, drmFormatModInvalid)
+        let renderTarget = FormatSet([
+            (drmFormatXRGB8888, 0x200),
+            (drmFormatXRGB8888, 0x300),
+            (drmFormatXRGB8888, 0x999),
+        ])
+        let choice = try selectScanoutFormat(plane: plane, renderTarget: renderTarget)
+        #expect(choice == ScanoutFormat(format: drmFormatXRGB8888, modifiers: [0x300, 0x200]))
+    }
 
-        var planeImp = FormatSet()
-        planeImp.add(drmFormatXRGB8888, drmFormatModInvalid)
-        var impImp = FormatSet()
-        impImp.add(drmFormatXRGB8888, drmFormatModInvalid)
-        let implicitChoice = selectScanoutFormat(
-            planeFormats: planeImp, importFormats: impImp, allowModifiers: false)
+    @Test func scanoutFallsBackToTheNextPreferredFormat() throws {
+        var plane = FormatSet()
+        plane.add(drmFormatXRGB8888, 0x100)
+        plane.add(drmFormatABGR2101010, 0x5)
+        let renderTarget = FormatSet([
+            (drmFormatXRGB8888, 0x999),
+            (drmFormatABGR2101010, 0x5),
+        ])
         #expect(
-            implicitChoice?.useModifiers == false && implicitChoice?.format == drmFormatXRGB8888)
+            try selectScanoutFormat(plane: plane, renderTarget: renderTarget)
+                == ScanoutFormat(format: drmFormatABGR2101010, modifiers: [0x5]))
+    }
 
-        var planeA = FormatSet()
-        planeA.add(drmFormatXRGB8888, 0x100)
-        var impB = FormatSet()
-        impB.add(drmFormatXRGB8888, 0x999)
+    @Test func scanoutWithoutASharedModifierFailsNamingBothSets() {
+        // Both sides take the format only implicitly: the driver's free choice
+        // is never allocated.
+        var plane = FormatSet()
+        plane.add(drmFormatXRGB8888, 0x100)
+        plane.add(drmFormatXRGB8888, drmFormatModInvalid)
+        var renderTarget = FormatSet()
+        renderTarget.add(drmFormatXRGB8888, 0x999)
+        renderTarget.add(drmFormatXRGB8888, drmFormatModInvalid)
+        #expect(throws: ScanoutFormatUnavailable(plane: plane, renderTarget: renderTarget)) {
+            try selectScanoutFormat(plane: plane, renderTarget: renderTarget)
+        }
+        let failure = ScanoutFormatUnavailable(plane: plane, renderTarget: renderTarget)
         #expect(
-            selectScanoutFormat(planeFormats: planeA, importFormats: impB, allowModifiers: true)
-                == nil)
+            failure.description
+                == "no scanout layout is shared: primary plane takes XR24 [0x100 implicit]; "
+                + "renderer draws into XR24 [0x999 implicit]")
+    }
 
-        var planeBoth = FormatSet()
-        planeBoth.add(drmFormatXRGB8888, 0x5)
-        planeBoth.add(drmFormatABGR2101010, 0x5)
-        #expect(
-            selectScanoutFormat(
-                planeFormats: planeBoth, importFormats: planeBoth, allowModifiers: true)?.format
-                == drmFormatXRGB8888)
-        let fb = fallbackScanoutFormat(
-            after: drmFormatXRGB8888, planeFormats: planeBoth, importFormats: planeBoth,
-            allowModifiers: true)
-        #expect(fb?.format == drmFormatABGR2101010)
+    @Test func cursorPlaneMustTakeALinearARGBBuffer() {
+        var tiledOnly = FormatSet()
+        tiledOnly.add(drmFormatARGB8888, 0x0300_0000_0000_0010)
+        tiledOnly.add(drmFormatARGB8888, drmFormatModInvalid)
+        #expect(!cursorPlaneTakesLinearARGB8888(tiledOnly))
+        var linearXRGBOnly = FormatSet()
+        linearXRGBOnly.add(drmFormatXRGB8888, drmFormatModLinear)
+        #expect(!cursorPlaneTakesLinearARGB8888(linearXRGBOnly))
+        var linear = tiledOnly
+        linear.add(drmFormatARGB8888, drmFormatModLinear)
+        #expect(cursorPlaneTakesLinearARGB8888(linear))
     }
 
     @Test func inFormatsBlobParse() {

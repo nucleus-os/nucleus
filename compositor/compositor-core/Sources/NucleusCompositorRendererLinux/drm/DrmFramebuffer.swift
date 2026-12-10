@@ -51,32 +51,6 @@ struct DrmFramebuffer: ~Copyable {
         self.pixelFormat = pixelFormat
     }
 
-    /// Create a framebuffer without modifiers (`drmModeAddFB2`), for buffers
-    /// whose modifier is implicit/linear. Returns nil on failure.
-    init?(
-        deviceFd: Int32,
-        width: UInt32,
-        height: UInt32,
-        pixelFormat: UInt32,
-        handles: [UInt32],
-        pitches: [UInt32],
-        offsets: [UInt32],
-        flags: UInt32 = 0
-    ) {
-        let h = DrmFramebuffer.fourPlane(handles)
-        let p = DrmFramebuffer.fourPlane(pitches)
-        let o = DrmFramebuffer.fourPlane(offsets)
-        var id: UInt32 = 0
-        let rc = unsafe drmModeAddFB2(
-            deviceFd, width, height, pixelFormat, h, p, o, &id, flags)
-        guard rc == 0, id != 0 else { return nil }
-        self.deviceFd = deviceFd
-        self.fbId = id
-        self.width = width
-        self.height = height
-        self.pixelFormat = pixelFormat
-    }
-
     var isValid: Bool { fbId != 0 }
 
     /// Relinquish the fb id without removing it. The renderer keeps the BO and

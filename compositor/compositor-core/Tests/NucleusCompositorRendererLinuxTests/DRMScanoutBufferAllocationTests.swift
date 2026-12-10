@@ -22,21 +22,16 @@ import VulkanC
         #expect(
             DrmFramebuffer.explicitModifierFlags == UInt32(DRM_MODE_FB_MODIFIERS),
             "explicit framebuffer modifiers must opt in through the addfb2 flag")
-        // render-target constraints (color + input attachment) plus transfer-src.
-        let scanoutUsage = DmaBufImageDescriptor.scanoutUsage
-        #expect(scanoutUsage.contains(.colorAttachmentBit), "scanout-usage-color-attachment")
-        #expect(scanoutUsage.contains(.inputAttachmentBit), "scanout-usage-input-attachment")
-        #expect(scanoutUsage.contains(.transferSrcBit), "scanout-usage-transfer-src")
-
+        // A render-target import carries Graphite's render-target usage (color
+        // and input attachment) plus transfer-source for readback.
         let probeDesc = DmaBufImageDescriptor(
             fd: -1, width: 64, height: 64, drmFormat: DrmFourcc.xrgb8888,
-            modifier: 0,  // DRM_FORMAT_MOD_LINEAR == fourcc_mod_code(NONE, 0) == 0
-            planes: [DmaBufPlane(offset: 0, rowPitch: 256)],
-            usage: DmaBufImageDescriptor.scanoutUsage)
+            modifier: 0, planes: [DmaBufPlane(offset: 0, rowPitch: 256)], use: .renderTarget)
         #expect(
             probeDesc.usage.contains(.colorAttachmentBit)
-                && probeDesc.usage.contains(.inputAttachmentBit),
-            "probe-desc-usage-wired")
+                && probeDesc.usage.contains(.inputAttachmentBit)
+                && probeDesc.usage.contains(.transferSrcBit),
+            "render-target imports are drawable and readable")
 
         // Plane-layout packing: a single-plane XRGB layout marshals offset/stride.
         let layout = GbmPlaneLayout(offset: 0, stride: 256, handle: 7)
@@ -85,7 +80,7 @@ import VulkanC
             }
         ) { device, selection, context, recorder in
             try unsafe runGbmImport(
-                gbmHandle: gbmHandle, device: device, graphicsFamily: selection.graphicsQueueFamily,
+                gbmHandle: gbmHandle, device: device, selection: selection,
                 context: context, recorder: recorder)
         }
     }
@@ -95,21 +90,27 @@ import VulkanC
     /// and let it deinit. The surface scope ends before the owner is built; the
     /// owner deinit (image + BO) runs before the context (the caller's closure).
     static func runGbmImport(
-        gbmHandle: OpaquePointer, device: borrowing DeviceOwner, graphicsFamily: UInt32,
+        gbmHandle: OpaquePointer, device: borrowing DeviceOwner, selection: VulkanLaneSelection,
         context: nucleus.skia.GraphiteContext, recorder: nucleus.skia.Recorder
     ) throws {
         let width: UInt32 = 64
         let height: UInt32 = 64
+        let graphicsFamily = unsafe selection.graphicsQueueFamily
 
-        // Allocate the scanout buffer. A render node has no DRM master, so use the
-        // renderable-only fallback (no GBM_BO_USE_SCANOUT) and no negotiated
-        // modifier (LINEAR). The GPU half is fully exercised without KMS master.
+        // Allocate the scanout buffer from the device's render-target modifiers,
+        // as an output does. A render node has no DRM master, so the buffer is
+        // renderable only (no GBM_BO_USE_SCANOUT); the GPU half is fully
+        // exercised without KMS master.
+        let modifiers = unsafe selection.dmaBufFormats(.renderTarget)
+            .filter { $0.format == DrmFourcc.xrgb8888 }
+            .map(\.modifier)
+        try requireTrue(!modifiers.isEmpty, "the device renders into no XRGB8888 dma-buf")
         guard
             let buffer = unsafe DRMScanoutBufferAllocation.allocate(
                 gbmDevice: gbmHandle,
                 drmFormat: DrmFourcc.xrgb8888,
                 width: width, height: height,
-                modifiers: [],
+                modifiers: modifiers,
                 usage: .renderableOnly,
                 device: device.handle, dispatch: device.dispatch
             )
@@ -131,7 +132,7 @@ import VulkanC
                 format: vulkanFormatForDrm(buffer.drmFormat),
                 tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
                 initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
-                usageFlags: DmaBufImageDescriptor.scanoutUsage,
+                usageFlags: DmaBufImageUse.renderTarget.usage,
                 queueFamilyIndex: graphicsFamily,
                 hasAlpha: false)
 

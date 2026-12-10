@@ -178,22 +178,17 @@ final class ClientScanoutBuffer {
 
         let pitches = planes.map { $0.stride }
         let offsets = planes.map { $0.offset }
-        let fb: DrmFramebuffer?
         guard let deviceFd = device.availableFileDescriptor else {
             releaseHandles()
             return 0
         }
-        if modifier == drmFormatModInvalid {
-            fb = DrmFramebuffer(
-                deviceFd: deviceFd, width: width, height: height, pixelFormat: format,
-                handles: handles, pitches: pitches, offsets: offsets)
-        } else {
-            fb = DrmFramebuffer(
+        // Client buffers carry an explicit modifier; creation rejects implicit ones.
+        guard
+            let fb = DrmFramebuffer(
                 deviceFd: deviceFd, width: width, height: height, pixelFormat: format,
                 handles: handles, pitches: pitches, offsets: offsets,
                 modifiers: planes.map { _ in modifier })
-        }
-        guard let fb else {
+        else {
             releaseHandles()
             return 0
         }

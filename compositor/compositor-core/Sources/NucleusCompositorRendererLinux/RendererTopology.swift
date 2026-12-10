@@ -22,7 +22,6 @@ extension DRMScanoutPresenter {
         planeId: UInt32, cursorPlaneId: UInt32,
         modeBlobId: UInt32, vrrCapable: Bool,
         adaptiveSync: Bool? = nil,
-        drmFourcc: UInt32 = DrmFourcc.xrgb8888,
         ringDepth: Int = 2
     ) -> Bool {
         let generation = nextBindingGeneration
@@ -60,6 +59,20 @@ extension DRMScanoutPresenter {
             return false
         }
 
+        // The slots allocate in layouts the primary plane scans out and the
+        // renderer draws into, never in the driver's implicit choice.
+        let planeFormats = collectPlaneFormats(fd: drmDeviceFd, planeId: planeId)
+        let scanoutFormat: ScanoutFormat
+        do {
+            scanoutFormat = try selectScanoutFormat(
+                plane: planeFormats,
+                renderTarget: FormatSet(
+                    core.gpu.renderTargetDmaBufFormats.map { ($0.format, $0.modifier) }))
+        } catch {
+            logRendererDrm("connector \(connectorId): \(error)")
+            return false
+        }
+
         var slots: [ScanoutSlot] = []
         slots.reserveCapacity(ringDepth)
         for slotIndex in 0..<ringDepth {
@@ -67,7 +80,7 @@ extension DRMScanoutPresenter {
                 let slot = makeScanoutSlot(
                     width: pixelWidth,
                     height: pixelHeight,
-                    drmFormat: drmFourcc)
+                    format: scanoutFormat)
             else {
                 logRendererDrm(
                     "connector \(connectorId): scanout slot \(slotIndex) allocation failed")
@@ -88,6 +101,7 @@ extension DRMScanoutPresenter {
             gbmDevice: gbmHandle,
             device: drmDevice,
             planeId: cursorPlaneId,
+            planeFormats: collectPlaneFormats(fd: drmDeviceFd, planeId: cursorPlaneId),
             crtcId: crtcId,
             props: drm.cursorProps,
             width: cursorPlaneSize.width,
@@ -103,7 +117,7 @@ extension DRMScanoutPresenter {
             generation: generation,
             drm: drm,
             slots: slots,
-            format: vulkanFormatForDrm(drmFourcc),
+            format: vulkanFormatForDrm(scanoutFormat.format),
             queueFamily: core.gpu.graphicsFamily,
             width: Int32(pixelWidth),
             height: Int32(pixelHeight),
@@ -112,8 +126,7 @@ extension DRMScanoutPresenter {
                 width: logicalWidth, height: logicalHeight),
             fractionalScale: fractionalScale,
             cursorPlane: cursorPlane)
-        primaryPlaneFormats[outputId] = collectPlaneFormats(
-            fd: drmDeviceFd, planeId: planeId)
+        primaryPlaneFormats[outputId] = planeFormats
         core.attachOutputGeometry(
             outputID: outputId,
             logicalX: logicalX,
@@ -125,22 +138,25 @@ extension DRMScanoutPresenter {
             fractionalScale: fractionalScale)
         logRendererDrm(
             "connector \(connectorId): attached \(pixelWidth)x\(pixelHeight) crtc=\(crtcId) "
-                + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence)")
+                + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
+                + "scanout=\(drmFourccName(scanoutFormat.format)) "
+                + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })")
         return true
     }
 
     private func makeScanoutSlot(
         width: UInt32,
         height: UInt32,
-        drmFormat: UInt32
+        format: ScanoutFormat
     ) -> ScanoutSlot? {
+        let drmFormat = format.format
         guard
             let buffer = unsafe DRMScanoutBufferAllocation.allocate(
                 gbmDevice: gbmHandle,
                 drmFormat: drmFormat,
                 width: width,
                 height: height,
-                modifiers: [],
+                modifiers: format.modifiers,
                 usage: .scanout,
                 device: core.gpu.deviceHandle,
                 dispatch: core.gpu.deviceDispatch
@@ -182,6 +198,7 @@ extension DRMScanoutPresenter {
         return unsafe ScanoutSlot(
             imageHandle: imageHandle,
             fbId: framebufferID,
+            modifier: modifier,
             owner: consume owner)
     }
 

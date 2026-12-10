@@ -70,11 +70,7 @@ import VulkanC
             #expect(headTiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT, "chain-tiling")
             #expect(headFormat == VK_FORMAT_B8G8R8A8_UNORM, "chain-format")
             #expect(headWidth == 256 && headHeight == 128, "chain-extent")
-            #expect(
-                headUsage
-                    == (VK.ImageUsageFlags.sampledBit.rawValue
-                        | VK.ImageUsageFlags.colorAttachmentBit.rawValue),
-                "chain-usage")
+            #expect(headUsage == VK.ImageUsageFlags.sampledBit.rawValue, "chain-usage")
 
             guard let raw1 = unsafe head.pointee.pNext else {
                 #expect(Bool(false), "chain-link1")

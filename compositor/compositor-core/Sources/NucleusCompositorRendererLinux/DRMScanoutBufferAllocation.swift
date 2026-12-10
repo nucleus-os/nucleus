@@ -1,5 +1,5 @@
 // The live GBM scanout-buffer allocator: create a scanout-capable
-// GBM buffer object, export it as a DMA-BUF, import that as a Vulkan image (with
+// GBM buffer object in a negotiated modifier, export it as a DMA-BUF, import that as a Vulkan image (with
 // the scanout usage Graphite render-target wrapping requires), and package the
 // coupled GBM ↔ Vulkan ↔ KMS lifetimes into `OutputBufferOwner`. The renderer
 // composites into this buffer before DrmOutput submits it for scanout.
@@ -82,21 +82,31 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         unsafe self.keptDmaBufFd = keptDmaBufFd
     }
 
-    /// Which GBM allocation path to take. Scanout-capable buffers need
-    /// `GBM_BO_USE_SCANOUT` and a primary node with DRM master; a render node has
-    /// neither, so the fixture (and any GPU-only consumer) falls back to
-    /// `renderableOnly`, which the GBM/Vulkan round-trip can still exercise.
+    /// What the buffer is for, which fixes its GBM usage flags. Scanout-capable
+    /// buffers need `GBM_BO_USE_SCANOUT` and a primary node with DRM master; a
+    /// render node has neither, so the fixture (and any GPU-only consumer)
+    /// allocates `renderableOnly`, which the GBM/Vulkan round-trip still
+    /// exercises.
     package enum Usage {
         /// `GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING` — the live presentation buffer.
         case scanout
-        /// `GBM_BO_USE_RENDERING` (+ linear) — GPU-only, no KMS master needed.
+        /// `GBM_BO_USE_RENDERING` — GPU-only, no KMS master needed.
         case renderableOnly
+
+        var gbmFlags: UInt32 {
+            switch self {
+            case .scanout: GBM_BO_USE_SCANOUT.rawValue | GBM_BO_USE_RENDERING.rawValue
+            case .renderableOnly: GBM_BO_USE_RENDERING.rawValue
+            }
+        }
     }
 
-    /// Allocate a scanout-capable BO on `gbmDevice`, export it as a dmabuf, and
-    /// import it as a Vulkan image with `DmaBufImageDescriptor.scanoutUsage`. When
-    /// `modifiers` is non-empty, allocate modifier-explicitly; otherwise use the
-    /// usage-flag path. Returns nil (after destroying any allocated BO) on failure.
+    /// Allocate a BO on `gbmDevice` in one of `modifiers`, export it as a
+    /// dmabuf, and import it as a Vulkan render target. `modifiers` is the
+    /// negotiated list — the layouts every consumer of the buffer takes — and
+    /// must not be empty: the driver never picks a layout on its own, since its
+    /// free choice can be one the renderer cannot import. Returns nil (after
+    /// destroying any allocated BO) on failure.
     ///
     /// SINGLE-FD ASSUMPTION: `gbm_bo_get_fd` exports one fd covering the whole BO;
     /// for the single-plane XRGB8888 scanout buffer every plane shares it. A
@@ -118,30 +128,19 @@ package struct GbmPlaneLayout: Equatable, Sendable {
     ) -> DRMScanoutBufferAllocation? {
         guard width > 0,
             height > 0,
+            !modifiers.isEmpty,
             let modifierCount = UInt32(exactly: modifiers.count)
         else { return nil }
-        // a. Allocate the BO. Prefer the modifier-explicit path when modifiers are
-        // supplied; else the usage-flag path.
-        let bo: OpaquePointer?
-        if !modifiers.isEmpty {
-            unsafe bo = modifiers.withUnsafeBufferPointer { mods in
-                unsafe gbm_bo_create_with_modifiers(
-                    gbmDevice, width, height, drmFormat,
-                    mods.baseAddress, modifierCount)
-            }
-        } else {
-            let flags: UInt32
-            switch usage {
-            case .scanout:
-                flags = GBM_BO_USE_SCANOUT.rawValue | GBM_BO_USE_RENDERING.rawValue
-            case .renderableOnly:
-                flags = GBM_BO_USE_RENDERING.rawValue
-            }
-            unsafe bo = gbm_bo_create(
-                gbmDevice, width, height, drmFormat, flags)
+        // a. Allocate the BO in one of the negotiated modifiers.
+        let bo = modifiers.withUnsafeBufferPointer { mods in
+            unsafe gbm_bo_create_with_modifiers2(
+                gbmDevice, width, height, drmFormat,
+                mods.baseAddress, modifierCount, usage.gbmFlags)
         }
         guard let bo = unsafe bo else {
-            logRendererDrm("gbm_bo_create failed errno=\(rendererErrno())")
+            logRendererDrm(
+                "gbm_bo_create_with_modifiers2 failed errno=\(rendererErrno()) "
+                    + "format=\(drmFourccName(drmFormat)) modifiers=\(modifiers.count)")
             return nil
         }
 
@@ -164,11 +163,14 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             // (the GEM handle is the union's 32-bit field)
         }
 
-        // Import the exact modifier GBM chose. Forcing LINEAR in the
-        // renderable-only path is invalid on drivers that expose only tiled
-        // render targets.
-        let reportedModifier = unsafe gbm_bo_get_modifier(bo)
-        let importModifier = reportedModifier
+        // Import the modifier GBM chose from the negotiated list.
+        let importModifier = unsafe gbm_bo_get_modifier(bo)
+        guard modifiers.contains(importModifier) else {
+            logRendererDrm(
+                "GBM chose modifier \(importModifier) outside the negotiated list")
+            unsafe gbm_bo_destroy(bo)
+            return nil
+        }
 
         // Single-fd export covering the whole BO (single-plane XRGB assumption).
         let exportedFd = unsafe gbm_bo_get_fd(bo)
@@ -205,7 +207,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
             planes: planes.map {
                 DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
             },
-            usage: DmaBufImageDescriptor.scanoutUsage)
+            use: .renderTarget)
 
         guard
             let image = unsafe importDmaBufImage(

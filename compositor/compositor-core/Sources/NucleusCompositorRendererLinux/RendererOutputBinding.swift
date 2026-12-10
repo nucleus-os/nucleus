@@ -36,11 +36,17 @@ final class DiagnosticSyncFile {
 @safe final class ScanoutSlot {
     let imageHandle: VkImage
     let fbId: UInt32
+    /// The layout the slot's buffer was allocated in.
+    let modifier: UInt64
     private var owner: OutputBufferOwner?
 
-    init(imageHandle: VkImage, fbId: UInt32, owner: consuming OutputBufferOwner) {
+    init(
+        imageHandle: VkImage, fbId: UInt32, modifier: UInt64,
+        owner: consuming OutputBufferOwner
+    ) {
         unsafe self.imageHandle = imageHandle
         self.fbId = fbId
+        self.modifier = modifier
         self.owner = consume owner
     }
 
