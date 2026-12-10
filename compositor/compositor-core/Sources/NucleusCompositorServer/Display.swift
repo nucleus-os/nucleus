@@ -32,18 +32,6 @@ package struct PhysicalRect: Sendable, Equatable {
 // rate in its `OutputState`.
 package typealias DisplayMode = WireDisplayMode
 
-/// A change to one display's state, as a test drives the layout directly.
-package struct DisplayStateChanges: Sendable, Equatable {
-    package var enabled: Bool?
-    package var primary: Bool?
-    package var logicalX: Double?
-    package var logicalY: Double?
-    package var fractionalScale: Double?
-    package var mode: DisplayMode?
-
-    package init() {}
-}
-
 package struct OutputRedrawMetrics: Sendable, Equatable {
     package var redrawRequests: UInt64 = 0
     package var coalescedRequests: UInt64 = 0
@@ -330,27 +318,6 @@ package final class DesktopLayout {
             return primaryOutputID
         }
         return displays.first { $0.id != removedID }?.id
-    }
-
-    package func configureDisplay(id: DisplayID, changes: DisplayStateChanges) -> Bool {
-        guard let display = display(id: id) else { return false }
-        let before = display.state
-        var next = before
-        if let enabled = changes.enabled { next.enabled = enabled }
-        if let logicalX = changes.logicalX { next.logicalX = logicalX }
-        if let logicalY = changes.logicalY { next.logicalY = logicalY }
-        if let fractionalScale = changes.fractionalScale {
-            next.fractionalScale = max(0.01, fractionalScale)
-        }
-        if let mode = changes.mode { next.mode = mode }
-        display.apply(next)
-        let wasPrimary = primaryOutputID == id
-        if changes.primary == true {
-            primaryOutputID = id
-        } else if changes.primary == false, wasPrimary {
-            primaryOutputID = displays.first(where: { $0.id != id })?.id ?? id
-        }
-        return before != display.state || wasPrimary != (primaryOutputID == id)
     }
 
     package func desktopBounds() -> LogicalRect? {

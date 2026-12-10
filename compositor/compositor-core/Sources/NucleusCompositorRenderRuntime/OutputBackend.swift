@@ -28,6 +28,9 @@ package struct OutputSubmission: Sendable, Equatable {
     package var outputID: UInt64
     package var outputGeneration: UInt64
     package var submissionID: UInt64
+    /// The presentation the frame was rendered for, in nanoseconds on
+    /// `CLOCK_MONOTONIC`.
+    package var targetPresentationNs: UInt64
     /// The client surfaces the frame samples, whose commits it shows.
     package var sampledIOSurfaceIDs: [UInt64]
     /// Whether a client buffer went to the screen without composition.
@@ -35,11 +38,12 @@ package struct OutputSubmission: Sendable, Equatable {
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
-        sampledIOSurfaceIDs: [UInt64], directScanout: Bool
+        targetPresentationNs: UInt64, sampledIOSurfaceIDs: [UInt64], directScanout: Bool
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
         self.submissionID = submissionID
+        self.targetPresentationNs = targetPresentationNs
         self.sampledIOSurfaceIDs = sampledIOSurfaceIDs
         self.directScanout = directScanout
     }

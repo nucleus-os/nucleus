@@ -38,16 +38,9 @@ private final class FrameCallbackScene {
             mode.pixelWidth = 640
             mode.pixelHeight = 480
             mode.refreshMhz = 60_000
-            var configuration = WireDisplayConfiguration()
-            configuration.enabled = true
-            configuration.primary = id == Self.leftOutput
-            configuration.scale = 1
-            configuration.logicalX = x
-            configuration.logicalWidth = 640
-            configuration.logicalHeight = 480
-            configuration.fractionalScale = 1
-            configuration.mode = mode
-            try graph.server.displayAdd(id: id, configuration: configuration)
+            graph.server.applyDisplay(
+                OutputState(id: id, name: "Test", mode: mode, logicalX: x),
+                primary: id == Self.leftOutput)
         }
         client = try #require(WaylandTestClient(display: runtime.router.display))
         globals = client.globals()

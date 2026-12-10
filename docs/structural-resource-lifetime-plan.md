@@ -219,7 +219,7 @@ Gate:
   4. disable outputs;
   5. revoke the DRM device.
 
-  Releasing the bring-up graph then frees everything.
+  Releasing the `Desktop` composition then frees everything.
 - **The shell's host** follows the same rule.
 - **The durable rules** move into the
   [runtime architecture](nucleus-runtime-architecture.md): ownership direction,

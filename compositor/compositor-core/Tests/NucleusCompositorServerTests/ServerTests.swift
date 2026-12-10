@@ -100,16 +100,10 @@ import Testing
     mode.pixelHeight = 2000
     mode.refreshMhz = 120000
 
-    var config = WireDisplayConfiguration()
-    config.enabled = true
-    config.primary = true
-    config.scale = 2
-    config.logicalX = 10
-    config.logicalY = 20
-    config.fractionalScale = 2
-    config.mode = mode
-
-    try server.displayAdd(id: 7, configuration: config)
+    server.applyDisplay(
+        OutputState(
+            id: 7, name: "Test", mode: mode, logicalX: 10, logicalY: 20, fractionalScale: 2),
+        primary: true)
 
     let rect = try server.displayFind(id: 7)
     #expect(rect.x == 10)
@@ -257,39 +251,33 @@ import Testing
     mode.pixelWidth = 1_920
     mode.pixelHeight = 1_080
     mode.refreshMhz = 60_000
-    var configuration = WireDisplayConfiguration()
-    configuration.enabled = true
-    configuration.primary = true
-    configuration.fractionalScale = 1
-    configuration.scale = 1
-    configuration.mode = mode
 
-    try server.displayAdd(id: 11, configuration: configuration)
+    server.applyDisplay(OutputState(id: 11, name: "Test", mode: mode), primary: true)
     #expect(server.transitionOutputAvailability(to: .available))
     #expect(!server.transitionOutputAvailability(to: .available))
     #expect(try server.displayPrimaryID() == 11)
     #expect(try server.spacesOverlayDisplayID() == 11)
 
-    try server.displayRemove(id: 11)
+    server.removeDisplay(11)
     #expect(server.transitionOutputAvailability(to: .suspendedNoOutputs))
     #expect(server.window(id: retainedWindowID) != nil)
     #expect(throws: HostCallError.noOutputs) {
         try server.displayFind(id: 11)
     }
 
-    try server.displayAdd(id: 29, configuration: configuration)
+    server.applyDisplay(OutputState(id: 29, name: "Test", mode: mode), primary: true)
     #expect(server.transitionOutputAvailability(to: .available))
     #expect(try server.displayPrimaryID() == 29)
     #expect(try server.spacesOverlayDisplayID() == 29)
     #expect(server.layout.display(id: 11) == nil)
     #expect(server.window(id: retainedWindowID) != nil)
 
-    try server.displayAdd(id: 37, configuration: configuration)
+    server.applyDisplay(OutputState(id: 37, name: "Test", mode: mode), primary: true)
     #expect(server.layout.displays.map(\.id).sorted() == [29, 37])
-    try server.displayRemove(id: 29)
+    server.removeDisplay(29)
     #expect(server.outputAvailability == .available)
     #expect(try server.displayPrimaryID() == 37)
-    try server.displayRemove(id: 37)
+    server.removeDisplay(37)
     #expect(server.transitionOutputAvailability(to: .suspendedNoOutputs))
     #expect(!server.transitionOutputAvailability(to: .suspendedNoOutputs))
 }
@@ -303,12 +291,7 @@ import Testing
     mode.pixelWidth = 1920
     mode.pixelHeight = 1080
     mode.refreshMhz = 60000
-    var config = WireDisplayConfiguration()
-    config.enabled = true
-    config.primary = true
-    config.scale = 1
-    config.mode = mode
-    try server.displayAdd(id: 1, configuration: config)
+    server.applyDisplay(OutputState(id: 1, name: "Test", mode: mode), primary: true)
 
     // The output gets an auto-created active workspace.
     let active = server.spacesActiveForDisplay(displayID: 1)
@@ -358,12 +341,7 @@ import Testing
     mode.pixelWidth = 1920
     mode.pixelHeight = 1080
     mode.refreshMhz = 60000
-    var config = WireDisplayConfiguration()
-    config.enabled = true
-    config.primary = true
-    config.scale = 1
-    config.mode = mode
-    try server.displayAdd(id: 1, configuration: config)
+    server.applyDisplay(OutputState(id: 1, name: "Test", mode: mode), primary: true)
 
     let active = server.spacesActiveForDisplay(displayID: 1)
     let windowID = try server.windowCreate(source: .xdg)
@@ -400,12 +378,7 @@ import Testing
     mode.pixelWidth = 1920
     mode.pixelHeight = 1080
     mode.refreshMhz = 60000
-    var config = WireDisplayConfiguration()
-    config.enabled = true
-    config.primary = true
-    config.scale = 1
-    config.mode = mode
-    try server.displayAdd(id: 1, configuration: config)
+    server.applyDisplay(OutputState(id: 1, name: "Test", mode: mode), primary: true)
 
     // The output starts with its auto-created workspace 1.
     let first = server.spacesActiveForDisplay(displayID: 1)
@@ -594,15 +567,8 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     mode.pixelWidth = 1920
     mode.pixelHeight = 1080
     mode.refreshMhz = 60000
-    var config = WireDisplayConfiguration()
-    config.enabled = true
-    config.primary = true
-    config.scale = 1
-    config.logicalX = 0
-    config.logicalY = 0
-    config.fractionalScale = 1
-    config.mode = mode
-    try server.displayAdd(id: 1, configuration: config)
+    server.applyDisplay(
+        OutputState(id: 1, name: "Test", mode: mode, logicalX: 0, logicalY: 0), primary: true)
 
     // Created back-to-front: `back` (farthest back), the fullscreen `owner`, then
     // `front` (front-most). Same level, so insertion order is the z-order.

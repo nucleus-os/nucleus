@@ -1,6 +1,6 @@
 import Glibc
-import NucleusRenderModel
-import NucleusCompositorServer  // private framework implementation
+internal import NucleusRenderModel
+internal import NucleusCompositorServer  // private framework implementation
 import Tracy
 
 /// Per-output frame-demand orchestration — the Swift owner of frame demand.
@@ -10,7 +10,7 @@ import Tracy
 /// render owners and the retained tree's animation and presentation state.
 /// Reached Swift-direct from the compositor loop.
 @MainActor
-final class DisplayFrameDemand {
+package final class DisplayFrameDemand {
     private unowned let server: NucleusCompositorServer
     private unowned let store: RetainedTreeStore
 

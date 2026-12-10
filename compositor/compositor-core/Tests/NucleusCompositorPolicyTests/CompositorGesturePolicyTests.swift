@@ -252,13 +252,7 @@ struct CompositorGesturePolicyTests {
         mode.pixelWidth = 1920
         mode.pixelHeight = 1080
         mode.refreshMhz = 60_000
-        var configuration = WireDisplayConfiguration()
-        configuration.enabled = true
-        configuration.primary = true
-        configuration.scale = 1
-        configuration.fractionalScale = 1
-        configuration.mode = mode
-        try server.displayAdd(id: 7, configuration: configuration)
+        server.applyDisplay(OutputState(id: 7, name: "Test", mode: mode), primary: true)
         for _ in 1..<spaceCount {
             _ = server.spaces.appendWorkspace(onOutput: 7)
         }

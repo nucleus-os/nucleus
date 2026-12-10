@@ -28,6 +28,9 @@ package final class DRMOutputBackend: OutputBackend {
     private var renderer: DRMScanoutPresenter?
     private var telemetryCorrelator = PresentationTelemetryCorrelator()
     package weak var presentationSink: (any OutputPresentationSink)?
+    /// The presentation each output's latest frame was rendered for; its
+    /// submission reports it.
+    private var renderTargets: [UInt64: UInt64] = [:]
 
     package init(server: NucleusCompositorServer) {
         self.server = server
@@ -103,7 +106,11 @@ package final class DRMOutputBackend: OutputBackend {
     }
 
     package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
-        renderer?.retireOutputs(outputIDs) ?? .complete
+        let result = renderer?.retireOutputs(outputIDs) ?? .complete
+        if result == .complete {
+            for id in outputIDs { renderTargets[id] = nil }
+        }
+        return result
     }
 
     package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) {
@@ -143,6 +150,7 @@ package final class DRMOutputBackend: OutputBackend {
         return Trace.zone("renderer.client_upload_and_frame", color: Trace.Color.green) {
             var rendered = false
             for (outputID, presentNs) in presentations.sorted(by: { $0.value < $1.value }) {
+                renderTargets[outputID] = presentNs
                 _ = Trace.zone("renderer.evaluate_animations", color: Trace.Color.blue) {
                     runtime.store.evaluateAnimations(atPresentationNs: presentNs)
                 }
@@ -335,7 +343,9 @@ package final class DRMOutputBackend: OutputBackend {
             self.presentationSink?.outputSubmitted(
                 OutputSubmission(
                     outputID: outputID, outputGeneration: outputGeneration,
-                    submissionID: submissionID, sampledIOSurfaceIDs: sampledIOSurfaceIDs,
+                    submissionID: submissionID,
+                    targetPresentationNs: self.renderTargets[outputID] ?? acceptedNs,
+                    sampledIOSurfaceIDs: sampledIOSurfaceIDs,
                     directScanout: frameSerial == 0))
         }
         runtime.onOutputPresented = {

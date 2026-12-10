@@ -1,4 +1,4 @@
-import NucleusConfig
+internal import NucleusConfig
 internal import NucleusSessionProtocol
 
 extension CompositorRuntime {
@@ -52,16 +52,16 @@ extension CompositorRuntime {
         }
     }
 
-    /// The render server's version and the device it renders on, which
+    /// The render desktop.server's version and the device it renders on, which
     /// `nucleus msg version` reports as session evidence.
     private var controlVersion: String {
-        let device = drmBackend.renderDeviceDescription ?? "no render device"
-        return "nucleus-render-server 1; \(device)"
+        let device = desktop.backend.renderDeviceDescription ?? "no render device"
+        return "nucleus-render-desktop.server 1; \(device)"
     }
 
     /// Every connected output, enabled or not, as its state stands.
     private func connectedControlOutputs() -> [RenderServerOutputSnapshot] {
-        outputTopology.states.map { state in
+        desktop.outputs.states.map { state in
             let rect = state.logicalRect
             return RenderServerOutputSnapshot(
                 id: state.id,
@@ -93,11 +93,11 @@ extension CompositorRuntime {
         case .pass, .consume:
             break
         case .deferred(let deferred):
-            waylandRuntime.executeDeferredAction(
+            desktop.wayland.executeDeferredAction(
                 kind: deferred.kind.rawValue,
                 configurationIndex: deferred.configurationIndex,
                 value: deferred.value)
-            frameDemand.requestFrame()
+            desktop.frameDemand.requestFrame()
         }
     }
 

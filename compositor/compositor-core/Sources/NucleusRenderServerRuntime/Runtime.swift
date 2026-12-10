@@ -1,7 +1,7 @@
 // The framework owns the complete render-server process lifecycle. The runtime remains
 // main-actor isolated, but its reactor wait suspends that actor so unrelated
 // UI, process, and service tasks can make progress between host events.
-import NucleusConfig
+package import NucleusConfig
 package import NucleusSessionProtocol
 
 @MainActor

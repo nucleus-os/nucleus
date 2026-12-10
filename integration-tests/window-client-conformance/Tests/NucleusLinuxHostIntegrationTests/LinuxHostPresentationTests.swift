@@ -1,6 +1,9 @@
 #if os(Linux)
 import Glibc
+import NucleusCompositorRenderRuntime
+import NucleusCompositorServer
 import NucleusCompositorWaylandRuntime
+import NucleusConfig
 import NucleusRenderServerTestSupport
 import Testing
 
@@ -115,8 +118,8 @@ struct LinuxHostPresentationTests {
         app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
             app.presentFrame()
         }
-        // The fixture reports each presentation with a 16_666_666 ns refresh.
-        let refresh: UInt64 = 16_666_666
+        // Each presentation reports the output's refresh interval.
+        let refresh = try #require(app.fixture.desktop.outputs.states.first?.refreshIntervalNs)
         let base = monotonicNanoseconds()
         let firstOnGrid = frameLines(app.transcript).count
         var presentations: UInt64 = 0
@@ -140,6 +143,63 @@ struct LinuxHostPresentationTests {
         let late = samples.filter { $0 > base + (presentations + 1) * refresh }
         #expect(late.isEmpty, "samples past the last presentation \(late):\n\(transcript)")
         try expectCleanExit(app, transcript)
+    }
+
+    /// A window samples the presentations of the output it is on. Its
+    /// neighbor presents half a refresh out of phase, and no frame lands on
+    /// the neighbor's grid.
+    @Test func gpuDRM_aWindowFollowsTheOutputItIsOnAndNotItsNeighbor() throws {
+        let app = try LaunchedApp(
+            test: self,
+            neighbor: VirtualOutputBackend.Output(
+                id: 8, name: "HDMI-A-1", pixelWidth: 1920, pixelHeight: 1080))
+        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
+            app.presentFrame()
+        }
+        let refresh = try #require(
+            app.fixture.desktop.outputs.states.first { $0.id == 7 }?.refreshIntervalNs)
+        let base = monotonicNanoseconds()
+        let firstOnGrid = frameLines(app.transcript).count
+        var presentations: UInt64 = 0
+        let measuredUntil = base + 500_000_000
+        app.run(until: { monotonicNanoseconds() >= measuredUntil }) {
+            let next = base + presentations * refresh
+            guard monotonicNanoseconds() >= next + refresh / 2 else { return }
+            app.presentFrame(at: next, on: [7])
+            app.presentFrame(at: next + refresh / 2, on: [8])
+            presentations += 1
+        }
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+
+        let samples = frameLines(transcript).dropFirst(firstOnGrid + 1).map(\.time)
+        #expect(samples.count >= 10, "\(transcript)")
+        let offGrid = samples.filter { $0 < base || ($0 - base) % refresh != 0 }
+        #expect(offGrid.isEmpty, "samples off the window's output grid \(offGrid):\n\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
+    /// A scale change applied through the output topology owner reaches the
+    /// window as its new preferred scale, and the output keeps its mode.
+    @Test func gpuDRM_aScaleChangeReachesTheWindowWithoutAModeset() throws {
+        let app = try LaunchedApp(test: self)
+        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) {
+            app.presentFrame()
+        }
+        let modesets = app.fixture.backend.modesets[7]
+        #expect(
+            app.fixture.desktop.outputs.apply([
+                OutputConfigurationRequest(outputID: 7, enabled: true, scale: 2)
+            ]))
+        app.run(until: { frameLines(app.transcript).last?.scale == 2 }) {
+            app.presentFrame()
+        }
+        #expect(frameLines(app.transcript).last?.scale == 2, "\(app.transcript)")
+        #expect(app.fixture.backend.modesets[7] == modesets)
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        try expectCleanExit(app, app.finish())
     }
 
     /// A window the compositor stops showing stops rendering while the
@@ -208,7 +268,10 @@ struct LinuxHostPresentationTests {
         private(set) var exitStatus: Int32?
         private var finished = false
 
-        init(test: LinuxHostPresentationTests, environment: [String] = []) throws {
+        init(
+            test: LinuxHostPresentationTests, environment: [String] = [],
+            neighbor: VirtualOutputBackend.Output? = nil
+        ) throws {
             guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
                 case let node = unsafe String(cString: variable), !node.isEmpty
             else {
@@ -218,10 +281,14 @@ struct LinuxHostPresentationTests {
             }
             service = try #require(
                 RenderNodeRenderService(renderNode: node), "cannot open the render node \(node)")
-            fixture = try #require(WaylandRouterTestFixture(renderService: service))
-            fixture.addOutput(
-                id: 7, pixelWidth: 2880, pixelHeight: 1620, refreshMhz: 60_000,
-                fractionalScale: 1.5, physicalWidthMM: 600, physicalHeightMM: 340)
+            fixture = try #require(
+                WaylandRouterTestFixture(
+                    renderService: service,
+                    outputs: [
+                        VirtualOutputBackend.Output(
+                            id: 7, name: "DP-1", pixelWidth: 2880, pixelHeight: 1620)
+                    ] + (neighbor.map { [$0] } ?? []),
+                    configuredOutputs: [OutputConfig(name: "DP-1", scale: 1.5)]))
 
             var sockets: [Int32] = [-1, -1]
             try #require(
@@ -242,12 +309,10 @@ struct LinuxHostPresentationTests {
             if !finished { _ = finish() }
         }
 
-        /// Present one frame on the output, sampling every client buffer, at
-        /// `time` or now.
-        func presentFrame(at time: UInt64? = nil) {
-            fixture.presentFrame(
-                outputID: 7, sampling: service.importedIOSurfaceIDs.map(UInt64.init),
-                atNanoseconds: time ?? monotonicNanoseconds())
+        /// Render and present one frame on `outputIDs` (nil: every output)
+        /// at `time` or now.
+        func presentFrame(at time: UInt64? = nil, on outputIDs: Set<UInt64>? = nil) {
+            fixture.presentFrame(at: time ?? monotonicNanoseconds(), on: outputIDs)
         }
 
         func terminate() {

@@ -406,8 +406,7 @@ extension WindowManager {
         for window in server.windows.windows {
             _ = migrateOffOutput(windowID: window.id, plan: plan)
         }
-        _ = server.layout.removeDisplay(id: outputID)
-        server.spaces.removeDisplay(outputID, layout: server.layout)
+        server.removeDisplay(outputID)
         return true
     }
 

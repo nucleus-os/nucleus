@@ -1,4 +1,5 @@
 import Glibc
+import NucleusCompositorRenderRuntime
 import NucleusRenderServerTestSupport
 import NucleusUI
 import NucleusUITestSupport
@@ -38,10 +39,10 @@ struct NucleusDesktopTextInputWireTests {
     }
 
     @Test func outputGlobalRemovalInvalidatesTheCapabilityAndTopology() throws {
-        let fixture = try #require(WaylandRouterTestFixture())
-        fixture.addOutput(
-            id: 41, pixelWidth: 1920, pixelHeight: 1080, refreshMhz: 60_000,
-            fractionalScale: 1, physicalWidthMM: 600, physicalHeightMM: 340)
+        let fixture = try #require(
+            WaylandRouterTestFixture(
+                outputs: [VirtualOutputBackend.Output(id: 41, pixelWidth: 1920, pixelHeight: 1080)])
+        )
         let peer = try Peer(runtime: fixture.runtime)
         let outputCapability = try #require(
             peer.client.capability(for: .output))
@@ -54,7 +55,7 @@ struct NucleusDesktopTextInputWireTests {
                 unavailableGeneration = generation
             }
         }
-        fixture.runtime.removeOutput(41)
+        fixture.disconnect(41)
         Peer.pump(fixture.runtime, client: peer.client)
 
         #expect(!outputCapability.isValid)

@@ -1,4 +1,4 @@
-import NucleusConfig
+internal import NucleusConfig
 internal import NucleusSessionProtocol
 
 extension CompositorRuntime {
@@ -32,7 +32,7 @@ extension CompositorRuntime {
             let policy = ShellPolicyChannel(
                 owning: attachment.policy.take())
             guard
-                waylandRuntime.installTrustedSyntheticInputClient(
+                desktop.wayland.installTrustedSyntheticInputClient(
                     fileDescriptor: attachment.wayland.take())
             else {
                 throw ShellPolicyChannelFailure.invalidAttachment
@@ -63,7 +63,7 @@ extension CompositorRuntime {
                     throw ShellPolicyChannelFailure.invalidAttachment
                 }
                 policyServices.cursorTheme.applyNamed(theme)
-                frameDemand.requestFrame()
+                desktop.frameDemand.requestFrame()
             case .selectWindowMenuItem:
                 guard let windowID = request.windowID,
                     windowID == offeredWindowMenuID,
@@ -72,7 +72,7 @@ extension CompositorRuntime {
                     throw ShellPolicyChannelFailure.invalidAttachment
                 }
                 offeredWindowMenuID = nil
-                server.inputControl?.windowMenuSelected(
+                desktop.server.inputControl?.windowMenuSelected(
                     windowID: windowID,
                     verb: Int32(bitPattern: verb))
             }
@@ -85,7 +85,7 @@ extension CompositorRuntime {
     func revokeShellSession() {
         offeredWindowMenuID = nil
         shellPolicyChannel = nil
-        waylandRuntime.revokeTrustedSyntheticInputClient()
+        desktop.wayland.revokeTrustedSyntheticInputClient()
     }
 
     private func publishAcceptedShellAction(

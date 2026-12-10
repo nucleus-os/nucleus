@@ -1,9 +1,9 @@
-import NucleusCompositorRenderRuntime  // private framework implementation
-import NucleusCompositorRendererLinux
-import NucleusCompositorServer
-import NucleusCompositorWaylandRuntime
-import NucleusCompositorWindowManager
-import NucleusConfig
+internal import NucleusCompositorRenderRuntime  // private framework implementation
+package import NucleusCompositorRendererLinux
+package import NucleusCompositorServer
+package import NucleusCompositorWaylandRuntime
+internal import NucleusCompositorWindowManager
+package import NucleusConfig
 
 /// The sole owner of the session's outputs.
 ///
@@ -15,7 +15,7 @@ import NucleusConfig
 /// placement, scale, and variable refresh change in place. Nothing else writes
 /// an output's representation.
 @MainActor
-final class OutputTopology {
+package final class OutputTopology {
     /// One connected output.
     private struct Record {
         var hardware: ConnectedOutput
@@ -80,12 +80,12 @@ final class OutputTopology {
     }
 
     /// Every connected output's current state, enabled or not.
-    var states: [OutputState] {
+    package var states: [OutputState] {
         records.values.map(\.state).sorted { $0.id < $1.id }
     }
 
     /// Why the output with `id` last failed to attach, if it did.
-    func attachFailure(of id: DisplayID) -> OutputAttachFailure? {
+    package func attachFailure(of id: DisplayID) -> OutputAttachFailure? {
         records[id]?.attachFailure
     }
 
@@ -94,14 +94,14 @@ final class OutputTopology {
     /// Adopt the configuration file's output entries, replacing every change
     /// a display tool applied, and apply them.
     @discardableResult
-    func adoptConfiguration(_ outputs: [OutputConfig]) -> Bool {
+    package func adoptConfiguration(_ outputs: [OutputConfig]) -> Bool {
         configuredOutputs = outputs
         protocolOverrides.removeAll()
         return reconcile()
     }
 
     /// Why an output-management configuration cannot apply, or nil.
-    func rejection(
+    package func rejection(
         _ requests: [OutputConfigurationRequest]
     ) -> OutputConfigurationRejection? {
         var enabled = Set(records.values.filter(\.state.enabled).map(\.state.id))
@@ -119,7 +119,7 @@ final class OutputTopology {
     /// Apply an output-management configuration atomically. Returns false,
     /// changing nothing, when it is rejected; otherwise whether every output
     /// it enables is shown.
-    func apply(_ requests: [OutputConfigurationRequest]) -> Bool {
+    package func apply(_ requests: [OutputConfigurationRequest]) -> Bool {
         guard rejection(requests) == nil else { return false }
         for request in requests {
             guard let record = records[request.outputID] else { continue }
@@ -141,7 +141,7 @@ final class OutputTopology {
 
     /// Bring every output to what is connected and configured.
     @discardableResult
-    func reconcile() -> Bool {
+    package func reconcile() -> Bool {
         reconcilePending = true
         return continuePendingReconcile()
     }
@@ -150,7 +150,7 @@ final class OutputTopology {
     /// The latest inventory is rediscovered at the retry point, so a burst of
     /// hotplug changes collapses into one transaction.
     @discardableResult
-    func continuePendingReconcile() -> Bool {
+    package func continuePendingReconcile() -> Bool {
         guard reconcilePending else { return true }
         guard let proposal = backend.proposeTopology() else {
             logRuntime("output topology: discovery failed; preserving applied outputs")
@@ -273,7 +273,7 @@ final class OutputTopology {
         return true
     }
 
-    func cancelPendingReconcile() {
+    package func cancelPendingReconcile() {
         reconcilePending = false
     }
 
@@ -377,12 +377,7 @@ final class OutputTopology {
     /// Apply a shown output's state to the layout and the Wayland
     /// advertisement.
     private func show(_ state: OutputState) {
-        if let display = server.layout.display(id: state.id) {
-            display.apply(state)
-        } else {
-            server.layout.addDisplay(state)
-            server.spaces.ensureDisplay(state.id)
-        }
+        server.applyDisplay(state)
         waylandRuntime.applyOutput(state)
     }
 

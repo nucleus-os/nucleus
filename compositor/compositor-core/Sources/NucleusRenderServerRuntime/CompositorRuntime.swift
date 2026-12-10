@@ -1,21 +1,21 @@
 import Glibc
-import NucleusAppHostBundle
+internal import NucleusAppHostBundle
 import NucleusCompositorPolicy
-import NucleusCompositorRenderRuntime
+internal import NucleusCompositorRenderRuntime
 import NucleusCompositorRenderSession
-import NucleusCompositorRendererLinux
-import NucleusCompositorServer  // private framework implementation
+internal import NucleusCompositorRendererLinux
+internal import NucleusCompositorServer  // private framework implementation
 import NucleusCompositorServerTypes
 import NucleusCompositorSignalC
-import NucleusCompositorWaylandRuntime
-import NucleusCompositorWindowManager
-import NucleusCompositorWindowScene
-import NucleusConfig
+internal import NucleusCompositorWaylandRuntime
+internal import NucleusCompositorWindowManager
+internal import NucleusCompositorWindowScene
+internal import NucleusConfig
 import NucleusDiagnostics
 import NucleusLinuxDBus
 import NucleusLinuxReactor
 import NucleusRenderHost
-import NucleusRenderModel
+internal import NucleusRenderModel
 internal import NucleusSessionProtocol
 import Tracy
 
@@ -58,15 +58,8 @@ final class CompositorRuntime {
     private let exitSignalFD: Int32
     let drmSession = DrmSession()
     let renderWake: CompositorRenderWakeSink
-    let resourceHost: SwiftResourceHost
-    let retainedStore: RetainedTreeStore
-    let hostBundle: NucleusAppHostBundle
-    let windowSceneAuthor: WindowSceneAuthor
-    let server: NucleusCompositorServer
-    let windowManager: WindowManager
-    let waylandRuntime: WaylandRuntime
-    let drmBackend: DRMOutputBackend
-    let frameDemand: DisplayFrameDemand
+    /// The desktop this session shows, over the seat's DRM connectors.
+    let desktop: Desktop<DRMOutputBackend>
     let policyServices: CompositorPolicyServices
     var readinessReporter: SessionReadinessReporter?
     let configuration: SessionConfiguration
@@ -98,17 +91,6 @@ final class CompositorRuntime {
     private var idleWakeupWindowStartNs =
         CompositorRuntime.monotonicNowNs()
     private var idleWakeupsInWindow: UInt64 = 0
-
-    /// Output fractional scale supplied by the immutable session configuration;
-    /// the udev DRM-hotplug handler re-enumerates outputs at this scale.
-    let outputScale: Double
-    private(set) lazy var outputTopology = OutputTopology(
-        defaultScale: outputScale,
-        server: server,
-        windowManager: windowManager,
-        backend: drmBackend,
-        frameDemand: frameDemand,
-        waylandRuntime: waylandRuntime)
 
     init?(
         configuration: SessionConfiguration = .defaults,
@@ -148,51 +130,22 @@ final class CompositorRuntime {
             high: UInt64(arc4random()) << 32 | UInt64(arc4random()),
             low: UInt64(arc4random()) << 32 | UInt64(arc4random()))
         self.readinessReporter = readinessReporter
-        let resourceHost = SwiftResourceHost()
-        self.resourceHost = resourceHost
-        let retainedStore = RetainedTreeStore(resourceHost: resourceHost)
-        let hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
-        self.retainedStore = retainedStore
-        self.hostBundle = hostBundle
-        let server = NucleusCompositorServer()
-        let windowManager = WindowManager(server: server)
-        let waylandRuntime = WaylandRuntime(
-            server: server,
-            windowManager: windowManager,
-            diagnostics: WaylandRuntimeDiagnostics(
-                traceProtocolEffects: configuration.traceProtocol))
-        let drmBackend = DRMOutputBackend(server: server)
-        let policyServices = CompositorPolicyServices(
-            server: server,
-            windowManager: windowManager,
+        let desktop = Desktop(
+            defaultScale: configuration.outputScale,
+            waylandDiagnostics: WaylandRuntimeDiagnostics(
+                traceProtocolEffects: configuration.traceProtocol),
+            makeBackend: { server, _ in DRMOutputBackend(server: server) })
+        desktop.traceFrameDemand = configuration.traceDrmDemand
+        self.desktop = desktop
+        policyServices = CompositorPolicyServices(
+            server: desktop.server,
+            windowManager: desktop.windowManager,
             binds: liveConfiguration.binds,
             configurationEpoch: configurationEpoch,
             configurationGeneration: configurationGeneration)
-        let frameDemand = DisplayFrameDemand(
-            server: server,
-            store: retainedStore)
-        self.server = server
-        self.windowManager = windowManager
-        self.waylandRuntime = waylandRuntime
-        self.drmBackend = drmBackend
-        self.policyServices = policyServices
-        self.frameDemand = frameDemand
-        self.windowSceneAuthor = WindowSceneAuthor {
-            RenderCommitSink(
-                store: retainedStore,
-                resourceHost: resourceHost,
-                runtimeHost: hostBundle.layersHost,
-                requestFrame: { frameDemand.requestFrame() })
+        desktop.onPresentation = { [unowned self] in
+            reportCompositorReadyAfterPresentation()
         }
-        self.outputScale = configuration.outputScale
-    }
-
-    func makeRenderCommitSink() -> RenderCommitSink {
-        RenderCommitSink(
-            store: retainedStore,
-            resourceHost: resourceHost,
-            runtimeHost: hostBundle.layersHost,
-            requestFrame: { [frameDemand] in frameDemand.requestFrame() })
     }
 
     deinit {
@@ -225,15 +178,15 @@ final class CompositorRuntime {
 
     func sessionResume() -> Bool {
         let resumed =
-            drmBackend.resumeSession()
-            && outputTopology.reconcile()
+            desktop.backend.resumeSession()
+            && desktop.outputs.reconcile()
         retirement.noteResume(succeeded: resumed)
         guard resumed else {
             paused = true
             logRuntime("session: DRM recovery failed; remaining suspended")
             return false
         }
-        for display in server.layout.displays {
+        for display in desktop.server.layout.displays {
             display.resumeRedraws()
         }
         paused = false
@@ -242,12 +195,12 @@ final class CompositorRuntime {
 
     func sessionPause() -> Bool {
         paused = true
-        outputTopology.cancelPendingReconcile()
-        for display in server.layout.displays {
+        desktop.outputs.cancelPendingReconcile()
+        for display in desktop.server.layout.displays {
             display.suspendRedraws()
         }
         switch retirement.applyPauseResult(
-            drmBackend.pauseSession(),
+            desktop.backend.pauseSession(),
             nowNanoseconds: Self.monotonicNowNs())
         {
         case .acknowledge(let cleanlyRetired):
@@ -264,7 +217,7 @@ final class CompositorRuntime {
         let now = Self.monotonicNowNs()
         guard retirement.pauseRetryIsDue(at: now) else { return }
         switch retirement.applyPauseResult(
-            drmBackend.pauseSession(), nowNanoseconds: now)
+            desktop.backend.pauseSession(), nowNanoseconds: now)
         {
         case .waiting:
             return
@@ -272,7 +225,7 @@ final class CompositorRuntime {
             if !cleanlyRetired {
                 logRuntime("session: deferred DRM retirement failed")
             }
-            waylandRuntime.completeSessionPause()
+            desktop.wayland.completeSessionPause()
         }
     }
 
@@ -326,7 +279,7 @@ final class CompositorRuntime {
             to: &interests)
         // One interest per committed sandbox listener, keyed by descriptor so
         // adding or retiring a listener re-registers only that one.
-        for listener in waylandRuntime.securityContextListenerFileDescriptors {
+        for listener in desktop.wayland.securityContextListenerFileDescriptors {
             appendInterest(
                 .securityContextListen,
                 fileDescriptor: listener,
@@ -334,34 +287,34 @@ final class CompositorRuntime {
                 mode: .multishot,
                 to: &interests)
         }
-        let abstractFD = waylandRuntime.xwaylandAbstractFileDescriptor
+        let abstractFD = desktop.wayland.xwaylandAbstractFileDescriptor
         appendInterest(
             .xwaylandListen,
             fileDescriptor: abstractFD,
             instance: instOf(abstractFD),
             mode: .multishot,
             to: &interests)
-        let fileSystemFD = waylandRuntime.xwaylandFilesystemFileDescriptor
+        let fileSystemFD = desktop.wayland.xwaylandFilesystemFileDescriptor
         appendInterest(
             .xwaylandListen,
             fileDescriptor: fileSystemFD,
             instance: instOf(fileSystemFD),
             mode: .multishot,
             to: &interests)
-        let readyFD = waylandRuntime.xwaylandReadyFileDescriptor
+        let readyFD = desktop.wayland.xwaylandReadyFileDescriptor
         appendInterest(
             .xwaylandReady,
             fileDescriptor: readyFD,
             instance: instOf(readyFD),
             to: &interests)
-        let xwmFD = waylandRuntime.xwaylandWindowManagerFileDescriptor
+        let xwmFD = desktop.wayland.xwaylandWindowManagerFileDescriptor
         appendInterest(
             .xwaylandXwm,
             fileDescriptor: xwmFD,
             instance: instOf(xwmFD),
             to: &interests)
         let xwaylandTraceFD =
-            waylandRuntime.xwaylandTraceFileDescriptor
+            desktop.wayland.xwaylandTraceFileDescriptor
         appendInterest(
             .xwaylandTrace,
             fileDescriptor: xwaylandTraceFD,
@@ -369,12 +322,12 @@ final class CompositorRuntime {
             to: &interests)
         appendInterest(
             .seat,
-            fileDescriptor: waylandRuntime.seatFileDescriptor,
+            fileDescriptor: desktop.wayland.seatFileDescriptor,
             mode: .multishot,
             to: &interests)
         appendInterest(
             .input,
-            fileDescriptor: waylandRuntime.libinputFileDescriptor,
+            fileDescriptor: desktop.wayland.libinputFileDescriptor,
             mode: .multishot,
             to: &interests)
         appendInterest(
@@ -397,12 +350,12 @@ final class CompositorRuntime {
             to: &interests)
         appendInterest(
             .udev,
-            fileDescriptor: waylandRuntime.drmHotplugFileDescriptor,
+            fileDescriptor: desktop.wayland.drmHotplugFileDescriptor,
             mode: .multishot,
             to: &interests)
         appendInterest(
             .waylandLoop,
-            fileDescriptor: waylandRuntime.eventLoopFd(),
+            fileDescriptor: desktop.wayland.eventLoopFd(),
             mode: .multishot,
             to: &interests)
         appendInterest(
@@ -431,15 +384,15 @@ final class CompositorRuntime {
             }
             if exitRequested {
                 paused = true
-                outputTopology.cancelPendingReconcile()
+                desktop.outputs.cancelPendingReconcile()
                 let now = Self.monotonicNowNs()
                 if !retirement.hasStartedShutdown {
-                    for display in server.layout.displays {
+                    for display in desktop.server.layout.displays {
                         display.suspendRedraws()
                     }
                 }
                 switch retirement.applyShutdownResult(
-                    drmBackend.prepareShutdown(),
+                    desktop.backend.prepareShutdown(),
                     nowNanoseconds: now)
                 {
                 case .readyToExit(let disposition):
@@ -459,70 +412,11 @@ final class CompositorRuntime {
             loopTurns &+= 1
             Trace.plot("swift.runtime.loop.turn", loopTurns)
             let renderZone = Trace.beginZone("runtime.render_turn", color: Trace.Color.green)
-            if !paused && server.outputAvailability == .available {
-                let nowNs = Self.monotonicNowNs()
-                let dueDisplays = server.layout.displays
-                    .filter { display in
-                        guard case .queued = display.redrawState else {
-                            return false
-                        }
-                        return
-                            (display.displayLink.targetPresentNs()
-                            ?? display.displayLink.predictedPresentNs(0)) <= nowNs
-                    }
-                let dueOutputIDs = Set(dueDisplays.map(\.id))
-                if configuration.traceDrmDemand, !dueDisplays.isEmpty {
-                    let demand = dueDisplays.map { display -> String in
-                        if case .queued(let reasons) = display.redrawState {
-                            return "\(display.id):0x\(String(reasons.rawValue, radix: 16))"
-                        }
-                        return "\(display.id):state-changed"
-                    }.joined(separator: ",")
-                    logRuntime("frame-demand: due=[\(demand)]")
-                }
-                // Each due output renders at the presentation its frame
-                // targets.
-                var presentations: [UInt64: UInt64] = [:]
-                for display in dueDisplays {
-                    presentations[display.id] = display.displayLink.predictedPresentNs(0)
-                    _ = display.beginRedraw(frameBuildID: loopTurns)
-                    display.noteSceneAuthorPass()
-                    if waylandRuntime.authorSceneFrame(
-                        outputId: display.id,
-                        predictedPresentNs: display.displayLink.predictedPresentNs(0))
-                    {
-                        display.requestRedraw(.animation)
-                    }
-                }
-                if !dueDisplays.isEmpty {
-                    drmBackend.setLockComposition(
-                        waylandRuntime.sessionLockComposition())
-                    let facts = waylandRuntime.scanoutFacts()
-                    drmBackend.setScanoutCandidates(scanoutCandidates(facts))
-                    waylandRuntime.refreshDmabufScanoutCandidates(facts)
-                    let cursorModel = server.cursor
-                    if cursorModel.generation != lastCursorGeneration {
-                        lastCursorGeneration = cursorModel.generation
-                        drmBackend.setCursorImage(
-                            pixels: cursorModel.pixels,
-                            width: cursorModel.width,
-                            height: cursorModel.height,
-                            hotspotX: cursorModel.hotSpotX,
-                            hotspotY: cursorModel.hotSpotY)
-                    }
-                    let events = server.events
-                    drmBackend.setCursorPosition(
-                        x: events.cursorX, y: events.cursorY)
-                    let submitted = drmBackend.renderOutputs(
-                        presentations)
-                    if configuration.traceDrmDemand {
-                        logRuntime(
-                            "frame-demand: outputs=\(dueOutputIDs.sorted()) "
-                                + "submitted=\(submitted)")
-                    }
-                    for display in dueDisplays {
-                        display.redrawDidNotSubmit()
-                    }
+            if !paused && desktop.server.outputAvailability == .available {
+                desktop.renderDueOutputs(
+                    nowNs: Self.monotonicNowNs(), frameBuildID: loopTurns
+                ) { backend in
+                    prepareScanout(backend)
                 }
             }
             renderZone.end()
@@ -575,9 +469,9 @@ final class CompositorRuntime {
             }
             recordIdleWakeupRate()
 
-            waylandRuntime.idleTick(nowNs: Self.monotonicNowNs())
+            desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
             if let renderService =
-                server.renderService
+                desktop.server.renderService
             {
                 renderService.pollCaptureWork()
                 if renderService.captureWorkStalled {
@@ -586,20 +480,20 @@ final class CompositorRuntime {
                     exitRequested = true
                 }
             }
-            waylandRuntime.flushClients()
+            desktop.wayland.flushClients()
             processDueLinuxReactorSources()
 
             // Post-drain: always dispatch libseat after the reactor batch, then
             // re-collect frame demand for the turn.
-            waylandRuntime.dispatchSeat()
-            frameDemand.sync()
+            desktop.wayland.dispatchSeat()
+            desktop.frameDemand.sync()
         }
     }
 
     private func recordIdleWakeupRate() {
         let now = Self.monotonicNowNs()
         let displays =
-            server.layout.displays
+            desktop.server.layout.displays
         if !displays.isEmpty,
             displays.allSatisfy({
                 if case .idle = $0.redrawState {
@@ -631,18 +525,18 @@ final class CompositorRuntime {
     private func earliestDeadlineNanoseconds() -> UInt64? {
         let now = Self.monotonicNowNs()
         var earliest: UInt64 = .max
-        if let idleDeadline = waylandRuntime.nextIdleDeadlineNs() {
+        if let idleDeadline = desktop.wayland.nextIdleDeadlineNs() {
             earliest = min(earliest, idleDeadline)
         }
         if let captureDelay =
-            server.renderService?.capturePollDelay
+            desktop.server.renderService?.capturePollDelay
         {
             let capturePoll = now.addingReportingOverflow(captureDelay)
             earliest = min(
                 earliest,
                 capturePoll.overflow ? UInt64.max : capturePoll.partialValue)
         }
-        for display in server.layout.displays {
+        for display in desktop.server.layout.displays {
             switch display.redrawState {
             case .queued:
                 earliest = min(
@@ -683,9 +577,9 @@ final class CompositorRuntime {
                 return
             }
             if result.isReadable {
-                drmBackend.handleDrmEvents()
+                desktop.backend.handleDrmEvents()
                 if !paused && !exitRequested {
-                    _ = outputTopology.continuePendingReconcile()
+                    _ = desktop.outputs.continuePendingReconcile()
                 }
                 continuePendingSessionPause()
             } else if result.isTerminal {
@@ -693,13 +587,13 @@ final class CompositorRuntime {
             }
         case .seat:
             if result.isReadable {
-                waylandRuntime.dispatchSeat()
+                desktop.wayland.dispatchSeat()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
             }
         case .input:
             if result.isReadable {
-                waylandRuntime.drainLibinput()
+                desktop.wayland.drainLibinput()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
             }
@@ -732,10 +626,10 @@ final class CompositorRuntime {
             }
         case .udev:
             if result.isReadable {
-                if waylandRuntime.drainDrmHotplug(),
+                if desktop.wayland.drainDrmHotplug(),
                     !paused, !exitRequested
                 {
-                    _ = outputTopology.reconcile()
+                    _ = desktop.outputs.reconcile()
                 }
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
@@ -744,7 +638,7 @@ final class CompositorRuntime {
             if result.isReadable {
                 // The manager drains every listener, not just this one; the
                 // descriptor only tells us a wake was warranted.
-                waylandRuntime.acceptSecurityContextClients()
+                desktop.wayland.acceptSecurityContextClients()
             } else if result.isTerminal {
                 logRuntime("security context listen descriptor closed")
             }
@@ -753,27 +647,27 @@ final class CompositorRuntime {
                 let descriptor = Int32(
                     bitPattern: UInt32(
                         truncatingIfNeeded: token & Self.instMask))
-                _ = waylandRuntime.xwaylandDisplayReadable(descriptor)
+                _ = desktop.wayland.xwaylandDisplayReadable(descriptor)
             } else if result.isTerminal {
                 logRuntime("Xwayland listen descriptor closed")
             }
         case .xwaylandReady:
             if result.isReadable || result.isHungUp {
-                waylandRuntime.xwaylandReadyReadable()
+                desktop.wayland.xwaylandReadyReadable()
             } else if result.isTerminal {
                 logRuntime("Xwayland readiness descriptor failed")
             }
         case .xwaylandXwm:
             if result.isReadable || result.isHungUp {
-                _ = waylandRuntime.dispatchXwaylandWindowManager()
+                _ = desktop.wayland.dispatchXwaylandWindowManager()
             } else if result.isTerminal {
                 logRuntime("Xwayland window-manager descriptor failed")
             }
         case .xwaylandTrace:
             if result.isReadable || result.isHungUp {
-                if !waylandRuntime.drainXwaylandTrace() {
+                if !desktop.wayland.drainXwaylandTrace() {
                     let dropped =
-                        waylandRuntime.xwaylandTraceDroppedBytes
+                        desktop.wayland.xwaylandTraceDroppedBytes
                     if dropped != 0 {
                         logRuntime(
                             "Xwayland trace dropped \(dropped) bytes")
@@ -784,7 +678,7 @@ final class CompositorRuntime {
             }
         case .waylandLoop:
             if result.isReadable {
-                waylandRuntime.dispatch()
+                desktop.wayland.dispatch()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
             }
@@ -796,7 +690,7 @@ final class CompositorRuntime {
         case .renderWake:
             if result.isReadable {
                 if renderWake.drain() {
-                    frameDemand.requestFrame()
+                    desktop.frameDemand.requestFrame()
                 }
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
@@ -836,7 +730,7 @@ final class CompositorRuntime {
             return
         }
         if pollResult.returnedEvents != 0, source.process() {
-            frameDemand.requestFrame()
+            desktop.frameDemand.requestFrame()
         }
     }
 
@@ -845,11 +739,32 @@ final class CompositorRuntime {
     ) {
         guard let source else { return }
         if source.timeoutMicroseconds() == 0, source.process() {
-            frameDemand.requestFrame()
+            desktop.frameDemand.requestFrame()
         }
     }
 
     private func processDueLinuxReactorSources() {
+    }
+
+    /// Give the DRM backend what only it uses before it renders: the
+    /// fullscreen surfaces each output may scan out directly, and the
+    /// hardware cursor's image and position.
+    private func prepareScanout(_ backend: DRMOutputBackend) {
+        let facts = desktop.wayland.scanoutFacts()
+        backend.setScanoutCandidates(scanoutCandidates(facts))
+        desktop.wayland.refreshDmabufScanoutCandidates(facts)
+        let cursorModel = desktop.server.cursor
+        if cursorModel.generation != lastCursorGeneration {
+            lastCursorGeneration = cursorModel.generation
+            backend.setCursorImage(
+                pixels: cursorModel.pixels,
+                width: cursorModel.width,
+                height: cursorModel.height,
+                hotspotX: cursorModel.hotSpotX,
+                hotspotY: cursorModel.hotSpotY)
+        }
+        let events = desktop.server.events
+        backend.setCursorPosition(x: events.cursorX, y: events.cursorY)
     }
 
     /// Build this frame's per-output direct-scanout candidates (M2) by combining the
@@ -862,7 +777,7 @@ final class CompositorRuntime {
     ) -> [UInt64: ScanoutCandidate] {
         guard !facts.isEmpty else { return [:] }
         var result: [UInt64: ScanoutCandidate] = [:]
-        for display in server.layout.displays {
+        for display in desktop.server.layout.displays {
             guard let f = facts[display.id] else { continue }
             let logical = display.logicalRect
             let pixels = display.pixelSize
@@ -913,6 +828,6 @@ func logRuntime(_ message: String) {
 
 // The composition root's conformer to the inverted session-control seam. The input
 // host (`.nucleus_compositor_substrate`) drives VT resume/pause + exit through
-// the server's `sessionControl`, installed at bring-up.
+// the desktop.server's `sessionControl`, installed at bring-up.
 extension CompositorRuntime: CompositorSessionControl {
 }

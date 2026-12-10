@@ -1,6 +1,6 @@
 # Output topology ownership plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 is next. This plan precedes Phase 5 of the
+Status: active. Phases 1 through 3 are complete; Phase 4 is next. This plan precedes Phase 5 of the
 [presentation clock plan](presentation-clock-plan.md), which builds each
 output's clock and the window scene's tests on this plan's owner and virtual
 backend.
@@ -28,19 +28,14 @@ backend contract a session does, never by writing a representation directly.
 
 ## State today
 
-`OutputTopology` owns every production output through `OutputBackend`, and
-each output is one `OutputState` (Phases 1 and 2). Tests still reach outputs
-around the owner:
-
-- `ServerHost.displayAdd`, `displayRemove`, and `displayConfigure` have no
-  production caller. `displayAdd` places outputs with its own heuristic, and
-  `displayConfigure` changes only the layout.
-- `WaylandRouterTestFixture.addOutput` applies an `OutputState` to the layout
-  and the Wayland runtime by hand, and its `presentFrame` fakes presentation.
-- The Wayland conformance tests build `WlOutput`s directly from
-  `testOutput` states.
-
-So no test yet observes a client receiving what the owner applies.
+`Desktop` is the compositor's one composition: the retained tree, the
+window server and manager, the Wayland runtime, frame demand, the output
+topology owner, and presentation reporting, over an `OutputBackend`. The
+render server builds it over `DRMOutputBackend`; `WaylandRouterTestFixture`
+builds it over `VirtualOutputBackend`, so every test output is declared on
+the backend and applied by the owner. The virtual backend reports which
+client surfaces each frame samples, but it composites nothing, so no test
+reads back an output's pixels through it.
 
 ## Phase 1 — Put outputs behind a backend (complete)
 
@@ -140,26 +135,40 @@ Every `NucleusCompositor*` lane, `NucleusRenderServerRuntimeTests`,
 suites, and both GPU lanes pass. The surface-level scale check moves to
 Phase 3, whose fixture binds real clients through the owner.
 
-## Phase 3 — Drive every test output through the owner
+## Phase 3 — Drive every test output through the owner (complete)
 
-- **The fixture.** `WaylandRouterTestFixture` builds its runtime over
-  `VirtualOutputBackend` through the production bring-up path. Its `addOutput`
-  and `presentFrame` are deleted, and tests declare outputs and step
-  presentations through the backend.
-- **The other suites.** The server, window manager, gesture policy, Wayland
-  conformance, text-input wire, drag-and-drop, data-control, and Linux host
-  presentation suites move to the fixture or to the backend directly.
-- **Deleted APIs.** `ServerHost.displayAdd`, `displayRemove`, and
-  `displayConfigure` are deleted, and so is the `logicalXSpecified`
-  placement heuristic.
+- **One composition.** `Desktop<Backend>` holds the graph `CompositorRuntime`
+  used to own directly, implements the presentation sink and the
+  output-management delegate, activates the router and the configured
+  outputs, and authors and submits each due output's frame
+  (`renderDueOutputs`). `CompositorRuntime` keeps the seat, the reactor,
+  IPC, and the DRM-only frame state (scanout candidates and the hardware
+  cursor). Each `OutputSubmission` carries the presentation its frame was
+  rendered for.
+- **The fixture** builds `Desktop` over `VirtualOutputBackend`. Tests declare
+  outputs and configuration entries, hotplug through `connect` and
+  `disconnect`, and step presentations with `presentFrame(at:on:)`. Its
+  `addOutput` and hand-wired presentation are deleted.
+- **One layout entry point.** `NucleusCompositorServer.applyDisplay` and
+  `removeDisplay` are what the owner and the window manager's removal call;
+  the server, window manager, gesture policy, and Wayland runtime suites,
+  which sit below the composition, use them directly. Wayland protocol
+  conformance tests build `WlOutput`s from `OutputState` values, the value
+  the owner applies.
+- **Deleted:** `ServerHost.displayAdd`, `displayRemove`, `displayConfigure`,
+  the wire display configuration types and change masks,
+  `DesktopLayout.configureDisplay`, and the `logicalXSpecified` heuristic.
 
-Gate: every migrated suite passes in the `NucleusCompositor*` and
-`NucleusWindowClient*` lanes and the integration lanes, with the deleted
-entry points gone. A client's frame submitted and presented through the
-backend completes its `wp_presentation` feedback and frame callback on the
-output the window is on, and not on its neighbor. A scale change applied
-through the owner reaches a client surface on that output as
-`preferred_buffer_scale` and fractional-scale events, with no modeset.
+Gate evidence: in the `gpu-drm` lane, a real application against the
+fixture samples only the presentations of the output its window is on while
+its neighbor presents half a refresh out of phase, and a scale change applied
+through the owner reaches it as its new scale with the output's modeset count
+unchanged. The feedback-grid test now takes its refresh from the output's
+state, which caught the hand-wired fixture's 16,666,666 ns against the 60 Hz
+mode's 16,666,667. Every `NucleusCompositor*` lane,
+`NucleusRenderServerRuntimeTests`, the window-client input and pasteboard
+integration lanes, `NucleusLinuxHostIntegrationTests`,
+`NucleusShellProductTests`, `NucleusRendererTests`, and both GPU lanes pass.
 
 ## Phase 4 — Composite virtual outputs for pixel tests
 

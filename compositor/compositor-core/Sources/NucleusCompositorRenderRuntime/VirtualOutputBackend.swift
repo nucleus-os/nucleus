@@ -212,7 +212,8 @@ package final class VirtualOutputBackend: OutputBackend {
             presentationSink?.outputSubmitted(
                 OutputSubmission(
                     outputID: id, outputGeneration: output.generation,
-                    submissionID: submissionID, sampledIOSurfaceIDs: sampled,
+                    submissionID: submissionID, targetPresentationNs: targetNs,
+                    sampledIOSurfaceIDs: sampled,
                     directScanout: false))
         }
         return submitted

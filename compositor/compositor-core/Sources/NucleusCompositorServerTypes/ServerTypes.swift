@@ -128,15 +128,6 @@ package enum NormalizedGestureEvent: Swift.Equatable, Swift.Sendable {
     }
 }
 
-package let displayChangeEnabled: Swift.UInt64 = 1
-package let displayChangePrimary: Swift.UInt64 = 2
-package let displayChangeLogicalX: Swift.UInt64 = 4
-package let displayChangeLogicalY: Swift.UInt64 = 8
-package let displayChangeLogicalWidth: Swift.UInt64 = 16
-package let displayChangeLogicalHeight: Swift.UInt64 = 32
-package let displayChangeScale: Swift.UInt64 = 64
-package let displayChangeFractionalScale: Swift.UInt64 = 128
-package let displayChangeMode: Swift.UInt64 = 256
 package let eventDispatchRoute: Swift.UInt32 = 0
 package let eventDispatchConsumed: Swift.UInt32 = 1
 package let eventDispatchExitRequested: Swift.UInt32 = 2
@@ -263,73 +254,6 @@ package struct WireDisplayMode: Swift.Equatable, Swift.Sendable {
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.refreshMhz = refreshMhz
-    }
-}
-
-package struct WireDisplayConfiguration: Swift.Equatable, Swift.Sendable {
-    package var enabled: Swift.Bool
-    package var primary: Swift.Bool
-    package var reserved0: Swift.UInt16
-    package var scale: Swift.UInt32
-    package var logicalX: Swift.Double
-    package var logicalY: Swift.Double
-    package var logicalWidth: Swift.Double
-    package var logicalHeight: Swift.Double
-    package var fractionalScale: Swift.Double
-    package var mode: NucleusCompositorServerTypes.WireDisplayMode
-    package init(
-        enabled: Swift.Bool = false, primary: Swift.Bool = false,
-        reserved0: Swift.UInt16 = Swift.UInt16(), scale: Swift.UInt32 = Swift.UInt32(),
-        logicalX: Swift.Double = 0, logicalY: Swift.Double = 0, logicalWidth: Swift.Double = 0,
-        logicalHeight: Swift.Double = 0, fractionalScale: Swift.Double = 0,
-        mode: NucleusCompositorServerTypes.WireDisplayMode =
-            NucleusCompositorServerTypes.WireDisplayMode()
-    ) {
-        self.enabled = enabled
-        self.primary = primary
-        self.reserved0 = reserved0
-        self.scale = scale
-        self.logicalX = logicalX
-        self.logicalY = logicalY
-        self.logicalWidth = logicalWidth
-        self.logicalHeight = logicalHeight
-        self.fractionalScale = fractionalScale
-        self.mode = mode
-    }
-}
-
-package struct WireDisplayConfigurationChanges: Swift.Equatable, Swift.Sendable {
-    package var mask: Swift.UInt64
-    package var enabled: Swift.Bool
-    package var primary: Swift.Bool
-    package var reserved0: Swift.UInt16
-    package var scale: Swift.UInt32
-    package var logicalX: Swift.Double
-    package var logicalY: Swift.Double
-    package var logicalWidth: Swift.Double
-    package var logicalHeight: Swift.Double
-    package var fractionalScale: Swift.Double
-    package var mode: NucleusCompositorServerTypes.WireDisplayMode
-    package init(
-        mask: Swift.UInt64 = Swift.UInt64(), enabled: Swift.Bool = false,
-        primary: Swift.Bool = false, reserved0: Swift.UInt16 = Swift.UInt16(),
-        scale: Swift.UInt32 = Swift.UInt32(), logicalX: Swift.Double = 0,
-        logicalY: Swift.Double = 0, logicalWidth: Swift.Double = 0, logicalHeight: Swift.Double = 0,
-        fractionalScale: Swift.Double = 0,
-        mode: NucleusCompositorServerTypes.WireDisplayMode =
-            NucleusCompositorServerTypes.WireDisplayMode()
-    ) {
-        self.mask = mask
-        self.enabled = enabled
-        self.primary = primary
-        self.reserved0 = reserved0
-        self.scale = scale
-        self.logicalX = logicalX
-        self.logicalY = logicalY
-        self.logicalWidth = logicalWidth
-        self.logicalHeight = logicalHeight
-        self.fractionalScale = fractionalScale
-        self.mode = mode
     }
 }
 

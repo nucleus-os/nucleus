@@ -1,93 +1,102 @@
+import Glibc
+package import NucleusCompositorRenderRuntime
 package import NucleusCompositorServer
 package import NucleusCompositorWaylandRuntime
-import NucleusCompositorWindowManager
-import NucleusCompositorWindowScene
-import NucleusLayers
+package import NucleusConfig
+package import NucleusRenderServerRuntime
 
-/// Owns the complete server-side graph used by cross-package Wayland wire
-/// tests, as production does: the Wayland runtime owns the router graph, and
-/// the exposed runtime is the graph production activation constructs.
+/// The compositor's desktop as a session brings it up, over virtual outputs:
+/// the same composition, output topology owner, and presentation reporting
+/// the render server runs over DRM connectors. A test declares outputs on
+/// the backend and steps presentations, and clients see exactly what a
+/// session would send them.
 @MainActor
 package final class WaylandRouterTestFixture {
-    private let server: NucleusCompositorServer
-    private let windowManager: WindowManager
-    /// The runtime as the render server drives it, outputs included.
-    package let wayland: WaylandRuntime
+    /// The desktop, over the virtual backend.
+    package let desktop: Desktop<VirtualOutputBackend>
+    /// The server holds its render service weakly; the fixture keeps it alive.
+    private let renderService: (any CompositorRenderService)?
+    private var frameBuildID: UInt64 = 0
+
+    /// - Parameters:
+    ///   - renderService: What the server renders through. Without one it
+    ///     advertises no dma-buf main device, so only clients that present
+    ///     without a GPU can attach.
+    ///   - outputs: The outputs connected at bring-up.
+    ///   - configuredOutputs: The configuration file's output entries.
+    package init?(
+        renderService: (any CompositorRenderService)? = nil,
+        outputs: [VirtualOutputBackend.Output] = [],
+        configuredOutputs: [OutputConfig] = []
+    ) {
+        let desktop = Desktop(defaultScale: 1) { _, store in VirtualOutputBackend(store: store) }
+        desktop.server.renderService = renderService
+        for output in outputs { desktop.backend.connect(output) }
+        guard desktop.activate(configuredOutputs: configuredOutputs),
+            desktop.wayland.routerRuntime != nil
+        else { return nil }
+        self.desktop = desktop
+        self.renderService = renderService
+    }
+
     /// The router graph, which the Wayland runtime owns; the fixture holds no
     /// reference of its own, so the graph never outlives its owner.
     package var runtime: WaylandRouterRuntime {
-        guard let runtime = wayland.routerRuntime else {
+        guard let runtime = desktop.wayland.routerRuntime else {
             preconditionFailure("the fixture activated the router")
         }
         return runtime
     }
-    /// The server holds its render service weakly; the fixture keeps it alive.
-    private let renderService: (any CompositorRenderService)?
-    private var nextSubmissionID: UInt64 = 1
 
-    /// - Parameter renderService: What the server renders through. Without
-    ///   one it advertises no dma-buf main device, so only clients that
-    ///   present without a GPU can attach.
-    package init?(renderService: (any CompositorRenderService)? = nil) {
-        let server = NucleusCompositorServer()
-        server.renderService = renderService
-        let windowManager = WindowManager(server: server)
-        let wayland = WaylandRuntime(server: server, windowManager: windowManager)
-        let sink = InMemoryCommitSink()
-        wayland.activateRouter(author: WindowSceneAuthor(commitSinkFactory: { sink }))
-        guard wayland.routerRuntime != nil else { return nil }
+    /// The virtual output backend.
+    package var backend: VirtualOutputBackend { desktop.backend }
 
-        self.server = server
-        self.windowManager = windowManager
-        self.wayland = wayland
-        self.renderService = renderService
+    /// Connect `output`, or change the connected output with its id, and
+    /// apply it as a hotplug does.
+    @discardableResult
+    package func connect(_ output: VirtualOutputBackend.Output) -> Bool {
+        desktop.backend.connect(output)
+        return desktop.outputs.reconcile()
     }
 
-    /// Adds an output at the layout's origin as the render server's topology
-    /// does: one `OutputState` that the server's layout places windows on and
-    /// decides the outputs each presented window enters by, and that the
-    /// `wl_output` global clients bind advertises.
-    package func addOutput(
-        id: UInt64, pixelWidth: Int32, pixelHeight: Int32, refreshMhz: Int32,
-        fractionalScale: Double, physicalWidthMM: Int32, physicalHeightMM: Int32
-    ) {
-        var mode = DisplayMode()
-        mode.pixelWidth = UInt32(pixelWidth)
-        mode.pixelHeight = UInt32(pixelHeight)
-        mode.refreshMhz = refreshMhz
-        let state = OutputState(
-            id: id, name: "Virtual-\(id)", mode: mode, physicalWidthMM: physicalWidthMM,
-            physicalHeightMM: physicalHeightMM, fractionalScale: fractionalScale)
-        server.layout.addDisplay(state)
-        server.spaces.ensureDisplay(id)
-        wayland.applyOutput(state)
+    /// Disconnect the output with `id` and apply it as an unplug does.
+    @discardableResult
+    package func disconnect(_ id: UInt64) -> Bool {
+        desktop.backend.disconnect(id)
+        return desktop.outputs.reconcile()
     }
 
     /// Minimizes or restores the window titled `title`, as the window
     /// manager does. Returns false when no window has that title.
     @discardableResult
     package func setMinimized(_ minimized: Bool, windowTitled title: String) -> Bool {
-        guard let window = server.windows.windows.first(where: { $0.title == title })
+        guard let window = desktop.server.windows.windows.first(where: { $0.title == title })
         else { return false }
         window.minimized = minimized
         return true
     }
 
-    /// Presents one frame on output `outputID` as the output's frame clock and
-    /// a vblank do: composes its scene, which enters each presented window on
-    /// the output, then submits and presents the frame sampling
-    /// `iosurfaceIDs`, which completes those commits' frame callbacks and
-    /// presentation feedback.
+    /// Render every output in `outputIDs` (nil: every output) with a redraw
+    /// queued, as the render loop does, aiming each frame at
+    /// `presentationNs`, then present them there: the frames' sampled
+    /// surfaces get their frame callbacks and presentation feedback. Returns
+    /// whether any output submitted.
+    @discardableResult
     package func presentFrame(
-        outputID: UInt64, sampling iosurfaceIDs: [UInt64], atNanoseconds time: UInt64
-    ) {
-        _ = wayland.authorSceneFrame(outputId: outputID, predictedPresentNs: time)
-        let submissionID = nextSubmissionID
-        nextSubmissionID += 1
-        wayland.noteSubmitted(
-            outputID: outputID, outputGeneration: 0, submissionID: submissionID,
-            targetPresentationNs: time, sampledIOSurfaceIDs: iosurfaceIDs, directScanout: false)
-        wayland.notePresented(
-            outputID, 0, submissionID, time, 16_666_666, submissionID, variableRefresh: false)
+        at presentationNs: UInt64? = nil, on outputIDs: Set<UInt64>? = nil
+    ) -> Bool {
+        let target = presentationNs ?? Self.monotonicNowNs()
+        frameBuildID &+= 1
+        let submitted = desktop.renderDueOutputs(
+            nowNs: .max, frameBuildID: frameBuildID, presentationNs: target,
+            outputIDs: outputIDs)
+        desktop.backend.advance(toNanoseconds: target)
+        return submitted
+    }
+
+    private static func monotonicNowNs() -> UInt64 {
+        var now = timespec()
+        unsafe clock_gettime(CLOCK_MONOTONIC, &now)
+        return UInt64(now.tv_sec) * 1_000_000_000 + UInt64(now.tv_nsec)
     }
 }

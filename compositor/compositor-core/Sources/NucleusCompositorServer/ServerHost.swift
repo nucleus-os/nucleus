@@ -16,10 +16,6 @@ package protocol ServerHost: AnyObject {
     func cursorServerSetHotSpot(x: Int32, y: Int32)
     func seatFocusGetSnapshot() throws(HostCallError) -> WireSeatFocusSnapshot
     func serverReset()
-    func displayAdd(id: UInt64, configuration: WireDisplayConfiguration) throws(HostCallError)
-    func displayRemove(id: UInt64) throws(HostCallError)
-    func displayConfigure(id: UInt64, changes: WireDisplayConfigurationChanges)
-        throws(HostCallError)
     func displayLayoutUpdate() throws(HostCallError)
     func displayPrimaryID() throws(HostCallError) -> UInt64
     func displayFallbackForRemoval(removedID: UInt64) throws(HostCallError) -> UInt64
@@ -129,46 +125,23 @@ extension NucleusCompositorServer: ServerHost {
         reset()
     }
 
-    package func displayAdd(id: UInt64, configuration: WireDisplayConfiguration)
-        throws(HostCallError)
-    {
-        let id = id == 0 ? (layout.displays.map(\.id).max() ?? 0) + 1 : id
-        let placement = layout.automaticPlacement()
-        let xSpecified = (configuration.reserved0 & 1) != 0 || configuration.logicalX != 0
-        let ySpecified = (configuration.reserved0 & 2) != 0 || configuration.logicalY != 0
-        layout.addDisplay(
-            OutputState(
-                id: id,
-                name: "Nucleus-\(id)",
-                mode: configuration.mode,
-                logicalX: xSpecified ? configuration.logicalX : placement.x,
-                logicalY: ySpecified ? configuration.logicalY : placement.y,
-                fractionalScale: configuration.fractionalScale > 0
-                    ? configuration.fractionalScale : Double(max(1, configuration.scale))),
-            primary: configuration.primary)
-        spaces.ensureDisplay(id)
+    /// Show `state` in the desktop: its display in the layout, created or
+    /// replaced whole, and the spaces it hosts. The output topology owner
+    /// is the only production caller.
+    package func applyDisplay(_ state: OutputState, primary: Bool = false) {
+        if let display = layout.display(id: state.id) {
+            display.apply(state)
+        } else {
+            layout.addDisplay(state, primary: primary)
+            spaces.ensureDisplay(state.id)
+        }
     }
 
-    package func displayRemove(id: UInt64) throws(HostCallError) {
-        guard !layout.displays.isEmpty else { throw .noOutputs }
-        guard layout.display(id: id) != nil else { throw .failed }
-        policy?.gestureOutputWillRemove(id)
-        let hasFallbackDisplay = layout.fallbackDisplayIDForRemoval(id) != nil
-        inputControl?.displayWillRemove(hasFallbackDisplay: hasFallbackDisplay)
+    /// Take the display with `id` out of the layout and its spaces. Windows
+    /// leave it first, through the window manager.
+    package func removeDisplay(_ id: DisplayID) {
         _ = layout.removeDisplay(id: id)
         spaces.removeDisplay(id, layout: layout)
-    }
-
-    package func displayConfigure(id: UInt64, changes: WireDisplayConfigurationChanges)
-        throws(HostCallError)
-    {
-        guard !layout.displays.isEmpty else { throw .noOutputs }
-        guard
-            layout.configureDisplay(
-                id: id, changes: DisplayStateChanges(wireValue: changes))
-        else {
-            throw .failed
-        }
     }
 
     package func displayLayoutUpdate() throws(HostCallError) {

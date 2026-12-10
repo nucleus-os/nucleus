@@ -6,7 +6,7 @@
 // to that owner. Each runs synchronously on the compositor (main-actor) thread,
 // matching every other `nucleus_runtime_*` crossing.
 //
-// The per-output lifecycle rides the existing `displayAdd`/`displayRemove`
-// crossings (which create/remove the Swift `Display`, hence its `displayLink`),
-// so there is no separate create/destroy entry. A call naming an output with no
+// Each output's `DisplayLink` lives and dies with its `Display`, which the
+// output topology owner applies and removes, so there is no separate
+// create/destroy entry. A call naming an output with no
 // Swift `Display` is a no-op / fallback.

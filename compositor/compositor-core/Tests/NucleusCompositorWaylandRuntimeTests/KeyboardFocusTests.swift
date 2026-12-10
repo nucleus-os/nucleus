@@ -34,15 +34,8 @@ private final class FocusScene {
         mode.pixelWidth = 640
         mode.pixelHeight = 480
         mode.refreshMhz = 60_000
-        var configuration = WireDisplayConfiguration()
-        configuration.enabled = true
-        configuration.primary = true
-        configuration.scale = 1
-        configuration.logicalWidth = 640
-        configuration.logicalHeight = 480
-        configuration.fractionalScale = 1
-        configuration.mode = mode
-        try graph.server.displayAdd(id: Self.output, configuration: configuration)
+        graph.server.applyDisplay(
+            OutputState(id: Self.output, name: "Test", mode: mode), primary: true)
 
         runtime.seat.updateCapabilities(pointer: false, keyboard: true, touch: false)
         client = try #require(WaylandTestClient(display: runtime.router.display))

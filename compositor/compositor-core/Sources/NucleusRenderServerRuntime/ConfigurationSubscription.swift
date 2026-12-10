@@ -1,4 +1,4 @@
-import NucleusConfig
+internal import NucleusConfig
 internal import NucleusSessionProtocol
 
 extension CompositorRuntime {
@@ -44,7 +44,7 @@ extension CompositorRuntime {
         let previous = liveConfiguration
         liveConfiguration = projection
         if projection.input != previous.input {
-            waylandRuntime.updateInputConfiguration(projection.input)
+            desktop.wayland.updateInputConfiguration(projection.input)
         }
         if projection.binds != previous.binds {
             policyServices.adoptConfiguration(
@@ -57,7 +57,7 @@ extension CompositorRuntime {
                 generation: configurationGeneration)
         }
         if projection.outputs != previous.outputs {
-            outputTopology.adoptConfiguration(projection.outputs)
+            desktop.outputs.adoptConfiguration(projection.outputs)
         }
         logRuntime("config: adopted generation \(configurationGeneration.rawValue + 1)")
     }

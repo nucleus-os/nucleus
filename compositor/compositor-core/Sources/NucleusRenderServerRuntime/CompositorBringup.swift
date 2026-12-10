@@ -1,14 +1,14 @@
 import Glibc
-import NucleusAppHostBundle
+internal import NucleusAppHostBundle
 import NucleusCompositorPolicy
-import NucleusCompositorRenderRuntime
+internal import NucleusCompositorRenderRuntime
 import NucleusCompositorRenderSession
-import NucleusCompositorRendererLinux
-import NucleusCompositorServer  // private framework implementation
+internal import NucleusCompositorRendererLinux
+internal import NucleusCompositorServer  // private framework implementation
 import NucleusCompositorServerTypes
-import NucleusCompositorWaylandRuntime
-import NucleusCompositorWindowScene
-import NucleusConfig
+internal import NucleusCompositorWaylandRuntime
+internal import NucleusCompositorWindowScene
+internal import NucleusConfig
 import NucleusRenderHost
 import NucleusRenderer
 internal import NucleusSessionProtocol
@@ -19,7 +19,7 @@ internal import NucleusSessionProtocol
 // module (the input/router/xwm hosts in NucleusCompositorWaylandRuntime, the render runtime +
 // DRM session in NucleusCompositorRenderRuntime and DRM discovery in
 // NucleusRenderer); the display model + router seed + first frame go through
-// the runtime-owned server and frame-demand coordinator directly.
+// the runtime-owned desktop.server and frame-demand coordinator directly.
 
 extension CompositorRuntime {
     /// Bring the compositor up. Discovers the DRM device (Swift, over libdrm), opens
@@ -28,7 +28,7 @@ extension CompositorRuntime {
     /// tears down + exits non-zero).
     func bringUp() -> Bool {
         // ── Session configuration ─────────────────────────────────────────
-        // The supervisor does not launch the render server until the
+        // The supervisor does not launch the render desktop.server until the
         // configuration service has resolved and delivered this projection.
         // Adopt it before opening the seat so XKB and libinput see the initial
         // policy rather than a temporary default.
@@ -45,7 +45,7 @@ extension CompositorRuntime {
 
         // ── libseat session + DRM primary node (Swift-owned) ──────────────
         guard
-            waylandRuntime.openSeat(
+            desktop.wayland.openSeat(
                 configuration: sessionConfiguration.input)
         else {
             logRuntime("session: failed to open Swift-owned seat")
@@ -54,12 +54,13 @@ extension CompositorRuntime {
 
         // Install the inverted session seams. The render service installs itself
         // only after successful GPU bring-up below.
-        server.sessionControl = self
+        desktop.server.sessionControl = self
+        let wayland = desktop.wayland
         unsafe drmSession.installDeviceSeat(
-            open: { [weak waylandRuntime] in
-                unsafe waylandRuntime?.openDevice($0) ?? -1
+            open: { [weak wayland] in
+                unsafe wayland?.openDevice($0) ?? -1
             },
-            close: { [weak waylandRuntime] in waylandRuntime?.closeDevice($0) })
+            close: { [weak wayland] in wayland?.closeDevice($0) })
 
         let primaryFd = drmDevice.primaryPath.withCString {
             unsafe drmSession.open(path: $0)
@@ -69,7 +70,7 @@ extension CompositorRuntime {
             return false
         }
 
-        server.policy = policyServices.policy
+        desktop.server.policy = policyServices.policy
         installShellPolicyPublication()
 
         // ── Swift render runtime ──────────────────────────────────────────
@@ -84,24 +85,20 @@ extension CompositorRuntime {
             return false
         }
         guard
-            drmBackend.bringUp(
+            desktop.backend.bringUp(
                 drmDeviceFd: primaryFd,
                 dmabufMainDevice: renderMainDevice,
                 enableValidation: configuration.enableVulkanValidation,
-                store: retainedStore,
-                resourceHost: resourceHost,
+                store: desktop.store,
+                resourceHost: desktop.resourceHost,
                 asyncRenderWakeSink: renderWake)
         else {
             logRuntime("render runtime: Swift bring-up failed")
             return false
         }
-        drmBackend.installSurfaceRetirement {
-            self.waylandRuntime.noteSurfaceBufferRetired($0)
+        desktop.backend.installSurfaceRetirement { [weak wayland] in
+            wayland?.noteSurfaceBufferRetired($0)
         }
-        // Every submitted frame reports to the runtime (see
-        // `OutputPresentationSink` below).
-        drmBackend.presentationSink = self
-
         // XDG_RUNTIME_DIR (set by the isolated session) is required for the router's
         // wl_display_add_socket_auto.
         let hasRuntimeDirectory = unsafe getenv("XDG_RUNTIME_DIR") != nil
@@ -113,32 +110,30 @@ extension CompositorRuntime {
         // ── Wayland router: the sole live transport ───────────────────────
         // The router is active before the first reconcile, so the outputs
         // attach under their configuration and are advertised as they attach.
-        waylandRuntime.activateRouter(author: windowSceneAuthor)
-        waylandRuntime.installOutputManagementDelegate(self)
-        guard outputTopology.adoptConfiguration(sessionConfiguration.outputs) else {
+        guard desktop.activate(configuredOutputs: sessionConfiguration.outputs) else {
             logRuntime("render runtime: initial output topology discovery failed")
             return false
         }
-        guard !server.layout.displays.isEmpty else {
+        guard !desktop.server.layout.displays.isEmpty else {
             logRuntime("render runtime: no physical DRM outputs attached")
             return false
         }
         logRuntime(
             "render runtime: Swift render path active for "
-                + "\(server.layout.displays.count) output(s)")
-        waylandRuntime.publishKeymap()
+                + "\(desktop.server.layout.displays.count) output(s)")
+        desktop.wayland.publishKeymap()
 
         // Build and drain the initial libinput inventory before publishing the
         // Wayland socket. Otherwise an autostart client can bind wl_seat while it
         // still advertises zero capabilities and trigger missing_capability before
         // the first reactor turn processes DEVICE_ADDED.
-        guard waylandRuntime.startLibinput() else {
+        guard desktop.wayland.startLibinput() else {
             logRuntime("session: failed to start Swift-owned libinput")
             return false
         }
-        waylandRuntime.drainLibinput()
+        desktop.wayland.drainLibinput()
 
-        guard waylandRuntime.addSocket() else {
+        guard desktop.wayland.addSocket() else {
             logRuntime("router add_socket failed; no Wayland socket available")
             return false
         }
@@ -160,7 +155,7 @@ extension CompositorRuntime {
             } else {
                 traceEnabled = false
             }
-            if !waylandRuntime.bringUpXwayland(
+            if !desktop.wayland.bringUpXwayland(
                 executablePath: xwaylandExecutablePath,
                 traceEnabled: traceEnabled)
             {
@@ -173,7 +168,7 @@ extension CompositorRuntime {
 
         // ── Hardware cursor + first frame ─────────────────────────────────
         policyServices.cursorTheme.applyDefault()
-        frameDemand.requestFrame(reason: .outputChange)
+        desktop.frameDemand.requestFrame(reason: .outputChange)
         return true
     }
 
@@ -187,13 +182,13 @@ extension CompositorRuntime {
         await stopReactor()
         revokeShellSession()
         logRuntime("shutdown: Wayland clients")
-        waylandRuntime.disconnectClients()
+        desktop.wayland.disconnectClients()
         logRuntime("shutdown: Wayland scene")
-        waylandRuntime.prepareShutdown()
+        desktop.wayland.prepareShutdown()
         switch shutdownDisposition {
         case .outputsDisabled:
             logRuntime("shutdown: render runtime")
-            drmBackend.shutdown()
+            desktop.backend.shutdown()
             logRuntime("shutdown: DRM session")
             drmSession.close()
         case .drmDeviceCloseRequired:
@@ -201,82 +196,17 @@ extension CompositorRuntime {
             // when an atomic disable failed or exceeded its bounded grace period.
             // Only then release framebuffer/GBM/Vulkan owners.
             logRuntime("shutdown: revoking DRM session")
-            drmBackend.revokeDrmDevice()
+            desktop.backend.revokeDrmDevice()
             drmSession.close()
             logRuntime("shutdown: render runtime after DRM device loss")
-            drmBackend.shutdownAfterDrmDeviceLoss()
+            desktop.backend.shutdownAfterDrmDeviceLoss()
         }
         logRuntime("shutdown: Xwayland")
-        waylandRuntime.shutdownXwayland()
+        desktop.wayland.shutdownXwayland()
         logRuntime("shutdown: app hosts")
-        hostBundle.invalidate()
+        desktop.hostBundle.invalidate()
         logRuntime("shutdown: input seat")
-        waylandRuntime.shutdownInput()
+        desktop.wayland.shutdownInput()
         logRuntime("shutdown: complete")
-    }
-}
-
-/// Each output's submitted frames fold into its `DisplayLink` present-id
-/// accounting, the session-lock present ack, and the client-facing tick:
-/// `wl_surface.frame` and `wp_presentation_feedback`. The `locked` security
-/// invariant is confirmed by a real present here; the author-time blank
-/// filter in the scene author is the other half.
-extension CompositorRuntime: OutputPresentationSink {
-    func outputSubmitted(_ submission: OutputSubmission) {
-        guard let display = server.layout.display(id: submission.outputID) else { return }
-        display.redrawSubmitted(submissionID: submission.submissionID)
-        frameDemand.willSubmit(display)
-        display.noteFrameSubmitted()
-        frameDemand.didSubmit(display)
-        waylandRuntime.noteSubmitted(
-            outputID: submission.outputID,
-            outputGeneration: submission.outputGeneration,
-            submissionID: submission.submissionID,
-            targetPresentationNs: display.displayLink.predictedPresentNs(0),
-            sampledIOSurfaceIDs: submission.sampledIOSurfaceIDs,
-            directScanout: submission.directScanout)
-    }
-
-    func outputPresented(_ presentation: OutputPresentation) {
-        // The kernel's flip timestamp and sequence, never a re-sampled wall
-        // clock, drive the DisplayLink ack, the session-lock ack, and the
-        // client-facing tick.
-        let outputID = presentation.outputID
-        let display = server.layout.display(id: outputID)
-        let predicted =
-            display?.displayLink.predictedPresentNs(0) ?? presentation.presentationNs
-        display?.noteFramePresented(presentationNs: presentation.presentationNs)
-        display?.redrawPresented(submissionID: presentation.submissionID)
-        if let display {
-            frameDemand.didPresent(
-                display, presentationNs: presentation.presentationNs,
-                predictedPresentNs: predicted)
-        }
-        waylandRuntime.noteSessionLockPresented(outputID)
-        // Under variable refresh the mode's rate is the panel's fastest.
-        let refreshNs = UInt32(
-            truncatingIfNeeded: display?.displayLink.refreshIntervalNs ?? 16_666_666)
-        waylandRuntime.notePresented(
-            outputID, presentation.outputGeneration, presentation.submissionID,
-            presentation.presentationNs, refreshNs, presentation.sequence,
-            variableRefresh: presentation.variableRefresh)
-        reportCompositorReadyAfterPresentation()
-    }
-
-    func outputPresentationDiscarded(
-        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
-    ) {
-        if let display = server.layout.display(id: outputID) {
-            display.redrawPresented(submissionID: submissionID)
-            // The flip itself completed, but its timestamp was unusable. Close
-            // scheduler bookkeeping without advancing the presentation
-            // timeline from an invalid clock sample.
-            display.inFlightPresentID = 0
-            frameDemand.requestFrame(outputID: outputID, reason: .surfaceDamage)
-        }
-        waylandRuntime.discardSubmitted(
-            outputID: outputID,
-            outputGeneration: outputGeneration,
-            submissionID: submissionID)
     }
 }

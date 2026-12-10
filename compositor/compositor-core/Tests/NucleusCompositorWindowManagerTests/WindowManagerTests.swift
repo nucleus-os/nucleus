@@ -23,14 +23,8 @@ struct WindowManagerBehaviorTests {
         mode.pixelWidth = 1600
         mode.pixelHeight = 900
         mode.refreshMhz = 60000
-        var config = WireDisplayConfiguration()
-        config.enabled = true
-        config.primary = id == 7
-        config.scale = 1
-        config.fractionalScale = 1
-        config.logicalX = x
-        config.mode = mode
-        try server.displayAdd(id: id, configuration: config)
+        server.applyDisplay(
+            OutputState(id: id, name: "Test", mode: mode, logicalX: x), primary: id == 7)
     }
 
     private func layerSurfaceRecord(
@@ -963,12 +957,7 @@ struct WindowManagerBehaviorTests {
         var mode = WireDisplayMode()
         mode.pixelWidth = 1000
         mode.pixelHeight = 800
-        var config = WireDisplayConfiguration()
-        config.enabled = true
-        config.primary = true
-        config.scale = 1
-        config.mode = mode
-        try server.displayAdd(id: 9, configuration: config)
+        server.applyDisplay(OutputState(id: 9, name: "Test", mode: mode), primary: true)
 
         var windowID: UInt64 = 0
         windowID = try server.windowCreate(source: .xdg)
@@ -1009,14 +998,9 @@ struct WindowManagerBehaviorTests {
         mode.pixelWidth = 1600
         mode.pixelHeight = 900
         mode.refreshMhz = 60000
-        var config = WireDisplayConfiguration()
-        config.enabled = true
-        config.primary = true
-        config.scale = 1
-        config.mode = mode
-        try server.displayAdd(id: 7, configuration: config)
-        config.logicalX = 1600
-        try server.displayAdd(id: 9, configuration: config)
+        server.applyDisplay(OutputState(id: 7, name: "Test", mode: mode), primary: true)
+        server.applyDisplay(
+            OutputState(id: 9, name: "Test", mode: mode, logicalX: 1600), primary: true)
 
         var windowID: UInt64 = 0
         windowID = try server.windowCreate(source: .xdg)
