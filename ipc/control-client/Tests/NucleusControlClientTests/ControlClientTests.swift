@@ -10,31 +10,31 @@ import Testing
         #expect(path == "/run/custom.sock")
     }
 
-    @Test func displayNameDisambiguatesConcurrentCompositors() {
-        let first = ControlSocket.defaultPath(environment: [
-            "XDG_RUNTIME_DIR": "/run/user/1000",
-            "WAYLAND_DISPLAY": "wayland-1",
-        ])
-        let second = ControlSocket.defaultPath(environment: [
-            "XDG_RUNTIME_DIR": "/run/user/1000",
-            "WAYLAND_DISPLAY": "wayland-2",
-        ])
-        #expect(first == "/run/user/1000/nucleus/wayland-1/control.sock")
-        #expect(first != second)
-    }
-
-    @Test func absentDisplayUsesConventionalName() {
+    @Test func insideASessionItsRuntimeDirectoryNamesTheSocket() {
         #expect(
             ControlSocket.defaultPath(environment: [
-                "XDG_RUNTIME_DIR": "/run/user/1000"
-            ]) == "/run/user/1000/nucleus/wayland-0/control.sock")
+                "XDG_RUNTIME_DIR": "/run/user/1000/nucleus-7",
+                "NUCLEUS_SESSION_RUNTIME_DIR": "/run/user/1000/nucleus-7",
+                "NUCLEUS_SESSION_ID": "7",
+            ]) == "/run/user/1000/nucleus-7/control.sock")
+    }
+
+    @Test func outsideASessionItsIDNamesTheSocket() {
+        #expect(
+            ControlSocket.defaultPath(environment: [
+                "XDG_RUNTIME_DIR": "/run/user/1000",
+                "NUCLEUS_SESSION_ID": "7",
+            ]) == "/run/user/1000/nucleus-7/control.sock")
     }
 
     @Test func noRuntimeDirectoryYieldsNoPath() {
         #expect(ControlSocket.defaultPath(environment: [:]) == nil)
         #expect(
             ControlSocket.defaultPath(
-                environment: ["XDG_RUNTIME_DIR": ""]) == nil)
+                environment: ["XDG_RUNTIME_DIR": "/run/user/1000"]) == nil)
+        #expect(
+            ControlSocket.defaultPath(
+                environment: ["XDG_RUNTIME_DIR": "", "NUCLEUS_SESSION_ID": "7"]) == nil)
     }
 
     @Test func noResolvablePathFailsBeforeConnecting() {

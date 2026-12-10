@@ -72,7 +72,8 @@ mechanism its owning document defines.
 ## Decisions
 
 - **`Codable` is the serialization requirement.** The existing payload types
-  (`BindAction`, the configuration projections, `RenderServerOutputSnapshot`)
+  (`BindAction`, the configuration projections, `ControlRequest` and
+  `ControlResponse`)
   cross unchanged. Descriptors ride beside the encoded bytes through the
   system's coder context, so no Nucleus serialization protocol is needed.
 - **Nucleus owns the actor system.** `apple/swift-distributed-actors` is a
@@ -149,15 +150,16 @@ complete.
   service's connection, the root actor also takes validate, replace, and
   export as calls that return their results. A restarted configuration
   service publishes a fresh epoch over new connections, as today.
-- **Render-server control.** The compositor's root actor on the control
-  service's connection takes the requests of `RenderServerControlRequest` as
-  calls that return their results. Its publications are calls on the control
-  service's actor.
+- **Compositor control.** The compositor's root actor on the supervisor's
+  connection takes the compositor's `ControlRequest`s as calls that return
+  their `ControlResponse`s, a capture's pixels riding as a descriptor. Its
+  readiness, applied configuration generation, and watched events are calls
+  on the supervisor's actor.
 
 `SessionProtocolVersion`, `ConfigurationSubscriptionEnvelope`,
-`ConfigurationSubscriptionCodec`, `OwnerControlCodec`, the render-server
-control envelopes, `ConfigurationClientChannel`, and
-`RenderServerControlChannel` are deleted. The
+`ConfigurationSubscriptionCodec`, `CompositorControlInbound` and
+`CompositorControlOutbound`, `ConfigurationClientChannel`, and
+`CompositorControlChannel` are deleted. The
 `SessionConfiguration` descriptor drops its legacy magic and version fields,
 as the [session contract](nucleus-session-contract.md) requires.
 

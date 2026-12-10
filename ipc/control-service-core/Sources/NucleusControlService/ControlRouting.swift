@@ -4,17 +4,20 @@ import NucleusSessionProtocol
 package enum ControlRoute: Equatable, Sendable {
     case local(ControlResponse)
     case configuration(ConfigurationSubscriptionRequest)
-    case renderServer(RenderServerControlRequest)
+    /// The compositor answers it.
+    case compositor(ControlRequest)
+    /// The connection subscribes to the compositor's events.
+    case watch(ControlWatch)
     case unauthorized
 }
 
 /// Pure request classification: maps the public vocabulary onto the
-/// session's configuration and the compositor's control channel.
+/// session's configuration, the compositor, and its event stream.
 package enum ControlRouting {
     package static func route(
         _ request: ControlRequest,
         configurationVersion: String,
-        renderServerAvailability: ControlOwnerAvailability,
+        compositorAvailability: ControlOwnerAvailability,
         hasElevatedCapability: Bool
     ) -> ControlRoute {
         switch request {
@@ -24,7 +27,7 @@ package enum ControlRouting {
                     ControlVersionInfo(
                         configurationService: ControlOwnerAvailability(
                             available: true, version: configurationVersion),
-                        renderServer: renderServerAvailability)))
+                        renderServer: compositorAvailability)))
         case .configuration, .exportConfiguration:
             return .configuration(.export)
         case .reloadConfiguration:
@@ -34,50 +37,17 @@ package enum ControlRouting {
         case .replaceConfiguration(let source):
             guard hasElevatedCapability else { return .unauthorized }
             return .configuration(.replace(source: source))
-        case .outputs:
-            return renderServerAvailability.available
-                ? .renderServer(.outputs)
-                : unavailable
-        case .binds:
-            return renderServerAvailability.available
-                ? .renderServer(.activeBindings)
-                : unavailable
-        case .action(let action):
-            return renderServerAvailability.available
-                ? .renderServer(.action(action))
-                : unavailable
+        case .watch(let watch):
+            return compositorAvailability.available ? .watch(watch) : unavailable
+        case .outputs, .binds, .action, .windows, .frames, .capture:
+            return compositorAvailability.available ? .compositor(request) : unavailable
         }
     }
 
-    private static var unavailable: ControlRoute {
-        .local(
-            .error(
-                ControlFailure(
-                    code: .ownerUnavailable,
-                    message: "request owner is unavailable")))
+    package static var unavailable: ControlRoute {
+        .local(.error(unavailableFailure))
     }
 
-    package static func failure(
-        code: OwnerControlFailureCode?,
-        message: String?
-    ) -> ControlFailure {
-        let publicCode: ControlErrorCode
-        switch code {
-        case .unavailable:
-            publicCode = .ownerUnavailable
-        case .staleGeneration:
-            publicCode = .staleGeneration
-        case .unauthorized:
-            publicCode = .unauthorized
-        case .invalidRequest:
-            publicCode = .invalidRequest
-        case .rejected, .none:
-            publicCode = .rejected
-        case .internalTransport:
-            publicCode = .internalTransport
-        }
-        return ControlFailure(
-            code: publicCode,
-            message: message ?? "owner rejected the request")
-    }
+    package static let unavailableFailure = ControlFailure(
+        code: .ownerUnavailable, message: "request owner is unavailable")
 }

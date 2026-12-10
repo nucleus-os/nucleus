@@ -1,4 +1,5 @@
 import Glibc
+import NucleusControlProtocol
 import NucleusSessionProtocol
 import Testing
 
@@ -20,7 +21,7 @@ import Testing
             let runtime = try #require(
                 CompositorRuntime(
                     configuration: configuration,
-                    controlChannel: RenderServerControlChannel(owning: pair[0])))
+                    controlChannel: CompositorControlChannel(owning: pair[0])))
             releasedRuntime = runtime
             releasedServer = runtime.desktop.server
             #expect(!runtime.bringUp())
@@ -44,7 +45,7 @@ import Testing
         do {
             let runtime = try #require(
                 CompositorRuntime(
-                    controlChannel: RenderServerControlChannel(owning: pair[0])))
+                    controlChannel: CompositorControlChannel(owning: pair[0])))
             releasedRuntime = runtime
             releasedServer = runtime.desktop.server
             await runtime.teardown()

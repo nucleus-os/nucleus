@@ -1,6 +1,7 @@
 import NucleusDiagnostics
 import NucleusLinuxReactor
 internal import NucleusRenderServerRuntime
+import NucleusControlProtocol
 import NucleusSessionProtocol
 
 // Keep process policy here: decode launch state, enter the framework, map exit.
@@ -22,7 +23,7 @@ LinuxMainRunLoop.run {
                 "config: \(diagnostic.message)")
         }
         try configurationChannel.acknowledge(publication)
-        let controlChannel = try RenderServerControlChannel.inherited()
+        let controlChannel = try CompositorControlChannel.inherited()
         let shellPolicyAttachments =
             try ShellPolicyAttachmentChannel.inherited()
         let readiness = try SessionReadinessReporter.inherited(role: .compositor)

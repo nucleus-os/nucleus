@@ -1,5 +1,4 @@
 import NucleusControlProtocol
-import NucleusSessionProtocol
 import Testing
 
 @testable import NucleusControlService
@@ -9,7 +8,7 @@ import Testing
         let route = ControlRouting.route(
             .outputs,
             configurationVersion: "fixture",
-            renderServerAvailability: .init(available: false),
+            compositorAvailability: .init(available: false),
             hasElevatedCapability: false)
         #expect(
             route
@@ -25,13 +24,13 @@ import Testing
             ControlRouting.route(
                 .replaceConfiguration("{}"),
                 configurationVersion: "fixture",
-                renderServerAvailability: .init(available: true),
+                compositorAvailability: .init(available: true),
                 hasElevatedCapability: false) == .unauthorized)
         #expect(
             ControlRouting.route(
                 .replaceConfiguration("{}"),
                 configurationVersion: "fixture",
-                renderServerAvailability: .init(available: true),
+                compositorAvailability: .init(available: true),
                 hasElevatedCapability: true)
                 == .configuration(.replace(source: "{}")))
     }
@@ -41,26 +40,31 @@ import Testing
             ControlRouting.route(
                 .action(.closeWindow),
                 configurationVersion: "fixture",
-                renderServerAvailability: .init(available: true),
+                compositorAvailability: .init(available: true),
                 hasElevatedCapability: false)
-                == .renderServer(.action(.closeWindow)))
+                == .compositor(.action(.closeWindow)))
     }
 
-    @Test func ownerFailuresMapToStablePublicCodes() {
-        let expected: [(OwnerControlFailureCode, ControlErrorCode)] = [
-            (.unavailable, .ownerUnavailable),
-            (.staleGeneration, .staleGeneration),
-            (.unauthorized, .unauthorized),
-            (.invalidRequest, .invalidRequest),
-            (.rejected, .rejected),
-            (.internalTransport, .internalTransport),
-        ]
-        for (owner, publicCode) in expected {
+    @Test func observationRoutesToTheCompositorAndItsStream() {
+        for request in [
+            ControlRequest.windows, .frames,
+            .capture(ControlCaptureRequest(output: .init(rawValue: 1), source: .writeback)),
+        ] {
             #expect(
-                ControlRouting.failure(
-                    code: owner,
-                    message: "fixture"
-                ).code == publicCode)
+                ControlRouting.route(
+                    request, configurationVersion: "fixture",
+                    compositorAvailability: .init(available: true),
+                    hasElevatedCapability: false) == .compositor(request))
         }
+        #expect(
+            ControlRouting.route(
+                .watch(ControlWatch(framesPerSecond: 30)), configurationVersion: "fixture",
+                compositorAvailability: .init(available: true),
+                hasElevatedCapability: false) == .watch(ControlWatch(framesPerSecond: 30)))
+        #expect(
+            ControlRouting.route(
+                .watch(ControlWatch()), configurationVersion: "fixture",
+                compositorAvailability: .init(available: false),
+                hasElevatedCapability: false) == ControlRouting.unavailable)
     }
 }

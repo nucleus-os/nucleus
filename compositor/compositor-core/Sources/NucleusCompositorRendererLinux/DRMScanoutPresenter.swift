@@ -162,6 +162,13 @@ internal import VulkanC
     var writebackRequests: [UInt64: WritebackCapture] = [:]
     var writebacksAwaitingFlip: [UInt64: WritebackCapture] = [:]
     var writebacksBeingWritten: [UInt64: WritebackCapture] = [:]
+
+    /// The out-fences of writebacks the controller is still writing. Each
+    /// becomes readable when its frame is written; ``handleDrmEvents()`` then
+    /// completes it.
+    package var pendingWritebackFences: [Int32] {
+        writebacksBeingWritten.values.map { unsafe $0.outFence.pointee }.filter { $0 >= 0 }
+    }
     /// The driver's max cursor size (the cursor BO dimensions), queried once. Falls
     /// back to 64×64 when the caps are unavailable.
     lazy var cursorPlaneSize: (width: UInt32, height: UInt32) = {

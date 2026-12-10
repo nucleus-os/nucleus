@@ -2,6 +2,7 @@ import Foundation
 import Glibc
 import NucleusControlClient
 import NucleusControlProtocol
+import NucleusFoundation
 import NucleusIPCTransport
 import NucleusSessionProtocol
 import Testing
@@ -368,6 +369,107 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(!binds.binds.isEmpty)
         #expect(binds.appliedConfigurationGeneration == 1)
         #expect(try client.send(.action(.closeWindow)) == .completed)
+    }
+
+    @Test func observationRequestsReachTheCompositor() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        let client = ControlClient(path: fixture.controlSocketPath)
+
+        guard case .windows(let windows) = try client.send(.windows) else {
+            Issue.record("expected windows response")
+            return
+        }
+        #expect(windows.map(\.appId) == ["fixture.window"])
+        #expect(windows.first?.frame == ControlRect(x: 10, y: 20, width: 300, height: 200))
+        guard case .frames(let frames) = try client.send(.frames) else {
+            Issue.record("expected frames response")
+            return
+        }
+        #expect(frames.map(\.presentedFrames) == [3])
+
+        let output = OutputID(rawValue: 1)
+        let captured = try client.capture(ControlCaptureRequest(output: output, source: .writeback))
+        guard case .success(let (capture, pixels)) = captured else {
+            Issue.record("expected a capture, got \(captured)")
+            return
+        }
+        #expect(capture.format == "XRGB8888")
+        #expect(pixels == [0, 0, 255, 255, 255, 0, 0, 255])
+        let missing = try client.capture(
+            ControlCaptureRequest(output: OutputID(rawValue: 9), source: .composited))
+        guard case .failure(let failure) = missing else {
+            Issue.record("expected a capture failure")
+            return
+        }
+        #expect(failure.code == .rejected)
+
+        var first: ControlEvent?
+        let ended = try client.watch(ControlWatch()) { event in
+            first = event
+            return false
+        }
+        #expect(ended == nil)
+        #expect(first?.kind == .windowMapped)
+        #expect(first?.window?.id == 7)
+
+        let image = fixture.path("capture.ppm").path
+        let cli = try fixture.runCLI(["msg", "capture", "1", image])
+        #expect(cli.status == 0, "\(cli.stderr)")
+        #expect(
+            try Data(contentsOf: URL(fileURLWithPath: image))
+                == Data(Array("P6\n2 1\n255\n".utf8) + [255, 0, 0, 0, 0, 255]))
+        let listed = try fixture.runCLI(["msg", "windows", "--json"])
+        #expect(listed.status == 0)
+        #expect(listed.stdout.contains(#""appId":"fixture.window""#))
+    }
+
+    /// A watcher that stops reading is cut off with `watchOverflow` once its
+    /// socket fills, and the session keeps answering everyone else.
+    @Test func aWatcherThatFallsBehindIsEndedWithOverflow() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        let client = ControlClient(path: fixture.controlSocketPath)
+
+        let slow = try PacketConnection.connect(path: fixture.controlSocketPath)
+        try slow.send(
+            ControlCoding.packet(
+                ControlRequestEnvelope(
+                    requestID: ControlRequestID(rawValue: 5),
+                    request: .watch(ControlWatch(framesPerSecond: 1_000)))))
+        // Leave the stream unread until the session has filled the socket.
+        var answered = 0
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if case .windows = try client.send(.windows) { answered += 1 }
+            usleep(50_000)
+            if answered >= 20 { break }
+        }
+        #expect(answered >= 20)
+
+        var last: ControlResponse?
+        while let packet = try? slow.receive(maximumBytes: 1 << 20, maximumDescriptors: 0) {
+            last = try ControlCoding.decoder().decode(
+                ControlResponseEnvelope.self, from: Data(packet.bytes)
+            ).response
+            if case .error = last { break }
+        }
+        guard case .error(let failure) = last else {
+            Issue.record(
+                "expected the stream to end with an error, got \(String(describing: last))")
+            return
+        }
+        #expect(failure.code == .watchOverflow)
+        guard case .version = try client.send(.version) else {
+            Issue.record("the session stopped answering")
+            return
+        }
     }
 
     @Test func malformedAndUnauthorizedPeersCannotDisruptTheBroker() throws {

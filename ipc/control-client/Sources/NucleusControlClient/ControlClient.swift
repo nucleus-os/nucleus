@@ -8,20 +8,24 @@ package enum ControlSocket {
     package static let elevatedCapabilityDescriptorArgument =
         "--nucleus-shell-control-capability-fd"
 
+    /// The session's control socket: `NUCLEUS_CONTROL_SOCKET` when set; inside
+    /// a session, `control.sock` in the runtime directory the session gives
+    /// its children; outside one, the session `NUCLEUS_SESSION_ID` names under
+    /// `XDG_RUNTIME_DIR`. Nil when none of these is set.
     package static func defaultPath(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> String? {
-        if let explicit = environment[environmentVariable], !explicit.isEmpty {
-            return explicit
+        func value(_ name: String) -> String? {
+            environment[name].flatMap { $0.isEmpty ? nil : $0 }
         }
-        guard let runtimeDirectory = environment["XDG_RUNTIME_DIR"],
-            !runtimeDirectory.isEmpty
+        if let explicit = value(environmentVariable) { return explicit }
+        if let runtime = value("NUCLEUS_SESSION_RUNTIME_DIR") {
+            return runtime + "/control.sock"
+        }
+        guard let runtimeDirectory = value("XDG_RUNTIME_DIR"),
+            let sessionID = value("NUCLEUS_SESSION_ID")
         else { return nil }
-        let sessionID =
-            environment["NUCLEUS_SESSION_ID"]
-            ?? environment["WAYLAND_DISPLAY"]
-            ?? "wayland-0"
-        return "\(runtimeDirectory)/nucleus/\(sessionID)/control.sock"
+        return "\(runtimeDirectory)/nucleus-\(sessionID)/control.sock"
     }
 }
 
@@ -36,8 +40,8 @@ package enum ControlClientError: Error, Equatable, Sendable {
     package var message: String {
         switch self {
         case .noSocketPath:
-            "no control socket path; set \(ControlSocket.environmentVariable) "
-                + "or XDG_RUNTIME_DIR"
+            "no control socket path; run inside a session, or set "
+                + "\(ControlSocket.environmentVariable), or NUCLEUS_SESSION_ID to the session's ID"
         case .socketPathTooLong(let path):
             "control socket path is too long for a unix socket: \(path)"
         case .cannotConnect(let path, let code):
@@ -52,10 +56,12 @@ package enum ControlClientError: Error, Equatable, Sendable {
     }
 }
 
-/// A blocking one-shot client. Each exchange is exactly one request packet and
-/// one correlated response packet over a fresh SOCK_SEQPACKET connection.
+/// A blocking client. Each request opens a fresh `SOCK_SEQPACKET`
+/// connection: most exchange one request packet for one correlated response
+/// packet, a capture's response carries its pixels as a sealed memfd, and a
+/// watch keeps the connection open for the session's events.
 package struct ControlClient: Sendable {
-    package static let maximumPacketBytes = 64 * 1024
+    package static let maximumPacketBytes = PacketConnection.defaultMaximumPacketBytes
 
     private let path: String
     private let requestID: ControlRequestID
@@ -81,6 +87,74 @@ package struct ControlClient: Sendable {
         _ request: ControlRequest,
         capabilityDescriptor: Int32? = nil
     ) throws(ControlClientError) -> ControlResponse {
+        let connection = try open(request, capabilityDescriptor: capabilityDescriptor)
+        return try receive(on: connection).response
+    }
+
+    /// Capture `request`'s output: the capture's description and its pixels,
+    /// or the session's error response.
+    package func capture(
+        _ request: ControlCaptureRequest
+    ) throws(ControlClientError) -> Result<(ControlCapture, [UInt8]), ControlFailure> {
+        let connection = try open(.capture(request), capabilityDescriptor: nil)
+        let (response, descriptors) = try receive(on: connection, maximumDescriptors: 1)
+        switch response {
+        case .capture(let capture):
+            guard let memory = descriptors.first else {
+                throw .malformedResponse("capture response carried no pixels")
+            }
+            let length = Int(capture.stride) * Int(capture.height)
+            var pixels = [UInt8](repeating: 0, count: length)
+            var read = 0
+            while read < length {
+                let result = pixels.withUnsafeMutableBytes {
+                    unsafe pread(
+                        memory.rawValue, $0.baseAddress! + read, length - read, off_t(read))
+                }
+                guard result > 0 else {
+                    throw .malformedResponse("capture pixels end after \(read) of \(length) bytes")
+                }
+                read += result
+            }
+            return .success((capture, pixels))
+        case .error(let failure):
+            return .failure(failure)
+        default:
+            throw .malformedResponse("expected a capture, got \(response)")
+        }
+    }
+
+    /// Stream the session's events to `onEvent` until it returns false, or
+    /// until the session ends the stream, whose failure this returns.
+    package func watch(
+        _ watch: ControlWatch,
+        onEvent: (ControlEvent) -> Bool
+    ) throws(ControlClientError) -> ControlFailure? {
+        let connection = try open(.watch(watch), capabilityDescriptor: nil)
+        switch try receive(on: connection).response {
+        case .watching:
+            break
+        case .error(let failure):
+            return failure
+        case let other:
+            throw .malformedResponse("expected watching, got \(other)")
+        }
+        while true {
+            switch try receive(on: connection).response {
+            case .event(let event):
+                guard onEvent(event) else { return nil }
+            case .error(let failure):
+                return failure
+            case let other:
+                throw .malformedResponse("expected an event, got \(other)")
+            }
+        }
+    }
+
+    private func open(
+        _ request: ControlRequest,
+        capabilityDescriptor: Int32?
+    ) throws(ControlClientError) -> PacketConnection {
         let connection: PacketConnection
         do {
             connection = try PacketConnection.connect(path: path)
@@ -96,17 +170,27 @@ package struct ControlClient: Sendable {
         } catch {
             throw .transportFailed("\(error)")
         }
-
-        let requestEnvelope = ControlRequestEnvelope(
-            requestID: requestID,
-            request: request)
         do {
             try connection.send(
-                ControlCoding.packet(requestEnvelope),
+                ControlCoding.packet(
+                    ControlRequestEnvelope(requestID: requestID, request: request)),
                 descriptors: capabilityDescriptor.map { [$0] } ?? [])
+        } catch {
+            throw .transportFailed("\(error)")
+        }
+        return connection
+    }
+
+    private func receive(
+        on connection: PacketConnection,
+        maximumDescriptors: Int = 0
+    ) throws(ControlClientError) -> (
+        response: ControlResponse, descriptors: [OwnedFileDescriptor]
+    ) {
+        do {
             let packet = try connection.receive(
                 maximumBytes: Self.maximumPacketBytes,
-                maximumDescriptors: 0)
+                maximumDescriptors: maximumDescriptors)
             let responseEnvelope = try ControlCoding.decoder().decode(
                 ControlResponseEnvelope.self,
                 from: Data(packet.bytes))
@@ -123,7 +207,7 @@ package struct ControlClient: Sendable {
                     expected: requestID,
                     actual: responseEnvelope.requestID)
             }
-            return responseEnvelope.response
+            return (responseEnvelope.response, packet.descriptors)
         } catch let error as ControlProtocolError {
             throw .protocolFailure(error)
         } catch let error as IPCTransportError {

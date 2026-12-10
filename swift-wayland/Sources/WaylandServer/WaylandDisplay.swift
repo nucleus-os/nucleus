@@ -117,6 +117,23 @@ import WaylandServerC
         unsafe wl_display_flush_clients(display)
     }
 
+    /// The process of the live client `id`, from its socket's credentials;
+    /// nil when no live client has that identity.
+    package func processID(of id: WaylandClientID) -> Int32? {
+        guard let clients = unsafe wl_display_get_client_list(display) else { return nil }
+        var link = unsafe clients.pointee.next
+        while let current = unsafe link, unsafe current != clients {
+            guard let client = unsafe wl_client_from_link(current) else { return nil }
+            if unsafe WaylandClientID(client) == id {
+                var pid: pid_t = 0
+                unsafe wl_client_get_credentials(client, &pid, nil, nil)
+                return pid
+            }
+            unsafe link = wl_client_get_link(client)?.pointee.next
+        }
+        return nil
+    }
+
     package func nextSerial() -> UInt32 {
         unsafe wl_display_next_serial(display)
     }

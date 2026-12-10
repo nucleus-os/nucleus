@@ -33,6 +33,7 @@ extension CompositorRuntime {
             applyConfiguration(projection)
             reportConfigurationDiagnostics(publication.diagnostics)
             try configurationChannel.acknowledge(publication)
+            sendControl(.configurationApplied(generation: configurationGeneration.rawValue))
         } catch {
             logRuntime("config: subscription failed: \(error)")
         }

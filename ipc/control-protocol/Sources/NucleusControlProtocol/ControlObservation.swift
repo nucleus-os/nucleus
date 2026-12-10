@@ -1,0 +1,197 @@
+package import NucleusFoundation
+
+/// A rectangle in the desktop's logical coordinates.
+package struct ControlRect: Codable, Equatable, Sendable {
+    package var x: Double
+    package var y: Double
+    package var width: Double
+    package var height: Double
+
+    package init(x: Double, y: Double, width: Double, height: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+}
+
+/// One window as the compositor's model holds it.
+package struct ControlWindow: Codable, Equatable, Sendable {
+    package var id: UInt64
+    package var appId: String
+    package var title: String
+    /// The client's process; nil for a window whose client the compositor
+    /// cannot identify.
+    package var processId: Int32?
+    /// The window's model frame, chrome included: where it rests, which input
+    /// targets, not where a motion in flight shows it.
+    package var frame: ControlRect
+    package var output: OutputID?
+    package var workspace: UInt64?
+    package var focused: Bool
+    package var minimized: Bool
+    package var maximized: Bool
+    package var fullscreen: Bool
+    /// Whether a motion or an effect of the window is on screen now.
+    package var animating: Bool
+
+    package init(
+        id: UInt64, appId: String, title: String, processId: Int32?, frame: ControlRect,
+        output: OutputID?, workspace: UInt64?, focused: Bool, minimized: Bool,
+        maximized: Bool, fullscreen: Bool, animating: Bool
+    ) {
+        self.id = id
+        self.appId = appId
+        self.title = title
+        self.processId = processId
+        self.frame = frame
+        self.output = output
+        self.workspace = workspace
+        self.focused = focused
+        self.minimized = minimized
+        self.maximized = maximized
+        self.fullscreen = fullscreen
+        self.animating = animating
+    }
+}
+
+/// One presentation on one output.
+package struct ControlPresentation: Codable, Equatable, Sendable {
+    package var output: OutputID
+    /// The output's flip counter for this presentation.
+    package var sequence: UInt64
+    /// When the frame became visible, on `CLOCK_MONOTONIC`.
+    package var presentationNanoseconds: UInt64
+
+    package init(output: OutputID, sequence: UInt64, presentationNanoseconds: UInt64) {
+        self.output = output
+        self.sequence = sequence
+        self.presentationNanoseconds = presentationNanoseconds
+    }
+}
+
+/// An output's presentation record: its latest presentation and how its
+/// frames have kept to their deadlines.
+package struct ControlOutputFrames: Codable, Equatable, Sendable {
+    package var output: OutputID
+    package var name: String
+    /// The latest presentation; nil before the output's first.
+    package var latest: ControlPresentation?
+    package var refreshNanoseconds: UInt64
+    /// Whether variable refresh timed the latest presentation.
+    package var variableRefresh: Bool
+    /// Whether the latest presentation scanned a client's buffer out
+    /// directly, without composition.
+    package var directScanout: Bool
+    /// Frames presented since the output appeared.
+    package var presentedFrames: UInt64
+    /// Frames that presented a refresh or more after the one they aimed at.
+    package var missedDeadlines: UInt64
+
+    package init(
+        output: OutputID, name: String, latest: ControlPresentation?,
+        refreshNanoseconds: UInt64, variableRefresh: Bool, directScanout: Bool,
+        presentedFrames: UInt64, missedDeadlines: UInt64
+    ) {
+        self.output = output
+        self.name = name
+        self.latest = latest
+        self.refreshNanoseconds = refreshNanoseconds
+        self.variableRefresh = variableRefresh
+        self.directScanout = directScanout
+        self.presentedFrames = presentedFrames
+        self.missedDeadlines = missedDeadlines
+    }
+}
+
+/// Something that happened in the session, as `watch` streams it.
+package struct ControlEvent: Codable, Equatable, Sendable {
+    package enum Kind: String, Codable, Equatable, Sendable, CaseIterable {
+        case windowMapped = "window-mapped"
+        case windowClosed = "window-closed"
+        case windowMoved = "window-moved"
+        case windowResized = "window-resized"
+        case windowFocused = "window-focused"
+        case motionStarted = "motion-started"
+        case motionSettled = "motion-settled"
+        case outputAdded = "output-added"
+        case outputRemoved = "output-removed"
+        case framePresented = "frame-presented"
+    }
+
+    package var kind: Kind
+    /// The window the event concerns, as it stands after it; a closed
+    /// window as it last stood.
+    package var window: ControlWindow?
+    /// The output the event concerns.
+    package var output: OutputID?
+    /// The presentation that shows the event; nil for one that reached no
+    /// screen before the outputs went idle.
+    package var presentation: ControlPresentation?
+
+    package init(
+        kind: Kind, window: ControlWindow? = nil, output: OutputID? = nil,
+        presentation: ControlPresentation? = nil
+    ) {
+        self.kind = kind
+        self.window = window
+        self.output = output
+        self.presentation = presentation
+    }
+}
+
+/// What a `watch` request asks for.
+package struct ControlWatch: Codable, Equatable, Sendable {
+    /// The most `frame-presented` events a second, per output; 0 for none.
+    package var framesPerSecond: UInt32
+
+    package init(framesPerSecond: UInt32 = 0) {
+        self.framesPerSecond = framesPerSecond
+    }
+}
+
+/// Where a capture's pixels come from.
+package enum ControlCaptureSource: String, Codable, Equatable, Sendable, CaseIterable {
+    /// The frame the compositor composited, as screen capture clients see it.
+    case composited
+    /// What the display controller scanned out, from its writeback connector:
+    /// planes and the hardware cursor included.
+    case writeback
+}
+
+/// A `capture` request.
+package struct ControlCaptureRequest: Codable, Equatable, Sendable {
+    package var output: OutputID
+    package var source: ControlCaptureSource
+
+    package init(output: OutputID, source: ControlCaptureSource) {
+        self.output = output
+        self.source = source
+    }
+}
+
+/// A captured frame. Its pixels travel beside the response as a sealed
+/// memfd of `stride * height` bytes, never inside it.
+package struct ControlCapture: Codable, Equatable, Sendable {
+    package var output: OutputID
+    package var source: ControlCaptureSource
+    package var width: UInt32
+    package var height: UInt32
+    package var stride: UInt32
+    /// The pixels' DRM fourcc: `ARGB8888` for composited captures and
+    /// `XRGB8888` for writeback. Both lay each pixel out as blue, green, red,
+    /// then alpha or padding.
+    package var format: String
+
+    package init(
+        output: OutputID, source: ControlCaptureSource, width: UInt32, height: UInt32,
+        stride: UInt32, format: String
+    ) {
+        self.output = output
+        self.source = source
+        self.width = width
+        self.height = height
+        self.stride = stride
+        self.format = format
+    }
+}

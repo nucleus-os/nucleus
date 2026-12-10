@@ -27,6 +27,8 @@ package final class Desktop<Backend: OutputBackend> {
     package let backend: Backend
     package let frameDemand: DisplayFrameDemand
     package let outputs: OutputTopology
+    /// The windows, presentation records, and events the control socket reads.
+    package let observation: DesktopObservation
     /// Called after each presentation an output reports.
     package var onPresentation: (() -> Void)?
     /// Log each due output's redraw reasons and whether it submitted.
@@ -91,6 +93,8 @@ package final class Desktop<Backend: OutputBackend> {
                 diagnostics: waylandDiagnostics)
         else { return nil }
         self.wayland = wayland
+        observation = DesktopObservation(
+            server: server, sceneAuthor: sceneAuthor, wayland: wayland)
         outputs = OutputTopology(
             defaultScale: defaultScale, server: server, windowManager: windowManager,
             backend: backend, frameDemand: frameDemand, waylandRuntime: wayland)
@@ -182,6 +186,9 @@ extension Desktop: OutputPresentationSink {
         guard let display = server.layout.display(id: submission.outputID) else { return }
         _ = display.clock.submitted()
         frameDemand.didSubmit(display)
+        observation.noteSubmitted(
+            outputID: submission.outputID, submissionID: submission.submissionID,
+            directScanout: submission.directScanout)
         wayland.noteSubmitted(
             outputID: submission.outputID,
             outputGeneration: submission.outputGeneration,
@@ -218,6 +225,7 @@ extension Desktop: OutputPresentationSink {
             outputID, presentation.outputGeneration, presentation.submissionID,
             presentation.presentationNs, refreshNs, presentation.sequence,
             variableRefresh: presentation.variableRefresh)
+        observation.notePresented(presentation)
         onPresentation?()
     }
 
@@ -230,6 +238,7 @@ extension Desktop: OutputPresentationSink {
             display.clock.discarded(nowNs: backend.time.nowNs)
             commitPendingCursor(display)
         }
+        observation.noteDiscarded(outputID: outputID, submissionID: submissionID)
         wayland.discardSubmitted(
             outputID: outputID,
             outputGeneration: outputGeneration,

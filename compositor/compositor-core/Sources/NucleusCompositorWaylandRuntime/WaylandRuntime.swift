@@ -188,6 +188,17 @@ package final class WaylandRuntime {
         host.runtime.securityContext.acceptPendingClients()
     }
 
+    /// The process of the Wayland client whose surface has `surfaceObjectId`:
+    /// the application for a Wayland window, Xwayland for an X11 one.
+    package func clientProcessID(surfaceObjectId: UInt32) -> Int32? {
+        let runtime = host.runtime
+        guard
+            let client = runtime.compositor.surface(id: surfaceObjectId)?
+                .protocolResource?.clientID
+        else { return nil }
+        return runtime.router.display.processID(of: client)
+    }
+
     package func executeDeferredAction(
         kind: UInt8,
         configurationIndex: UInt32 = .max,

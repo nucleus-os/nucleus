@@ -4,6 +4,7 @@ import Glibc
 import NucleusConfig
 import NucleusControlClient
 import NucleusControlProtocol
+import NucleusFoundation
 
 // The `nucleus` command runs a session and controls the running one. `msg` is a
 // thin client over the session's control socket. Native package managers own
@@ -23,7 +24,8 @@ struct Message: ParsableCommand {
         abstract: "Send a request to the compositor.",
         subcommands: [
             Version.self, Configuration.self, Reload.self, Outputs.self,
-            Binds.self, CloseWindow.self, Workspace.self,
+            Binds.self, Windows.self, Frames.self, Watch.self, Capture.self, CloseWindow.self,
+            Workspace.self,
             MoveToWorkspace.self, Tile.self,
         ],
         defaultSubcommand: Version.self)
@@ -38,12 +40,7 @@ private func perform(
     _ request: ControlRequest,
     render: (ControlResponse) throws -> Void = { defaultRender($0) }
 ) throws {
-    let client: ControlClient
-    do {
-        client = try ControlClient()
-    } catch {
-        throw ValidationError(error.message)
-    }
+    let client = try sessionClient()
     let response: ControlResponse
     do {
         response = try client.send(request)
@@ -55,6 +52,75 @@ private func perform(
             "compositor [\(failure.code.rawValue)]: \(failure.message)")
     }
     try render(response)
+}
+
+private func sessionClient() throws -> ControlClient {
+    do {
+        return try ControlClient()
+    } catch {
+        throw ValidationError(error.message)
+    }
+}
+
+private func failure(_ failure: ControlFailure) -> ValidationError {
+    ValidationError("compositor [\(failure.code.rawValue)]: \(failure.message)")
+}
+
+/// One JSON value on one line, keys sorted, for scripts.
+private func printJSON(_ value: some Encodable) throws {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    print(String(decoding: try encoder.encode(value), as: UTF8.self))
+}
+
+private func describe(_ rect: ControlRect) -> String {
+    "\(format(rect.width))x\(format(rect.height))+\(format(rect.x))+\(format(rect.y))"
+}
+
+/// Whole numbers without a fraction; others as they are.
+private func format(_ value: Double) -> String {
+    value == value.rounded() && abs(value) < 1e15 ? String(Int64(value)) : String(value)
+}
+
+private func describe(_ window: ControlWindow) -> String {
+    var states: [String] = []
+    if window.focused { states.append("focused") }
+    if window.minimized { states.append("minimized") }
+    if window.maximized { states.append("maximized") }
+    if window.fullscreen { states.append("fullscreen") }
+    if window.animating { states.append("animating") }
+    let output = window.output.map { "output \($0.rawValue)" } ?? "no output"
+    let process = window.processId.map { "pid \($0)" } ?? "pid ?"
+    return "\(window.id)\t\(window.appId)\t\(describe(window.frame))\t\(output)\t\(process)"
+        + (states.isEmpty ? "" : "\t" + states.joined(separator: ","))
+        + "\t\(window.title)"
+}
+
+private func describe(_ frames: ControlOutputFrames) -> String {
+    let refresh =
+        frames.refreshNanoseconds == 0
+        ? "?" : String(format: "%.3f", 1e9 / Double(frames.refreshNanoseconds))
+    var line =
+        "\(frames.name)\t\(refresh)Hz\tpresented \(frames.presentedFrames)"
+        + "\tmissed \(frames.missedDeadlines)"
+    if let latest = frames.latest {
+        line += "\tlatest #\(latest.sequence) at \(latest.presentationNanoseconds)ns"
+    }
+    if frames.variableRefresh { line += "\tvariable-refresh" }
+    if frames.directScanout { line += "\tdirect-scanout" }
+    return line
+}
+
+private func describe(_ event: ControlEvent) -> String {
+    var line = event.kind.rawValue
+    if let window = event.window {
+        line += "\twindow \(window.id) \(window.appId) \(describe(window.frame))"
+    }
+    if let output = event.output { line += "\toutput \(output.rawValue)" }
+    if let presentation = event.presentation {
+        line += "\t#\(presentation.sequence) at \(presentation.presentationNanoseconds)ns"
+    }
+    return line
 }
 
 private func defaultRender(_ response: ControlResponse) {
@@ -76,6 +142,14 @@ private func defaultRender(_ response: ControlResponse) {
         for bind in snapshot.binds {
             print("\(bind.keys.text)\t\(bind.action.name)")
         }
+    case .windows(let windows):
+        for window in windows { print(describe(window)) }
+    case .frames(let frames):
+        for output in frames { print(describe(output)) }
+    case .event(let event):
+        print(describe(event))
+    case .watching, .capture:
+        break
     case .error(let failure):
         // `perform` turns an error response into a thrown ValidationError
         // before reaching here, so this is only a backstop for other callers.
@@ -134,7 +208,17 @@ struct Outputs: ParsableCommand {
     static let configuration = CommandConfiguration(
         abstract: "List the attached outputs.")
 
-    func run() throws { try perform(.outputs) }
+    @Flag(help: "Print JSON.")
+    var json = false
+
+    func run() throws {
+        try perform(.outputs) { response in
+            guard json, case .outputs(let snapshot) = response else {
+                return defaultRender(response)
+            }
+            try printJSON(snapshot.outputs)
+        }
+    }
 }
 
 struct Binds: ParsableCommand {
@@ -142,6 +226,121 @@ struct Binds: ParsableCommand {
         abstract: "List the active key bindings.")
 
     func run() throws { try perform(.binds) }
+}
+
+struct Windows: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "List the windows, back to front.")
+
+    @Flag(help: "Print JSON.")
+    var json = false
+
+    func run() throws {
+        try perform(.windows) { response in
+            guard case .windows(let windows) = response else { return defaultRender(response) }
+            if json { return try printJSON(windows) }
+            for window in windows { print(describe(window)) }
+        }
+    }
+}
+
+struct Frames: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Print each output's presentation record.")
+
+    @Flag(help: "Print JSON.")
+    var json = false
+
+    func run() throws {
+        try perform(.frames) { response in
+            guard case .frames(let frames) = response else { return defaultRender(response) }
+            if json { return try printJSON(frames) }
+            for output in frames { print(describe(output)) }
+        }
+    }
+}
+
+struct Watch: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Print the session's events as they happen.",
+        discussion: """
+            Each event names the presentation that first shows it. The stream \
+            ends with an error when the compositor restarts or the reader falls \
+            behind.
+            """)
+
+    @Option(help: "Also report presented frames, at most this many per second and output.")
+    var frames: UInt32 = 0
+
+    @Flag(help: "Print each event as one line of JSON.")
+    var json = false
+
+    func run() throws {
+        let client = try sessionClient()
+        let ended: ControlFailure?
+        do {
+            ended = try client.watch(ControlWatch(framesPerSecond: frames)) { event in
+                if json {
+                    guard (try? printJSON(event)) != nil else { return false }
+                } else {
+                    print(describe(event))
+                }
+                // Flush each line, so a pipe reads events as they happen.
+                fflush(nil)
+                return true
+            }
+        } catch {
+            throw ValidationError(error.message)
+        }
+        if let ended { throw failure(ended) }
+    }
+}
+
+struct Capture: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Capture an output's frame to a PPM image.",
+        discussion: """
+            `composited` reads back the compositor's latest frame. `writeback` \
+            captures what the display controller scans out of the next frame, \
+            planes included, on outputs with a writeback connector.
+            """)
+
+    @Argument(help: "The output's ID, as `nucleus msg outputs --json` reports it.")
+    var output: UInt64
+
+    @Argument(help: "Where to write the image.")
+    var file: String
+
+    @Option(help: "composited or writeback.")
+    var source: String = ControlCaptureSource.composited.rawValue
+
+    func run() throws {
+        guard let source = ControlCaptureSource(rawValue: source) else {
+            throw ValidationError("unknown source '\(source)'; expected composited or writeback")
+        }
+        let client = try sessionClient()
+        let result: Result<(ControlCapture, [UInt8]), ControlFailure>
+        do {
+            result = try client.capture(
+                ControlCaptureRequest(output: OutputID(rawValue: output), source: source))
+        } catch {
+            throw ValidationError(error.message)
+        }
+        let (capture, pixels) = try result.mapError(failure).get()
+        // Both formats store each pixel as B, G, R, then alpha or padding.
+        var image = Array("P6\n\(capture.width) \(capture.height)\n255\n".utf8)
+        image.reserveCapacity(image.count + Int(capture.width * capture.height) * 3)
+        for row in 0..<Int(capture.height) {
+            let start = row * Int(capture.stride)
+            for column in 0..<Int(capture.width) {
+                let pixel = start + column * 4
+                image += [pixels[pixel + 2], pixels[pixel + 1], pixels[pixel]]
+            }
+        }
+        guard FileManager.default.createFile(atPath: file, contents: Data(image)) else {
+            throw ValidationError("cannot write \(file)")
+        }
+    }
 }
 
 // MARK: - actions

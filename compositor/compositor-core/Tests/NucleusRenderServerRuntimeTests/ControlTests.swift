@@ -3,7 +3,7 @@ import Testing
 @testable import NucleusRenderServerRuntime
 
 @MainActor
-@Suite struct OwnerControlTests {
+@Suite struct ControlTests {
     @Test func refreshIntervalPreservesFractionalMillihertz() {
         #expect(
             CompositorRuntime.millihertz(

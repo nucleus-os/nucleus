@@ -2,6 +2,7 @@
 // main-actor isolated, but its reactor wait suspends that actor so unrelated
 // UI, process, and service tasks can make progress between host events.
 package import NucleusConfig
+package import NucleusControlProtocol
 package import NucleusSessionProtocol
 
 @MainActor
@@ -14,7 +15,7 @@ package func runNucleusCompositor(
     configurationGeneration: ConfigurationGeneration =
         ConfigurationGeneration(rawValue: 0),
     configurationChannel: ConfigurationClientChannel? = nil,
-    controlChannel: RenderServerControlChannel,
+    controlChannel: CompositorControlChannel,
     shellPolicyAttachments:
         ShellPolicyAttachmentChannel? = nil,
     readinessReporter: SessionReadinessReporter? = nil

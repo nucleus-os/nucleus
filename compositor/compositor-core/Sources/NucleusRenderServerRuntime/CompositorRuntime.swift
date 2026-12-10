@@ -17,6 +17,7 @@ import NucleusLinuxReactor
 import NucleusRenderHost
 internal import NucleusRenderModel
 internal import NucleusSessionProtocol
+internal import NucleusControlProtocol
 import Tracy
 
 // The compositor runtime root. `CompositorRuntime` owns the awaitable Linux host
@@ -52,6 +53,7 @@ final class CompositorRuntime {
         case shellPolicyAttachment = 27
         case shellPolicy = 28
         case securityContextListen = 29
+        case writeback = 30
     }
 
     private let reactor: LinuxHostReactor
@@ -67,11 +69,10 @@ final class CompositorRuntime {
     var configurationEpoch: ConfigurationServiceEpoch
     var configurationGeneration: ConfigurationGeneration
     let configurationChannel: ConfigurationClientChannel?
-    let controlChannel: RenderServerControlChannel
+    let controlChannel: CompositorControlChannel
     let shellPolicyAttachments: ShellPolicyAttachmentChannel?
     var shellPolicyChannel: ShellPolicyChannel?
     var offeredWindowMenuID: UInt64?
-    let controlEpoch: RenderServerEpoch
     private var exitRequested = false
     private var paused = false
     private var retirement = RendererRetirementCoordinator(
@@ -101,7 +102,7 @@ final class CompositorRuntime {
         configurationGeneration: ConfigurationGeneration =
             ConfigurationGeneration(rawValue: 0),
         configurationChannel: ConfigurationClientChannel? = nil,
-        controlChannel: RenderServerControlChannel,
+        controlChannel: CompositorControlChannel,
         shellPolicyAttachments:
             ShellPolicyAttachmentChannel? = nil,
         readinessReporter: SessionReadinessReporter? = nil
@@ -126,9 +127,6 @@ final class CompositorRuntime {
         self.configurationChannel = configurationChannel
         self.controlChannel = controlChannel
         self.shellPolicyAttachments = shellPolicyAttachments
-        controlEpoch = RenderServerEpoch(
-            high: UInt64(arc4random()) << 32 | UInt64(arc4random()),
-            low: UInt64(arc4random()) << 32 | UInt64(arc4random()))
         self.readinessReporter = readinessReporter
         guard
             let desktop = Desktop(
@@ -335,6 +333,12 @@ final class CompositorRuntime {
             fileDescriptor: desktop.wayland.libinputFileDescriptor,
             mode: .multishot,
             to: &interests)
+        // A writeback's out-fence turns readable once the controller has
+        // written its frame.
+        for fence in desktop.backend.pendingWritebackFences {
+            appendInterest(
+                .writeback, fileDescriptor: fence, instance: instOf(fence), to: &interests)
+        }
         appendInterest(
             .configService,
             fileDescriptor: configurationChannel?.fileDescriptor ?? -1,
@@ -491,6 +495,10 @@ final class CompositorRuntime {
             // re-collect frame demand for the turn.
             desktop.wayland.dispatchSeat()
             desktop.collectFrameDemand()
+            // Changes made outside client dispatch (input, control actions,
+            // motion) reach observers on the turn that made them.
+            desktop.server.drainChanges()
+            publishControlEvents()
         }
     }
 
@@ -596,6 +604,8 @@ final class CompositorRuntime {
                     kind: kind,
                     result: event.result)
             }
+        case .writeback:
+            desktop.backend.handleDrmEvents()
         case .controlService:
             if result.isReadable {
                 receiveControlRequest()

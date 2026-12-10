@@ -3,6 +3,7 @@ import Glibc
 import NucleusConfig
 package import NucleusConfigService
 import NucleusControlProtocol
+import NucleusFoundation
 import NucleusIPCTransport
 package import NucleusLinuxReactor
 import NucleusSessionProtocol
@@ -19,21 +20,35 @@ package enum SessionControlHostFailure: Error, CustomStringConvertible {
 }
 
 /// The session's control socket: `nucleus msg` connects here, and each request
-/// is answered by the session's configuration or by the compositor.
+/// is answered by the session's configuration or by the compositor. A `watch`
+/// keeps its connection and streams the compositor's events on it.
 ///
 /// It accepts only the user's own user ID. Replacing the configuration takes
 /// the elevated capability, which the client passes as a descriptor and the
 /// host compares with its own. Like `SessionConfigurationHost`, it has no
 /// loop of its own: the session merges `interests` into its reactor wait and
 /// hands every event to `handle(_:)`. A relaunched compositor's control
-/// channel replaces its predecessor's through `attachRenderServer(_:)`.
+/// channel replaces its predecessor's through `attachCompositor(_:)`.
+///
+/// The host never blocks on a client: a watcher whose socket fills ends with
+/// a `watchOverflow` error.
 @MainActor
 package final class SessionControlHost {
     private struct PendingRequest {
         let connection: PacketConnection
         let requestID: ControlRequestID
-        let ownerRequestID: OwnerControlRequestID
         let deadlineNanoseconds: UInt64
+    }
+
+    private struct Watcher {
+        let connection: PacketConnection
+        let requestID: ControlRequestID
+        let watch: ControlWatch
+        /// When each output last sent this watcher a `frame-presented` event.
+        var lastFrameNanoseconds: [OutputID: UInt64] = [:]
+        /// Why the stream ended, still to send once the socket has room, and
+        /// when to give up on that.
+        var ending: (failure: ControlFailure, deadlineNanoseconds: UInt64)?
     }
 
     /// Set on every token this host owns, so its tokens never collide with
@@ -48,13 +63,15 @@ package final class SessionControlHost {
     private let listener: PacketListener
     private let elevatedCapability: Int32
     private var clients: [UInt64: PacketConnection] = [:]
-    private var renderServer: PacketConnection?
-    private var renderServerToken: UInt64 = 0
-    private var renderAvailability = ControlOwnerAvailability(available: false)
-    private var renderIdentity: RenderServerControlPublication?
-    private var pendingRenderServer: PendingRequest?
+    private var watchers: [UInt64: Watcher] = [:]
+    private var compositor: CompositorControlChannel?
+    private var compositorToken: UInt64 = 0
+    private var compositorAvailability = ControlOwnerAvailability(available: false)
+    private var compositorAppliedGeneration: UInt64?
+    private var subscription: ControlWatch?
+    private var pending: [UInt64: PendingRequest] = [:]
     private var nextToken: UInt64 = 2
-    private var nextOwnerRequestID: UInt64 = 1
+    private var nextRequestID: UInt64 = 1
 
     /// Listen at `control.sock` in `socketDirectory`, which must be an
     /// owner-only directory. The host takes `elevatedCapability`.
@@ -74,13 +91,17 @@ package final class SessionControlHost {
         _ = close(elevatedCapability)
     }
 
-    /// Answer render-server requests over `descriptor`, which the host takes,
-    /// replacing the previous compositor's channel and failing its pending
-    /// request.
-    package func attachRenderServer(_ descriptor: Int32) {
-        renderServerUnavailable("owner endpoint replaced")
-        renderServer = PacketConnection(owning: descriptor)
-        renderServerToken = takeToken()
+    /// Answer compositor requests over `descriptor`, which the host takes,
+    /// replacing the previous compositor's channel: its pending requests
+    /// fail and its watchers' streams end.
+    package func attachCompositor(_ descriptor: Int32) {
+        compositorUnavailable("owner endpoint replaced")
+        let channel = CompositorControlChannel(owning: descriptor)
+        if !channel.makeSendsNonblocking() {
+            diagnostic("compositor control channel stays blocking: errno \(errno)")
+        }
+        compositor = channel
+        compositorToken = takeToken()
     }
 
     /// Remove the socket's name, so no new client reaches a session that is
@@ -91,20 +112,21 @@ package final class SessionControlHost {
         }
     }
 
-    /// What the host waits on: the socket, its clients, and the compositor.
+    /// What the host waits on: the socket, its clients, its watchers, and the
+    /// compositor.
     package var interests: [LinuxReactorInterest] {
-        expirePendingRequest()
+        expirePendingRequests()
         var interests = [
             LinuxReactorInterest(
                 token: Self.listenerToken,
                 fileDescriptor: listener.fileDescriptor,
                 events: Int16(POLLIN))
         ]
-        if let renderServer {
+        if let compositor {
             interests.append(
                 LinuxReactorInterest(
-                    token: renderServerToken,
-                    fileDescriptor: renderServer.fileDescriptor,
+                    token: compositorToken,
+                    fileDescriptor: compositor.fileDescriptor,
                     events: Int16(POLLIN)))
         }
         interests += clients.map {
@@ -112,16 +134,25 @@ package final class SessionControlHost {
                 token: $0.key, fileDescriptor: $0.value.fileDescriptor,
                 events: Int16(POLLIN))
         }
+        // A watcher sends nothing after its request: readiness means it
+        // closed its end. One whose stream is ending also waits for room to
+        // send why.
+        interests += watchers.map {
+            LinuxReactorInterest(
+                token: $0.key, fileDescriptor: $0.value.connection.fileDescriptor,
+                events: Int16($0.value.ending == nil ? POLLIN : POLLIN | POLLOUT))
+        }
         return interests
     }
 
     /// How long the session may wait before the host needs another turn: the
-    /// deadline of the request the compositor has not answered.
+    /// earliest deadline of a request the compositor has not answered.
     package var wakeAfterNanoseconds: UInt64? {
-        pendingRenderServer.map {
-            let now = Self.now()
-            return $0.deadlineNanoseconds > now ? $0.deadlineNanoseconds - now : 0
-        }
+        (pending.values.map(\.deadlineNanoseconds)
+            + watchers.values.compactMap(\.ending?.deadlineNanoseconds)).min().map {
+                let now = Self.now()
+                return $0 > now ? $0 - now : 0
+            }
     }
 
     /// Handle `event` if one of this host's tokens raised it; whether it did.
@@ -131,15 +162,22 @@ package final class SessionControlHost {
         let result = LinuxPollResult(returnedEvents: event.returnedEvents)
         if event.token == Self.listenerToken {
             if result.isReadable { acceptClients() }
-        } else if renderServer != nil, event.token == renderServerToken {
+        } else if compositor != nil, event.token == compositorToken {
             if result.isReadable {
-                receiveRenderServerPublication()
+                receiveCompositorMessage()
             } else if result.isTerminal {
-                renderServer = nil
-                renderServerUnavailable("owner channel became terminal")
+                compositor = nil
+                compositorUnavailable("owner channel became terminal")
             }
         } else if let connection = clients.removeValue(forKey: event.token) {
-            if result.isReadable { processClient(connection) }
+            if result.isReadable { processClient(connection, token: event.token) }
+        } else if let watcher = watchers[event.token] {
+            if let ending = watcher.ending, result.isWritable {
+                respond(
+                    .error(ending.failure), requestID: watcher.requestID, to: watcher.connection)
+            }
+            watchers[event.token] = nil
+            updateSubscription()
         }
         return true
     }
@@ -158,7 +196,7 @@ package final class SessionControlHost {
         }
     }
 
-    private func processClient(_ connection: PacketConnection) {
+    private func processClient(_ connection: PacketConnection, token: UInt64) {
         guard
             let packet = try? connection.receive(
                 maximumBytes: Self.maximumRequestBytes,
@@ -201,7 +239,7 @@ package final class SessionControlHost {
         let route = ControlRouting.route(
             envelope.request,
             configurationVersion: configurationVersion,
-            renderServerAvailability: renderAvailability,
+            compositorAvailability: compositorAvailability,
             hasElevatedCapability: elevated)
         switch route {
         case .local(let response):
@@ -220,38 +258,51 @@ package final class SessionControlHost {
                     configuration.answerControlRequest(request)),
                 requestID: envelope.requestID,
                 to: connection)
-        case .renderServer(let request):
-            guard pendingRenderServer == nil else {
+        case .watch(let watch):
+            guard respond(.watching, requestID: envelope.requestID, to: connection) else {
+                return
+            }
+            watchers[token] = Watcher(
+                connection: connection, requestID: envelope.requestID, watch: watch)
+            updateSubscription()
+        case .compositor(let request):
+            guard let compositor else {
                 respond(
-                    .error(
-                        ControlFailure(
-                            code: .ownerUnavailable,
-                            message: "request owner is busy")),
-                    requestID: envelope.requestID,
-                    to: connection)
+                    .error(ControlRouting.unavailableFailure),
+                    requestID: envelope.requestID, to: connection)
                 return
             }
-            guard let renderServer else {
-                respondUnavailable(requestID: envelope.requestID, to: connection)
-                return
-            }
-            let ownerID = OwnerControlRequestID(rawValue: nextOwnerRequestID)
-            nextOwnerRequestID &+= 1
+            let id = nextRequestID
+            nextRequestID &+= 1
             do {
-                try renderServer.send(
-                    OwnerControlCodec.encode(
-                        RenderServerControlRequestEnvelope(
-                            requestID: ownerID,
-                            request: request)))
-                pendingRenderServer = PendingRequest(
+                try compositor.send(CompositorControlInbound.request(id: id, request))
+                pending[id] = PendingRequest(
                     connection: connection,
                     requestID: envelope.requestID,
-                    ownerRequestID: ownerID,
                     deadlineNanoseconds: Self.now() + Self.requestTimeoutNanoseconds)
             } catch {
-                renderServerUnavailable("owner request send failed: \(error)")
-                respondUnavailable(requestID: envelope.requestID, to: connection)
+                compositorUnavailable("owner request send failed: \(error)")
+                respond(
+                    .error(ControlRouting.unavailableFailure),
+                    requestID: envelope.requestID, to: connection)
             }
+        }
+    }
+
+    /// Tell the compositor what the watchers together want: events while
+    /// any watches, and frames at the fastest rate any asks.
+    private func updateSubscription() {
+        let live = watchers.values.filter { $0.ending == nil }
+        let wanted =
+            live.isEmpty
+            ? nil
+            : ControlWatch(framesPerSecond: live.map(\.watch.framesPerSecond).max() ?? 0)
+        guard wanted != subscription, let compositor else { return }
+        do {
+            try compositor.send(CompositorControlInbound.subscribe(wanted))
+            subscription = wanted
+        } catch {
+            compositorUnavailable("owner subscription send failed: \(error)")
         }
     }
 
@@ -270,8 +321,7 @@ package final class SessionControlHost {
                     configuredEpochHigh: publication.epoch.high,
                     configuredEpochLow: publication.epoch.low,
                     configuredGeneration: publication.generation.rawValue,
-                    renderServerAppliedGeneration:
-                        renderIdentity?.appliedConfigurationGeneration.rawValue))
+                    renderServerAppliedGeneration: compositorAppliedGeneration))
         case .validated:
             .validation(publication.diagnostics.map(\.message))
         case .accepted:
@@ -289,101 +339,88 @@ package final class SessionControlHost {
         }
     }
 
-    private func receiveRenderServerPublication() {
-        guard let renderServer else { return }
+    private func receiveCompositorMessage() {
+        guard let compositor else { return }
+        let message: CompositorControlOutbound
+        let descriptors: [OwnedFileDescriptor]
         do {
-            let packet = try renderServer.receive(
-                maximumBytes: OwnerControlCodec.maximumMessageBytes,
-                maximumDescriptors: 0)
-            let publication = try OwnerControlCodec.decode(
-                RenderServerControlPublication.self,
-                from: packet.bytes)
-            guard publication.protocolVersion == SessionProtocolVersion.current
-            else {
-                renderServerUnavailable("owner protocol version mismatch")
-                return
-            }
-            renderIdentity = publication
-            renderAvailability = ControlOwnerAvailability(
-                available: true,
-                version: publication.version ?? renderAvailability.version)
-            if publication.result == .ready { return }
-            guard let pending = pendingRenderServer,
-                publication.requestID == pending.ownerRequestID
-            else {
-                renderServerUnavailable("unexpected owner response identity")
-                return
-            }
-            respond(
-                publicRenderResponse(publication),
-                requestID: pending.requestID,
-                to: pending.connection)
-            pendingRenderServer = nil
+            (message, descriptors) = try compositor.receive(CompositorControlOutbound.self)
         } catch {
-            renderServerUnavailable("owner response decoding failed: \(error)")
+            compositorUnavailable("owner message decoding failed: \(error)")
+            return
+        }
+        switch message {
+        case .ready(let version, let generation):
+            compositorAvailability = ControlOwnerAvailability(available: true, version: version)
+            compositorAppliedGeneration = generation
+            subscription = nil
+            updateSubscription()
+        case .configurationApplied(let generation):
+            compositorAppliedGeneration = generation
+        case .response(let id, let response):
+            // A request that timed out has already been answered.
+            guard let request = pending.removeValue(forKey: id) else { return }
+            respond(
+                response, requestID: request.requestID, to: request.connection,
+                descriptors: descriptors.map(\.rawValue))
+        case .events(let events):
+            for (token, watcher) in watchers where watcher.ending == nil {
+                if !deliver(events, to: token, watcher) {
+                    endWatcher(
+                        token,
+                        ControlFailure(
+                            code: .watchOverflow,
+                            message: "the watcher fell behind the session's events"))
+                }
+            }
+        case .eventsLost:
+            endWatchers(
+                ControlFailure(
+                    code: .watchOverflow, message: "the compositor dropped events it could not send"
+                ))
         }
     }
 
-    private func publicRenderResponse(
-        _ publication: RenderServerControlPublication
-    ) -> ControlResponse {
-        switch publication.result {
-        case .accepted:
-            return .accepted
-        case .completed:
-            if let outputs = publication.outputs {
-                return .outputs(
-                    ControlOutputSnapshot(
-                        outputs: outputs.map {
-                            ControlOutput(
-                                id: .init(rawValue: $0.id),
-                                name: $0.name,
-                                width: $0.width,
-                                height: $0.height,
-                                refreshMillihertz: $0.refreshMillihertz,
-                                scale: $0.scale,
-                                x: $0.x,
-                                y: $0.y,
-                                enabled: $0.enabled,
-                                color: $0.color,
-                                colorProfileError: $0.colorProfileError)
-                        },
-                        appliedConfigurationGeneration:
-                            publication.appliedConfigurationGeneration.rawValue))
+    /// Send `events` to the watcher, `frame-presented` ones no faster than it
+    /// asked; false when its socket would block or failed.
+    private func deliver(_ events: [ControlEvent], to token: UInt64, _ watcher: Watcher) -> Bool {
+        var watcher = watcher
+        let interval: UInt64 =
+            watcher.watch.framesPerSecond == 0
+            ? 0 : 1_000_000_000 / UInt64(watcher.watch.framesPerSecond)
+        for event in events {
+            if event.kind == .framePresented {
+                guard interval > 0, let presentation = event.presentation else { continue }
+                if let last = watcher.lastFrameNanoseconds[presentation.output],
+                    presentation.presentationNanoseconds < last &+ interval
+                {
+                    continue
+                }
+                watcher.lastFrameNanoseconds[presentation.output] =
+                    presentation.presentationNanoseconds
             }
-            if let binds = publication.activeBindings {
-                return .binds(
-                    ControlBindingSnapshot(
-                        binds: binds,
-                        appliedConfigurationGeneration:
-                            publication.appliedConfigurationGeneration.rawValue))
-            }
-            if let version = publication.version {
-                return .version(
-                    ControlVersionInfo(
-                        configurationService: ControlOwnerAvailability(
-                            available: true, version: configurationVersion),
-                        renderServer: ControlOwnerAvailability(
-                            available: true, version: version)))
-            }
-            return .completed
-        case .unavailable:
-            return .error(
-                ControlRouting.failure(
-                    code: publication.failureCode ?? .unavailable,
-                    message: publication.rejection
-                        ?? "render-server operation is unavailable"))
-        case .rejected:
-            return .error(
-                ControlRouting.failure(
-                    code: publication.failureCode,
-                    message: publication.rejection))
-        case .ready:
-            return .error(
-                ControlFailure(
-                    code: .internalTransport,
-                    message: "render server returned an invalid response"))
+            guard respond(.event(event), requestID: watcher.requestID, to: watcher.connection)
+            else { return false }
         }
+        watchers[token] = watcher
+        return true
+    }
+
+    /// End the watcher's stream with `failure`: at once when its socket has
+    /// room, otherwise once it drains, within the request timeout.
+    private func endWatcher(_ token: UInt64, _ failure: ControlFailure) {
+        guard var watcher = watchers[token], watcher.ending == nil else { return }
+        if respond(.error(failure), requestID: watcher.requestID, to: watcher.connection) {
+            watchers[token] = nil
+        } else {
+            watcher.ending = (failure, Self.now() + Self.requestTimeoutNanoseconds)
+            watchers[token] = watcher
+        }
+        updateSubscription()
+    }
+
+    private func endWatchers(_ failure: ControlFailure) {
+        for token in Array(watchers.keys) { endWatcher(token, failure) }
     }
 
     private func capabilityMatches(_ descriptor: Int32) -> Bool {
@@ -396,46 +433,50 @@ package final class SessionControlHost {
             && expected.st_ino == actual.st_ino
     }
 
-    private func expirePendingRequest() {
-        guard let pending = pendingRenderServer,
-            pending.deadlineNanoseconds <= Self.now()
-        else { return }
-        respondUnavailable(requestID: pending.requestID, to: pending.connection)
-        pendingRenderServer = nil
+    private func expirePendingRequests() {
+        let now = Self.now()
+        for (token, watcher) in watchers {
+            if let ending = watcher.ending, ending.deadlineNanoseconds <= now {
+                watchers[token] = nil
+            }
+        }
+        for (id, request) in pending where request.deadlineNanoseconds <= now {
+            pending[id] = nil
+            respond(
+                .error(ControlRouting.unavailableFailure),
+                requestID: request.requestID, to: request.connection)
+        }
     }
 
-    private func renderServerUnavailable(_ reason: String) {
-        if renderServer != nil || pendingRenderServer != nil {
+    private func compositorUnavailable(_ reason: String) {
+        if compositor != nil || !pending.isEmpty || !watchers.isEmpty {
             diagnostic("render server unavailable: \(reason)")
         }
-        renderAvailability = ControlOwnerAvailability(available: false)
-        renderIdentity = nil
-        guard let pending = pendingRenderServer else { return }
-        respondUnavailable(requestID: pending.requestID, to: pending.connection)
-        pendingRenderServer = nil
+        compositorAvailability = ControlOwnerAvailability(available: false)
+        compositorAppliedGeneration = nil
+        subscription = nil
+        for request in pending.values {
+            respond(
+                .error(ControlRouting.unavailableFailure),
+                requestID: request.requestID, to: request.connection)
+        }
+        pending.removeAll()
+        let failure = ControlFailure(
+            code: .ownerRestarted, message: "the compositor serving the stream exited")
+        for token in Array(watchers.keys) { endWatcher(token, failure) }
     }
 
-    private func respondUnavailable(
-        requestID: ControlRequestID,
-        to connection: PacketConnection
-    ) {
-        respond(
-            .error(
-                ControlFailure(
-                    code: .ownerUnavailable,
-                    message: "request owner is unavailable")),
-            requestID: requestID,
-            to: connection)
-    }
-
+    /// Send `response` without blocking; whether the client took it.
+    @discardableResult
     private func respond(
         _ response: ControlResponse,
         requestID: ControlRequestID,
-        to connection: PacketConnection
-    ) {
+        to connection: PacketConnection,
+        descriptors: [Int32] = []
+    ) -> Bool {
         let envelope = ControlResponseEnvelope(requestID: requestID, response: response)
-        guard let bytes = try? ControlCoding.packet(envelope) else { return }
-        try? connection.send(bytes)
+        guard let bytes = try? ControlCoding.packet(envelope) else { return false }
+        return (try? connection.send(bytes, descriptors: descriptors)) != nil
     }
 
     private static func validateSocketDirectory(_ path: String) throws {

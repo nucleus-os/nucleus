@@ -257,7 +257,7 @@ The compositor's contracts to clients:
 
 The configuration service, which the session process hosts, is the only reader/writer of the user desktop JSON document. It validates `NucleusConfiguration` and publishes typed render-server and shell projections with epoch/generation identity. Invalid reloads preserve the last valid generation.
 
-The session process also serves the control socket that `nucleus msg` connects to. It accepts only the user's own user ID, answers configuration requests from the hosted configuration, and forwards render-server requests over its channel to the current compositor. Replacing the configuration requires the elevated capability the session grants the shell, presented as a descriptor and compared by identity.
+The session process also serves the control socket that `nucleus msg` connects to, at `control.sock` in the session's runtime directory. It accepts only the user's own user ID, answers configuration requests from the hosted configuration, and forwards the compositor's requests (outputs, bindings, actions, windows, frames, and captures) over its channel to the current compositor as the same `ControlRequest` values, keyed by request ID. A `watch` keeps its connection and streams the compositor's events, each tagged with the presentation that shows it. Neither the session nor the compositor ever blocks on a reader: a watcher that falls behind is ended with `watchOverflow`, and a replaced compositor ends every stream with `ownerRestarted`. A capture's pixels travel as a sealed memfd. Replacing the configuration requires the elevated capability the session grants the shell, presented as a descriptor and compared by identity.
 
 ## Product identity
 

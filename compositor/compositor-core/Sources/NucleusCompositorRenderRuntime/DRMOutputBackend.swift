@@ -5,7 +5,7 @@ package import NucleusCompositorServer
 internal import NucleusLayers
 import NucleusRenderHost
 package import NucleusRenderModel
-internal import NucleusRenderer
+package import NucleusRenderer
 import Tracy
 
 // The DRM output backend: brings up the Swift render path over a DRM master fd,
@@ -132,6 +132,31 @@ package final class DRMOutputBackend: OutputBackend {
 
     /// Drain pending DRM events (page-flip completions) on the master fd. Called
     /// from the reactor's DRM-readiness handler.
+    /// Capture `outputID`'s latest composited frame as BGRA pixels, through
+    /// `completion`. False, without calling it, when no renderer is up or the
+    /// capture cannot start.
+    package func captureComposited(
+        outputID: UInt64, completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
+    ) -> Bool {
+        presenter?.renderer.beginCaptureOutputBGRA(outputID: outputID, completion: completion)
+            != nil
+    }
+
+    /// Capture what the display controller scans out of `outputID`'s next
+    /// frame, through `completion`. False, without calling it, when the output
+    /// has no writeback connector.
+    package func captureScannedOut(
+        outputID: UInt64, completion: @escaping @MainActor (WritebackFrame?) -> Void
+    ) -> Bool {
+        presenter?.captureNextScannedOutFrame(outputID: outputID, completion: completion) ?? false
+    }
+
+    /// The out-fences of writebacks still being written, for the loop to wait
+    /// on; ``handleDrmEvents()`` completes each once it is readable.
+    package var pendingWritebackFences: [Int32] {
+        presenter?.pendingWritebackFences ?? []
+    }
+
     package func handleDrmEvents() {
         presenter?.handleDrmEvents()
     }

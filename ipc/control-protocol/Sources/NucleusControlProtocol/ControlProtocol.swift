@@ -68,11 +68,21 @@ package enum ControlRequest: Codable, Equatable, Sendable {
     case exportConfiguration
     case outputs
     case binds
+    /// Every window in the compositor's model.
+    case windows
+    /// Each output's presentation record.
+    case frames
+    /// Stream events on this connection until either end closes it.
+    case watch(ControlWatch)
+    /// One output's next frame, from the source named.
+    case capture(ControlCaptureRequest)
 
     private enum CodingKeys: String, CodingKey {
         case request
         case action
         case source
+        case watch
+        case capture
     }
 
     package init(from decoder: any Decoder) throws {
@@ -91,6 +101,11 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case "export-configuration": self = .exportConfiguration
         case "outputs": self = .outputs
         case "binds": self = .binds
+        case "windows": self = .windows
+        case "frames": self = .frames
+        case "watch": self = .watch(try container.decode(ControlWatch.self, forKey: .watch))
+        case "capture":
+            self = .capture(try container.decode(ControlCaptureRequest.self, forKey: .capture))
         case "action":
             self = .action(
                 try container.decode(BindAction.self, forKey: .action))
@@ -123,6 +138,16 @@ package enum ControlRequest: Codable, Equatable, Sendable {
             try container.encode("outputs", forKey: .request)
         case .binds:
             try container.encode("binds", forKey: .request)
+        case .windows:
+            try container.encode("windows", forKey: .request)
+        case .frames:
+            try container.encode("frames", forKey: .request)
+        case .watch(let watch):
+            try container.encode("watch", forKey: .request)
+            try container.encode(watch, forKey: .watch)
+        case .capture(let capture):
+            try container.encode("capture", forKey: .request)
+            try container.encode(capture, forKey: .capture)
         case .action(let action):
             try container.encode("action", forKey: .request)
             try container.encode(action, forKey: .action)
@@ -180,9 +205,14 @@ package enum ControlErrorCode: String, Codable, Equatable, Sendable {
     case rejected
     case internalTransport
     case unsupportedVersion
+    /// A `watch` reader stopped keeping up, or the compositor lost events it
+    /// could not send: the stream ends rather than stall the session.
+    case watchOverflow
+    /// The compositor that served the stream exited.
+    case ownerRestarted
 }
 
-package struct ControlFailure: Codable, Equatable, Sendable {
+package struct ControlFailure: Error, Codable, Equatable, Sendable {
     package var code: ControlErrorCode
     package var message: String
 
@@ -274,6 +304,12 @@ package enum ControlResponse: Codable, Equatable, Sendable {
     case validation([String])
     case outputs(ControlOutputSnapshot)
     case binds(ControlBindingSnapshot)
+    case windows([ControlWindow])
+    case frames([ControlOutputFrames])
+    /// The `watch` stream started; events follow on the connection.
+    case watching
+    case event(ControlEvent)
+    case capture(ControlCapture)
     case error(ControlFailure)
 
     private enum CodingKeys: String, CodingKey {
@@ -283,6 +319,10 @@ package enum ControlResponse: Codable, Equatable, Sendable {
         case diagnostics
         case outputs
         case binds
+        case windows
+        case frames
+        case event
+        case capture
         case errorCode
         case message
     }
@@ -314,6 +354,15 @@ package enum ControlResponse: Codable, Equatable, Sendable {
             self = .binds(
                 try container.decode(
                     ControlBindingSnapshot.self, forKey: .binds))
+        case "windows":
+            self = .windows(try container.decode([ControlWindow].self, forKey: .windows))
+        case "frames":
+            self = .frames(try container.decode([ControlOutputFrames].self, forKey: .frames))
+        case "watching": self = .watching
+        case "event":
+            self = .event(try container.decode(ControlEvent.self, forKey: .event))
+        case "capture":
+            self = .capture(try container.decode(ControlCapture.self, forKey: .capture))
         case "error":
             self = .error(
                 ControlFailure(
@@ -351,6 +400,20 @@ package enum ControlResponse: Codable, Equatable, Sendable {
         case .binds(let value):
             try container.encode("binds", forKey: .response)
             try container.encode(value, forKey: .binds)
+        case .windows(let value):
+            try container.encode("windows", forKey: .response)
+            try container.encode(value, forKey: .windows)
+        case .frames(let value):
+            try container.encode("frames", forKey: .response)
+            try container.encode(value, forKey: .frames)
+        case .watching:
+            try container.encode("watching", forKey: .response)
+        case .event(let value):
+            try container.encode("event", forKey: .response)
+            try container.encode(value, forKey: .event)
+        case .capture(let value):
+            try container.encode("capture", forKey: .response)
+            try container.encode(value, forKey: .capture)
         case .error(let failure):
             try container.encode("error", forKey: .response)
             try container.encode(failure.code, forKey: .errorCode)

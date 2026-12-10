@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 import NucleusConfigService
+import NucleusControlProtocol
 import NucleusControlService
 import NucleusDiagnostics
 import NucleusIPCTransport
@@ -261,7 +262,7 @@ package final class SessionSupervisor {
                 configuration: configurationHost,
                 elevatedCapability: elevatedPair.0)
             self.controlHost = controlHost
-            controlHost.attachRenderServer(renderControlPair.0)
+            controlHost.attachCompositor(renderControlPair.0)
 
             var compositor = try spawn(
                 role: .compositor,
@@ -276,7 +277,7 @@ package final class SessionSupervisor {
                         source: renderControlPair.1,
                         target: Self.renderServerControlDescriptor,
                         argument:
-                            RenderServerControlChannel.descriptorArgument),
+                            CompositorControlChannel.descriptorArgument),
                     InheritedDescriptor(
                         source: shellPolicyAttachmentPair.0,
                         target:
@@ -324,7 +325,7 @@ package final class SessionSupervisor {
                         configurationHost.attach(
                             .shellSubscriber, descriptor: shellConfigPair.0)
                         let controlPair = try SessionChannel.socketPair()
-                        controlHost.attachRenderServer(controlPair.0)
+                        controlHost.attachCompositor(controlPair.0)
                         let attachmentPair = try SessionChannel.socketPair()
                         shellPolicyAttachments = ShellPolicyAttachmentChannel(
                             owning: attachmentPair.1)
@@ -342,7 +343,7 @@ package final class SessionSupervisor {
                                     source: controlPair.1,
                                     target: Self.renderServerControlDescriptor,
                                     argument:
-                                        RenderServerControlChannel
+                                        CompositorControlChannel
                                         .descriptorArgument),
                                 InheritedDescriptor(
                                     source: attachmentPair.0,

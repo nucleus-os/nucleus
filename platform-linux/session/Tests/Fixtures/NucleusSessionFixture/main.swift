@@ -2,6 +2,8 @@ import Dispatch
 import Foundation
 import Glibc
 import NucleusControlClient
+import NucleusControlProtocol
+import NucleusFoundation
 import NucleusIPCTransport
 import NucleusSessionProtocol
 
@@ -121,80 +123,17 @@ private func run() throws -> Int32 {
     }
     try configurationChannel.acknowledge(publication)
     if role == .compositor {
-        let controlChannel = try RenderServerControlChannel.inherited()
-        let ownerEpoch = RenderServerEpoch(high: 10, low: 20)
+        let controlChannel = try CompositorControlChannel.inherited()
         try controlChannel.send(
-            RenderServerControlPublication(
-                result: .ready,
-                ownerEpoch: ownerEpoch,
-                configurationEpoch: publication.epoch,
-                appliedConfigurationGeneration: publication.generation,
-                version: "fixture-render-server 1"))
+            CompositorControlOutbound.ready(
+                version: "fixture-render-server 1",
+                appliedConfigurationGeneration: publication.generation.rawValue))
+        let binds = ControlBindingSnapshot(
+            binds: publication.renderServerConfiguration?.binds ?? [],
+            appliedConfigurationGeneration: publication.generation.rawValue)
+        let generation = publication.generation.rawValue
         DispatchQueue.global().async {
-            while true {
-                let request: RenderServerControlRequestEnvelope
-                do {
-                    request = try controlChannel.receive(
-                        RenderServerControlRequestEnvelope.self)
-                } catch {
-                    let message = "fixture owner receive failed: \(error)\n"
-                    _ = message.withCString {
-                        unsafe write(STDERR_FILENO, $0, strlen($0))
-                    }
-                    return
-                }
-                let response: RenderServerControlPublication
-                switch request.request {
-                case .version:
-                    response = RenderServerControlPublication(
-                        requestID: request.requestID,
-                        result: .completed,
-                        ownerEpoch: ownerEpoch,
-                        configurationEpoch: publication.epoch,
-                        appliedConfigurationGeneration:
-                            publication.generation,
-                        version: "fixture-render-server 1")
-                case .outputs:
-                    response = RenderServerControlPublication(
-                        requestID: request.requestID,
-                        result: .completed,
-                        ownerEpoch: ownerEpoch,
-                        configurationEpoch: publication.epoch,
-                        appliedConfigurationGeneration:
-                            publication.generation,
-                        outputs: [
-                            RenderServerOutputSnapshot(
-                                id: 1,
-                                name: "fixture-output",
-                                width: 1920,
-                                height: 1080,
-                                refreshMillihertz: 60_000,
-                                scale: 1,
-                                x: 0,
-                                y: 0,
-                                enabled: true)
-                        ])
-                case .activeBindings:
-                    response = RenderServerControlPublication(
-                        requestID: request.requestID,
-                        result: .completed,
-                        ownerEpoch: ownerEpoch,
-                        configurationEpoch: publication.epoch,
-                        appliedConfigurationGeneration:
-                            publication.generation,
-                        activeBindings:
-                            publication.renderServerConfiguration?.binds)
-                case .action:
-                    response = RenderServerControlPublication(
-                        requestID: request.requestID,
-                        result: .completed,
-                        ownerEpoch: ownerEpoch,
-                        configurationEpoch: publication.epoch,
-                        appliedConfigurationGeneration:
-                            publication.generation)
-                }
-                try? controlChannel.send(response)
-            }
+            serveFixtureControl(controlChannel, binds: binds, generation: generation)
         }
     }
     try writeText(
@@ -341,4 +280,152 @@ do {
         unsafe write(STDERR_FILENO, $0, strlen($0))
     }
     exit(70)
+}
+
+/// The fixture compositor's end of the control channel: one fixed window and
+/// output, a 2x1 capture, and, while watched, the window's mapping followed by
+/// frames as fast as the session takes them.
+private func serveFixtureControl(
+    _ channel: CompositorControlChannel, binds: ControlBindingSnapshot, generation: UInt64
+) {
+    let output = OutputID(rawValue: 1)
+    let window = ControlWindow(
+        id: 7, appId: "fixture.window", title: "Fixture", processId: getpid(),
+        frame: ControlRect(x: 10, y: 20, width: 300, height: 200), output: output,
+        workspace: 1, focused: true, minimized: false, maximized: false, fullscreen: false,
+        animating: false)
+    let watching = FixtureWatch()
+    let sendLock = NSLock()
+    @Sendable func send(_ message: CompositorControlOutbound, descriptors: [Int32] = []) {
+        sendLock.withLock {
+            do {
+                try channel.send(message, descriptors: descriptors)
+            } catch {
+                fixtureError("fixture owner send failed: \(error)")
+            }
+        }
+    }
+    while true {
+        let message: CompositorControlInbound
+        do {
+            message = try channel.receive(CompositorControlInbound.self).value
+        } catch {
+            fixtureError("fixture owner receive failed: \(error)")
+            return
+        }
+        switch message {
+        case .subscribe(let watch):
+            let started = watching.replace(with: watch) == nil && watch != nil
+            guard started else { continue }
+            DispatchQueue.global().async {
+                send(.events([ControlEvent(kind: .windowMapped, window: window, output: output)]))
+                var sequence: UInt64 = 0
+                while let watch = watching.current, watch.framesPerSecond > 0 {
+                    var events: [ControlEvent] = []
+                    for _ in 0..<64 {
+                        sequence += 1
+                        events.append(
+                            ControlEvent(
+                                kind: .framePresented, output: output,
+                                presentation: ControlPresentation(
+                                    output: output, sequence: sequence,
+                                    presentationNanoseconds: sequence * 1_000_000_000)))
+                    }
+                    send(.events(events))
+                }
+            }
+        case .request(let id, let request):
+            switch request {
+            case .outputs:
+                send(
+                    .response(
+                        id: id,
+                        .outputs(
+                            ControlOutputSnapshot(
+                                outputs: [
+                                    ControlOutput(
+                                        id: output, name: "fixture-output", width: 1920,
+                                        height: 1080,
+                                        refreshMillihertz: 60_000, scale: 1, x: 0, y: 0,
+                                        enabled: true)
+                                ],
+                                appliedConfigurationGeneration: generation))))
+            case .binds:
+                send(.response(id: id, .binds(binds)))
+            case .windows:
+                send(.response(id: id, .windows([window])))
+            case .frames:
+                send(
+                    .response(
+                        id: id,
+                        .frames([
+                            ControlOutputFrames(
+                                output: output, name: "fixture-output",
+                                latest: ControlPresentation(
+                                    output: output, sequence: 3, presentationNanoseconds: 50_000_000
+                                ),
+                                refreshNanoseconds: 16_666_667, variableRefresh: false,
+                                directScanout: false, presentedFrames: 3, missedDeadlines: 0)
+                        ])))
+            case .capture(let capture):
+                guard capture.output == output else {
+                    send(
+                        .response(
+                            id: id,
+                            .error(
+                                ControlFailure(code: .rejected, message: "no such output"))))
+                    continue
+                }
+                // One red and one blue pixel, stored B, G, R, A.
+                let pixels: [UInt8] = [0, 0, 255, 255, 255, 0, 0, 255]
+                var template = Array("/tmp/nucleus-fixture-capture-XXXXXX".utf8CString)
+                let memory = template.withUnsafeMutableBufferPointer {
+                    unsafe mkstemp($0.baseAddress!)
+                }
+                _ = template.withUnsafeBufferPointer { unsafe unlink($0.baseAddress!) }
+                _ = pixels.withUnsafeBytes { unsafe write(memory, $0.baseAddress, $0.count) }
+                send(
+                    .response(
+                        id: id,
+                        .capture(
+                            ControlCapture(
+                                output: output, source: capture.source, width: 2, height: 1,
+                                stride: 8,
+                                format: capture.source == .composited ? "ARGB8888" : "XRGB8888"))),
+                    descriptors: [memory])
+                close(memory)
+            case .action:
+                send(.response(id: id, .completed))
+            default:
+                send(
+                    .response(
+                        id: id,
+                        .error(
+                            ControlFailure(
+                                code: .invalidRequest, message: "fixture does not answer"))))
+            }
+        }
+    }
+}
+
+private func fixtureError(_ message: String) {
+    _ = (message + "\n").withCString {
+        unsafe write(STDERR_FILENO, $0, strlen($0))
+    }
+}
+
+/// What the session's watchers want, shared with the thread that sends frames.
+private final class FixtureWatch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var watch: ControlWatch?
+
+    var current: ControlWatch? { lock.withLock { watch } }
+
+    /// Set the watch, returning the previous one.
+    func replace(with new: ControlWatch?) -> ControlWatch? {
+        lock.withLock {
+            defer { watch = new }
+            return watch
+        }
+    }
 }

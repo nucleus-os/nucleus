@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phases 1 and 2 are complete and Phase 3 is next.
+Status: active. Phases 1 through 3 are complete and Phase 4 is next.
 
 ## Invariant
 
@@ -166,47 +166,71 @@ Gate evidence, on the RTX 4070 Ti:
 
 ## Phase 3: Observe the session through the control socket
 
-The control protocol serves what a window manager's own tools serve, so a
-test, `nucleus msg`, and any user script read the same state:
+Complete. The control protocol serves what a window manager's own tools serve,
+so a test, `nucleus msg`, and any user script read the same state. The request
+and response types live once in `NucleusControlProtocol`, and the supervisor
+and compositor exchange those same `ControlRequest` and `ControlResponse`
+values over their channel, keyed by request ID, so many requests are in
+flight at once. The separate owner-control vocabulary is deleted.
 
-- **`windows`:** for each window:
-  - its ID, app ID, title, and process;
-  - its model frame, its output, and its workspace;
-  - its focus, minimized, and fullscreen state.
+- **`windows`:** for each window, back to front:
+  - its ID, app ID, title, and client process (from the Wayland client's
+    socket credentials);
+  - its model frame (where it rests, which input targets), its output, and
+    its workspace;
+  - whether it is focused, minimized, maximized, fullscreen, or animating.
 - **`frames`:** for each output:
-  - the latest presentation's sequence, time, and refresh;
-  - whether the flip was hardware-timestamped or a scanout bypass;
-  - the count of missed deadlines since the output appeared.
-- **`watch`:** a stream of events, each tagged with the presentation sequence
-  that shows it:
+  - the latest presentation's sequence and time, and the refresh interval;
+  - whether that flip was variable-refresh and whether it scanned a client
+    buffer out directly (DRM timestamps are always the hardware's);
+  - the frames presented and the deadlines missed since the output appeared.
+- **`watch`:** a stream of events:
   - window mapped, closed, moved, resized, and focused;
   - motion started and settled;
   - output added and removed;
-  - frame presented, at the rate a request asks.
+  - frame presented, at most at the rate the request asks, per output.
 
-  A test waits on these events and never sleeps on wall-clock guesses.
-- **`capture`:** an output's pixels, through one of two sources:
-  - the composited frame, through the same path `ext-image-copy-capture`
-    serves;
-  - the display controller's writeback, where the device has a writeback
-    connector. The output owner attaches it to its next commit, so the capture
-    proves what was scanned out, plane offload included. It is a production
-    diagnostic, the evidence the color plan's display-pipeline phases cite.
-    Phase 2's presenter capture serves it; the runtime watches its out-fence
-    with its reactor.
+  A model change waits for the next presentation on its window's output (on
+  any output when it has none) and carries that presentation, so a reader can
+  capture the frame showing it. A change no frame shows is released untagged
+  once every output is idle. The compositor drains model changes every loop
+  turn, so input and control actions reach watchers on the turn that made
+  them. Its sends never block: when the supervisor's channel is full the
+  compositor drops the batch, says so, and every stream ends with
+  `watchOverflow`. The supervisor ends a watcher that falls behind with
+  `watchOverflow`, sent once its socket drains, and ends every stream with
+  `ownerRestarted` when the compositor is replaced.
+- **`capture`:** an output's pixels in a sealed memfd, from one of two
+  sources:
+  - `composited`: the compositor's latest frame, through the readback that
+    serves `ext-image-copy-capture`;
+  - `writeback`: what the display controller scans out of the next frame,
+    plane offload included, through Phase 2's presenter capture. The
+    compositor's reactor waits on the writeback's out-fence.
 
   vkms composes a writeback on the CPU in about 150 ms, so a test captures a
   settled frame through writeback and checks motion frame by frame through
-  `frames` and the composited capture.
+  `frames`, `watch`, and the composited capture.
+- **Authorization:** the socket's owner-only directory and same-user peer
+  check cover every request; only replacing the configuration takes the
+  shell's elevated capability.
+- **`nucleus msg`:** `windows`, `frames`, and `outputs` print text or `--json`;
+  `watch [--frames N] [--json]` streams events until the session ends the
+  stream; `capture <output> <file> [--source composited|writeback]` writes a
+  PPM.
 
-`nucleus msg` prints each as text and JSON. The request and response types
-stay in `NucleusControlProtocol`, shared by both ends; a test decodes them
-directly.
-
-Gate: `nucleus msg windows`, `frames`, `watch`, and `capture` work against a
-`collider run` session, and protocol tests cover each request, its
-authorization, and a slow `watch` reader. A reader that falls behind is
-disconnected with an error, never allowed to stall the compositor.
+Gate evidence:
+- `NucleusLinuxSessionTests` runs the real supervisor and `nucleus msg`
+  against the fixture compositor: every request routes and answers, a
+  capture's memfd arrives intact and `nucleus msg capture` writes it as PPM,
+  a watch streams, and a watcher that stops reading is ended with
+  `watchOverflow` while the session keeps answering other clients.
+- `DesktopObservationTests` maps a real client's window on the desktop over
+  the virtual backend: the window is listed with its process, its mapping
+  event carries the presentation that showed it, and closing it reports the
+  window closed.
+- Against a running session the requests are exercised by Phase 4's harness,
+  which drives `nucleus session` on vkms.
 
 ## Phase 4: The KMS lane and its harness
 
