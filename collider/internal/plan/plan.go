@@ -810,7 +810,10 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if err != nil {
 		return result, err
 	}
-	if len(differences) > 0 {
+	// What reaches here unpublished with a differing host is a CI job
+	// planning before it installs the declared toolchains: it reports what
+	// it would execute. Only publishing and reproducing need them now.
+	if len(differences) > 0 && (p.Publish || expected != nil) {
 		return result, fmt.Errorf("this host differs from collider/roles.json, so its results cannot be published or compared:\n  %s", strings.Join(differences, "\n  "))
 	}
 	return p.produce(ctx, t, inputs, result, expected)

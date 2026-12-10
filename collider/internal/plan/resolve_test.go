@@ -87,6 +87,16 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	if hit, err := withPublished(Options{Expect: map[string]string{}}); err != nil || hit.State != StateHit || hit.Local || executions != 1 {
 		t.Fatalf("a CI job planning before its toolchain install: %+v, %v, %d executions", hit, err, executions)
 	}
+	// Before installing, a CI job reports what it would execute.
+	{
+		p := testPlanner(t, root, baseline, role.Linux, Options{Expect: map[string]string{}, DryRun: true})
+		p.observe = func(_ context.Context, _ task.Task, declared map[string]string) (map[string]string, []string, error) {
+			return declared, []string{"swift: declared 6.4.3, this host has none"}, nil
+		}
+		if pending, err := p.resolve(context.Background(), recipe); err != nil || pending.State != StatePending || pending.Local {
+			t.Fatalf("a CI job planning before its toolchain install: %+v, %v", pending, err)
+		}
+	}
 	executions = 0
 	if err := os.RemoveAll(os.Getenv("XDG_CACHE_HOME")); err != nil {
 		t.Fatal(err)
