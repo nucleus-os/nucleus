@@ -65,7 +65,7 @@ final class CompositorRuntime {
     let server: NucleusCompositorServer
     let windowManager: WindowManager
     let waylandRuntime: WaylandRuntime
-    let renderRuntime: RenderRuntime
+    let drmBackend: DRMOutputBackend
     let frameDemand: DisplayFrameDemand
     let policyServices: CompositorPolicyServices
     var readinessReporter: SessionReadinessReporter?
@@ -106,7 +106,7 @@ final class CompositorRuntime {
         defaultScale: outputScale,
         server: server,
         windowManager: windowManager,
-        renderRuntime: renderRuntime,
+        backend: drmBackend,
         frameDemand: frameDemand,
         waylandRuntime: waylandRuntime)
 
@@ -161,7 +161,7 @@ final class CompositorRuntime {
             windowManager: windowManager,
             diagnostics: WaylandRuntimeDiagnostics(
                 traceProtocolEffects: configuration.traceProtocol))
-        let renderRuntime = RenderRuntime(server: server)
+        let drmBackend = DRMOutputBackend(server: server)
         let policyServices = CompositorPolicyServices(
             server: server,
             windowManager: windowManager,
@@ -170,11 +170,11 @@ final class CompositorRuntime {
             configurationGeneration: configurationGeneration)
         let frameDemand = DisplayFrameDemand(
             server: server,
-            renderRuntime: renderRuntime)
+            store: retainedStore)
         self.server = server
         self.windowManager = windowManager
         self.waylandRuntime = waylandRuntime
-        self.renderRuntime = renderRuntime
+        self.drmBackend = drmBackend
         self.policyServices = policyServices
         self.frameDemand = frameDemand
         self.windowSceneAuthor = WindowSceneAuthor {
@@ -225,7 +225,7 @@ final class CompositorRuntime {
 
     func sessionResume() -> Bool {
         let resumed =
-            renderRuntime.resumeSession()
+            drmBackend.resumeSession()
             && outputTopology.reconcile(forceReattach: true)
         retirement.noteResume(succeeded: resumed)
         guard resumed else {
@@ -247,7 +247,7 @@ final class CompositorRuntime {
             display.suspendRedraws()
         }
         switch retirement.applyPauseResult(
-            renderRuntime.pauseSession(),
+            drmBackend.pauseSession(),
             nowNanoseconds: Self.monotonicNowNs())
         {
         case .acknowledge(let cleanlyRetired):
@@ -264,7 +264,7 @@ final class CompositorRuntime {
         let now = Self.monotonicNowNs()
         guard retirement.pauseRetryIsDue(at: now) else { return }
         switch retirement.applyPauseResult(
-            renderRuntime.pauseSession(), nowNanoseconds: now)
+            drmBackend.pauseSession(), nowNanoseconds: now)
         {
         case .waiting:
             return
@@ -439,7 +439,7 @@ final class CompositorRuntime {
                     }
                 }
                 switch retirement.applyShutdownResult(
-                    renderRuntime.prepareShutdown(),
+                    drmBackend.prepareShutdown(),
                     nowNanoseconds: now)
                 {
                 case .readyToExit(let disposition):
@@ -495,15 +495,15 @@ final class CompositorRuntime {
                     }
                 }
                 if !dueDisplays.isEmpty {
-                    renderRuntime.setLockComposition(
+                    drmBackend.setLockComposition(
                         waylandRuntime.sessionLockComposition())
                     let facts = waylandRuntime.scanoutFacts()
-                    renderRuntime.setScanoutCandidates(scanoutCandidates(facts))
+                    drmBackend.setScanoutCandidates(scanoutCandidates(facts))
                     waylandRuntime.refreshDmabufScanoutCandidates(facts)
                     let cursorModel = server.cursor
                     if cursorModel.generation != lastCursorGeneration {
                         lastCursorGeneration = cursorModel.generation
-                        renderRuntime.setCursorImage(
+                        drmBackend.setCursorImage(
                             pixels: cursorModel.pixels,
                             width: cursorModel.width,
                             height: cursorModel.height,
@@ -511,9 +511,9 @@ final class CompositorRuntime {
                             hotspotY: cursorModel.hotSpotY)
                     }
                     let events = server.events
-                    renderRuntime.setCursorPosition(
+                    drmBackend.setCursorPosition(
                         x: events.cursorX, y: events.cursorY)
-                    let submitted = renderRuntime.renderOutputs(
+                    let submitted = drmBackend.renderOutputs(
                         presentations)
                     if configuration.traceDrmDemand {
                         logRuntime(
@@ -683,7 +683,7 @@ final class CompositorRuntime {
                 return
             }
             if result.isReadable {
-                renderRuntime.handleDrmEvents()
+                drmBackend.handleDrmEvents()
                 if !paused && !exitRequested {
                     _ = outputTopology.continuePendingReconcile()
                 }

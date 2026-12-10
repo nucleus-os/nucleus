@@ -8,9 +8,10 @@ package import NucleusRenderModel
 internal import NucleusRenderer
 import Tracy
 
-// The executable-owned render-runtime owner: brings up the Swift render path over a
-// DRM master fd, drives per-frame rendering, and routes client-buffer uploads,
-// DRM events, and session pause/resume into the shared retained tree.
+// The DRM output backend: brings up the Swift render path over a DRM master fd,
+// discovers, attaches, and retires connectors, drives per-frame rendering, and
+// routes client-buffer uploads, DRM events, and session pause/resume into the
+// shared retained tree.
 //
 // The Swift-authoritative DRM primary-node session (`DrmSession`) was cleaved out
 // of this file into the compositor package's `NucleusCompositorRenderSession`
@@ -22,27 +23,11 @@ import Tracy
 // the compositor's single main-loop thread alongside the commit sink and tree.
 
 @MainActor
-package final class RenderRuntime {
-    package struct OutputInfo: Sendable, Equatable {
-        package let topologyGeneration: UInt64
-        package let id: UInt64
-        package let pixelWidth: UInt32
-        package let pixelHeight: UInt32
-        package let refreshMhz: Int32
-        package let physicalWidthMM: Int32
-        package let physicalHeightMM: Int32
-        package let crtcID: UInt32
-        package let primaryPlaneID: UInt32
-        package let cursorPlaneID: UInt32
-    }
-    package struct OutputTopologyProposal: Sendable, Equatable {
-        package let generation: UInt64
-        package let outputs: [OutputInfo]
-    }
+package final class DRMOutputBackend: OutputBackend {
     private unowned let server: NucleusCompositorServer
     private var renderer: DRMScanoutPresenter?
-    private weak var retainedStore: RetainedTreeStore?
     private var telemetryCorrelator = PresentationTelemetryCorrelator()
+    package weak var presentationSink: (any OutputPresentationSink)?
 
     package init(server: NucleusCompositorServer) {
         self.server = server
@@ -74,8 +59,8 @@ package final class RenderRuntime {
         telemetryCorrelator = PresentationTelemetryCorrelator()
         runtime.dmabufMainDevice = dmabufMainDevice
         renderer = runtime
-        retainedStore = store
         server.renderService = runtime
+        installPresentationReports(runtime)
         return true
     }
 
@@ -85,8 +70,8 @@ package final class RenderRuntime {
     }
 
     /// Discover and globally allocate every connected DRM output without changing
-    /// live KMS bindings. The composition root applies the returned proposal.
-    package func proposeOutputTopology() -> OutputTopologyProposal? {
+    /// live KMS bindings. The output topology owner applies the returned proposal.
+    package func proposeTopology() -> OutputTopologyProposal? {
         guard let proposal = renderer?.proposeConnectedOutputTopology() else {
             return nil
         }
@@ -104,13 +89,7 @@ package final class RenderRuntime {
     }
 
     /// Apply one member of the current topology proposal.
-    package func applyProposedOutput(
-        _ output: OutputInfo,
-        logicalX: Double, logicalY: Double,
-        logicalWidth: Double, logicalHeight: Double,
-        fractionalScale: Double,
-        adaptiveSync: Bool? = nil
-    ) -> Bool {
+    package func attach(_ output: OutputInfo, _ attachment: OutputAttachment) -> Bool {
         renderer?.applyProposedOutput(
             RendererOutputInfo(
                 topologyGeneration: output.topologyGeneration,
@@ -123,10 +102,10 @@ package final class RenderRuntime {
                 crtcID: output.crtcID,
                 primaryPlaneID: output.primaryPlaneID,
                 cursorPlaneID: output.cursorPlaneID),
-            logicalX: logicalX, logicalY: logicalY,
-            logicalWidth: logicalWidth, logicalHeight: logicalHeight,
-            fractionalScale: fractionalScale,
-            adaptiveSync: adaptiveSync) ?? false
+            logicalX: attachment.logicalX, logicalY: attachment.logicalY,
+            logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
+            fractionalScale: attachment.fractionalScale,
+            adaptiveSync: attachment.adaptiveSync) ?? false
     }
 
     /// Whether an output is currently set to drive variable refresh.
@@ -134,23 +113,11 @@ package final class RenderRuntime {
         renderer?.adaptiveSyncEnabled(outputID: outputID) ?? false
     }
 
-    @discardableResult
-    package func retireOutput(
-        _ outputID: UInt64
-    ) -> RendererRetirementResult {
-        renderer?.retireOutput(outputID) ?? .complete
-    }
-
-    @discardableResult
-    package func retireOutputs(
-        _ outputIDs: Set<UInt64>
-    ) -> RendererRetirementResult {
+    package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
         renderer?.retireOutputs(outputIDs) ?? .complete
     }
 
-    package func commitProposedTopology(
-        generation: UInt64, appliedOutputIDs: Set<UInt64>
-    ) {
+    package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) {
         renderer?.commitProposedTopology(
             generation: generation, appliedOutputIDs: appliedOutputIDs)
     }
@@ -359,38 +326,10 @@ package final class RenderRuntime {
         }
     }
 
-    /// Install the present-report seam on the render backend: `submitted` fires per
-    /// output on an accepted scanout commit, `presented` on its page-flip completion
-    /// with the kernel flip timestamp (ns), vblank sequence, and whether the flip
-    /// was timed by variable refresh rather than the mode's fixed rate. The composition root wires
-    /// these to the output's `DisplayLink` present-id accounting, the session-lock
-    /// present ack, and the client frame/feedback tick. Call after `bringUp`.
-    package func installPresentReport(
-        submitted:
-            @escaping @MainActor (
-                _ outputID: UInt64,
-                _ outputGeneration: UInt64,
-                _ submissionID: UInt64,
-                _ sampledIOSurfaceIDs: [UInt64],
-                _ directScanout: Bool
-            ) -> Void,
-        presented:
-            @escaping @MainActor (
-                _ outputID: UInt64,
-                _ outputGeneration: UInt64,
-                _ submissionID: UInt64,
-                _ presentationNs: UInt64,
-                _ sequence: UInt64,
-                _ variableRefresh: Bool
-            ) -> Void,
-        discarded:
-            @escaping @MainActor (
-                _ outputID: UInt64,
-                _ outputGeneration: UInt64,
-                _ submissionID: UInt64
-            ) -> Void
-    ) {
-        renderer?.onOutputSubmitted = {
+    /// Route the presenter's scanout submissions, page flips, and discarded
+    /// flips to the presentation sink, folding renderer telemetry on the way.
+    private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
+        runtime.onOutputSubmitted = {
             [weak self]
             outputID, outputGeneration, submissionID, frameSerial,
             acceptedNs, sampledIOSurfaceIDs in
@@ -404,11 +343,13 @@ package final class RenderRuntime {
             }
             // Direct scanout submits a client buffer with no composite
             // frame, so it carries frame serial zero.
-            submitted(
-                outputID, outputGeneration, submissionID,
-                sampledIOSurfaceIDs, frameSerial == 0)
+            self.presentationSink?.outputSubmitted(
+                OutputSubmission(
+                    outputID: outputID, outputGeneration: outputGeneration,
+                    submissionID: submissionID, sampledIOSurfaceIDs: sampledIOSurfaceIDs,
+                    directScanout: frameSerial == 0))
         }
-        renderer?.onOutputPresented = {
+        runtime.onOutputPresented = {
             [weak self]
             outputID, outputGeneration, submissionID, frameSerial,
             presentationNs, sequence, variableRefresh, fenceTelemetry in
@@ -420,17 +361,21 @@ package final class RenderRuntime {
             {
                 self.publishPresentedFrame(sample)
             }
-            presented(
-                outputID, outputGeneration, submissionID,
-                presentationNs, sequence, variableRefresh)
+            self.presentationSink?.outputPresented(
+                OutputPresentation(
+                    outputID: outputID, outputGeneration: outputGeneration,
+                    submissionID: submissionID, presentationNs: presentationNs,
+                    sequence: sequence, variableRefresh: variableRefresh))
         }
-        renderer?.onOutputPresentationDiscarded = {
+        runtime.onOutputPresentationDiscarded = {
             [weak self]
             outputID, outputGeneration, submissionID, frameSerial in
             guard let self else { return }
             self.telemetryCorrelator.discard(
                 outputID: outputID, frameSerial: frameSerial)
-            discarded(outputID, outputGeneration, submissionID)
+            self.presentationSink?.outputPresentationDiscarded(
+                outputID: outputID, outputGeneration: outputGeneration,
+                submissionID: submissionID)
         }
     }
 
@@ -471,20 +416,6 @@ package final class RenderRuntime {
         renderer?.setCursorPosition(x: x, y: y)
     }
 
-    /// Whether any layer in the authoritative Swift tree has an in-flight animation.
-    /// The frame-demand path reads this to keep driving frames while animations
-    /// advance.
-    package var hasActiveAnimations: Bool {
-        retainedStore?.hasActiveAnimations ?? false
-    }
-
-    /// Whether some output has yet to present the scene's latest values: an
-    /// animation that completed on one output's frame still has to reach the
-    /// others.
-    package var hasUnpresentedScene: Bool {
-        retainedStore?.presentDirty ?? false
-    }
-
     /// Tear down after every KMS output retired transactionally.
     package func shutdown() {
         server.renderService = nil
@@ -513,7 +444,6 @@ package final class RenderRuntime {
 
     private func clearRuntimeOwner() {
         renderer = nil
-        retainedStore = nil
         telemetryCorrelator = PresentationTelemetryCorrelator()
     }
 }

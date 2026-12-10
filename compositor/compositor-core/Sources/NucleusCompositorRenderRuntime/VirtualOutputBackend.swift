@@ -1,0 +1,213 @@
+package import NucleusCompositorRendererLinux
+package import NucleusRenderModel
+internal import NucleusRenderer
+internal import NucleusTypes
+
+/// Outputs declared from values, for tests and headless runs.
+///
+/// A test declares, changes, and removes outputs, and the output topology
+/// owner sees them through the same contract as connectors. Each frame the
+/// runtime submits samples exactly what its frame plan composes, with no
+/// render device: the backend reports the client surfaces that plan reads, so
+/// frame callbacks and presentation feedback follow what a frame shows. A
+/// submitted frame presents when the backend's clock reaches its target: a
+/// test steps the clock, a headless run drives it with monotonic time.
+@MainActor
+package final class VirtualOutputBackend: OutputBackend {
+    /// An output's hardware, as a test declares it.
+    package struct Output: Sendable, Equatable {
+        package var id: UInt64
+        package var pixelWidth: UInt32
+        package var pixelHeight: UInt32
+        package var refreshMhz: Int32
+        package var physicalWidthMM: Int32
+        package var physicalHeightMM: Int32
+
+        package init(
+            id: UInt64, pixelWidth: UInt32, pixelHeight: UInt32, refreshMhz: Int32 = 60_000,
+            physicalWidthMM: Int32 = 600, physicalHeightMM: Int32 = 340
+        ) {
+            self.id = id
+            self.pixelWidth = pixelWidth
+            self.pixelHeight = pixelHeight
+            self.refreshMhz = refreshMhz
+            self.physicalWidthMM = physicalWidthMM
+            self.physicalHeightMM = physicalHeightMM
+        }
+    }
+
+    private struct Attached {
+        var output: OutputInfo
+        var attachment: OutputAttachment
+        var generation: UInt64
+        /// The store revision this output last presented, nil before its
+        /// first frame.
+        var presentedRevision: UInt64?
+        /// The frame submitted and not yet presented: its id and target.
+        var inFlight: (submissionID: UInt64, targetNs: UInt64)?
+        var sequence: UInt64 = 0
+    }
+
+    package weak var presentationSink: (any OutputPresentationSink)?
+    private let store: RetainedTreeStore
+    private var declared: [UInt64: Output] = [:]
+    private var attached: [UInt64: Attached] = [:]
+    private var applied: Set<UInt64> = []
+    private var proposalGeneration: UInt64 = 0
+    private var outputGeneration: UInt64 = 0
+    private var nextSubmissionID: UInt64 = 1
+    private var lockComposition: [UInt64: Set<UInt32>]?
+
+    /// Outputs whose attach fails, as a connector that rejects its mode does.
+    package var failingAttaches: Set<UInt64> = []
+    /// What the next retirement reports; it then returns to `.complete`.
+    package var nextRetirement: RendererRetirementResult = .complete
+    /// The backend's clock, in nanoseconds on `CLOCK_MONOTONIC`.
+    package private(set) var nowNs: UInt64 = 0
+
+    /// - Parameter store: The retained tree whose frames this backend
+    ///   presents.
+    package init(store: RetainedTreeStore) {
+        self.store = store
+    }
+
+    // MARK: Declaring outputs
+
+    /// Connect `output`, or change the hardware of the connected output with
+    /// its id.
+    package func connect(_ output: Output) {
+        declared[output.id] = output
+    }
+
+    /// Disconnect the output with `id`.
+    package func disconnect(_ id: UInt64) {
+        declared[id] = nil
+    }
+
+    /// The ids of the outputs currently attached and committed.
+    package var appliedOutputIDs: Set<UInt64> { applied }
+
+    /// Where the output with `id` is attached, if it is.
+    package func attachment(of id: UInt64) -> OutputAttachment? {
+        attached[id]?.attachment
+    }
+
+    // MARK: OutputBackend
+
+    package func proposeTopology() -> OutputTopologyProposal? {
+        proposalGeneration &+= 1
+        return OutputTopologyProposal(
+            generation: proposalGeneration,
+            outputs: declared.values.sorted { $0.id < $1.id }.map { output in
+                // The CRTC follows the mode, as a KMS modeset does, so a mode
+                // change reads as a changed output.
+                OutputInfo(
+                    topologyGeneration: proposalGeneration, id: output.id,
+                    pixelWidth: output.pixelWidth, pixelHeight: output.pixelHeight,
+                    refreshMhz: output.refreshMhz,
+                    physicalWidthMM: output.physicalWidthMM,
+                    physicalHeightMM: output.physicalHeightMM,
+                    crtcID: UInt32(truncatingIfNeeded: output.id), primaryPlaneID: 1,
+                    cursorPlaneID: 2)
+            })
+    }
+
+    package func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult {
+        let result = nextRetirement
+        nextRetirement = .complete
+        guard case .complete = result else { return result }
+        for id in outputIDs.sorted() {
+            guard let output = attached.removeValue(forKey: id) else { continue }
+            applied.remove(id)
+            if let frame = output.inFlight {
+                presentationSink?.outputPresentationDiscarded(
+                    outputID: id, outputGeneration: output.generation,
+                    submissionID: frame.submissionID)
+            }
+        }
+        return .complete
+    }
+
+    package func attach(_ output: OutputInfo, _ attachment: OutputAttachment) -> Bool {
+        guard !failingAttaches.contains(output.id) else { return false }
+        outputGeneration &+= 1
+        attached[output.id] = Attached(
+            output: output, attachment: attachment, generation: outputGeneration)
+        return true
+    }
+
+    package func commit(generation _: UInt64, appliedOutputIDs: Set<UInt64>) {
+        applied = appliedOutputIDs.intersection(attached.keys)
+    }
+
+    package func adaptiveSyncEnabled(outputID: UInt64) -> Bool {
+        attached[outputID]?.attachment.adaptiveSync ?? false
+    }
+
+    package func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?) {
+        lockComposition = perOutput
+    }
+
+    package func renderOutputs(_ presentations: [UInt64: UInt64]) -> Bool {
+        var submitted = false
+        for (id, targetNs) in presentations.sorted(by: { $0.value < $1.value }) {
+            guard applied.contains(id), var output = attached[id], output.inFlight == nil
+            else { continue }
+            store.evaluateAnimations(atPresentationNs: targetNs)
+            guard output.presentedRevision != store.revision || lockComposition != nil
+            else { continue }
+            let attachment = output.attachment
+            let lockContexts = lockComposition.map {
+                Set(($0[id] ?? []).map { ContextID(raw: $0) })
+            }
+            let sampled = FrameSampling.clientSurfaceIDs(
+                tree: store.snapshot(),
+                outputID: id,
+                logicalRect: GlobalLogicalRect(
+                    x: attachment.logicalX, y: attachment.logicalY,
+                    width: attachment.logicalWidth, height: attachment.logicalHeight),
+                pixelSize: OutputPixelSize(
+                    width: output.output.pixelWidth, height: output.output.pixelHeight),
+                fractionalScale: attachment.fractionalScale,
+                lockContexts: lockContexts)
+            let submissionID = nextSubmissionID
+            nextSubmissionID &+= 1
+            output.inFlight = (submissionID, targetNs)
+            output.presentedRevision = store.revision
+            attached[id] = output
+            submitted = true
+            if applied.allSatisfy({ attached[$0]?.presentedRevision == store.revision }) {
+                store.markPresented()
+            }
+            presentationSink?.outputSubmitted(
+                OutputSubmission(
+                    outputID: id, outputGeneration: output.generation,
+                    submissionID: submissionID, sampledIOSurfaceIDs: sampled,
+                    directScanout: false))
+        }
+        return submitted
+    }
+
+    // MARK: The clock
+
+    /// Advance the clock to `nanoseconds`, presenting every submitted frame
+    /// whose target it reaches, at its target, earliest first.
+    package func advance(toNanoseconds nanoseconds: UInt64) {
+        nowNs = max(nowNs, nanoseconds)
+        let due = attached.compactMap { id, output -> (UInt64, UInt64)? in
+            guard let frame = output.inFlight, frame.targetNs <= nowNs else { return nil }
+            return (id, frame.targetNs)
+        }
+        for (id, targetNs) in due.sorted(by: { $0.1 < $1.1 }) {
+            guard var output = attached[id], let frame = output.inFlight else { continue }
+            output.inFlight = nil
+            output.sequence &+= 1
+            attached[id] = output
+            presentationSink?.outputPresented(
+                OutputPresentation(
+                    outputID: id, outputGeneration: output.generation,
+                    submissionID: frame.submissionID, presentationNs: targetNs,
+                    sequence: output.sequence, variableRefresh: false))
+        }
+    }
+}

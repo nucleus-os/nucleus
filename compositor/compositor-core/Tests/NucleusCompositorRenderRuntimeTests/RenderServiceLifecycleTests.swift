@@ -13,7 +13,7 @@ private struct LifecycleTestWakeSink: AsyncRenderWakeSink {
 @MainActor
 @Test func failedRendererBringupDoesNotInstallRenderService() {
     let server = NucleusCompositorServer()
-    let runtime = RenderRuntime(server: server)
+    let runtime = DRMOutputBackend(server: server)
     let resourceHost = SwiftResourceHost()
     let store = RetainedTreeStore(resourceHost: resourceHost)
     #expect(server.renderService == nil)

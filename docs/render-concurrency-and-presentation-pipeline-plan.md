@@ -22,7 +22,7 @@ multiply render passes or submissions.
 
 ## Current constraint
 
-`RetainedTreeStore`, `RenderRuntime`, `RenderCore`, presentation backends, frame
+`RetainedTreeStore`, `DRMOutputBackend`, `RenderCore`, presentation backends, frame
 planning, Graphite recording, Vulkan submission, and DRM event handling are
 main-actor-isolated today. `FrameDriver.renderFrame` performs plan construction,
 resource resolution, producer rasterization, damage calculation, ordered

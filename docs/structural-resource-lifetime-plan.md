@@ -61,7 +61,7 @@ convention:
   Wayland runtime:
   - 21 drivers hold `unowned let host: RouterHost`;
   - about 25 protocol objects reference their manager or global this way;
-  - siblings such as `RenderRuntime`, `DisplayFrameDemand`, and
+  - siblings such as `DRMOutputBackend`, `DisplayFrameDemand`, and
     `OutputTopologyReconciler` hold `unowned` references to the server.
 - **Defects so far.** This model produced the window-client teardown trap and
   NVIDIA's crash on a recorder that outlived its device. It also leaves the
@@ -205,7 +205,7 @@ Gate:
 
 ## Phase 5 — Reduce the composition roots to protocol actions
 
-- **Dependencies.** `RenderRuntime`, `DisplayFrameDemand`, `OutputTopology`,
+- **Dependencies.** `DRMOutputBackend`, `DisplayFrameDemand`, `OutputTopology`,
   and the policy's binding resolver and cursor theme service take their
   dependencies through their constructors.
 - **The render service.** It becomes a strong dependency of the server; the

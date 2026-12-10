@@ -7,13 +7,13 @@ import NucleusCompositorWindowManager
 import NucleusConfig
 
 struct PlannedOutput: Equatable {
-    let renderer: RenderRuntime.OutputInfo
+    let renderer: OutputInfo
 
     var id: DisplayID { renderer.id }
 }
 
 struct AppliedOutput: Equatable {
-    let renderer: RenderRuntime.OutputInfo
+    let renderer: OutputInfo
     let configuration: DisplayConfiguration
     let name: String
     let description: String
@@ -25,7 +25,7 @@ struct AppliedOutput: Equatable {
     }
 
     static func fingerprint(
-        _ renderer: RenderRuntime.OutputInfo
+        _ renderer: OutputInfo
     ) -> OutputTopologyFingerprint {
         OutputTopologyFingerprint(
             outputID: renderer.id,
@@ -46,7 +46,7 @@ struct OutputTopologyChangeSet {
 
     static func compute(
         current: [DisplayID: AppliedOutput],
-        proposed: [RenderRuntime.OutputInfo],
+        proposed: [OutputInfo],
         forceReattach: Bool = false
     ) -> Self {
         let planned = Dictionary(
@@ -71,9 +71,9 @@ struct OutputTopologyChangeSet {
     }
 }
 
-/// The sole owner of physical-output topology transitions. One invocation
-/// reconciles renderer bindings, the desktop model, and Wayland advertisements
-/// on the main actor.
+/// The sole owner of output topology transitions. One invocation reconciles
+/// the backend's outputs, the desktop model, and Wayland advertisements on the
+/// main actor, through the `OutputBackend` contract alone.
 @MainActor
 final class OutputTopologyReconciler {
     private var applied: [DisplayID: AppliedOutput] = [:]
@@ -90,7 +90,7 @@ final class OutputTopologyReconciler {
     var outputOverrides: [OutputConfig] = []
     private unowned let server: NucleusCompositorServer
     private unowned let windowManager: WindowManager
-    private unowned let renderRuntime: RenderRuntime
+    private unowned let backend: any OutputBackend
     private unowned let frameDemand: DisplayFrameDemand
     private unowned let waylandRuntime: WaylandRuntime
     private var reconcilePending = false
@@ -100,14 +100,14 @@ final class OutputTopologyReconciler {
         defaultScale: Double,
         server: NucleusCompositorServer,
         windowManager: WindowManager,
-        renderRuntime: RenderRuntime,
+        backend: any OutputBackend,
         frameDemand: DisplayFrameDemand,
         waylandRuntime: WaylandRuntime
     ) {
         self.defaultScale = max(0.01, defaultScale)
         self.server = server
         self.windowManager = windowManager
-        self.renderRuntime = renderRuntime
+        self.backend = backend
         self.frameDemand = frameDemand
         self.waylandRuntime = waylandRuntime
     }
@@ -125,7 +125,7 @@ final class OutputTopologyReconciler {
     @discardableResult
     func continuePendingReconcile() -> Bool {
         guard reconcilePending else { return true }
-        guard let proposal = renderRuntime.proposeOutputTopology() else {
+        guard let proposal = backend.proposeTopology() else {
             logRuntime("output topology: discovery failed; preserving applied outputs")
             reconcilePending = false
             forceReattachPending = false
@@ -139,7 +139,7 @@ final class OutputTopologyReconciler {
         let retiring = Set(
             changes.removed.map(\.id)
                 + changes.changed.map { $0.old.id })
-        switch renderRuntime.retireOutputs(retiring) {
+        switch backend.retire(retiring) {
         case .draining:
             logRuntime(
                 "output topology: waiting for kernel presentation state to retire")
@@ -195,7 +195,7 @@ final class OutputTopologyReconciler {
             advertise(refreshed)
         }
 
-        renderRuntime.commitProposedTopology(
+        backend.commit(
             generation: proposal.generation,
             appliedOutputIDs: Set(applied.keys))
         refreshDerivedOutputState()
@@ -266,16 +266,17 @@ final class OutputTopologyReconciler {
             fractionalScale: scale,
             mode: mode)
         guard
-            renderRuntime.applyProposedOutput(
+            backend.attach(
                 planned.renderer,
-                logicalX: configuration.logicalX,
-                logicalY: configuration.logicalY,
-                logicalWidth: configuration.logicalWidth
-                    ?? Double(planned.renderer.pixelWidth) / scale,
-                logicalHeight: configuration.logicalHeight
-                    ?? Double(planned.renderer.pixelHeight) / scale,
-                fractionalScale: scale,
-                adaptiveSync: override?.adaptiveSync)
+                OutputAttachment(
+                    logicalX: configuration.logicalX,
+                    logicalY: configuration.logicalY,
+                    logicalWidth: configuration.logicalWidth
+                        ?? Double(planned.renderer.pixelWidth) / scale,
+                    logicalHeight: configuration.logicalHeight
+                        ?? Double(planned.renderer.pixelHeight) / scale,
+                    fractionalScale: scale,
+                    adaptiveSync: override?.adaptiveSync))
         else {
             logRuntime("output topology: failed to attach output \(planned.id)")
             return nil
@@ -330,7 +331,7 @@ final class OutputTopologyReconciler {
                     // non-capable connector reports false however it is
                     // configured, so a display tool never shows VRR on a
                     // panel that cannot do it.
-                    adaptiveSyncEnabled: renderRuntime.adaptiveSyncEnabled(
+                    adaptiveSyncEnabled: backend.adaptiveSyncEnabled(
                         outputID: output.id))
             }
         }

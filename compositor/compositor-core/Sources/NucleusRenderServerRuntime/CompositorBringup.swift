@@ -84,7 +84,7 @@ extension CompositorRuntime {
             return false
         }
         guard
-            renderRuntime.bringUp(
+            drmBackend.bringUp(
                 drmDeviceFd: primaryFd,
                 dmabufMainDevice: renderMainDevice,
                 enableValidation: configuration.enableVulkanValidation,
@@ -95,7 +95,7 @@ extension CompositorRuntime {
             logRuntime("render runtime: Swift bring-up failed")
             return false
         }
-        renderRuntime.installSurfaceRetirement {
+        drmBackend.installSurfaceRetirement {
             self.waylandRuntime.noteSurfaceBufferRetired($0)
         }
         guard outputTopology.reconcile() else {
@@ -110,79 +110,9 @@ extension CompositorRuntime {
             "render runtime: Swift render path active for "
                 + "\(server.layout.displays.count) output(s)")
 
-        // Present-report seam: fold each output's scanout submit / page-flip into its
-        // DisplayLink present-id ack, and ack the session-lock gate on flip completion.
-        // The `locked` security invariant is confirmed by a real present here (the
-        // author-time blank filter, applied in the scene author, is the other half).
-        renderRuntime.installPresentReport(
-            submitted: {
-                [weak self]
-                outputID, outputGeneration, submissionID, sampledIOSurfaceIDs,
-                directScanout in
-                guard let self,
-                    let display = self.server.layout.display(id: outputID)
-                else { return }
-                display.redrawSubmitted(submissionID: submissionID)
-                self.frameDemand.willSubmit(display)
-                display.noteFrameSubmitted()
-                self.frameDemand.didSubmit(display)
-                self.waylandRuntime.noteSubmitted(
-                    outputID: outputID,
-                    outputGeneration: outputGeneration,
-                    submissionID: submissionID,
-                    targetPresentationNs:
-                        display.displayLink.predictedPresentNs(0),
-                    sampledIOSurfaceIDs: sampledIOSurfaceIDs,
-                    directScanout: directScanout)
-            },
-            presented: {
-                [weak self]
-                outputID, outputGeneration, submissionID,
-                presentationNs, sequence, variableRefresh in
-                guard let self else { return }
-                // The kernel's real flip timestamp/sequence (from the page-flip event) — not a
-                // re-sampled wall clock — drives the DisplayLink ack, the session-lock ack, AND the
-                // client-facing tick: wl_surface.frame + wp_presentation_feedback for this output.
-                let display = self.server.layout.display(id: outputID)
-                let predicted = display?.displayLink.predictedPresentNs(0) ?? presentationNs
-                display?.noteFramePresented(presentationNs: presentationNs)
-                display?.redrawPresented(submissionID: submissionID)
-                if let display {
-                    self.frameDemand.didPresent(
-                        display, presentationNs: presentationNs,
-                        predictedPresentNs: predicted)
-                }
-                self.waylandRuntime.noteSessionLockPresented(outputID)
-                // Under variable refresh the mode's rate is the panel's
-                // fastest.
-                let refreshNs = UInt32(
-                    truncatingIfNeeded: display?.displayLink.refreshIntervalNs ?? 16_666_666)
-                self.waylandRuntime.notePresented(
-                    outputID, outputGeneration, submissionID,
-                    presentationNs, refreshNs, sequence,
-                    variableRefresh: variableRefresh)
-                self.reportCompositorReadyAfterPresentation()
-            },
-            discarded: {
-                [weak self]
-                outputID, outputGeneration, submissionID in
-                guard let self else { return }
-                if let display =
-                    self.server.layout.display(id: outputID)
-                {
-                    display.redrawPresented(submissionID: submissionID)
-                    // The flip itself completed, but its timestamp was unusable.
-                    // Close scheduler bookkeeping without advancing the presentation
-                    // timeline from an invalid clock sample.
-                    display.inFlightPresentID = 0
-                    self.frameDemand.requestFrame(
-                        outputID: outputID, reason: .surfaceDamage)
-                }
-                self.waylandRuntime.discardSubmitted(
-                    outputID: outputID,
-                    outputGeneration: outputGeneration,
-                    submissionID: submissionID)
-            })
+        // Every submitted frame reports to the runtime (see
+        // `OutputPresentationSink` below).
+        drmBackend.presentationSink = self
 
         // XDG_RUNTIME_DIR (set by the isolated session) is required for the router's
         // wl_display_add_socket_auto.
@@ -264,7 +194,7 @@ extension CompositorRuntime {
         switch shutdownDisposition {
         case .outputsDisabled:
             logRuntime("shutdown: render runtime")
-            renderRuntime.shutdown()
+            drmBackend.shutdown()
             logRuntime("shutdown: DRM session")
             drmSession.close()
         case .drmDeviceCloseRequired:
@@ -272,10 +202,10 @@ extension CompositorRuntime {
             // when an atomic disable failed or exceeded its bounded grace period.
             // Only then release framebuffer/GBM/Vulkan owners.
             logRuntime("shutdown: revoking DRM session")
-            renderRuntime.revokeDrmDevice()
+            drmBackend.revokeDrmDevice()
             drmSession.close()
             logRuntime("shutdown: render runtime after DRM device loss")
-            renderRuntime.shutdownAfterDrmDeviceLoss()
+            drmBackend.shutdownAfterDrmDeviceLoss()
         }
         logRuntime("shutdown: Xwayland")
         waylandRuntime.shutdownXwayland()
@@ -308,4 +238,69 @@ extension CompositorRuntime {
         }
     }
 
+}
+
+/// Each output's submitted frames fold into its `DisplayLink` present-id
+/// accounting, the session-lock present ack, and the client-facing tick:
+/// `wl_surface.frame` and `wp_presentation_feedback`. The `locked` security
+/// invariant is confirmed by a real present here; the author-time blank
+/// filter in the scene author is the other half.
+extension CompositorRuntime: OutputPresentationSink {
+    func outputSubmitted(_ submission: OutputSubmission) {
+        guard let display = server.layout.display(id: submission.outputID) else { return }
+        display.redrawSubmitted(submissionID: submission.submissionID)
+        frameDemand.willSubmit(display)
+        display.noteFrameSubmitted()
+        frameDemand.didSubmit(display)
+        waylandRuntime.noteSubmitted(
+            outputID: submission.outputID,
+            outputGeneration: submission.outputGeneration,
+            submissionID: submission.submissionID,
+            targetPresentationNs: display.displayLink.predictedPresentNs(0),
+            sampledIOSurfaceIDs: submission.sampledIOSurfaceIDs,
+            directScanout: submission.directScanout)
+    }
+
+    func outputPresented(_ presentation: OutputPresentation) {
+        // The kernel's flip timestamp and sequence, never a re-sampled wall
+        // clock, drive the DisplayLink ack, the session-lock ack, and the
+        // client-facing tick.
+        let outputID = presentation.outputID
+        let display = server.layout.display(id: outputID)
+        let predicted =
+            display?.displayLink.predictedPresentNs(0) ?? presentation.presentationNs
+        display?.noteFramePresented(presentationNs: presentation.presentationNs)
+        display?.redrawPresented(submissionID: presentation.submissionID)
+        if let display {
+            frameDemand.didPresent(
+                display, presentationNs: presentation.presentationNs,
+                predictedPresentNs: predicted)
+        }
+        waylandRuntime.noteSessionLockPresented(outputID)
+        // Under variable refresh the mode's rate is the panel's fastest.
+        let refreshNs = UInt32(
+            truncatingIfNeeded: display?.displayLink.refreshIntervalNs ?? 16_666_666)
+        waylandRuntime.notePresented(
+            outputID, presentation.outputGeneration, presentation.submissionID,
+            presentation.presentationNs, refreshNs, presentation.sequence,
+            variableRefresh: presentation.variableRefresh)
+        reportCompositorReadyAfterPresentation()
+    }
+
+    func outputPresentationDiscarded(
+        outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
+    ) {
+        if let display = server.layout.display(id: outputID) {
+            display.redrawPresented(submissionID: submissionID)
+            // The flip itself completed, but its timestamp was unusable. Close
+            // scheduler bookkeeping without advancing the presentation
+            // timeline from an invalid clock sample.
+            display.inFlightPresentID = 0
+            frameDemand.requestFrame(outputID: outputID, reason: .surfaceDamage)
+        }
+        waylandRuntime.discardSubmitted(
+            outputID: outputID,
+            outputGeneration: outputGeneration,
+            submissionID: submissionID)
+    }
 }

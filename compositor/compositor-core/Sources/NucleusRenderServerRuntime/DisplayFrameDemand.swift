@@ -1,5 +1,5 @@
 import Glibc
-import NucleusCompositorRenderRuntime
+import NucleusRenderModel
 import NucleusCompositorServer  // private framework implementation
 import Tracy
 
@@ -7,19 +7,19 @@ import Tracy
 ///
 /// It drives each output's Swift-owned `DisplayLink` directly (no `display_link_*`
 /// crossing) and reads "why another frame is needed" from the Swift shell /
-/// render owners and the render active-animations fact.
+/// render owners and the retained tree's animation and presentation state.
 /// Reached Swift-direct from the compositor loop.
 @MainActor
 final class DisplayFrameDemand {
     private unowned let server: NucleusCompositorServer
-    private unowned let renderRuntime: RenderRuntime
+    private unowned let store: RetainedTreeStore
 
     init(
         server: NucleusCompositorServer,
-        renderRuntime: RenderRuntime
+        store: RetainedTreeStore
     ) {
         self.server = server
-        self.renderRuntime = renderRuntime
+        self.store = store
     }
 
     /// Mark a one-shot frame need on every output.
@@ -65,10 +65,11 @@ final class DisplayFrameDemand {
             return
         }
 
-        let animationActive = renderRuntime.hasActiveAnimations
-        // Outputs stay due until each has presented the scene's latest values;
-        // one that already has skips the render.
-        let unpresented = animationActive || renderRuntime.hasUnpresentedScene
+        let animationActive = store.hasActiveAnimations
+        // Outputs stay due until each has presented the scene's latest values,
+        // so an animation that completes on one output's frame reaches the
+        // others; one that already has skips the render.
+        let unpresented = animationActive || store.presentDirty
         for display in layout.displays {
             display.displayLink.continuous = DisplayLink.ContinuousDemand(
                 animation: animationActive,

@@ -55,7 +55,7 @@ extension CompositorRuntime {
     /// The render server's version and the device it renders on, which
     /// `nucleus msg version` reports as session evidence.
     private var controlVersion: String {
-        let device = renderRuntime.renderDeviceDescription ?? "no render device"
+        let device = drmBackend.renderDeviceDescription ?? "no render device"
         return "nucleus-render-server 1; \(device)"
     }
 

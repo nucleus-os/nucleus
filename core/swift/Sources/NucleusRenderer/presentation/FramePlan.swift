@@ -347,15 +347,26 @@ final class FramePlan {
         layerSnapshots[layerID] = snapshot
     }
 
-    /// Remove draws whose complete pixel footprint is hidden by opaque draws above
-    /// them. Coverage uses inward-rounded opaque rectangles and outward-rounded
-    /// candidate rectangles, so fractional geometry never causes false culling.
+    /// Remove draws that fall wholly outside the output or whose complete pixel
+    /// footprint is hidden by opaque draws above them, so the plan's resources
+    /// name only what the frame shows. Coverage uses inward-rounded opaque
+    /// rectangles and outward-rounded candidate rectangles, so fractional
+    /// geometry never causes false culling.
     func cullOccludedOps() {
         var opaque = Region()
         var kept: [PlanOp] = []
         kept.reserveCapacity(ops.count)
+        let frameWidth = Int64(frame.width)
+        let frameHeight = Int64(frame.height)
         for op in ops.reversed() {
             let bounds = Self.bounds(of: op).flatMap(Self.outwardRect)
+            if let bounds, frameWidth > 0, frameHeight > 0,
+                Int64(bounds.x) >= frameWidth || Int64(bounds.y) >= frameHeight
+                    || Int64(bounds.x) + Int64(bounds.width) <= 0
+                    || Int64(bounds.y) + Int64(bounds.height) <= 0
+            {
+                continue
+            }
             if let bounds, opaque.contains(bounds) { continue }
             kept.append(op)
             if let rect = Self.opaqueRect(of: op).flatMap(Self.inwardRect) {
