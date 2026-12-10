@@ -529,6 +529,14 @@ import Android
         _ = unsafe deviceDispatch.vkQueueWaitIdle?(graphicsQueue)
     }
 
+    /// A GPU released without `teardown()` still releases in dependency
+    /// order: client images and semaphores, then Graphite, then the device and
+    /// instance its stored properties would otherwise release first.
+    isolated deinit {
+        _ = releaseAllClientResources()
+        teardown()
+    }
+
     /// Drop Graphite first, then the device and instance. Graphite borrows the
     /// Vulkan handles and must never survive `vkDestroyDevice`.
     package func teardown() {

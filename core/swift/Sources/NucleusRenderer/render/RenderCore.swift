@@ -41,6 +41,13 @@ import Tracy
     var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
     var frameDriver: FrameDriver?
 
+    /// A core released without its explicit teardown still releases every
+    /// resource that borrows the GPU, such as the frame driver's Graphite
+    /// recorders, before the GPU it declares first.
+    isolated deinit {
+        shutdownRenderResources()
+    }
+
     // Per-output presentation geometry (the agnostic `RenderTarget` the FramePlan
     // walk is parameterized by), keyed by output id. The backend registers each
     // output's geometry via `attachOutputGeometry`; `recordFrame` looks it up.

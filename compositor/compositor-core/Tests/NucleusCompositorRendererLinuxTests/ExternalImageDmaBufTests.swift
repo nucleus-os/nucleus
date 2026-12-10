@@ -71,20 +71,27 @@ private final class ReleaseLog {
         core.onSurfaceReleaseSync = { [weak images] in images?.surfaceReleased($0) }
         #expect(images.dmaBufTarget.renderDevice == renderDevice)
 
+        // A client allocates from the format table the compositor advertises,
+        // as linux-dmabuf feedback hands it, never with the driver's free choice:
+        // a driver may pick a compressed layout the renderer cannot sample.
+        let advertised = images.dmaBufTarget.formats
+            .filter { $0.fourcc == DrmFourcc.argb8888 }
+            .map(\.modifier)
+        try requireTrue(!advertised.isEmpty, "the renderer samples no ARGB8888 dma-buf")
         let log = ReleaseLog()
         do {
             guard
                 let firstBuffer = unsafe DRMScanoutBufferAllocation.allocate(
                     gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 48, height: 48,
-                    modifiers: [], usage: .renderableOnly, device: core.gpu.deviceHandle,
+                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.deviceHandle,
                     dispatch: core.gpu.deviceDispatch, keepDmaBufFdForKms: true),
                 let outputBuffer = unsafe DRMScanoutBufferAllocation.allocate(
                     gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
-                    modifiers: [], usage: .renderableOnly, device: core.gpu.deviceHandle,
+                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.deviceHandle,
                     dispatch: core.gpu.deviceDispatch, keepDmaBufFdForKms: false),
                 let secondBuffer = unsafe DRMScanoutBufferAllocation.allocate(
                     gbmDevice: gbmHandle, drmFormat: DrmFourcc.argb8888, width: 32, height: 32,
-                    modifiers: [], usage: .renderableOnly, device: core.gpu.deviceHandle,
+                    modifiers: advertised, usage: .renderableOnly, device: core.gpu.deviceHandle,
                     dispatch: core.gpu.deviceDispatch, keepDmaBufFdForKms: true)
             else {
                 throw VulkanLaneTestFailure.requirement(
@@ -151,7 +158,8 @@ private final class ReleaseLog {
             planes: secondBuffer.planes.map { ($0.offset, $0.stride) }, width: 32, height: 32)
         try requireTrue(
             images.dmaBufTarget.formats.contains(first.format),
-            "the allocated format is not in the renderer's sampled table")
+            "the allocated format \(first.format) is not in the renderer's sampled table "
+                + "\(images.dmaBufTarget.formats.filter { $0.fourcc == first.format.fourcc })")
 
         let surface = images.makeSurface()
         #expect(

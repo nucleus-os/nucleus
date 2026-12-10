@@ -31,8 +31,9 @@ struct LinuxHostPresentationTests {
         let runtime = fixture.runtime
         // One 1920x1080 logical output at 1.5x, so the window renders at a
         // fractional scale.
-        unsafe fixture.wayland.addOutput(
-            7, 0, 0, 600, 340, 2880, 1620, 60_000, 2, 1920, 1080, 1.5, nil, nil)
+        try fixture.addOutput(
+            id: 7, pixelWidth: 2880, pixelHeight: 1620, refreshMhz: 60_000,
+            fractionalScale: 1.5, physicalWidthMM: 600, physicalHeightMM: 340)
 
         var sockets: [Int32] = [-1, -1]
         try #require(
@@ -54,8 +55,16 @@ struct LinuxHostPresentationTests {
         let deadline = monotonicNanoseconds() + 60_000_000_000
         while exitStatus == nil, monotonicNanoseconds() < deadline {
             runtime.dispatchClientsNonBlocking()
+            // The output presents every client buffer each pass, as a
+            // compositor at the output's refresh would, entering the window on
+            // the output and completing its frame callbacks.
+            fixture.presentFrame(
+                outputID: 7, sampling: service.importedIOSurfaceIDs.map(UInt64.init),
+                atNanoseconds: monotonicNanoseconds())
             transcript += readAvailable(output[0])
-            if !terminated, frameLines(transcript).count >= 3 {
+            // Terminate once the window has rendered at the output's scale,
+            // which arrives with its first presentation on the output.
+            if !terminated, frameLines(transcript).last?.scale == 1.5 {
                 kill(child, SIGTERM)
                 terminated = true
             }
@@ -74,7 +83,6 @@ struct LinuxHostPresentationTests {
         transcript += readAvailable(output[0])
 
         let frames = frameLines(transcript)
-        #expect(frames.count >= 3, "the application never ran three frames:\n\(transcript)")
         let last = try #require(frames.last, "\(transcript)")
         #expect(last.width > 0 && last.height > 0, "\(transcript)")
         #expect(

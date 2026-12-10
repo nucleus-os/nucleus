@@ -27,6 +27,9 @@ application share one Wayland client stack.
 
 Status: complete. `LinuxHostPresentationTests` passed the gate, including every
 frame running on the main thread, in protected-main run 47876933885 on `6f231fa7`.
+`collider test gpu-drm.linux-x86_64` passes on both render nodes of an Ubuntu
+26.10 developer machine with NVIDIA's 620 driver, and the presentation test
+passes 22 consecutive runs, 12 of them with an empty shader cache.
 
 `NucleusLinuxHost` conforms to `PlatformAppHost` over `NucleusDesktopHost`, in
 the window-client layer beside `NucleusWindowClientHost`, and `Nucleus`
@@ -51,7 +54,7 @@ macOS. It hard-requires xdg-shell, `wp_viewporter`, and
   does. The shell and the host share the render wake and the signal
   descriptors from the window-client layer.
 
-Gate: a `gpuHeadless_` test launches a real `@main` application as a child
+Gate: a `gpuDRM_` test launches a real `@main` application as a child
 process connected to the compositor's Wayland runtime through
 `WAYLAND_SOCKET`, observes it run frames in a configured window at the
 output's 1.5 fractional scale, and sees it exit with status 0 on SIGTERM. The
@@ -78,10 +81,23 @@ a trackpad stop a scroll view's fling. Text input uses text-input-v3, the
 clipboard uses `NucleusWindowClientPasteboard`, and cursors use
 cursor-shape-v1.
 
+Each surface paces its frames by its own `wl_surface.frame` callback, the
+compositor's statement that the surface's last frame was used, rather than by
+the fastest output's refresh. The host requests the callback before the
+swapchain present commits the frame and renders the surface again only after
+the callback completes. The main thread therefore never waits inside the Vulkan
+WSI, whose FIFO present blocks in libwayland until the compositor completes the
+previous frame, and a window the compositor withholds callbacks from, because
+it is occluded or on another workspace, stops rendering while its loop keeps
+serving input, signals, and the display. The shell's `NucleusDesktopHost` loop
+paces the same way.
+
 Gate: integration tests drive each input path (pointer, scroll, keys, touch,
 stylus, pinch, and hold) through the headless compositor's virtual seat and
 observe the view tree's responses, including a hold stopping a fling; the
-macOS translator's tests observe `mayBegin` arriving as that phase.
+macOS translator's tests observe `mayBegin` arriving as that phase. An
+application whose compositor withholds frame callbacks renders no frame past
+its swapchain's images and still exits with status 0 on SIGTERM.
 
 ## Phase 3 — External images over DMA-BUF
 

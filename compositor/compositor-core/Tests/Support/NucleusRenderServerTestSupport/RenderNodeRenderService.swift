@@ -13,6 +13,8 @@ package final class RenderNodeRenderService: CompositorRenderService {
     private let descriptor: Int32
     private let device: UInt64
     private var nextSurfaceID: UInt32 = 1
+    /// The client buffers the service holds, which a presented frame samples.
+    package private(set) var importedIOSurfaceIDs: Set<UInt32> = []
     private var timelines: Set<UInt32> = []
 
     /// Opens `path`, a DRM render node.
@@ -67,7 +69,9 @@ package final class RenderNodeRenderService: CompositorRenderService {
         surfaceID(reusing: previousIOSurfaceID)
     }
 
-    package func releaseIOSurface(_: UInt32) {}
+    package func releaseIOSurface(_ iosurfaceID: UInt32) {
+        importedIOSurfaceIDs.remove(iosurfaceID)
+    }
 
     package func importSyncobjTimeline(fd: Int32) -> UInt32? {
         var handle: UInt32 = 0
@@ -121,6 +125,7 @@ package final class RenderNodeRenderService: CompositorRenderService {
     private func surfaceID(reusing previous: UInt32) -> UInt32 {
         guard previous == 0 else { return previous }
         defer { nextSurfaceID += 1 }
+        importedIOSurfaceIDs.insert(nextSurfaceID)
         return nextSurfaceID
     }
 }
