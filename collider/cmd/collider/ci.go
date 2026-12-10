@@ -22,7 +22,7 @@ func ciCommand() *cobra.Command {
 		Short: "Verify a product's protected-main provenance",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, err := remote.NewRepository(args[0])
+			repository, err := productRepository(args[0], false)
 			if err != nil {
 				return err
 			}
@@ -50,7 +50,7 @@ func fetchProductCommand() *cobra.Command {
 		Short: "Verify and materialize a product output",
 		Args:  cobra.ExactArgs(4),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, err := remote.NewRepository(args[0])
+			repository, err := productRepository(args[0], false)
 			if err != nil {
 				return err
 			}
@@ -80,7 +80,7 @@ func inspectProductCommand() *cobra.Command {
 		Short: "Print verified output digests without downloading their payloads",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			repository, err := remote.NewRepository(args[0])
+			repository, err := productRepository(args[0], false)
 			if err != nil {
 				return err
 			}
@@ -103,18 +103,17 @@ func inspectProductCommand() *cobra.Command {
 // writes to it.
 func productRepository(name string, write bool) (*remote.Repository, error) {
 	repository, err := remote.NewRepository(name)
-	if err != nil || !write {
-		return repository, err
+	if err != nil {
+		return nil, err
 	}
-	username, password := os.Getenv("COLLIDER_REGISTRY_USER"), os.Getenv("COLLIDER_REGISTRY_TOKEN")
-	if username == "" || password == "" {
-		return nil, fmt.Errorf("publishing requires registry credentials")
+	var credential auth.CredentialFunc
+	if write {
+		username, password := os.Getenv("COLLIDER_REGISTRY_USER"), os.Getenv("COLLIDER_REGISTRY_TOKEN")
+		if username == "" || password == "" {
+			return nil, fmt.Errorf("publishing requires registry credentials")
+		}
+		credential = auth.StaticCredential(repository.Reference.Registry, auth.Credential{Username: username, Password: password})
 	}
-	repository.Client = &auth.Client{
-		Cache: auth.NewCache(),
-		Credential: auth.StaticCredential(repository.Reference.Registry, auth.Credential{
-			Username: username, Password: password,
-		}),
-	}
+	repository.Client = product.Client(credential)
 	return repository, nil
 }

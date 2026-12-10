@@ -1,0 +1,63 @@
+package product
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"oras.land/oras-go/v2/registry/remote/auth"
+	"oras.land/oras-go/v2/registry/remote/retry"
+)
+
+// Client is the registry client every product command shares, authenticated
+// by credential when it writes. It rides out a registry's rate limit: a run
+// publishing hundreds of framework products at once exceeds GHCR's 2000
+// requests a minute, and a rejected request waits out the Retry-After the
+// registry names rather than failing the task.
+func Client(credential auth.CredentialFunc) *auth.Client {
+	return &auth.Client{
+		Client:     &http.Client{Transport: &retry.Transport{Base: http.DefaultTransport, Policy: func() retry.Policy { return registryPolicy }}},
+		Header:     http.Header{"User-Agent": {"collider"}},
+		Cache:      auth.NewCache(),
+		Credential: credential,
+	}
+}
+
+// registryPolicy retries what oras's default retries (rate limits, request
+// timeouts, server errors, dropped connections) for about two minutes,
+// waiting the registry's Retry-After when it names one.
+var registryPolicy = &retry.GenericPolicy{
+	Retryable: retry.DefaultPredicate,
+	Backoff:   registryBackoff,
+	MinWait:   250 * time.Millisecond,
+	MaxWait:   30 * time.Second,
+	MaxRetry:  10,
+}
+
+var exponential = retry.ExponentialBackoff(500*time.Millisecond, 2, 0.2)
+
+func registryBackoff(attempt int, response *http.Response) time.Duration {
+	if response != nil && response.StatusCode == http.StatusTooManyRequests {
+		if wait, ok := retryAfter(response.Header.Get("Retry-After")); ok {
+			return wait
+		}
+	}
+	return exponential(attempt, response)
+}
+
+// retryAfter reads a Retry-After value: whole or fractional seconds, or a Go
+// duration such as GHCR's "10.915458ms".
+func retryAfter(value string) (time.Duration, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.ParseFloat(value, 64); err == nil && seconds >= 0 {
+		return time.Duration(seconds * float64(time.Second)), true
+	}
+	if wait, err := time.ParseDuration(value); err == nil && wait >= 0 {
+		return wait, true
+	}
+	return 0, false
+}
