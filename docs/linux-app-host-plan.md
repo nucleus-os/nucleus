@@ -81,23 +81,14 @@ a trackpad stop a scroll view's fling. Text input uses text-input-v3, the
 clipboard uses `NucleusWindowClientPasteboard`, and cursors use
 cursor-shape-v1.
 
-Each surface paces its frames by its own `wl_surface.frame` callback, the
-compositor's statement that the surface's last frame was used, rather than by
-the fastest output's refresh. The host requests the callback before the
-swapchain present commits the frame and renders the surface again only after
-the callback completes. The main thread therefore never waits inside the Vulkan
-WSI, whose FIFO present blocks in libwayland until the compositor completes the
-previous frame, and a window the compositor withholds callbacks from, because
-it is occluded or on another workspace, stops rendering while its loop keeps
-serving input, signals, and the display. The shell's `NucleusDesktopHost` loop
-paces the same way.
+Frame pacing is the [presentation clock plan](presentation-clock-plan.md)'s:
+each surface renders by its own frame callback, never inside a blocking
+present.
 
 Gate: integration tests drive each input path (pointer, scroll, keys, touch,
 stylus, pinch, and hold) through the headless compositor's virtual seat and
 observe the view tree's responses, including a hold stopping a fling; the
-macOS translator's tests observe `mayBegin` arriving as that phase. An
-application whose compositor withholds frame callbacks renders no frame past
-its swapchain's images and still exits with status 0 on SIGTERM.
+macOS translator's tests observe `mayBegin` arriving as that phase.
 
 ## Phase 3 — External images over DMA-BUF
 

@@ -1,6 +1,8 @@
 # GPU driver capability adoption plan
 
-Status: active.
+Status: active. Phase 1 is next, ahead of the
+[presentation clock plan](presentation-clock-plan.md): Phases 3 and 4 fix
+allocations that let the driver choose a buffer layout the renderer cannot use.
 
 ## Invariant
 
@@ -15,6 +17,12 @@ its absence produces one named failure rather than a silent reduced path.
 What the compositor advertises to clients and what it accepts from clients come
 from one source of truth. An advertised format the acceptance path validates
 under different rules is a defect, not a conservative default.
+
+Every buffer Nucleus allocates names its layout. Its modifier list is the
+intersection of what each consumer of the buffer accepts: the KMS plane that
+scans it out, and Vulkan's table for the use the renderer makes of it. A
+driver's implicit modifier choice is never accepted, because a driver may pick
+a compressed layout that one of the consumers cannot use.
 
 ## Phase 1 — Record device and driver identity at selection
 
@@ -58,14 +66,109 @@ offset and discards the result.
 
 Derive bytes per pixel from the same fourcc table that produces the Vulkan
 format, pass the format into the validator, and reject any stride below that
-format's own minimum. Keep the single-plane rule explicit and named; Phase 3
+format's own minimum. Keep the single-plane rule explicit and named; Phase 5
 replaces it deliberately rather than by loosening a constant.
 
 Gate: behavioral tests over every advertised format prove an undersized stride
 is rejected and an exact stride is accepted, and that a format the renderer does
 not advertise is rejected at buffer creation. `collider test compositor`.
 
-## Phase 3 — Multiplanar YCbCr client buffers
+## Phase 3 — Allocate every buffer from negotiated modifiers
+
+No production allocation passes an explicit modifier list today.
+
+- **Output scanout slots** (`RendererTopology.makeScanoutSlot`) allocate with
+  `modifiers: []`. GBM then calls `gbm_bo_create` and the driver picks the
+  layout, which is imported into Vulkan without a table check. On NVIDIA's
+  proprietary driver an implicit allocation picks a compressed block-linear
+  modifier outside the renderer's sampled table.
+- **The explicit path cannot request scanout.** It uses
+  `gbm_bo_create_with_modifiers`, which carries no usage flags.
+- **The intersection code is dead.** `selectScanoutFormat`,
+  `intersectFormatModifiers`, and `fallbackScanoutFormat` in `DrmFormats.swift`
+  have no production caller.
+- **The cursor ignores its plane.** It allocates `ARGB8888` with
+  `gbm_bo_create` and adds its framebuffer without modifiers, never reading
+  the cursor plane's `IN_FORMATS`.
+- **The device has one table, built from mixed rules.** It keeps a modifier
+  when the `SAMPLED_IMAGE` feature is present, yet queries image support with
+  sampled and color-attachment usage. Capture targets are imported for
+  rendering without a renderable-table check.
+- **Absent client modifiers mean linear.** A client that sends no modifier is
+  treated as sending modifier 0, `LINEAR`, when the protocol means an implicit
+  modifier.
+- **`FormatSet` knows only three formats.** It tracks `ABGR2101010`,
+  `XRGB8888`, and `XBGR8888`, so the opaque 10-bit formats the direct-scanout
+  check accepts always fail as unsupported.
+
+The change:
+
+- **Two device tables.** The device derives a sampled table (`SAMPLED_IMAGE`
+  feature, sampled usage) and a renderable table (`COLOR_ATTACHMENT` and
+  `TRANSFER_SRC` features, color-attachment and transfer-source usage). Each
+  is checked with `vkGetPhysicalDeviceImageFormatProperties2` for importable
+  DMA-BUF memory under exactly its own usage. Client buffer advertisement and
+  acceptance use the sampled table. Scanout slots and capture targets use the
+  renderable table.
+- **Scanout slots.** They allocate with `gbm_bo_create_with_modifiers2`, using
+  `GBM_BO_USE_SCANOUT | GBM_BO_USE_RENDERING`, over the primary plane's
+  `IN_FORMATS` for the chosen format intersected with the renderable table.
+  The output reads its plane formats before it allocates. An empty
+  intersection fails the attach with a named reason that lists both sets. The
+  scanout format preference is unchanged; Phase 6 makes it a consequence of
+  color state.
+- **The cursor.** It allocates `LINEAR` (the only layout the CPU writes)
+  through `gbm_bo_create_with_modifiers2` with `GBM_BO_USE_CURSOR |
+  GBM_BO_USE_WRITE`, after confirming the cursor plane's `IN_FORMATS` accepts
+  it, and adds its framebuffer with that modifier.
+- **No implicit allocation.** `DRMScanoutBufferAllocation.allocate` requires a
+  non-empty modifier list; the `gbm_bo_create` branch is deleted. The
+  intersection and selection functions in `DrmFormats.swift` become the
+  allocation path, and whatever they no longer need is deleted.
+- **`FormatSet`** holds every format and modifier the plane's `IN_FORMATS`
+  blob lists.
+- **Capture targets.** A capture target is accepted at buffer creation only
+  if its format and modifier are in the renderable table. The capture
+  protocol reports the failure its own way.
+- **Client modifiers.** A missing client modifier means
+  `DRM_FORMAT_MOD_INVALID`. An implicit-modifier buffer is rejected, `failed`
+  for `create` and `invalid_format` for `create_immed`. Explicit modifiers
+  are hard-required.
+- **Test allocations.** `DRMScanoutBufferAllocationTests` allocates from the
+  negotiated list, as `ExternalImageDmaBufTests` already does.
+
+Gate:
+
+- **Unit tests.** Plane format blobs and device tables cover:
+  - the intersection and the selected modifier;
+  - an empty intersection's named failure;
+  - the cursor's linear requirement;
+  - the absent-modifier rejection;
+  - capture-target rejection.
+- **Hardware.** `collider test gpu-drm.linux-x86_64` passes on the NVIDIA
+  developer machine, whose driver otherwise picks an unsampleable compressed
+  layout. A session from a seat on that machine logs each output's chosen
+  scanout modifier.
+
+## Phase 4 — Scanout tranches in surface feedback
+
+Feedback is one tranche today, and `get_surface_feedback` ignores the surface,
+so a client can never learn which of its buffers an output could scan out, and
+direct scanout succeeds only by coincidence of layouts.
+
+Surface feedback adds a scanout tranche ahead of the render tranche for a
+surface that is a direct-scanout candidate on an output. The tranche is the
+output's primary plane `IN_FORMATS` intersected with the sampled table, flagged
+`scanout`, with the output's device as target. Feedback is resent when the
+surface moves to another output, becomes or stops being a candidate, or the
+output's planes change. Default feedback keeps the single render tranche.
+
+Gate: feedback tests for a fullscreen surface's scanout tranche, its update when
+the surface moves between outputs with different plane formats, and its removal
+when the surface stops being a candidate; a direct-scanout test with a buffer
+allocated from the scanout tranche scans out on `gpu-drm`.
+
+## Phase 5 — Multiplanar YCbCr client buffers
 
 Most of the import machinery exists. `importDmaBufImage` already accepts one to
 three planes with either a single aliased fd or one distinct fd per plane,
@@ -100,7 +203,7 @@ Gate: import, sample, and release a planar buffer end to end, and reject every
 malformed planar layout with a named error. `collider test compositor` and
 `collider test gpu-drm`.
 
-## Phase 4 — Output color management on the DRM color pipeline
+## Phase 6 — Output color management on the DRM color pipeline
 
 `color-management-v1` has complete generated server and client bindings and no
 server implementation: no state machine, no global registration, no per-surface

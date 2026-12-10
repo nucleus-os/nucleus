@@ -31,9 +31,14 @@ submission is asynchronous and image decoding already has a worker boundary,
 but a CPU-heavy frame delays the same compositor loop that dispatches Wayland,
 input, policy, and presentation events.
 
-This plan preserves the existing single-owner lifetime model. It moves the
-render owner off the compositor loop, then introduces concurrency only at
-immutable and independently recordable boundaries.
+This plan preserves the single-owner lifetime model, which the
+[structural resource lifetime plan](structural-resource-lifetime-plan.md)
+makes structural before Phase 3 moves the render owner: every GPU child
+retains its device, so a resource's lifetime no longer depends on which
+executor releases it last. It moves the render owner off the compositor loop,
+then introduces concurrency only at immutable and independently recordable
+boundaries. Its deadlines take their platform frame source from the
+[presentation clock plan](presentation-clock-plan.md).
 
 ## Phase 1: Establish complete frame-stage evidence
 
