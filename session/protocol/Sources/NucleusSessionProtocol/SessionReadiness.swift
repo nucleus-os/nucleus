@@ -48,8 +48,12 @@ public enum SessionFailureReason:
     case shellReadinessInvalid = 7
     case compositorStartupTimedOut = 8
     case shellStartupTimedOut = 9
-    case compositorExitedAfterReady = 10
-    case shellExitedAfterReady = 11
+    /// The compositor exited again within its relaunch window of its last
+    /// relaunch, so the supervisor ended the session rather than relaunch it.
+    case compositorExitedRepeatedly = 10
+    /// The shell exited again within its relaunch window of its last
+    /// relaunch, so the supervisor ended the session rather than relaunch it.
+    case shellExitedRepeatedly = 11
     case configServiceExitedBeforeReady = 12
     case configServiceReadinessClosed = 13
     case configServiceReadinessInvalid = 14
@@ -76,10 +80,10 @@ public enum SessionFailureReason:
         case .compositorStartupTimedOut:
             "compositor startup timed out"
         case .shellStartupTimedOut: "shell startup timed out"
-        case .compositorExitedAfterReady:
-            "compositor exited after session readiness"
-        case .shellExitedAfterReady:
-            "shell exited after session readiness"
+        case .compositorExitedRepeatedly:
+            "compositor exited again within its relaunch window"
+        case .shellExitedRepeatedly:
+            "shell exited again within its relaunch window"
         case .configServiceExitedBeforeReady:
             "configuration service exited before readiness"
         case .configServiceReadinessClosed:

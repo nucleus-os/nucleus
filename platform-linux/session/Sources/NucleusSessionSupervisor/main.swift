@@ -1,6 +1,7 @@
 import Foundation
 import Glibc
 import NucleusDiagnostics
+import NucleusLinuxReactor
 import NucleusLinuxSessionC
 import NucleusSessionProtocol
 
@@ -12,6 +13,7 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
     case readinessClosed(SessionProcessRole)
     case invalidReadiness(SessionProcessRole)
     case startupTimedOut(SessionProcessRole)
+    case exitedRepeatedly(SessionProcessRole)
     case interrupted(Int32)
 
     var description: String {
@@ -29,6 +31,8 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
             "\(role) sent an invalid readiness record"
         case .startupTimedOut(let role):
             "\(role) did not become ready before the startup deadline"
+        case .exitedRepeatedly(let role):
+            "\(role) exited again within its relaunch window"
         case .interrupted(let signal):
             "session received signal \(signal)"
         }
@@ -176,10 +180,58 @@ private struct SupervisorArguments {
         """
 }
 
-private struct SupervisedChild {
+/// A child process and the pidfd that becomes readable when it exits. The
+/// child owns the pidfd, and remembers its exit status once reaped.
+private final class SupervisedChild {
     let role: SessionProcessRole
     let processID: pid_t
     let readinessDescriptor: Int32
+    let exitDescriptor: Int32
+    /// Unique among the session's children, so a descriptor number another
+    /// child reuses never matches this child's reactor registration.
+    let serial: UInt64
+    private(set) var exitStatus: Int32?
+
+    init(
+        role: SessionProcessRole, processID: pid_t, readinessDescriptor: Int32,
+        exitDescriptor: Int32, serial: UInt64
+    ) {
+        self.serial = serial
+        self.role = role
+        self.processID = processID
+        self.readinessDescriptor = readinessDescriptor
+        self.exitDescriptor = exitDescriptor
+    }
+
+    deinit { _ = close(exitDescriptor) }
+
+    /// Reap the child if it has exited; its status, or nil while it runs.
+    func reap() -> Int32? {
+        if let exitStatus { return exitStatus }
+        var waitStatus: Int32 = 0
+        let waited = unsafe waitpid(processID, &waitStatus, WNOHANG)
+        if waited == processID {
+            exitStatus = Self.exitStatus(waitStatus)
+        } else if waited < 0, errno == ECHILD {
+            exitStatus = 0
+        }
+        return exitStatus
+    }
+
+    /// Block until the child exits, after it was killed.
+    func reapBlocking() {
+        guard exitStatus == nil else { return }
+        var waitStatus: Int32 = 0
+        while unsafe waitpid(processID, &waitStatus, 0) < 0, errno == EINTR {}
+        exitStatus = Self.exitStatus(waitStatus)
+    }
+
+    private static func exitStatus(_ waitStatus: Int32) -> Int32 {
+        let signal = waitStatus & 0x7f
+        return signal == 0
+            ? (waitStatus >> 8) & 0xff
+            : 128 + signal
+    }
 }
 
 private struct UnexpectedSessionExit {
@@ -259,7 +311,21 @@ private final class SupervisorSessionRuntime {
     }
 }
 
+/// What the supervisor's main-actor wait returned.
+private enum SupervisorEvent {
+    case readable(LinuxPollResult)
+    case exited(SupervisedChild, status: Int32)
+    case interrupted(Int32)
+    case deadline
+}
+
+@MainActor
 private final class SessionSupervisor {
+    /// A shell or compositor that exits again within this long of its last
+    /// relaunch ends the session rather than relaunching in a loop.
+    private static let relaunchWindowNanoseconds: UInt64 = 10_000_000_000
+    private static let signalToken: UInt64 = 1
+    private static let readinessTokenBit: UInt64 = 1 << 62
     private static let childReadinessDescriptor: Int32 = 198
     private static let childConfigurationDescriptor: Int32 = 197
     private static let childConfigServiceDescriptor: Int32 = 196
@@ -279,8 +345,16 @@ private final class SessionSupervisor {
     private let arguments: SupervisorArguments
     private let statusPublisher: SessionStatusPublisher
     private let signalDescriptor: Int32
+    private let reactor: LinuxHostReactor
     private var controlSocketPath: String?
+    private var lastRelaunchNanoseconds: [SessionProcessRole: UInt64] = [:]
+    private var nextChildSerial: UInt64 = 2
+    /// Whether the session completed its first startup; exits after it are
+    /// judged by the relaunch bound.
+    private var sessionReady = false
 
+    /// Blocks the session's signals and opens the descriptor that reads them.
+    /// Call before any thread starts, so every thread inherits the mask.
     init(arguments: SupervisorArguments) throws {
         self.arguments = arguments
         statusPublisher = SessionStatusPublisher(path: arguments.statusFile)
@@ -289,12 +363,24 @@ private final class SessionSupervisor {
         guard descriptor >= 0 else {
             throw SupervisorFailure.system("signalfd", errno)
         }
+        do {
+            reactor = try LinuxHostReactor(queueDepth: 64)
+        } catch {
+            _ = close(descriptor)
+            throw SupervisorFailure.system("io_uring setup", ENOMEM)
+        }
         signalDescriptor = descriptor
     }
 
-    deinit { _ = close(signalDescriptor) }
+    isolated deinit { _ = close(signalDescriptor) }
 
-    func run() -> Int32 {
+    func run() async -> Int32 {
+        let status = await supervise()
+        await reactor.shutdown()
+        return status
+    }
+
+    private func supervise() async -> Int32 {
         var children: [SupervisedChild] = []
         do {
             let sessionRuntime = try SupervisorSessionRuntime.prepare()
@@ -352,7 +438,7 @@ private final class SessionSupervisor {
                 ],
                 sendsSessionConfiguration: false)
             children.append(configService)
-            let configReady = try waitForReadiness(
+            let configReady = try await waitForReadiness(
                 configService,
                 milestone: .configServiceReady,
                 monitoring: children)
@@ -390,7 +476,7 @@ private final class SessionSupervisor {
                 ],
                 sendsSessionConfiguration: false)
             children.append(controlService)
-            let controlReady = try waitForReadiness(
+            let controlReady = try await waitForReadiness(
                 controlService,
                 milestone: .controlServiceReady,
                 monitoring: children)
@@ -420,7 +506,7 @@ private final class SessionSupervisor {
                             .descriptorArgument),
                 ])
             children.append(compositor)
-            let compositorReady = try waitForReadiness(
+            let compositorReady = try await waitForReadiness(
                 compositor,
                 milestone: .compositorReady,
                 monitoring: children)
@@ -432,15 +518,16 @@ private final class SessionSupervisor {
                 elevatedDescriptor: shellElevatedCapability,
                 attachments: shellPolicyAttachments)
             children.append(shell)
-            let shellReady = try waitForReadiness(
+            let shellReady = try await waitForReadiness(
                 shell,
                 milestone: .shellReady,
                 monitoring: children)
             try statusPublisher.publish(shellReady)
             log("shell ready pid=\(shell.processID)")
+            sessionReady = true
             while true {
                 children = [configService, controlService, compositor, shell]
-                let unexpectedExit = try waitForSessionExit(children)
+                let unexpectedExit = try await waitForSessionExit(children)
                 switch unexpectedExit.role {
                 case .controlService:
                     try statusPublisher.publish(
@@ -450,15 +537,16 @@ private final class SessionSupervisor {
                             detail: SessionFailureReason
                                 .controlServiceExitedAfterReady.rawValue))
                     revokePublicControlAccess()
-                    terminate([configService, compositor, shell])
+                    await terminate([configService, compositor, shell])
                     return unexpectedExit.status == 0
                         ? 1 : unexpectedExit.status
                 case .compositor:
+                    try noteRelaunch(of: .compositor)
                     log("render server exited; replacing owner")
                     // Replace the shell generation so its policy and
                     // configuration channels belong to the new render-server
                     // generation. Its Wayland connection is ordinary.
-                    terminate([shell])
+                    await terminate([shell])
                     children = [configService, controlService]
                     let configPair = try SessionChannel.socketPair()
                     try configAttachments.send(
@@ -503,7 +591,7 @@ private final class SessionSupervisor {
                                     .descriptorArgument),
                         ])
                     children = [configService, controlService, compositor]
-                    let ready = try waitForReadiness(
+                    let ready = try await waitForReadiness(
                         compositor,
                         milestone: .compositorReady,
                         monitoring: children)
@@ -520,12 +608,13 @@ private final class SessionSupervisor {
                     children = [
                         configService, controlService, compositor, shell,
                     ]
-                    let shellReady = try waitForReadiness(
+                    let shellReady = try await waitForReadiness(
                         shell,
                         milestone: .shellReady,
                         monitoring: children)
                     try statusPublisher.publish(shellReady)
                 case .shell:
+                    try noteRelaunch(of: .shell)
                     log("shell exited; replacing shell process")
                     let configPair = try SessionChannel.socketPair()
                     try configAttachments.send(
@@ -544,7 +633,7 @@ private final class SessionSupervisor {
                     children = [
                         configService, controlService, compositor, shell,
                     ]
-                    let ready = try waitForReadiness(
+                    let ready = try await waitForReadiness(
                         shell,
                         milestone: .shellReady,
                         monitoring: [
@@ -555,7 +644,7 @@ private final class SessionSupervisor {
                     log(
                         "configuration service exited; replacing dependent "
                             + "owners")
-                    terminate([compositor, shell])
+                    await terminate([compositor, shell])
                     children = [controlService]
                     let renderConfigPair = try SessionChannel.socketPair()
                     let shellConfigPair = try SessionChannel.socketPair()
@@ -590,7 +679,7 @@ private final class SessionSupervisor {
                         ],
                         sendsSessionConfiguration: false)
                     children = [configService, controlService]
-                    let configReady = try waitForReadiness(
+                    let configReady = try await waitForReadiness(
                         configService,
                         milestone: .configServiceReady,
                         monitoring: [configService, controlService])
@@ -637,7 +726,7 @@ private final class SessionSupervisor {
                     children = [
                         configService, controlService, compositor,
                     ]
-                    let compositorReady = try waitForReadiness(
+                    let compositorReady = try await waitForReadiness(
                         compositor,
                         milestone: .compositorReady,
                         monitoring: [
@@ -657,7 +746,7 @@ private final class SessionSupervisor {
                     children = [
                         configService, controlService, compositor, shell,
                     ]
-                    let shellReady = try waitForReadiness(
+                    let shellReady = try await waitForReadiness(
                         shell,
                         milestone: .shellReady,
                         monitoring: [
@@ -675,18 +764,44 @@ private final class SessionSupervisor {
                     role: .supervisor,
                     milestone: .terminating,
                     detail: signal))
-            terminateSession(children)
+            await terminateSession(children)
             return 128 + signal
         } catch {
+            let error = classify(error)
             log("\(error)")
             try? statusPublisher.publish(
                 SessionReadinessMessage(
                     role: .supervisor,
                     milestone: .failed,
                     detail: failureReason(error).rawValue))
-            terminateSession(children)
+            await terminateSession(children)
             return 1
         }
+    }
+
+    /// Record a relaunch of `role`, or end the session when the last relaunch
+    /// was within the relaunch window.
+    private func noteRelaunch(of role: SessionProcessRole) throws {
+        let now = Self.monotonicNanoseconds()
+        if let last = lastRelaunchNanoseconds[role],
+            now - last < Self.relaunchWindowNanoseconds
+        {
+            throw SupervisorFailure.exitedRepeatedly(role)
+        }
+        lastRelaunchNanoseconds[role] = now
+    }
+
+    /// A shell or compositor that exits again during the relaunch that
+    /// replaced it, while the replacement session starts, exited within its
+    /// relaunch window: the same failure as exiting after the relaunch.
+    private func classify(_ error: any Error) -> any Error {
+        guard sessionReady,
+            case SupervisorFailure.childExited(let role, _) = error,
+            role == .shell || role == .compositor,
+            let last = lastRelaunchNanoseconds[role],
+            Self.monotonicNanoseconds() - last < Self.relaunchWindowNanoseconds
+        else { return error }
+        return SupervisorFailure.exitedRepeatedly(role)
     }
 
     private func failureReason(_ error: any Error) -> SessionFailureReason {
@@ -694,6 +809,10 @@ private final class SessionSupervisor {
             return .internalFailure
         }
         switch failure {
+        case .exitedRepeatedly(.compositor):
+            return .compositorExitedRepeatedly
+        case .exitedRepeatedly(.shell):
+            return .shellExitedRepeatedly
         case .childExited(.compositor, _):
             return .compositorExitedBeforeReady
         case .childExited(.shell, _):
@@ -730,7 +849,8 @@ private final class SessionSupervisor {
             .childExited(.supervisor, _),
             .readinessClosed(.supervisor),
             .invalidReadiness(.supervisor),
-            .startupTimedOut(.supervisor):
+            .startupTimedOut(.supervisor),
+            .exitedRepeatedly:
             return .internalFailure
         }
     }
@@ -1025,11 +1145,21 @@ private final class SessionSupervisor {
             }
             _ = close(configurationPair.1)
         }
+        let exitDescriptor = nucleus_session_pidfd_open(processID)
+        guard exitDescriptor >= 0 else {
+            let error = errno
+            _ = close(readDescriptor)
+            _ = kill(-processID, SIGKILL)
+            while waitpid(processID, nil, 0) < 0, errno == EINTR {}
+            throw SupervisorFailure.system("pidfd_open", error)
+        }
         log("spawned \(role) pid=\(processID)")
         return SupervisedChild(
             role: role,
             processID: processID,
-            readinessDescriptor: readDescriptor)
+            readinessDescriptor: readDescriptor,
+            exitDescriptor: exitDescriptor,
+            serial: takeChildSerial())
     }
 
     private func addDescriptorActions(
@@ -1051,135 +1181,131 @@ private final class SessionSupervisor {
         return true
     }
 
+    private func takeChildSerial() -> UInt64 {
+        defer { nextChildSerial += 1 }
+        return nextChildSerial
+    }
+
+    /// Wait on the main actor for the first of: a session signal,
+    /// `readiness`'s channel holding a message, a child of `children`
+    /// exiting, the channel closing, or `deadline` passing. A child that
+    /// reported readiness and exited delivers its readiness first, as it was
+    /// sent first. An exited child's pidfd stays readable, so an exit before
+    /// the wait still ends it at once.
+    private func nextEvent(
+        readiness: SupervisedChild?,
+        children: [SupervisedChild],
+        deadline: UInt64?
+    ) async throws -> SupervisorEvent {
+        var interests = [
+            LinuxReactorInterest(
+                token: Self.signalToken, fileDescriptor: signalDescriptor,
+                events: Int16(POLLIN))
+        ]
+        let readinessToken = readiness.map { $0.serial | Self.readinessTokenBit }
+        if let readiness, let readinessToken {
+            interests.append(
+                LinuxReactorInterest(
+                    token: readinessToken,
+                    fileDescriptor: readiness.readinessDescriptor,
+                    events: Int16(POLLIN)))
+        }
+        for child in children {
+            interests.append(
+                LinuxReactorInterest(
+                    token: child.serial, fileDescriptor: child.exitDescriptor,
+                    events: Int16(POLLIN)))
+        }
+        while true {
+            let now = Self.monotonicNanoseconds()
+            if let deadline, now >= deadline { return .deadline }
+            let batch: LinuxReactorBatch
+            do {
+                batch = try await reactor.wait(
+                    interests: interests,
+                    timeoutNanoseconds: deadline.map { $0 - now })
+            } catch {
+                throw SupervisorFailure.system("session wait: \(error)", EIO)
+            }
+            if let signal = drainSignals().first(where: {
+                $0 == SIGINT || $0 == SIGTERM || $0 == SIGHUP
+            }) {
+                return .interrupted(signal)
+            }
+            let readinessResult = batch.events.first { $0.token == readinessToken }.map {
+                LinuxPollResult(returnedEvents: $0.returnedEvents)
+            }
+            if let readinessResult, readinessResult.isReadable {
+                return .readable(readinessResult)
+            }
+            for child in children {
+                if let status = child.reap() { return .exited(child, status: status) }
+            }
+            if let readinessResult { return .readable(readinessResult) }
+            if batch.didReachDeadline, let deadline,
+                Self.monotonicNanoseconds() >= deadline
+            {
+                return .deadline
+            }
+        }
+    }
+
     private func waitForReadiness(
         _ child: SupervisedChild,
         milestone: SessionMilestone,
-        monitoring children: [SupervisedChild],
-        timeoutMilliseconds: Int32? = nil
-    ) throws -> SessionReadinessMessage {
+        monitoring children: [SupervisedChild]
+    ) async throws -> SessionReadinessMessage {
         defer { _ = close(child.readinessDescriptor) }
         let deadline =
             Self.monotonicNanoseconds()
-            + UInt64(
-                timeoutMilliseconds
-                    ?? arguments.startupTimeoutMilliseconds) * 1_000_000
+            + UInt64(arguments.startupTimeoutMilliseconds) * 1_000_000
         while true {
-            var descriptors = [
-                pollfd(
-                    fd: child.readinessDescriptor,
-                    events: Int16(POLLIN),
-                    revents: 0),
-                pollfd(
-                    fd: signalDescriptor,
-                    events: Int16(POLLIN),
-                    revents: 0),
-            ]
-            let now = Self.monotonicNanoseconds()
-            guard now < deadline else {
+            switch try await nextEvent(
+                readiness: child, children: children,
+                deadline: deadline)
+            {
+            case .interrupted(let signal):
+                throw SupervisorFailure.interrupted(signal)
+            case .exited(let exited, let status):
+                throw SupervisorFailure.childExited(exited.role, status)
+            case .deadline:
                 throw SupervisorFailure.startupTimedOut(child.role)
-            }
-            let remainingMilliseconds = max(
-                1,
-                Int32(
-                    min(
-                        UInt64(Int32.max),
-                        (deadline - now + 999_999) / 1_000_000)))
-            let pollResult = unsafe poll(
-                &descriptors,
-                nfds_t(descriptors.count),
-                remainingMilliseconds)
-            if pollResult < 0 {
-                if errno == EINTR { continue }
-                throw SupervisorFailure.system("readiness poll", errno)
-            }
-            if pollResult == 0 {
-                throw SupervisorFailure.startupTimedOut(child.role)
-            }
-            if descriptors[0].revents & Int16(POLLIN) != 0 {
-                let bytes: [UInt8]
-                do {
-                    bytes = try SessionChannel.receive(
-                        from: child.readinessDescriptor,
-                        maximumBytes: SessionReadinessMessage.encodedSize)
-                } catch {
+            case .readable(let result):
+                if result.isReadable {
+                    let bytes: [UInt8]
+                    do {
+                        bytes = try SessionChannel.receive(
+                            from: child.readinessDescriptor,
+                            maximumBytes: SessionReadinessMessage.encodedSize)
+                    } catch {
+                        throw SupervisorFailure.readinessClosed(child.role)
+                    }
+                    guard let message = SessionReadinessMessage(encoded: bytes),
+                        message.role == child.role,
+                        message.milestone == milestone
+                    else {
+                        throw SupervisorFailure.invalidReadiness(child.role)
+                    }
+                    return message
+                }
+                if result.isTerminal {
                     throw SupervisorFailure.readinessClosed(child.role)
                 }
-                guard let message = SessionReadinessMessage(encoded: bytes),
-                    message.role == child.role,
-                    message.milestone == milestone
-                else {
-                    throw SupervisorFailure.invalidReadiness(child.role)
-                }
-                return message
-            }
-            if descriptors[0].revents
-                & Int16(POLLHUP | POLLERR | POLLNVAL) != 0
-            {
-                throw SupervisorFailure.readinessClosed(child.role)
-            }
-            if descriptors[1].revents & Int16(POLLIN) != 0 {
-                try processSignals(monitoring: children)
             }
         }
     }
 
     private func waitForSessionExit(
         _ children: [SupervisedChild]
-    ) throws -> UnexpectedSessionExit {
+    ) async throws -> UnexpectedSessionExit {
         while true {
-            if let exit = reapExitedProcess(children) {
-                return exit
-            }
-            var descriptor = pollfd(
-                fd: signalDescriptor,
-                events: Int16(POLLIN),
-                revents: 0)
-            let result = unsafe poll(&descriptor, 1, -1)
-            if result < 0 {
-                if errno == EINTR { continue }
-                throw SupervisorFailure.system("session wait", errno)
-            }
-            guard descriptor.revents & Int16(POLLIN) != 0 else { continue }
-            let signals = drainSignals()
-            if let signal = signals.first(where: {
-                $0 == SIGINT || $0 == SIGTERM || $0 == SIGHUP
-            }) {
+            switch try await nextEvent(readiness: nil, children: children, deadline: nil) {
+            case .exited(let child, let status):
+                return UnexpectedSessionExit(role: child.role, status: status)
+            case .interrupted(let signal):
                 throw SupervisorFailure.interrupted(signal)
-            }
-        }
-    }
-
-    private func reapExitedProcess(
-        _ children: [SupervisedChild]
-    ) -> UnexpectedSessionExit? {
-        for child in children {
-            var waitStatus: Int32 = 0
-            let waited = unsafe waitpid(
-                child.processID, &waitStatus, WNOHANG)
-            guard waited == child.processID else { continue }
-            return UnexpectedSessionExit(
-                role: child.role,
-                status: Self.exitStatus(waitStatus))
-        }
-        return nil
-    }
-
-    private func processSignals(monitoring children: [SupervisedChild]) throws {
-        let signals = drainSignals()
-        if let signal = signals.first(where: {
-            $0 == SIGINT || $0 == SIGTERM || $0 == SIGHUP
-        }) {
-            throw SupervisorFailure.interrupted(signal)
-        }
-        guard signals.contains(SIGCHLD) else { return }
-        for child in children {
-            var waitStatus: Int32 = 0
-            let waited = unsafe waitpid(
-                child.processID, &waitStatus, WNOHANG)
-            if waited == child.processID {
-                throw SupervisorFailure.childExited(
-                    child.role,
-                    Self.exitStatus(waitStatus))
+            case .readable, .deadline:
+                continue
             }
         }
     }
@@ -1194,53 +1320,39 @@ private final class SessionSupervisor {
         return values
     }
 
+    /// Ask every child's process group to terminate, wait up to a second for
+    /// the roots to exit, then kill every group and reap what remains.
     private func terminate(
         _ children: [SupervisedChild]
-    ) {
-        let processGroups = Set(children.map(\.processID))
-        var remaining = processGroups
-        for processGroup in processGroups {
-            _ = kill(-processGroup, SIGTERM)
+    ) async {
+        for child in children where child.reap() == nil {
+            _ = kill(-child.processID, SIGTERM)
         }
-
-        let deadline =
-            Self.monotonicNanoseconds()
-            + 1_000_000_000
-        while !remaining.isEmpty,
-            Self.monotonicNanoseconds() < deadline
-        {
-            for processID in Array(remaining) {
-                var waitStatus: Int32 = 0
-                let waited = unsafe waitpid(
-                    processID, &waitStatus, WNOHANG)
-                if waited == processID || (waited < 0 && errno == ECHILD) {
-                    remaining.remove(processID)
-                }
-            }
-            guard !remaining.isEmpty else { break }
-            var descriptor = pollfd(
-                fd: signalDescriptor,
-                events: Int16(POLLIN),
-                revents: 0)
-            _ = unsafe poll(&descriptor, 1, 20)
-            _ = drainSignals()
+        let deadline = Self.monotonicNanoseconds() + 1_000_000_000
+        var remaining = children.filter { $0.reap() == nil }
+        while !remaining.isEmpty {
+            guard
+                case .exited = try? await nextEvent(
+                    readiness: nil, children: remaining, deadline: deadline)
+            else { break }
+            remaining = remaining.filter { $0.reap() == nil }
         }
         // A root may have exited during the grace period while a descendant
         // ignored SIGTERM. Kill every original process group, not only roots
-        // still visible to waitpid.
-        for processGroup in processGroups {
-            _ = kill(-processGroup, SIGKILL)
+        // still running.
+        for child in children {
+            _ = kill(-child.processID, SIGKILL)
         }
-        for processID in remaining {
-            while waitpid(processID, nil, 0) < 0, errno == EINTR {}
+        for child in remaining {
+            child.reapBlocking()
         }
     }
 
-    private func terminateSession(_ children: [SupervisedChild]) {
+    private func terminateSession(_ children: [SupervisedChild]) async {
         revokePublicControlAccess()
         let control = children.filter { $0.role == .controlService }
-        terminate(children.filter { $0.role != .controlService })
-        terminate(control)
+        await terminate(children.filter { $0.role != .controlService })
+        await terminate(control)
     }
 
     private func revokePublicControlAccess() {
@@ -1248,13 +1360,6 @@ private final class SessionSupervisor {
         if unsafe unlink(controlSocketPath) != 0, errno != ENOENT {
             log("failed to revoke public control socket: errno \(errno)")
         }
-    }
-
-    private static func exitStatus(_ waitStatus: Int32) -> Int32 {
-        let signal = waitStatus & 0x7f
-        return signal == 0
-            ? (waitStatus >> 8) & 0xff
-            : 128 + signal
     }
 
     private static func monotonicNanoseconds() -> UInt64 {
@@ -1269,15 +1374,14 @@ private final class SessionSupervisor {
     }
 }
 
-let status: Int32
 do {
     let arguments = try SupervisorArguments.parse(CommandLine.arguments)
-    status = try SessionSupervisor(arguments: arguments).run()
+    let supervisor = try SessionSupervisor(arguments: arguments)
+    LinuxMainRunLoop.run { await supervisor.run() }
 } catch SupervisorFailure.usage(let usage) {
     print(usage)
-    status = CommandLine.arguments.contains("--help") ? 0 : 64
+    exit(CommandLine.arguments.contains("--help") ? 0 : 64)
 } catch {
     NucleusLogger(subsystem: "session-supervisor").error("\(error)")
-    status = 1
+    exit(1)
 }
-exit(status)

@@ -1,6 +1,6 @@
 # Session consolidation plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 2 is next.
 
 ## Invariant
 
@@ -49,23 +49,34 @@ it routes `nucleus msg` requests to the configuration service or the
 compositor. `nucleus` is its own executable, `NucleusControlCLI`. The shell
 starts `NucleusShellPamHelper` for each authentication.
 
-The supervisor runs `poll` loops; the configuration service runs a `poll`
-loop; the control service runs `LinuxHostReactor`.
+The supervisor runs on the main run loop and bounds relaunch (Phase 1); the
+configuration service runs a `poll` loop; the control service runs
+`LinuxHostReactor`.
 
-## Phase 1 — Run the supervisor on the main run loop
+## Phase 1 — Run the supervisor on the main run loop (complete)
 
-The supervisor enters the main actor through `LinuxMainRunLoop`, as the
-[Linux application host plan](linux-app-host-plan.md) requires of every
-process that runs the main actor. Each child's pidfd, the readiness pipe,
-and the attachment channels become run-loop sources, and its `poll` loops are
-deleted. Relaunch gains its bound: a shell or compositor that exits within
-its relaunch window of its last start ends the session with a typed failure
-naming it.
+Achieved:
 
-Gate: the supervisor acceptance tests pass with unchanged behavior for
-bounded startup ordered by typed readiness, shell relaunch, compositor
-relaunch, and shutdown order; a shell that exits immediately after every
-start ends the session with the typed failure after its second exit.
+- **Main run loop.** The supervisor enters the main actor through
+  `LinuxMainRunLoop`, and one wait on its `LinuxHostReactor` covers the
+  signal descriptor, the readiness channel being awaited, and each child's
+  pidfd. Its `poll` loops and `SIGCHLD` handling are deleted. A child owns
+  its pidfd and reaps itself once; each child's reactor tokens are unique to
+  it, so a reused descriptor number never matches a stale registration. A
+  child's readiness is read before its exit, since it was sent first.
+- **Bounded relaunch.** A shell or compositor that exits again within ten
+  seconds of its last relaunch, including during the relaunch that replaced
+  it, ends the session with `shellExitedRepeatedly` or
+  `compositorExitedRepeatedly`. Those reasons replace the never-produced
+  `shellExitedAfterReady` and `compositorExitedAfterReady`.
+
+Gate evidence: every supervisor acceptance test passes unchanged: startup
+ordered by typed readiness, its deadline, malformed readiness, shell and
+compositor relaunch, the configuration service's restart, and shutdown on a
+signal. `aChildThatExitsAfterEveryStartEndsTheSession` starts a shell, and a
+compositor, that exit right after every start: each is started twice and the
+session ends with its typed reason. With a zero-length window both cases
+fail.
 
 ## Phase 2 — Own the configuration in the session process
 

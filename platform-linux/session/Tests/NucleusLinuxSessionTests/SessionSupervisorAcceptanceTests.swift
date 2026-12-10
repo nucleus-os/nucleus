@@ -598,6 +598,33 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(recoveredVersion != nil)
     }
 
+    /// A shell or compositor that exits right after every start is
+    /// relaunched once, and its second exit, within the relaunch window,
+    /// ends the session naming it rather than relaunching in a loop.
+    @Test(arguments: [
+        ("shell", SessionFailureReason.shellExitedRepeatedly),
+        ("compositor", SessionFailureReason.compositorExitedRepeatedly),
+    ])
+    func aChildThatExitsAfterEveryStartEndsTheSession(
+        _ role: String, _ reason: SessionFailureReason
+    ) throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process =
+            role == "shell"
+            ? try fixture.launch(shellMode: "exit-after-ready")
+            : try fixture.launch(compositorMode: "exit-after-peer-ready")
+        defer { stop(process) }
+        try #require(waitForExit(process, iterations: 1_000), "the session ended")
+        #expect(process.terminationStatus == 1)
+        #expect(fixture.status()?["milestone"] == "failed")
+        #expect(fixture.status()?["reason"] == String(describing: reason))
+        let log =
+            (try? String(contentsOf: fixture.path("supervisor.log"), encoding: .utf8)) ?? ""
+        let starts = log.split(separator: "\n").filter { $0.contains("spawned \(role) pid=") }
+        #expect(starts.count == 2, "\(role) started \(starts.count) times")
+    }
+
     @Test func supervisorSignalRetiresBothProcessGroups() throws {
         let fixture = try SupervisorFixture()
         defer { fixture.remove() }
