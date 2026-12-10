@@ -45,6 +45,16 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
+### Session testing
+
+The desktop is tested as it ships, on kernel KMS and input devices, before
+the color work it will verify.
+
+1. The [native session testing plan](native-session-testing-plan.md): the
+   session executables on vkms with uinput devices on a test seat, observed
+   through the control socket and writeback, plus an opt-in tier on the
+   machine's own seat.
+
 ### Color
 
 Apple-tier color on desktop monitors builds on the compositor's output
