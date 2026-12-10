@@ -1061,8 +1061,14 @@ func (build Build) product(module Module) task.Task {
 					args = append(args, "-I", path)
 				}
 				if module.Kind == TestSuite {
+					source := entryPoint
+					if build.Role == role.Linux && build.Configuration.Sanitizer == "" {
+						// Its own abort precedes libc's for the Swift runtime.
+						source += backtracedAbort
+						args = append(args, "-Xlinker", "--export-dynamic-symbol=abort")
+					}
 					entry := filepath.Join(directory, "entry.swift")
-					if err := os.WriteFile(entry, []byte(entryPoint), 0644); err != nil {
+					if err := os.WriteFile(entry, []byte(source), 0644); err != nil {
 						return nil, err
 					}
 					files = append(files, entry)
@@ -1095,6 +1101,26 @@ const entryPoint = `import Testing
     static func main() async {
         await Testing.__swiftPMEntryPoint() as Never
     }
+}
+`
+
+// backtracedAbort is a Linux test runner's abort, which the lane's backtraced
+// runs need. The Swift runtime ends a fatal error with abort(), and Dispatch's
+// and Swift concurrency's threads block SIGABRT, so glibc's abort would kill
+// the runner before the backtracer's handler runs. This abort unblocks SIGABRT
+// on the failing thread first, so every crash prints its backtrace.
+const backtracedAbort = `
+import Glibc
+
+@c(abort) public func backtracedAbort() -> Never {
+    var signals = sigset_t()
+    unsafe sigemptyset(&signals)
+    unsafe sigaddset(&signals, SIGABRT)
+    unsafe pthread_sigmask(SIG_UNBLOCK, &signals, nil)
+    raise(SIGABRT)
+    signal(SIGABRT, SIG_DFL)
+    raise(SIGABRT)
+    _exit(128 + SIGABRT)
 }
 `
 

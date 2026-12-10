@@ -191,7 +191,10 @@ while it differs.
 
 `collider runs` lists recorded runs and `collider logs` prints a task's log.
 A failure names the run and the log to read. A Linux test lane prints a
-crashing test's backtrace into its log.
+crashing test's backtrace into its log, from any thread: Dispatch's and Swift
+concurrency's threads block SIGABRT, which the runtime's fatal errors raise
+through abort(), so the lane's runner supplies its own abort that unblocks it
+before raising. Linux code keeps frame pointers, which the backtracer unwinds.
 
 ## Engineering rules
 

@@ -17,8 +17,10 @@ import (
 type toolchain struct {
 	swiftc, clang string
 	variables     []string
-	// swiftTarget and clangTarget name the platform: the macOS target and
-	// SDK, or nothing on Linux, whose toolchain targets its host.
+	// swiftTarget and clangTarget name the platform and its code
+	// generation: the macOS target and SDK; on Linux, whose toolchain targets
+	// its host, frame pointers, which arm64 Apple platforms always keep and
+	// the backtracer and profilers unwind.
 	swiftTarget, clangTarget []string
 	// include holds <swift/bridging>, which C++ modules include.
 	include string
@@ -85,6 +87,8 @@ func newToolchain(ctx context.Context, owner, workspace string) (toolchain, erro
 	swiftc := filepath.Join(bin, "swiftc")
 	return toolchain{
 		swiftc: swiftc, clang: filepath.Join(bin, "clang"), variables: variables,
+		swiftTarget:      []string{"-Xcc", "-fno-omit-frame-pointer"},
+		clangTarget:      []string{"-fno-omit-frame-pointer"},
 		include:          filepath.Join(filepath.Dir(bin), "include"),
 		testing:          []string{"-plugin-path", plugins(swiftc)},
 		runtime:          runtime,
