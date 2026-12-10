@@ -182,9 +182,5 @@ package struct LinuxFileError: Error, Equatable, Sendable {
     package borrowing func duplicateDescriptor() -> LinuxOwnedFileDescriptor? {
         descriptor.duplicate()
     }
-
-    package consuming func takeDescriptor() -> LinuxOwnedFileDescriptor {
-        consume descriptor
-    }
 }
 #endif
