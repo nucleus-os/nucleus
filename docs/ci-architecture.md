@@ -62,7 +62,7 @@ The Reproduce workflow (`reproduce.yml`), dispatched by hand, rebuilds the
 selected products and requires their outputs to match the store's.
 
 SDK publication and the samples' builds against each SDK version are paused
-until Phase 6 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md);
+until Phase 7 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md);
 every sweep still assembles and checks the SDK release.
 
 ## Actions cache

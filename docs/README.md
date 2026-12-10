@@ -32,7 +32,7 @@ Architecture and contract documents describe the current system. An implementati
 Execute these phases in the declared order. Nucleus targets Apple Silicon
 Macs and x86_64 Linux. The engine's first layers are in `engine/` as
 `NucleusEngine`. SDK publication to `nucleus-os/nucleus-sdk` is paused
-until Phase 6 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md)
+until Phase 7 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md)
 publishes the SDK as binary frameworks; until then Homo Infinitus and Cutaway,
 the first sample in `nucleus-os/samples`, build against the last published
 version. Linux product delivery --
@@ -221,7 +221,8 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    Swift becomes layered frameworks that Collider declares and builds as
    products against each other's interfaces, replacing the root SwiftPM
    package, so a change compiles only the frameworks it touches on every
-   machine, and the macOS SDK ships them as binary XCFrameworks. The NitroUI SDK track follows it, starting with the Linux
+   machine. Five public modules become Nucleus's ABI, checked against each
+   release's baseline, and the macOS SDK ships them as binary XCFrameworks. The NitroUI SDK track follows it, starting with the Linux
    SDK.
 3. Complete the [hosted CI plan](hosted-ci-plan.md): delete the owned
    machine's builder state and qualify hardware by hand.
