@@ -1,6 +1,6 @@
 # Color management plan
 
-Status: active. Phases 1 through 3 are complete and Phase 4 is next; it
+Status: active. Phases 1 through 4 are complete and Phase 5 is next; it
 builds on the output owner the
 [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
@@ -126,8 +126,11 @@ EDID and DisplayID parsing uses `libdisplay-info`, the parser wlroots, Weston,
 and KWin share; it reads the base block's chromaticities and gamma, CTA-861
 colorimetry, and HDR static metadata. ICC profiles parse through Little CMS
 (`lcms2`). Both are declared system packages of the Linux role. An output with
-no usable data is sRGB with gamma 2.2 at 80 nits, which is what an
-uncharacterized desktop monitor approximates.
+no usable data is sRGB, with the sRGB transfer function, at 80 nits: what an
+uncharacterized desktop monitor is built to show, and the state under which the
+final pass for sRGB content is the identity. An EDID's primaries characterize
+its display with the power law its gamma byte reports, or the sRGB transfer
+function when it reports none.
 
 The configuration names an ICC profile per output, by connector or by make,
 model, and serial, and overrides EDID. A calibrated profile is the only way to
@@ -315,34 +318,49 @@ A fullscreen surface allocating from its scanout tranche needs display
 planes the lanes' virtual outputs lack; the seat session in the
 [developer-machine checks](ubuntu-developer-machine-checks.md) closes it.
 
-## Phase 4 — Output color state
+## Phase 4 — Output color state (complete)
 
-Add `OutputColorState` to the output topology plan's `OutputState`:
+Each output's `OutputState` carries its `OutputColorState`, the one value the
+final pass and the color-management protocol read.
 
-- The DRM backend already parses each connector's EDID with
-  `libdisplay-info` for its make, model, and serial (`DrmConnectorIdentity`).
-  That parse extends to the CTA-861 colorimetry and HDR static metadata
-  blocks, and the backend reads
-  the connector's `max bpc` range and `Colorspace` and `HDR_OUTPUT_METADATA`
-  properties.
-- The configuration gains a per-output ICC profile, matched by connector or
-  by make, model, and serial; `lcms2` parses it into primaries, white point,
-  and tone curves for a matrix profile, or a 3D LUT for a LUT profile. A
-  profile that fails to parse is a configuration error naming the file, and
-  the output falls back to its EDID state.
-- The virtual backend takes a color state as an output fact, so tests drive
-  every characterization through the same owner.
-- `nucleus msg outputs` and wlr-output-management report each output's color
-  source, primaries, white point, transfer function, luminance, and depth.
+- `DrmConnectorDescription` parses the connector's EDID with
+  `libdisplay-info` into `DisplayColorFacts`: the base block's primaries and
+  gamma, CTA-861 BT.2020 colorimetry, HDR static metadata (PQ, HLG, and the
+  desired luminances), and the connector's `max bpc` range, `Colorspace`
+  values, and `HDR_OUTPUT_METADATA`. An EDID that fails to parse, wholly or in
+  part, is named in the facts.
+- `NucleusCompositorColorProfile` characterizes an ICC display profile through
+  `lcms2`: native primaries recovered from the PCS colorants by undoing the
+  profile's chromatic adaptation; sRGB, a power law, or inverted measured tone
+  curves for a matrix profile; and a 33³ cube from sRGB to device values for a
+  LUT profile.
+- The configuration's `color_profile` names an absolute path per output, and
+  an output entry names a display by make, model, and serial as well as by
+  connector. `OutputTopology` resolves each output's state from its facts and
+  profile, caches parsed profiles until the next reload, and logs a profile
+  that fails as a configuration error while the output keeps its EDID state.
+- The virtual backend takes display facts per output, so tests drive every
+  characterization through the owner a session runs.
+- `nucleus msg outputs` reports each output's color in one line, and a
+  profile's failure beside it. wlr-output-management has no color fields;
+  clients see output color through Phase 6's output image descriptions.
 
-Declare `liblcms2-dev` in the Linux role; `libdisplay-info-dev` is declared
-already.
+Gate evidence:
 
-Gate: EDID fixtures from an sRGB monitor, a wide-gamut monitor, an HDR10
-monitor, and a malformed block produce the expected states or a named parse
-failure. ICC matrix and LUT fixtures parse, and an ICC profile overrides EDID.
-Color state survives a mode change and a hot-plug. `NucleusCompositor*`
-lanes.
+- `DrmConnectorDescriptionTests`: EDIDs built byte for byte for an sRGB, a
+  Display P3, and an HDR10 monitor give their primaries, gamma, luminances,
+  and depth; HDR10 needs the connector's metadata property and BT2020_RGB; a
+  block that is no EDID and an extension with a bad checksum are named.
+- `ColorProfileTests`: sRGB, Display P3 gamma 2.2, and measured-curve matrix
+  profiles, and a LUT profile whose cube matches the panel's own conversion
+  within 1% of white; a printer profile, bytes that are no profile, and a
+  missing file are refused by name.
+- `OutputTopologyTests`: an output's EDID state survives a mode change and a
+  replug; a profile configured by the display's identity overrides it on any
+  connector and a reload without it restores it; a missing profile leaves the
+  EDID state and reports why.
+- `OutputColorProfileTests`, `ControlProtocolTests`, and every compositor and
+  session lane pass.
 
 ## Phase 5 — Composition in the working space and the final pass
 

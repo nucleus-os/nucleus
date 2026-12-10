@@ -43,7 +43,7 @@ struct DrmConnectorCandidate: Sendable, Equatable {
     let currentMode: DrmModeInfo?
     let physicalSizeMM: PhysicalSize
     let vrrCapable: Bool
-    let identity: DrmConnectorIdentity
+    let description: DrmConnectorDescription
 
     var compatibleCrtcIDs: Set<CrtcID> {
         encoderCandidates.reduce(into: []) { result, encoder in
@@ -449,10 +449,11 @@ enum DrmTopologyDiscovery {
                         heightMM: Int32(clamping: connector.mmHeight)),
                     vrrCapable: (DrmProperties.findValue(
                         in: properties, name: "vrr_capable") ?? 0) != 0,
-                    identity: DrmConnectorIdentity(
+                    description: DrmConnectorDescription(
                         connectorType: connector.connectorType,
                         connectorTypeIndex: connector.connectorTypeId,
-                        edid: edid(fd: fd, properties: properties))))
+                        edid: edid(fd: fd, properties: properties),
+                        properties: properties)))
         }
 
         return DrmTopologyInventory(

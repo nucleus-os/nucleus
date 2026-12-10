@@ -11,7 +11,24 @@ extension NucleusConfiguration {
         var issues: [ConfigValidationIssue] = []
         input.validate(into: &issues)
         shell.validate(into: &issues)
+        for (index, output) in outputs.enumerated() {
+            output.validate(at: ["outputs", "[\(index)]"], into: &issues)
+        }
         return issues
+    }
+}
+
+extension OutputConfig {
+    func validate(at path: [String], into issues: inout [ConfigValidationIssue]) {
+        // The compositor resolves no working directory or home: a profile is
+        // where an absolute path says it is.
+        if let colorProfile, !colorProfile.hasPrefix("/") {
+            issues.append(
+                ConfigValidationIssue(
+                    severity: .error,
+                    message: "must be an absolute path to an ICC profile",
+                    keyPath: path + ["color_profile"]))
+        }
     }
 }
 

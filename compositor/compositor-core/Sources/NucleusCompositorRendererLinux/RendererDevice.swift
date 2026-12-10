@@ -2,7 +2,7 @@ import Glibc
 internal import NucleusAppHostProtocols
 import NucleusDiagnostics
 internal import NucleusRenderModel
-internal import NucleusRenderer
+package import NucleusRenderer
 internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
@@ -16,6 +16,8 @@ package struct ConnectedOutput: Sendable, Equatable {
     package var make: String
     package var model: String
     package var serial: String
+    /// What the display and its connector report about color.
+    package var colorFacts: DisplayColorFacts
     package var pixelWidth: UInt32
     package var pixelHeight: UInt32
     package var refreshMhz: Int32
@@ -32,7 +34,8 @@ package struct ConnectedOutput: Sendable, Equatable {
 
     package init(
         topologyGeneration: UInt64, id: UInt64, name: String, make: String = "",
-        model: String = "", serial: String = "", pixelWidth: UInt32, pixelHeight: UInt32,
+        model: String = "", serial: String = "", colorFacts: DisplayColorFacts = .unreported,
+        pixelWidth: UInt32, pixelHeight: UInt32,
         refreshMhz: Int32, physicalWidthMM: Int32, physicalHeightMM: Int32,
         adaptiveSyncCapable: Bool, crtcID: UInt32, primaryPlaneID: UInt32,
         cursorPlaneID: UInt32, driven: Bool
@@ -43,6 +46,7 @@ package struct ConnectedOutput: Sendable, Equatable {
         self.make = make
         self.model = model
         self.serial = serial
+        self.colorFacts = colorFacts
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.refreshMhz = refreshMhz

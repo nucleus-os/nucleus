@@ -344,7 +344,9 @@ package final class SessionControlHost {
                                 scale: $0.scale,
                                 x: $0.x,
                                 y: $0.y,
-                                enabled: $0.enabled)
+                                enabled: $0.enabled,
+                                color: $0.color,
+                                colorProfileError: $0.colorProfileError)
                         },
                         appliedConfigurationGeneration:
                             publication.appliedConfigurationGeneration.rawValue))

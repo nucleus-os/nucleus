@@ -1,3 +1,6 @@
+import Foundation
+import NucleusCompositorColorProfile
+import NucleusCompositorLcmsC
 import NucleusCompositorRenderRuntime
 import NucleusCompositorServer
 import NucleusCompositorServerTypes
@@ -7,6 +10,7 @@ import NucleusCompositorWindowScene
 import NucleusConfig
 import NucleusLayers
 import NucleusRenderModel
+import NucleusRenderer
 import Testing
 
 @testable import NucleusRenderServerRuntime
@@ -318,6 +322,99 @@ private let hdmi = VirtualOutputBackend.Output(
         #expect(topology.owner.reconcile())
         #expect(topology.display(1)?.logicalRect.x == 0)
         #expect(topology.display(2)?.logicalRect.x == 2560)
+    }
+
+    /// A Display P3 panel whose EDID reports gamma 2.2 and HDR10.
+    private static let studio = VirtualOutputBackend.Output(
+        id: 3, name: "DP-2", make: "NUC", model: "Studio", serial: "S1",
+        colorFacts: DisplayColorFacts(
+            primaries: .displayP3, gamma: 2.2, supportsPQ: true, supportsBT2020: true,
+            desiredMaxLuminance: 600, maxBitsPerComponent: 6...10,
+            colorspaces: ["Default", "BT2020_RGB"], acceptsHDRMetadata: true),
+        pixelWidth: 3840, pixelHeight: 2160)
+
+    /// An sRGB ICC profile in a temporary file, which `body` names.
+    private func withSRGBProfile(_ body: (String) throws -> Void) throws {
+        let profile = unsafe cmsCreate_sRGBProfile()!
+        defer { unsafe _ = cmsCloseProfile(profile) }
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nucleus-output-\(UUID().uuidString).icc").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try #require(unsafe cmsSaveProfileToFile(profile, path) != 0)
+        try body(path)
+    }
+
+    @Test func anOutputsColorComesFromItsEDIDAndSurvivesAModeChangeAndAReplug() {
+        let topology = Topology()
+        topology.backend.connect(Self.studio)
+        #expect(topology.owner.reconcile())
+        let color = topology.state(3)?.color
+        #expect(color?.source == .edid)
+        #expect(color?.primaries == .displayP3)
+        #expect(color?.transfer == .gamma(2.2))
+        #expect(color?.luminance.maximum == 600)
+        #expect(color?.maxBitsPerComponent == 10)
+        #expect(color?.supportsHDR10 == true)
+
+        var changed = Self.studio
+        changed.pixelWidth = 2560
+        changed.pixelHeight = 1440
+        topology.backend.connect(changed)
+        #expect(topology.owner.reconcile())
+        #expect(topology.state(3)?.color == color)
+
+        topology.backend.disconnect(3)
+        #expect(topology.owner.reconcile())
+        #expect(topology.state(3) == nil)
+        topology.backend.connect(Self.studio)
+        #expect(topology.owner.reconcile())
+        #expect(topology.state(3)?.color == color)
+    }
+
+    @Test func aConfiguredProfileOverridesTheEDIDByTheDisplaysIdentity() throws {
+        try withSRGBProfile { path in
+            let topology = Topology()
+            topology.backend.connect(Self.studio)
+            // The configuration names the display, not the connector it is
+            // plugged into.
+            #expect(
+                topology.owner.adoptConfiguration([
+                    OutputConfig(name: "NUC Studio S1", colorProfile: path)
+                ]))
+            let color = topology.state(3)?.color
+            #expect(color?.source == .iccProfile(path))
+            #expect(color?.transfer == .sRGB)
+            #expect(color?.primaries.red.x.distance(to: 0.64).magnitude ?? 1 < 1e-3)
+            // What the EDID alone says about the link stays.
+            #expect(color?.maxBitsPerComponent == 10)
+            #expect(topology.owner.colorProfileFailure(of: 3) == nil)
+
+            var moved = Self.studio
+            moved.name = "HDMI-A-2"
+            topology.backend.disconnect(3)
+            #expect(topology.owner.reconcile())
+            topology.backend.connect(moved)
+            #expect(topology.owner.reconcile())
+            #expect(topology.state(3)?.color == color)
+
+            // Reloading without the profile returns the output to its EDID.
+            #expect(topology.owner.adoptConfiguration([]))
+            #expect(topology.state(3)?.color.source == .edid)
+        }
+    }
+
+    @Test func aProfileThatFailsLeavesTheEDIDAndNamesWhy() {
+        let topology = Topology()
+        topology.backend.connect(Self.studio)
+        let missing = "/nonexistent/nucleus-display.icc"
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(name: "DP-2", colorProfile: missing)
+            ]))
+        #expect(topology.state(3)?.color.source == .edid)
+        let failure = topology.owner.colorProfileFailure(of: 3)
+        #expect(failure?.path == missing)
+        #expect(failure?.reason.hasPrefix("cannot be opened") == true)
     }
 }
 

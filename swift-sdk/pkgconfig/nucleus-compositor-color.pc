@@ -1,0 +1,8 @@
+Name: nucleus-compositor-color
+Description: Nucleus compositor color-management system dependencies
+Version: 1
+# Little CMS. Its own pkg-config file adds -pthread, which the Swift
+# driver rejects, and on newer releases its optional plugins, which the
+# compositor does not load.
+Cflags:
+Libs: -llcms2 -lm

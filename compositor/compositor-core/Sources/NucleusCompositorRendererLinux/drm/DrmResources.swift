@@ -276,6 +276,10 @@ struct DrmPropertyEntry: Sendable, Equatable {
     var id: UInt32
     var value: UInt64
     var name: String
+    /// A range property's bounds; nil for any other kind.
+    var range: ClosedRange<UInt64>? = nil
+    /// An enum property's value names; empty for any other kind.
+    var enumNames: [String] = []
 }
 
 /// KMS object kinds the property enumeration runs against.
@@ -313,8 +317,28 @@ enum DrmProperties {
             let name = withUnsafeBytes(of: &rawName) { bytes in
                 unsafe String(cString: bytes.bindMemory(to: CChar.self).baseAddress!)
             }
+            let flags = unsafe prop.pointee.flags
+            var range: ClosedRange<UInt64>?
+            if flags & UInt32(DRM_MODE_PROP_RANGE) != 0, unsafe prop.pointee.count_values == 2,
+                let bounds = unsafe prop.pointee.values, unsafe bounds[0] <= bounds[1]
+            {
+                range = unsafe bounds[0]...bounds[1]
+            }
+            var enumNames: [String] = []
+            if flags & UInt32(DRM_MODE_PROP_ENUM) != 0, let enums = unsafe prop.pointee.enums {
+                for index in 0..<Int(unsafe prop.pointee.count_enums) {
+                    var rawEnumName = unsafe enums[index].name
+                    enumNames.append(
+                        withUnsafeBytes(of: &rawEnumName) { bytes in
+                            unsafe String(
+                                cString: bytes.bindMemory(to: CChar.self).baseAddress!)
+                        })
+                }
+            }
             entries.append(
-                DrmPropertyEntry(id: propId, value: unsafe values[i], name: name))
+                DrmPropertyEntry(
+                    id: propId, value: unsafe values[i], name: name, range: range,
+                    enumNames: enumNames))
         }
         return entries
     }

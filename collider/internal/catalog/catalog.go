@@ -132,7 +132,7 @@ var sanitized = []struct {
 // package compiles and links against.
 var LinuxTools = []string{
 	"libaudit-dev", "libc6-dev", "libdisplay-info-dev", "libdrm-dev", "libexpat1-dev", "libfontconfig1-dev", "libfreetype-dev",
-	"libgbm-dev", "libinput-dev", "libpam0g-dev", "libseat-dev", "libstdc++-15-dev",
+	"libgbm-dev", "libinput-dev", "liblcms2-dev", "libpam0g-dev", "libseat-dev", "libstdc++-15-dev",
 	"libsystemd-dev", "libudev-dev", "libvulkan-dev", "libwayland-dev", "libxcb-composite0-dev",
 	"libxcb-ewmh-dev", "libxcb-icccm4-dev", "libxcb-res0-dev", "libxcb-xfixes0-dev",
 	"libxcb1-dev", "libxkbcommon-dev", "pkgconf", "zlib1g-dev",

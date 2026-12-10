@@ -72,7 +72,9 @@ extension CompositorRuntime {
                 scale: state.fractionalScale,
                 x: Int32(rect.x.rounded()),
                 y: Int32(rect.y.rounded()),
-                enabled: state.enabled)
+                enabled: state.enabled,
+                color: state.color.summary,
+                colorProfileError: desktop.outputs.colorProfileFailure(of: state.id)?.description)
         }
     }
 

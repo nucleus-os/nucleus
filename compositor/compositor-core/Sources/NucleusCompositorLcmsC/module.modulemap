@@ -1,0 +1,4 @@
+module NucleusCompositorLcmsC {
+    header "NucleusCompositorLcmsC.h"
+    export *
+}

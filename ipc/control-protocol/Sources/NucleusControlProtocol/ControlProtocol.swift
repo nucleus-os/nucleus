@@ -140,6 +140,10 @@ package struct ControlOutput: Codable, Equatable, Sendable {
     package var x: Int32
     package var y: Int32
     package var enabled: Bool
+    /// How the output shows color, in one line.
+    package var color: String
+    /// Why the configuration's ICC profile does not characterize the output.
+    package var colorProfileError: String?
 
     package init(
         id: OutputID,
@@ -150,7 +154,9 @@ package struct ControlOutput: Codable, Equatable, Sendable {
         scale: Double,
         x: Int32,
         y: Int32,
-        enabled: Bool
+        enabled: Bool,
+        color: String = "",
+        colorProfileError: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -161,6 +167,8 @@ package struct ControlOutput: Codable, Equatable, Sendable {
         self.x = x
         self.y = y
         self.enabled = enabled
+        self.color = color
+        self.colorProfileError = colorProfileError
     }
 }
 

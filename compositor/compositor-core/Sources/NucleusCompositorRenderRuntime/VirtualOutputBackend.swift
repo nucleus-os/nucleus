@@ -32,6 +32,9 @@ package final class VirtualOutputBackend: OutputBackend {
         package var make: String
         package var model: String
         package var serial: String
+        /// What the output's display reports about color, as a DRM
+        /// connector's EDID and properties would.
+        package var colorFacts: DisplayColorFacts
         package var pixelWidth: UInt32
         package var pixelHeight: UInt32
         package var refreshMhz: Int32
@@ -49,7 +52,8 @@ package final class VirtualOutputBackend: OutputBackend {
 
         package init(
             id: UInt64, name: String? = nil, make: String = "", model: String = "",
-            serial: String = "", pixelWidth: UInt32, pixelHeight: UInt32,
+            serial: String = "", colorFacts: DisplayColorFacts = .unreported,
+            pixelWidth: UInt32, pixelHeight: UInt32,
             refreshMhz: Int32 = 60_000, physicalWidthMM: Int32 = 600,
             physicalHeightMM: Int32 = 340, adaptiveSyncCapable: Bool = false,
             phaseOffsetNs: UInt64 = 0, compositionCostNs: UInt64 = 0, cursorPlane: Bool = true
@@ -59,6 +63,7 @@ package final class VirtualOutputBackend: OutputBackend {
             self.make = make
             self.model = model
             self.serial = serial
+            self.colorFacts = colorFacts
             self.pixelWidth = pixelWidth
             self.pixelHeight = pixelHeight
             self.refreshMhz = refreshMhz
@@ -243,7 +248,7 @@ package final class VirtualOutputBackend: OutputBackend {
                 ConnectedOutput(
                     topologyGeneration: proposalGeneration, id: output.id,
                     name: output.name, make: output.make, model: output.model,
-                    serial: output.serial,
+                    serial: output.serial, colorFacts: output.colorFacts,
                     pixelWidth: output.pixelWidth, pixelHeight: output.pixelHeight,
                     refreshMhz: output.refreshMhz,
                     physicalWidthMM: output.physicalWidthMM,

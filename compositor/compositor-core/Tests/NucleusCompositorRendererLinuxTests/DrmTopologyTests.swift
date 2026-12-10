@@ -41,7 +41,7 @@ import Testing
             currentMode: currentMode,
             physicalSizeMM: PhysicalSize(widthMM: 600, heightMM: 340),
             vrrCapable: false,
-            identity: DrmConnectorIdentity(
+            description: DrmConnectorDescription(
                 connectorType: 10, connectorTypeIndex: id, edid: []))
     }
 

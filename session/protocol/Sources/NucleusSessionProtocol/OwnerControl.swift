@@ -33,6 +33,13 @@ public struct RenderServerOutputSnapshot: Codable, Equatable, Sendable {
     public var x: Int32
     public var y: Int32
     public var enabled: Bool
+    /// How the output shows color, in one line: what characterizes it (its
+    /// EDID, an ICC profile, or the sRGB default), its primaries and white
+    /// point, transfer function, luminance range, and link depth.
+    public var color: String
+    /// Why the ICC profile the configuration names for the output does not
+    /// characterize it; nil when it names none or the profile applies.
+    public var colorProfileError: String?
 
     public init(
         id: UInt64,
@@ -43,7 +50,9 @@ public struct RenderServerOutputSnapshot: Codable, Equatable, Sendable {
         scale: Double,
         x: Int32,
         y: Int32,
-        enabled: Bool
+        enabled: Bool,
+        color: String = "",
+        colorProfileError: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -54,6 +63,8 @@ public struct RenderServerOutputSnapshot: Codable, Equatable, Sendable {
         self.x = x
         self.y = y
         self.enabled = enabled
+        self.color = color
+        self.colorProfileError = colorProfileError
     }
 }
 

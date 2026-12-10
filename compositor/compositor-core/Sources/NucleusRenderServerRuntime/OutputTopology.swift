@@ -1,4 +1,7 @@
 internal import NucleusCompositorRenderRuntime  // private framework implementation
+package import NucleusCompositorColorProfile
+import NucleusDiagnostics
+import NucleusRenderer
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
 package import NucleusCompositorWaylandRuntime
@@ -43,6 +46,9 @@ package final class OutputTopology {
         var position: (x: Double, y: Double)?
         /// Nil keeps the backend's default.
         var adaptiveSync: Bool?
+        /// The ICC profile the configuration file names; nil characterizes
+        /// the output from its EDID.
+        var colorProfile: String?
     }
 
     private var records: [DisplayID: Record] = [:]
@@ -54,8 +60,12 @@ package final class OutputTopology {
     /// configuration clears them: persistence is the client's job, which is
     /// why kanshi re-applies on hotplug.
     private var protocolOverrides: [DisplayID: OutputConfig] = [:]
-    /// The configuration file's entries, matched by connector name.
+    /// The configuration file's entries, matched by display or connector.
     private var configuredOutputs: [OutputConfig] = []
+    /// Each ICC profile the configuration names, parsed once per
+    /// configuration.
+    private var colorProfiles: [String: Result<ColorProfileCharacterization, ColorProfileError>] =
+        [:]
     private let server: NucleusCompositorServer
     private let windowManager: WindowManager
     private let backend: any OutputBackend
@@ -96,6 +106,7 @@ package final class OutputTopology {
     @discardableResult
     package func adoptConfiguration(_ outputs: [OutputConfig]) -> Bool {
         configuredOutputs = outputs
+        colorProfiles.removeAll()
         protocolOverrides.removeAll()
         return reconcile()
     }
@@ -285,16 +296,19 @@ package final class OutputTopology {
     private func desiredStates(for outputs: [ConnectedOutput]) -> [DisplayID: Desired] {
         var desired: [DisplayID: Desired] = [:]
         for output in outputs {
-            let entry =
-                protocolOverrides[output.id]
-                ?? configuredOutputs.entry(named: output.name)
+            let configured = configuredOutputs.entry(
+                connector: output.name, make: output.make, model: output.model,
+                serial: output.serial)
+            let entry = protocolOverrides[output.id] ?? configured
             desired[output.id] = Desired(
                 enabled: entry?.enabled ?? true,
                 scale: entry?.scale ?? defaultScale,
                 position: entry?.position.map { ($0.x, $0.y) }
                     ?? records[output.id]?.home
                     ?? rememberedHomes[output.id],
-                adaptiveSync: entry?.adaptiveSync)
+                adaptiveSync: entry?.adaptiveSync,
+                // Display tools set placement, never color.
+                colorProfile: configured?.colorProfile)
         }
         if !outputs.isEmpty, !desired.values.contains(where: \.enabled) {
             let kept =
@@ -325,12 +339,51 @@ package final class OutputTopology {
             mode: mode,
             physicalWidthMM: output.physicalWidthMM,
             physicalHeightMM: output.physicalHeightMM,
+            color: colorState(output, profile: want.colorProfile),
             logicalX: position.x,
             logicalY: position.y,
             fractionalScale: want.scale,
             adaptiveSyncCapable: output.adaptiveSyncCapable,
             adaptiveSync: previous?.adaptiveSync ?? false,
             enabled: want.enabled)
+    }
+
+    /// How `output` shows color: characterized by the configuration's ICC
+    /// profile, else by its EDID. A profile that cannot characterize it is a
+    /// configuration error, reported once per configuration.
+    private func colorState(_ output: ConnectedOutput, profile path: String?) -> OutputColorState {
+        guard let path else { return OutputColorState(facts: output.colorFacts, profile: nil) }
+        let parsed: Result<ColorProfileCharacterization, ColorProfileError>
+        if let cached = colorProfiles[path] {
+            parsed = cached
+        } else {
+            parsed = Result { () throws(ColorProfileError) in
+                try ColorProfile.characterize(contentsOf: path)
+            }
+            colorProfiles[path] = parsed
+            if case .failure(let error) = parsed {
+                NucleusLogger(subsystem: "configuration").error(
+                    "output \(output.name): \(error); its colors follow its EDID")
+            }
+        }
+        switch parsed {
+        case .success(let characterization):
+            return OutputColorState(facts: output.colorFacts, profile: (path, characterization))
+        case .failure:
+            return OutputColorState(facts: output.colorFacts, profile: nil)
+        }
+    }
+
+    /// Why the configuration's ICC profile for `id` does not characterize
+    /// it, if it names one that fails.
+    package func colorProfileFailure(of id: DisplayID) -> ColorProfileError? {
+        guard let record = records[id],
+            let path = configuredOutputs.entry(
+                connector: record.hardware.name, make: record.hardware.make,
+                model: record.hardware.model, serial: record.hardware.serial)?.colorProfile,
+            case .failure(let error) = colorProfiles[path]
+        else { return nil }
+        return error
     }
 
     /// What the backend drives `state` with.

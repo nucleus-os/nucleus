@@ -462,3 +462,48 @@ import Testing
         }
     }
 }
+
+@Suite struct OutputColorProfileTests {
+    @Test func aDisplayIsConfiguredByItsIdentityOnAnyConnector() throws {
+        guard
+            case .loaded(let configuration, _) = ConfigLoader.load(
+                text: #"""
+                    { "outputs": [
+                        { "name": "DP-1", "scale": 2 },
+                        { "name": "Dell U2723QE 7X0Y", "color_profile": "/var/lib/icc/u2723.icc" }
+                    ] }
+                    """#)
+        else {
+            Issue.record("the configuration did not load")
+            return
+        }
+        #expect(configuration.validate().isEmpty)
+        let outputs = configuration.outputs
+        // The display's own entry wins wherever it is plugged in.
+        let display = outputs.entry(
+            connector: "DP-1", make: "Dell", model: "U2723QE", serial: "7X0Y")
+        #expect(display?.colorProfile == "/var/lib/icc/u2723.icc")
+        #expect(display?.scale == nil)
+        // Another display on that connector takes the connector's entry.
+        let other = outputs.entry(connector: "DP-1", make: "LG", model: "27GP950", serial: "1")
+        #expect(other?.scale == 2)
+        #expect(other?.colorProfile == nil)
+        #expect(outputs.entry(connector: "HDMI-A-1", make: "", model: "", serial: "") == nil)
+    }
+
+    @Test func aRelativeProfilePathIsAnError() {
+        guard
+            case .loaded(let configuration, _) = ConfigLoader.load(
+                text: #"{ "outputs": [ { "name": "DP-1", "color_profile": "~/u2723.icc" } ] }"#)
+        else {
+            Issue.record("the configuration did not load")
+            return
+        }
+        #expect(
+            configuration.validate() == [
+                ConfigValidationIssue(
+                    severity: .error, message: "must be an absolute path to an ICC profile",
+                    keyPath: ["outputs", "[0]", "color_profile"])
+            ])
+    }
+}

@@ -98,8 +98,12 @@ private func describe(_ output: ControlOutput) -> String {
     // plain interpolation without locale-sensitive formatting.
     let refresh = Double(output.refreshMillihertz) / 1000
     let state = output.enabled ? "" : "\t(disabled)"
-    return "\(output.name)\t\(output.width)x\(output.height)@\(refresh)Hz"
+    var line =
+        "\(output.name)\t\(output.width)x\(output.height)@\(refresh)Hz"
         + "\tscale \(output.scale)\tat \(output.x),\(output.y)\(state)"
+    if !output.color.isEmpty { line += "\n\tcolor: \(output.color)" }
+    if let error = output.colorProfileError { line += "\n\tcolor profile error: \(error)" }
+    return line
 }
 
 // MARK: - queries

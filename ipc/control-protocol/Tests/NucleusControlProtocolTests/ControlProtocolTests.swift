@@ -86,7 +86,11 @@ import Testing
                             id: OutputID(rawValue: 1),
                             name: "DP-1", width: 2560, height: 1440,
                             refreshMillihertz: 143_998, scale: 1.5,
-                            x: 0, y: 0, enabled: true)
+                            x: 0, y: 0, enabled: true,
+                            color: "EDID; P3 primaries; gamma 2.2; 0-600 cd/m²; 10 bpc",
+                            colorProfileError:
+                                "ICC profile /var/lib/icc/u2723.icc: cannot be opened: No such file or directory"
+                        )
                     ],
                     appliedConfigurationGeneration: 3)),
             .error(

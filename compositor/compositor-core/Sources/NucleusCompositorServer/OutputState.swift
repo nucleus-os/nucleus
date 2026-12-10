@@ -1,3 +1,5 @@
+package import NucleusRenderer
+
 /// One output's applied state: the connector it is, the mode it runs, and
 /// where and at what scale it sits in the desktop.
 ///
@@ -15,6 +17,8 @@ package struct OutputState: Sendable, Equatable {
     package var mode: DisplayMode
     package var physicalWidthMM: Int32
     package var physicalHeightMM: Int32
+    /// How the output shows color: what the final pass converts into.
+    package var color: OutputColorState
     /// The output's origin in the desktop's logical space.
     package var logicalX: Double
     package var logicalY: Double
@@ -37,6 +41,7 @@ package struct OutputState: Sendable, Equatable {
         mode: DisplayMode,
         physicalWidthMM: Int32 = 0,
         physicalHeightMM: Int32 = 0,
+        color: OutputColorState = .sRGBDefault,
         logicalX: Double = 0,
         logicalY: Double = 0,
         fractionalScale: Double = 1,
@@ -52,6 +57,7 @@ package struct OutputState: Sendable, Equatable {
         self.mode = mode
         self.physicalWidthMM = physicalWidthMM
         self.physicalHeightMM = physicalHeightMM
+        self.color = color
         self.logicalX = logicalX
         self.logicalY = logicalY
         self.fractionalScale = max(0.01, fractionalScale)

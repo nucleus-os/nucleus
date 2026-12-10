@@ -76,7 +76,8 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
                 enabled: true,
                 scale: 1,
                 position: OutputPosition(x: 0, y: 0),
-                adaptiveSync: true)
+                adaptiveSync: true,
+                colorProfile: "")
         ],
         shell: .defaults)
 

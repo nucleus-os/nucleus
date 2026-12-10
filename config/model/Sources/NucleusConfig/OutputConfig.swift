@@ -22,7 +22,11 @@ public struct OutputPosition: Codable, Equatable, Sendable {
 /// than a missing one: a user who writes it concludes the compositor is broken
 /// rather than that the feature is unimplemented.
 public struct OutputConfig: Codable, Equatable, Sendable {
-    /// Connector name, as `nucleus msg outputs` reports it — `DP-1`, `HDMI-A-1`.
+    /// The output this entry configures: its connector name, as
+    /// `nucleus msg outputs` reports it (`DP-1`, `HDMI-A-1`), or the make,
+    /// model, and serial of the display plugged into it, separated by spaces,
+    /// which follow that display to any connector. An entry naming the
+    /// display takes precedence over one naming its connector.
     public var name: String
     /// Whether the output is driven. Absent means enabled. A disabled output
     /// stays connected and listed, but shows nothing and holds no place in
@@ -39,6 +43,12 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     /// the value that matters most here is an explicit `false`, for a panel
     /// that flickers or shifts brightness under it.
     public var adaptiveSync: Bool?
+    /// The path of an ICC display profile that characterizes the output's
+    /// colors, overriding what its EDID reports. Absent means the EDID's
+    /// characterization, or sRGB when it has none. A profile that cannot be
+    /// read or is not an RGB display profile is reported as a configuration
+    /// error naming the file, and the output keeps its EDID characterization.
+    public var colorProfile: String?
 
     /// Creates the override for connector `name`. A `nil` setting keeps its
     /// default.
@@ -47,13 +57,15 @@ public struct OutputConfig: Codable, Equatable, Sendable {
         enabled: Bool? = nil,
         scale: Double? = nil,
         position: OutputPosition? = nil,
-        adaptiveSync: Bool? = nil
+        adaptiveSync: Bool? = nil,
+        colorProfile: String? = nil
     ) {
         self.name = name
         self.enabled = enabled
         self.scale = scale
         self.position = position
         self.adaptiveSync = adaptiveSync
+        self.colorProfile = colorProfile
     }
 }
 
@@ -61,5 +73,15 @@ extension Array where Element == OutputConfig {
     /// The entry for a connector, if the file names it.
     public func entry(named name: String) -> OutputConfig? {
         first { $0.name == name }
+    }
+
+    /// The entry for the output on `connector` showing the display `make`,
+    /// `model`, and `serial`: one naming the display, else one naming the
+    /// connector.
+    public func entry(
+        connector: String, make: String, model: String, serial: String
+    ) -> OutputConfig? {
+        let display = [make, model, serial].filter { !$0.isEmpty }.joined(separator: " ")
+        return (display.isEmpty ? nil : entry(named: display)) ?? entry(named: connector)
     }
 }

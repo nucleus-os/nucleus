@@ -146,13 +146,19 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
 - **One owner, one value.** `OutputTopology` applies, advertises, changes, and withdraws
   every output. Each output's applied state is one immutable `OutputState` per output
   generation: connector name, make, model, serial, mode, refresh, physical size, logical
-  placement, integer and fractional scale, transform, adaptive sync, and whether it is
-  enabled. The server layout's `Display`, `wl_output` and `xdg_output`, wlr-output-management
+  placement, integer and fractional scale, transform, adaptive sync, whether it is
+  enabled, and its color state (`OutputColorState`: primaries, white point, transfer
+  function, luminance, link depth, and whether its EDID, an ICC profile, or the sRGB
+  default characterizes it). The server layout's `Display`, `wl_output` and `xdg_output`, wlr-output-management
   heads, the renderer's output binding, screencopy, and each surface's entered outputs and
   preferred scale all read that value and keep no copy they can change.
 - **Precedence.** A wlr-output-management change applies until the next configuration
-  reload, which clears it; otherwise the configuration entry for the connector's name
-  applies; otherwise the default scale at the output's home position. An output's home is
+  reload, which clears it; otherwise the configuration entry naming the display by make,
+  model, and serial applies, wherever it is plugged in, else the entry naming the
+  connector; otherwise the default scale at the output's home position. A configured ICC
+  profile characterizes the output over its EDID; one that cannot be read or is no display
+  profile is a configuration error naming the file, and the output keeps its EDID's
+  state. An output's home is
   fixed when it first joins and a replug returns there. A request that would disable every
   output, or names an unknown head, is refused.
 - **Change in place.** A change of scale or placement reconfigures the output without a
