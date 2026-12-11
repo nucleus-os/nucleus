@@ -101,7 +101,7 @@ extension SessionTests {
             try await TestSession.run { session in
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 let shell = try #require(session.processID(of: "NucleusShell"))
-                try await Self.awaitQuiet(session, output: output)
+                try await session.awaitQuiet(output, quiet: 1)
 
                 let recorder = TestEventRecorder(session.client)
                 try await recorder.awaitWatching()
@@ -148,7 +148,7 @@ extension SessionTests {
                 }
                 let switched = try #require(window.output)
                 let other = try #require(outputs.first { $0.id != switched }?.id)
-                try await Self.awaitQuiet(session, output: other)
+                try await session.awaitQuiet(other, quiet: 1)
 
                 let recorder = TestEventRecorder(session.client)
                 try await recorder.awaitWatching()
@@ -170,22 +170,6 @@ extension SessionTests {
         }
 
         /// Wait until `output` has presented nothing for a second.
-        private static func awaitQuiet(_ session: TestSession, output: OutputID) async throws {
-            let deadline = Date().addingTimeInterval(10)
-            var last = try session.frames().first { $0.output == output }?.presentedFrames
-            var since = Date()
-            while Date() < deadline {
-                try await Task.sleep(for: .milliseconds(100))
-                let now = try session.frames().first { $0.output == output }?.presentedFrames
-                if now != last {
-                    last = now
-                    since = Date()
-                } else if Date().timeIntervalSince(since) >= 1 {
-                    return
-                }
-            }
-        }
-
         /// The processes whose parent is `parent`, with their 15-character
         /// names.
         private static func children(of parent: pid_t) -> [(pid: pid_t, name: String)] {

@@ -245,6 +245,26 @@ package final class DesktopObservation: DesktopModelObserver {
         }
     }
 
+    /// `outputID` flipped a commit of its cursor plane alone: a presentation
+    /// with no composed frame of its own, which shows no window event.
+    func noteCursorPresented(outputID: UInt64, sequence: UInt64, presentationNs: UInt64) {
+        let shown = ControlPresentation(
+            output: OutputID(rawValue: outputID), sequence: sequence,
+            presentationNanoseconds: presentationNs)
+        var record = records[outputID] ?? OutputRecord()
+        record.latest = shown
+        record.presentedFrames &+= 1
+        records[outputID] = record
+        guard subscription != nil else { return }
+        noteOutputs()
+        if subscription?.framesPerSecond ?? 0 > 0 {
+            ready.append(
+                ControlEvent(
+                    kind: .framePresented, output: OutputID(rawValue: outputID),
+                    presentation: shown))
+        }
+    }
+
     /// `outputID` composed a frame with nothing new to show, so it still
     /// shows its latest presentation: a motion that ended in that frame
     /// settled on it. A spring's last step can change nothing on screen, as

@@ -136,7 +136,7 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
     /// Whether the latest presentation scanned a client's buffer out
     /// directly, without composition.
     package var directScanout: Bool
-    /// Frames presented since the output appeared.
+    /// Presentations since the output appeared, cursor-only flips included.
     package var presentedFrames: UInt64
     /// Frames that presented a refresh or more after the one they aimed at.
     package var missedDeadlines: UInt64

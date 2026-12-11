@@ -2,6 +2,7 @@ import NucleusCompositorRenderRuntime
 import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusCompositorWaylandRuntime
+import NucleusControlProtocol
 import NucleusRenderModel
 import NucleusRenderServerTestSupport
 import Testing
@@ -220,6 +221,24 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
         #expect(commit.x == 400 && commit.y == 300)
         // No frame was composed for it.
         #expect(try clocks.display(1).clock.nextTickNs == nil)
+    }
+
+    @Test func aCursorOnlyFlipIsAPresentationWithoutAComposition() throws {
+        let clocks = try Clocks([
+            VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)
+        ])
+        let observation = clocks.fixture.desktop.observation
+        observation.subscription = ControlWatch(framesPerSecond: 1)
+        let before = observation.controlFrames.first?.presentedFrames ?? 0
+        clocks.movePointer(toX: 400, y: 300)
+        let flipNs = try #require(clocks.backend.nextFlipNs())
+        clocks.backend.advance(toNanoseconds: flipNs)
+        let frames = try #require(observation.controlFrames.first)
+        #expect(frames.presentedFrames == before + 1)
+        #expect(frames.latest?.presentationNanoseconds == flipNs)
+        #expect(frames.latest?.composition == nil)
+        let presented = observation.takeEvents().filter { $0.kind == .framePresented }
+        #expect(presented.map(\.presentation?.presentationNanoseconds) == [flipNs])
     }
 
     @Test func motionDuringAFlipCommitsTheNewestPositionWhenItLandsOncePerRefresh() throws {

@@ -57,6 +57,7 @@ enum Kitty {
             "-o", "linux_display_server=wayland",
             "-o", "background=\(color)", "-o", "foreground=\(color)",
             "-o", "cursor=\(color)", "-o", "cursor_text_color=\(color)",
+            "-o", "cursor_blink_interval=0",
             "-o", "window_padding_width=0", "-o", "confirm_os_window_close=0",
             "-o", "update_check_interval=0", "-o", "allow_remote_control=no",
             "-o", "tab_bar_edge=bottom", "-o", "tab_bar_min_tabs=1",

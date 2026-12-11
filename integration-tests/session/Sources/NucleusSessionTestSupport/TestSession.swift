@@ -481,6 +481,30 @@ package final class TestSession {
         return frames
     }
 
+    /// Wait until `output` presents nothing for `quiet` seconds: its clients
+    /// have stopped committing and nothing on it animates. Throws when it is
+    /// still presenting after `within` seconds, which an idle output never
+    /// is.
+    package func awaitQuiet(
+        _ output: OutputID, quiet: TimeInterval = 0.5, within: TimeInterval = 10
+    ) async throws {
+        let deadline = Date().addingTimeInterval(within)
+        var last = try frames().first { $0.output == output }?.presentedFrames
+        var since = Date()
+        while Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+            let now = try frames().first { $0.output == output }?.presentedFrames
+            if now != last {
+                last = now
+                since = Date()
+            } else if Date().timeIntervalSince(since) >= quiet {
+                return
+            }
+        }
+        throw TestSessionFailure(
+            "output \(output.rawValue) still presented frames after \(Int(within)) seconds")
+    }
+
     /// Run a key binding's action, as its key chord would.
     package func perform(_ action: BindAction) throws {
         let response = try client.send(.action(action))

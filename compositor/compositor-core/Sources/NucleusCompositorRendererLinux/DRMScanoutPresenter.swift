@@ -90,9 +90,10 @@ internal import VulkanC
                 _ atomicCommitAcceptedNs: UInt64, _ sampledIOSurfaceIDs: [UInt64]
             ) -> Void
         )?
-    /// A commit of the cursor plane alone flipped at the timestamp.
+    /// A commit of the cursor plane alone flipped at the timestamp, as the
+    /// output's presentation `sequence`.
     package var onCursorPresented:
-        (@MainActor (_ outputID: UInt64, _ presentationNs: UInt64) -> Void)?
+        (@MainActor (_ outputID: UInt64, _ presentationNs: UInt64, _ sequence: UInt64) -> Void)?
     package var onOutputPresented:
         (
             @MainActor (

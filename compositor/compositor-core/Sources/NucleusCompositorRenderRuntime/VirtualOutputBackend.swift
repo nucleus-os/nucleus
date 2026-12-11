@@ -543,7 +543,7 @@ package final class VirtualOutputBackend: OutputBackend {
                     cursorCommits[index].presentationNs = flip.presentationNs
                 }
                 presentationSink?.outputCursorPresented(
-                    outputID: id, presentationNs: flip.presentationNs)
+                    outputID: id, presentationNs: flip.presentationNs, sequence: output.sequence)
             }
         }
         time.advance(toNanoseconds: nanoseconds)

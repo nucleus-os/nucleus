@@ -89,17 +89,13 @@ extension SessionTests {
                 let window = try await Self.openKitty(in: session, title: "input-drag")
                 let output = try #require(window.output)
                 let grab = (x: window.frame.x + window.frame.width / 2, y: window.frame.y + 14)
-                // An idle output presents nothing; moving only the pointer,
-                // within the titlebar so its image stays, presents a frame.
+                // Once kitty stops committing, the output goes quiet; moving
+                // only the pointer, within the titlebar so its image stays,
+                // then presents a frame.
                 Self.point(session, at: (x: grab.x - 3, y: grab.y))
-                try await Task.sleep(for: .milliseconds(200))
+                try await session.awaitQuiet(output)
                 let recorder = TestEventRecorder(session.client)
                 try await recorder.awaitWatching()
-                try await Task.sleep(for: .milliseconds(300))
-                let idle = recorder.events.filter {
-                    $0.kind == .framePresented && $0.output == output
-                }
-                #expect(idle.isEmpty, "the idle output presented \(idle.count) frames")
                 session.pointer.move(dx: 3, dy: 0)
                 _ = try await recorder.awaitEvent(timeoutSeconds: 1) {
                     $0.kind == .framePresented && $0.output == output

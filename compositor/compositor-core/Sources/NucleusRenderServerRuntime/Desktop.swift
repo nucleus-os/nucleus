@@ -278,8 +278,10 @@ extension Desktop: OutputPresentationSink {
             submissionID: submissionID)
     }
 
-    package func outputCursorPresented(outputID: UInt64, presentationNs: UInt64) {
+    package func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64) {
         guard let display = server.layout.display(id: outputID) else { return }
+        observation.noteCursorPresented(
+            outputID: outputID, sequence: sequence, presentationNs: presentationNs)
         display.clock.cursorPresented(atNs: presentationNs, nowNs: backend.time.nowNs)
         commitPendingCursor(display)
     }

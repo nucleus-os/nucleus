@@ -91,8 +91,9 @@ package protocol OutputPresentationSink: AnyObject {
     func outputPresented(_ presentation: OutputPresentation)
     func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64)
-    /// A commit of the cursor plane alone flipped at `presentationNs`.
-    func outputCursorPresented(outputID: UInt64, presentationNs: UInt64)
+    /// A commit of the cursor plane alone flipped at `presentationNs`, as
+    /// the output's presentation `sequence`.
+    func outputCursorPresented(outputID: UInt64, presentationNs: UInt64, sequence: UInt64)
 }
 
 /// The source of a session's outputs: their hardware facts, how they attach

@@ -33,7 +33,8 @@ extension DRMScanoutPresenter {
             event, clock: presentationClock)
         if cursorOnly {
             if let normalizedEvent {
-                onCursorPresented?(outputID, normalizedEvent.timestampNs)
+                onCursorPresented?(
+                    outputID, normalizedEvent.timestampNs, normalizedEvent.sequence)
             }
             return
         }
