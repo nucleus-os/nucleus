@@ -534,6 +534,27 @@ package final class TestSession {
             .map { String($0.dropFirst("cgroup=".count)) }
     }
 
+    /// The logind session a seat-tier session's unit logged in on; nil on the
+    /// KMS tier, whose sessions have none.
+    package var logindSession: String? {
+        guard case .unit(let own) = supervisor else { return nil }
+        return own.logindSession
+    }
+
+    /// The environment of the session's `executable`, from `/proc`.
+    package func environment(of executable: String) -> [String: String]? {
+        guard let processID = processID(of: executable),
+            let data = FileManager.default.contents(atPath: "/proc/\(processID)/environ")
+        else { return nil }
+        var environment: [String: String] = [:]
+        for entry in data.split(separator: 0) {
+            let text = String(decoding: entry, as: UTF8.self)
+            guard let equals = text.firstIndex(of: "=") else { continue }
+            environment[String(text[..<equals])] = String(text[text.index(after: equals)...])
+        }
+        return environment
+    }
+
     /// Every process in the session's cgroup: the supervisor, the session
     /// bus, the compositor, the shell, and whatever they started.
     package var sessionProcesses: [pid_t] {

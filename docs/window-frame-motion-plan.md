@@ -1,8 +1,7 @@
 # Window frame motion plan
 
-Status: active. Every phase has landed; Phase 4's run of the kitty motion
-suites on the seat tier remains, after which this plan is complete and leaves
-the execution order.
+Status: complete. Its rules live in
+[the runtime architecture](nucleus-runtime-architecture.md).
 
 ## Invariant
 
@@ -122,8 +121,11 @@ frame throughout. The gpu-drm lane's `WindowMotionTests` capture every
 refresh of a resizing tile (prompt and late answers), a same-size move, a
 retarget mid-slide, and a drag that interrupts a slide: the content fills the
 root's presented content rect with no pixel outside it. The KMS tier's kitty
-suites and the gpu-headless corner-radius and mid-slide pixel tests pass.
-Remaining: the kitty motion suites on the seat tier.
+suites and the gpu-headless corner-radius and mid-slide pixel tests pass. On
+the seat tier, at a 4K monitor's 120 Hz, kitty plain and blurred presents at
+every refresh through moves and resizes; the run found springs held in
+motion after their last visible step, which now rest within a refresh of
+it.
 
 ## Phase 5: Record the contract
 

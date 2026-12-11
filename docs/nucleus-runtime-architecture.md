@@ -72,6 +72,25 @@ that only separates responsibilities is a module boundary instead.
 - **Relaunch is bounded.** A shell or compositor that exits again within ten
   seconds of its last relaunch, including during the relaunch itself, ends
   the session with its typed reason; so does the private bus exiting.
+- **The session owns its processes by cgroup.** `nucleus session` supervises
+  only from a cgroup the user's systemd manager delegates to it; started
+  anywhere else, from a greeter, a VT login, or `collider run`, it launches
+  itself as the delegated service `nucleus-session-<id>.service` and waits
+  for it, and the compositor takes the login's seat through the
+  `XDG_SESSION_ID` the service inherits. Each role runs in its own leaf,
+  spawned straight into it and supervised through its pidfd; ending a role
+  kills its leaf, so a relaunch ends whatever the old process started, and
+  the session's end leaves no process and no cgroup. A user manager and the
+  cgroup v2 hierarchy are hard requirements.
+- **Applications are units.** Each application the shell or `nucleus msg
+  launch` starts runs as the transient service
+  `app-nucleus-<name>@<random>.service` in `app-graphical.slice`, part of the
+  session's unit: it outlives a shell relaunch, ends with the session, and
+  carries the identity portals read. The windows the control socket reports
+  name their client's unit.
+- **Tests signal only what they own.** The session harness signals a role
+  only through a pidfd whose process it verified runs in the session's
+  cgroup, and owns a session through the cgroup its status file records.
 
 ## Package graph
 

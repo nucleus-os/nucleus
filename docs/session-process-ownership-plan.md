@@ -1,10 +1,8 @@
 # Session process ownership plan
 
-Status: active. Phases 1 to 3 have landed except for one gate check each of
-Phases 1 and 2 on the seat tier, which needs the developer's display: a
-session started through the launcher taking its seat through
-`XDG_SESSION_ID`, and the application gate on real hardware. Phase 4 follows
-them.
+Status: complete. Its rules live in
+[the runtime architecture](nucleus-runtime-architecture.md#session-processes)
+and [the session contract](nucleus-session-contract.md).
 
 ## Invariant
 
@@ -100,6 +98,11 @@ compositor relaunch leaves no process in the old compositor's leaf; a session
 that ends leaves no process and no cgroup; and a seat-tier session starts
 through the launcher and takes its seat through `XDG_SESSION_ID`.
 
+Gate evidence: the seat tier's `aVTLoginRunsTheSessionInADelegatedUnitOnItsLogindSession`
+finds a VT login's session in its own `nucleus-session-*.service` in
+`session.slice`, its roles in their leaves, and the compositor's
+`XDG_SESSION_ID` the login's logind session.
+
 ## Phase 2: Applications as units
 
 Landed. The supervisor's `ApplicationLauncher` starts each application as
@@ -136,8 +139,8 @@ named log, and the session's end ending it, and a missing executable fails.
 The KMS lane's supervision test launches one kitty through the shell's key
 binding and one through `launch`: each runs in its own `app-nucleus-kitty@`
 unit, both keep running with their windows through a shell kill, and both end
-with the session. Every kitty in the KMS suites now runs this way. Remaining:
-the same on the seat tier.
+with the session. Every kitty in the KMS suites now runs this way, and the
+seat tier's run of the supervision test passes the same way.
 
 Gate: an application launched through the shell and one launched through
 `nucleus msg launch` each run in their own unit; killing the shell leaves both
@@ -163,10 +166,12 @@ real session. Tests instead signal only through identities they verified:
 Gate: the KMS lane's supervision tests end the shell and the compositor
 through `signal`, and pass.
 
+Gate evidence: the KMS and seat lanes' supervision tests end both roles
+through `signal` and pass.
+
 ## Phase 4: Record the contract
 
-The launcher, the delegated cgroup, its leaves, the application units, and
-the kill-by-cgroup rule move into the session
-section of [the runtime architecture](nucleus-runtime-architecture.md), and
-the harness's ownership rule into the native session testing plan's contract
-record. This plan is then complete.
+Complete. The runtime architecture's session processes state the launcher,
+the delegated cgroup and its leaves, the application units, the
+kill-by-cgroup rule, and the harness's rule that it signals only what it
+verified the session owns.

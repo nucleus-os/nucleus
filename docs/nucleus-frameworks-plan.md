@@ -1,9 +1,7 @@
 # Nucleus frameworks plan
 
-Status: active. Phases 1 through 5 are implemented and pass on both roles,
-apart from Phase 2's development session on Linux, which starts only from a
-seat ([Ubuntu developer machine checks](ubuntu-developer-machine-checks.md));
-Phase 6 is next. React Native left the repository ahead of this
+Status: active. Phases 1 through 5 are complete on both roles; Phase 6 is
+next. React Native left the repository ahead of this
 plan, so no React Native target is declared. The NitroUI track follows this
 plan.
 
@@ -213,6 +211,11 @@ starts a session from installed frameworks; an upward import fails with the
 two frameworks named; and an edit to a Wayland protocol's generated binding
 recompiles only the Wayland framework and the frameworks whose interface it
 changes.
+
+Gate evidence: `collider run` and `collider run --profile` start the
+development session from its installed frameworks on an Ubuntu x86_64
+workstation's free VT, and the seat tier's lane starts the same runtime from
+a VT login.
 
 Collider reads each Swift source's imports before compiling it and fails on
 a declared module the declaration does not reach on any platform, naming

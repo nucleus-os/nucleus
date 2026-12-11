@@ -48,21 +48,13 @@ verification below.
 ### Session testing
 
 The desktop is tested as it ships, on kernel KMS and input devices, before
-the color work it will verify. The session owns its processes and the
-window's motion is one frame before the tests judge motion frame by frame.
+the color work it will verify. Recordings take every frame an output
+presents, so the tests judge motion frame by frame.
 
-1. Phase 6 of the [native session testing plan](native-session-testing-plan.md):
-   the opt-in tier on the machine's own seat.
-2. The [session process ownership plan](session-process-ownership-plan.md):
-   sessions in delegated cgroups that a launcher obtains from the user
-   manager, applications as units, and tests that signal only what they own.
-3. The [window frame motion plan](window-frame-motion-plan.md): every phase
-   has landed; its kitty motion run on the seat tier remains.
-4. Phases 1 through 3 of the [screen capture plan](screen-recording-plan.md):
-   frame copies recorded in the frame's own submission,
+1. Phases 2 and 3 of the [screen capture plan](screen-recording-plan.md):
    `ext-image-copy-capture-v1`, and recordings of every presented frame.
-5. Phases 7 through 9 of the native session testing plan: motion judged frame
-   by frame, system traces, and the recorded contract.
+2. Phases 7 through 9 of the [native session testing plan](native-session-testing-plan.md):
+   motion judged frame by frame, system traces, and the recorded contract.
 
 ### Color
 
@@ -342,7 +334,6 @@ deferred Linux product delivery:
 - [Linux kernel leverage](linux-kernel-leverage.md)
 - [Nvidia DRM observations](drm-scanout-nvidia.md)
 - [Linux build toolchain faults](linux-build-toolchain-faults.md)
-- [Ubuntu developer machine checks](ubuntu-developer-machine-checks.md)
 - [Pinned Xcode on hosted macOS runners](hosted-macos-pinned-xcode.md)
 - [Compositor hardware qualification](compositor-followups.md)
 - [WWDC26 Swift what's new transcript](wwdc26-swift-whatsnew.txt)

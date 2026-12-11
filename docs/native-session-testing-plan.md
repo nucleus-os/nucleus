@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phases 1 through 5 are complete and Phase 6 is in progress.
+Status: active. Phases 1 through 6 are complete; Phase 7 is next.
 
 ## Invariant
 
@@ -392,6 +392,17 @@ logging in at a VT would.
 
 Gate: the seat suites pass from this workstation's VT, and the developer
 machine checks document is removed with its remaining items covered.
+
+Gate evidence: the seat lane passes its ten tests from this workstation's VT
+in under a minute on an RTX 4070 Ti driving a 4K 120 Hz VRR monitor: a VT
+switch away and back, each output's scanout format and modifiers, direct
+scanout of a fullscreen kitty, VRR at a slow client's cadence, a VT login's
+session in its delegated unit on its logind session, both supervision
+tests, and kitty plain and blurred presenting at every refresh through
+moves and resizes. The developer machine checks document is removed: the
+seat and KMS suites cover its checks, `collider run` from a VT closed the
+frameworks plan's, and a fullscreen Nucleus application's scanout is the
+[color management plan](color-management-plan.md)'s open item.
 
 ## Phase 7: Motion judged frame by frame
 

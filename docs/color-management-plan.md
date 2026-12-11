@@ -315,8 +315,10 @@ Gate evidence, on the RTX 4070 Ti in `gpu-drm`:
   compositor, renderer, and `gpu-headless` lane passes.
 
 A fullscreen surface allocating from its scanout tranche needs display
-planes the lanes' virtual outputs lack; the seat session in the
-[developer-machine checks](ubuntu-developer-machine-checks.md) closes it.
+planes the lanes' virtual outputs lack. The seat tier shows a fullscreen
+kitty taking its scanout tranche and scanning out directly; a fullscreen
+Nucleus application doing the same is open, and closes with a seat-tier
+test once a Nucleus window can ask for fullscreen.
 
 ## Phase 4 — Output color state (complete)
 

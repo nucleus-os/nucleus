@@ -66,6 +66,34 @@ extension SessionTests {
 
         /// Each output attaches with a scanout format and a modifier for each
         /// slot, rendered on the display's own GPU with no copy between them.
+        /// A login on a VT starts the supervisor through the launcher in a
+        /// delegated unit of its own, and the compositor takes the seat
+        /// through that login's logind session.
+        @Test func aVTLoginRunsTheSessionInADelegatedUnitOnItsLogindSession() async throws {
+            try await TestSession.run { session in
+                let cgroup = try #require(session.cgroup, "the status file records no cgroup")
+                // The launcher's unit, with the session's delegated subtree
+                // inside it.
+                let path = cgroup.split(separator: "/").map(String.init)
+                let unit = path.dropLast().last ?? ""
+                #expect(
+                    unit.hasPrefix("nucleus-session-") && unit.hasSuffix(".service")
+                        && path.contains("session.slice"),
+                    "the session runs in \(cgroup), not the launcher's unit")
+                // Only a delegated unit holds the session's leaves.
+                for role in ["supervisor", "compositor", "shell"] {
+                    #expect(
+                        !session.processes(inLeaf: role).isEmpty, "no process in the \(role) leaf")
+                }
+                let login = try #require(session.logindSession)
+                let compositor = try #require(session.environment(of: "NucleusCompositor"))
+                #expect(
+                    compositor["XDG_SESSION_ID"] == login,
+                    "the compositor's XDG_SESSION_ID is \(compositor["XDG_SESSION_ID"] ?? "unset"), the login's \(login)"
+                )
+            }
+        }
+
         @Test func eachOutputAttachesWithAScanoutFormatAndModifiers() async throws {
             try await TestSession.run { session in
                 let outputs = try session.outputs().filter(\.enabled)
