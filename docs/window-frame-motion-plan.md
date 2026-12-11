@@ -1,6 +1,7 @@
 # Window frame motion plan
 
-Status: active. Phases 1 to 3 are complete; Phase 4 is next.
+Status: active. Phases 1 to 4 have landed except for Phase 4's run of the kitty
+motion suites on the seat tier; Phase 5 follows it.
 
 ## Invariant
 
@@ -11,19 +12,6 @@ window's parts cannot drift apart. The content a client draws for a new frame
 applies in the same scene publication as the frame change that asked for it.
 The compositor's loop asks for frames from state, never from the events that
 changed it.
-
-## State today
-
-- **Five animations per resizing tile.** `WindowSceneAuthor.applyGeometry`
-  springs the root's position and size, the content layer's size, the client
-  backing's position and scale (computed against where the motion lands), the
-  resize snapshot's position and scale (computed against where it was
-  captured), and the snapshot's opacity. It keeps them in step with
-  `overlayStale`, `snapshotDissolving`, `motionInFlight`, a motion extent, and
-  a generation counter. Every resize defect found this year was those
-  animations disagreeing: the texture that snapped while the shadow eased
-  (f21481bc), the doubled texture, the frozen resize (bf48f2a6), and the flash
-  of kitty's content at its end position as a tile begins.
 
 ## Phase 1: Layers that follow their parent
 
@@ -100,29 +88,41 @@ gpu-drm and gpu-headless lanes and the KMS tier.
 
 ## Phase 4: The window scene on one frame
 
-`WindowSceneAuthor` is rewritten on Phase 1:
+Landed. `WindowSceneAuthor` authors each layout as model values and one motion:
 
 - The root carries the frame, its shadow, corner radii, and border; a motion
-  is one spring on its position and size, retargeted from its presented value.
-- The content viewport autoresizes inside the root with the chrome insets and
-  clips its children with rounded corners.
-- The client's surface tree and the resize snapshot scale to the content
-  viewport. The snapshot covers the content when a resize is configured and
-  dissolves on the window's spring when the answer applies (Phase 2), or
-  stretches with the frame until a late answer arrives.
-- The titlebar autoresizes along the top inset.
-- Open, minimize, restore, and close keep their effect transforms on the root.
+  springs its position and size with one spring and one completion token,
+  from the presented frame when it retargets.
+- The content viewport autoresizes inside the root with the chrome insets
+  and clips its children with rounded corners; the popup layer autoresizes
+  with it, unclipped.
+- The client's surface tree (its backing and subsurfaces) sits in a surface
+  layer the model viewport's size that scales to fill the viewport, so the
+  content rests unscaled at its committed geometry, whatever size the client
+  chose, and stretches with the frame while it moves.
+- The resize snapshot is a container the viewport's size when it was taken,
+  scaled to fill the viewport, holding the snapshot where the buffer was. It
+  covers the content from the capture and dissolves on the window's spring
+  when the answer applies, or stretches with the frame until a late answer
+  arrives.
+- The titlebar autoresizes its width along the top inset; the traffic
+  lights keep their size.
+- Open, minimize, restore, and close keep their effect transforms on the
+  root.
 
-The per-layer scale math (`addScaledMotion`, `contentScale`, the snapshot's
-capture geometry) and the motion flags are deleted; the author's remaining
-state is the frame motion's completion and the snapshot's lifecycle.
+The per-layer scale math, the snapshot's capture geometry, and the overlay
+flags are deleted; the author's motion state is the frame motion's
+completion and extent, and the snapshot's lifecycle.
 
-Gate: fixture motion tests read every frame of a resizing tile, a same-size
-move, a retarget mid-slide, and a drag that interrupts a slide: the content is
-one rectangle matching the root's presented frame, and no frame shows it at
-its end before the frame reaches it. The kitty motion suites pass on the KMS
-tier and the seat tier, and the GPU corner-radius and mid-slide pixel tests
-pass.
+Gate evidence: `WindowSceneMotionTests` read what the presentation walk
+draws at every 120 Hz frame of a resizing tile, with a buffer smaller than
+the frame and offset in it, and the snapshot covers exactly the presented
+frame throughout. The gpu-drm lane's `WindowMotionTests` capture every
+refresh of a resizing tile (prompt and late answers), a same-size move, a
+retarget mid-slide, and a drag that interrupts a slide: the content fills the
+root's presented content rect with no pixel outside it. The KMS tier's kitty
+suites and the gpu-headless corner-radius and mid-slide pixel tests pass.
+Remaining: the kitty motion suites on the seat tier.
 
 ## Phase 5: Record the contract
 

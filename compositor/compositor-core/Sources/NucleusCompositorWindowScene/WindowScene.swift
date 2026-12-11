@@ -2,16 +2,27 @@ package import NucleusLayers
 
 package struct WindowScene: Sendable, Equatable {
     package var surfaceID: UInt64
+    /// The window's frame: its position and size, shadow, corner radii, and
+    /// border. A window motion is a spring on this layer alone; every other
+    /// layer follows its presented bounds.
     package var rootLayer: LayerID
+    /// The content viewport inside the chrome insets, which autoresizes with
+    /// the root and clips the client's content to the window's corners.
     package var contentLayer: LayerID
+    /// The client's surface tree: the viewport's model size, scaled to fill
+    /// the viewport's presented bounds, so the content rests unscaled and
+    /// stretches with the frame while it moves.
+    package var surfaceLayer: LayerID
     package var popupLayer: LayerID
     package var backingLayer: LayerID?
     package var frame: GeometryRect
-    /// Transient snapshot-overlay layer during a tiling content crossfade (a sibling above
-    /// the backing showing a frozen pre-tile snapshot, fading out). Nil when no crossfade.
-    /// `applyGeometry` authors it with the backing's identical transform, so they overlay
-    /// exactly.
-    package var overlaySnapshotLayer: LayerID?
+    /// While a resize waits for or dissolves into the client's new content:
+    /// the snapshot of its old content, at the viewport size it was taken
+    /// at, scaled to fill the viewport above the surface tree. Nil otherwise.
+    package var snapshotLayer: LayerID?
+    /// The snapshot itself inside `snapshotLayer`, where the client's buffer
+    /// was when it was taken.
+    package var snapshotContentLayer: LayerID?
     /// Server-drawn titlebar band (the `NSThemeFrame` titlebar). A child of root in the
     /// reserved top inset, carrying a `.titlebar` backdrop material. Nil for borderless /
     /// fullscreen windows (no chrome).
@@ -36,10 +47,10 @@ package struct WindowScene: Sendable, Equatable {
         surfaceID: UInt64,
         rootLayer: LayerID,
         contentLayer: LayerID,
+        surfaceLayer: LayerID,
         popupLayer: LayerID = LayerID(rawValue: 0),
         backingLayer: LayerID? = nil,
         frame: GeometryRect = .zero,
-        overlaySnapshotLayer: LayerID? = nil,
         titlebarLayer: LayerID? = nil,
         titlebarButtonLayer: LayerID? = nil,
         titlebarButtonsFocused: Bool? = nil
@@ -47,10 +58,10 @@ package struct WindowScene: Sendable, Equatable {
         self.surfaceID = surfaceID
         self.rootLayer = rootLayer
         self.contentLayer = contentLayer
+        self.surfaceLayer = surfaceLayer
         self.popupLayer = popupLayer
         self.backingLayer = backingLayer
         self.frame = frame
-        self.overlaySnapshotLayer = overlaySnapshotLayer
         self.titlebarLayer = titlebarLayer
         self.titlebarButtonLayer = titlebarButtonLayer
         self.titlebarButtonsFocused = titlebarButtonsFocused

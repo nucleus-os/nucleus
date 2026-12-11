@@ -79,7 +79,9 @@ final class RejectingCommitSink: CommitSink {
                 frame: GeometryRect(x: 0, y: 0, width: 1920, height: 1080))
             try author.setWindowOrder([41, 43, 45].filter { $0 <= surfaceID })
         }
-        #expect(store.tree.layers.count == 19)
+        // The compositor root, and per window its host and container and its
+        // five scene layers.
+        #expect(store.tree.layers.count == 22)
         #expect(store.tree.roots(for: NucleusRenderModel.compositorContextId).count == 1)
     }
 
@@ -134,11 +136,24 @@ final class RejectingCommitSink: CommitSink {
         #expect(registry.allTransactions.count == transactionCount)
     }
 
-    @Test func snapshotOverlayReplacementIsARetainedMutationTheNextLayoutPlaces() throws {
+    /// The snapshot handle a batch creates a layer showing, if any.
+    private func snapshotHandle(_ batch: LayerTransactionBatch) -> UInt64? {
+        for (_, descriptor) in batch.created {
+            if case .snapshot(let content) = descriptor.initialContent { return content.handle }
+        }
+        return nil
+    }
+
+    @Test func aSnapshotReplacementIsOneRetainedMutationPlacedAsItIsCreated() throws {
         let (author, registry) = makeAuthor()
         try author.surfaceAttached(
             surfaceID: 60,
             frame: GeometryRect(x: 10, y: 20, width: 800, height: 600))
+        try author.applyLayout(
+            surfaceID: 60,
+            frame: GeometryRect(x: 10, y: 20, width: 800, height: 600),
+            backingFrame: GeometryRect(x: -10, y: -10, width: 820, height: 620),
+            transition: .model)
         try author.beginContentCrossfade(
             surfaceID: 60,
             snapshotHandle: 101)
@@ -151,42 +166,31 @@ final class RejectingCommitSink: CommitSink {
             registry.allTransactions.dropFirst(replacementMark))
         #expect(replacementTransactions.count == 1)
         let replacement = try #require(replacementTransactions.first)
-        #expect(replacement.removed.count == 1)
-        #expect(replacement.created.count == 1)
-        let replacementCreation = try #require(replacement.created.first)
-        guard case .snapshot(let replacementHandle) = replacementCreation.1.initialContent else {
-            Issue.record("replacement overlay did not carry snapshot content")
-            return
-        }
-        #expect(replacementHandle.handle == 202)
-
-        // A layout after the replacement places the new overlay, though the
-        // window's layout itself is unchanged.
-        try author.applyLayout(
-            surfaceID: 60,
-            frame: GeometryRect(x: 10, y: 20, width: 800, height: 600),
-            backingFrame: GeometryRect(x: 0, y: 0, width: 400, height: 300),
-            transition: .model)
-        let layoutMark = registry.allTransactions.count
-        try author.beginContentCrossfade(surfaceID: 60, snapshotHandle: 303)
-        try author.applyLayout(
-            surfaceID: 60,
-            frame: GeometryRect(x: 10, y: 20, width: 800, height: 600),
-            backingFrame: GeometryRect(x: 0, y: 0, width: 400, height: 300),
-            transition: .model)
-        let overlayID = try #require(author.scene(for: 60)?.overlaySnapshotLayer)
-        let overlayUpdates = registry.allTransactions
-            .dropFirst(layoutMark)
-            .flatMap(\.propertyUpdates)
-            .filter { $0.layer == overlayID }
-        #expect(!overlayUpdates.isEmpty)
+        // The old snapshot and its container go, the new ones come, at once.
+        #expect(replacement.removed.count == 2)
+        #expect(replacement.created.count == 2)
+        #expect(snapshotHandle(replacement) == 202)
+        // The container scales to fill the viewport from the viewport's size
+        // when it was taken; the snapshot sits where the buffer was.
+        let scene = try #require(author.scene(for: 60))
+        let container = try #require(scene.snapshotLayer)
+        let snapshot = try #require(scene.snapshotContentLayer)
+        let containerUpdate = try #require(
+            replacement.propertyUpdates.last { $0.layer == container })
+        #expect(containerUpdate.properties.resizing == .scalesToFill)
+        #expect(containerUpdate.properties.bounds == GeometrySize(width: 800, height: 600))
+        let snapshotUpdate = try #require(
+            replacement.propertyUpdates.last { $0.layer == snapshot })
+        #expect(snapshotUpdate.properties.position == GeometryPoint(x: -10, y: -10))
+        #expect(snapshotUpdate.properties.bounds == GeometrySize(width: 820, height: 620))
 
         let removalMark = registry.allTransactions.count
         try author.endContentCrossfade(surfaceID: 60)
         let removals = registry.allTransactions
             .dropFirst(removalMark)
             .flatMap(\.removed)
-        #expect(removals.count == 1)
+        #expect(removals.count == 2)
+        #expect(author.scene(for: 60)?.snapshotLayer == nil)
     }
 
     @Test func rejectedOverlayMutationRestoresRetryableLocalTopology() throws {
@@ -216,14 +220,9 @@ final class RejectingCommitSink: CommitSink {
             snapshotHandle: 202)
         let replacement = try #require(
             windowSink.transactions.dropFirst(replacementMark).first)
-        #expect(replacement.removed.count == 1)
-        #expect(replacement.created.count == 1)
-        let replacementCreation = try #require(replacement.created.first)
-        guard case .snapshot(let replacementHandle) = replacementCreation.1.initialContent else {
-            Issue.record("replacement overlay did not carry snapshot content")
-            return
-        }
-        #expect(replacementHandle.handle == 202)
+        #expect(replacement.removed.count == 2)
+        #expect(replacement.created.count == 2)
+        #expect(snapshotHandle(replacement) == 202)
 
         windowSink.rejectNext = true
         #expect(throws: HostCallError.self) {
@@ -233,7 +232,7 @@ final class RejectingCommitSink: CommitSink {
         try author.endContentCrossfade(surfaceID: 61)
         let removal = try #require(
             windowSink.transactions.dropFirst(removalMark).first)
-        #expect(removal.removed.count == 1)
+        #expect(removal.removed.count == 2)
     }
 
     @Test func rejectedSceneRemovalRetriesTheOriginalTopologyRemoval() throws {
@@ -290,10 +289,10 @@ final class RejectingCommitSink: CommitSink {
         )
         #expect(rootHosts.first?.1.targetContextID == windowContextID)
 
-        // Window scene: root → content → backing, plus a popup root = 4 layers,
-        // carrying the window roles.
+        // Window scene: root → content → surface → backing, plus a popup root
+        // = 5 layers, carrying the window roles.
         let windowCreated = registry.created(context: windowContextID)
-        #expect(windowCreated.count == 4)
+        #expect(windowCreated.count == 5)
         let roles = Set(windowCreated.map(\.1.role))
         #expect(roles.contains(.windowRoot))
         #expect(roles.contains(.windowContentViewport))

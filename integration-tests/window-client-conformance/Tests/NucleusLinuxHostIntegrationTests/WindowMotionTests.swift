@@ -227,33 +227,58 @@ struct WindowMotionTests {
     private func presentedPath(
         _ scene: Scene, _ tile: Tile, answerAfterNs: UInt64
     ) throws -> [ShownFrame] {
+        try recordedPath(scene, [(0, .tile(tile)), (answerAfterNs, .answer)])
+    }
+
+    /// What a recorded path does at a moment of it.
+    private enum PathStep {
+        case tile(Tile)
+        case answer
+    }
+
+    /// The window's content rect at every refresh from now until it rests,
+    /// taking each of `steps` when its time from the start comes; each
+    /// refresh records where the capture shows the content and how many
+    /// content pixels fall outside the rect.
+    private func recordedPath(
+        _ scene: Scene, _ steps: [(atNs: UInt64, step: PathStep)]
+    ) throws -> [ShownFrame] {
         let start = scene.fixture.nowNs
-        self.tile(scene, tile)
+        var pending = steps.sorted { $0.atNs < $1.atNs }[...]
         var path: [ShownFrame] = []
-        var answered = false
         while path.count < 240 {
-            if !answered, scene.fixture.nowNs >= start + answerAfterNs {
-                try answer(scene, color: Self.answerColor)
-                answered = true
+            while let next = pending.first, scene.fixture.nowNs >= start + next.atNs {
+                pending.removeFirst()
+                switch next.step {
+                case .tile(let tile): self.tile(scene, tile)
+                case .answer: try answer(scene, color: Self.answerColor)
+                }
             }
             scene.client.pump(scene.fixture)
             if !scene.fixture.presentFrame() {
                 scene.fixture.run(untilNanoseconds: scene.fixture.nowNs + 8_000_000)
                 continue
             }
-            let shown = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
-            let insets = scene.window.chromeInsets
-            var frame = ShownFrame(
-                x: shown.x + insets.left, y: shown.y + insets.top,
-                width: shown.width - insets.horizontal, height: shown.height - insets.vertical)
-            let capture = try #require(scene.fixture.capture(outputID: Self.outputID))
-            (frame.content, frame.stray) = contentPixels(
-                capture, within: frame, isContent: Self.isContent)
+            var frame = try shown(scene)
             frame.at = scene.fixture.nowNs - start
             path.append(frame)
-            if answered, !author(scene).isAnimating(surfaceID: scene.surfaceID) { break }
+            if pending.isEmpty, !author(scene).isAnimating(surfaceID: scene.surfaceID) { break }
         }
         return path
+    }
+
+    /// The window's content rect as its presented frame puts it, and where
+    /// the latest capture shows the content.
+    private func shown(_ scene: Scene) throws -> ShownFrame {
+        let presented = try #require(author(scene).presentedFrame(surfaceID: scene.surfaceID))
+        let insets = scene.window.chromeInsets
+        var frame = ShownFrame(
+            x: presented.x + insets.left, y: presented.y + insets.top,
+            width: presented.width - insets.horizontal, height: presented.height - insets.vertical)
+        let capture = try #require(scene.fixture.capture(outputID: Self.outputID))
+        (frame.content, frame.stray) = contentPixels(
+            capture, within: frame, isContent: Self.isContent)
+        return frame
     }
 
     /// Whether a pixel's blue, green, and red bytes are the window's first
@@ -296,6 +321,47 @@ struct WindowMotionTests {
         #expect(filled, "content left the window's content rect:\n\(described)")
     }
 
+    /// A tile that keeps the window's size slides its content with its frame
+    /// at every refresh, never ahead of it.
+    @Test func gpuDRM_aSameSizeMoveShowsItsContentOnTheFrameEveryRefresh() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        tile(scene, .topLeft)
+        try answer(scene)
+        settle(scene)
+        let before = scene.window.frame
+        let path = try recordedPath(scene, [(0, .tile(.topRight)), (30_000_000, .answer)])
+        let after = scene.window.frame
+        #expect(after.x == 960 && after.width == before.width)
+        let described = path.map(\.description).joined(separator: "\n")
+        #expect(path.count > 5, "the move presented \(path.count) frames")
+        #expect(easesSmoothly(path, from: before, to: after), "the window jumped:\n\(described)")
+        let filled = path.allSatisfy(\.contentFillsRect)
+        #expect(filled, "content left the window's content rect:\n\(described)")
+    }
+
+    /// A tile that retargets a resizing slide midway carries the window from
+    /// where it shows, its content on its frame at every refresh.
+    @Test func gpuDRM_aRetargetMidSlideKeepsTheContentOnTheFrame() throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        let path = try recordedPath(
+            scene,
+            [
+                (0, .tile(.left)), (30_000_000, .answer), (120_000_000, .tile(.right)),
+                (150_000_000, .answer),
+            ])
+        #expect(scene.window.frame.x == 960 && scene.window.frame.height == 1080)
+        let described = path.map(\.description).joined(separator: "\n")
+        let jumps = zip(path, path.dropFirst()).filter { a, b in
+            max(abs(b.x - a.x), abs(b.y - a.y), abs(b.width - a.width), abs(b.height - a.height))
+                > 400
+        }
+        #expect(jumps.isEmpty, "the window jumped:\n\(described)")
+        let filled = path.allSatisfy(\.contentFillsRect)
+        #expect(filled, "content left the window's content rect:\n\(described)")
+    }
+
     /// Pressing a window's titlebar while it moves stops the motion where the
     /// window shows; the drag then moves its frame with the pointer at once.
     @Test func gpuDRM_aDragStopsTheMotionWhereTheWindowShows() throws {
@@ -327,6 +393,18 @@ struct WindowMotionTests {
             "from \(start) to \(scene.window.frame)")
         #expect(scene.fixture.presentFrame())
         #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
+        // Every refresh of the drag shows the content on the frame, the
+        // restored floating size's buffer once the client answers it.
+        try answer(scene)
+        for step in 1...6 {
+            movePointer(
+                scene, toX: frame.x + Double(frame.width) / 2 + 80 + Double(step * 15),
+                y: titlebarY + 70)
+            scene.client.pump(scene.fixture)
+            _ = scene.fixture.presentFrame()
+            let drawn = try self.shown(scene)
+            #expect(drawn.contentFillsRect, "drag step \(step): \(drawn)")
+        }
         button(scene, down: false)
     }
 

@@ -3,12 +3,17 @@ import NucleusCompositorWindowScene
 import NucleusLayers
 import NucleusRenderHost
 import NucleusRenderModel
+import NucleusTypes
 import Testing
 
-// A window motion is layer animation: the scene author authors the model layout
-// once with springs, and the retained store evaluates them at whatever target a
-// frame names. These run the author against the real store behind
-// `RenderCommitSink`, the path the compositor's renderer reads.
+@testable import NucleusRenderer
+
+// A window motion is one animation: the scene author springs the root's frame
+// once, the retained store evaluates it at whatever target a frame names, and
+// the presentation walk resolves every other layer from the root's presented
+// bounds. These run the author against the real store behind
+// `RenderCommitSink`, the path the compositor's renderer reads, and read what
+// a frame draws.
 
 @MainActor
 @Suite struct WindowSceneMotionTests {
@@ -19,7 +24,7 @@ import Testing
         let store: RetainedTreeStore
         let author: WindowSceneAuthor
         let root: UInt64
-        let content: UInt64
+        let backing: UInt64
     }
 
     private func fixture(frame: GeometryRect) throws -> Fixture {
@@ -32,11 +37,50 @@ import Testing
         _ = try author.surfaceAttached(surfaceID: Self.surfaceID, frame: frame)
         try author.setWindowOrder([Self.surfaceID])
         try layout(author, frame, transition: .immediate)
+        try author.setContent(
+            surfaceID: Self.surfaceID, content: .external(IOSurfaceContent(handle: 42)))
         store.markPresented()
         let scene = try #require(author.scene(for: Self.surfaceID))
         return Fixture(
             store: store, author: author, root: scene.rootLayer.rawValue,
-            content: scene.contentLayer.rawValue)
+            backing: try #require(scene.backingLayer).rawValue)
+    }
+
+    private struct Rect: CustomStringConvertible {
+        var x: Double, y: Double, w: Double, h: Double
+        var description: String { "(\(x), \(y), \(w)×\(h))" }
+
+        func isClose(to other: Rect, within tolerance: Double = 0.02) -> Bool {
+            abs(x - other.x) <= tolerance && abs(y - other.y) <= tolerance
+                && abs(w - other.w) <= tolerance && abs(h - other.h) <= tolerance
+        }
+    }
+
+    /// Where one frame of `store` draws each content layer.
+    private func drawn(_ store: RetainedTreeStore) -> [UInt64: Rect] {
+        let target = RenderTargetAssembly.make(
+            OutputTargetMetadata(
+                outputId: 1, logicalRect: GlobalLogicalRect(x: 0, y: 0, width: 4000, height: 3000),
+                pixelSize: OutputPixelSize(width: 4000, height: 3000), fractionalScale: 1))
+        let plan = PresentationWalk.buildFramePlan(
+            tree: store.snapshot(), target: target,
+            frame: FrameInfo(outputId: 1, width: 4000, height: 3000, scale: 1))
+        var rects: [UInt64: Rect] = [:]
+        for case .textureQuad(let quad) in plan.ops {
+            rects[quad.layerId] = Rect(
+                x: Double(quad.dst.x), y: Double(quad.dst.y), w: Double(quad.dst.w),
+                h: Double(quad.dst.h))
+        }
+        return rects
+    }
+
+    /// The root's presented frame.
+    private func presentedRoot(_ fixture: Fixture) -> Rect {
+        Rect(
+            x: Double(presented(fixture.store, fixture.root, .positionX)),
+            y: Double(presented(fixture.store, fixture.root, .positionY)),
+            w: Double(presented(fixture.store, fixture.root, .boundsWidth)),
+            h: Double(presented(fixture.store, fixture.root, .boundsHeight)))
     }
 
     private func layout(
@@ -85,14 +129,15 @@ import Testing
         for target in [10 + 1 / 144.0, 10 + 1 / 60.0] {
             fixture.store.evaluateAnimations(atPresentationNs: ns(target))
             let elapsed = Double(ns(target) - ns(10)) / 1_000_000_000
-            let x = presented(fixture.store, fixture.root, .positionX)
-            let width = presented(fixture.store, fixture.root, .boundsWidth)
-            let contentWidth = presented(fixture.store, fixture.content, .boundsWidth)
-            #expect(abs(Double(x) - expected(from: 0, to: 1000, elapsed: elapsed)) < 0.01)
-            #expect(abs(Double(width) - expected(from: 400, to: 800, elapsed: elapsed)) < 0.01)
-            // Every window layer is an affine image of the outer frame, so one
-            // spring keeps them consistent at every target.
-            #expect(abs(contentWidth - width) < 0.01)
+            let root = presentedRoot(fixture)
+            #expect(abs(root.x - expected(from: 0, to: 1000, elapsed: elapsed)) < 0.01)
+            #expect(abs(root.w - expected(from: 400, to: 800, elapsed: elapsed)) < 0.01)
+            // The client's content follows the root's presented frame at every
+            // target: the renderer resolves it from the one spring.
+            let content = drawn(fixture.store)[fixture.backing]
+            #expect(
+                content?.isClose(to: root) == true, "drew \(String(describing: content)) in \(root)"
+            )
         }
         #expect(
             presented(fixture.store, fixture.root, .positionX)
@@ -199,34 +244,40 @@ import Testing
         let fixture = try fixture(frame: GeometryRect(x: 0, y: 0, width: 400, height: 300))
         try fixture.author.beginContentCrossfade(surfaceID: Self.surfaceID, snapshotHandle: 1)
         let scene = try #require(fixture.author.scene(for: Self.surfaceID))
-        let backing = try #require(scene.backingLayer).rawValue
-        let overlay = try #require(scene.overlaySnapshotLayer).rawValue
+        let snapshot = try #require(scene.snapshotContentLayer).rawValue
 
-        // The client's buffer for the new size has landed, with a 10-point
-        // margin around its window geometry; the motion starts.
+        // The client's buffer for the new size has landed, smaller than the
+        // frame and offset in it, as a client with size increments commits;
+        // the motion starts.
         try fixture.author.applyLayout(
             surfaceID: Self.surfaceID, frame: GeometryRect(x: 0, y: 0, width: 800, height: 600),
-            backingFrame: GeometryRect(x: -10, y: -10, width: 820, height: 620),
+            backingFrame: GeometryRect(x: 20, y: 10, width: 760, height: 580),
             transition: .spring(Self.spring))
 
-        let begin = 10.0
-        for elapsed in [0.0, 0.05, 2.0] {
-            fixture.store.evaluateAnimations(atPresentationNs: ns(begin + elapsed))
-            let width = expected(from: 400, to: 800, elapsed: elapsed)
-            let height = expected(from: 300, to: 600, elapsed: elapsed)
-            // The new buffer fills the eased frame, pinned at its corner, and
-            // reaches identity at rest.
-            let (bx, by) = presentedScale(fixture.store, backing)
-            #expect(abs(Double(bx) - width / 800) < 0.001)
-            #expect(abs(Double(by) - height / 600) < 0.001)
+        var frames = 0
+        var t = 10.0
+        while t <= 12 {
+            fixture.store.evaluateAnimations(atPresentationNs: ns(t))
+            let root = presentedRoot(fixture)
+            let drawn = drawn(fixture.store)
+            // The new buffer scales with the eased frame, its offset along,
+            // and rests unscaled where the client placed it.
+            let scale = (x: root.w / 800, y: root.h / 600)
+            let buffer = Rect(
+                x: root.x + 20 * scale.x, y: root.y + 10 * scale.y, w: 760 * scale.x,
+                h: 580 * scale.y)
             #expect(
-                abs(Double(presented(fixture.store, backing, .positionX)) + 10 * width / 800)
-                    < 0.01)
-            // The snapshot starts on exactly the pixels it was taken from.
-            let (ox, oy) = presentedScale(fixture.store, overlay)
-            #expect(abs(Double(ox) - width / 400) < 0.001)
-            #expect(abs(Double(oy) - height / 300) < 0.001)
-            #expect(presented(fixture.store, overlay, .boundsWidth) == 400)
+                drawn[fixture.backing]?.isClose(to: buffer) == true,
+                "at \(t): buffer drew \(String(describing: drawn[fixture.backing])), expected \(buffer)"
+            )
+            // The snapshot, taken at 400×300, covers exactly the eased frame.
+            #expect(
+                drawn[snapshot]?.isClose(to: root) == true,
+                "at \(t): snapshot drew \(String(describing: drawn[snapshot])) in \(root)")
+            if fixture.store.hasActiveAnimations { frames += 1 }
+            t += 1.0 / 120
         }
+        #expect(frames > 20, "the frame sprang over \(frames) frames")
+        #expect(!fixture.store.hasActiveAnimations)
     }
 }

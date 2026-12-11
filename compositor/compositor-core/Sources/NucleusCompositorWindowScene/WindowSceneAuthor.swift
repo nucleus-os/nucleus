@@ -63,9 +63,8 @@ package typealias PresentedLayerValue =
         _ layerID: UInt64, _ keyPath: LayerAnimationKeyPath
     ) -> Double?
 
-/// The window geometry derived from one layout: the layers a window motion
-/// moves, as affine functions of the outer frame, so springs with one set of
-/// parameters keep them consistent at every instant.
+/// The window geometry derived from one layout: its frame, and the content
+/// viewport inside the chrome insets.
 private struct WindowSceneGeometry: Equatable {
     var frame: GeometryRect
     var contentViewport: GeometryRect
@@ -79,31 +78,16 @@ private struct WindowSceneGeometry: Equatable {
             height: max(1.0, frame.height - chromeInsets.top - chromeInsets.bottom)
         )
     }
-
-    /// The per-axis scale that maps `reference` onto this content viewport.
-    func contentScale(from reference: GeometrySize) -> GeometryPoint {
-        GeometryPoint(
-            x: contentViewport.width / max(1.0, reference.width),
-            y: contentViewport.height / max(1.0, reference.height))
-    }
 }
 
-/// Where a tile's snapshot was taken: the buffer rect it shows and the content
-/// viewport that buffer filled. The overlay scales with the content viewport
-/// from there, so it starts on the pixels it replaced exactly.
-private struct SnapshotCapture: Equatable {
-    var backing: GeometryRect
-    var viewport: GeometrySize
-}
-
-/// What the author last did to one window's motion.
+/// What the author last did to one window's motion: the frame motion's
+/// completion and the snapshot's lifecycle. Every layer's place during a
+/// motion is the renderer's, resolved from the root's presented frame.
 private struct WindowMotionState {
-    /// The geometry of the last authored layout: where a new motion starts when
+    /// The frame of the last authored layout: where a new motion starts when
     /// none is in flight.
-    var geometry: WindowSceneGeometry?
-    /// The capture of the snapshot overlay, while one exists.
-    var snapshot: SnapshotCapture?
-    /// Whether the snapshot overlay is dissolving into the live content.
+    var frame: GeometryRect?
+    /// Whether the snapshot is dissolving into the live content.
     var snapshotDissolving = false
     /// The frame motion in flight, by generation; a superseded motion's
     /// completion is ignored.
@@ -114,9 +98,6 @@ private struct WindowMotionState {
     var extent: GeometryRect?
     /// Open, minimize, restore, and dissolve effects in flight.
     var effectsInFlight = 0
-    /// The snapshot overlay changed since the last authored layout, which
-    /// must place it even when the layout itself is unchanged.
-    var overlayStale = false
 }
 
 private struct AuthoredWindowLayout: Equatable {
@@ -359,7 +340,7 @@ package final class WindowSceneAuthor {
     }
 
     /// Self-allocating attach: create the window's own context and full scene tree
-    /// (root → content → backing, plus a popup root), then host that context
+    /// (root → content → surface → backing, plus a popup root), then host that context
     /// beneath the compositor root. The author mints every layer id (the scene
     /// feeder supplies only the surface id + frame). Returns the backing layer id (the
     /// surface's external-content target the feeder records for the content publish).
@@ -372,6 +353,7 @@ package final class WindowSceneAuthor {
         let context = try Context(commitSink: commitSinkFactory())
         var rootID = LayerID(rawValue: 0)
         var contentID = LayerID(rawValue: 0)
+        var surfaceLayerID = LayerID(rawValue: 0)
         var popupID = LayerID(rawValue: 0)
         var backingID = LayerID(rawValue: 0)
         try context.transaction { transaction in
@@ -382,35 +364,37 @@ package final class WindowSceneAuthor {
                     role: .windowContentViewport,
                     frame: GeometryRect(x: 0, y: 0, width: frame.width, height: frame.height)
                 ))
+            let local = GeometryRect(x: 0, y: 0, width: frame.width, height: frame.height)
+            let surface = transaction.createLayer(.init(frame: local))
             let popup = transaction.createLayer()
-            let backing = transaction.createLayer(
-                .init(
-                    frame: GeometryRect(x: 0, y: 0, width: frame.width, height: frame.height)
-                ))
+            let backing = transaction.createLayer(.init(frame: local))
             try transaction.insert(root)
             try transaction.insert(content, into: root, at: 0)
             try transaction.insert(popup, into: root, at: UInt32.max)
-            try transaction.insert(backing, into: content, at: 0)
+            try transaction.insert(surface, into: content, at: 0)
+            try transaction.insert(backing, into: surface, at: 0)
 
             var rootStyle = LayerPropertyUpdate.decomposedFrame(frame, actionPolicy: .default)
             rootStyle.shadow = Self.defaultWindowShadow
             rootStyle.cornerRadii = Self.windowCornerRadii
             try transaction.setProperties(rootStyle, for: root)
 
-            var contentStyle = LayerPropertyUpdate.decomposedFrame(
-                GeometryRect(x: 0, y: 0, width: frame.width, height: frame.height)
-            )
+            var contentStyle = LayerPropertyUpdate.decomposedFrame(local)
             contentStyle.clip = .set(Self.clip(for: frame, squareTop: false))
+            contentStyle.resizing = Self.viewportResizing
             try transaction.setProperties(contentStyle, for: content)
 
-            try transaction.setProperties(
-                .decomposedFrame(
-                    GeometryRect(x: 0, y: 0, width: frame.width, height: frame.height)),
-                for: popup
-            )
+            var surfaceStyle = LayerPropertyUpdate.decomposedFrame(local)
+            surfaceStyle.resizing = .scalesToFill
+            try transaction.setProperties(surfaceStyle, for: surface)
+
+            var popupStyle = LayerPropertyUpdate.decomposedFrame(local)
+            popupStyle.resizing = Self.viewportResizing
+            try transaction.setProperties(popupStyle, for: popup)
 
             rootID = root.id
             contentID = content.id
+            surfaceLayerID = surface.id
             popupID = popup.id
             backingID = backing.id
         }
@@ -421,12 +405,19 @@ package final class WindowSceneAuthor {
             surfaceID: surfaceID,
             rootLayer: rootID,
             contentLayer: contentID,
+            surfaceLayer: surfaceLayerID,
             popupLayer: popupID,
             backingLayer: backingID,
             frame: frame
         )
         return backingID.rawValue
     }
+
+    /// How the content viewport and the popup layer follow the root: fixed
+    /// chrome insets around a flexible size.
+    private static let viewportResizing = LayerResizing.autoresizing([
+        .flexibleWidth, .flexibleHeight,
+    ])
 
     package func surfaceDestroyed(surfaceID: UInt64) throws {
         if let hosting = hostingBySurface[surfaceID], let rootContext {
@@ -483,12 +474,13 @@ package final class WindowSceneAuthor {
 
     /// What a child surface parents under in its parent window's scene.
     package enum ChildSurfaceKind: Sendable {
-        case subsurface  // under the parent's content viewport, composited with the window
+        case subsurface  // in the parent's surface tree, scaled with its content
         case popup  // under the parent's popup layer, above the window content
     }
 
     /// Attach a child surface (subsurface/popup) as a single backing layer in its
-    /// parent window's context, parented under the parent's content or popup layer.
+    /// parent window's context, parented under the parent's surface tree or popup
+    /// layer.
     /// Idempotent; returns the backing layer id (the content-publish target). No-ops
     /// to 0 if the parent has no scene yet. Adds a per-child sub-layer under the
     /// window's content/popup root.
@@ -505,7 +497,7 @@ package final class WindowSceneAuthor {
         else {
             return 0
         }
-        let hostLayerID = (kind == .popup) ? parentScene.popupLayer : parentScene.contentLayer
+        let hostLayerID = (kind == .popup) ? parentScene.popupLayer : parentScene.surfaceLayer
         var backingID = LayerID(rawValue: 0)
         try parentContext.transaction { transaction in
             let backing = transaction.createLayer(.init(frame: frame))
@@ -522,6 +514,7 @@ package final class WindowSceneAuthor {
             surfaceID: surfaceID,
             rootLayer: parentScene.rootLayer,
             contentLayer: hostLayerID,
+            surfaceLayer: parentScene.surfaceLayer,
             popupLayer: parentScene.popupLayer,
             backingLayer: backingID,
             frame: frame
@@ -593,9 +586,7 @@ package final class WindowSceneAuthor {
         case .immediate: springing = state.motionInFlight
         case .model: springing = false
         }
-        guard springing || state.overlayStale || authoredLayouts[surfaceID] != layout else {
-            return
-        }
+        guard springing || authoredLayouts[surfaceID] != layout else { return }
         let geometry = WindowSceneGeometry(frame: frame, chromeInsets: chromeInsets)
         var motion: GeometryMotion = .none
         switch transition {
@@ -613,19 +604,17 @@ package final class WindowSceneAuthor {
                 self.motionStates[surfaceID]?.motionInFlight = false
                 self.motionStates[surfaceID]?.extent = nil
             }
-            let from = state.geometry ?? geometry
+            let from = state.frame ?? frame
             state.extent =
                 (state.motionInFlight ? state.extent : nil).map {
                     $0.union(frame)
-                } ?? from.frame.union(frame)
+                } ?? from.union(frame)
             motion = .spring(spring, token: token.rawValue, from: from)
         }
         try context.transaction { transaction in
             try applyGeometry(
-                geometry,
-                snapshot: state.snapshot, backingFrame: backingFrame,
+                geometry, backingFrame: backingFrame,
                 chromeInsets: chromeInsets, chromeFocused: chromeFocused,
-                overlayOpacity: state.snapshotDissolving ? 0 : 1,
                 motion: motion, scene: &scene,
                 context: context, transaction: &transaction)
         }
@@ -636,12 +625,11 @@ package final class WindowSceneAuthor {
             state.extent = nil
         case .spring: state.motionInFlight = true
         }
-        state.geometry = geometry
+        state.frame = frame
         motionStates[surfaceID] = state
         scene.frame = frame
         scenes[surfaceID] = scene
         authoredLayouts[surfaceID] = layout
-        motionStates[surfaceID]?.overlayStale = false
     }
 
     /// What the window's frame shows on screen: its presented values while a
@@ -842,131 +830,118 @@ package final class WindowSceneAuthor {
         return key
     }
 
-    /// Begin a tiling content crossfade: create a transient snapshot-overlay layer (a
-    /// sibling above the backing under `content`) showing the frozen pre-tile snapshot,
-    /// opaque, on exactly the pixels it was taken from. A tile motion scales it with the
-    /// content viewport; `dissolveSnapshot` fades it into the client's new buffer, and
-    /// `endContentCrossfade` removes it at settle.
+    /// Cover the window's content with a snapshot of it while a resize waits
+    /// for the client: the snapshot shows the buffer where it was, at the
+    /// content viewport's last authored size, and scales to fill the viewport
+    /// from there, so it starts on exactly the pixels it replaced and
+    /// stretches with the frame. `dissolveSnapshot` fades it into the client's
+    /// new content, and `endContentCrossfade` removes it.
     package func beginContentCrossfade(
         surfaceID: UInt64,
         snapshotHandle: UInt64
     ) throws(HostCallError) {
         guard let context = contexts[surfaceID], var scene = scenes[surfaceID]
         else { throw .failed }
+        // The last authored layout, else the frame the window attached with.
+        let layout = authoredLayouts[surfaceID]
+        let viewport =
+            WindowSceneGeometry(
+                frame: layout?.frame ?? scene.frame,
+                chromeInsets: layout?.chromeInsets ?? .zero
+            ).contentViewport
+        let local = GeometryRect(x: 0, y: 0, width: viewport.width, height: viewport.height)
+        let buffer = layout?.backingFrame ?? local
+        let previous = [scene.snapshotContentLayer, scene.snapshotLayer].compactMap { $0 }
+        let previousTopology = captureTopology(in: context, layerIDs: Set(previous))
+        var created: [LayerID] = []
         do {
-            let previousTopology =
-                scene.overlaySnapshotLayer.map {
-                    captureTopology(in: context, layerIDs: [$0])
-                } ?? []
-            var overlayID: LayerID? = nil
-            do {
-                try context.transaction { transaction in
-                    guard context.layers[scene.contentLayer] != nil else {
-                        throw HostCallError.failed
-                    }
-                    // Replacement is one accepted topology mutation: there is never a
-                    // committed state with neither the old nor new overlay because a
-                    // superseding transition happened to fail halfway through.
-                    if let existing = scene.overlaySnapshotLayer,
-                        let layer = context.layers[existing]
-                    {
-                        try transaction.remove(layer)
-                    }
-                    let overlay = transaction.createLayer(
-                        .init(
-                            initialContent: .snapshot(
-                                SnapshotContent(
-                                    handle: snapshotHandle,
-                                    resourceHostHandle: context.commitSink.resourceHostHandle,
-                                    resourceLifetime: context.runtimeHost.resourceLifetime,
-                                    retain: false))
-                        ))
-                    overlayID = overlay.id
-                    try transaction.insert(
-                        overlay, into: context.layers[scene.contentLayer]!, at: 1)
+            try context.transaction { transaction in
+                guard let content = context.layers[scene.contentLayer] else {
+                    throw HostCallError.failed
                 }
-            } catch {
-                restoreTopology(
-                    previousTopology,
-                    in: context,
-                    removing: Set(overlayID.map { [$0] } ?? []))
-                throw error
+                // Replacement is one accepted topology mutation: there is never a
+                // committed state with neither the old nor the new snapshot.
+                for id in previous {
+                    if let layer = context.layers[id] { try transaction.remove(layer) }
+                }
+                let container = transaction.createLayer(.init(frame: local))
+                let snapshot = transaction.createLayer(
+                    .init(
+                        initialContent: .snapshot(
+                            SnapshotContent(
+                                handle: snapshotHandle,
+                                resourceHostHandle: context.commitSink.resourceHostHandle,
+                                resourceLifetime: context.runtimeHost.resourceLifetime,
+                                retain: false))
+                    ))
+                created = [container.id, snapshot.id]
+                try transaction.insert(container, into: content, at: 1)
+                try transaction.insert(snapshot, into: container, at: 0)
+                var containerStyle = LayerPropertyUpdate.decomposedFrame(local)
+                containerStyle.anchorPoint = GeometryPoint(x: 0, y: 0)
+                containerStyle.resizing = .scalesToFill
+                try transaction.setProperties(containerStyle, for: container)
+                var snapshotStyle = LayerPropertyUpdate.decomposedFrame(buffer)
+                snapshotStyle.anchorPoint = GeometryPoint(x: 0, y: 0)
+                try transaction.setProperties(snapshotStyle, for: snapshot)
             }
-            scene.overlaySnapshotLayer = overlayID
-            scenes[surfaceID] = scene
-            // The snapshot shows the buffer as last authored, filling the content
-            // viewport of the last authored frame.
-            let capture = authoredLayouts[surfaceID].map { layout in
-                let viewport =
-                    WindowSceneGeometry(frame: layout.frame, chromeInsets: layout.chromeInsets)
-                    .contentViewport
-                return SnapshotCapture(
-                    backing: layout.backingFrame
-                        ?? GeometryRect(x: 0, y: 0, width: viewport.width, height: viewport.height),
-                    viewport: GeometrySize(width: viewport.width, height: viewport.height))
-            }
-            motionStates[surfaceID, default: WindowMotionState()].snapshot = capture
-            motionStates[surfaceID]?.snapshotDissolving = false
-            motionStates[surfaceID]?.overlayStale = true
         } catch {
+            restoreTopology(previousTopology, in: context, removing: Set(created))
             throw .failed
         }
+        scene.snapshotLayer = created[0]
+        scene.snapshotContentLayer = created[1]
+        scenes[surfaceID] = scene
+        motionStates[surfaceID, default: WindowMotionState()].snapshotDissolving = false
     }
 
-    /// Remove the snapshot-overlay layer and clear the scene's crossfade state.
+    /// Remove the snapshot and clear the scene's crossfade state.
     package func endContentCrossfade(surfaceID: UInt64) throws(HostCallError) {
         guard let context = contexts[surfaceID], var scene = scenes[surfaceID] else { return }
+        let ids = [scene.snapshotContentLayer, scene.snapshotLayer].compactMap { $0 }
+        let topology = captureTopology(in: context, layerIDs: Set(ids))
         do {
-            let topology =
-                scene.overlaySnapshotLayer.map {
-                    captureTopology(in: context, layerIDs: [$0])
-                } ?? []
-            do {
-                if let overlayID = scene.overlaySnapshotLayer,
-                    let overlay = context.layers[overlayID]
-                {
-                    try context.transaction { transaction in try transaction.remove(overlay) }
+            try context.transaction { transaction in
+                for id in ids {
+                    if let layer = context.layers[id] { try transaction.remove(layer) }
                 }
-            } catch {
-                restoreTopology(topology, in: context)
-                throw error
             }
-            scene.overlaySnapshotLayer = nil
-            scenes[surfaceID] = scene
-            motionStates[surfaceID]?.snapshot = nil
-            motionStates[surfaceID]?.snapshotDissolving = false
-            motionStates[surfaceID]?.overlayStale = true
         } catch {
+            restoreTopology(topology, in: context)
             throw .failed
         }
+        scene.snapshotLayer = nil
+        scene.snapshotContentLayer = nil
+        scenes[surfaceID] = scene
+        motionStates[surfaceID]?.snapshotDissolving = false
     }
 
-    /// Dissolve the snapshot overlay into the live content beneath it on
-    /// `spring`, then remove it. `onFinish` runs once the overlay is gone, for
-    /// the caller to release the snapshot.
+    /// Dissolve the snapshot into the live content beneath it on `spring`,
+    /// then remove it. `onFinish` runs once the snapshot is gone, for the
+    /// caller to release it.
     package func dissolveSnapshot(
         surfaceID: UInt64,
         spring: WindowSpring,
         onFinish: @escaping @MainActor () -> Void
     ) throws {
         guard let context = contexts[surfaceID], let scene = scenes[surfaceID],
-            let overlayID = scene.overlaySnapshotLayer, let overlay = context.layers[overlayID],
+            let snapshotID = scene.snapshotLayer, let snapshot = context.layers[snapshotID],
             motionStates[surfaceID]?.snapshotDissolving != true
         else { return }
         let token = effectCompletion(surfaceID: surfaceID, context: context) {
             [weak self] in
             guard let self else { return }
-            // A newer capture replaced the overlay this dissolve faded.
-            if self.scenes[surfaceID]?.overlaySnapshotLayer == overlayID {
+            // A newer capture replaced the snapshot this dissolve faded.
+            if self.scenes[surfaceID]?.snapshotLayer == snapshotID {
                 try? self.endContentCrossfade(surfaceID: surfaceID)
             }
             onFinish()
         }
         motionStates[surfaceID]?.snapshotDissolving = true
         try context.transaction { transaction in
-            try transaction.setProperties(LayerPropertyUpdate(opacity: 0), for: overlay)
+            try transaction.setProperties(LayerPropertyUpdate(opacity: 0), for: snapshot)
             try Self.addSprings(
-                [(.opacity, 1, 0)], spring: spring, token: token, to: overlay,
+                [(.opacity, 1, 0)], spring: spring, token: token, to: snapshot,
                 transaction: &transaction)
         }
     }
@@ -1110,36 +1085,9 @@ package final class WindowSceneAuthor {
         case none
         /// Remove the motion in flight.
         case end
-        /// Ease from `from` with `spring`, every animation carrying `token`.
-        case spring(WindowSpring, token: UInt64, from: WindowSceneGeometry)
-    }
-
-    /// The key paths a scaled layer's motion animates: its origin and scale.
-    private static let scaledKeyPaths: [LayerAnimationKeyPath] = [
-        .positionX, .positionY, .transform,
-    ]
-
-    /// Spring a layer anchored at its top-left corner from scale `from` to scale
-    /// `to`, its position `origin` scaled along, so it stays pinned to the
-    /// content's corner.
-    private static func addScaledMotion(
-        origin: GeometryPoint, from: GeometryPoint, to: GeometryPoint,
-        spring: WindowSpring, token: UInt64,
-        to layer: Layer, transaction: inout LayerTransaction
-    ) throws {
-        try addSprings(
-            [
-                (.positionX, origin.x * from.x, origin.x * to.x),
-                (.positionY, origin.y * from.y, origin.y * to.y),
-            ], spring: spring, token: token, to: layer, transaction: &transaction)
-        try transaction.add(
-            .transform(
-                from: .scale(x: from.x, y: from.y), to: .scale(x: to.x, y: to.y), duration: 0,
-                curve: .spring(
-                    stiffness: spring.stiffness, damping: spring.damping,
-                    mass: spring.mass, initialVelocity: 0),
-                completionToken: token),
-            to: layer)
+        /// Ease the frame from `from` with `spring`, every animation carrying
+        /// `token`.
+        case spring(WindowSpring, token: UInt64, from: GeometryRect)
     }
 
     /// Add one spring per changed-or-not key path, so a new motion replaces
@@ -1161,46 +1109,37 @@ package final class WindowSceneAuthor {
         }
     }
 
-    private static func endMotion(
-        on layer: Layer, keyPaths: [LayerAnimationKeyPath], transaction: inout LayerTransaction
-    ) throws {
-        for keyPath in keyPaths {
-            try transaction.removeAnimation(for: keyPath, from: layer)
-        }
-    }
+    /// The key paths of the window's frame, which its motion springs.
+    private static let frameKeyPaths: [LayerAnimationKeyPath] = [
+        .positionX, .positionY, .boundsW, .boundsH,
+    ]
 
+    /// Author one layout: every layer's model at the new frame, and a motion
+    /// on the root's frame alone. The renderer resolves every other layer
+    /// from the root's presented bounds at each frame (`LayerResizing`), so
+    /// the window's parts cannot drift apart: the viewport and titlebar
+    /// autoresize, the client's surface tree and the snapshot scale to fill
+    /// the viewport, and clips, backdrops, and the shadow follow.
     private func applyGeometry(
         _ geometry: WindowSceneGeometry,
-        snapshot: SnapshotCapture?,
         backingFrame: GeometryRect?,
         chromeInsets: WindowEdgeInsets,
         chromeFocused: Bool,
-        overlayOpacity: Double,
         motion: GeometryMotion,
         scene: inout WindowScene,
         context: Context,
         transaction: inout LayerTransaction
     ) throws {
-        // Crisp-chrome scale-on-animate: the root (shadow, corner radii) is authored at
-        // the real outer size, so it stays sharp while a motion eases it; clips and the
-        // titlebar backdrop follow the presented bounds with their radii in points.
-        // Client pixels rest at their committed logical size; a motion scales them with
-        // the content viewport and lands on identity. With zero insets the content
-        // viewport is the full frame.
         let frame = geometry.frame
         let contentViewport = geometry.contentViewport
-        let rootKeyPaths: [LayerAnimationKeyPath] = [.positionX, .positionY, .boundsW, .boundsH]
-        let sizeKeyPaths: [LayerAnimationKeyPath] = [.boundsW, .boundsH]
-
         // Whether this window carries server-drawn chrome (a titlebar reservation).
         let hasChrome = chromeInsets.top > 0
 
-        // Root: the real outer frame, no scale → crisp shadow + corner radii at the
-        // true size. A decorated window also gets a hairline border — the visible
-        // window outline.
+        // Root: the outer frame, crisp shadow and corner radii at the true
+        // size. A decorated window also gets a hairline border, the visible
+        // window outline. Its transform and opacity belong to the open,
+        // minimize, and close effects.
         if let root = context.layers[scene.rootLayer] {
-            // The root's transform and opacity belong to the open, minimize,
-            // and close effects.
             var update = LayerPropertyUpdate.decomposedFrame(frame, actionPolicy: .none)
             update.shadow = Self.defaultWindowShadow
             update.cornerRadii = Self.windowCornerRadii
@@ -1216,117 +1155,59 @@ package final class WindowSceneAuthor {
             switch motion {
             case .none: break
             case .end:
-                try Self.endMotion(on: root, keyPaths: rootKeyPaths, transaction: &transaction)
+                for keyPath in Self.frameKeyPaths {
+                    try transaction.removeAnimation(for: keyPath, from: root)
+                }
             case .spring(let spring, let token, let from):
                 try Self.addSprings(
                     [
-                        (.positionX, from.frame.x, frame.x), (.positionY, from.frame.y, frame.y),
-                        (.boundsW, from.frame.width, frame.width),
-                        (.boundsH, from.frame.height, frame.height),
+                        (.positionX, from.x, frame.x), (.positionY, from.y, frame.y),
+                        (.boundsW, from.width, frame.width),
+                        (.boundsH, from.height, frame.height),
                     ], spring: spring, token: token, to: root, transaction: &transaction)
             }
         }
-        // Content: the inset content viewport within the frame, no scale, rounded-corner
-        // clip at the viewport size → crisp corners that clip the live backing below.
-        let contentLocalFrame = GeometryRect(
+        // Content: the inset viewport, clipped with rounded corners whose
+        // radii stay in points as it resizes. Popup: the same rect, unclipped
+        // so popups may overflow the window's corners.
+        let local = GeometryRect(
             x: 0, y: 0, width: contentViewport.width, height: contentViewport.height)
-        // Popup: sibling of content under root, anchored at the content origin (popups are
-        // positioned in content-local coordinates) and unclipped so they may overflow the
-        // window's rounded corners.
         for (layerID, clipped) in [(scene.contentLayer, true), (scene.popupLayer, false)] {
             guard let layer = context.layers[layerID] else { continue }
             var update = LayerPropertyUpdate.decomposedFrame(contentViewport, actionPolicy: .none)
             if clipped {
-                update.transform = GeometryTransform.identity
                 // A chromed window rounds only its bottom corners (the titlebar
                 // provides the rounded top); the seam where content meets the
                 // titlebar stays square and flush. A borderless window rounds all
                 // four corners since it has no titlebar above it.
-                update.clip = .set(Self.clip(for: contentLocalFrame, squareTop: hasChrome))
+                update.clip = .set(Self.clip(for: local, squareTop: hasChrome))
             }
             try transaction.setProperties(update, for: layer)
-            switch motion {
-            case .none: break
-            case .end:
-                try Self.endMotion(on: layer, keyPaths: sizeKeyPaths, transaction: &transaction)
-            case .spring(let spring, let token, let from):
-                try Self.addSprings(
-                    [
-                        (.boundsW, from.contentViewport.width, contentViewport.width),
-                        (.boundsH, from.contentViewport.height, contentViewport.height),
-                    ], spring: spring, token: token, to: layer, transaction: &transaction)
-            }
         }
-        // The live client backing rests at its committed logical geometry. A motion
-        // scales it with the content viewport relative to where the motion lands, so
-        // the client's buffer for the new size fills the eased frame and reaches
-        // identity at rest, whatever size the client chose.
-        if let backingFrame {
-            let backingUpdate = LayerPropertyUpdate(
-                actionPolicy: .none,
-                position: GeometryPoint(x: backingFrame.x, y: backingFrame.y),
-                bounds: GeometrySize(width: backingFrame.width, height: backingFrame.height),
-                anchorPoint: GeometryPoint(x: 0, y: 0),
-                transform: GeometryTransform.identity
-            )
-            if let backingID = scene.backingLayer, let backing = context.layers[backingID] {
-                try transaction.setProperties(backingUpdate, for: backing)
-                switch motion {
-                case .none: break
-                case .end:
-                    try Self.endMotion(
-                        on: backing, keyPaths: Self.scaledKeyPaths, transaction: &transaction)
-                case .spring(let spring, let token, let from):
-                    let start = from.contentScale(
-                        from: GeometrySize(
-                            width: contentViewport.width, height: contentViewport.height))
-                    try Self.addScaledMotion(
-                        origin: GeometryPoint(x: backingFrame.x, y: backingFrame.y),
-                        from: start, to: GeometryPoint(x: 1, y: 1),
-                        spring: spring, token: token, to: backing, transaction: &transaction)
-                }
-            }
+        // The client's surface tree: the viewport's model size, so the content
+        // rests unscaled at its committed geometry and scales with the
+        // viewport while the frame moves.
+        if let surface = context.layers[scene.surfaceLayer] {
+            try transaction.setProperties(
+                .decomposedFrame(local, actionPolicy: .none), for: surface)
         }
-        // The snapshot overlay scales with the content viewport from where it was
-        // captured, starting on exactly the pixels it replaced.
-        if let overlayID = scene.overlaySnapshotLayer, let overlay = context.layers[overlayID] {
-            let capture =
-                snapshot
-                ?? SnapshotCapture(
-                    backing: backingFrame
-                        ?? GeometryRect(
-                            x: 0, y: 0, width: contentViewport.width,
-                            height: contentViewport.height),
-                    viewport: GeometrySize(
-                        width: contentViewport.width, height: contentViewport.height))
-            let scale = geometry.contentScale(from: capture.viewport)
-            var overlayUpdate = LayerPropertyUpdate(
-                actionPolicy: .none,
-                position: GeometryPoint(
-                    x: capture.backing.x * scale.x, y: capture.backing.y * scale.y),
-                bounds: GeometrySize(
-                    width: capture.backing.width, height: capture.backing.height),
-                anchorPoint: GeometryPoint(x: 0, y: 0),
-                transform: GeometryTransform.scale(x: scale.x, y: scale.y))
-            overlayUpdate.opacity = overlayOpacity
-            try transaction.setProperties(overlayUpdate, for: overlay)
-            switch motion {
-            case .none: break
-            case .end:
-                try Self.endMotion(
-                    on: overlay, keyPaths: Self.scaledKeyPaths, transaction: &transaction)
-            case .spring(let spring, let token, let from):
-                try Self.addScaledMotion(
-                    origin: GeometryPoint(x: capture.backing.x, y: capture.backing.y),
-                    from: from.contentScale(from: capture.viewport), to: scale,
-                    spring: spring, token: token, to: overlay, transaction: &transaction)
-            }
+        if let backingFrame, let backingID = scene.backingLayer,
+            let backing = context.layers[backingID]
+        {
+            try transaction.setProperties(
+                LayerPropertyUpdate(
+                    actionPolicy: .none,
+                    position: GeometryPoint(x: backingFrame.x, y: backingFrame.y),
+                    bounds: GeometrySize(width: backingFrame.width, height: backingFrame.height),
+                    anchorPoint: GeometryPoint(x: 0, y: 0),
+                    transform: GeometryTransform.identity),
+                for: backing)
         }
 
         // Titlebar — the server-drawn `NSThemeFrame` titlebar band across the top inset,
         // a `.titlebar` backdrop material (the NSVisualEffectView analog) whose
         // `isEmphasized` tracks key-window focus. Created lazily for a decorated window,
-        // laid out each frame to the eased frame width, and torn down when the window goes
+        // autoresizing its width with the frame, and torn down when the window goes
         // borderless. The bottom corners are square so it meets the content cleanly; the
         // top corners match the window radius.
         if hasChrome {
@@ -1367,16 +1248,8 @@ package final class WindowSceneAuthor {
                 shapeRect: SIMD4<Float>(0, 0, Float(frame.width), Float(chromeInsets.top)),
                 shapeRadius: SIMD4<Float>(Self.windowCornerRadius, Self.windowCornerRadius, 0, 0)
             )
+            update.resizing = .autoresizing(.flexibleWidth)
             try transaction.setProperties(update, for: titlebar)
-            switch motion {
-            case .none: break
-            case .end:
-                try Self.endMotion(on: titlebar, keyPaths: [.boundsW], transaction: &transaction)
-            case .spring(let spring, let token, let from):
-                try Self.addSprings(
-                    [(.boundsW, from.frame.width, frame.width)],
-                    spring: spring, token: token, to: titlebar, transaction: &transaction)
-            }
 
             // Traffic-light controls: a fixed-size paint layer in the titlebar holding the
             // close/minimize/maximize circles. Position is leading-fixed (independent of
