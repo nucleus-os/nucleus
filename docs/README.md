@@ -248,10 +248,7 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
 8. [View pixel alignment](view-pixel-alignment-plan.md)
-9. [Glyph dilation](text-glyph-dilation-plan.md)
-10. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
-    runtimes from the Linux role's toolchain, every sanitizer selection
-    passing, and sanitizers in the hosted Linux role job.
+9. [Glyph weight](text-glyph-weight-plan.md)
 
 ### Qualification sequence
 
@@ -263,6 +260,8 @@ deferred Linux product delivery:
 
 ## Completed architecture consolidation
 
+- The [sanitizer lanes plan](sanitizer-lanes-plan.md) is complete; its rules
+  live in the [CI architecture](ci-architecture.md#sanitizer-lanes).
 - The [build input currency plan](build-input-currency-plan.md) is complete.
 - The [structural resource lifetime plan](structural-resource-lifetime-plan.md)
   is complete; its rules live in the

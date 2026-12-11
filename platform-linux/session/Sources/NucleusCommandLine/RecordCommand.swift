@@ -4,6 +4,7 @@ import Glibc
 import NucleusControlClient
 import NucleusControlProtocol
 import NucleusFoundation
+import NucleusSynchronization
 import Synchronization
 
 /// What a recording directory's `timeline.json` holds: each recorded frame's
@@ -160,8 +161,8 @@ struct Record: ParsableCommand {
 /// recording runs.
 private final class EventLog: Sendable {
     private let client: ControlClient
-    private let events = Mutex<[ControlEvent]>([])
-    private let failure = Mutex<String?>(nil)
+    private let events = Lock<[ControlEvent]>([])
+    private let failure = Lock<String?>(nil)
 
     init(client: ControlClient) {
         self.client = client

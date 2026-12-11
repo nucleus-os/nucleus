@@ -707,5 +707,5 @@ the graphics contract.
   the measured composition cost.
 - The [render concurrency plan](render-concurrency-and-presentation-pipeline-plan.md)
   moves composition off the main thread; the final pass moves with it.
-- [Glyph dilation](text-glyph-dilation-plan.md) validates against the
+- [Glyph weight](text-glyph-weight-plan.md) validates against the
   color-managed outputs this plan produces.

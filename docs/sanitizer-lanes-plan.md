@@ -1,8 +1,8 @@
 # Sanitizer lanes plan
 
-Status: active. Phase 1 is complete. Phases 2 and 3 gate
-on `sanitize-linux`, the protected-main job that runs every `sanitize.*`
-task.
+Status: complete. Its rules live in the
+[CI architecture](ci-architecture.md#sanitizer-lanes) and, for locks, the
+[runtime architecture](nucleus-runtime-architecture.md#locks).
 
 ## Invariant
 
@@ -30,24 +30,27 @@ links, and reports a deliberate fault.
 
 ## Phase 2 — Run every sanitizer selection clean
 
-Every `sanitize.address.*`, `sanitize.undefined.*`, and `sanitize.thread.*`
-task runs to completion, and every report the lanes produce is fixed at its
-cause. Locks are `NucleusSynchronization.Lock`, which ThreadSanitizer
-observes on Linux, because Swift's `Synchronization.Mutex` takes contended
-locks in the uninstrumented standard library there. The thread lane gains
-a harness for NucleusUI's text measurement, since a release build compiled per
-file once crashed Fabric's text-measurement tests, which leave with React
+Achieved: every `sanitize.address.*`, `sanitize.undefined.*`, and
+`sanitize.thread.*` task runs to completion with no report. Locks are
+`NucleusSynchronization.Lock`, which ThreadSanitizer observes on Linux, because
+Swift's `Synchronization.Mutex` takes contended locks in the uninstrumented
+standard library there; the last two `Mutex` values, in `nucleus msg
+record`'s event log, became `Lock`s when the plan closed. Fabric's
+text-measurement tests, which once motivated a text harness, left with React
 Native.
 
-Gate: all three selections pass on the Linux role.
+Gate evidence: all three selections pass on the Linux role.
 
 ## Phase 3 — Run sanitizers on protected main
 
-The sanitizer lanes are ordinary keyed tasks of the `sanitize-linux` job: a
-lane re-executes when a source it compiles changes and is otherwise fetched
-as a pass record from the product store. Each sanitizer is a configuration of
-its own, linking only frameworks built with that sanitizer, so it leaves the
-other lanes' products untouched.
+Achieved: the sanitizer lanes are ordinary keyed tasks of three hosted
+jobs, `linux-x86_64-sanitize-address`, `-undefined`, and `-thread`, one per
+sanitizer configuration: a lane re-executes when a source it compiles changes
+and is otherwise fetched as a pass record from the product store. Each
+sanitizer is a configuration of its own, linking only frameworks built with
+that sanitizer, so it leaves the other lanes' products untouched.
 
-Gate: two consecutive protected-main sweeps pass with the sanitizer lanes
-included, and their results record the time the lanes add to a sweep.
+Gate evidence: every protected-main sweep from 28379ca7 through c85f2d20 that
+ran to completion passed all three jobs. They run beside
+`linux-x86_64-tests` and finish before it (on c85f2d20, 6 to 7 minutes
+against its 9), so they add no time to a sweep.

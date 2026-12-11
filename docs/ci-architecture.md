@@ -66,6 +66,19 @@ SDK publication and the samples' builds against each SDK version are paused
 until Phase 7 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md);
 every sweep still assembles and checks the SDK release.
 
+## Sanitizer lanes
+
+The address, undefined-behavior, and thread sanitizers run on the Linux role
+as three hosted jobs, one per sanitizer configuration, beside the test job.
+Each configuration links only frameworks built with its sanitizer, against
+the runtimes of the exact compiler that instrumented them: the Linux role's
+pinned toolchain's compiler-rt, never runtimes from another toolchain. A
+lane's key names that toolchain, so a toolchain update re-executes every
+sanitizer lane, and a lane is otherwise fetched as a pass record like any
+test. The workloads are declared in `internal/catalog` (`sanitized`): suites
+of test products, and the thread sanitizer's harness executables. Every
+report fails its lane and is fixed at its cause.
+
 ## Session testing
 
 The desktop's tests fall in the three tiers of the
