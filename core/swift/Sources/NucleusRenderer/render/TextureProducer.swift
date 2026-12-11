@@ -308,6 +308,7 @@ final class TextureProducer {
             width: width, height: height, kind: .paint, range: range,
             damage: rasterDamage
         ) { canvas in
+            if let headroom = imageDependencies.headroom { unsafe canvas.setHeadroom(headroom) }
             unsafe PaintRasterizer.draw(
                 commands: commands, payload: payload, onto: canvas,
                 scaleX: sx, scaleY: sy,

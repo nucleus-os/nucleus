@@ -35,6 +35,9 @@ struct ImageDependencyVersion: Sendable, Equatable, Hashable {
 
 struct PaintImageDependencies: Sendable, Equatable, Hashable {
     var versions: [ImageDependencyVersion] = []
+    /// The headroom a dependency's gain map renders to; nil when none has one,
+    /// so the headroom changing redraws only paint that shows a gain map.
+    var headroom: Float?
 }
 
 /// GPU-independent generation state and targeted invalidation graph.

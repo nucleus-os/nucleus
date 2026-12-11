@@ -190,6 +190,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         }
         presenter.configure(width: width, height: height)
         presenter.onDisplayHeadroomChanged = { [weak self] headroom in
+            self?.core.setOutputHeadroom(outputID: id, headroom: headroom)
             self?.headroomHandlers[id]?(headroom)
         }
         presenter.onTargetColorChanged = { [weak self] color in

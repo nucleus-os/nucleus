@@ -1,8 +1,8 @@
 # Color management plan
 
-Status: active. Phases 1 through 5 are complete. Phase 6 is complete but for
-its comparison under KWin. Phase 7 is in progress: HDR10 output is done and
-gain-map images remain. It builds on the output owner the
+Status: active. Phases 1 through 5 and 7 are complete, and Phase 6 is
+complete but for its comparison under KWin. Phase 8 is next; it builds on the
+output owner the
 [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
 ## Invariant
@@ -513,7 +513,7 @@ Gate evidence:
   wallpaper, rendered and declared in P3, as red in the composited capture and
   as the P3 values of that red in the writeback.
 
-## Phase 7 — HDR output (in progress)
+## Phase 7 — HDR output (complete)
 
 An output whose display and connector support HDR10 runs in it when its
 configuration says `hdr`, and shows SDR content at the configured SDR white.
@@ -549,10 +549,16 @@ Achieved state:
   headroom of the display the compositor prefers a surface for into
   `WindowScene.displayHeadroom`, as macOS reads `NSScreen`'s.
 
-Remaining: HDR images decode with their gain maps (Ultra HDR and ISO 21496-1)
-through Skia and render at the headroom of the scene they draw in.
+- A JPEG carrying a gain map (Ultra HDR, ISO 21496-1, or Apple's) decodes
+  its gain map beside its base image through Skia's gain-map decoder, which
+  Collider's Skia build enables. Drawing it applies the gain map at its
+  canvas's headroom through Skia's gain-map shader: an output's own headroom
+  in the compositor, and in an application the display headroom its host
+  reports, the same value as `WindowScene.displayHeadroom`. Paint that shows
+  such an image draws in the extended range and keys its cached texture on
+  that headroom, so it redraws when the headroom changes and only then.
 
-Gate evidence so far:
+Gate evidence:
 
 - `FinalPassTests`: on a 600 cd/m² HDR10 display with SDR white at 203,
   white lands on PQ's code for 203 cd/m², an SDR gray on its share of it, a
@@ -562,6 +568,12 @@ Gate evidence so far:
 - `DrmColorCursorTests`: SDR and HDR10 connector signaling, and the
   infoframe's layout. `OutputTopologyTests`: HDR10 on and off by modeset, SDR
   white without one, and the SDR fallback with its reason.
+- `GainmapImageTests`: an Ultra HDR image the test builds (test support's
+  `TestUltraHDR`) decodes with its gain map, also downscaled; on the GPU its
+  boosted half reads its base at headroom 1, twice its light at 2, and four
+  times at 4 and 8, its gain map's capacity; paint showing it redraws when
+  its output's headroom goes from 1 to 4, which fails with the headroom out
+  of the paint cache's key.
 - `gpuDRM_aWindowOnAnHDR10OutputLearnsItsHeadroom`: an application on a
   1000 cd/m² HDR10 output reads a headroom of 1000/203.
 - `anHDR10DisplaySignalsHDR10` in `session-seat`, on the RTX 4070 Ti and its

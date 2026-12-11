@@ -25,6 +25,7 @@
 #include "modules/skparagraph/include/Paragraph.h"
 
 #include "include/codec/SkCodec.h"
+#include "include/codec/SkEncodedImageFormat.h"
 
 #include "modules/svg/include/SkSVGDOM.h"
 #include "modules/svg/include/SkSVGSVG.h"
@@ -73,6 +74,9 @@
 #include "include/gpu/vk/VulkanMutableTextureState.h"
 #endif
 #include "include/effects/SkColorMatrix.h"
+#include "include/private/SkGainmapInfo.h"
+#include "include/private/SkGainmapShader.h"
+#include "include/private/SkJpegMetadataDecoder.h"
 #include "include/effects/SkGradient.h"
 #include "include/effects/SkImageFilters.h"
 #include "include/effects/SkRuntimeEffect.h"
@@ -680,10 +684,16 @@ struct Surface::Impl {
 struct Canvas::Impl {
     std::shared_ptr<Surface::Impl> surface;
     SkCanvas *canvas = nullptr;  // owned by the surface
+    // The headroom gain-mapped images render to.
+    float headroom = 1;
 };
 
 struct RasterImage::Impl {
     sk_sp<SkImage> image;
+    // A gain map's coefficients, decoded without colour management, and how
+    // to apply them; null for an image without one.
+    sk_sp<SkImage> gainmap;
+    SkGainmapInfo gainmapInfo;
 };
 
 struct Image::Impl {
@@ -692,6 +702,8 @@ struct Image::Impl {
     // so it is destroyed after the image.
     std::shared_ptr<void> owner;
     sk_sp<SkImage> image;
+    sk_sp<SkImage> gainmap;
+    SkGainmapInfo gainmapInfo;
 };
 
 struct ColorSpace::Impl {
@@ -778,7 +790,12 @@ bool RasterImage::readPixelsRGBA(
 }
 
 bool RasterImage::isExtendedRange() const noexcept {
-    return isValid() && impl_->image->colorType() == kRGBA_F16_SkColorType;
+    return isValid()
+        && (impl_->image->colorType() == kRGBA_F16_SkColorType || impl_->gainmap != nullptr);
+}
+
+bool RasterImage::hasGainmap() const noexcept {
+    return isValid() && impl_->gainmap != nullptr;
 }
 
 bool RasterImage::readPixelsExtendedSRGB(
@@ -804,7 +821,12 @@ bool Image::isValid() const noexcept { return impl_ && impl_->image != nullptr; 
 int32_t Image::width() const noexcept { return isValid() ? impl_->image->width() : 0; }
 int32_t Image::height() const noexcept { return isValid() ? impl_->image->height() : 0; }
 bool Image::isExtendedRange() const noexcept {
-    return isValid() && impl_->image->colorType() == kRGBA_F16_SkColorType;
+    return isValid()
+        && (impl_->image->colorType() == kRGBA_F16_SkColorType || impl_->gainmap != nullptr);
+}
+
+bool Image::hasGainmap() const noexcept {
+    return isValid() && impl_->gainmap != nullptr;
 }
 
 Image Image::withColorSpace(const ColorSpace &space) const noexcept {
@@ -1502,6 +1524,41 @@ EncodedImageMetadata probeEncodedData(const sk_sp<SkData> &data) {
 // The shared body of every encoded decode, whether the bytes came from a file or
 // from memory. Success always owns actual CPU pixels; no deferred encoded image
 // can cross this boundary and move decode work onto a later render call.
+// Whether drawing at `headroom` shows anything but the base image: an SDR
+// base needs its gain map above the SDR ratio, an HDR base below the HDR one.
+bool gainmapApplies(const SkGainmapInfo &info, float headroom) {
+    return info.fBaseImageType == SkGainmapInfo::BaseImageType::kHDR
+        ? headroom < info.fDisplayRatioHdr
+        : headroom > info.fDisplayRatioSdr;
+}
+
+// Decode the gain map a JPEG carries (Ultra HDR, ISO 21496-1, or Apple's)
+// beside its base image, scaled as the base was. A gain map is coefficients,
+// not colours, so it decodes without colour management. An image whose gain
+// map is missing or unreadable keeps its base alone, as an SDR image.
+void attachGainmap(const sk_sp<SkData> &data, float scale, RasterImage &raster) {
+    std::unique_ptr<SkJpegMetadataDecoder> metadata = SkJpegMetadataDecoder::Make(data);
+    if (!metadata || !metadata->mightHaveGainmapImage()) return;
+    sk_sp<SkData> encoded;
+    SkGainmapInfo info;
+    if (!metadata->findGainmapImage(data, encoded, info) || !encoded) return;
+    std::unique_ptr<SkCodec> codec = SkCodec::MakeFromData(std::move(encoded));
+    if (!codec) return;
+    const SkISize size = scale < 1 ? codec->getScaledDimensions(scale) : codec->dimensions();
+    if (validateRasterDimensions(size.width(), size.height(), 4) != RasterDecodeStatus::success) {
+        return;
+    }
+    const SkColorType type = codec->getInfo().colorType() == kGray_8_SkColorType
+        ? kGray_8_SkColorType : kRGBA_8888_SkColorType;
+    SkBitmap bitmap;
+    if (!bitmap.tryAllocPixels(SkImageInfo::Make(size, type, kOpaque_SkAlphaType))) return;
+    if (codec->getPixels(bitmap.pixmap()) != SkCodec::kSuccess) return;
+    bitmap.setImmutable();
+    RasterImage::Impl *impl = GraphiteInternalAccess::get(raster);
+    impl->gainmap = SkImages::RasterFromBitmap(bitmap);
+    impl->gainmapInfo = info;
+}
+
 RasterDecodeResult decodeEncodedData(
     sk_sp<SkData> data, int32_t maxWidth, int32_t maxHeight) {
     if (!data || data->isEmpty()) {
@@ -1525,10 +1582,11 @@ RasterDecodeResult decodeEncodedData(
             : decodeResult(RasterDecodeStatus::decodeFailure);
     }
 
-    std::unique_ptr<SkCodec> codec = SkCodec::MakeFromData(std::move(data));
+    std::unique_ptr<SkCodec> codec = SkCodec::MakeFromData(data);
     if (!codec) {
         return decodeResult(RasterDecodeStatus::unsupportedFormat);
     }
+    const bool jpeg = codec->getEncodedFormat() == SkEncodedImageFormat::kJPEG;
 
     SkISize full = codec->dimensions();
     if (full.isEmpty()) {
@@ -1556,6 +1614,7 @@ RasterDecodeResult decodeEncodedData(
         bitmap.setImmutable();
         RasterImage image =
             wrapRasterImage(SkImages::RasterFromBitmap(bitmap));
+        if (jpeg && image.isValid()) attachGainmap(data, 1, image);
         return image.isValid()
             ? decodeResult(RasterDecodeStatus::success, std::move(image))
             : decodeResult(RasterDecodeStatus::decodeFailure);
@@ -1598,6 +1657,7 @@ RasterDecodeResult decodeEncodedData(
     int32_t targetHeight = std::max(1, static_cast<int32_t>(std::lround(full.height() * scale)));
     if (decoded.width() <= targetWidth && decoded.height() <= targetHeight) {
         RasterImage raster = wrapRasterImage(std::move(image));
+        if (jpeg && raster.isValid()) attachGainmap(data, scale, raster);
         return raster.isValid()
             ? decodeResult(RasterDecodeStatus::success, std::move(raster))
             : decodeResult(RasterDecodeStatus::decodeFailure);
@@ -1608,6 +1668,7 @@ RasterDecodeResult decodeEncodedData(
         return decodeResult(RasterDecodeStatus::decodeFailure);
     }
     RasterImage raster = wrapRasterImage(std::move(resized));
+    if (jpeg && raster.isValid()) attachGainmap(data, scale, raster);
     return raster.isValid()
         ? decodeResult(RasterDecodeStatus::success, std::move(raster))
         : decodeResult(RasterDecodeStatus::decodeFailure);
@@ -1838,6 +1899,20 @@ void Canvas::drawImageRect(
     sk.setAlphaf(SkTPin(paint.alpha, 0.0f, 1.0f));
     const SkRect dstRect = SkRect::MakeXYWH(dst.x, dst.y, dst.width, dst.height);
     const SkSamplingOptions sampling(SkFilterMode::kLinear);
+    if (im->gainmap && gainmapApplies(im->gainmapInfo, impl_->headroom)) {
+        const SkRect baseRect = src.width > 0 && src.height > 0
+            ? SkRect::MakeXYWH(src.x, src.y, src.width, src.height)
+            : SkRect::Make(im->image->dimensions());
+        const float sx = static_cast<float>(im->gainmap->width()) / im->image->width();
+        const float sy = static_cast<float>(im->gainmap->height()) / im->image->height();
+        const SkRect gainmapRect = SkRect::MakeXYWH(
+            baseRect.x() * sx, baseRect.y() * sy, baseRect.width() * sx, baseRect.height() * sy);
+        sk.setShader(SkGainmapShader::Make(
+            im->image, baseRect, sampling, im->gainmap, gainmapRect, sampling,
+            im->gainmapInfo, dstRect, impl_->headroom));
+        impl_->canvas->drawRect(dstRect, sk);
+        return;
+    }
     if (src.width > 0 && src.height > 0) {
         const SkRect srcRect = SkRect::MakeXYWH(src.x, src.y, src.width, src.height);
         impl_->canvas->drawImageRect(
@@ -2057,6 +2132,10 @@ void Canvas::drawRect(RectF rect, Color color) const noexcept {
     drawRect(rect, Paint{color, 1, BlendMode::srcOver, true, 0, 1});
 }
 
+void Canvas::setHeadroom(float headroom) const noexcept {
+    if (isValid() && std::isfinite(headroom)) impl_->headroom = std::max(1.0f, headroom);
+}
+
 void Canvas::drawImage(const Image &image, RectF dst, float alpha) const noexcept {
     drawImageRect(image, RectF{0, 0, 0, 0}, dst, Paint{Color{}, alpha, BlendMode::srcOver, true, 0, 1});
 }
@@ -2173,10 +2252,18 @@ Image Recorder::makeTextureImage(const RasterImage &image) const noexcept {
         if (!isValid()) return Image(nullptr);
         RasterImage::Impl *source = GraphiteInternalAccess::get(image);
         if (source == nullptr || source->image == nullptr) return Image(nullptr);
-        return wrapImage(
+        Image uploaded = wrapImage(
             SkImages::TextureFromImage(
                 impl_->recorder.get(), source->image.get(), {/*fMipmapped=*/false}),
             impl_);
+        if (uploaded.isValid() && source->gainmap) {
+            Image::Impl *target = GraphiteInternalAccess::get(uploaded);
+            target->gainmap = SkImages::TextureFromImage(
+                impl_->recorder.get(), source->gainmap.get(), {/*fMipmapped=*/false});
+            if (!target->gainmap) return Image(nullptr);
+            target->gainmapInfo = source->gainmapInfo;
+        }
+        return uploaded;
     });
 }
 

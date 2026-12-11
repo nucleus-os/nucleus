@@ -110,5 +110,35 @@ import Testing
         #expect(manager.isExtendedRange(handle: 2))
     }
 
+    /// An image with a gain map renders above SDR white on an HDR display,
+    /// so paint showing it needs an extended-range texture.
+    @Test func aGainMappedImageIsRecordedAsExtendedRange() {
+        let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
+        let resident = unsafe nucleus.skia.makeRasterSurface(1, 1).snapshotImage()
+        let manager = unsafe ImageResourceManager(
+            decodeQueue: queue, uploadOperation: { _ in unsafe resident })
+        defer { manager.shutdown() }
+        let ultraHDR = ImageSource(
+            content: .encoded(
+                bytes: TestUltraHDR.encode(width: 32, height: 32, gray: 128, boostStops: 2)),
+            maxWidth: 32, maxHeight: 32)
+        let plain = ImageSource(
+            content: .encoded(bytes: TestJPEG.encode(width: 8, height: 8, value: { _, _ in 90 })),
+            maxWidth: 8, maxHeight: 8)
+        _ = unsafe manager.image(handle: 1, source: ultraHDR, outputID: 1)
+        _ = unsafe manager.image(handle: 2, source: plain, outputID: 1)
+        var ready = false
+        for _ in 0..<5_000 where !ready {
+            manager.drainCompletions()
+            ready =
+                manager.phase(for: 1) == .ready(generation: 1)
+                && manager.phase(for: 2) == .ready(generation: 1)
+            if !ready { usleep(1_000) }
+        }
+        #expect(ready)
+        #expect(manager.isExtendedRange(handle: 1))
+        #expect(!manager.isExtendedRange(handle: 2))
+    }
+
     private struct TreeRejected: Error {}
 }

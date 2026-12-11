@@ -57,6 +57,9 @@ import Tracy
     /// converts its composition with. An output without one presents its
     /// composition as it is.
     var outputColors: [UInt64: (color: OutputColorState, targetBits: Int)] = [:]
+    /// Headroom an output's host reports for the display it shows on, which
+    /// its own color state cannot know: an application window's.
+    var outputHeadrooms: [UInt64: Float] = [:]
     var outputGammaRamps: [UInt64: OutputGammaRamp] = [:]
     var nightLightKelvin: Double?
     /// Whether each output's final pass leaves sRGB as it is, worked out when

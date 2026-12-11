@@ -201,6 +201,9 @@ var sharedGNArguments = []string{
 	"skia_use_expat=true", "skia_use_zlib=true", "skia_use_wuffs=true",
 	"skia_use_libpng_decode=true", "skia_use_libpng_encode=true",
 	"skia_use_libjpeg_turbo_decode=true", "skia_use_libjpeg_turbo_encode=true",
+	// Ultra HDR and ISO 21496-1 JPEGs carry a gain map the renderer applies
+	// at the display's headroom; Skia builds the decoder only on request.
+	"skia_use_jpeg_gainmaps=true",
 	"skia_use_libwebp_decode=true", "skia_use_libwebp_encode=true",
 	"skia_enable_skshaper=true", "skia_enable_skparagraph=true",
 	"skia_enable_skunicode=true", "skia_enable_svg=true",

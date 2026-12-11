@@ -130,6 +130,22 @@ extension RenderCore {
         outputsNeedingInitialFrame.insert(outputID)
     }
 
+    /// Render images with a gain map on `outputID` for a display with
+    /// `headroom`: its brightest color over standard white. An output without
+    /// one renders at its color state's headroom, one when it has none. The
+    /// next frame is drawn whole.
+    package func setOutputHeadroom(outputID: UInt64, headroom: Float) {
+        let headroom = headroom.isFinite ? max(1, headroom) : 1
+        guard outputHeadrooms[outputID] != headroom else { return }
+        outputHeadrooms[outputID] = headroom
+        outputsNeedingInitialFrame.insert(outputID)
+    }
+
+    /// The headroom images with a gain map render to on `outputID`.
+    func outputHeadroom(_ outputID: UInt64) -> Float {
+        outputHeadrooms[outputID] ?? Float(outputColors[outputID]?.color.headroom ?? 1)
+    }
+
     /// Present `outputID` as its composition is, without a final pass. The
     /// next frame is drawn whole.
     package func clearOutputColor(outputID: UInt64) {
@@ -211,6 +227,7 @@ extension RenderCore {
     package func detachOutputGeometry(outputID: UInt64) {
         outputTargets[outputID] = nil
         outputColors[outputID] = nil
+        outputHeadrooms[outputID] = nil
         outputGammaRamps[outputID] = nil
         outputScanoutSpaces[outputID] = nil
         outputRootContexts[outputID] = nil

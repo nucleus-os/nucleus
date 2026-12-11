@@ -82,7 +82,13 @@ conversion between spaces linearizes, transforms primaries, and re-encodes.
 Image decoding converts into the working space once. An untagged or sRGB
 source decodes to 8-bit sRGB; a source tagged with another color profile, or
 deeper than 8 bits, decodes to half-float extended sRGB, so wide-gamut colors
-are kept rather than clipped. Each frame records whether it draws a color
+are kept rather than clipped. A JPEG carrying a gain map (Ultra HDR, ISO
+21496-1, or Apple's) decodes its base image and its gain map; the renderer
+applies the gain map at the headroom of the output the image draws on, the
+display's current headroom for an application window, so the image shows its
+SDR rendition on a standard display and its HDR one as far as the display
+allows. Paint showing such an image draws in the extended range and redraws
+when that headroom changes. Each frame records whether it draws a color
 beyond sRGB: its content range, standard or extended. A frame is planned
 before its target is acquired, and the presenter learns the range through
 `PresentationBackend.prepareTarget`, so a scene's backing store is 8-bit sRGB

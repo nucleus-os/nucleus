@@ -232,6 +232,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         scene.displayHeadroom = DisplayHeadroom(
             current: Float(screen.maximumExtendedDynamicRangeColorComponentValue),
             potential: Float(screen.maximumPotentialExtendedDynamicRangeColorComponentValue))
+        host.core.setOutputHeadroom(outputID: outputID, headroom: scene.displayHeadroom.current)
     }
 
     // MARK: NSWindowDelegate

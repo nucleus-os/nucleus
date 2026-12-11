@@ -70,7 +70,7 @@ extension RenderCore {
                 outputID: request.outputID, width: request.width, height: request.height,
                 destination: request.destination),
             onEvent: { event in if submission.submitted { onEvent(event) } })
-        let target = RenderTargetAssembly.make(
+        var target = RenderTargetAssembly.make(
             OutputTargetMetadata(
                 outputId: request.outputID,
                 logicalRect: LogicalRect(
@@ -79,6 +79,7 @@ extension RenderCore {
                 pixelSize: PixelSize(
                     width: UInt32(request.width), height: UInt32(request.height)),
                 fractionalScale: Double(request.width) / request.logicalWidth))
+        target.headroom = outputHeadroom(request.outputID)
         let serial = allocateSubmissionSerial()
         let plan = PresentationWalk.buildFramePlan(
             tree: store.snapshot(), target: target,

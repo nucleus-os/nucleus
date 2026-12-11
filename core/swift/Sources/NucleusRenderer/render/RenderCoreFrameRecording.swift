@@ -22,9 +22,10 @@ extension RenderCore {
         outputID: UInt64,
         forceFullDamage: Bool = false
     ) -> PlannedOutputFrame? {
-        guard let driver = frameDriver, let renderTarget = outputTargets[outputID] else {
+        guard let driver = frameDriver, var renderTarget = outputTargets[outputID] else {
             return nil
         }
+        renderTarget.headroom = outputHeadroom(outputID)
         for mutation in resourceHost.images.takeMutations() {
             switch mutation {
             case .retry(let handle):

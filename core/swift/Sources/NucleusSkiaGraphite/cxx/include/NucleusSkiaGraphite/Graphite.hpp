@@ -288,9 +288,13 @@ public:
     bool readPixelsRGBA(
         std::span<uint8_t> destination [[clang::noescape]], int32_t rowBytes) const noexcept;
     /// Whether the image holds half-float extended sRGB rather than eight-bit
-    /// sRGB: a wide-gamut, HDR, or deeper-than-eight-bit source.
+    /// sRGB, or carries a gain map: a wide-gamut, HDR, or
+    /// deeper-than-eight-bit source.
     bool isExtendedRange() const noexcept;
-    /// Read the pixels as unpremultiplied extended sRGB floats, four a pixel,
+    /// Whether the image carries a gain map, which a canvas applies at its
+    /// headroom when it draws the image.
+    bool hasGainmap() const noexcept;
+    /// Read the base image's pixels as unpremultiplied extended sRGB floats, four a pixel,
     /// keeping colours outside sRGB as components beyond `0...1`.
     bool readPixelsExtendedSRGB(
         std::span<float> destination [[clang::noescape]], int32_t rowFloats) const noexcept;
@@ -340,8 +344,11 @@ public:
     bool isValid() const noexcept;
     int32_t width() const noexcept;
     int32_t height() const noexcept;
-    /// Whether the image is half-float, holding colors beyond sRGB.
+    /// Whether the image is half-float, holding colors beyond sRGB, or
+    /// carries a gain map.
     bool isExtendedRange() const noexcept;
+    /// Whether the image carries a gain map.
+    bool hasGainmap() const noexcept;
     /// The same pixels read in `space`: no copy, a view whose draws convert
     /// from `space`. Invalid when either is.
     Image withColorSpace(const ColorSpace &space) const noexcept;
@@ -597,6 +604,11 @@ public:
     /// origin, faded by `alpha` as `drawTextLayout` fades a layout: the glyph
     /// draws a frame's text makes, for warming their pipelines.
     void drawTextSample(RectF dst, Color color, float alpha) const noexcept;
+
+    /// The display headroom, at least one, that images with a gain map draw
+    /// at from here on: their SDR rendition at one, their full HDR one at
+    /// their gain map's capacity or beyond.
+    void setHeadroom(float headroom) const noexcept;
 
     void drawRect(RectF rect, Color color) const noexcept;
     void drawImage(const Image &image, RectF dst, float alpha) const noexcept;

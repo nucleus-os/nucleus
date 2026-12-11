@@ -17,6 +17,9 @@ struct RenderTarget {
     var scale: Float
     var fractionalScale: Double
     var overlayUsableArea: UsableArea
+    /// The display headroom images with a gain map render to: one on an SDR
+    /// display, its peak over reference white on an HDR one.
+    var headroom: Float = 1
 }
 
 /// Accumulated rounded clip: the intersection rect plus the per-corner radii of

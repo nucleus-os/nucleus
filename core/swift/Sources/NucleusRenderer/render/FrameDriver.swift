@@ -421,12 +421,15 @@ package protocol FrameResourceResolver: AnyObject {
                 attempted: &attemptedPaintImages,
                 resolved: &resolvedPaintImages)
 
+            var imageDependencies = imageResources.dependencies(for: content.imageDependencies)
+            if unsafe paintImages.values.contains(where: { unsafe $0.hasGainmap() }) {
+                imageDependencies.headroom = target.headroom
+            }
             let produced = unsafe producer.producePaintCommands(
                 recorder: recorder,
                 layerId: request.layerID,
                 revision: handle.raw,
-                imageDependencies: imageResources.dependencies(
-                    for: content.imageDependencies),
+                imageDependencies: imageDependencies,
                 commands: content.commands,
                 payload: content.payload,
                 authoredWidth: content.width,
