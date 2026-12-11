@@ -230,6 +230,48 @@ class Canvas;
 class RasterImage;
 class Image;
 class UploadTexture;
+class ColorSpace;
+
+/// The color space an image's values are interpreted in: Skia converts an
+/// image drawn into a surface from its space to the surface's. Invalid when
+/// its description could not be built.
+class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED ColorSpace {
+public:
+    struct Impl;
+    ColorSpace() noexcept;
+    explicit ColorSpace(std::shared_ptr<Impl> impl) noexcept;
+    bool isValid() const noexcept;
+
+private:
+    friend struct GraphiteInternalAccess;
+    std::shared_ptr<Impl> impl_;
+};
+
+/// How a color space's encoded values decode to linear light.
+enum class TransferKind : uint8_t {
+    /// The skcms parametric curve: seven parameters `g, a, b, c, d, e, f`,
+    /// `y = (a·x + b)^g + e` from `d` up and `c·x + f` below, mirrored
+    /// through the origin for negative values.
+    parametric = 0,
+    /// SMPTE ST 2084: one parameter, the luminance in cd/m² that decodes
+    /// to 1.0, the reference white.
+    perceptualQuantizer = 1,
+    /// ARIB STD-B67: three parameters, the reference white and peak
+    /// luminances in cd/m² and the system gamma.
+    hybridLogGamma = 2,
+};
+
+/// A color space from a transfer function and primaries with their white
+/// point as eight CIE 1931 xy values: red, green, blue, white. Invalid when
+/// the parameters don't describe one.
+ColorSpace makeColorSpace(
+    TransferKind transfer, std::span<const float> parameters [[clang::noescape]],
+    std::span<const float> primaries [[clang::noescape]]) noexcept;
+
+/// The color space of an ICC profile Skia can convert from: version 2 or 4,
+/// three-channel RGB, of the Display or ColorSpace class. Invalid for any
+/// other data.
+ColorSpace makeColorSpaceFromICC(std::span<const uint8_t> profile [[clang::noescape]]) noexcept;
 
 /// An immutable CPU-decoded image. It cannot be passed to a canvas; callers
 /// must explicitly cross a recorder upload boundary to obtain an `Image`.
@@ -300,6 +342,9 @@ public:
     int32_t height() const noexcept;
     /// Whether the image is half-float, holding colors beyond sRGB.
     bool isExtendedRange() const noexcept;
+    /// The same pixels read in `space`: no copy, a view whose draws convert
+    /// from `space`. Invalid when either is.
+    Image withColorSpace(const ColorSpace &space) const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;

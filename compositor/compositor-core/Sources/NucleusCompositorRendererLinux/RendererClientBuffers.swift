@@ -11,9 +11,9 @@ extension DRMScanoutPresenter: RendererPresenter {
     package func scanoutFormats(
         outputID: UInt64
     ) -> (device: UInt64, formats: [DmaBufFormatModifier])? {
-        // Client buffers are sRGB, so only an output that shows sRGB as it is
-        // offers them its planes' layouts.
-        guard let plane = primaryPlaneFormats[outputID], core.outputPreservesSRGB(outputID)
+        // Only an output that shows some client space as it is offers its
+        // planes' layouts: a buffer in that space can go to its screen.
+        guard let plane = primaryPlaneFormats[outputID], core.outputScanoutSpace(outputID) != nil
         else { return nil }
         let formats = renderer.dmabufSupportedFormats().filter {
             plane.get($0.format)?.modifiers.contains($0.modifier) ?? false

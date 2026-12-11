@@ -45,9 +45,11 @@ extension RenderCore {
                 image, forClientSurface: iosurfaceID, recorder: driver.recorder,
                 retiringPreviousAt: retirement.submissionSerial)
         else { return fail("gpu-import") }
+        let shown = unsafe shownImage(wrapped, iosurfaceID: iosurfaceID)
         unsafe driver.registry.register(
-            key: .clientSurface(iosurfaceID), image: wrapped,
-            width: Int32(width), height: Int32(height), contentRevision: contentGeneration)
+            key: .clientSurface(iosurfaceID), image: shown.image,
+            width: Int32(width), height: Int32(height), contentRevision: contentGeneration,
+            extendedRange: shown.extendedRange)
         _ = pendingShmUploads.remove(iosurfaceID)
         stagedShmUploads[iosurfaceID] = nil
         clientUploadStats.pendingBytes = pendingShmUploads.byteCount
@@ -165,12 +167,14 @@ extension RenderCore {
                         old
                     ))
             }
+            let shown = unsafe shownImage(staged.image, iosurfaceID: iosurfaceID)
             unsafe frameDriver?.registry.register(
                 key: .clientSurface(iosurfaceID),
-                image: staged.image,
+                image: shown.image,
                 width: staged.pending.width,
                 height: staged.pending.height,
-                contentRevision: staged.pending.generation)
+                contentRevision: staged.pending.generation,
+                extendedRange: shown.extendedRange)
             clientUploadStats.uploaded &+= 1
         }
         stagedShmUploads.removeAll(keepingCapacity: true)
@@ -192,6 +196,7 @@ extension RenderCore {
     /// detached). Evicts the registry entry and retires the GPU import.
     package func releaseSurfaceTexture(iosurfaceID: UInt64) {
         clientCommitInstants[iosurfaceID] = nil
+        clientColorSpaces[iosurfaceID] = nil
         _ = frameDriver?.registry.release(.clientSurface(iosurfaceID))
         _ = pendingShmUploads.remove(iosurfaceID)
         stagedShmUploads[iosurfaceID] = nil
@@ -211,4 +216,52 @@ extension RenderCore {
                 lastSubmittedSerial: lastSubmittedSerial
             ).submissionSerial)
     }
+
+    /// Read `iosurfaceID`'s buffers in `space`; nil or sRGB reads them as
+    /// the working space. Applies to the buffer it shows now and every later
+    /// one. Returns false, reading them as sRGB, when the renderer cannot
+    /// convert from `space`.
+    @discardableResult
+    package func setClientSurfaceColorSpace(iosurfaceID: UInt64, _ space: SurfaceColorSpace?)
+        -> Bool
+    {
+        let wanted = space?.isSRGB == true ? nil : space
+        guard clientColorSpaces[iosurfaceID]?.space != wanted else { return true }
+        var converted = true
+        if let wanted, let skia = wanted.skiaColorSpace() {
+            clientColorSpaces[iosurfaceID] = ClientSurfaceColor(space: wanted, skia: skia)
+        } else {
+            converted = wanted == nil
+            clientColorSpaces[iosurfaceID] = nil
+        }
+        let key = TextureRegistryKey.clientSurface(iosurfaceID)
+        guard let registry = frameDriver?.registry, let current = unsafe registry.resolve(key)
+        else { return converted }
+        let skia = clientColorSpaces[iosurfaceID]?.skia ?? SurfaceColorSpace.sRGB.skiaColorSpace()
+        guard let skia else { return converted }
+        let image = unsafe current.withColorSpace(skia)
+        guard unsafe image.isValid() else { return converted }
+        unsafe registry.replaceImage(
+            key, with: image, contentRevision: nextGeneration(),
+            extendedRange: clientColorSpaces[iosurfaceID] != nil)
+        return converted
+    }
+
+    /// `image` as `iosurfaceID`'s declared color space reads it, and whether
+    /// sampling it yields colors beyond sRGB.
+    func shownImage(_ image: nucleus.skia.Image, iosurfaceID: UInt64)
+        -> (image: nucleus.skia.Image, extendedRange: Bool)
+    {
+        guard let color = clientColorSpaces[iosurfaceID] else {
+            return unsafe (image, image.isExtendedRange())
+        }
+        let tagged = unsafe image.withColorSpace(color.skia)
+        return unsafe tagged.isValid() ? (tagged, true) : (image, image.isExtendedRange())
+    }
+}
+
+/// A client surface's declared color space and the Skia space it samples in.
+@safe struct ClientSurfaceColor {
+    var space: SurfaceColorSpace
+    var skia: nucleus.skia.ColorSpace
 }

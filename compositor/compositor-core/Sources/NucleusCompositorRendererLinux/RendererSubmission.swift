@@ -81,9 +81,12 @@ extension DRMScanoutPresenter {
         guard let candidate = scanoutCandidates[outputID],
             let formats = primaryPlaneFormats[outputID]
         else { return nil }
-        // Client buffers are sRGB: only an output that shows sRGB as it is
-        // can scan one out.
-        guard core.outputPreservesSRGB(outputID) else { return .blockedOutput(.colorConversion) }
+        // A buffer goes to the screen as it is only in the space the output
+        // shows as it is.
+        guard
+            let space = core.outputScanoutSpace(outputID),
+            space == core.clientSurfaceColorSpace(candidate.rootIOSurfaceID)
+        else { return .blockedOutput(.colorConversion) }
         return candidate.evaluate(
             primaryPlaneFormats: formats)
     }

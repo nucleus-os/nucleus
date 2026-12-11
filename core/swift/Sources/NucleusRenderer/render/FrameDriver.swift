@@ -575,6 +575,9 @@ package protocol FrameResourceResolver: AnyObject {
         )
         let extended =
             plan.needsExtendedRange
+            || plan.resourceSummary.clientSurfaceIDs.contains {
+                registry.isExtendedRange(.clientSurface($0))
+            }
             || plan.resourceSummary.paintRequests.contains { paint in
                 guard
                     let content = resolver.paintContent(

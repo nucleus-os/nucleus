@@ -1,8 +1,8 @@
 # Color management plan
 
-Status: active. Phases 1 through 5 are complete and Phase 6 is next; it
-builds on the output owner the
-[shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
+Status: active. Phases 1 through 5 are complete. Phase 6 is complete but for
+its comparison under KWin, and Phase 7 is next; it builds on the output owner
+the [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
 ## Invariant
 
@@ -168,22 +168,24 @@ the kernel offers one that can express it.
 
 ### Scanout depth
 
-The scanout format follows the output: `ABGR2101010` when the primary plane
-and renderer share it and the connector's `max bpc` range reaches ten,
-eight-bit otherwise. The compositor sets `max bpc` to the
-connector's maximum and lets the driver lower the link depth when bandwidth
-requires it. Every depth is dithered. The fixed preference order and its
-HDMI and Nvidia caveat are replaced by evidence: a DRM session capture of
-ten-bit scanout on the qualification GPU is part of Phase 5's gate.
+The scanout format follows the link: `ABGR2101010` when the primary plane
+and renderer share it and the link carries ten bits, eight-bit otherwise. A
+connector with `max bpc` has it set to its maximum, and the driver lowers the
+link depth when bandwidth requires it. A connector without the property, as
+on NVIDIA's driver, leaves the depth to its driver, which reduces a deeper
+buffer with its own dithering, so ten bits are scanned out. Every depth is
+dithered.
 
 ### Clients
 
-- **Nucleus applications** tag their surfaces: `wp_color_management_v1` on
-  Wayland, and the `CAMetalLayer` color space and pixel format on macOS. An
-  8-bit scene is sRGB; an `RGBA16F` scene is extended sRGB, which
-  `color-management-v1` describes parametrically as sRGB primaries with the
-  extended-linear or extended-sRGB transfer, and macOS as
-  `extendedSRGB` with `wantsExtendedDynamicRangeContent`.
+- **Nucleus applications** tag their surfaces: `wp_color_manager_v1` on
+  Wayland, and the `CAMetalLayer` color space and pixel format on macOS. On
+  Wayland a scene is sRGB primaries with the IEC 61966-2-1 curve, which an
+  `RGBA16F` scene extends sign-symmetrically beyond `0...1`; macOS describes
+  that as `extendedSRGB` with `wantsExtendedDynamicRangeContent`. When the
+  compositor prefers a display's SDR space for a surface, the application
+  renders through its own final pass into that space and declares the
+  preferred description, so the compositor shows its buffer unconverted.
 - **Other Wayland clients** declare their content with
   `wp_color_manager_v1`: parametric descriptions (named primaries and
   transfer functions, mastering metadata) and ICC files. A surface without a
@@ -438,38 +440,77 @@ Gate evidence:
 The wide-gamut client buffer this phase's gate also named moves to Phase 6,
 which tags client buffers.
 
-## Phase 6 — Wayland color management
+## Phase 6 — Wayland color management (complete but for the KWin comparison)
 
-Implement `wp_color_manager_v1`:
+Clients describe their buffers with `wp_color_manager_v1` and
+`wp_color_representation_v1`, and the renderer reads each buffer in the space
+its surface declares. The gate's comparison of a Nucleus application under
+KWin's color management runs where a KWin session does; it has not run yet.
 
-- parametric image descriptions with every named primary set and transfer
-  function the compositor can convert, and mastering luminance and
-  target-color-volume metadata;
-- ICC image descriptions, parsed through `lcms2`;
-- output image descriptions from each output's color state, re-sent when it
-  changes;
-- per-surface image descriptions, applied atomically with the surface commit;
-- preferred surface feedback, following the surface's primary output.
+Achieved state:
 
-Implement `wp_color_representation_v1` for alpha mode, matrix coefficients,
-and range, consumed by the planar import of the GPU driver plan's Phase 5.
+- `wp_color_manager_v1` version 3 advertises the perceptual and relative
+  intents, which convert identically (relative to white, clipping out-of-gamut
+  colors keeping their hue); ICC, parametric, `set_primaries`,
+  `set_tf_power`, `set_luminances`, mastering primaries, extended target
+  volume, Windows scRGB, and, from version 3, Windows BT.2100; every named
+  primary set but CIE 1931 XYZ, whose blue has no luminance; and every named
+  transfer function but the two logarithmic ones, with `srgb` and `ext_srgb`
+  only to version 1 and `compound_power_2_4` from version 2.
+- A parametric description becomes a `SurfaceColorSpace`: its primaries and
+  its transfer function scaled so its reference white decodes to one, the
+  working space's SDR white. PQ and HLG take their reference white, and HLG
+  the BT.2100 system gamma for its peak. Minimum luminances are not applied.
+  An ICC description is read by skcms, the parser that renders it: a version
+  2 or 4 RGB display or color-space profile that skcms turns into a color
+  space is accepted, anything else fails as `unsupported`. Output profiles
+  stay with lcms2, which characterizes the display for the final pass.
+- A surface's description is pending state latched by `wl_surface.commit`
+  with its buffer. The renderer reinterprets the buffer's image in that space,
+  and a frame that samples a non-sRGB buffer composes in extended range.
+  Direct scanout requires the surface's space to equal what the output scans
+  out, and the scanout tranche is offered wherever the output scans out a
+  known space.
+- An output describes what it shows: its ICC profile when one characterizes
+  it, else parametrically, an SDR output's maximum being its reference white.
+  A change sends `image_description_changed` before `wl_output.done`.
+  Description identities are never reused; an output's stay stable while its
+  color state does.
+- Surface feedback prefers the description of the output the surface is on
+  with the largest scale, and announces a new one when that output changes or
+  its color does.
+- `wp_color_representation_v1` advertises premultiplied electrical alpha and
+  identity coefficients at full range, which every RGB buffer already is, and
+  refuses a chroma location on an RGB buffer at commit. The other alpha
+  modes and the YCbCr coefficients, ranges, and chroma locations join with
+  the [GPU driver plan's Phase 5](gpu-driver-capability-adoption-plan.md)
+  planar import.
+- Nucleus's window client declares sRGB on every surface, and follows the
+  compositor's preferred description when it is an SDR space the final pass
+  encodes: it renders through its own final pass into 8-bit buffers in that
+  space and declares the preferred description on the frames it renders so.
+  Under a compositor without the protocol it presents sRGB, undeclared.
 
-The renderer imports each client buffer in its declared space and converts at
-sampling time. Direct scanout compares the declared description with the
-output's.
+Gate evidence:
 
-Nucleus's window client tags every surface with its scene's description, and
-follows the preferred description when the compositor offers one. Under a
-compositor without the protocol, it presents sRGB as Phase 3 left it.
-
-Gate: protocol conformance for every request, error, and event in both
-protocols; hostile-client coverage for malformed ICC data, out-of-range
-parametric values, and descriptions destroyed while in use; a P3-tagged
-client buffer and an sRGB one showing the same color land on the same panel
-values; a `session-kms` suite showing a wide-gamut client buffer, converted,
-in a writeback of the vkms connector; and a Nucleus application under KWin's color management presenting
-the same values as under Nucleus. `NucleusCompositorWaylandRuntimeTests`,
-`NucleusWindowClient*`, and `gpu-drm`.
+- `ColorManagementTests` in `NucleusCompositorWaylandRuntimeTests`: the
+  advertisement per version; a description latching with its commit and
+  unsetting; every creator and surface error the protocols name, including a
+  failed description and an unadvertised intent; ICC files that are valid,
+  offset, an input profile, not a profile, empty, or past their file; a
+  description destroyed while in use; an output's description and
+  information, and its change announced before `done`; surface feedback
+  following its output; and every color representation error, with identity
+  at full range accepted on an RGB buffer.
+- `gpuDRM_aWindowOnAWideGamutOutputRendersToItsSpace` in `gpu-drm`: a window
+  on a Display P3 output renders to the output's space and declares it, and
+  the composition shows the sRGB color it draws, (24, 51, 77) for
+  (0.1, 0.2, 0.3); with the declaration removed it shows (36, 54, 76), the P3
+  values read as sRGB.
+- `aWideGamutBufferReachesTheDisplayConverted` in `session-kms`: the vkms
+  output, characterized by a Display P3 profile, shows the shell's sRGB red
+  wallpaper, rendered and declared in P3, as red in the composited capture and
+  as the P3 values of that red in the writeback.
 
 ## Phase 7 — HDR output
 

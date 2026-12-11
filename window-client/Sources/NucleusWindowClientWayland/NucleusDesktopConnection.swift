@@ -67,6 +67,9 @@ package final class NucleusDesktopConnection {
     package private(set) var presentationClockID: UInt32?
     package private(set) var idleNotifier: WaylandProxy<ExtIdleNotifierV1Client>?
     package private(set) var alphaModifier: WaylandProxy<WpAlphaModifierV1Client>?
+    private var colorManagerProxy: WaylandProxy<WpColorManagerV1Client>?
+    /// The compositor's color manager and what it supports.
+    package private(set) var colorManager: NucleusDesktopColorManager?
     /// The compositor's default DMA-BUF feedback, most preferred first.
     package private(set) var dmaBufTranches: [NucleusDesktopDmaBufTranche] = []
     package private(set) var dmaBufMainDevice: UInt64?
@@ -227,6 +230,11 @@ package final class NucleusDesktopConnection {
                 maximumVersion: 1,
                 kind: .alphaModifier,
                 at: \.alphaModifier),
+            singleton(
+                WpColorManagerV1Client.self,
+                maximumVersion: 3,
+                kind: .colorManagement,
+                at: \.colorManagerProxy),
         ]
         guard
             let registry = WaylandRegistry(
@@ -320,6 +328,9 @@ package final class NucleusDesktopConnection {
                 if kind == .dmaBuf, let dmaBuf = self.dmaBuf {
                     self.bindDmaBufFeedback(dmaBuf)
                 }
+                if kind == .colorManagement, let proxy = self.colorManagerProxy {
+                    self.colorManager = NucleusDesktopColorManager(proxy: proxy)
+                }
                 self.publishCapability(kind)
                 self.onGlobalChanged?(kind)
             },
@@ -333,6 +344,9 @@ package final class NucleusDesktopConnection {
                 if kind == .seat {
                     self.seatEventBroker?.detach()
                     self.seatEventBroker = nil
+                }
+                if kind == .colorManagement {
+                    self.colorManager = nil
                 }
                 if kind == .dmaBuf {
                     self.dmaBufFeedback = nil

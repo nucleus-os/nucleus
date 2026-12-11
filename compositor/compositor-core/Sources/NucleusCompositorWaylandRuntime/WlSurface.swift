@@ -11,6 +11,7 @@
 // The scene delegate is the seam to the live retained scene author. It receives
 // immutable commits and drives surface attach, content, layout, and damage.
 
+import NucleusRenderer
 import NucleusCompositorServerTypes
 import NucleusRenderModel
 import NucleusTypes
@@ -190,6 +191,9 @@ import WaylandServerDispatch
     // Not buffered: the preferred scale tracks output membership and is pushed to
     // the bound object whenever it changes. Held weakly (Rule 9).
     weak var fractionalScaleSink: (any PreferredScaleSink)?
+    /// The color feedback objects that follow this surface's preferred
+    /// image description.
+    private var colorFeedbacks = WeakObjectList<WpColorManagementSurfaceFeedback>()
     /// Preferred fractional scale ×120 (120 = 1.0). Recomputed from the surface's
     /// entered-output set in `refreshPreferredScale`; defaults to 1.0.
     private(set) var preferredFractionalScale120: UInt32 = 120
@@ -441,6 +445,24 @@ import WaylandServerDispatch
         }
     }
 
+    func registerColorFeedback(_ feedback: WpColorManagementSurfaceFeedback) {
+        colorFeedbacks.append(feedback)
+    }
+
+    /// The image description this surface prefers: that of the output it is
+    /// on with the largest scale, the lowest id among equals, which is the
+    /// output whose pixels it is drawn for. An output's ICC description
+    /// unless `parametric`. Before it is on any output, the first output's.
+    func preferredColorDescription(parametric: Bool) -> ImageDescriptionRecord {
+        guard let compositor else { return .sRGBOutput }
+        let entered = enteredOutputs.compactMap { compositor.output(id: $0) }
+        let output =
+            entered.min {
+                ($0.state.fractionalScale, $1.outputId) > ($1.state.fractionalScale, $0.outputId)
+            } ?? compositor.outputs.first
+        return output?.colorDescription(parametric: parametric) ?? .sRGBOutput
+    }
+
     /// Update the preferred fractional scale (×120) and push it to a bound
     /// wp_fractional_scale_v1, if any.
     func setPreferredFractionalScale(_ scale120: UInt32) {
@@ -487,6 +509,7 @@ import WaylandServerDispatch
     /// With no live outputs the last advertised scale is kept (sending scale 0
     /// is invalid).
     func refreshPreferredScale() {
+        colorFeedbacks.forEach { $0.refresh() }
         guard let resourceHandle, let compositor else { return }
         var maxScale: Int32 = 0
         var maxFractionalScale = 0.0
@@ -697,6 +720,9 @@ import WaylandServerDispatch
         if latch.auxAlphaMultiplierSet {
             aux.alphaMultiplier = latch.auxAlphaMultiplier
         }
+        if latch.auxColorSpaceSet {
+            aux.colorSpace = latch.auxColorSpace
+        }
         aux.syncAcquire = latch.syncAcquire
         aux.syncRelease = latch.syncRelease
 
@@ -855,6 +881,13 @@ import WaylandServerDispatch
     func setPendingAlphaMultiplier(_ factor: UInt32) {
         pending.alphaMultiplier = factor
         pending.alphaMultiplierSet = true
+    }
+
+    /// Declare the color space of the surface's content from the next
+    /// commit on; nil declares none, which reads as sRGB.
+    func setPendingColorSpace(_ space: SurfaceColorSpace?) {
+        pending.colorSpace = space
+        pending.colorSpaceSet = true
     }
 
     /// The scale the surface is asked to draw at: the largest among the

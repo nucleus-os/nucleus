@@ -1,5 +1,6 @@
 import NucleusCompositorServer
 import NucleusCompositorServerTypes
+import NucleusRenderer
 import NucleusTypes
 import WaylandServer
 import WaylandServerC
@@ -62,6 +63,9 @@ struct SurfaceAuxState: Equatable, Sendable {
     var viewportSource: WlFRect?
     var viewportDestination: WlSize?
     var alphaMultiplier: UInt32 = .max
+    /// The color space the client declared for the surface's content; nil
+    /// when it declared none, which reads as sRGB.
+    var colorSpace: SurfaceColorSpace?
     var syncAcquire: RenderSyncPoint?
     var syncRelease: RenderSyncPoint?
 }
@@ -70,6 +74,8 @@ enum SurfaceAuxKind: Hashable {
     case viewport
     case fractionalScale
     case alphaModifier
+    case colorManagement
+    case colorRepresentation
     case kdeBlur
     case backgroundEffect
     case syncobj
@@ -142,6 +148,8 @@ struct SurfacePendingState {
     var viewportDestinationSet = false
     var alphaMultiplier: UInt32 = .max
     var alphaMultiplierSet = false
+    var colorSpace: SurfaceColorSpace?
+    var colorSpaceSet = false
     var constraints = ContentUpdateConstraints()
 
     mutating func capture(
@@ -176,6 +184,8 @@ struct SurfacePendingState {
             auxViewportDestinationSet: viewportDestinationSet,
             auxAlphaMultiplier: alphaMultiplier,
             auxAlphaMultiplierSet: alphaMultiplierSet,
+            auxColorSpace: colorSpace,
+            auxColorSpaceSet: colorSpaceSet,
             syncAcquire: syncAcquire,
             syncRelease: syncRelease,
             effects: effects,
@@ -198,6 +208,7 @@ struct SurfacePendingState {
         viewportSourceSet = false
         viewportDestinationSet = false
         alphaMultiplierSet = false
+        colorSpaceSet = false
         constraints = ContentUpdateConstraints()
         return transaction
     }

@@ -83,6 +83,8 @@ import WaylandProtocolTypes
     private struct Frame {
         let buffer: PoolBuffer
         let completion: RenderCompletionSemaphore
+        /// The description the frame renders in; nil for sRGB.
+        let description: NucleusDesktopImageDescriptionObject?
         var acquirePoint: DrmSyncPoint?
     }
 
@@ -105,6 +107,14 @@ import WaylandProtocolTypes
     private let commitTimer: WaylandProxy<WpCommitTimerV1Client>?
     private let releaseWake: any AsyncRenderWakeSink
     private var surfaceFeedback: NucleusDesktopDmaBufFeedback?
+    /// The surface's color management, when the compositor offers it.
+    private var surfaceColor: NucleusDesktopSurfaceColor?
+    /// The description frames render in from now on, the compositor's
+    /// preference when it is a display's SDR space; nil renders sRGB.
+    private var targetDescription: NucleusDesktopImageDescriptionObject?
+    /// Told the color frames render to from now on: the preferred
+    /// description's, or nil for sRGB.
+    var onTargetColorChanged: ((OutputColorState?) -> Void)?
     /// The surface's feedback, most preferred first: its own once the
     /// compositor sends it, the compositor's default until then.
     private var tranches: [NucleusDesktopDmaBufTranche]
@@ -173,6 +183,8 @@ import WaylandProtocolTypes
                 })
             if feedback.start() { surfaceFeedback = feedback }
         }
+        surfaceColor = NucleusDesktopSurfaceColor(surface: surface, connection: connection)
+        surfaceColor?.onPreferredChanged = { [weak self] in self?.preferredColorChanged() }
     }
 
     isolated deinit {
@@ -245,7 +257,7 @@ import WaylandProtocolTypes
         }
         for watch in releaseWatches { watch.cancel() }
         releaseWatches = []
-        frame = Frame(buffer: buffer, completion: completion)
+        frame = Frame(buffer: buffer, completion: completion, description: targetDescription)
         return buffer.image.frameTarget(signaling: completion)
     }
 
@@ -299,6 +311,9 @@ import WaylandProtocolTypes
                     tv_sec_lo: UInt32(truncatingIfNeeded: seconds),
                     tv_nsec: UInt32(target % 1_000_000_000))
             }
+            if let surfaceColor, let description = frame.description ?? surfaceColor.sRGB {
+                surfaceColor.declare(description)
+            }
             frameClock?.willPresent(aimingAt: target)
             try surface.commit()
         } catch {
@@ -351,12 +366,31 @@ import WaylandProtocolTypes
         self.tranches = tranches
     }
 
+    /// Render to the compositor's preferred description when it is an SDR
+    /// space the final pass encodes, so the surface shows without
+    /// conversion; otherwise to sRGB, which the compositor converts.
+    private func preferredColorChanged() {
+        guard let preferred = surfaceColor?.preferred else { return }
+        let color = OutputColorState(preferred: preferred.description)
+        let next = color == nil ? nil : preferred.object
+        guard next !== targetDescription else { return }
+        targetDescription = next
+        log.info(
+            "output \(outputID) renders to "
+                + (color.map { $0.summary } ?? "sRGB") + " for the compositor")
+        onTargetColorChanged?(color)
+        releaseWake.signalRenderWork()
+    }
+
     /// The layout the next frame's buffer has: the format that holds the
     /// content's colors and the modifiers of the surface's most preferred
     /// tranche that offers it and that the device renders to.
     private func currentLayout() -> Layout? {
+        // A frame rendered to the compositor's preference is encoded for its
+        // display: eight bits hold it.
         let preferred =
-            contentRange == .extended ? DrmFourcc.abgr16161616f : DrmFourcc.argb8888
+            contentRange == .extended && targetDescription == nil
+            ? DrmFourcc.abgr16161616f : DrmFourcc.argb8888
         for drmFormat in Set([preferred, DrmFourcc.argb8888]).sorted(by: {
             ($0 == preferred ? 0 : 1) < ($1 == preferred ? 0 : 1)
         }) {
@@ -470,6 +504,34 @@ import WaylandProtocolTypes
         case DrmFourcc.abgr16161616f: "half-float extended sRGB"
         default: "format 0x" + String(drmFormat, radix: 16)
         }
+    }
+}
+extension OutputColorState {
+    /// The display state a preferred description describes, when it is an
+    /// SDR space other than sRGB that the final pass encodes; nil otherwise.
+    fileprivate init?(preferred description: NucleusDesktopImageDescription) {
+        let transfer: OutputTransferFunction
+        switch description.transfer {
+        case .named(.compoundPower24), .named(.srgb), .named(.extSrgb): transfer = .sRGB
+        case .named(.gamma22): transfer = .gamma(2.2)
+        case .named(.gamma28): transfer = .gamma(2.8)
+        case .named(.bt1886): transfer = .gamma(2.4)
+        case .power(let exponent): transfer = .gamma(exponent)
+        default: return nil
+        }
+        let p = description.primaries
+        guard p.count == 8 else { return nil }
+        let primaries = DisplayPrimaries(
+            red: Chromaticity(x: p[0], y: p[1]), green: Chromaticity(x: p[2], y: p[3]),
+            blue: Chromaticity(x: p[4], y: p[5]), white: Chromaticity(x: p[6], y: p[7]))
+        let l = description.luminances
+        self.init(
+            source: .surfacePreference, primaries: primaries, transfer: transfer,
+            luminance: OutputLuminance(
+                minimum: l.minimum, referenceWhite: l.reference, maximum: l.maximum))
+        let pipeline = OutputColorPipeline(
+            color: self, nightLightKelvin: nil, gammaRamp: nil, targetBits: 8)
+        if pipeline.preservesSRGB { return nil }
     }
 }
 #endif

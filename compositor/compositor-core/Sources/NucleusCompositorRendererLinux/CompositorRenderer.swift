@@ -288,6 +288,17 @@ package struct ImportedClientBuffer {
         return registered
     }
 
+    /// Read `iosurfaceID`'s buffers in `space`; nil reads them as sRGB.
+    /// Returns false, reading them as sRGB, when the renderer cannot convert
+    /// from `space`. A fullscreen buffer then scans out only on an output that
+    /// shows its space as it is.
+    @discardableResult
+    package func setClientSurfaceColorSpace(iosurfaceID: UInt64, _ space: SurfaceColorSpace?)
+        -> Bool
+    {
+        core.setClientSurfaceColorSpace(iosurfaceID: iosurfaceID, space)
+    }
+
     package func releaseSurfaceTexture(iosurfaceID: UInt64) {
         pendingClientAcquireFenceDiagnostics[iosurfaceID] = nil
         if let deferred = pendingSurfaceReleaseSync.removeValue(forKey: iosurfaceID) {

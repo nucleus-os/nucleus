@@ -107,6 +107,8 @@ package final class WaylandRouterRuntime {
         let viewporter = WpViewporter()
         let fractionalScale = WpFractionalScaleManager()
         let alphaModifier = WpAlphaModifierManager()
+        let colorManager = WpColorManager()
+        let colorRepresentation = WpColorRepresentationManager()
         let idle = IdleManager()
         let blur = OrgKdeKwinBlurManager()
         let backgroundEffect = ExtBackgroundEffectManager()
@@ -274,6 +276,14 @@ package final class WaylandRouterRuntime {
         router.addGlobal(
             WpAlphaModifierV1Server.global(
                 implementation: alphaModifier))
+        router.addGlobal(
+            WpColorManagerV1Server.global(
+                implementation: colorManager,
+                installed: { manager, handle in manager.advertise(to: handle) }))
+        router.addGlobal(
+            WpColorRepresentationManagerV1Server.global(
+                implementation: colorRepresentation,
+                installed: { manager, handle in manager.advertise(to: handle) }))
         router.addGlobal(
             ZwpIdleInhibitManagerV1Server.global(
                 implementation: idle))

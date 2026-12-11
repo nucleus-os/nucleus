@@ -6,6 +6,8 @@ import Foundation
 package enum TestWallpaper: Sendable {
     /// `TestSession.wallpaperColor` everywhere.
     case solid
+    /// `color` everywhere.
+    case color(TestColor)
     /// Vertical stripes of black and white, each `stripe` pixels wide, at
     /// `width` by `height`: an output of that size shows them pixel for
     /// pixel. Blurred, they average to one gray; unblurred, neighboring
@@ -17,6 +19,8 @@ package enum TestWallpaper: Sendable {
         switch self {
         case .solid:
             let color = TestSession.wallpaperColor
+            return Self.makeBitmap(width: 16, height: 16) { _ in color }
+        case .color(let color):
             return Self.makeBitmap(width: 16, height: 16) { _ in color }
         case .stripes(let width, let height, let stripe):
             let black = TestColor(red: 0, green: 0, blue: 0)

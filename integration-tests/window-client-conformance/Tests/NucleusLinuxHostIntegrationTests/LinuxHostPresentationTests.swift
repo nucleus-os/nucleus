@@ -398,6 +398,57 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
+    /// A window on a Display P3 output renders to the output's space and
+    /// declares it. The compositor reads the buffer in that space, so the
+    /// composition shows the sRGB color the window draws, which the output's
+    /// final pass encodes as it would any sRGB buffer of that color; read as
+    /// sRGB, the buffer's P3 values would show a different color.
+    @Test func gpuDRM_aWindowOnAWideGamutOutputRendersToItsSpace() throws {
+        let app = try LaunchedApp(
+            test: self, colorFacts: DisplayColorFacts(primaries: .displayP3, gamma: 2.2))
+        app.run(until: { app.transcript.contains("output 1 renders to ") }) { app.serve() }
+        app.run(until: { frameLines(app.transcript).last?.scale == 1.5 }) { app.serve() }
+        var presentations = 0
+        app.run(until: { presentations >= 60 }) {
+            if app.serve() { presentations += 1 }
+        }
+        let window = try #require(
+            app.fixture.desktop.server.windows.windows.first {
+                $0.title == "Linux host fixture"
+            })
+        let content = window.contentRect(forFrameRect: window.frame)
+        let capture = try #require(app.fixture.capture(outputID: 7))
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+        #expect(transcript.contains("output 1 renders to "), "\(transcript)")
+
+        let column = Int(((content.x + Double(content.width) / 2) * 1.5).rounded())
+        let row = Int(((content.y + Double(content.height) * 3 / 4) * 1.5).rounded())
+        let offset = (row * capture.width + column) * 4
+        let background = capture.pixels[offset..<(offset + 3)].reversed().map(Int.init)
+        let drawn = [0.1, 0.2, 0.3].map { Int(($0 * 255).rounded()) }
+        #expect(zip(background, drawn).allSatisfy { abs($0 - $1) <= 3 }, "background \(background)")
+        // The buffer's own values differ from the color by more than that.
+        let encoded = Self.displayP3Gamma22(srgb: [0.1, 0.2, 0.3])
+        #expect(abs(encoded[0] - drawn[0]) > 6, "P3 values \(encoded)")
+        try expectCleanExit(app, transcript)
+    }
+
+    /// 8-bit Display P3 values, gamma 2.2, of an sRGB color.
+    private static func displayP3Gamma22(srgb: [Double]) -> [Int] {
+        let linear = srgb.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        let toP3: [[Double]] = [
+            [0.8224621, 0.1775380, 0.0000000],
+            [0.0331941, 0.9668058, 0.0000000],
+            [0.0170827, 0.0723974, 0.9105199],
+        ]
+        return toP3.map { row in
+            let value = zip(row, linear).map(*).reduce(0, +)
+            return Int((pow(value, 1 / 2.2) * 255).rounded())
+        }
+    }
+
     /// The compositor's log while `body` runs. The suite runs serially, so
     /// the log is the test's alone while it is redirected.
     private func capturingCompositorLog(_ body: () throws -> Void) throws -> String {
@@ -470,7 +521,8 @@ struct LinuxHostPresentationTests {
         init(
             test: LinuxHostPresentationTests, executable: String = "NucleusLinuxHostFixtureApp",
             environment: [String] = [],
-            neighbor: VirtualOutputBackend.Output? = nil
+            neighbor: VirtualOutputBackend.Output? = nil,
+            colorFacts: DisplayColorFacts = .unreported
         ) throws {
             guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
                 case let node = unsafe String(cString: variable), !node.isEmpty
@@ -484,7 +536,8 @@ struct LinuxHostPresentationTests {
                     renderNode: node,
                     outputs: [
                         VirtualOutputBackend.Output(
-                            id: 7, name: "DP-1", pixelWidth: 2880, pixelHeight: 1620)
+                            id: 7, name: "DP-1", colorFacts: colorFacts, pixelWidth: 2880,
+                            pixelHeight: 1620)
                     ] + (neighbor.map { [$0] } ?? []),
                     configuredOutputs: [OutputConfig(name: "DP-1", scale: 1.5)]))
             process = try SpawnedClient(

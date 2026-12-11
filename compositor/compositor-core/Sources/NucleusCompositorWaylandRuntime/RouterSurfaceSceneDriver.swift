@@ -83,6 +83,7 @@ final class RouterSurfaceSceneDriver {
             surface.committedLogicalHeight =
                 commit.logicalContentSize.height
             if surface.renderIosurfaceId != 0 {
+                applyColorSpace(surface, commit: commit)
                 publishContent(surface, commit: commit)
                 requestRedraw(for: surface)
             }
@@ -143,6 +144,7 @@ final class RouterSurfaceSceneDriver {
             }
             surface.renderIosurfaceId = newId
             surface.didImportContent(generation: commit.bufferGeneration)
+            applyColorSpace(surface, commit: commit)
             // SHM pixels are copied by uploadShm; neither Vulkan nor KMS retains the
             // client allocation after this call.
             surface.releaseCurrentBufferImmediately()
@@ -199,6 +201,7 @@ final class RouterSurfaceSceneDriver {
             }
             surface.renderIosurfaceId = newId
             surface.didImportContent(generation: commit.bufferGeneration)
+            applyColorSpace(surface, commit: commit)
             if reportedImports.insert(surfaceId).inserted {
                 diagnostic(
                     "surface=\(surfaceId) dmabuf=\(attrs.width)x\(attrs.height) format=\(attrs.format) modifier=\(attrs.modifier) texture=\(newId) generation=\(surface.renderContentGeneration)"
@@ -210,6 +213,12 @@ final class RouterSurfaceSceneDriver {
             return
         }
         importFailed(surface)
+    }
+
+    /// Read the surface's buffers in the color space its client declared
+    /// with this commit, from the buffer it shows now on.
+    private func applyColorSpace(_ surface: WlSurface, commit: SurfaceCommit) {
+        server.renderService?.setSurfaceColorSpace(surface.renderIosurfaceId, commit.aux.colorSpace)
     }
 
     /// Translate the Wayland-owned buffer snapshot into the neutral render-service

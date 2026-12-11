@@ -2,7 +2,7 @@ import NucleusDrm
 import Glibc
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
-internal import NucleusRenderer
+package import NucleusRenderer
 internal import NucleusRendererVulkan
 
 extension DrmSyncobjTimeline: RenderSyncobjTimeline {}
@@ -78,6 +78,11 @@ extension CompositorRenderer: CompositorRenderService {
     package func releaseIOSurface(_ id: UInt32) {
         guard id != 0 else { return }
         releaseSurfaceTexture(iosurfaceID: UInt64(id))
+    }
+
+    package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
+        guard id != 0 else { return true }
+        return setClientSurfaceColorSpace(iosurfaceID: UInt64(id), space)
     }
 
     package func dmabufFormats() -> [RenderDmabufFormat] {

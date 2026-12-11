@@ -81,7 +81,8 @@ package enum ColorProfile {
                 throw fail("its tone response curves do not invert")
             }
             return ColorProfileCharacterization(
-                primaries: primaries, transfer: transfer, whiteLuminance: whiteLuminance)
+                primaries: primaries, transfer: transfer, whiteLuminance: whiteLuminance,
+                profile: bytes)
         }
         guard let lut = unsafe sampledLUT(profile) else {
             throw fail("its conversion from sRGB does not build")
@@ -90,7 +91,7 @@ package enum ColorProfile {
         // neutral axis's exponent summarizes it.
         return ColorProfileCharacterization(
             primaries: primaries, transfer: .gamma(colorants.grayExponent),
-            whiteLuminance: whiteLuminance, lut: lut)
+            whiteLuminance: whiteLuminance, lut: lut, profile: bytes)
     }
 
     // MARK: Colorants

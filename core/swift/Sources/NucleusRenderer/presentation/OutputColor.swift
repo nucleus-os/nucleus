@@ -161,15 +161,19 @@ package struct ColorProfileCharacterization: Sendable, Hashable {
     package var whiteLuminance: Double?
     /// A LUT profile's conversion; nil for a matrix profile.
     package var lut: OutputColorLUT?
+    /// The profile itself, which the output advertises as its image
+    /// description.
+    package var profile: [UInt8]
 
     package init(
         primaries: DisplayPrimaries, transfer: OutputTransferFunction,
-        whiteLuminance: Double? = nil, lut: OutputColorLUT? = nil
+        whiteLuminance: Double? = nil, lut: OutputColorLUT? = nil, profile: [UInt8] = []
     ) {
         self.primaries = primaries
         self.transfer = transfer
         self.whiteLuminance = whiteLuminance
         self.lut = lut
+        self.profile = profile
     }
 }
 
@@ -184,6 +188,9 @@ package struct OutputColorState: Sendable, Hashable {
         case iccProfile(String)
         /// No usable characterization: the sRGB reference display.
         case sRGBDefault
+        /// The description the compositor prefers for a client's surface,
+        /// which a client renders to so it shows without conversion.
+        case surfacePreference
     }
 
     package var source: Source
@@ -193,6 +200,8 @@ package struct OutputColorState: Sendable, Hashable {
     /// A LUT profile's conversion, which replaces `primaries` and `transfer`
     /// in the final pass.
     package var lut: OutputColorLUT?
+    /// The ICC profile that characterizes the output, when one does.
+    package var iccProfile: [UInt8]?
     /// The highest bits per component the link can carry: the connector's
     /// `max bpc` maximum, eight when it has none.
     package var maxBitsPerComponent: Int
@@ -201,14 +210,15 @@ package struct OutputColorState: Sendable, Hashable {
 
     package init(
         source: Source, primaries: DisplayPrimaries, transfer: OutputTransferFunction,
-        luminance: OutputLuminance, lut: OutputColorLUT? = nil, maxBitsPerComponent: Int = 8,
-        supportsHDR10: Bool = false
+        luminance: OutputLuminance, lut: OutputColorLUT? = nil, iccProfile: [UInt8]? = nil,
+        maxBitsPerComponent: Int = 8, supportsHDR10: Bool = false
     ) {
         self.source = source
         self.primaries = primaries
         self.transfer = transfer
         self.luminance = luminance
         self.lut = lut
+        self.iccProfile = iccProfile
         self.maxBitsPerComponent = maxBitsPerComponent
         self.supportsHDR10 = supportsHDR10
     }
@@ -234,7 +244,8 @@ package struct OutputColorState: Sendable, Hashable {
                 luminance: OutputLuminance(
                     minimum: luminance.minimum, referenceWhite: white,
                     maximum: max(white, luminance.maximum)),
-                lut: characterization.lut, maxBitsPerComponent: maxBits,
+                lut: characterization.lut, iccProfile: characterization.profile,
+                maxBitsPerComponent: maxBits,
                 supportsHDR10: facts.supportsHDR10)
         } else if let primaries = facts.primaries {
             self.init(
@@ -258,6 +269,7 @@ extension OutputColorState {
             case .edid: "EDID"
             case .iccProfile(let path): "ICC profile \(path)"
             case .sRGBDefault: "sRGB default"
+            case .surfacePreference: "the compositor's preference"
             }
         let transfer =
             switch self.transfer {

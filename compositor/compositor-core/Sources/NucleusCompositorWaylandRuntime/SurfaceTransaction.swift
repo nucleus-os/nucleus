@@ -1,4 +1,5 @@
 import NucleusCompositorServer
+import NucleusRenderer
 import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
@@ -34,6 +35,8 @@ struct SurfaceTransaction {
     let auxViewportDestinationSet: Bool
     let auxAlphaMultiplier: UInt32
     let auxAlphaMultiplierSet: Bool
+    let auxColorSpace: SurfaceColorSpace?
+    let auxColorSpaceSet: Bool
     let syncAcquire: RenderSyncPoint?
     let syncRelease: RenderSyncPoint?
     let effects: [() -> Void]
@@ -106,6 +109,13 @@ struct SurfaceTransaction {
             auxAlphaMultiplierSet:
                 auxAlphaMultiplierSet
                 || previous.auxAlphaMultiplierSet,
+            auxColorSpace:
+                auxColorSpaceSet
+                ? auxColorSpace
+                : previous.auxColorSpace,
+            auxColorSpaceSet:
+                auxColorSpaceSet
+                || previous.auxColorSpaceSet,
             syncAcquire:
                 bufferAttached
                 ? syncAcquire

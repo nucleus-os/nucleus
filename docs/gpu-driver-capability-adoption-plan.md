@@ -197,7 +197,10 @@ Extend the fourcc table and probed format list to `NV12` and `P010`, validate
 each plane's offset and stride against that plane's subsampled dimensions and
 bytes per pixel, accept the plane counts the renderer already handles, create
 the `VkSamplerYcbcrConversion` matching the model and range the client declares,
-and carry it into the Graphite texture wrap. Direct scanout stays RGB.
+and carry it into the Graphite texture wrap. Direct scanout stays RGB. The
+`wp_color_representation_v1` advertisement grows by the coefficients, ranges,
+and chroma locations the conversion handles, and by the straight and
+premultiplied optical alpha modes, which the texture wrap applies.
 
 Gate: import, sample, and release a planar buffer end to end, and reject every
 malformed planar layout with a named error. The `NucleusCompositor*` lanes and

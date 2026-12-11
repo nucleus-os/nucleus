@@ -140,7 +140,7 @@ extension DRMScanoutPresenter {
                 + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
                 + "scanout=\(drmFourccName(scanoutFormat.format)) "
                 + "link_bpc=\(drm.props.linkBitsPerComponent) "
-                + "preserves_srgb=\(core.outputPreservesSRGB(outputId)) "
+                + "preserves_srgb=\(core.outputScanoutSpace(outputId)?.isSRGB == true) "
                 + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
                 + (scanoutFormat.copySourceModifiers.isEmpty
                     ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))"))

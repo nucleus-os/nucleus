@@ -10,6 +10,10 @@ import WaylandServerDispatch
     private var global: NucleusWaylandRouter.GlobalHandle?
     private(set) var resources: [WaylandResourceHandle<WlOutputServer>] = []
     private var xdgOutputs = WeakObjectList<XdgOutput>()
+    private var colorOutputs = WeakObjectList<WpColorManagementOutput>()
+
+    /// Whether the output's global is still advertised.
+    var isAdvertised: Bool { global != nil }
 
     func install(_ global: NucleusWaylandRouter.GlobalHandle?) -> Bool {
         self.global = global
@@ -43,5 +47,13 @@ import WaylandServerDispatch
 
     func liveXdgOutputs() -> [XdgOutput] {
         xdgOutputs.liveValues()
+    }
+
+    func registerColorOutput(_ output: WpColorManagementOutput) {
+        colorOutputs.append(output)
+    }
+
+    func liveColorOutputs() -> [WpColorManagementOutput] {
+        colorOutputs.liveValues()
     }
 }

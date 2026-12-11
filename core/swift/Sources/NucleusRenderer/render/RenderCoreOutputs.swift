@@ -126,7 +126,15 @@ extension RenderCore {
             return
         }
         outputColors[outputID] = (color, targetBits)
-        outputsPreservingSRGB[outputID] = nil
+        outputScanoutSpaces[outputID] = nil
+        outputsNeedingInitialFrame.insert(outputID)
+    }
+
+    /// Present `outputID` as its composition is, without a final pass. The
+    /// next frame is drawn whole.
+    package func clearOutputColor(outputID: UInt64) {
+        guard outputColors.removeValue(forKey: outputID) != nil else { return }
+        outputScanoutSpaces[outputID] = nil
         outputsNeedingInitialFrame.insert(outputID)
     }
 
@@ -135,7 +143,7 @@ extension RenderCore {
     package func setOutputGammaRamp(outputID: UInt64, _ ramp: OutputGammaRamp?) {
         guard outputGammaRamps[outputID] != ramp else { return }
         outputGammaRamps[outputID] = ramp
-        outputsPreservingSRGB[outputID] = nil
+        outputScanoutSpaces[outputID] = nil
         outputsNeedingInitialFrame.insert(outputID)
     }
 
@@ -156,7 +164,7 @@ extension RenderCore {
     package func setNightLight(kelvin: Double?) -> Bool {
         guard nightLightKelvin != kelvin else { return false }
         nightLightKelvin = kelvin
-        outputsPreservingSRGB.removeAll()
+        outputScanoutSpaces.removeAll()
         outputsNeedingInitialFrame.formUnion(outputColors.keys)
         return true
     }
@@ -169,14 +177,33 @@ extension RenderCore {
             gammaRamp: outputGammaRamps[outputID], targetBits: output.targetBits)
     }
 
-    /// Whether `outputID` shows sRGB content as it is, but for dithering: the
-    /// condition for an sRGB client buffer to go to its screen without
-    /// composition. An output without a final pass shows it as it is.
-    package func outputPreservesSRGB(_ outputID: UInt64) -> Bool {
-        if let known = outputsPreservingSRGB[outputID] { return known }
-        let preserves = colorPipeline(outputID: outputID)?.preservesSRGB ?? true
-        outputsPreservingSRGB[outputID] = preserves
-        return preserves
+    /// The color space whose client buffers `outputID` shows as they are,
+    /// but for dithering: what a buffer must be in to go to its screen
+    /// without composition. An output without a final pass shows sRGB; one
+    /// whose night light or gamma ramp adjusts its colors shows none.
+    package func outputScanoutSpace(_ outputID: UInt64) -> SurfaceColorSpace? {
+        if let known = outputScanoutSpaces[outputID] { return known }
+        let space: SurfaceColorSpace?
+        if let pipeline = colorPipeline(outputID: outputID) {
+            if pipeline.preservesSRGB {
+                space = .sRGB
+            } else if pipeline.nightLightKelvin == nil, pipeline.gammaRamp == nil {
+                space = pipeline.color.encoding
+            } else {
+                space = nil
+            }
+        } else {
+            space = .sRGB
+        }
+        outputScanoutSpaces[outputID] = .some(space)
+        return space
+    }
+
+    /// The color space `iosurfaceID`'s buffers are in: what its client
+    /// declared, sRGB when it declared none or one the renderer cannot
+    /// convert from.
+    package func clientSurfaceColorSpace(_ iosurfaceID: UInt64) -> SurfaceColorSpace {
+        clientColorSpaces[iosurfaceID]?.space ?? .sRGB
     }
 
     /// Drop an output's geometry (the backend detached it) and its persistent GPU
@@ -185,7 +212,7 @@ extension RenderCore {
         outputTargets[outputID] = nil
         outputColors[outputID] = nil
         outputGammaRamps[outputID] = nil
-        outputsPreservingSRGB[outputID] = nil
+        outputScanoutSpaces[outputID] = nil
         outputRootContexts[outputID] = nil
         outputRootLayerIDs[outputID] = nil
         outputsNeedingInitialFrame.remove(outputID)

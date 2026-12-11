@@ -694,6 +694,10 @@ struct Image::Impl {
     sk_sp<SkImage> image;
 };
 
+struct ColorSpace::Impl {
+    sk_sp<SkColorSpace> space;
+};
+
 struct UploadTexture::Impl {
     std::shared_ptr<GraphiteContext::Impl> context;
     std::shared_ptr<Recorder::Impl> recorder;
@@ -739,6 +743,7 @@ struct Recording::Impl {
 struct GraphiteInternalAccess final {
     static RasterImage::Impl *get(const RasterImage &value) { return value.impl_.get(); }
     static Image::Impl *get(const Image &value) { return value.impl_.get(); }
+    static ColorSpace::Impl *get(const ColorSpace &value) { return value.impl_.get(); }
     static Shader::Impl *get(const Shader &value) { return value.impl_.get(); }
     static Path::Impl *get(const Path &value) { return value.impl_.get(); }
     static RuntimeEffect::Impl *get(const RuntimeEffect &value) { return value.impl_.get(); }
@@ -800,6 +805,80 @@ int32_t Image::width() const noexcept { return isValid() ? impl_->image->width()
 int32_t Image::height() const noexcept { return isValid() ? impl_->image->height() : 0; }
 bool Image::isExtendedRange() const noexcept {
     return isValid() && impl_->image->colorType() == kRGBA_F16_SkColorType;
+}
+
+Image Image::withColorSpace(const ColorSpace &space) const noexcept {
+    return interopOr(Image(nullptr), [&] {
+        if (!isValid() || !space.isValid()) return Image(nullptr);
+        auto impl = std::make_shared<Impl>();
+        impl->owner = impl_->owner;
+        impl->image = impl_->image->reinterpretColorSpace(
+            GraphiteInternalAccess::get(space)->space);
+        if (!impl->image) return Image(nullptr);
+        return Image(std::move(impl));
+    });
+}
+
+// MARK: - ColorSpace
+
+ColorSpace::ColorSpace() noexcept = default;
+ColorSpace::ColorSpace(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool ColorSpace::isValid() const noexcept { return impl_ && impl_->space != nullptr; }
+
+namespace {
+ColorSpace wrapColorSpace(sk_sp<SkColorSpace> space) {
+    if (!space) return ColorSpace();
+    auto impl = std::make_shared<ColorSpace::Impl>();
+    impl->space = std::move(space);
+    return ColorSpace(std::move(impl));
+}
+}  // namespace
+
+ColorSpace makeColorSpace(
+    TransferKind transfer, std::span<const float> parameters [[clang::noescape]],
+    std::span<const float> primaries [[clang::noescape]]) noexcept {
+    return interopOr(ColorSpace(), [&] {
+        if (primaries.size() != 8) return ColorSpace();
+        skcms_TransferFunction function{};
+        switch (transfer) {
+            case TransferKind::parametric:
+                if (parameters.size() != 7) return ColorSpace();
+                function = {parameters[0], parameters[1], parameters[2], parameters[3],
+                            parameters[4], parameters[5], parameters[6]};
+                if (!skcms_TransferFunction_isSRGBish(&function)) return ColorSpace();
+                break;
+            case TransferKind::perceptualQuantizer:
+                if (parameters.size() != 1 || !(parameters[0] > 0)) return ColorSpace();
+                skcms_TransferFunction_makePQ(&function, parameters[0]);
+                break;
+            case TransferKind::hybridLogGamma:
+                if (parameters.size() != 3 || !(parameters[0] > 0) || !(parameters[1] > 0) ||
+                    !(parameters[2] > 0)) {
+                    return ColorSpace();
+                }
+                skcms_TransferFunction_makeHLG(
+                    &function, parameters[0], parameters[1], parameters[2]);
+                break;
+            default:
+                return ColorSpace();
+        }
+        const SkColorSpacePrimaries xy{primaries[0], primaries[1], primaries[2], primaries[3],
+                                       primaries[4], primaries[5], primaries[6], primaries[7]};
+        skcms_Matrix3x3 toXYZD50;
+        if (!xy.toXYZD50(&toXYZD50)) return ColorSpace();
+        return wrapColorSpace(SkColorSpace::MakeRGB(function, toXYZD50));
+    });
+}
+
+ColorSpace makeColorSpaceFromICC(std::span<const uint8_t> profile [[clang::noescape]]) noexcept {
+    return interopOr(ColorSpace(), [&] {
+        skcms_ICCProfile parsed;
+        if (profile.empty() || !skcms_Parse(profile.data(), profile.size(), &parsed) ||
+            parsed.data_color_space != skcms_Signature_RGB) {
+            return ColorSpace();
+        }
+        return wrapColorSpace(SkColorSpace::Make(parsed));
+    });
 }
 
 // MARK: - UploadTexture

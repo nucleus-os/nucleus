@@ -61,7 +61,9 @@ import Tracy
     var nightLightKelvin: Double?
     /// Whether each output's final pass leaves sRGB as it is, worked out when
     /// first asked after its pipeline changed.
-    var outputsPreservingSRGB: [UInt64: Bool] = [:]
+    /// Each output's `outputScanoutSpace`, cached; a stored nil is an output
+    /// that shows no client space as it is.
+    var outputScanoutSpaces: [UInt64: SurfaceColorSpace?] = [:]
     var outputsNeedingInitialFrame: Set<UInt64> = []
     var outputPresentationLedger = OutputPresentationLedger()
     var frameSerial: UInt64 = 0
@@ -72,6 +74,8 @@ import Tracy
     let telemetryClock = ContinuousClock()
     var lastFrameRenderStarted: ContinuousClock.Instant?
     var clientCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
+    /// Each client surface's declared color space, where it isn't sRGB.
+    var clientColorSpaces: [UInt64: ClientSurfaceColor] = [:]
     var lastFrameReferencedCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
     var presentedCommitsAwaitingRevisionAck: [UInt64: ContinuousClock.Instant] = [:]
 

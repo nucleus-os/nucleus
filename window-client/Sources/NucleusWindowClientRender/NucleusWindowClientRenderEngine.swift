@@ -187,6 +187,14 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             return nil
         }
         presenter.configure(width: width, height: height)
+        presenter.onTargetColorChanged = { [weak self] color in
+            guard let self else { return }
+            if let color {
+                self.core.setOutputColor(outputID: id, color: color, targetBits: 8)
+            } else {
+                self.core.clearOutputColor(outputID: id)
+            }
+        }
         let clock = NucleusSurfaceFrameClock(
             surface: waylandSurface,
             presentation: monotonicPresentation ? connection.presentation : nil,

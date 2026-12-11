@@ -205,6 +205,8 @@ struct WaylandProtocolConformanceTests {
             "zxdg_output_manager_v1": 3,
             "wp_cursor_shape_manager_v1": 1,
             "wp_alpha_modifier_v1": 1,
+            "wp_color_manager_v1": UInt32(WpColorManagerV1Server.maximumVersion),
+            "wp_color_representation_manager_v1": 1,
             "wp_commit_timing_manager_v1": 1,
             "wp_fifo_manager_v1": 1,
             "wp_fractional_scale_manager_v1": 1,

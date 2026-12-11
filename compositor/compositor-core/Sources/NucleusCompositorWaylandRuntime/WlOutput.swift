@@ -6,6 +6,7 @@
 // The output is the `OutputState` the output topology owner applies; every
 // change replaces it whole and re-advertises it to each binding.
 
+import NucleusRenderer
 import NucleusCompositorServer
 import NucleusRenderModel
 import WaylandServer
@@ -44,6 +45,13 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
 @safe final class WlOutput {
     private(set) var state: OutputState
     private let globalState = OutputGlobalState()
+    /// The output's image descriptions, as given and parametric, for the
+    /// color state they describe.
+    private var colorDescriptions:
+        (
+            color: OutputColorState, given: ImageDescriptionRecord,
+            parametric: ImageDescriptionRecord
+        )?
 
     /// The DisplayID this output advertises. Surfaces report their overlapping
     /// output set by this id; the router maps it back to bound wl_output resources.
@@ -103,13 +111,41 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
         globalState.withdraw()
     }
 
+    /// Whether the output's global is still advertised.
+    var isAdvertised: Bool { globalState.isAdvertised }
+
+    /// The image description of what the output shows as it is: its ICC
+    /// profile when one characterizes it, unless `parametric`, else its
+    /// primaries and transfer function. Stable, with its identity, while the
+    /// output's color state is.
+    func colorDescription(parametric: Bool) -> ImageDescriptionRecord {
+        if let cached = colorDescriptions, cached.color == state.color {
+            return parametric ? cached.parametric : cached.given
+        }
+        let given = ImageDescriptionRecord(output: state.color, parametric: false)
+        let parametricRecord =
+            state.color.iccProfile == nil
+            ? given : ImageDescriptionRecord(output: state.color, parametric: true)
+        colorDescriptions = (state.color, given, parametricRecord)
+        return parametric ? parametricRecord : given
+    }
+
+    func registerColorOutput(_ output: WpColorManagementOutput) {
+        globalState.registerColorOutput(output)
+    }
+
     /// Apply one complete advertised state and refresh every extant wl_output and
     /// xdg-output binding. XDG v3 synchronizes through the subsequent
     /// wl_output.done emitted by `sendState`.
     func apply(_ newState: OutputState) {
+        let colorChanged = state.color != newState.color
         state = newState
         for xdg in globalState.liveXdgOutputs() {
             xdg.sendDescription()
+        }
+        // wl_output.done, which `sendState` sends, completes the change.
+        if colorChanged {
+            for output in globalState.liveColorOutputs() { output.descriptionChanged() }
         }
         let resources = resources
         for resource in resources {

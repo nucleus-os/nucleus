@@ -192,6 +192,8 @@ enum TextureRegistryKey: Equatable, Hashable {
         var height: Int32
         var contentRevision: UInt64
         var refcount: Int
+        /// Whether sampling the image yields colors beyond sRGB.
+        var extendedRange: Bool
     }
 
     private var entries: [TextureRegistryKey: Entry] = [:]
@@ -219,11 +221,31 @@ enum TextureRegistryKey: Equatable, Hashable {
         image: nucleus.skia.Image,
         width: Int32,
         height: Int32,
-        contentRevision: UInt64
+        contentRevision: UInt64,
+        extendedRange: Bool = false
     ) {
         unsafe entries[key] = Entry(
             image: image, width: width, height: height,
-            contentRevision: contentRevision, refcount: 1)
+            contentRevision: contentRevision, refcount: 1,
+            extendedRange: extendedRange || image.isExtendedRange())
+    }
+
+    /// Replace `key`'s image with `image`, a new view of the same pixels,
+    /// keeping its size and references.
+    func replaceImage(
+        _ key: TextureRegistryKey, with image: nucleus.skia.Image, contentRevision: UInt64,
+        extendedRange: Bool
+    ) {
+        guard var entry = entries[key] else { return }
+        unsafe entry.image = image
+        entry.contentRevision = contentRevision
+        entry.extendedRange = unsafe extendedRange || image.isExtendedRange()
+        entries[key] = entry
+    }
+
+    /// Whether sampling `key` yields colors beyond sRGB.
+    func isExtendedRange(_ key: TextureRegistryKey) -> Bool {
+        entries[key]?.extendedRange ?? false
     }
 
     /// The image to sample for `key`, or nil if not registered.

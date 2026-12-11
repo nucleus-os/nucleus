@@ -1,5 +1,6 @@
 import Glibc
 import NucleusCompositorServer
+import NucleusRenderer
 import Testing
 
 @testable import NucleusCompositorWaylandRuntime
@@ -67,6 +68,14 @@ final class RenderServiceSpy: CompositorRenderService {
     }
 
     func releaseIOSurface(_: UInt32) {}
+
+    /// Each surface's color space, as the router last set it.
+    var surfaceColorSpaces: [UInt32: SurfaceColorSpace?] = [:]
+
+    func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
+        surfaceColorSpaces[id] = .some(space)
+        return space?.isConvertible ?? true
+    }
 
     var scanoutTranches: [UInt64: RenderDmabufScanoutTranche] = [:]
 
