@@ -26,8 +26,15 @@ const linuxTriple = "x86_64-unknown-linux-gnu"
 // the headers the bundle carries.
 var bridges = []string{
 	"core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp",
+	"core/swift/Sources/NucleusSkiaGraphite/cxx/SkiaTracing.cpp",
 	"core/render-cxx/skia/TextRegistry.cpp",
 	"core/render-cxx/skia/skia_text_backend.cpp",
+}
+
+// bridgeIncludes are the other SDK targets' header directories the bridges
+// include. Their headers ship with those targets, not the Skia bundle.
+var bridgeIncludes = []string{
+	"swift-tracy/Sources/TracyBridge/include",
 }
 
 const (
@@ -74,7 +81,7 @@ func LinuxBundle(name, prebuilt string) task.Task {
 						compile := func(ctx context.Context, args ...string) *exec.Cmd {
 							return process.Isolated(ctx, clang, args...)
 						}
-						return DiscoverSkiaHeaders(ctx, compile, linuxDefines, filepath.Join(skia, "include", "skia"), include, headers, sources, log)
+						return DiscoverSkiaHeaders(ctx, compile, linuxDefines, filepath.Join(skia, "include", "skia"), include, headers, sources, includes(env), log)
 					},
 				},
 				{
@@ -133,7 +140,7 @@ func MacOSFramework(name, prebuilt string) task.Task {
 						compile := func(ctx context.Context, args ...string) *exec.Cmd {
 							return exec.CommandContext(ctx, "xcrun", append([]string{"--sdk", "macosx", "clang++"}, args...)...)
 						}
-						return DiscoverSkiaHeaders(ctx, compile, macOSDefines, filepath.Join(skia, "include", "skia"), "", headers, sources, log)
+						return DiscoverSkiaHeaders(ctx, compile, macOSDefines, filepath.Join(skia, "include", "skia"), "", headers, sources, includes(env), log)
 					},
 				},
 				{
@@ -170,6 +177,7 @@ func bridgeInputs(ctx context.Context, env *task.Env, prebuilt, platform string)
 	for _, bridge := range bridges {
 		paths = append(paths, bridge, filepath.Join(filepath.Dir(bridge), "include"))
 	}
+	paths = append(paths, bridgeIncludes...)
 	sources, err := identity.GitSources(ctx, env.Workspace, paths)
 	return identity.Inputs{
 		Arguments: []string{platform},
@@ -193,6 +201,15 @@ func stagePrebuilt(ctx context.Context, env *task.Env, prebuilt, directory strin
 		sources = append(sources, filepath.Join(env.Workspace, bridge))
 	}
 	return skia, sources, nil
+}
+
+// includes are bridgeIncludes in the workspace.
+func includes(env *task.Env) []string {
+	paths := make([]string, 0, len(bridgeIncludes))
+	for _, include := range bridgeIncludes {
+		paths = append(paths, filepath.Join(env.Workspace, include))
+	}
+	return paths
 }
 
 // swiftInclude finds the C++ interoperability headers of the Linux Swift

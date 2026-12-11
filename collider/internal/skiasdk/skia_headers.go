@@ -16,8 +16,10 @@ type compiler func(ctx context.Context, args ...string) *exec.Cmd
 
 // DiscoverSkiaHeaders exports the Skia headers, and the Swift headers when
 // swiftInclude is set, that the bridges include under defines. Each root is
-// copied into the same include tree SwiftPM uses.
-func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string, skia, swiftInclude, destination string, bridges []string, diagnostics io.Writer) error {
+// copied into the same include tree SwiftPM uses. includes are other
+// header directories the bridges reach, whose headers stay out of the
+// export.
+func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string, skia, swiftInclude, destination string, bridges, includes []string, diagnostics io.Writer) error {
 	if len(bridges) == 0 {
 		return fmt.Errorf("at least one Skia bridge source is required")
 	}
@@ -47,6 +49,9 @@ func DiscoverSkiaHeaders(ctx context.Context, compile compiler, defines []string
 		args = append(args, "-MM", "-MT", "bridge", "-I", filepath.Join(filepath.Dir(bridge), "include"))
 		if swiftInclude != "" {
 			args = append(args, "-I", swiftInclude)
+		}
+		for _, include := range includes {
+			args = append(args, "-I", include)
 		}
 		for _, root := range skiaHeaderRoots {
 			args = append(args, "-I", filepath.Join(skia, skiaHeaderRelative(root)))
