@@ -959,6 +959,55 @@ private func processIsGone(_ processID: pid_t) -> Bool {
                 == "status 0\nnucleus session: the environment matches the session contract\n")
     }
 
+    /// `nucleus msg launch` starts an application in a unit of its own,
+    /// with the session's environment, its output in the log it names; the
+    /// session's end ends it.
+    @Test func aLaunchRunsTheApplicationInItsOwnUnitUntilTheSessionEnds() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        let log = fixture.path("launched.log").path
+        let launched = try fixture.runCLI([
+            "msg", "launch", "--app-id", "org.nucleus.Test-Sleeper", "--env",
+            "NUCLEUS_TEST_MARK=marked",
+            "--log", log, "--", "sh", "-c",
+            "echo \"$NUCLEUS_SESSION_ID $NUCLEUS_TEST_MARK\"; exec sleep 600",
+        ])
+        #expect(launched.status == 0, "\(launched.stderr)")
+        let fields = launched.stdout.split(whereSeparator: \.isWhitespace)
+        try #require(fields.count == 2, "\(launched.stdout)")
+        let unit = String(fields[0])
+        let processID = try #require(pid_t(fields[1]))
+        #expect(unit.hasPrefix("app-nucleus-org.nucleus.Test\\x2dSleeper@"))
+        #expect(unit.hasSuffix(".service"))
+        let membership = try String(contentsOfFile: "/proc/\(processID)/cgroup", encoding: .utf8)
+        #expect(membership.hasSuffix("/app-graphical.slice/\(unit)\n"), "\(membership)")
+        #expect(
+            fixture.waitForText("launched.log", where: { !$0.isEmpty })
+                == "\(fixture.sessionID) marked\n")
+
+        stop(process)
+        var ended = false
+        for _ in 0..<500 where !ended {
+            ended = kill(processID, 0) == -1 && errno == ESRCH
+            if !ended { usleep(10_000) }
+        }
+        #expect(ended, "the session's end ended the application")
+    }
+
+    @Test func aLaunchOfAMissingExecutableFails() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        let missing = try fixture.runCLI(["msg", "launch", "nucleus-no-such-program"])
+        #expect(missing.status != 0)
+        #expect(missing.stderr.contains("is not on the session's PATH"), "\(missing.stderr)")
+    }
+
     @Test func theSessionBusExitingEndsTheSession() throws {
         let fixture = try SupervisorFixture()
         defer { fixture.remove() }

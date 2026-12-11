@@ -288,8 +288,6 @@ package final class TestSession {
     package func stop() async throws {
         guard !stopped else { return }
         stopped = true
-        for client in clients { await client.terminate() }
-        clients.removeAll()
         var problems: [String] = []
         keyboard.remove()
         pointer.remove()
@@ -302,6 +300,14 @@ package final class TestSession {
             }
         case .unit(let own):
             problems += await own.stop()
+        }
+        // The session ends the applications it launched.
+        let ending = Date().addingTimeInterval(10)
+        while clients.contains(where: \.isRunning), Date() < ending {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        for client in clients where client.isRunning {
+            problems.append("\(client.executable) in \(client.unit) outlived the session")
         }
         // The session removes its cgroup as it ends. One that remains is
         // reported, and whatever it holds is killed through it.
@@ -416,30 +422,25 @@ package final class TestSession {
         directory.appendingPathComponent("nucleus-\(sessionID)").path
     }
 
-    /// Start `executable` as a Wayland client of the session, as an
-    /// application the session launched would be: its runtime directory and
-    /// display, and the session's configuration and data homes. It is
-    /// stopped before the session stops.
+    /// Launch `executable` as an application of the session, which runs it
+    /// in a unit of its own with the session's application environment and
+    /// `environment` over it, and ends it with the session.
     package func launch(
         _ executable: String, arguments: [String] = [], environment extra: [String: String] = [:]
     ) throws -> TestClient {
-        var variables = ProcessInfo.processInfo.environment
-        for name in ["WAYLAND_DISPLAY", "DISPLAY", "NUCLEUS_SESSION_ID", "NUCLEUS_CONTROL_SOCKET"] {
-            variables[name] = nil
+        let log = directory.appendingPathComponent("client-\(clients.count).log")
+        _ = FileManager.default.createFile(atPath: log.path, contents: nil)
+        let response = try client.send(
+            .launch(
+                ControlLaunch(
+                    command: [executable] + arguments, environment: extra, logFile: log.path)))
+        guard case .launched(let launched) = response else {
+            throw TestSessionFailure(
+                "the session answered the launch of \(executable) with \(response)")
         }
-        variables["XDG_RUNTIME_DIR"] = runtimeDirectory
-        variables["WAYLAND_DISPLAY"] = "wayland-0"
-        variables["HOME"] = directory.appendingPathComponent("home").path
-        for leaf in ["config", "data", "state", "cache"] {
-            variables["XDG_\(leaf.uppercased())_HOME"] =
-                directory.appendingPathComponent("state/\(leaf)").path
-        }
-        variables.merge(extra) { $1 }
-        let client = try TestClient(
-            executable: executable, arguments: arguments, environment: variables,
-            log: directory.appendingPathComponent("client-\(clients.count).log"))
-        clients.append(client)
-        return client
+        let launchedClient = TestClient(executable: executable, launched: launched, log: log)
+        clients.append(launchedClient)
+        return launchedClient
     }
 
     /// The session's windows.

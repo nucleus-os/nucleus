@@ -97,7 +97,7 @@ extension CompositorRuntime {
         case .capture(let capture):
             beginCapture(capture, id: id)
         case .version, .configuration, .reloadConfiguration, .validateConfiguration,
-            .replaceConfiguration, .exportConfiguration, .watch:
+            .replaceConfiguration, .exportConfiguration, .watch, .launch:
             respond(
                 id,
                 .error(

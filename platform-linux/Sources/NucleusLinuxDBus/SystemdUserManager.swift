@@ -42,9 +42,33 @@ package final class SystemdUserManager {
 
     /// A service the manager starts on request, which exists until it ends.
     package struct TransientService: Sendable {
+        /// What the service is to the session.
+        package enum Role: Sendable {
+            /// A session: its cgroup is delegated to it, and its main process
+            /// has its chance to stop the rest before the manager kills them.
+            /// A session that fails stays loaded, so its exit can be read,
+            /// until `resetFailed`.
+            case session
+            /// An application, which runs until its last process ends, stops
+            /// with `partOf`, the unit that contains its session, and is
+            /// collected once it ends.
+            case application(partOf: String)
+        }
+
+        /// Where the service's standard output and error go.
+        package enum Output: Sendable {
+            /// Descriptors, which the manager duplicates.
+            case descriptors(output: Int32, error: Int32)
+            /// A file, appended to.
+            case appending(path: String)
+            /// The journal.
+            case journal
+        }
+
         /// The unit's name, which must end in `.service`.
         package var name: String
         package var description: String
+        package var role: Role
         /// The slice the unit runs in.
         package var slice: String
         /// The executable and its arguments, `arguments[0]` included.
@@ -53,25 +77,22 @@ package final class SystemdUserManager {
         /// The unit's whole environment, as `NAME=value` entries.
         package var environment: [String]
         package var workingDirectory: String
-        /// Descriptors the service writes its standard output and error to;
-        /// the manager duplicates them.
-        package var standardOutput: Int32
-        package var standardError: Int32
+        package var output: Output
 
         package init(
-            name: String, description: String, slice: String,
+            name: String, description: String, role: Role, slice: String,
             executable: String, arguments: [String], environment: [String],
-            workingDirectory: String, standardOutput: Int32, standardError: Int32
+            workingDirectory: String, output: Output
         ) {
             self.name = name
             self.description = description
+            self.role = role
             self.slice = slice
             self.executable = executable
             self.arguments = arguments
             self.environment = environment
             self.workingDirectory = workingDirectory
-            self.standardOutput = standardOutput
-            self.standardError = standardError
+            self.output = output
         }
     }
 
@@ -169,6 +190,22 @@ package final class SystemdUserManager {
         }
     }
 
+    /// The service's main process, running or ended, or 0 when it never
+    /// started one.
+    package func mainProcessID(of unit: Unit) throws(DBusError) -> Int32 {
+        try property(of: unit, interface: "org.freedesktop.systemd1.Service", "ExecMainPID") {
+            $0.readVariantUInt32().map { Int32(bitPattern: $0) }
+        }
+    }
+
+    /// Why the service last ended: `success`, `exit-code`, `signal`, and so
+    /// on.
+    package func result(of unit: Unit) throws(DBusError) -> String {
+        try property(of: unit, interface: "org.freedesktop.systemd1.Service", "Result") {
+            $0.readVariantString()
+        }
+    }
+
     /// How the service's main process ended.
     package func exit(of unit: Unit) throws(DBusError) -> ServiceExit {
         let interface = "org.freedesktop.systemd1.Service"
@@ -190,9 +227,8 @@ package final class SystemdUserManager {
             decode: { _ in () })
     }
 
-    /// Start `service`, delegated, killed as a whole only after its main
-    /// process had its chance to stop the rest, collected once it ends, and
-    /// referenced by this connection so it stays loaded until `release`.
+    /// Start `service`. The manager keeps no reference for this connection:
+    /// it cannot watch a peer on its private socket.
     package func start(_ service: TransientService) throws(DBusError) -> Unit {
         _ = try connection.call(
             service: Self.service, path: Self.managerPath,
@@ -201,7 +237,9 @@ package final class SystemdUserManager {
                 writer.string(service.name)
                 writer.string("fail")
                 writer.container(type: arrayType, signature: "(sv)") { properties in
-                    Self.property(&properties, "Description", "s") { $0.string(service.description) }
+                    Self.property(&properties, "Description", "s") {
+                        $0.string(service.description)
+                    }
                     Self.property(&properties, "Slice", "s") { $0.string(service.slice) }
                     Self.property(&properties, "Type", "s") { $0.string("exec") }
                     Self.property(&properties, "ExecStart", "a(sasb)") { value in
@@ -219,18 +257,41 @@ package final class SystemdUserManager {
                     Self.property(&properties, "WorkingDirectory", "s") {
                         $0.string(service.workingDirectory)
                     }
-                    Self.property(&properties, "StandardOutputFileDescriptor", "h") {
-                        $0.fileDescriptor(service.standardOutput)
+                    switch service.output {
+                    case .descriptors(let output, let error):
+                        Self.property(&properties, "StandardOutputFileDescriptor", "h") {
+                            $0.fileDescriptor(output)
+                        }
+                        Self.property(&properties, "StandardErrorFileDescriptor", "h") {
+                            $0.fileDescriptor(error)
+                        }
+                    case .appending(let path):
+                        Self.property(&properties, "StandardOutputFileToAppend", "s") {
+                            $0.string(path)
+                        }
+                        Self.property(&properties, "StandardErrorFileToAppend", "s") {
+                            $0.string(path)
+                        }
+                    case .journal:
+                        Self.property(&properties, "StandardOutput", "s") { $0.string("journal") }
+                        Self.property(&properties, "StandardError", "s") { $0.string("journal") }
                     }
-                    Self.property(&properties, "StandardErrorFileDescriptor", "h") {
-                        $0.fileDescriptor(service.standardError)
+                    switch service.role {
+                    case .session:
+                        Self.property(&properties, "Delegate", "b") { $0.boolean(true) }
+                        return Self.property(&properties, "KillMode", "s") { $0.string("mixed") }
+                    case .application(let session):
+                        Self.property(&properties, "CollectMode", "s") {
+                            $0.string("inactive-or-failed")
+                        }
+                        // A launcher that forks the application and exits
+                        // leaves it running in the unit.
+                        Self.property(&properties, "ExitType", "s") { $0.string("cgroup") }
+                        Self.property(&properties, "PartOf", "as") { $0.stringArray([session]) }
+                        return Self.property(&properties, "After", "as") {
+                            $0.stringArray([session])
+                        }
                     }
-                    Self.property(&properties, "Delegate", "b") { $0.boolean(true) }
-                    Self.property(&properties, "KillMode", "s") { $0.string("mixed") }
-                    Self.property(&properties, "CollectMode", "s") {
-                        $0.string("inactive-or-failed")
-                    }
-                    return Self.property(&properties, "AddRef", "b") { $0.boolean(true) }
                 }
                 return writer.container(type: arrayType, signature: "(sa(sv))") { _ in 0 }
             },
@@ -250,13 +311,12 @@ package final class SystemdUserManager {
             decode: { $0.readObjectPath() })
     }
 
-    /// Drop this connection's reference to `unit`, which `start` took, so the
-    /// manager collects it once it is inactive.
-    package func release(_ unit: Unit) throws(DBusError) {
+    /// Forget that the unit named `name` failed, so the manager collects it.
+    package func resetFailed(_ name: String) throws(DBusError) {
         _ = try connection.call(
             service: Self.service, path: Self.managerPath,
-            interface: Self.managerInterface, member: "UnrefUnit",
-            encode: { $0.string(unit.name) },
+            interface: Self.managerInterface, member: "ResetFailedUnit",
+            encode: { $0.string(name) },
             decode: { _ in () })
     }
 
@@ -283,6 +343,14 @@ package final class SystemdUserManager {
             entry.string(name)
             return entry.variant(signature: signature, value)
         }
+    }
+}
+extension DBusError {
+    /// Whether the error says the unit asked about is no longer loaded: the
+    /// manager collected it.
+    package var unitIsGone: Bool {
+        name == "org.freedesktop.systemd1.NoSuchUnit"
+            || name == "org.freedesktop.DBus.Error.UnknownObject"
     }
 }
 #endif

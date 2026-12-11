@@ -63,7 +63,24 @@ package final class DesktopObservation: DesktopModelObserver {
     /// Every mapped window in the model, back to front: the windows the
     /// event stream reports.
     package var controlWindows: [ControlWindow] {
-        server.windows.windows.filter(\.mapped).map(controlWindow)
+        server.windows.windows.filter(\.mapped).map { window in
+            var description = controlWindow(window)
+            description.unit = description.processId.flatMap(Self.unit(ofProcess:))
+            return description
+        }
+    }
+
+    /// The systemd unit `process` runs in: the last component of its cgroup
+    /// that names a service or a scope.
+    private static func unit(ofProcess process: Int32) -> String? {
+        guard
+            let membership = try? String(
+                contentsOfFile: "/proc/\(process)/cgroup", encoding: .utf8),
+            let path = membership.split(separator: "\n").first(where: { $0.hasPrefix("0::") })
+        else { return nil }
+        return path.dropFirst(3).split(separator: "/").last {
+            $0.hasSuffix(".service") || $0.hasSuffix(".scope")
+        }.map(String.init)
     }
 
     /// Each output's presentation record.

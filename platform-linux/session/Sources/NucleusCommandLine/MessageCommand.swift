@@ -26,7 +26,7 @@ struct Message: ParsableCommand {
             Version.self, Configuration.self, Reload.self, Outputs.self,
             Binds.self, Windows.self, Frames.self, Watch.self, Capture.self, CloseWindow.self,
             MinimizeWindow.self, ActivateWindow.self, Workspace.self,
-            MoveToWorkspace.self, Tile.self,
+            MoveToWorkspace.self, Tile.self, Launch.self,
         ],
         defaultSubcommand: Version.self)
 }
@@ -91,7 +91,9 @@ private func describe(_ window: ControlWindow) -> String {
     if window.animating { states.append("animating") }
     let output = window.output.map { "output \($0.rawValue)" } ?? "no output"
     let process = window.processId.map { "pid \($0)" } ?? "pid ?"
-    return "\(window.id)\t\(window.appId)\t\(describe(window.frame))\t\(output)\t\(process)"
+    let unit = window.unit ?? "unit ?"
+    return
+        "\(window.id)\t\(window.appId)\t\(describe(window.frame))\t\(output)\t\(process)\t\(unit)"
         + (states.isEmpty ? "" : "\t" + states.joined(separator: ","))
         + "\t\(window.title)"
 }
@@ -148,6 +150,8 @@ private func defaultRender(_ response: ControlResponse) {
         for output in frames { print(describe(output)) }
     case .event(let event):
         print(describe(event))
+    case .launched(let launched):
+        print("\(launched.unit)\t\(launched.processId)")
     case .watching, .capture:
         break
     case .error(let failure):
@@ -430,5 +434,43 @@ struct Tile: ParsableCommand {
                     .joined(separator: ", "))
         }
         try perform(.action(.tile(resolved)))
+    }
+}
+
+struct Launch: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Start an application in a unit of its own.",
+        discussion: """
+            The session runs the command as a unit of your systemd user manager, \
+            which outlives the shell and ends with the session, and prints the \
+            unit's name and the application's process ID.
+            """)
+
+    @Option(help: "The application's ID, which names its unit.")
+    var appID: String?
+
+    @Option(name: .customLong("env"), help: "A NAME=value to set, repeatable.")
+    var environment: [String] = []
+
+    @Option(help: "A file to append the application's output to, instead of the journal.")
+    var log: String?
+
+    @Argument(parsing: .captureForPassthrough, help: "The command and its arguments.")
+    var command: [String]
+
+    func run() throws {
+        var variables: [String: String] = [:]
+        for entry in environment {
+            guard let separator = entry.firstIndex(of: "="), separator != entry.startIndex else {
+                throw ValidationError("--env takes NAME=value, not '\(entry)'")
+            }
+            variables[String(entry[..<separator])] = String(entry[entry.index(after: separator)...])
+        }
+        let arguments = command.first == "--" ? Array(command.dropFirst()) : command
+        guard !arguments.isEmpty else { throw ValidationError("name the command to launch") }
+        try perform(
+            .launch(
+                ControlLaunch(
+                    appId: appID, command: arguments, environment: variables, logFile: log)))
     }
 }

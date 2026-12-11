@@ -1,9 +1,9 @@
 # Session process ownership plan
 
-Status: active. Phase 1 is in progress: the launcher, the delegated cgroup
-and its leaves, Collider's delegated test units, and the harness's ownership
-by cgroup have landed; its gate's seat-tier check, a session started through
-the launcher taking its seat through `XDG_SESSION_ID`, remains.
+Status: active. Phases 1 and 2 have landed except for one gate check each on
+the seat tier, which needs the developer's display: a session started through
+the launcher taking its seat through `XDG_SESSION_ID`, and the application
+gate on real hardware. Phase 3 is next.
 
 ## Invariant
 
@@ -50,12 +50,19 @@ the session it starts the same way, through the cgroup the session reports.
   under its own cgroup with the leaves `supervisor`, `bus`, `compositor`, and
   `shell`, and moves itself into `supervisor`. Its own unit and a test's unit
   both reach this path.
-- **Not delegated: it launches the session.** It asks the user manager to
-  start the transient service `nucleus-session-<id>.service` in
-  `session.slice` with `Delegate=yes`, `KillMode=mixed`, and `AddRef=yes`,
-  carrying its environment, standard output, and standard error, and running
-  `nucleus session` again. It waits for the unit to finish, stops the unit
-  when it is signalled, and exits with the unit's status. A greeter, a VT
+- **Not delegated: it launches the session.** It asks the user manager, on
+  the manager's private socket at `/run/user/<uid>/systemd/private`, to start
+  the transient service `nucleus-session-<id>.service` in `session.slice`
+  with `Delegate=yes` and `KillMode=mixed`, carrying its environment, standard
+  output, and standard error, and running `nucleus session` again. The
+  manager answers a process outside its tree, as a VT login's or a system
+  service's is, with `NoUnitForPID`, which also means launch. It waits for the
+  unit to finish, stops the unit when it is signalled, and exits with the
+  unit's status: 0 for a unit that ended inactive or was collected, its
+  exit's status for one that failed, which it then resets. The manager cannot
+  hold a reference for a connection on its private socket (`AddRef` needs a
+  bus name to watch), so a failed unit stays loaded until that reset, and the
+  launcher resets a failed unit of its own name before it starts. A greeter, a VT
   login, the seat tier's test unit, and `collider run` all take this path. The
   compositor reaches the login's logind session through `XDG_SESSION_ID`,
   which libseat honors, so `TakeControl` works from the unit. A supervisor in
@@ -94,19 +101,42 @@ through the launcher and takes its seat through `XDG_SESSION_ID`.
 
 ## Phase 2: Applications as units
 
-- The session launches applications as transient services
-  `app-nucleus-<app-id>@<random>.service` in `app-graphical.slice`, the name
-  systemd's desktop conventions define and the desktop portals read an
-  application's identity from. The user manager starts them, so no
-  application runs before it is in its unit, and each is `PartOf=` and
-  `After=` the unit that contains the session, which ends them with it.
-- The shell asks over its session channel, and the control socket gains a
-  `launch` request (executable, arguments, environment additions, and an
-  optional log file), which `nucleus msg launch` exposes. The reply carries
-  the unit's name and its process ID.
-- `DesktopProcessLauncher` stops spawning: a shell relaunch leaves every
-  application running.
-- The `windows` observation reports the unit of each window's client.
+Landed. The supervisor's `ApplicationLauncher` starts each application as
+the transient service `app-nucleus-<name>@<random>.service` in
+`app-graphical.slice`, the name systemd's desktop conventions define and the
+desktop portals read an application's identity from; `<name>` is the
+application ID, or the executable's name, escaped as systemd escapes a unit
+name's part. The user manager starts it with `Type=exec` and
+`ExitType=cgroup`, so a launcher that forks the application and exits leaves
+it running, `CollectMode=inactive-or-failed`, and `PartOf=` and `After=` the
+unit that contains the session. The supervisor also stops every application
+it launched before it ends the compositor, because a test's session shares
+its containing unit with the test.
+
+- The control socket's `launch` request carries the command, environment
+  additions, an optional application ID, and an optional log file, and
+  answers once the start job finishes with the unit's name and the main
+  process's ID. `nucleus msg launch` exposes it. The executable resolves on
+  the session's `PATH` before the unit starts, so a missing one fails the
+  request.
+- An application's environment is the session's, with the compositor's X11
+  display as `DISPLAY` (the compositor's readiness now carries the display
+  number), the user's login shell as `SHELL`, and none of the variables the
+  manager gives its own units.
+- The shell's `DesktopProcessLauncher` sends `launch` over the control socket
+  and stops spawning: a shell relaunch leaves every application running.
+- The `windows` request reports each window client's unit.
+- `TestSession` launches clients such as kitty through `launch`, and its
+  `stop` requires every client it launched to end with the session.
+
+Gate evidence: `NucleusLinuxSessionTests` launches through `nucleus msg
+launch` into its own unit, with the session's environment, its output in the
+named log, and the session's end ending it, and a missing executable fails.
+The KMS lane's supervision test launches one kitty through the shell's key
+binding and one through `launch`: each runs in its own `app-nucleus-kitty@`
+unit, both keep running with their windows through a shell kill, and both end
+with the session. Every kitty in the KMS suites now runs this way. Remaining:
+the same on the seat tier.
 
 Gate: an application launched through the shell and one launched through
 `nucleus msg launch` each run in their own unit; killing the shell leaves both
@@ -117,8 +147,7 @@ running and their windows mapped; ending the session ends both.
 - Collider runs test actions in their own PID namespace (`--unshare-pid`
   with a fresh `/proc`), so a test cannot see or signal a process it did not
   start.
-- `TestSession` launches clients such as kitty through `launch`, and reads a
-  role's process from its leaf.
+- `TestSession` reads a role's process from its leaf.
 
 Gate: the KMS and seat lanes pass with no process lookup outside the
 session's cgroup and units; a test that signals a process outside its

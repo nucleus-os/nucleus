@@ -1,4 +1,4 @@
-import NucleusControlProtocol
+package import NucleusControlProtocol
 import NucleusSessionProtocol
 
 package enum ControlRoute: Equatable, Sendable {
@@ -8,6 +8,8 @@ package enum ControlRoute: Equatable, Sendable {
     case compositor(ControlRequest)
     /// The connection subscribes to the compositor's events.
     case watch(ControlWatch)
+    /// The session starts the application.
+    case launch(ControlLaunch)
     case unauthorized
 }
 
@@ -39,6 +41,8 @@ package enum ControlRouting {
             return .configuration(.replace(source: source))
         case .watch(let watch):
             return compositorAvailability.available ? .watch(watch) : unavailable
+        case .launch(let launch):
+            return .launch(launch)
         case .outputs, .binds, .action, .activateWindow, .windows, .frames, .capture:
             return compositorAvailability.available ? .compositor(request) : unavailable
         }

@@ -32,10 +32,10 @@ package func runSession(_ options: SessionOptions, executableDirectory: String) 
     }
 
     let parentCgroup: String
+    let manager: SystemdUserManager
+    /// The delegated unit the session runs in, or nil to launch one.
+    var delegatedUnit: SystemdUserManager.Unit?
     do {
-        let manager: SystemdUserManager
-        let unit: SystemdUserManager.Unit
-        let delegated: Bool
         do {
             manager = try SystemdUserManager()
             let ownProcess = nucleus_session_pidfd_open(getpid())
@@ -43,19 +43,25 @@ package func runSession(_ options: SessionOptions, executableDirectory: String) 
                 throw SessionLaunchFailure("opening this process's pidfd failed: errno \(errno)")
             }
             defer { _ = close(ownProcess) }
-            unit = try manager.unit(ofProcess: ownProcess)
-            delegated = try manager.isDelegated(unit)
+            do {
+                let unit = try manager.unit(ofProcess: ownProcess)
+                if try manager.isDelegated(unit) {
+                    delegatedUnit = unit
+                } else if unit.name.hasPrefix("nucleus-session-") {
+                    // A session service the manager did not delegate would
+                    // launch itself again without end.
+                    fail(
+                        .cgroupNotDelegated,
+                        SessionLaunchFailure("\(unit.name) is not delegated"))
+                }
+            } catch let error where error.name == "org.freedesktop.systemd1.NoUnitForPID" {
+                // A process outside the manager's tree, as a VT login's or a
+                // system service's is, runs in no unit of the manager.
+            }
         } catch {
             fail(.userManagerUnavailable, error)
         }
-        guard delegated else {
-            // A session service the manager did not delegate would launch
-            // itself again without end.
-            guard !unit.name.hasPrefix("nucleus-session-") else {
-                fail(
-                    .cgroupNotDelegated,
-                    SessionLaunchFailure("\(unit.name) is not delegated"))
-            }
+        guard delegatedUnit != nil else {
             do {
                 exit(try SessionLauncher.run(manager: manager, sessionID: launchedSessionID()))
             } catch {
@@ -87,7 +93,9 @@ package func runSession(_ options: SessionOptions, executableDirectory: String) 
     let supervisor: SessionSupervisor
     do {
         supervisor = try SessionSupervisor(
-            options: options, environment: environment, cgroup: cgroup)
+            options: options, environment: environment, cgroup: cgroup,
+            applications: ApplicationLauncher(
+                manager: manager, sessionUnit: delegatedUnit?.name ?? ""))
     } catch {
         log.error("\(error)")
         cgroup.remove()

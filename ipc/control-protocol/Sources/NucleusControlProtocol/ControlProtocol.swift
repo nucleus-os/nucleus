@@ -79,6 +79,8 @@ package enum ControlRequest: Codable, Equatable, Sendable {
     case watch(ControlWatch)
     /// One output's next frame, from the source named.
     case capture(ControlCaptureRequest)
+    /// Start an application in a unit of its own.
+    case launch(ControlLaunch)
 
     private enum CodingKeys: String, CodingKey {
         case request
@@ -87,6 +89,7 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case watch
         case capture
         case window
+        case launch
     }
 
     package init(from decoder: any Decoder) throws {
@@ -115,6 +118,8 @@ package enum ControlRequest: Codable, Equatable, Sendable {
                 try container.decode(BindAction.self, forKey: .action))
         case "activate-window":
             self = .activateWindow(try container.decode(UInt64.self, forKey: .window))
+        case "launch":
+            self = .launch(try container.decode(ControlLaunch.self, forKey: .launch))
         default:
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
@@ -160,6 +165,9 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case .activateWindow(let window):
             try container.encode("activate-window", forKey: .request)
             try container.encode(window, forKey: .window)
+        case .launch(let launch):
+            try container.encode("launch", forKey: .request)
+            try container.encode(launch, forKey: .launch)
         }
     }
 }
@@ -355,10 +363,13 @@ package enum ControlResponse: Codable, Equatable, Sendable {
     case watching
     case event(ControlEvent)
     case capture(ControlCapture)
+    /// The application started, in the unit named.
+    case launched(ControlLaunched)
     case error(ControlFailure)
 
     private enum CodingKeys: String, CodingKey {
         case response
+        case launched
         case version
         case configuration
         case diagnostics
@@ -408,6 +419,8 @@ package enum ControlResponse: Codable, Equatable, Sendable {
             self = .event(try container.decode(ControlEvent.self, forKey: .event))
         case "capture":
             self = .capture(try container.decode(ControlCapture.self, forKey: .capture))
+        case "launched":
+            self = .launched(try container.decode(ControlLaunched.self, forKey: .launched))
         case "error":
             self = .error(
                 ControlFailure(
@@ -456,6 +469,9 @@ package enum ControlResponse: Codable, Equatable, Sendable {
         case .event(let value):
             try container.encode("event", forKey: .response)
             try container.encode(value, forKey: .event)
+        case .launched(let value):
+            try container.encode("launched", forKey: .response)
+            try container.encode(value, forKey: .launched)
         case .capture(let value):
             try container.encode("capture", forKey: .response)
             try container.encode(value, forKey: .capture)

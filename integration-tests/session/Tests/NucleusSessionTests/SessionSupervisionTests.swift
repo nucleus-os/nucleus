@@ -10,10 +10,29 @@ extension SessionTests {
     @MainActor
     @Suite
     struct SessionSupervisionTests {
-        @Test func killingTheShellRelaunchesItAndTheWindowsStay() async throws {
+        /// Applications run in units of their own, whether the shell or a
+        /// `launch` request started them: a shell crash leaves them running
+        /// with their windows, and the session's end ends them.
+        @Test func killingTheShellRelaunchesItAndTheApplicationsStay() async throws {
+            var processes: [pid_t] = []
             try await TestSession.run { session in
+                // The shell runs a key binding's launch.
+                try session.perform(
+                    .launch(
+                        appIDs: [],
+                        command: [Kitty.executable] + Kitty.arguments(title: "kitty-from-shell")))
                 _ = try Kitty.launch(in: session, title: "kitty-supervision")
                 let window = try await session.awaitWindow { $0.title == "kitty-supervision" }
+                let fromShell = try await session.awaitWindow { $0.title == "kitty-from-shell" }
+                let units = [window.unit, fromShell.unit].compactMap { $0 }
+                #expect(units.count == 2 && Set(units).count == 2, "units: \(units)")
+                #expect(
+                    units.allSatisfy {
+                        $0.hasPrefix("app-nucleus-kitty@") && $0.hasSuffix(".service")
+                    },
+                    "units: \(units)")
+                processes = [window.processId, fromShell.processId].compactMap { $0 }
+                #expect(processes.count == 2)
                 let shell = try #require(session.processID(of: "NucleusShell"))
                 kill(shell, SIGKILL)
 
@@ -29,8 +48,13 @@ extension SessionTests {
                 #expect(relaunched != nil, "the supervisor relaunched the shell")
                 try await session.awaitMilestone("shellReady")
                 #expect(session.isRunning)
-                #expect(try session.windows().contains { $0.id == window.id })
+                let windows = try session.windows().map(\.id)
+                #expect(windows.contains(window.id) && windows.contains(fromShell.id))
+                #expect(processes.allSatisfy { kill($0, 0) == 0 }, "both applications run")
             }
+            #expect(
+                processes.allSatisfy { kill($0, 0) == -1 && errno == ESRCH },
+                "the session's end ended both applications")
         }
 
         @Test func aCompositorExitingAgainWithinItsWindowEndsTheSession() async throws {

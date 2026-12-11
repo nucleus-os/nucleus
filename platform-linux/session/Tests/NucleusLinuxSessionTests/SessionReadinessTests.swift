@@ -103,15 +103,26 @@ import Testing
         defer { _ = close(descriptors.0) }
         let reporter = SessionReadinessReporter(
             role: .compositor, descriptor: descriptors.1)
-        try reporter.report(.compositorReady)
+        try reporter.reportCompositorReady(x11Display: 3)
 
         let bytes = try SessionChannel.receive(
             from: descriptors.0,
             maximumBytes: SessionReadinessMessage.encodedSize)
-        #expect(
-            SessionReadinessMessage(encoded: bytes)
-                == SessionReadinessMessage(
-                    role: .compositor,
-                    milestone: .compositorReady))
+        let message = SessionReadinessMessage(encoded: bytes)
+        #expect(message?.role == .compositor && message?.milestone == .compositorReady)
+        #expect(message?.x11Display == 3)
+        // The channel is one-shot.
+        #expect(throws: SessionReadinessFailure.self) { try reporter.report(.compositorReady) }
+    }
+
+    @Test func aCompositorReadyWithoutXwaylandNamesNoDisplay() throws {
+        let descriptors = try SessionChannel.socketPair()
+        defer { _ = close(descriptors.0) }
+        try SessionReadinessReporter(role: .compositor, descriptor: descriptors.1)
+            .report(.compositorReady)
+        let bytes = try SessionChannel.receive(
+            from: descriptors.0, maximumBytes: SessionReadinessMessage.encodedSize)
+        let message = try #require(SessionReadinessMessage(encoded: bytes))
+        #expect(message.milestone == .compositorReady && message.x11Display == nil)
     }
 }

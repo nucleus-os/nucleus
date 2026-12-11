@@ -134,6 +134,11 @@ extension WaylandRuntime {
         return true
     }
 
+    /// The number of the X11 display Xwayland serves, or nil without one.
+    package var x11DisplayNumber: Int32? {
+        host.xwaylandHost?.display.map { Int32($0.number) }
+    }
+
     package var xwaylandAbstractFileDescriptor: Int32 {
         host.xwaylandHost?.abstractFd ?? -1
     }

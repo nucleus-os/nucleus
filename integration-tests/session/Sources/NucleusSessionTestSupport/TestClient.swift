@@ -1,43 +1,38 @@
 import Foundation
 import Glibc
+internal import NucleusControlProtocol
 
-/// An application a test runs in its session, such as kitty. Stopped with
-/// the session, or by the test.
+/// An application a test launched through its session, such as kitty. The
+/// session runs it as a unit of the user's systemd manager and ends it with
+/// the session.
 @MainActor
 package final class TestClient {
-    private let process: TestProcess
     private let logFile: URL
     /// The executable, for reports.
     package let executable: String
+    /// The unit the session runs the client in.
+    package let unit: String
+    /// The client's main process.
+    package let processID: pid_t
 
-    init(executable: String, arguments: [String], environment: [String: String], log: URL) throws {
-        process = try TestProcess(
-            executable: executable, arguments: arguments, environment: environment, log: log)
-        logFile = log
+    init(executable: String, launched: ControlLaunched, log: URL) {
         self.executable = executable
+        unit = launched.unit
+        processID = launched.processId
+        logFile = log
     }
 
-    /// The client's process ID.
-    package var processID: pid_t { process.processID }
-
-    /// Whether the client still runs.
-    package var isRunning: Bool { process.isRunning }
-
-    /// How the client ended, once it did.
-    package var termination: String? { process.termination }
+    /// Whether the client's main process still runs.
+    package var isRunning: Bool { kill(processID, 0) == 0 || errno == EPERM }
 
     /// What the client wrote to its standard output and error.
     package var log: String {
         (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
     }
 
-    /// A report of the client for a failing test: how it ended and its log.
+    /// A report of the client for a failing test: whether it runs and its log.
     package var report: String {
-        "--- \(executable) (\(termination ?? "running")) ---\n\(log)--- end of \(executable) ---"
-    }
-
-    /// Stop the client: SIGTERM, then SIGKILL after two seconds.
-    package func terminate() async {
-        await process.stop(grace: 2)
+        "--- \(executable) in \(unit) (\(isRunning ? "running" : "ended")) ---\n\(log)"
+            + "--- end of \(executable) ---"
     }
 }

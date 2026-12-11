@@ -23,6 +23,10 @@ package struct ControlWindow: Codable, Equatable, Sendable {
     /// The client's process; nil for a window whose client the compositor
     /// cannot identify.
     package var processId: Int32?
+    /// The systemd unit the client runs in, such as the
+    /// `app-nucleus-…@….service` the session launched it as; nil when the
+    /// compositor cannot tell. Only the `windows` request reports it.
+    package var unit: String?
     /// The window's model frame, chrome included: where it rests, which input
     /// targets, not where a motion in flight shows it.
     package var frame: ControlRect
@@ -46,12 +50,13 @@ package struct ControlWindow: Codable, Equatable, Sendable {
         id: UInt64, appId: String, title: String, processId: Int32?, frame: ControlRect,
         output: OutputID?, workspace: UInt64?, focused: Bool, minimized: Bool,
         maximized: Bool, fullscreen: Bool, animating: Bool, preferredScale: Double? = nil,
-        drawnScale: Double? = nil
+        drawnScale: Double? = nil, unit: String? = nil
     ) {
         self.id = id
         self.appId = appId
         self.title = title
         self.processId = processId
+        self.unit = unit
         self.frame = frame
         self.output = output
         self.workspace = workspace

@@ -2,7 +2,7 @@ import Foundation
 import Glibc
 import NucleusConfig
 package import NucleusConfigService
-import NucleusControlProtocol
+package import NucleusControlProtocol
 import NucleusFoundation
 import NucleusIPCTransport
 package import NucleusLinuxReactor
@@ -76,6 +76,10 @@ package final class SessionControlHost {
     /// The subscription the compositor last confirmed it streams.
     private var confirmedSubscription: ControlWatch?
     private var pending: [UInt64: PendingRequest] = [:]
+    /// Starts the applications `launch` requests name, and calls its
+    /// completion once with the reply, on the main actor; launches fail
+    /// while it is nil.
+    package var launcher: ((ControlLaunch, @escaping @MainActor (ControlResponse) -> Void) -> Void)?
     private var nextToken: UInt64 = 2
     private var nextRequestID: UInt64 = 1
 
@@ -264,6 +268,18 @@ package final class SessionControlHost {
                     configuration.answerControlRequest(request)),
                 requestID: envelope.requestID,
                 to: connection)
+        case .launch(let launch):
+            guard let launcher else {
+                respond(
+                    .error(
+                        ControlFailure(code: .rejected, message: "the session launches nothing")),
+                    requestID: envelope.requestID, to: connection)
+                return
+            }
+            let requestID = envelope.requestID
+            launcher(launch) { [weak self] response in
+                self?.respond(response, requestID: requestID, to: connection)
+            }
         case .watch(let watch):
             // Told it is watching once the compositor streams for it.
             watchers[token] = Watcher(

@@ -1,8 +1,7 @@
-internal import Foundation  // Process and FileHandle implement detached application launching.
-
-#if os(Linux)
-import Glibc
-#endif
+internal import Foundation
+import NucleusControlClient
+import NucleusControlProtocol
+import NucleusFoundation
 
 @MainActor
 package final class LauncherService {
@@ -52,10 +51,10 @@ package final class LauncherService {
     }
 }
 
+/// Launches applications through the session, which starts each in a unit
+/// of the user's systemd manager, so an application outlives the shell.
 @MainActor
 final class DesktopProcessLauncher {
-    private var launched: [Process] = []
-
     func launch(
         _ arguments: [String],
         application: ApplicationRecord?
@@ -66,36 +65,43 @@ final class DesktopProcessLauncher {
         } else {
             launchArguments = arguments
         }
-        return spawn(launchArguments)
+        let appID = application.map {
+            $0.providerLaunchID.hasSuffix(".desktop")
+                ? String($0.providerLaunchID.dropLast(".desktop".count)) : $0.providerLaunchID
+        }
+        return spawn(launchArguments, appID: appID)
     }
 
-    private func spawn(_ args: [String]) -> ApplicationLaunchResult {
+    private func spawn(_ args: [String], appID: String?) -> ApplicationLaunchResult {
         guard !args.isEmpty else {
             return .failed(.launchFailed("the launch command is empty"))
         }
-        let launchArgs = Self.adjustedArguments(args)
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = launchArgs
-        process.environment = launcherEnvironment()
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { [weak self, weak process] _ in
-            guard let self, let process else { return }
-            Task { @MainActor in
-                self.launched.removeAll { $0 === process }
+        let request = ControlLaunch(appId: appID, command: Self.adjustedArguments(args))
+        let client: ControlClient
+        do {
+            client = try ControlClient()
+        } catch {
+            return .failed(.launchFailed(error.message))
+        }
+        // The session answers once the application's executable runs; the
+        // shell keeps drawing meanwhile.
+        Task.detached {
+            let failure: String?
+            do {
+                switch try client.send(.launch(request)) {
+                case .launched: failure = nil
+                case .error(let error): failure = error.message
+                default: failure = "the session answered the launch with something else"
+                }
+            } catch {
+                failure = (error as? ControlClientError)?.message ?? "\(error)"
+            }
+            if let failure {
+                NucleusLogger(subsystem: "shell").warning(
+                    "launching \(request.command.joined(separator: " ")) failed: \(failure)")
             }
         }
-
-        do {
-            try process.run()
-            launched.append(process)
-            return .created
-        } catch {
-            return .failed(.launchFailed(String(describing: error)))
-        }
+        return .created
     }
 
     private func isFirefox(_ app: ApplicationRecord, arguments: [String]) -> Bool {
@@ -420,87 +426,6 @@ final class DesktopProcessLauncher {
         URL(fileURLWithPath: executable).lastPathComponent == "env"
     }
 
-    private func launcherEnvironment() -> [String: String] {
-        Self.launcherEnvironment(
-            base: ProcessInfo.processInfo.environment,
-            currentValue: Self.currentCEnvironmentValue,
-            loginShell: Self.loginShell
-        )
-    }
-
-    static func launcherEnvironment(
-        base: [String: String],
-        currentValue: (String) -> String?
-    ) -> [String: String] {
-        launcherEnvironment(
-            base: base,
-            currentValue: currentValue,
-            loginShell: Self.loginShell
-        )
-    }
-
-    static func launcherEnvironment(
-        base: [String: String],
-        currentValue: (String) -> String?,
-        loginShell: () -> String?
-    ) -> [String: String] {
-        var environment = base
-        for key in Self.sessionEnvironmentKeys {
-            if Self.clearOnlySessionEnvironmentKeys.contains(key) {
-                environment.removeValue(forKey: key)
-                continue
-            }
-            if let value = currentValue(key) {
-                environment[key] = value
-            } else {
-                environment.removeValue(forKey: key)
-            }
-        }
-        if let shell = loginShell(), !shell.isEmpty {
-            environment["SHELL"] = shell
-        }
-        return environment
-    }
-
-    private nonisolated static func loginShell() -> String? {
-        #if os(Linux)
-        let configuredSize = Int(sysconf(Int32(_SC_GETPW_R_SIZE_MAX)))
-        let bufferSize =
-            configuredSize > 0 && configuredSize <= 1 << 20
-            ? configuredSize
-            : 16 * 1024
-        return withUnsafeTemporaryAllocation(
-            of: CChar.self,
-            capacity: bufferSize
-        ) { buffer in
-            var record = unsafe passwd()
-            var result: UnsafeMutablePointer<passwd>?
-            guard let baseAddress = buffer.baseAddress else { return nil }
-            let status = unsafe getpwuid_r(
-                getuid(), &record, baseAddress, buffer.count, &result)
-            guard
-                status == 0,
-                unsafe result != nil,
-                let shell = unsafe record.pw_shell
-            else { return nil }
-            let value = unsafe String(cString: shell)
-            return value.isEmpty ? nil : value
-        }
-        #else
-        let value = ProcessInfo.processInfo.environment["SHELL"]
-        return value?.isEmpty == false ? value : nil
-        #endif
-    }
-
-    private static func currentCEnvironmentValue(_ key: String) -> String? {
-        #if os(Linux)
-        guard let value = unsafe getenv(key) else { return nil }
-        return unsafe String(cString: value)
-        #else
-        return ProcessInfo.processInfo.environment[key]
-        #endif
-    }
-
     private static let sessionEnvironmentKeys = [
         "NUCLEUS_SESSION_ID",
         "NUCLEUS_SESSION_RUNTIME_DIR",
@@ -528,10 +453,4 @@ final class DesktopProcessLauncher {
         "DESKTOP_SESSION",
     ]
 
-    private static let clearOnlySessionEnvironmentKeys = [
-        "DBUS_STARTER_ADDRESS",
-        "DBUS_STARTER_BUS_TYPE",
-        "WAYLAND_SOCKET",
-        "XAUTHORITY",
-    ]
 }

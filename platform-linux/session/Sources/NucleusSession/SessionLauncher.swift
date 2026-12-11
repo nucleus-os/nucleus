@@ -35,22 +35,37 @@ enum SessionLauncher {
         let service = SystemdUserManager.TransientService(
             name: "nucleus-session-\(sessionID).service",
             description: "Nucleus session \(sessionID)",
+            role: .session,
             slice: slice,
             executable: try executablePath(),
             arguments: CommandLine.arguments,
             environment: environment.map { "\($0.key)=\($0.value)" }.sorted(),
             workingDirectory: FileManager.default.currentDirectoryPath,
-            standardOutput: STDOUT_FILENO,
-            standardError: STDERR_FILENO)
+            output: .descriptors(output: STDOUT_FILENO, error: STDERR_FILENO))
+        // A session of this ID that failed before stays loaded until reset.
+        try? manager.resetFailed(service.name)
         try manager.subscribe()
         let unit = try manager.start(service)
-        defer { try? manager.release(unit) }
 
         var stopping = false
         while true {
-            let state = try manager.activeState(of: unit)
-            if !(try manager.hasPendingJob(unit)), state == "inactive" || state == "failed" {
-                break
+            do {
+                if !(try manager.hasPendingJob(unit)) {
+                    switch try manager.activeState(of: unit) {
+                    case "inactive":
+                        // A service ends inactive only when it ended cleanly.
+                        return (try? manager.exit(of: unit).shellStatus) ?? 0
+                    case "failed":
+                        let status = try manager.exit(of: unit).shellStatus
+                        try? manager.resetFailed(unit.name)
+                        return status == 0 ? 1 : status
+                    default:
+                        break
+                    }
+                }
+            } catch  where error.unitIsGone {
+                // The manager collects a service that ended cleanly.
+                return 0
             }
             var descriptors = [
                 pollfd(fd: manager.fileDescriptor, events: manager.pollEvents, revents: 0),
@@ -66,7 +81,6 @@ enum SessionLauncher {
             }
             try manager.process()
         }
-        return try manager.exit(of: unit).shellStatus
     }
 
     private static func executablePath() throws -> String {

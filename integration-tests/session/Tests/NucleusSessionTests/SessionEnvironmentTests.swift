@@ -33,14 +33,15 @@ extension SessionTests {
             }
         }
 
-        /// Every process the session starts lives in the session's cgroup, a
-        /// helper that detached into a session of its own included, and ends
-        /// with the session.
-        @Test func aDetachedHelperStaysInTheSessionsCgroupAndEndsWithIt() async throws {
+        /// An application the session launches lives in its unit, a helper
+        /// it detached into a session of its own included, and ends with the
+        /// session.
+        @Test func aDetachedHelperStaysInItsApplicationsUnitAndEndsWithTheSession()
+            async throws
+        {
             let duration = "3600.\(UInt32.random(in: 100_000...999_999))"
             var helper: pid_t?
             try await TestSession.run { session in
-                let cgroup = try #require(session.cgroup, "the status file names the cgroup")
                 try session.perform(
                     .launch(
                         appIDs: [],
@@ -56,8 +57,8 @@ extension SessionTests {
                 let membership = try String(
                     contentsOfFile: "/proc/\(found)/cgroup", encoding: .utf8)
                 #expect(
-                    membership.hasPrefix("0::\(cgroup)/"),
-                    "the helper's cgroup: \(membership), the session's: \(cgroup)")
+                    membership.contains("/app-graphical.slice/app-nucleus-sh@"),
+                    "the helper's cgroup: \(membership)")
             }
             if let helper {
                 #expect(

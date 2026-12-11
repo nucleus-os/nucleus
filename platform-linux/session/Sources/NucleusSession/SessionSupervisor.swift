@@ -228,6 +228,8 @@ package final class SessionSupervisor {
     private let configurationHost = SessionConfigurationHost()
     /// The session's control socket, bound once the runtime directory exists.
     private var controlHost: SessionControlHost?
+    /// Starts the session's applications in units of their own.
+    private let applications: ApplicationLauncher
     private var lastRelaunchNanoseconds: [SessionProcessRole: UInt64] = [:]
     private var nextChildSerial: UInt64 = 2
 
@@ -235,11 +237,12 @@ package final class SessionSupervisor {
     /// Call before any thread starts, so every thread inherits the mask.
     init(
         options arguments: SessionOptions, environment: SessionEnvironment,
-        cgroup: SessionCgroup
+        cgroup: SessionCgroup, applications: ApplicationLauncher
     ) throws {
         self.arguments = arguments
         self.environment = environment
         self.cgroup = cgroup
+        self.applications = applications
         statusPublisher = SessionStatusPublisher(
             path: arguments.statusFile, cgroup: cgroup.path)
 
@@ -303,6 +306,9 @@ package final class SessionSupervisor {
                 elevatedCapability: elevatedPair.0)
             self.controlHost = controlHost
             controlHost.attachCompositor(renderControlPair.0)
+            controlHost.launcher = { [applications] launch, completion in
+                applications.launch(launch, completion: completion)
+            }
 
             var compositor = try spawn(
                 role: .compositor,
@@ -332,6 +338,7 @@ package final class SessionSupervisor {
                 milestone: .compositorReady,
                 monitoring: children)
             try statusPublisher.publish(compositorReady)
+            applications.x11Display = compositorReady.x11Display
             log("compositor ready pid=\(compositor.processID)")
 
             var shell = try spawnShell(
@@ -402,6 +409,7 @@ package final class SessionSupervisor {
                             milestone: .compositorReady,
                             monitoring: children)
                         try statusPublisher.publish(ready)
+                        applications.x11Display = ready.x11Display
                         let capability = dup(elevatedAuthority)
                         guard capability >= 0 else {
                             throw SupervisorFailure.system(
@@ -878,11 +886,14 @@ package final class SessionSupervisor {
         while true {
             let now = Self.monotonicNanoseconds()
             if let deadline, now >= deadline { return .deadline }
-            let hostInterests = configurationHost.interests + (controlHost?.interests ?? [])
+            let hostInterests =
+                configurationHost.interests + (controlHost?.interests ?? [])
+                + [applications.interest()]
             let timeout = [
                 deadline.map { $0 - now },
                 configurationHost.wakeAfterNanoseconds,
                 controlHost?.wakeAfterNanoseconds,
+                applications.wakeAfterNanoseconds,
             ].compactMap { $0 }.min()
             let batch: LinuxReactorBatch
             do {
@@ -893,8 +904,11 @@ package final class SessionSupervisor {
                 throw SupervisorFailure.system("session wait: \(error)", EIO)
             }
             for event in batch.events {
-                if !configurationHost.handle(event) { controlHost?.handle(event) }
+                if !configurationHost.handle(event), !applications.handle(event) {
+                    controlHost?.handle(event)
+                }
             }
+            if applications.wakeAfterNanoseconds == 0 { applications.expire() }
             if let signal = drainSignals().first(where: {
                 $0 == SIGINT || $0 == SIGTERM || $0 == SIGHUP
             }) {
@@ -1041,6 +1055,8 @@ package final class SessionSupervisor {
 
     private func terminateSession(_ children: [SupervisedChild]) async {
         controlHost?.revokePublicAccess()
+        // Applications end before the compositor they draw to.
+        applications.stopAll()
         await terminate(children)
         bus?.terminate()
     }

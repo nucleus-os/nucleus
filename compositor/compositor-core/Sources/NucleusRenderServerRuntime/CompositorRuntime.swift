@@ -163,7 +163,8 @@ final class CompositorRuntime {
     func reportCompositorReadyAfterPresentation() {
         guard let readinessReporter else { return }
         do {
-            try readinessReporter.report(.compositorReady)
+            try readinessReporter.reportCompositorReady(
+                x11Display: desktop.wayland.x11DisplayNumber)
             self.readinessReporter = nil
             logRuntime(
                 "session: compositor ready after first physical presentation")

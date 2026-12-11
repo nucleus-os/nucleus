@@ -105,6 +105,14 @@ public struct SessionReadinessMessage: Sendable, Equatable {
     public let milestone: SessionMilestone
     public let detail: Int32
 
+    /// For ``SessionMilestone/compositorReady``, the number of the X11
+    /// display the compositor's Xwayland serves, which the session gives the
+    /// applications it launches as `DISPLAY`; nil when the compositor serves
+    /// no X11 display, and for every other milestone.
+    public var x11Display: Int32? {
+        milestone == .compositorReady && detail >= 0 ? detail : nil
+    }
+
     public init(
         role: SessionProcessRole,
         milestone: SessionMilestone,
@@ -237,13 +245,28 @@ public final class SessionReadinessReporter {
         self.descriptor = descriptor
     }
 
+    /// Report `milestone`, once. A compositor reports
+    /// ``SessionMilestone/compositorReady`` with
+    /// ``reportCompositorReady(x11Display:)``; reported here, it serves no
+    /// X11 display.
     public func report(_ milestone: SessionMilestone) throws {
+        try send(milestone, detail: milestone == .compositorReady ? -1 : 0)
+    }
+
+    /// Report that the compositor presented its first frame, serving the X11
+    /// display numbered `x11Display`, or none when it is nil.
+    public func reportCompositorReady(x11Display: Int32?) throws {
+        try send(.compositorReady, detail: x11Display.map { max($0, 0) } ?? -1)
+    }
+
+    private func send(_ milestone: SessionMilestone, detail: Int32) throws {
         guard descriptor >= 0 else {
             throw SessionReadinessFailure.alreadyReported
         }
         let message = SessionReadinessMessage(
             role: role,
-            milestone: milestone)
+            milestone: milestone,
+            detail: detail)
         do {
             try SessionChannel.send(message.encoded, to: descriptor)
         } catch let error as IPCTransportError {

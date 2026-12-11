@@ -37,6 +37,19 @@ enum Kitty {
     ) throws -> TestClient {
         try #require(
             FileManager.default.isExecutableFile(atPath: executable), "the role installs kitty")
+        return try session.launch(
+            executable,
+            arguments: arguments(
+                title: title, command: command, options: options, startAs: startAs,
+                debugRendering: debugRendering))
+    }
+
+    /// kitty's arguments for a window titled `title` running `command`, as
+    /// ``launch(in:title:command:options:startAs:debugRendering:)`` describes.
+    static func arguments(
+        title: String, command: [String] = ["sh", "-c", "sleep 600"], options: [String] = [],
+        startAs: String? = nil, debugRendering: Bool = false
+    ) -> [String] {
         let color = body.description
         let bar = tabBar.description
         var arguments: [String] = [
@@ -56,6 +69,6 @@ enum Kitty {
         arguments += options.flatMap { ["-o", $0] }
         if let startAs { arguments += ["--start-as", startAs] }
         if debugRendering { arguments.append("--debug-rendering") }
-        return try session.launch(executable, arguments: arguments + ["--"] + command)
+        return arguments + ["--"] + command
     }
 }
