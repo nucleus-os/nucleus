@@ -161,6 +161,7 @@ Flags:
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
 - `--json`: Print the results as JSON instead of a table
+- `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
@@ -240,6 +241,7 @@ Flags:
 - `--interrupt-desktop`: Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
 - `--publish`: Publish executed results with the registry credentials
+- `--repeat` `<int>`: Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--reproduce`: Re-execute this host's selected tasks and require their outputs to match the stored products
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON

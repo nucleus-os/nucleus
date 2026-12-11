@@ -108,6 +108,13 @@ func resolveCommand(mode mode) *cobra.Command {
 				return fmt.Errorf("read %s: %w", expectPath, err)
 			}
 		}
+		if options.Test.Repetitions < 0 {
+			return fmt.Errorf("--repeat takes a count of at least one, not %d", options.Test.Repetitions)
+		}
+		if options.Test.Repetitions == 1 {
+			// One run is the default: it shares the default's records.
+			options.Test.Repetitions = 0
+		}
 		if trace {
 			options.Test.Trace = filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405.000Z"))
 		}
@@ -178,6 +185,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	if mode != modeBuild {
 		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")
 		flags.StringArrayVar(&options.Test.Skips, "skip", nil, "Skip the tests matching this filter (repeatable)")
+		flags.IntVar(&options.Test.Repetitions, "repeat", 0, "Run each selected test this many times in one process, stopping at the first failure; a count enters the lanes' keys like a filter")
 		flags.BoolVar(&trace, "trace", false, "Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs")
 	}
 	return command

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,6 +111,16 @@ func (lane Lane) group() string {
 // when no test matches its filters.
 const swiftTestingNoTestsFound = 69
 
+// repetitionArguments asks a Swift Testing run, through the tool's own
+// repetition flag, to run each test count times and stop at the first
+// failure; none for a single run.
+func repetitionArguments(flag string, count int) []string {
+	if count <= 1 {
+		return nil
+	}
+	return []string{flag, strconv.Itoa(count), "--repeat-until", "fail"}
+}
+
 // selection is the lane's own selection narrowed by the run's: a test runs
 // when it matches one of the lane's filters and one of the run's, and no skip
 // of either. Swift Testing runs a test matching any one of its filters, so
@@ -130,9 +141,10 @@ func (lane Lane) selection(env *task.Env) task.TestSelection {
 		}
 	}
 	return task.TestSelection{
-		Filters: filters,
-		Skips:   append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
-		Trace:   env.Test.Trace,
+		Filters:     filters,
+		Skips:       append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
+		Repetitions: env.Test.Repetitions,
+		Trace:       env.Test.Trace,
 	}
 }
 
@@ -289,6 +301,7 @@ func (lane Lane) Task() task.Task {
 					for _, skip := range selection.Skips {
 						args = append(args, "--skip", skip)
 					}
+					args = append(args, repetitionArguments("--repetitions", selection.Repetitions)...)
 					// A run's filter may select none of a runner's tests,
 					// which Swift Testing reports by exiting 69.
 					if len(env.Test.Filters) > 0 {

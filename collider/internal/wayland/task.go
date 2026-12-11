@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -240,6 +241,10 @@ func GeneratorTests(name string) task.Task {
 			}
 			for _, skip := range env.Test.Skips {
 				test = append(test, "--skip", skip)
+			}
+			if env.Test.Repetitions > 1 {
+				test = append(test, "--maximum-repetitions", strconv.Itoa(env.Test.Repetitions),
+					"--repeat-until", "fail")
 			}
 			if err := env.Execute(ctx, []task.Action{
 				{Name: name + ".resolve", Command: process.Command{Path: swift, Dir: env.Workspace, Env: variables,

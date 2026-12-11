@@ -3,7 +3,10 @@ package framework
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 // fakeDRM lays out a sysfs DRM class directory: each render node's device
@@ -65,5 +68,25 @@ func TestAMachineWithoutAConsoleGPUNeedsOneNamedUnlessItHasOne(t *testing.T) {
 	}
 	if _, found, err := testGPU(fakeDRM(t, nil), ""); err != nil || found {
 		t.Fatalf("no GPU: found %v, %v", found, err)
+	}
+}
+
+func TestARepeatedRunAsksTheTestToolToRepeatAndStopAtTheFirstFailure(t *testing.T) {
+	if got := repetitionArguments("--repetitions", 1); got != nil {
+		t.Fatalf("a single run passed %v", got)
+	}
+	got := repetitionArguments("--repetitions", 8)
+	want := []string{"--repetitions", "8", "--repeat-until", "fail"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestARepetitionCountEntersTheLanesSelection(t *testing.T) {
+	lane := Lane{Selection: task.TestSelection{Filters: []string{"gpuDRM_"}}}
+	single := lane.selection(&task.Env{})
+	repeated := lane.selection(&task.Env{Test: task.TestSelection{Repetitions: 8}})
+	if repeated.Repetitions != 8 || single.Repetitions != 0 {
+		t.Fatalf("selections %+v and %+v", single, repeated)
 	}
 }

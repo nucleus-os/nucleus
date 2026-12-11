@@ -3,6 +3,8 @@ package product
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -86,14 +88,10 @@ func retryAfter(value string) (time.Duration, bool) {
 	return 0, false
 }
 
-// whileTransient repeats a registry write while the registry refuses it for
-// its rate limit, fails it with a server error, such as GHCR's gateway
-// timeouts, or never answers it, as when it refuses an HTTP/2 stream or drops
-// the connection. The client's transport cannot replay a streamed request
-// body, so an upload starts over here instead; every write is
-// content-addressed, so repeating one is harmless.
-// transient reports whether a registry write failed for a reason a repeat
-// can overcome: a 429 or 5xx response, or a request that got no response.
+// transient reports whether a registry transfer failed for a reason a repeat
+// can overcome: a 429 or 5xx response, a request that got no response, or a
+// stream the network broke, as when the registry's CDN resets a connection
+// partway through a payload.
 func transient(err error) bool {
 	var response *errcode.ErrorResponse
 	if errors.As(err, &response) {
@@ -103,9 +101,12 @@ func transient(err error) bool {
 	if errors.As(err, &status) {
 		return retriedStatus(status.code)
 	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
 	var request *url.Error
-	return errors.As(err, &request) && !errors.Is(err, context.Canceled) &&
-		!errors.Is(err, context.DeadlineExceeded)
+	var network *net.OpError
+	return errors.As(err, &request) || errors.As(err, &network) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // retriedStatus reports whether an HTTP status is worth another attempt:
@@ -124,9 +125,14 @@ type statusError struct {
 
 func (err *statusError) Error() string { return err.action + ": " + err.status }
 
-func whileTransient(ctx context.Context, write func() error) error {
+// whileTransient repeats a registry transfer while it fails transiently.
+// The client's transport retries a request but cannot replay a streamed
+// request body or resume a response body it was reading, so an upload or a
+// payload download starts over here instead; every transfer is
+// content-addressed and verified, so repeating one is harmless.
+func whileTransient(ctx context.Context, transfer func() error) error {
 	for attempt := 0; ; attempt++ {
-		err := write()
+		err := transfer()
 		if !transient(err) || ctx.Err() != nil || attempt == registryPolicy.MaxRetry {
 			return err
 		}

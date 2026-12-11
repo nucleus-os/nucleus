@@ -83,6 +83,11 @@ type Env struct {
 type TestSelection struct {
 	Filters []string `json:"filters,omitempty"`
 	Skips   []string `json:"skips,omitempty"`
+	// Repetitions runs each selected test this many times in one process,
+	// stopping at the first failure. Above one it enters the lane's key like
+	// a filter, so a record of repeated passes never stands in for a single
+	// pass, nor the reverse.
+	Repetitions int `json:"repetitions,omitempty"`
 	// Trace is the directory a run records each lane's system trace in,
 	// named for the run so a traced run never reuses a passing record.
 	Trace string `json:"trace,omitempty"`

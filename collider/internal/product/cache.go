@@ -36,7 +36,9 @@ func materializeCached(ctx context.Context, source content.Fetcher, descriptor o
 	}
 	lease, err := cache.At(root).Use(ctx, descriptor.Digest.Encoded(),
 		func(blob string) bool { return verifyCachedBlob(blob, descriptor) == nil },
-		func(staging string) error { return Materialize(ctx, source, descriptor, staging) })
+		func(staging string) error {
+			return whileTransient(ctx, func() error { return Materialize(ctx, source, descriptor, staging) })
+		})
 	if err != nil {
 		return err
 	}
