@@ -54,6 +54,12 @@ included, before anything else proceeds.
    surfaces on whole output pixels, then views on their backing store's
    pixels, with every other fractional-scale defect it records.
 
+### Wayland server
+
+1. Complete the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md)
+   immediately after pixel alignment. Establish the wire and resource contracts
+   on the current server, then replace libwayland-server and qualify the desktop.
+
 ### macOS application host
 
 1. Complete Phase 6 of the
