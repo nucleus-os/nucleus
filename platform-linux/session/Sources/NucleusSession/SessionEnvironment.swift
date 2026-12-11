@@ -178,7 +178,8 @@ package struct SessionEnvironment {
             }
             for name in [
                 "WAYLAND_SOCKET", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
-                "DBUS_STARTER_ADDRESS", "DBUS_STARTER_BUS_TYPE", "PIPEWIRE_RUNTIME_DIR",
+                "AT_SPI_BUS_ADDRESS", "DBUS_STARTER_ADDRESS", "DBUS_STARTER_BUS_TYPE",
+                "PIPEWIRE_RUNTIME_DIR",
                 "PIPEWIRE_REMOTE", "PULSE_SERVER",
             ] {
                 variables[name] = .some(nil)
@@ -286,6 +287,11 @@ package struct SessionEnvironment {
         }
         guard bus == "unix:path=\(runtime)/bus" else {
             throw fail("DBUS_SESSION_BUS_ADDRESS is not the session's private bus: \(bus)")
+        }
+        guard environment["AT_SPI_BUS_ADDRESS"] == "unix:path=\(runtime)/at-spi-bus" else {
+            throw fail(
+                "AT_SPI_BUS_ADDRESS is not the session's accessibility bus: "
+                    + (environment["AT_SPI_BUS_ADDRESS"] ?? "unset"))
         }
 
         guard let display = environment["WAYLAND_DISPLAY"], !display.isEmpty else {

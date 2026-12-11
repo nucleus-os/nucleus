@@ -20,6 +20,7 @@ Nucleus's Wayland socket.
 | `DISPLAY` | XWayland manager | Set only after the XWayland display slot is reserved. |
 | `XAUTHORITY` | `nucleus session` | Cleared unless a future XWayland authority file is intentionally generated for the Nucleus session. |
 | `DBUS_SESSION_BUS_ADDRESS` | `nucleus session` | Points at the Nucleus-private session bus. Sharing the parent user bus breaks the session-isolation invariant. |
+| `AT_SPI_BUS_ADDRESS` | `nucleus session` | Points at the session's accessibility bus, `at-spi-bus` in its runtime directory. The session runs that bus with AT-SPI's own configuration and owns `org.a11y.Bus` and `org.a11y.Status` on its session bus, so the AT-SPI registry and every service the bus activates run inside the session. |
 | `DBUS_STARTER_ADDRESS` | `nucleus session` | Cleared for launched children unless a D-Bus activation child specifically needs it. |
 | `DBUS_STARTER_BUS_TYPE` | `nucleus session` | Cleared for launched children unless a D-Bus activation child specifically needs it. |
 | `XDG_CONFIG_HOME` | `nucleus session` | Points at the Nucleus app config root. |

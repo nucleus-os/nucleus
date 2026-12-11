@@ -31,6 +31,16 @@ the accessibility bus. It owns:
 - bounded disconnected-event buffering and reconnect registration;
 - one reactor-integrated bus connection per UI host.
 
+A Nucleus session owns its accessibility bus, as it owns its private session
+bus. `nucleus session` runs a `dbus-daemon` with AT-SPI's own bus
+configuration on `at-spi-bus` in the session's runtime directory, exports it as
+`AT_SPI_BUS_ADDRESS`, and answers `org.a11y.Bus` and `org.a11y.Status` on the
+session bus itself. The AT-SPI registry, which that bus activates, therefore
+runs inside the session with its environment. `at-spi-bus-launcher` is never
+activated: it prefers `dbus-broker`, which activates services as units of the
+user's systemd manager, outside the session, where the registry finds the
+login's own accessibility bus instead.
+
 The native shell installs `AtSPIBridge` and `AtSPIService` at its composition
 root. Export-model, wire-boundary, private-bus live, reconnect, malformed
 request, announcement, action, and teardown tests define the Linux contract.

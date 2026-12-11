@@ -255,6 +255,31 @@ private final class SupervisorFixture {
     }
 }
 
+/// Run `busctl` with `arguments`; its output, or a thrown description of
+/// its failure.
+private func busctl(_ arguments: [String]) throws -> String {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/busctl")
+    process.arguments = arguments
+    let output = Pipe()
+    let errors = Pipe()
+    process.standardOutput = output
+    process.standardError = errors
+    try process.run()
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    let errorText = String(
+        decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+        throw BusctlFailure(description: "busctl \(arguments.joined(separator: " ")): \(errorText)")
+    }
+    return text
+}
+
+private struct BusctlFailure: Error, CustomStringConvertible {
+    let description: String
+}
+
 private func waitForExit(_ process: Process, iterations: Int = 500) -> Bool {
     for _ in 0..<iterations {
         if !process.isRunning {
@@ -1027,6 +1052,47 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let missing = try fixture.runCLI(["msg", "launch", "nucleus-no-such-program"])
         #expect(missing.status != 0)
         #expect(missing.stderr.contains("is not on the session's PATH"), "\(missing.stderr)")
+    }
+
+    /// The session runs its own accessibility bus: `org.a11y.Bus` on the
+    /// session bus names it, and the AT-SPI registry it activates runs in the
+    /// session's cgroup, not as a unit of the user's systemd manager.
+    @Test func theAccessibilityBusAndItsRegistryRunInTheSession() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        #expect(fixture.waitForFile("shell-ready"))
+        let runtime = fixture.path("nucleus-\(fixture.sessionID)").path
+        let accessibilityBus = "unix:path=\(runtime)/at-spi-bus"
+
+        let address = try busctl([
+            "--address=unix:path=\(runtime)/bus", "call", "org.a11y.Bus", "/org/a11y/bus",
+            "org.a11y.Bus", "GetAddress",
+        ])
+        #expect(address == "s \"\(accessibilityBus)\"\n")
+        let enabled = try busctl([
+            "--address=unix:path=\(runtime)/bus", "get-property", "org.a11y.Bus",
+            "/org/a11y/bus", "org.a11y.Status", "IsEnabled",
+        ])
+        #expect(enabled == "b false\n")
+
+        // A call activates the registry; its process is the bus's child.
+        _ = try busctl([
+            "--address=\(accessibilityBus)", "call", "org.a11y.atspi.Registry",
+            "/org/a11y/atspi/registry", "org.freedesktop.DBus.Peer", "Ping",
+        ])
+        let owner = try busctl([
+            "--address=\(accessibilityBus)", "call", "org.freedesktop.DBus",
+            "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            "GetConnectionUnixProcessID", "s", "org.a11y.atspi.Registry",
+        ])
+        let fields = owner.split(whereSeparator: \.isWhitespace)
+        let registry = try #require(fields.count == 2 ? pid_t(fields[1]) : nil, "\(owner)")
+        let busDaemon = try fixture.announcedProcessID(after: "accessibility bus ready pid=")
+        let cgroup = try String(contentsOfFile: "/proc/\(registry)/cgroup", encoding: .utf8)
+        let busCgroup = try String(contentsOfFile: "/proc/\(busDaemon)/cgroup", encoding: .utf8)
+        #expect(cgroup == busCgroup, "registry in \(cgroup), bus in \(busCgroup)")
     }
 
     @Test func theSessionBusExitingEndsTheSession() throws {

@@ -1,13 +1,15 @@
 import Glibc
 import NucleusLinuxSessionC
 
-/// The session's private D-Bus daemon, which `nucleus session` starts before
-/// its children and stops after them.
+/// A D-Bus daemon of the session's, which `nucleus session` starts before its
+/// children and stops after them: the private session bus, and the
+/// accessibility bus.
 ///
-/// It listens on `bus` in the session's runtime directory, and every child
-/// inherits that address. The daemon runs in the session cgroup's `bus` leaf,
-/// and the supervisor ends it after the children it serves.
-final class SessionBus {
+/// It listens on an address in the session's runtime directory, which every
+/// child inherits. The daemon runs in the session cgroup's `bus` leaf, with
+/// the session's environment, so the services it activates run in the
+/// session; the supervisor ends it after the children it serves.
+final class BusDaemon {
     /// How long the daemon may take to start listening.
     private static let startupTimeoutMilliseconds: Int32 = 5_000
     private static let addressDescriptor: Int32 = 3
@@ -15,20 +17,21 @@ final class SessionBus {
     let processID: pid_t
     /// Readable once the daemon exits.
     let exitDescriptor: Int32
-    /// The address every child inherits as `DBUS_SESSION_BUS_ADDRESS`.
+    /// The address the daemon listens on.
     let address: String
     private var exited = false
 
-    /// Start the daemon in `cgroup`, a cgroup directory descriptor, with the
-    /// session configuration, or with `configFile`.
-    init(runtimeDirectory: String, cgroup: Int32, configFile: String?) throws {
-        let address = "unix:path=\(runtimeDirectory)/bus"
+    /// Start the daemon listening on `socket`, a path, in `cgroup`, a cgroup
+    /// directory descriptor, with the session configuration or with
+    /// `configFile`.
+    init(socket: String, cgroup: Int32, configFile: String?) throws {
+        let address = "unix:path=\(socket)"
         var addressPipe: [Int32] = [-1, -1]
         guard unsafe pipe(&addressPipe) == 0,
             fcntl(addressPipe[0], F_SETFD, FD_CLOEXEC) == 0,
             fcntl(addressPipe[1], F_SETFD, FD_CLOEXEC) == 0
         else {
-            throw SessionBusFailure("creating the bus address pipe failed: errno \(errno)")
+            throw BusDaemonFailure("creating the bus address pipe failed: errno \(errno)")
         }
         defer { _ = close(addressPipe[0]) }
 
@@ -54,7 +57,7 @@ final class SessionBus {
             &attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
         guard unsafe nucleus_session_spawnattr_setcgroup(&attributes, cgroup) == 0 else {
             _ = close(addressPipe[1])
-            throw SessionBusFailure("placing dbus-daemon in its cgroup failed")
+            throw BusDaemonFailure("placing dbus-daemon in its cgroup failed")
         }
 
         let arguments = [
@@ -73,7 +76,7 @@ final class SessionBus {
         }
         _ = close(addressPipe[1])
         guard spawned == 0 else {
-            throw SessionBusFailure("starting dbus-daemon failed: errno \(spawned)")
+            throw BusDaemonFailure("starting dbus-daemon failed: errno \(spawned)")
         }
         self.processID = nucleus_session_pidfd_getpid(exitDescriptor)
         self.exitDescriptor = exitDescriptor
@@ -86,7 +89,7 @@ final class SessionBus {
         let count = ready > 0 ? unsafe read(addressPipe[0], &printed, printed.count) : 0
         guard count > 0 else {
             terminate()
-            throw SessionBusFailure(
+            throw BusDaemonFailure(
                 ready == 0
                     ? "dbus-daemon did not start listening within its startup deadline"
                     : "dbus-daemon exited before listening")
@@ -117,7 +120,7 @@ final class SessionBus {
     }
 }
 
-struct SessionBusFailure: Error, CustomStringConvertible {
+struct BusDaemonFailure: Error, CustomStringConvertible {
     let description: String
 
     init(_ description: String) {

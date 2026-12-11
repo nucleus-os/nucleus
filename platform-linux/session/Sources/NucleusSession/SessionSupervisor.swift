@@ -219,7 +219,8 @@ package final class SessionSupervisor {
     private let environment: SessionEnvironment
     /// The session's cgroup, whose leaves hold the session's roles.
     private let cgroup: SessionCgroup
-    private var bus: SessionBus?
+    private var bus: BusDaemon?
+    private var accessibility: AccessibilityBus?
     private let statusPublisher: SessionStatusPublisher
     private let signalDescriptor: Int32
     private let reactor: LinuxHostReactor
@@ -273,8 +274,8 @@ package final class SessionSupervisor {
     private func supervise() async -> Int32 {
         var children: [SupervisedChild] = []
         do {
-            let bus = try SessionBus(
-                runtimeDirectory: environment.runtimeDirectory,
+            let bus = try BusDaemon(
+                socket: "\(environment.runtimeDirectory)/bus",
                 cgroup: cgroup.descriptor(.bus),
                 configFile: ProcessInfo.processInfo.environment["NUCLEUS_DBUS_SESSION_CONFIG"])
             self.bus = bus
@@ -282,6 +283,11 @@ package final class SessionSupervisor {
                 throw SupervisorFailure.system("exporting the session bus address", errno)
             }
             log("session bus ready pid=\(bus.processID)")
+            let accessibility = try AccessibilityBus(
+                runtimeDirectory: environment.runtimeDirectory,
+                cgroup: cgroup.descriptor(.bus), sessionBus: bus.address)
+            self.accessibility = accessibility
+            log("accessibility bus ready pid=\(accessibility.daemon.processID)")
             let renderConfigurationPair = try SessionChannel.socketPair()
             let shellConfigurationPair = try SessionChannel.socketPair()
             let renderControlPair = try SessionChannel.socketPair()
@@ -888,12 +894,13 @@ package final class SessionSupervisor {
             if let deadline, now >= deadline { return .deadline }
             let hostInterests =
                 configurationHost.interests + (controlHost?.interests ?? [])
-                + [applications.interest()]
+                + [applications.interest()] + (accessibility?.interests() ?? [])
             let timeout = [
                 deadline.map { $0 - now },
                 configurationHost.wakeAfterNanoseconds,
                 controlHost?.wakeAfterNanoseconds,
                 applications.wakeAfterNanoseconds,
+                accessibility?.wakeAfterNanoseconds,
             ].compactMap { $0 }.min()
             let batch: LinuxReactorBatch
             do {
@@ -904,7 +911,9 @@ package final class SessionSupervisor {
                 throw SupervisorFailure.system("session wait: \(error)", EIO)
             }
             for event in batch.events {
-                if !configurationHost.handle(event), !applications.handle(event) {
+                if !configurationHost.handle(event), !applications.handle(event),
+                    accessibility?.handle(event) != true
+                {
                     controlHost?.handle(event)
                 }
             }
@@ -1058,6 +1067,7 @@ package final class SessionSupervisor {
         // Applications end before the compositor they draw to.
         applications.stopAll()
         await terminate(children)
+        accessibility?.terminate()
         bus?.terminate()
     }
 

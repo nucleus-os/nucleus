@@ -14,17 +14,18 @@ extension SessionTests {
     @Suite(.kmsTier)
     struct SessionEnvironmentTests {
         /// Before anything is launched, the supervisor's children are the
-        /// session bus, the compositor, and the shell, and no other Nucleus
-        /// program runs; the session bus starts the services asked of it.
-        @Test func theSupervisorRunsTheBusTheCompositorAndTheShell() async throws {
+        /// session bus, the accessibility bus, the compositor, and the shell,
+        /// and no other Nucleus program runs; each bus starts the services
+        /// asked of it.
+        @Test func theSupervisorRunsTheBusesTheCompositorAndTheShell() async throws {
             try await TestSession.run { session in
                 let supervisor = try #require(session.processID(of: "nucleus"))
                 // The seat tier's unit logs in through PAM, whose session
                 // keeper systemd forks beside the program it runs.
                 let children = Self.children(of: supervisor).filter { $0.name != "(sd-pam)" }
                 #expect(
-                    Set(children.map(\.name)) == ["dbus-daemon", "NucleusComposit", "NucleusShell"]
-                        && children.count == 3,
+                    children.map(\.name).sorted()
+                        == ["NucleusComposit", "NucleusShell", "dbus-daemon", "dbus-daemon"],
                     "the supervisor's children: \(children)")
                 let others = session.sessionProcesses.filter {
                     $0 != supervisor && !children.map(\.pid).contains($0)
