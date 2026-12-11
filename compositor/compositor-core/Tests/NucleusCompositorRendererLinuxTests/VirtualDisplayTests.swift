@@ -109,4 +109,139 @@ import Testing
         }
         #expect(retired == .complete, "the virtual display's output did not retire")
     }
+
+    /// vkms's default device, whose planes carry color pipelines, converts a
+    /// frame on its primary plane as the final pass would: a frame of known
+    /// sRGB colors, committed again with the solved night-light conversion,
+    /// writes back the composed values within one code. The renderer gives
+    /// the device eight-bit frames, too shallow for it to convert the
+    /// renderer's compositions itself, so the test commits the solution.
+    @Test func gpuDRM_aPlaneColorPipelineConvertsAsTheFinalPassDoes() throws {
+        let renderNode = try requireProvisionedDrmRenderNode()
+        let cards =
+            (try? FileManager.default.contentsOfDirectory(
+                atPath: "/sys/devices/faux/vkms/drm")) ?? []
+        let card = try requireValue(
+            cards.first { $0.hasPrefix("card") },
+            "vkms has no default device; tools/session-testing/install loads it with one")
+        let displayNode = "/dev/dri/\(card)"
+        let resourceHost = SwiftResourceHost()
+        let renderer = try requireValue(
+            CompositorRenderer.create(
+                renderNode: renderNode, enableValidation: true,
+                store: RetainedTreeStore(resourceHost: resourceHost),
+                resourceHost: resourceHost, asyncRenderWakeSink: RendererTestWakeSink()),
+            "no renderer on \(renderNode)")
+        let displayFd = displayNode.withCString { unsafe open($0, O_RDWR | O_CLOEXEC) }
+        try requireTrue(displayFd >= 0, "could not open \(displayNode)")
+        let presenter = try DRMScanoutPresenter.create(
+            renderer: renderer, renderPath: renderNode, displayFd: displayFd,
+            displayPath: displayNode, close: { _ = Glibc.close($0) })
+        let proposal = try requireValue(
+            presenter.proposeConnectedOutputTopology(), "the virtual display proposed no topology")
+        let output = try requireValue(proposal.outputs.first, "the virtual display has no output")
+        let width = Float(output.preferredMode.pixelWidth)
+        let height = Float(output.preferredMode.pixelHeight)
+        try presenter.applyProposedOutput(
+            output, mode: .listed(output.preferredMode), logicalX: 0, logicalY: 0,
+            logicalWidth: Double(width),
+            logicalHeight: Double(height), fractionalScale: 1, color: .sRGBDefault)
+        presenter.commitProposedTopology(
+            generation: proposal.generation, appliedOutputIDs: [output.id])
+        let binding = try requireValue(presenter.bindings[output.id], "the output did not bind")
+        let pipelines = try requireValue(
+            binding.drm.colorPipelines, "vkms's default device lists no color pipelines")
+
+        // White, an orange, and a dark blue: each channel high, middle, and low.
+        let colors: [(Float, Float, Float)] = [(1, 1, 1), (0.88, 0.56, 0.19), (0.1, 0.2, 0.45)]
+        var transaction = Transaction(contextId: compositorContextId)
+        for (index, color) in colors.enumerated() {
+            var layer = LayerCreated(
+                nodeId: UInt64(index + 1), kind: .container,
+                position: Point2D(x: Float(index) * width / 3, y: 0),
+                anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: width / 3, h: height))
+            layer.visualStyle = VisualStyle(
+                backgroundColor: Color(color.0, color.1, color.2, 1))
+            transaction.created.append(layer)
+            transaction.inserted.append(
+                LayerInserted(nodeId: UInt64(index + 1), parentId: 0, index: UInt32(index)))
+        }
+        guard case .success = renderer.store.ingest(transaction) else {
+            throw VulkanLaneTestFailure.requirement("the scene was rejected")
+        }
+
+        // Every slot of the ring holds the frame, read back unconverted.
+        func drain(_ until: () -> Bool) {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while !until(), ContinuousClock.now < deadline {
+                presenter.handleDrmEvents()
+                usleep(1_000)
+            }
+        }
+        var plain: WritebackFrame?
+        for _ in binding.slots {
+            var captured: WritebackFrame??
+            try requireTrue(
+                presenter.captureNextScannedOutFrame(outputID: output.id) {
+                    captured = .some($0)
+                }, "the virtual display has no writeback connector")
+            try requireTrue(
+                presenter.renderReadyOutputs(outputIDs: [output.id]), "the frame did not submit")
+            drain { captured != nil }
+            plain = try requireValue(captured ?? nil, "a frame was not written back")
+        }
+        drain { binding.drm.lifecycleState == .active }
+
+        // The same frame through the plane's pipeline, warmed by night light.
+        let nightLight = OutputColorPipeline(
+            color: .sRGBDefault, nightLightKelvin: 3000, targetBits: 8)
+        let conversion = try requireValue(
+            PlaneColorConversion(from: .sRGB, to: nightLight), "night light takes no plane")
+        let solution = try requireValue(
+            DrmColorSolver.solve(conversion, on: pipelines), "no pipeline takes night light")
+        var written: WritebackFrame??
+        let capture = try requireValue(
+            WritebackCapture.make(
+                gbm: presenter.gbm, device: presenter.drmDevice, width: binding.drm.width,
+                height: binding.drm.height
+            ) { written = .some($0) }, "no writeback buffer")
+        let slot = binding.slots[0]
+        let result = binding.drm.commitScanout(
+            retaining: slot, fbId: slot.fbId, requestedVrr: false, modeset: false,
+            writeback: DrmAtomicOutputState.WritebackRequest(
+                framebufferID: capture.framebuffer.id,
+                outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),
+            planeColor: solution)
+        try requireTrue(result == 0, "the kernel refused the pipeline: \(result)")
+        drain { capture.finishIfWritten() }
+        let converted = try requireValue(written ?? nil, "the converted frame was not written back")
+        let unconverted = try requireValue(plain, "no plain frame")
+
+        for (index, _) in colors.enumerated() {
+            let x = UInt32((Float(index) + 0.5) * width / 3)
+            let y = UInt32(height / 2)
+            let source = Self.channels(unconverted.rgb(x: x, y: y))
+            let expected = conversion.composed(
+                SIMD3(Double(source[0]), Double(source[1]), Double(source[2])) / 255)
+            let sent = Self.channels(converted.rgb(x: x, y: y))
+            let want = [expected.x, expected.y, expected.z].map { Int(($0 * 255).rounded()) }
+            #expect(
+                zip(sent, want).allSatisfy { abs($0 - $1) <= 1 },
+                "the plane sent \(sent) for \(source), the final pass \(want)")
+        }
+
+        drain { binding.drm.lifecycleState == .active }
+        var retired = presenter.prepareShutdown()
+        let shutdownDeadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while retired == .draining, ContinuousClock.now < shutdownDeadline {
+            presenter.handleDrmEvents()
+            usleep(1_000)
+            retired = presenter.prepareShutdown()
+        }
+        #expect(retired == .complete, "the virtual display's output did not retire")
+    }
+
+    private static func channels(_ rgb: UInt32) -> [Int] {
+        [Int(rgb >> 16 & 0xFF), Int(rgb >> 8 & 0xFF), Int(rgb & 0xFF)]
+    }
 }

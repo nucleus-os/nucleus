@@ -11,9 +11,12 @@ extension DRMScanoutPresenter: RendererPresenter {
     package func scanoutFormats(
         outputID: UInt64
     ) -> (device: UInt64, formats: [DmaBufFormatModifier])? {
-        // Only an output that shows some client space as it is offers its
-        // planes' layouts: a buffer in that space can go to its screen.
-        guard let plane = primaryPlaneFormats[outputID], core.outputScanoutSpace(outputID) != nil
+        // An output offers its planes' layouts when a buffer can go to its
+        // screen: it shows some client space as it is, or its primary plane
+        // converts.
+        guard let plane = primaryPlaneFormats[outputID],
+            core.outputScanoutSpace(outputID) != nil
+                || bindings[outputID]?.drm.colorPipelines != nil
         else { return nil }
         let formats = renderer.dmabufSupportedFormats().filter {
             plane.get($0.format)?.modifiers.contains($0.modifier) ?? false

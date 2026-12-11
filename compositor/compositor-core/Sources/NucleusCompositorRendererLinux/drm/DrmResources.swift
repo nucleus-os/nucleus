@@ -313,6 +313,7 @@ enum DrmObjectKind: UInt32 {
     case connector = 0xc0c0_c0c0  // DRM_MODE_OBJECT_CONNECTOR
     case crtc = 0xcccc_cccc  // DRM_MODE_OBJECT_CRTC
     case plane = 0xeeee_eeee  // DRM_MODE_OBJECT_PLANE
+    case colorop = 0xfafa_fafa  // DRM_MODE_OBJECT_COLOROP
 }
 
 enum DrmProperties {

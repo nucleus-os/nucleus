@@ -108,6 +108,16 @@ package struct ParametricCurve: Sendable, Hashable {
             g: 1 / power, a: 1 / alpha, b: (alpha - 1) / alpha, c: 1 / slope, d: slope * beta)
     }
 
+    /// The linear value `encoded` decodes to, mirrored through the origin.
+    package func decode(_ encoded: Float) -> Float {
+        let magnitude = abs(encoded)
+        let linear =
+            magnitude < d
+            ? c * magnitude + f
+            : Float(pow(Double(max(a * magnitude + b, 0)), Double(g))) + e
+        return encoded < 0 ? -linear : linear
+    }
+
     /// The same curve with its decoded values multiplied by `k`.
     package func scaled(by k: Float) -> ParametricCurve {
         guard k != 1 else { return self }

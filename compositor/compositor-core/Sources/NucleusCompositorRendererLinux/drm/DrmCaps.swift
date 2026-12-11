@@ -30,6 +30,7 @@ enum DrmCapabilities {
     static let clientCapUniversalPlanes: UInt64 = 1
     static let clientCapAtomic: UInt64 = 3
     static let clientCapWritebackConnectors: UInt64 = 5
+    static let clientCapPlaneColorPipeline: UInt64 = 7
 
     /// Read a device capability, or nil if the query failed.
     static func get(fd: Int32, capability: UInt64) -> UInt64? {
@@ -46,13 +47,16 @@ enum DrmCapabilities {
     /// Enable universal planes then atomic — the order the kernel requires
     /// (atomic implies universal planes). Returns true only if both succeed.
     /// Writeback connectors are enabled too where the device has them, so
-    /// outputs can bind them; topology discovery leaves them out.
+    /// outputs can bind them; topology discovery leaves them out. So are
+    /// plane color pipelines, which replace a plane's `COLOR_ENCODING` and
+    /// `COLOR_RANGE` where the driver has them.
     static func enableAtomicModesetting(fd: Int32) -> Bool {
         guard
             setClientCap(fd: fd, capability: clientCapUniversalPlanes)
                 && setClientCap(fd: fd, capability: clientCapAtomic)
         else { return false }
         setClientCap(fd: fd, capability: clientCapWritebackConnectors)
+        setClientCap(fd: fd, capability: clientCapPlaneColorPipeline)
         return true
     }
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install, as root, what Nucleus session tests need on a developer machine:
-# vkms loaded with no default device, the test seat's udev rule, the vkms
+# vkms loaded with its default device, the one whose planes carry the
+# kernel's color pipeline, which devices made through configfs lack; the
+# test seat's udev rule, which keeps every vkms device off seat0; the vkms
 # device helper and its unit templates, the seat-tier session unit template
 # and its launcher, and the polkit rule that lets USER start and stop those
 # templates.
@@ -9,14 +11,15 @@ set -euo pipefail
 user=${1:?usage: install USER}
 here=$(cd "$(dirname "$0")" && pwd)
 
-printf 'vkms\n' > /etc/modules-load.d/nucleus-vkms.conf
-printf 'options vkms create_default_dev=0 enable_writeback=1 enable_overlay=1 enable_cursor=1 enable_plane_pipeline=1\n' \
-	> /etc/modprobe.d/nucleus-vkms.conf
-modprobe vkms
-
+# The seat rule first, so no vkms device ever appears on seat0.
 rm -f /etc/udev/rules.d/70-nucleus-test-seat.rules
 sed "s/@USER@/$user/g" "$here/72-nucleus-test-seat.rules" > /etc/udev/rules.d/72-nucleus-test-seat.rules
 udevadm control --reload
+
+printf 'vkms\n' > /etc/modules-load.d/nucleus-vkms.conf
+printf 'options vkms create_default_dev=1 enable_writeback=1 enable_overlay=1 enable_cursor=1 enable_plane_pipeline=1\n' \
+	> /etc/modprobe.d/nucleus-vkms.conf
+modprobe vkms
 
 install -D -m 755 "$here/nucleus-vkms-device" /usr/local/libexec/nucleus-vkms-device
 install -m 644 "$here/nucleus-vkms@.service" /etc/systemd/system/nucleus-vkms@.service

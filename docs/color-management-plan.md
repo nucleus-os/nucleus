@@ -1,9 +1,11 @@
 # Color management plan
 
-Status: active. Phases 1 through 5 and 7 are complete, and Phase 6 is
-complete but for its comparison under KWin. Phase 8 is next; it builds on the
-output owner the
-[shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
+Status: complete. Its rules live in the
+[runtime architecture](nucleus-runtime-architecture.md#output-color) and the
+[graphics contract](nucleus-ui-graphics-contract.md#color-gradients-and-compositing).
+Phase 6's comparison under KWin, and a fullscreen Nucleus application's
+direct scanout on the seat tier, have not run; the runtime architecture's
+verification boundary records both.
 
 ## Invariant
 
@@ -581,9 +583,9 @@ Gate evidence:
   is `BT2020_RGB` with an ST 2084 infoframe carrying the panel's peak, on
   `AB30` scanout.
 
-## Phase 8 — Per-plane KMS color pipeline
+## Phase 8 — Per-plane KMS color pipeline (complete)
 
-Where the kernel's per-plane color pipeline (kernel 6.19 and later, with a
+Complete. Where the kernel's per-plane color pipeline (kernel 6.19 and later, with a
 driver that implements it) can express a conversion, program it instead of
 composing:
 
@@ -596,17 +598,99 @@ composing:
 Target the upstream interface only, never a vendor control. A pipeline
 missing a needed stage leaves the conversion in the shader.
 
-Gate: a DRM session capture proving the plane pipeline and the composited
-path produce the same values for each fixture, and direct scanout engaging
-for a P3 fullscreen client on a P3-capable pipeline. The `session-kms` color
-suite reads the same fixtures back through vkms's plane color pipeline.
-`gpu-drm`.
+### What the pipelines offer
 
-## Phase 9 — Durable documentation
+The compositor sets `DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE` and reads each
+plane's `COLOR_PIPELINE` choices and their chains of colorops:
 
-Move the working space, the conversion rule, the output color state, and the
-direct-scanout color rule into the graphics contract and the runtime
-architecture. Retire this plan.
+- **NVIDIA 620 (RTX 4070 Ti).** Each primary plane offers "NVIDIA Full": a
+  3×4 matrix, a PQ EOTF curve, a 1024-entry 1D LUT, a multiplier, a 3×4
+  matrix, then a fixed inverse PQ EOTF, a matrix, a 1024-entry 1D LUT, a
+  matrix, a fixed PQ EOTF, and a matrix. Every stage but the two fixed
+  curves can be bypassed. The fixed pair brackets the second LUT, so that
+  LUT, programmed as the fixed curves' inverses around a target function,
+  gives any per-channel function of the linear values the first matrix
+  writes. The blending space downstream sees the values the chain ends
+  with. The CRTC's own regamma is a vendor property and stays unused.
+- **vkms.** Only the module's default device carries pipelines; devices made
+  through configfs refuse the client cap. Each plane offers an sRGB EOTF
+  curve, two 3×4 matrices, and an inverse sRGB EOTF curve, and the device
+  has a writeback connector, which shows the values a pipeline produced.
+  The test seat loads the module with its default device. vkms renders
+  through another device's GPU and copies into its 8-bit linear buffers, so
+  it never scans a client buffer out and never offloads the final pass; its
+  pipeline is checked by committing a solved conversion over a known frame.
+
+### The conversion a plane takes
+
+A client buffer's conversion to an output is the final pass's steps for that
+buffer's space: decode its transfer function, one matrix from its primaries
+to the display's with Bradford adaptation, night light's gains, and the
+brightest-white scale, and encode with the display's transfer function or
+tone curves, the gamma ramp folded in. A plane takes it only when the
+shader's remaining steps have nothing to do:
+
+- every buffer color comes out of the matrix inside the unit cube: no entry
+  is negative, which the shader clips and a plane need not, and no row sums
+  past one, so no color needs the headroom fit, which scales a color by its
+  largest component. That holds for a buffer whose gamut lies inside the
+  display's, under night light or none. Night light balances white as a
+  display does, scaling each of the display's linear channels to the black
+  body's white, so it adds no negative entry;
+- the buffer is parametric, not an ICC profile, and the output has no LUT
+  profile.
+
+The plane does not dither, where the final pass dithers to the target's
+depth; the buffer's own depth already bounds the steps a converted gradient
+can show, so the difference stays within one code.
+
+A solver maps the three stages onto a pipeline in order: the decode onto the
+per-channel colorops before a matrix colorop, the matrix onto that colorop,
+and the encode onto the per-channel colorops after it. A per-channel segment
+expresses its function through a curve colorop whose type is that function,
+with every other colorop in the segment bypassed, or through its one 1D LUT,
+computed as the inverse of the fixed colorops after it, the function, and
+the inverse of the fixed colorops before it. A pipeline the solver cannot
+fill leaves the buffer composed.
+
+### Integration
+
+- **Discovery.** Each output's primary plane records its pipelines and
+  colorops, with their property and enum ids, at bring-up.
+- **Eligibility.** Direct scanout of a buffer in the output's scanout space
+  stays as it is; a buffer in another space is eligible when its conversion
+  qualifies and the solver fills a pipeline. The output offers its plane's
+  formats in dmabuf feedback when it can show some space directly or its
+  primary plane has a pipeline.
+- **Commit.** A scanout commit sets the plane's `COLOR_PIPELINE` and its
+  colorops' bypass, curve, matrix, and LUT values, the blobs made once per
+  conversion and kept while it holds. Every other commit sets
+  `COLOR_PIPELINE` to bypass.
+- **Final-pass offload** follows direct scanout: the composition then writes
+  sRGB-encoded values at ten bits or more straight into the scanout buffer,
+  allowed while every surface on the output is in sRGB, so its values stay
+  in the unit cube, and the primary plane's pipeline converts them.
+
+Gate, met: a reference evaluation of each solved pipeline, with its LUTs'
+interpolation and its matrices' fixed point, agrees with the final pass's
+reference within half a ten-bit code over an 18³ grid, for the NVIDIA and
+vkms chains, and fails with errors near 124 codes when the solver's LUT
+skips the fixed curves' inverses. On the GPU lane, vkms's default device,
+committed with the solved night-light conversion over a frame of known
+colors, writes back the final pass's values within one code. On the seat
+tier, with each display characterized by an sRGB, gamma 2.2 profile so the
+encoding needs a LUT, the RTX 4070 Ti, which has no writeback, takes the
+solved "NVIDIA Full" pipeline: a fullscreen kitty under night light scans
+out directly, and its primary plane converts the composition of the
+10-bit AB30 scanout. The NVIDIA driver offers no 16-bit unsigned render
+target, so an 8-bit-only display device keeps the conversion in the shader.
+
+## Phase 9 — Durable documentation (complete)
+
+The output color state, the final pass, scanout depth, the direct-scanout
+color rule with the plane pipeline, client descriptions, and capture live in
+the runtime architecture's output color section; the working space stays in
+the graphics contract.
 
 ## Relationship to other plans
 

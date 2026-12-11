@@ -81,14 +81,45 @@ extension DRMScanoutPresenter {
         guard let candidate = scanoutCandidates[outputID],
             let formats = primaryPlaneFormats[outputID]
         else { return nil }
-        // A buffer goes to the screen as it is only in the space the output
-        // shows as it is.
-        guard
-            let space = core.outputScanoutSpace(outputID),
-            space == core.clientSurfaceColorSpace(candidate.rootIOSurfaceID)
-        else { return .blockedOutput(.colorConversion) }
-        return candidate.evaluate(
-            primaryPlaneFormats: formats)
+        // A buffer goes to the screen as it is in the space the output shows
+        // as it is, and converted where the primary plane's color pipeline
+        // can take its conversion.
+        let space = core.clientSurfaceColorSpace(candidate.rootIOSurfaceID)
+        var planeColor: DrmPlaneColorSolution?
+        if core.outputScanoutSpace(outputID) != space {
+            guard let solution = planeColorSolution(outputID, space) else {
+                return .blockedOutput(.colorConversion)
+            }
+            planeColor = solution
+        }
+        let eligibility = candidate.evaluate(primaryPlaneFormats: formats)
+        guard case .eligible(let iosurfaceID, _) = eligibility else { return eligibility }
+        return .eligible(rootIOSurfaceID: iosurfaceID, planeColor: planeColor)
+    }
+
+    /// What `outputID`'s primary plane converts a buffer in `space` with;
+    /// nil when its pipelines cannot. Solved once per output, space, and
+    /// output color pipeline.
+    private func planeColorSolution(
+        _ outputID: UInt64, _ space: SurfaceColorSpace
+    ) -> DrmPlaneColorSolution? {
+        guard let planes = bindings[outputID]?.drm.colorPipelines,
+            let pipeline = core.colorPipeline(outputID: outputID)
+        else { return nil }
+        if let known = planeColorSolutions[outputID]?[space], known.pipeline == pipeline {
+            return known.solution
+        }
+        let conversion = PlaneColorConversion(from: space, to: pipeline)
+        let solution = conversion.flatMap { DrmColorSolver.solve($0, on: planes) }
+        planeColorSolutions[outputID, default: [:]][space] = (pipeline, solution)
+        logScanout(
+            "output \(outputID): "
+                + (solution.map { "pipeline \($0.pipeline) converts \(space)" }
+                    ?? (conversion == nil
+                        ? "no plane takes \(space): it leaves the display's unit cube"
+                        : "no pipeline of \(planes.pipelines.map(\.name)) converts \(space)"))
+        )
+        return solution
     }
 
     package func setCursorImage(
@@ -259,6 +290,25 @@ extension DRMScanoutPresenter {
     /// state.
     package func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
 
+    /// The primary plane converts a composition in sRGB, written at ten bits
+    /// or more so its own steps stay finer than the display's, where its
+    /// color pipeline can take the conversion from sRGB.
+    package func convertsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool {
+        var solution: DrmPlaneColorSolution?
+        if contentRange == .standard, let binding = bindings[outputID],
+            binding.scanoutBitsPerComponent >= 10
+        {
+            solution = planeColorSolution(outputID, .sRGB)
+        }
+        compositionPlaneColors[outputID] = solution
+        if solution != nil, planeConvertedCompositions.insert(outputID).inserted {
+            rendererDrmLog.info("output \(outputID): the primary plane converts the composition")
+        } else if solution == nil, planeConvertedCompositions.remove(outputID) != nil {
+            rendererDrmLog.info("output \(outputID): the final pass converts the composition")
+        }
+        return solution != nil
+    }
+
     package func acquireTarget(
         _ outputID: UInt64
     ) -> VulkanFrameTarget? {
@@ -353,6 +403,7 @@ extension DRMScanoutPresenter {
         // the display still follows its cadence.
         let vrr = binding.drm.requestedVrr(
             clientFillsOutput: scanoutCandidates[outputID]?.clientFillsOutput ?? false)
+        let planeColor = compositionPlaneColors.removeValue(forKey: outputID)
         var result = binding.drm.commitScanout(
             retaining: SubmittedCompositeScanout(
                 slot: slot, sync: sync),
@@ -361,7 +412,8 @@ extension DRMScanoutPresenter {
             modeset: needsModeset,
             inFenceFd: sync.syncFd,
             cursor: cursor,
-            writeback: writeback)
+            writeback: writeback,
+            planeColor: planeColor)
         if result != 0, cursor != nil {
             result = binding.drm.commitScanout(
                 retaining: SubmittedCompositeScanout(
@@ -371,7 +423,8 @@ extension DRMScanoutPresenter {
                 modeset: needsModeset,
                 inFenceFd: sync.syncFd,
                 cursor: nil,
-                writeback: writeback)
+                writeback: writeback,
+                planeColor: planeColor)
             if result == 0 {
                 logScanout(
                     "output \(outputID): cursor-plane commit rejected; disabling hardware cursor")
@@ -424,7 +477,7 @@ extension DRMScanoutPresenter {
         guard backendState.admitsPresentation,
             let binding = bindings[outputID],
             binding.drm.lifecycleState.admitsScanoutCommit,
-            case .eligible(let iosurfaceID)? =
+            case .eligible(let iosurfaceID, let planeColor)? =
                 evaluateScanout(outputID),
             iosurfaceID != 0,
             renderer.hasExplicitRelease(iosurfaceID)
@@ -452,7 +505,8 @@ extension DRMScanoutPresenter {
             modeset: false,
             inFenceFd: acquireFenceFD,
             cursor: cursorCommitState(for: binding),
-            writeback: writebackRequest(outputID))
+            writeback: writebackRequest(outputID),
+            planeColor: planeColor)
         noteWritebackCommitted(outputID, accepted: result == 0)
         guard result == 0 else { return nil }
 

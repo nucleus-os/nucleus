@@ -12,15 +12,15 @@ extension SessionTests {
     @MainActor
     @Suite(.kmsTier)
     struct OutputsTests {
-        /// `Virtual-1` at its listed 60 Hz and scale 1; `Virtual-2` beside it
-        /// at a generated 75 Hz and scale 2. The pointer moves one logical
-        /// pixel per device unit.
+        /// The first connector at its listed 60 Hz and scale 1; the second
+        /// beside it at a generated 75 Hz and scale 2. The pointer moves one
+        /// logical pixel per device unit.
         private static let configuration = """
             {"config_version": 1,
              "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}},
              "outputs": [
-                {"name": "Virtual-1", "position": {"x": 0, "y": 0}},
-                {"name": "Virtual-2", "position": {"x": 1024, "y": 0}, "scale": 2,
+                {"name": "@CONNECTOR-1@", "position": {"x": 0, "y": 0}},
+                {"name": "@CONNECTOR-2@", "position": {"x": 1024, "y": 0}, "scale": 2,
                  "mode": {"width": 1024, "height": 768, "refresh": 75, "custom": true}}
              ]}
             """
@@ -39,7 +39,7 @@ extension SessionTests {
                 let (slow, fast) = try Self.outputs(of: session)
                 #expect(!slow.customMode)
                 #expect(abs(Int(slow.mode.refreshMillihertz) - 60_000) <= 100)
-                #expect(fast.customMode, "Virtual-2 runs \(fast.mode), not a custom mode")
+                #expect(fast.customMode, "\(fast.name) runs \(fast.mode), not a custom mode")
                 #expect(fast.mode.width == 1024 && fast.mode.height == 768)
                 #expect(fast.mode.refreshMillihertz == 74_900)
                 #expect(fast.modeError == nil, "\(fast.modeError ?? "")")
@@ -128,7 +128,7 @@ extension SessionTests {
                 try await Self.drag(window, onto: fast, in: session)
                 _ = try await Self.awaitDrawn(window, at: 2, in: session)
 
-                try await session.unplug(connector: Self.connectorIndex(of: fast))
+                try await session.unplug(connector: Self.connectorIndex(of: fast, in: session))
                 let rescued = try await session.awaitWindow(timeoutSeconds: 10) {
                     $0.id == window.id && $0.output == slow.id && !$0.animating
                         && $0.preferredScale == 1
@@ -148,7 +148,7 @@ extension SessionTests {
                 Self.expectPacing(
                     times, refreshNs: 1e12 / Double(slow.mode.refreshMillihertz), name: slow.name)
 
-                try await session.plug(connector: Self.connectorIndex(of: fast))
+                try await session.plug(connector: Self.connectorIndex(of: fast, in: session))
                 let deadline = Date().addingTimeInterval(10)
                 while try session.outputs().count < 2, Date() < deadline {
                     try await Task.sleep(for: .milliseconds(50))
@@ -160,27 +160,30 @@ extension SessionTests {
 
         // MARK: Helpers
 
-        /// The session's two outputs: `Virtual-1`, then `Virtual-2`.
+        /// The session's two outputs: its first connector, then its second.
         private static func outputs(
             of session: TestSession
         ) throws -> (slow: ControlOutput, fast: ControlOutput) {
             let outputs = try session.outputs()
-            guard let slow = outputs.first(where: { $0.name == "Virtual-1" }),
-                let fast = outputs.first(where: { $0.name == "Virtual-2" })
+            let names = session.connectorNames
+            guard names.count == 2,
+                let slow = outputs.first(where: { $0.name == names[0] }),
+                let fast = outputs.first(where: { $0.name == names[1] })
             else {
                 throw TestSessionFailure(
-                    "the session's outputs are \(outputs.map(\.name)), not Virtual-1 and Virtual-2")
+                    "the session's outputs are \(outputs.map(\.name)), not \(names)")
             }
             return (slow, fast)
         }
 
-        /// The vkms connector index showing `output`: `Virtual-N` is connector
-        /// N − 1.
-        private static func connectorIndex(of output: ControlOutput) throws -> Int {
-            guard let number = Int(output.name.dropFirst("Virtual-".count)), number >= 1 else {
-                throw TestSessionFailure("\(output.name) names no vkms connector")
+        /// The vkms connector index showing `output`.
+        private static func connectorIndex(
+            of output: ControlOutput, in session: TestSession
+        ) throws -> Int {
+            guard let index = session.connectorNames.firstIndex(of: output.name) else {
+                throw TestSessionFailure("\(output.name) names no connector of the session's")
             }
-            return number - 1
+            return index
         }
 
         /// Drag `window` by its titlebar to the right until it lies wholly on

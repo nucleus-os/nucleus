@@ -139,6 +139,17 @@ internal import VulkanC
     /// Last logged decision string per output, so the per-frame evaluation logs only
     /// on a transition (eligible ↔ a specific block reason), not every vblank.
     var lastScanoutDecision: [UInt64: String] = [:]
+    /// What each output's primary plane converts the composition it presents
+    /// next with, where it takes the final pass's place.
+    var compositionPlaneColors: [UInt64: DrmPlaneColorSolution] = [:]
+    /// The outputs whose last frame the primary plane converted.
+    var planeConvertedCompositions: Set<UInt64> = []
+    /// What each output's primary plane converts each buffer space with,
+    /// and the output color pipeline it was solved for.
+    var planeColorSolutions:
+        [UInt64:
+            [SurfaceColorSpace: (pipeline: OutputColorPipeline, solution: DrmPlaneColorSolution?)]] =
+            [:]
     var scanoutEligibilityChangeCount: UInt64 = 0
 
     // Hardware cursor plane. The compositor-global cursor image (retained

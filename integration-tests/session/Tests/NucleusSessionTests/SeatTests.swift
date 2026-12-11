@@ -127,8 +127,9 @@ extension SessionTests {
 
         /// A fullscreen kitty allocates from its surface's scanout tranche, and
         /// its output scans its buffers out without composing them, when the
-        /// output shows sRGB as it is; on a display whose characterization
-        /// needs the final pass, the decision names the conversion instead.
+        /// output shows sRGB as it is or its primary plane converts; on a
+        /// display that needs the final pass, the decision names the
+        /// conversion instead.
         @Test func aFullscreenKittyScansOutDirectly() async throws {
             try await TestSession.run { session in
                 let kitty = try Kitty.launch(
@@ -145,8 +146,12 @@ extension SessionTests {
                 let attached = session.log.split(separator: "\n").first {
                     $0.contains("[renderer-drm]") && $0.contains(": attached ")
                 }
-                if attached.map({ Self.fields(of: String($0))["preserves_srgb"] }) == "false" {
-                    #expect(!scanning, "\(output) scanned out sRGB on a display that converts it")
+                // A display that converts sRGB scans kitty out where its
+                // primary plane converts; otherwise the decision names the
+                // conversion.
+                if attached.map({ Self.fields(of: String($0))["preserves_srgb"] }) == "false",
+                    !scanning
+                {
                     #expect(
                         session.log.contains("output:color conversion"),
                         "no color-conversion block: \(Self.scanoutLines(session.log))")
@@ -156,6 +161,43 @@ extension SessionTests {
                     scanning,
                     "\(output) composed kitty's frames instead of scanning them out: \(String(describing: frames))\n\(Self.scanoutLines(session.log))\nkitty's graphics libraries: \(Self.graphicsLibraries(of: kitty.processID))\n\(kitty.report)"
                 )
+            }
+        }
+
+        /// Under night light a fullscreen kitty still scans out directly: the
+        /// primary plane's color pipeline warms it. Each connected display is
+        /// characterized by an sRGB profile with gamma 2.2, so night light is
+        /// a scale of each channel and the encoding needs the pipeline's LUT,
+        /// whatever its EDID reports. Without writeback on this GPU, the
+        /// values are the GPU lane's to check on vkms; this checks the driver
+        /// takes the pipeline the solver programs.
+        @Test func underNightLightAFullscreenKittyScansOutThroughThePlane() async throws {
+            let profile = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-srgb-\(getpid()).icc")
+            try Data(DisplayProfile.sRGB.bytes).write(to: profile)
+            defer { try? FileManager.default.removeItem(at: profile) }
+            let outputs = Self.connectedConnectors().map {
+                #"{"name": "\#($0)", "color_profile": "\#(profile.path)"}"#
+            }
+            try await TestSession.run(
+                configuration: #"""
+                    {"night_light": {"enabled": true, "temperature": 3000},
+                     "outputs": [\#(outputs.joined(separator: ", "))]}
+                    """#
+            ) { session in
+                _ = try Kitty.launch(
+                    in: session, title: "seat-plane-color", command: Self.busyShell(every: 0.02),
+                    options: Self.everyFrame, startAs: "fullscreen")
+                let window = try await session.awaitWindow {
+                    $0.title == "seat-plane-color" && $0.fullscreen && !$0.animating
+                }
+                let output = try #require(window.output)
+                let scanning = try await Self.await(seconds: 5) {
+                    try session.frames().first { $0.output == output }?.directScanout == true
+                }
+                #expect(
+                    scanning,
+                    "\(output) composed kitty under night light: \(Self.scanoutLines(session.log))")
             }
         }
 

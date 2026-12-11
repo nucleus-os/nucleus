@@ -403,8 +403,8 @@ session in its delegated unit on its logind session, both supervision
 tests, and kitty plain and blurred presenting at every refresh through
 moves and resizes. The developer machine checks document is removed: the
 seat and KMS suites cover its checks, `collider run` from a VT closed the
-frameworks plan's, and a fullscreen Nucleus application's scanout is the
-[color management plan](color-management-plan.md)'s open item.
+frameworks plan's, and a fullscreen Nucleus application's scanout is an open check in the
+[runtime architecture](nucleus-runtime-architecture.md#verification-boundary).
 
 ## Phase 7: Motion judged frame by frame
 

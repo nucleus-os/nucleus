@@ -47,6 +47,13 @@ package protocol PresentationBackend: AnyObject {
     /// a target that holds it.
     func prepareTarget(_ outputID: UInt64, contentRange: ContentRange)
 
+    /// Whether the display converts `outputID`'s next frame, composed of
+    /// `contentRange`'s colors in sRGB, so the core records it without the
+    /// output's final pass. The core asks before every frame its final pass
+    /// would convert; a backend that answers true converts the frame it
+    /// presents next.
+    func convertsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool
+
     /// Acquire the GPU image the core records this frame into for `outputID`
     /// (advancing the scanout ring or acquiring the next swapchain image). Returns
     /// nil when no image is available this turn (the core skips the output). The
@@ -100,4 +107,10 @@ extension PresentationBackend {
     /// Default: never direct-scanout. The DRM backend overrides this; the WSI/Android
     /// backend always composites.
     package func tryDirectScanout(_ outputID: UInt64) -> UInt64? { nil }
+
+    /// Default: the final pass converts every frame. The DRM backend
+    /// overrides this where its primary plane's color pipeline can.
+    package func convertsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool {
+        false
+    }
 }

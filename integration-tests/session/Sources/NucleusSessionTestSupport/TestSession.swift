@@ -67,6 +67,11 @@ package final class TestSession {
 
     private let runtime: String
     private let connectors: Int
+    /// The names of the virtual display's connectors, in the device's order;
+    /// empty on the seat tier. The kernel numbers connectors of one type
+    /// across every device, so a session's first connector need not be
+    /// `Virtual-1`. A configuration names them `@CONNECTOR-1@` onward.
+    package private(set) var connectorNames: [String] = []
     private let directory: URL
     private let sessionID: String
     private let supervisor: Supervisor
@@ -144,11 +149,13 @@ package final class TestSession {
                 at: directory.appendingPathComponent(path), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
         }
-        if let configuration {
-            let file = directory.appendingPathComponent("state/config/nucleus/config.json")
+        let configurationFile = directory.appendingPathComponent(
+            "state/config/nucleus/config.json")
+        func write(_ configuration: String) throws {
             try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(configuration.utf8).write(to: file)
+                at: configurationFile.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
+            try Data(configuration.utf8).write(to: configurationFile)
         }
         client = ControlClient(
             path: directory.appendingPathComponent("nucleus-\(sessionID)/control.sock").path)
@@ -178,6 +185,14 @@ package final class TestSession {
             // finds devices present at login: a sandboxed lane hears no udev
             // announcement of a device added later.
             let displayNode = try await Self.startVirtualDisplay(connectors: connectors)
+            connectorNames = Self.connectorNames(of: displayNode)
+            if var configuration {
+                for (index, name) in connectorNames.enumerated() {
+                    configuration = configuration.replacingOccurrences(
+                        of: "@CONNECTOR-\(index + 1)@", with: name)
+                }
+                try write(configuration)
+            }
             guard let keyboard = TestSeatInputDevice.keyboard(),
                 let pointer = TestSeatInputDevice.pointer()
             else {
@@ -201,6 +216,7 @@ package final class TestSession {
                     environment: variables,
                     log: directory.appendingPathComponent("session.log")))
         case .seat:
+            if let configuration { try write(configuration) }
             arguments += [
                 "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
             ]
@@ -709,6 +725,20 @@ package final class TestSession {
     /// The configfs device the unit builds.
     package static func virtualDisplayExists(connectors: Int) -> Bool {
         FileManager.default.fileExists(atPath: "/sys/kernel/config/vkms/nucleus-test-\(connectors)")
+    }
+
+    /// The connectors of the device at `node`, but its writeback ones, in
+    /// the kernel's numbering.
+    private static func connectorNames(of node: String) -> [String] {
+        let card = (node as NSString).lastPathComponent
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: "/sys/class/drm")) ?? []
+        return entries.filter { $0.hasPrefix(card + "-") && !$0.contains("-Writeback-") }
+            .map { String($0.dropFirst(card.count + 1)) }
+            .sorted {
+                let a = Int($0.split(separator: "-").last ?? "") ?? 0
+                let b = Int($1.split(separator: "-").last ?? "") ?? 0
+                return a < b
+            }
     }
 
     private static func startVirtualDisplay(connectors: Int) async throws -> String {

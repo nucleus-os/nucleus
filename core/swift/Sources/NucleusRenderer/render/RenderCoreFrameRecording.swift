@@ -6,12 +6,18 @@ import Tracy
 /// One output's frame, planned before its target is acquired.
 package struct PlannedOutputFrame {
     package let outputID: UInt64
-    let frame: FrameDriver.PlannedFrame
+    private(set) var frame: FrameDriver.PlannedFrame
     let frameSerial: UInt64
     let treeSnapshotNs: UInt64
 
     /// The colors the frame draws, which its target must hold.
     package var contentRange: ContentRange { frame.contentRange }
+
+    /// Whether the output's final pass converts the frame.
+    package var convertsThroughFinalPass: Bool { frame.colorPipeline != nil }
+
+    /// Record the frame without the final pass: the display converts it.
+    mutating func leaveConversionToDisplay() { frame.colorPipeline = nil }
 }
 
 @MainActor
@@ -328,7 +334,7 @@ extension RenderCore {
                 continue
             }
             guard
-                let planned = planFrame(
+                var planned = planFrame(
                     outputID: outputID, forceFullDamage: invalidation.forceFullDamage)
             else {
                 restoreFrameCopies(copies, outputID: outputID)
@@ -355,6 +361,13 @@ extension RenderCore {
                     resourceGeneration: targetResourceGeneration)
                 acknowledgedUnchanged = true
                 continue
+            }
+            // The display converts the frame where it can, and the frame then
+            // composes in its own colors.
+            if planned.convertsThroughFinalPass,
+                backend.convertsComposition(outputID, contentRange: planned.contentRange)
+            {
+                planned.leaveConversionToDisplay()
             }
             // The backend prepares a target that holds the frame's colors
             // before acquiring it, so no frame presents clipped.

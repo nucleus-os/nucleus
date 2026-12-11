@@ -154,9 +154,41 @@ extension DRMScanoutPresenter {
                 + (color.hdr != nil
                     ? "hdr10 sdr_white=\(Int(color.luminance.referenceWhite)) " : "")
                 + "preserves_srgb=\(core.outputScanoutSpace(outputId)?.isSRGB == true) "
+                + "color_pipelines=\(drm.colorPipelines?.pipelines.map(\.name) ?? []) "
                 + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
                 + (scanoutFormat.copySourceModifiers.isEmpty
-                    ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))"))
+                    ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))")
+                + passedOver(
+                    scanoutFormat.format, plane: planeFormats,
+                    linkBitsPerComponent: drm.props.linkBitsPerComponent,
+                    hdr: color.hdr != nil, crossesDevices: scanoutAllocation.crossesDevices))
+    }
+
+    /// The preferred formats the output passed over for `chosen`, and which
+    /// side lacked each: the plane, the renderer's render targets, or its
+    /// linear copies.
+    private func passedOver(
+        _ chosen: UInt32, plane: FormatSet, linkBitsPerComponent: Int, hdr: Bool,
+        crossesDevices: Bool
+    ) -> String {
+        let preferred = scanoutFormatPreference(
+            linkBitsPerComponent: linkBitsPerComponent, hdr: hdr)
+        let skipped = preferred.prefix { $0 != chosen }.map { format -> String in
+            var lacking: [String] = []
+            if plane.get(format) == nil { lacking.append("plane") }
+            if !core.gpu.renderTargetDmaBufFormats.contains(where: { $0.format == format }) {
+                lacking.append("render")
+            }
+            if crossesDevices,
+                !core.gpu.copyDestinationDmaBufFormats.contains(where: {
+                    $0.format == format && $0.modifier == drmFormatModLinear
+                })
+            {
+                lacking.append("linear-copy")
+            }
+            return "\(drmFourccName(format)):\(lacking.joined(separator: "+"))"
+        }
+        return skipped.isEmpty ? "" : " passed_over=\(skipped.joined(separator: ","))"
     }
 
     private func makeScanoutSlot(
@@ -514,6 +546,9 @@ extension DRMScanoutPresenter {
         primaryPlaneFormats[outputID] = nil
         scanoutCandidates[outputID] = nil
         lastScanoutDecision[outputID] = nil
+        planeColorSolutions[outputID] = nil
+        compositionPlaneColors[outputID] = nil
+        planeConvertedCompositions.remove(outputID)
         cursorPresentDirty.remove(outputID)
         forcedPresentOutputIDs.remove(outputID)
         writebackRequests.removeValue(forKey: outputID)?.abandon()

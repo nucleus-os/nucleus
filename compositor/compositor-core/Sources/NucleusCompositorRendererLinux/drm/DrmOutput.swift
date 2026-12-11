@@ -35,6 +35,9 @@ enum DrmAtomicOutputState: Sendable, Equatable {
         /// The framebuffer the CRTC's writeback connector writes this frame
         /// into, and where the commit puts its out-fence.
         var writeback: WritebackRequest? = nil
+        /// What the primary plane's color pipeline converts the framebuffer
+        /// with; nil bypasses it.
+        var planeColor: DrmPlaneColorSolution? = nil
     }
 
     struct WritebackRequest: Sendable, Equatable {
@@ -111,6 +114,11 @@ final class DrmOutput {
     /// capture needs no modeset; nil when the device has none.
     let writeback: WritebackConnector?
     let cursorProps: CursorPlaneProps
+    /// The primary plane's color pipelines; nil when it has none.
+    let colorPipelines: DrmPlaneColorPipelines?
+    /// The blobs the current plane-color solution commits with, destroyed
+    /// before the device closes.
+    private var planeColorBlobs: DrmPlaneColorBlobs?
 
     var vrr: VrrState
     var recovery = RecoveryState()
@@ -150,6 +158,7 @@ final class DrmOutput {
         height: UInt32,
         props: AtomicProps,
         cursorProps: CursorPlaneProps = CursorPlaneProps(),
+        colorPipelines: DrmPlaneColorPipelines? = nil,
         writeback: WritebackConnector? = nil,
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
@@ -168,6 +177,7 @@ final class DrmOutput {
         self.height = height
         self.props = props
         self.cursorProps = cursorProps
+        self.colorPipelines = colorPipelines
         self.vrr = VrrState(capable: vrrCapable, adaptiveSync: adaptiveSync)
         self.flipToken = DrmPageFlipToken(onFlip: onPageFlip)
     }
@@ -179,6 +189,7 @@ final class DrmOutput {
         // Destroy the MODE_ID blob this output owns; sole owner, so no
         // double-free.
         if modeBlobId != 0 { _ = drmModeDestroyPropertyBlob(deviceFd, modeBlobId) }
+        planeColorBlobs?.release()
         if hdrMetadataBlobId != 0 {
             _ = drmModeDestroyPropertyBlob(deviceFd, hdrMetadataBlobId)
         }
@@ -217,6 +228,8 @@ final class DrmOutput {
             device: device, connectorId: connectorId, crtcId: crtcId, planeId: planeId,
             cursorPlaneId: cursorPlaneId, modeBlobId: modeBlobId, width: width, height: height,
             props: props, cursorProps: cursor,
+            colorPipelines: DrmColorPipelineDiscovery.discover(
+                fd: device.fileDescriptor, planeId: planeId),
             writeback: WritebackConnector.find(fd: device.fileDescriptor, crtcId: crtcId),
             vrrCapable: vrrCapable,
             adaptiveSync: adaptiveSync,
@@ -336,6 +349,10 @@ final class DrmOutput {
             builder.add(
                 objectId: planeId, propertyId: plane.crtcId,
                 value: 0, label: "plane.CRTC_ID")
+            if let colorPipelines {
+                _ = colorPipelines.add(
+                    nil, blobs: blobs(), plane: planeId, into: &builder)
+            }
             addCursorPlaneState(into: &builder, cursor: nil)
             if let writeback {
                 builder.add(
@@ -372,6 +389,14 @@ final class DrmOutput {
                 into: &builder,
                 fbId: active.framebufferID,
                 inFenceFd: active.inFenceFD)
+            if let colorPipelines {
+                guard
+                    colorPipelines.add(
+                        active.planeColor, blobs: blobs(), plane: planeId, into: &builder)
+                else { return false }
+            } else if active.planeColor != nil {
+                return false
+            }
             addCursorPlaneState(into: &builder, cursor: active.cursor)
             if let writeback {
                 builder.add(
@@ -402,6 +427,13 @@ final class DrmOutput {
                 label: "crtc.VRR_ENABLED")
         }
         return true
+    }
+
+    private func blobs() -> DrmPlaneColorBlobs {
+        if let planeColorBlobs { return planeColorBlobs }
+        let made = DrmPlaneColorBlobs(fd: deviceFd)
+        planeColorBlobs = made
+        return made
     }
 
     private func addOptionalAtomicProperty(
@@ -466,7 +498,8 @@ final class DrmOutput {
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
         inFenceFd: Int32 = -1,
         cursor: CursorCommitState? = nil,
-        writeback: DrmAtomicOutputState.WritebackRequest? = nil
+        writeback: DrmAtomicOutputState.WritebackRequest? = nil,
+        planeColor: DrmPlaneColorSolution? = nil
     ) -> Int32 {
         guard lifecycleState.admitsScanoutCommit else { return -EBUSY }
         guard var builder = AtomicRequestBuilder() else { return -22 }
@@ -478,7 +511,8 @@ final class DrmOutput {
                         inFenceFD: inFenceFd,
                         vrrEnabled: requestedVrr,
                         cursor: cursor,
-                        writeback: writeback)),
+                        writeback: writeback,
+                        planeColor: planeColor)),
                 into: &builder)
         else { return -EINVAL }
         if modeset,

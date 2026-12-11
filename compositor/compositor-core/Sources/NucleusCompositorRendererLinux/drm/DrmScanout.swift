@@ -291,8 +291,10 @@ package struct ScanoutCandidate: Sendable, Equatable {
 /// then the per-surface check. Internal — the backend logs decision transitions,
 /// promotes eligible buffers, and `@testable` tests assert it.
 enum ScanoutEligibility: Sendable, Equatable {
-    /// The root surface can scan out the primary plane; carries the buffer id.
-    case eligible(rootIOSurfaceID: UInt64)
+    /// The root surface can scan out the primary plane; carries the buffer id
+    /// and what the plane's color pipeline converts it with, nil when the
+    /// buffer is in the space the output shows as it is.
+    case eligible(rootIOSurfaceID: UInt64, planeColor: DrmPlaneColorSolution? = nil)
     /// The output is blocked by compositor state (lock, overlay, …).
     case blockedOutput(ScanoutBlockReason)
     /// The output is unblocked but the root surface can't scan out (geometry,

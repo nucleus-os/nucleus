@@ -45,17 +45,6 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Color
-
-Apple-tier color on desktop monitors builds on the compositor's output
-owner.
-
-1. The [color management plan](color-management-plan.md): tagged colors and
-   images, composition in extended sRGB, each output characterized from EDID
-   or an ICC profile and converted once in a final pass with dithering,
-   ten-bit scanout, Wayland color management, HDR output, and the per-plane
-   KMS color pipeline.
-
 ### macOS application host
 
 1. Complete Phase 6 of the
@@ -281,6 +270,10 @@ deferred Linux product delivery:
   complete; its rules live in the
   [runtime architecture](nucleus-runtime-architecture.md#session-testing) and
   [CI architecture](ci-architecture.md#session-testing).
+- The [color management plan](color-management-plan.md) is complete; its
+  rules live in the
+  [runtime architecture](nucleus-runtime-architecture.md#output-color) and the
+  [graphics contract](nucleus-ui-graphics-contract.md#color-gradients-and-compositing).
 
 ## Deferred product plans
 

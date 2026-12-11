@@ -208,6 +208,67 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
 
 Android application hosting uses an Android Vulkan swapchain. The Android desktop runtime exports broker-owned buffers to the compositor with explicit acquire/release synchronization. No supported path copies a full framebuffer through CPU memory each frame.
 
+### Output color
+
+Every color is tagged, converted once, and quantized once, at the edge of
+the display. Composition runs in the working space the
+[graphics contract](nucleus-ui-graphics-contract.md#color-gradients-and-compositing)
+defines, extended sRGB, and each output's final pass converts it to what the
+display shows. This is the macOS model as it shows on desktop monitors:
+ColorSync converts every window into each display's profile, and extended
+sRGB carries wide-gamut and EDR values.
+
+- **Characterized outputs.** Each output's `OutputState` carries its
+  `OutputColorState`: primaries and white, transfer function, luminance
+  range, link depth, and source. It comes from the EDID, parsed with
+  `libdisplay-info`, or from the configuration's `color_profile`, an ICC
+  profile characterized through `lcms2` and named by connector or by make,
+  model, and serial, which overrides the EDID. An output with no usable data
+  is sRGB at 80 cd/m², the state under which the final pass is the identity.
+  `outputs[].hdr` runs a display and connector that support HDR10 in BT.2020
+  and PQ with SDR white at `outputs[].sdr_white`, signaling `BT2020_RGB` and
+  an `HDR_OUTPUT_METADATA` infoframe; an output that cannot names why as its
+  HDR error and stays SDR. `nucleus msg outputs` reports each output's color.
+- **One final pass per output.** The compositor composes into an `RGBA16F`
+  accumulator, and one shader writes the scanout buffer from it: decode,
+  one matrix to the display's primaries with Bradford adaptation and night
+  light, fit the display's headroom keeping hue, encode with the display's
+  transfer function, tone curves, or a LUT profile's 33³ cube, apply the
+  `wlr-gamma-control` ramp, and dither with blue noise to the target's
+  depth. Night light balances white as a display does, scaling each of the
+  display's linear channels to a black body's white. `FinalPassParameters`'
+  CPU evaluation is the shader's reference. The CRTC's legacy `DEGAMMA_LUT`,
+  `CTM`, and `GAMMA_LUT` stay identity.
+- **Scanout depth follows the link.** `ABGR2101010` when the link carries
+  ten bits and plane and renderer share the layout, `XRGB8888` otherwise; a
+  connector's `max bpc` is set to its top. HDR10 scans out ten bits only.
+- **Exact or converted by the plane.** A client buffer scans out directly
+  when its color space is what the output scans out, or when the primary
+  plane's color pipeline performs its conversion. The compositor sets
+  `DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE` and reads each primary plane's
+  pipelines; a buffer's conversion is a decode, one matrix, and an encode,
+  and a plane takes it only when every buffer color stays inside the
+  display's unit cube and no step needs the shader. A solver maps the
+  stages onto a pipeline's curves, matrix, and LUTs, a LUT computed through
+  the inverses of the fixed curves around it; a pipeline it cannot fill
+  leaves the buffer composed. The same plane converts the composition
+  itself when the frame is all sRGB and the scanout carries ten bits or
+  more, and the final pass then writes sRGB values. Only the upstream
+  interface is used, never a vendor property.
+- **Clients describe their buffers.** `wp_color_manager_v1` version 3 and
+  `wp_color_representation_v1` tag each surface's buffers, latched with its
+  commit; an untagged surface is sRGB. Parametric descriptions decode with
+  reference white at one; ICC descriptions are read by skcms. Each output
+  publishes its description, and a surface's preferred description is that
+  of its output with the largest scale. Nucleus's window client follows the
+  preferred description when it is an SDR space the final pass encodes,
+  rendering through its own final pass so its buffers show unconverted, and
+  reads its display's headroom into `WindowScene.displayHeadroom`.
+- **Capture reads the working space.** A capture reads the composition
+  before the final pass, so it does not depend on the monitor's profile; a
+  writeback capture reads what the display is sent.
+  [DRM color debugging](drm-color-debugging.md) describes both.
+
 ### GPU pipelines
 
 No frame waits on a GPU pipeline compile:
@@ -686,5 +747,8 @@ workspace launcher derives the host environment and refreshes its release
 executable when the active checkout's Git/toolchain source fingerprint changes.
 Hardware qualification, device
 installation, compositor launch, and interactive sessions remain explicit
-user-run handoffs. Current execution plans and their dependency order are
+user-run handoffs. Two color checks have not run: a Nucleus
+application under KWin's color management, compared with the same
+application under Nucleus, which needs a KWin session; and a fullscreen
+Nucleus application scanning out directly on the seat tier. Current execution plans and their dependency order are
 indexed in [README.md](README.md).

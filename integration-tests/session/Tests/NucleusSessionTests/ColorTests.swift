@@ -51,12 +51,12 @@ extension SessionTests {
         @Test func aWideGamutBufferReachesTheDisplayConverted() async throws {
             let profile = FileManager.default.temporaryDirectory
                 .appendingPathComponent("nucleus-display-p3-\(getpid()).icc")
-            try Data(Self.displayP3Profile()).write(to: profile)
+            try Data(DisplayProfile.displayP3.bytes).write(to: profile)
             defer { try? FileManager.default.removeItem(at: profile) }
             let red = TestColor(red: 255, green: 0, blue: 0)
             try await TestSession.run(
                 configuration:
-                    #"{"outputs": [{"name": "Virtual-1", "color_profile": "\#(profile.path)"}]}"#,
+                    #"{"outputs": [{"name": "@CONNECTOR-1@", "color_profile": "\#(profile.path)"}]}"#,
                 wallpaper: .color(red)
             ) { session in
                 let output = try #require(try session.outputs().first { $0.enabled })
@@ -93,54 +93,6 @@ extension SessionTests {
             return toP3.map { row in
                 Int((pow(zip(row, linear).map(*).reduce(0, +), 1 / 2.2) * 255).rounded())
             }
-        }
-
-        /// A version 4 matrix/TRC display profile of a Display P3 panel with
-        /// gamma 2.2: D50-adapted colorants and the Bradford adaptation from
-        /// D65 that recovers the panel's white.
-        private static func displayP3Profile() -> [UInt8] {
-            func be32(_ v: UInt32) -> [UInt8] {
-                [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: v >> $0) }
-            }
-            func s15(_ v: Double) -> [UInt8] {
-                be32(UInt32(bitPattern: Int32((v * 65536).rounded())))
-            }
-            func xyz(_ x: Double, _ y: Double, _ z: Double) -> [UInt8] {
-                Array("XYZ ".utf8) + be32(0) + s15(x) + s15(y) + s15(z)
-            }
-            let curve = Array("curv".utf8) + be32(0) + be32(1) + [0x02, 0x33, 0, 0]  // 2.2
-            let chad =
-                Array("sf32".utf8) + be32(0)
-                + [
-                    1.0479298, 0.0229469, -0.0501923, 0.0296278, 0.9904344, -0.0170738,
-                    -0.0092430, 0.0150552, 0.7518743,
-                ].flatMap(s15)
-            let tags: [(String, [UInt8])] = [
-                ("rXYZ", xyz(0.5151, 0.2412, -0.0011)),
-                ("gXYZ", xyz(0.2919, 0.6922, 0.0419)),
-                ("bXYZ", xyz(0.1572, 0.0666, 0.7841)),
-                ("wtpt", xyz(0.9642, 1.0, 0.8249)),
-                ("chad", chad),
-                ("rTRC", curve), ("gTRC", curve), ("bTRC", curve),
-            ]
-            var table = be32(UInt32(tags.count))
-            var data: [UInt8] = []
-            var offset = 128 + 4 + 12 * tags.count
-            for (signature, payload) in tags {
-                table += Array(signature.utf8) + be32(UInt32(offset)) + be32(UInt32(payload.count))
-                data += payload
-                offset += payload.count
-            }
-            var header = [UInt8](repeating: 0, count: 128)
-            header.replaceSubrange(0..<4, with: be32(UInt32(offset)))
-            header[8] = 4
-            header[9] = 0x20
-            header.replaceSubrange(12..<16, with: Array("mntr".utf8))
-            header.replaceSubrange(16..<20, with: Array("RGB ".utf8))
-            header.replaceSubrange(20..<24, with: Array("XYZ ".utf8))
-            header.replaceSubrange(36..<40, with: Array("acsp".utf8))
-            header.replaceSubrange(68..<80, with: s15(0.9642) + s15(1.0) + s15(0.8249))
-            return header + table + data
         }
     }
 }

@@ -53,7 +53,9 @@ package struct OutputColorPipeline: Sendable, Hashable {
 ///
 /// 1. Decode extended sRGB to linear light, sign-preserving.
 /// 2. Convert to the display's primaries, adapting D65 to its white with
-///    Bradford, and night light's shift of white in linear light.
+///    Bradford; night light then scales each of the display's linear
+///    channels, balancing its white to the black body's, as a display's own
+///    white balance does, so no color gains a negative component.
 /// 3. Clip negative components to zero, and fit the display's headroom: a
 ///    color whose largest component passes the knee, three quarters of the
 ///    headroom and never below one, has that component rolled off
@@ -93,17 +95,17 @@ struct FinalPassParameters: Hashable {
     init(_ pipeline: OutputColorPipeline) {
         let color = pipeline.color
         let shift = pipeline.nightLightKelvin.map(ColorMath.nightLightShift) ?? .identity
-        let toDisplay: Matrix3
+        let sRGB = ColorMath.toXYZ(.sRGB)
+        let unshifted: Matrix3
         if let lut = color.lut {
-            // The cube takes sRGB values: night light shifts white within sRGB.
-            let sRGB = ColorMath.toXYZ(.sRGB)
-            toDisplay = sRGB.inverse * shift * sRGB
+            // The cube takes sRGB values: night light balances white within
+            // sRGB.
+            unshifted = .identity
             encoding = .cube(lut)
         } else {
-            toDisplay =
+            unshifted =
                 ColorMath.toXYZ(color.primaries).inverse
-                * ColorMath.bradford(from: Chromaticity.d65, to: color.primaries.white) * shift
-                * ColorMath.toXYZ(.sRGB)
+                * ColorMath.bradford(from: Chromaticity.d65, to: color.primaries.white) * sRGB
             switch color.transfer {
             case .sRGB: encoding = .sRGB
             case .gamma(let exponent): encoding = .gamma(Float(exponent))
@@ -116,6 +118,12 @@ struct FinalPassParameters: Hashable {
                 encoding = .toneCurves(Self.interleave(red, green, blue))
             }
         }
+        // Night light's gains are the display's linear values of the black
+        // body's white.
+        let gains =
+            (unshifted * sRGB.inverse * shift * sRGB).applied(to: SIMD3(1, 1, 1))
+            / unshifted.applied(to: SIMD3(1, 1, 1))
+        let toDisplay = Matrix3.diagonal(gains) * unshifted
         // Night light's white is the brightest the display shows.
         let white = toDisplay.applied(to: SIMD3(1, 1, 1))
         let brightest = max(white.x, white.y, white.z)
@@ -160,31 +168,37 @@ struct FinalPassParameters: Hashable {
         converted = converted.map { max($0, 0) }
         let largest = max(converted.x, converted.y, converted.z)
         if largest > knee { converted *= toneMapped(largest) / largest }
-        var encoded: SIMD3<Float>
+        if case .cube(let lut) = encoding {
+            let encoded = ColorMath.tetrahedral(lut, converted.map(ColorMath.encodeSRGB))
+            guard ramp != nil else { return encoded }
+            return SIMD3(
+                ramped(encoded.x, channel: 0), ramped(encoded.y, channel: 1),
+                ramped(encoded.z, channel: 2))
+        }
+        return SIMD3(
+            encode(converted.x, channel: 0), encode(converted.y, channel: 1),
+            encode(converted.z, channel: 2))
+    }
+
+    /// Steps 4 and 5 for one component of a display-linear color: its
+    /// encoding and the gamma ramp. Every encoding but a LUT profile's cube
+    /// is per channel.
+    func encode(_ value: Float, channel: Int) -> Float {
+        let encoded: Float
         switch encoding {
-        case .sRGB:
-            encoded = converted.map(ColorMath.encodeSRGB)
-        case .gamma(let exponent):
-            encoded = converted.map { ColorMath.power($0, 1 / exponent) }
-        case .perceptualQuantizer(let white):
-            encoded = converted.map { ColorMath.encodePQ($0 * white / 10_000) }
-        case .hybridLogGamma(let white):
-            encoded = converted.map { ColorMath.encodeHLG($0 * white / 1_000) }
-        case .toneCurves(let curves):
-            encoded = SIMD3(
-                Self.sample(curves, channel: 0, at: converted.x),
-                Self.sample(curves, channel: 1, at: converted.y),
-                Self.sample(curves, channel: 2, at: converted.z))
-        case .cube(let lut):
-            encoded = ColorMath.tetrahedral(lut, converted.map(ColorMath.encodeSRGB))
+        case .sRGB: encoded = ColorMath.encodeSRGB(value)
+        case .gamma(let exponent): encoded = ColorMath.power(value, 1 / exponent)
+        case .perceptualQuantizer(let white): encoded = ColorMath.encodePQ(value * white / 10_000)
+        case .hybridLogGamma(let white): encoded = ColorMath.encodeHLG(value * white / 1_000)
+        case .toneCurves(let curves): encoded = Self.sample(curves, channel: channel, at: value)
+        case .cube: preconditionFailure("a LUT profile's encoding is not per channel")
         }
-        if let ramp {
-            encoded = SIMD3(
-                Self.sample(ramp, channel: 0, at: encoded.x),
-                Self.sample(ramp, channel: 1, at: encoded.y),
-                Self.sample(ramp, channel: 2, at: encoded.z))
-        }
-        return encoded
+        return ramped(encoded, channel: channel)
+    }
+
+    private func ramped(_ value: Float, channel: Int) -> Float {
+        guard let ramp else { return value }
+        return Self.sample(ramp, channel: channel, at: value)
     }
 
     private static func interleave(_ red: [Float], _ green: [Float], _ blue: [Float]) -> [Float] {
