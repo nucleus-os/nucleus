@@ -14,10 +14,13 @@ import Glibc
 package struct AtSPIServiceError: Error, Sendable, Equatable {
     package var operation: String
     package var code: Int32
+    /// The bus error's name and message, when the bus replied with one.
+    package var detail: String?
 
-    package init(operation: String, code: Int32) {
+    package init(operation: String, code: Int32, detail: String? = nil) {
         self.operation = operation
         self.code = code
+        self.detail = detail
     }
 }
 
@@ -374,7 +377,8 @@ package final class AtSPIService: LinuxReactorSource {
         if let error = error as? DBusError {
             return AtSPIServiceError(
                 operation: operation,
-                code: error.systemCode ?? -EIO)
+                code: error.systemCode ?? -EIO,
+                detail: "\(error.name): \(error.message)")
         }
         return AtSPIServiceError(operation: operation, code: -EIO)
     }

@@ -194,7 +194,8 @@ extension ShellHost {
         adapter.diagnosticHandler = { failure, generation in
             Self.log.error(
                 "shell: AT-SPI generation \(generation) "
-                    + "\(failure.operation) failed (\(failure.code))")
+                    + "\(failure.operation) failed (\(failure.code))"
+                    + (failure.detail.map { ": \($0)" } ?? ""))
         }
         let bridge = AtSPIBridge(scene: scene, service: adapter)
         adapter.onAction = { [weak self, weak bridge] request in
