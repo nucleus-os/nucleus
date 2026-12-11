@@ -306,7 +306,8 @@ package enum ControlResponse: Codable, Equatable, Sendable {
     case binds(ControlBindingSnapshot)
     case windows([ControlWindow])
     case frames([ControlOutputFrames])
-    /// The `watch` stream started; events follow on the connection.
+    /// The `watch` stream started: the compositor streams for it, and every
+    /// session event from here on follows on the connection.
     case watching
     case event(ControlEvent)
     case capture(ControlCapture)

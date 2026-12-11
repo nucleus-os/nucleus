@@ -29,7 +29,11 @@ extension CompositorRuntime {
         }
         switch message {
         case .subscribe(let watch):
+            // Events made under the old subscription go first, so every
+            // event after the acknowledgement matches the new one.
+            publishControlEvents()
             desktop.observation.subscription = watch
+            sendControl(.subscribed(watch))
         case .request(let id, let request):
             answer(request, id: id)
         }
@@ -107,17 +111,23 @@ extension CompositorRuntime {
         let started: Bool
         switch capture.source {
         case .composited:
-            started = desktop.backend.captureComposited(outputID: output.rawValue) {
-                [weak self] pixels in
+            // The composition the output makes next, so the capture shows
+            // what the desktop held when it was asked for.
+            started = desktop.afterNextComposition(of: output.rawValue) { [weak self] in
                 guard let self else { return }
-                guard let pixels else { return self.respond(id, unavailable) }
-                self.deliverCapture(
-                    id: id,
-                    ControlCapture(
-                        output: output, source: .composited, width: UInt32(pixels.width),
-                        height: UInt32(pixels.height), stride: UInt32(pixels.width * 4),
-                        format: "ARGB8888"),
-                    pixels: pixels.pixels)
+                let reading = self.desktop.backend.captureComposited(outputID: output.rawValue) {
+                    [weak self] pixels in
+                    guard let self else { return }
+                    guard let pixels else { return self.respond(id, unavailable) }
+                    self.deliverCapture(
+                        id: id,
+                        ControlCapture(
+                            output: output, source: .composited, width: UInt32(pixels.width),
+                            height: UInt32(pixels.height), stride: UInt32(pixels.width * 4),
+                            format: "ARGB8888"),
+                        pixels: pixels.pixels)
+                }
+                if !reading { self.respond(id, unavailable) }
             }
         case .writeback:
             started = desktop.backend.captureScannedOut(outputID: output.rawValue) {

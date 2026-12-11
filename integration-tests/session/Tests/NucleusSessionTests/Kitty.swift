@@ -1,0 +1,58 @@
+import Foundation
+import Glibc
+import NucleusSessionTestSupport
+import Testing
+
+/// kitty, the terminal the Linux role installs, drawn in two flat colors so
+/// a capture shows where its content is: its body in `body`, and a tab bar
+/// along its bottom edge in `tabBar`.
+@MainActor
+enum Kitty {
+    static let executable = "/usr/bin/kitty"
+    static let body = TestColor(red: 0xE0, green: 0x90, blue: 0x30)
+    static let tabBar = TestColor(red: 0x30, green: 0xE0, blue: 0x90)
+
+    /// How far `color` is from `body` toward `tabBar`, 0 to 1, when it is
+    /// one of the two or a blend of them; nil for any other color.
+    static func tabBarWeight(_ color: TestColor) -> Double? {
+        let from = [Double(body.red), Double(body.green), Double(body.blue)]
+        let to = [Double(tabBar.red), Double(tabBar.green), Double(tabBar.blue)]
+        let value = [Double(color.red), Double(color.green), Double(color.blue)]
+        let axis = zip(to, from).map { $0 - $1 }
+        let length = axis.reduce(0) { $0 + $1 * $1 }
+        let weight =
+            zip(zip(value, from).map { $0 - $1 }, axis).reduce(0) { $0 + $1.0 * $1.1 } / length
+        guard weight >= -0.03, weight <= 1.03 else { return nil }
+        let residual = (0..<3).map { value[$0] - (from[$0] + weight * axis[$0]) }
+        guard residual.allSatisfy({ abs($0) <= 6 }) else { return nil }
+        return min(1, max(0, weight))
+    }
+
+    /// Start kitty in `session` with window title `title`, running `command`
+    /// (a shell that waits, by default).
+    static func launch(
+        in session: TestSession, title: String, command: [String] = ["sh", "-c", "sleep 600"]
+    ) throws -> TestClient {
+        try #require(
+            FileManager.default.isExecutableFile(atPath: executable), "the role installs kitty")
+        let color = body.description
+        let bar = tabBar.description
+        return try session.launch(
+            executable,
+            arguments: [
+                "--title", title, "--class", title,
+                "-o", "linux_display_server=wayland",
+                "-o", "background=\(color)", "-o", "foreground=\(color)",
+                "-o", "cursor=\(color)", "-o", "cursor_text_color=\(color)",
+                "-o", "window_padding_width=0", "-o", "confirm_os_window_close=0",
+                "-o", "update_check_interval=0", "-o", "allow_remote_control=no",
+                "-o", "tab_bar_edge=bottom", "-o", "tab_bar_min_tabs=1",
+                "-o", "tab_bar_margin_height=0 0", "-o", "tab_bar_background=\(bar)",
+                "-o", "tab_bar_margin_color=\(bar)",
+                "-o", "active_tab_background=\(bar)", "-o", "active_tab_foreground=\(bar)",
+                "-o", "inactive_tab_background=\(bar)", "-o", "inactive_tab_foreground=\(bar)",
+                "-o", "background_opacity=1",
+                "--",
+            ] + command)
+    }
+}

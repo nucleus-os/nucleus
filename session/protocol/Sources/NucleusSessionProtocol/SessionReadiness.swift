@@ -25,6 +25,15 @@ public enum SessionProcessRole: UInt8, Sendable, Equatable {
     }
 }
 
+/// Exit statuses a session's children report to its supervisor.
+public enum SessionChildExit {
+    /// A shell exits with this status when its connection to the compositor
+    /// closed. The supervisor then waits for the compositor to exit and
+    /// relaunches the compositor, rather than starting a shell against a
+    /// compositor that is gone.
+    public static let compositorLost: Int32 = 75
+}
+
 public enum SessionMilestone: UInt8, Sendable, Equatable {
     case compositorReady = 1
     case shellReady = 2

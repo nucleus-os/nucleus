@@ -34,7 +34,9 @@
 #include "include/ports/SkFontMgr_fontconfig.h"
 #include "include/ports/SkFontScanner_FreeType.h"
 #endif
+#include "include/core/SkFont.h"
 #include "include/core/SkFontMgr.h"
+#include "include/core/SkFontStyle.h"
 #include "include/core/SkStream.h"
 
 #include "include/core/SkBitmap.h"
@@ -358,6 +360,63 @@ SkRRect toSkRRect(RectF rect, RRectRadii radii) {
     return rrect;
 }
 
+/// The border of a styled rounded rect, shaded analytically. A pixel takes
+/// the color of the edge it lies shallowest in, measured as a fraction of that
+/// edge's width: the CSS corner split along the line from the outer to the
+/// inner corner. Coverage is the outer rounded rect minus the inner one, in
+/// device pixels. Colors are premultiplied.
+const SkRuntimeEffect &borderEffect() {
+    static const sk_sp<SkRuntimeEffect> effect = [] {
+        auto result = SkRuntimeEffect::MakeForShader(SkString(R"(
+uniform float4 outerRect;
+uniform float4 outerRadii;
+uniform float4 innerRect;
+uniform float4 innerRadii;
+uniform float4 widths;
+uniform half4 topColor;
+uniform half4 rightColor;
+uniform half4 bottomColor;
+uniform half4 leftColor;
+uniform float pixelScale;
+uniform float hasInner;
+
+float roundedRectDistance(float2 p, float4 rect, float4 radii) {
+    float2 center = (rect.xy + rect.zw) * 0.5;
+    float2 halfSize = (rect.zw - rect.xy) * 0.5;
+    float2 d = p - center;
+    float radius = d.y < 0 ? (d.x < 0 ? radii.x : radii.y) : (d.x < 0 ? radii.w : radii.z);
+    radius = min(radius, min(halfSize.x, halfSize.y));
+    float2 q = abs(d) - halfSize + radius;
+    return length(max(q, 0)) + min(max(q.x, q.y), 0) - radius;
+}
+
+half4 main(float2 p) {
+    float outer = saturate(0.5 - roundedRectDistance(p, outerRect, outerRadii) * pixelScale);
+    float inner = hasInner > 0
+        ? saturate(0.5 - roundedRectDistance(p, innerRect, innerRadii) * pixelScale) : 0;
+    float coverage = outer * (1 - inner);
+    if (coverage <= 0) return half4(0);
+    // How deep the pixel is into each edge's band, in that band's widths.
+    float4 depth = float4(
+        widths.x > 0 ? (p.y - outerRect.y) / widths.x : 1e9,
+        widths.y > 0 ? (outerRect.z - p.x) / widths.y : 1e9,
+        widths.z > 0 ? (outerRect.w - p.y) / widths.z : 1e9,
+        widths.w > 0 ? (p.x - outerRect.x) / widths.w : 1e9);
+    float shallowest = min(min(depth.x, depth.y), min(depth.z, depth.w));
+    // A pixel-wide blend across each corner seam.
+    float4 bandPixels = max(widths * pixelScale, 1);
+    float4 weight = saturate(1 - (depth - shallowest) * bandPixels);
+    half4 color = topColor * weight.x + rightColor * weight.y
+        + bottomColor * weight.z + leftColor * weight.w;
+    return color / (weight.x + weight.y + weight.z + weight.w) * coverage;
+}
+)"));
+        SkASSERTF(result.effect, "border effect: %s", result.errorText.c_str());
+        return result.effect;
+    }();
+    return *effect;
+}
+
 /// Lower a façade `Paint` to an `SkPaint`, attaching the saturation color matrix
 /// and Gaussian blur image filter when requested.
 SkPaint toSkPaint(Paint paint) {
@@ -499,14 +558,53 @@ struct GraphiteContext::Impl {
     sk_sp<skgpu::VulkanInterface> interface;
     sk_sp<skgpu::VulkanMemoryAllocator> allocator;
 #endif
+    // Declared before the context, so they outlive the callback that counts
+    // into them.
+    struct OnDemandPipelines {
+        std::atomic<uint64_t> count{0};
+        std::atomic<uint64_t> warmed{0};
+        std::mutex lock;
+        std::vector<std::string> labels;
+    } onDemandPipelines;
     std::unique_ptr<skgpu::graphite::Context> context;
     std::shared_ptr<SubmissionCompletionState> submissionCompletion =
         std::make_shared<SubmissionCompletionState>();
+
 };
+
+namespace {
+
+/// Set while a warm-up recorder snaps on this thread: its compiles warm the
+/// cache rather than hold up a frame.
+thread_local bool warmingPipelines = false;
+
+/// Count every pipeline Graphite compiles for a recording other than a
+/// warm-up: each one is a compile a frame waited on.
+void countOnDemandPipelines(
+    skgpu::graphite::ContextOptions &options, GraphiteContext::Impl &impl) {
+    options.fPipelineCallbackContext = &impl.onDemandPipelines;
+    options.fPipelineCachingCallback =
+        [](void *context, skgpu::graphite::ContextOptions::PipelineCacheOp op,
+           const std::string &label, uint32_t, bool, sk_sp<SkData>) {
+            if (op != skgpu::graphite::ContextOptions::PipelineCacheOp::kAddingPipeline) return;
+            auto &pipelines = *static_cast<GraphiteContext::Impl::OnDemandPipelines *>(context);
+            if (warmingPipelines) {
+                pipelines.warmed.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+            pipelines.count.fetch_add(1, std::memory_order_relaxed);
+            std::lock_guard<std::mutex> guard(pipelines.lock);
+            // A bounded backlog: the reader takes them each frame.
+            if (pipelines.labels.size() < 256) pipelines.labels.push_back(label);
+        };
+}
+
+}  // namespace
 
 struct Recorder::Impl {
     std::shared_ptr<GraphiteContext::Impl> context;
     std::unique_ptr<skgpu::graphite::Recorder> recorder;
+    bool warmsPipelines = false;
 };
 
 struct Surface::Impl {
@@ -574,6 +672,7 @@ struct GraphiteInternalAccess final {
     static RuntimeEffect::Impl *get(const RuntimeEffect &value) { return value.impl_.get(); }
     static Surface::Impl *get(const Surface &value) { return value.impl_.get(); }
     static Recording::Impl *get(const Recording &value) { return value.impl_.get(); }
+    static Recorder::Impl *get(const Recorder &value) { return value.impl_.get(); }
 };
 
 // MARK: - Image
@@ -1475,44 +1574,40 @@ void Canvas::drawStyledRRect(StyledRRect style, float alpha) const noexcept {
         std::max(0.0f, style.radii.topRight - std::max(top, right)),
         std::max(0.0f, style.radii.bottomRight - std::max(bottom, right)),
         std::max(0.0f, style.radii.bottomLeft - std::max(bottom, left))};
-    RectF innerRectF{innerRect.x(), innerRect.y(), innerRect.width(), innerRect.height()};
 
-    impl_->canvas->save();
-    impl_->canvas->clipRRect(outer, true);
-    if (!innerRect.isEmpty()) {
-        impl_->canvas->clipRRect(toSkRRect(innerRectF, innerRadii), SkClipOp::kDifference, true);
-    }
-
-    const float midLeft = innerRect.left();
-    const float midRight = innerRect.right();
-    const float midTop = innerRect.top();
-    const float midBottom = innerRect.bottom();
-    auto drawEdge = [&](Color color, std::initializer_list<SkPoint> points) {
-        if (color.a <= 0) return;
-        SkPathBuilder path;
-        auto it = points.begin();
-        path.moveTo(*it++);
-        for (; it != points.end(); ++it) path.lineTo(*it);
-        path.close();
-        SkPaint paint;
-        paint.setAntiAlias(true);
-        paint.setColor4f(SkColor4f{color.r, color.g, color.b, color.a}, nullptr);
-        paint.setAlphaf(SkTPin(color.a * alpha, 0.0f, 1.0f));
-        impl_->canvas->drawPath(path.detach(), paint);
+    // The border is one analytic draw: no difference clip and no paths, so
+    // the pass it lands in stays single-sampled.
+    SkScalar scales[2] = {1, 1};
+    const SkMatrix toDevice = impl_->canvas->getLocalToDeviceAs3x3();
+    if (!toDevice.getMinMaxScales(scales)) scales[0] = scales[1] = 1;
+    const float pixelScale = std::max(scales[1], 1e-3f);
+    auto premultiplied = [&](Color color) {
+        const float a = SkTPin(color.a * alpha, 0.0f, 1.0f);
+        return std::array<float, 4>{color.r * a, color.g * a, color.b * a, a};
     };
-    if (top > 0) drawEdge(style.borderTopColor, {
-        {outerRect.left(), outerRect.top()}, {outerRect.right(), outerRect.top()},
-        {midRight, midTop}, {midLeft, midTop}});
-    if (right > 0) drawEdge(style.borderRightColor, {
-        {outerRect.right(), outerRect.top()}, {outerRect.right(), outerRect.bottom()},
-        {midRight, midBottom}, {midRight, midTop}});
-    if (bottom > 0) drawEdge(style.borderBottomColor, {
-        {outerRect.right(), outerRect.bottom()}, {outerRect.left(), outerRect.bottom()},
-        {midLeft, midBottom}, {midRight, midBottom}});
-    if (left > 0) drawEdge(style.borderLeftColor, {
-        {outerRect.left(), outerRect.bottom()}, {outerRect.left(), outerRect.top()},
-        {midLeft, midTop}, {midLeft, midBottom}});
-    impl_->canvas->restore();
+    const std::array<std::array<float, 4>, 4> colors = {
+        premultiplied(top > 0 ? style.borderTopColor : Color{}),
+        premultiplied(right > 0 ? style.borderRightColor : Color{}),
+        premultiplied(bottom > 0 ? style.borderBottomColor : Color{}),
+        premultiplied(left > 0 ? style.borderLeftColor : Color{})};
+    const float uniforms[] = {
+        outerRect.left(), outerRect.top(), outerRect.right(), outerRect.bottom(),
+        style.radii.topLeft, style.radii.topRight, style.radii.bottomRight,
+        style.radii.bottomLeft,
+        innerRect.left(), innerRect.top(), innerRect.right(), innerRect.bottom(),
+        innerRadii.topLeft, innerRadii.topRight, innerRadii.bottomRight, innerRadii.bottomLeft,
+        top, right, bottom, left,
+        colors[0][0], colors[0][1], colors[0][2], colors[0][3],
+        colors[1][0], colors[1][1], colors[1][2], colors[1][3],
+        colors[2][0], colors[2][1], colors[2][2], colors[2][3],
+        colors[3][0], colors[3][1], colors[3][2], colors[3][3],
+        pixelScale, innerRect.isEmpty() ? 0.0f : 1.0f};
+    const SkRuntimeEffect &effect = borderEffect();
+    SkPaint border;
+    border.setShader(effect.makeShader(
+        SkData::MakeWithCopy(uniforms, sizeof(uniforms)), nullptr, 0, nullptr));
+    border.setBlendMode(SkBlendMode::kSrcOver);
+    impl_->canvas->drawRect(outerRect, border);
     });
 }
 
@@ -1721,6 +1816,27 @@ void Canvas::drawTextLayout(
     });
 }
 
+void Canvas::drawTextSample(RectF dst, Color color, float alpha) const noexcept {
+    interopVoid([&] {
+        if (!isValid()) return;
+        SkFont font(svgFontManager()->legacyMakeTypeface(nullptr, SkFontStyle()), 14);
+        SkPaint paint;
+        paint.setAntiAlias(true);
+        paint.setColor4f(SkColor4f{color.r, color.g, color.b, color.a}, nullptr);
+        impl_->canvas->save();
+        impl_->canvas->translate(dst.x, dst.y);
+        if (alpha < 1.0f) {
+            SkPaint layerPaint;
+            layerPaint.setAlphaf(std::clamp(alpha, 0.0f, 1.0f));
+            impl_->canvas->saveLayer(nullptr, &layerPaint);
+        }
+        constexpr char sample[] = "Aa";
+        impl_->canvas->drawSimpleText(
+            sample, sizeof(sample) - 1, SkTextEncoding::kUTF8, 0, 14, font, paint);
+        if (alpha < 1.0f) impl_->canvas->restore();
+        impl_->canvas->restore();
+    });
+}
 
 void Canvas::drawRect(RectF rect, Color color) const noexcept {
     drawRect(rect, Paint{color, 1, BlendMode::srcOver, true, 0, 1});
@@ -1803,6 +1919,29 @@ Surface Recorder::makeOffscreenSurface(
         if (!isValid() || width <= 0 || height <= 0) return Surface(nullptr);
         const SkColorType colorType =
             range == SurfaceRange::extended ? kRGBA_F16_SkColorType : kRGBA_8888_SkColorType;
+        SkImageInfo info = SkImageInfo::Make(
+            width, height, colorType, kPremul_SkAlphaType, workingColorSpace());
+        sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(impl_->recorder.get(), info);
+        if (!surface) return Surface(nullptr);
+        auto impl = std::make_shared<Surface::Impl>();
+        impl->recorder = impl_;
+        impl->surface = std::move(surface);
+        return Surface(std::move(impl));
+    });
+}
+
+Surface Recorder::makeOffscreenSurface(
+    int32_t width, int32_t height, ScanoutColorType scanoutColorType) const noexcept {
+    return interopOr(Surface(nullptr), [&] {
+        if (!isValid() || width <= 0 || height <= 0) return Surface(nullptr);
+        SkColorType colorType = kRGBA_8888_SkColorType;
+        switch (scanoutColorType) {
+            case ScanoutColorType::bgra8: colorType = kBGRA_8888_SkColorType; break;
+            case ScanoutColorType::rgba8: colorType = kRGBA_8888_SkColorType; break;
+            case ScanoutColorType::bgra1010102: colorType = kBGRA_1010102_SkColorType; break;
+            case ScanoutColorType::rgba1010102: colorType = kRGBA_1010102_SkColorType; break;
+            case ScanoutColorType::rgbaF16: colorType = kRGBA_F16_SkColorType; break;
+        }
         SkImageInfo info = SkImageInfo::Make(
             width, height, colorType, kPremul_SkAlphaType, workingColorSpace());
         sk_sp<SkSurface> surface = SkSurfaces::RenderTarget(impl_->recorder.get(), info);
@@ -2050,7 +2189,9 @@ Recording Recorder::snapRecording() const noexcept {
         if (!isValid()) return Recording(nullptr);
         auto impl = std::make_shared<Recording::Impl>();
         impl->recorder = impl_;
+        warmingPipelines = impl_->warmsPipelines;
         impl->recording = impl_->recorder->snap();
+        warmingPipelines = false;
         return Recording(std::move(impl));
     });
 }
@@ -2059,6 +2200,22 @@ Recording Recorder::snapRecording() const noexcept {
 
 GraphiteContext::GraphiteContext(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool GraphiteContext::isValid() const noexcept { return impl_ && impl_->context != nullptr; }
+
+uint64_t GraphiteContext::onDemandPipelineCount() const noexcept {
+    return impl_ ? impl_->onDemandPipelines.count.load(std::memory_order_relaxed) : 0;
+}
+
+uint64_t GraphiteContext::warmedPipelineCount() const noexcept {
+    return impl_ ? impl_->onDemandPipelines.warmed.load(std::memory_order_relaxed) : 0;
+}
+
+std::vector<std::string> GraphiteContext::takeOnDemandPipelineLabels() const noexcept {
+    if (!impl_) return {};
+    return interopOr(std::vector<std::string>{}, [&] {
+        std::lock_guard<std::mutex> guard(impl_->onDemandPipelines.lock);
+        return std::exchange(impl_->onDemandPipelines.labels, {});
+    });
+}
 
 Recorder GraphiteContext::makeRecorder() const noexcept {
     return interopOr(Recorder(nullptr), [&] {
@@ -2071,6 +2228,12 @@ Recorder GraphiteContext::makeRecorder() const noexcept {
         impl->recorder = std::move(recorder);
         return Recorder(std::move(impl));
     });
+}
+
+Recorder GraphiteContext::makePipelineWarmupRecorder() const noexcept {
+    Recorder recorder = makeRecorder();
+    if (recorder.isValid()) GraphiteInternalAccess::get(recorder)->warmsPipelines = true;
+    return recorder;
 }
 
 SubmissionResult GraphiteContext::submitAsync(
@@ -2552,6 +2715,7 @@ GraphiteContext makeGraphiteMetalContext(
         backend.fQueue.retain(static_cast<CFTypeRef>(descriptor.queue));
         auto impl = std::make_shared<GraphiteContext::Impl>();
         skgpu::graphite::ContextOptions options;
+        countOnDemandPipelines(options, *impl);
         impl->context = skgpu::graphite::ContextFactory::MakeMetal(backend, options);
         if (!impl->context) return GraphiteContext(nullptr);
         return GraphiteContext(std::move(impl));
@@ -2607,6 +2771,7 @@ GraphiteContext makeGraphiteVulkanContext(
     backend.fProtectedContext = skgpu::Protected::kNo;
 
     skgpu::graphite::ContextOptions options;
+    countOnDemandPipelines(options, *impl);
     impl->context = skgpu::graphite::ContextFactory::MakeVulkan(backend, options);
     if (!impl->context) {
         return GraphiteContext(nullptr);

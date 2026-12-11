@@ -10,6 +10,7 @@ extension RenderCore {
         // recorder so the replacement renderer can retry them.
         rollbackStagedShmUploads()
         frameDriver?.abandonSubmissionScope()
+        pipelineWarmup = nil
         waitForGpuIdle()
         frameDriver?.shutdown()
         frameDriver = nil
@@ -29,6 +30,7 @@ extension RenderCore {
             return false
         }
         frameDriver = driver
+        pipelineWarmup = unsafe PipelineWarmup(context: driver.context)
         outputsNeedingInitialFrame.formUnion(outputTargets.keys)
         return true
     }

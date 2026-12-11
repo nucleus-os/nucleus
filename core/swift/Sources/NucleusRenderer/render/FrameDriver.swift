@@ -75,6 +75,9 @@ package struct RenderFrameTelemetry: Sendable, Equatable {
     package var backendFinalizeNs: UInt64 = 0
     package var backendPresentNs: UInt64 = 0
     package var recordToSubmitNs: UInt64 = 0
+    /// Pipelines Graphite compiled while recording the frame, which the
+    /// frame's snap waited on.
+    package var compiledPipelines: UInt64 = 0
     package var timings = RenderFrameTimings()
 
     package init() {}
@@ -631,20 +634,11 @@ package protocol FrameResourceResolver: AnyObject {
 
         // Execute one ordered command stream. A backdrop snapshots exactly the
         // content preceding it, then later chrome/content naturally draws above.
-        var drawn = 0
-        var backdropDraws = 0
-        for op in shouldComposite ? plan.ops : [] {
-            if case .backdrop(let spec) = op {
-                let source = unsafe accumulator.snapshotImage()
-                unsafe backdropDraws += Backdrop.execute(
-                    spec, liveSnapshot: source, prefix: source, onto: canvas)
-            } else {
-                unsafe drawn += FramePlanRenderer.composite(
-                    op: op, onto: canvas,
-                    resolveTexture: { unsafe resolved[$0] },
-                    resolveShadow: { layerId in unsafe resolvedShadows[layerId] })
-            }
-        }
+        let (drawn, backdropDraws) = unsafe FramePlanRenderer.composite(
+            ops: shouldComposite ? plan.ops : [], onto: canvas,
+            snapshot: { unsafe accumulator.snapshotImage() },
+            resolveTexture: { unsafe resolved[$0] },
+            resolveShadow: { layerId in unsafe resolvedShadows[layerId] })
         if damage.full { accumulator.markRedrawn() }
         if damage.bounds != nil, !damage.full { unsafe canvas.restore() }
         timings.compositeNs = elapsedNanoseconds(phaseStart, clock.now)

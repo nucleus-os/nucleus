@@ -94,6 +94,11 @@ extension RenderCore {
         // and its submission contract are both valid. Uploads and frame work share
         // this recorder and the one recording snapped below.
         drainPendingShmUploads()
+        // A warm-up still compiling (just after the context came up, before
+        // anything is on screen) finishes first, so the frame finds its
+        // pipelines rather than compiling them one by one.
+        pipelineWarmup?.wait()
+        let pipelinesBefore = unsafe driver.context.onDemandPipelineCount()
         let treeSnapshotNs = planned.treeSnapshotNs
         let submissionSerial = frameSerial
         let result = unsafe driver.renderFrame(
@@ -175,6 +180,16 @@ extension RenderCore {
         telemetry.targetWrapNs = targetWrapNs
         telemetry.treeSnapshotNs = treeSnapshotNs
         telemetry.timings = result.timings
+        telemetry.compiledPipelines =
+            unsafe driver.context.onDemandPipelineCount() &- pipelinesBefore
+        if telemetry.compiledPipelines > 0 {
+            // Each is a compile the frame waited on: a draw the renderer's
+            // precompiled set does not cover.
+            for label in unsafe driver.context.takeOnDemandPipelineLabels() {
+                NucleusLogger(subsystem: "renderer").warning(
+                    "output \(outputID) frame \(frameSerial) compiled a pipeline: \(String(label))")
+            }
+        }
         lastFrameTelemetry = telemetry
         lastFrameReferencedCommitInstants = result.referencedSurfaceIDs.reduce(into: [:]) {
             if let instant = clientCommitInstants[$1] { $0[$1] = instant }

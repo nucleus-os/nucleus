@@ -172,6 +172,9 @@ package final class SessionSupervisor {
     /// A shell or compositor that exits again within this long of its last
     /// relaunch ends the session rather than relaunching in a loop.
     private static let relaunchWindowNanoseconds: UInt64 = 10_000_000_000
+    /// How long a shell that lost its compositor waits on the compositor's
+    /// exit before the supervisor treats the shell's exit as its own.
+    private static let compositorLostGraceNanoseconds: UInt64 = 5_000_000_000
     private static let signalToken: UInt64 = 1
     private static let busToken: UInt64 = 1 << 59
     private static let readinessTokenBit: UInt64 = 1 << 62
@@ -919,6 +922,27 @@ package final class SessionSupervisor {
         while true {
             switch try await nextEvent(readiness: nil, children: children, deadline: nil) {
             case .exited(let child, let status):
+                // A shell that lost its compositor exits as the compositor
+                // does, often first: the compositor's exit is the one to act
+                // on, once it lands. One still running after the grace closed
+                // the shell's connection itself.
+                if child.role == .shell, status == SessionChildExit.compositorLost,
+                    let compositor = children.first(where: { $0.role == .compositor })
+                {
+                    let deadline = Self.monotonicNanoseconds() + Self.compositorLostGraceNanoseconds
+                    waiting: while compositor.reap() == nil {
+                        switch try await nextEvent(
+                            readiness: nil, children: [compositor], deadline: deadline)
+                        {
+                        case .exited, .readable: continue
+                        case .deadline: break waiting
+                        case .interrupted(let signal): throw SupervisorFailure.interrupted(signal)
+                        }
+                    }
+                    if let compositorStatus = compositor.reap() {
+                        return UnexpectedSessionExit(role: .compositor, status: compositorStatus)
+                    }
+                }
                 return UnexpectedSessionExit(role: child.role, status: status)
             case .interrupted(let signal):
                 throw SupervisorFailure.interrupted(signal)

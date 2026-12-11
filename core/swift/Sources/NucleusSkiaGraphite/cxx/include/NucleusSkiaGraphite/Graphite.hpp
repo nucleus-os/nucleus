@@ -22,6 +22,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 #include <swift/bridging>
 
 #if defined(__has_feature) &&                                               \
@@ -519,6 +520,10 @@ public:
     /// A zero or unknown handle is ignored. Renderer composition must install a
     /// provider before this method is reachable.
     void drawTextLayout(uint64_t handle, RectF dst, float alpha) const noexcept;
+    /// Draw a short run of text in the platform's default typeface at `dst`'s
+    /// origin, faded by `alpha` as `drawTextLayout` fades a layout: the glyph
+    /// draws a frame's text makes, for warming their pipelines.
+    void drawTextSample(RectF dst, Color color, float alpha) const noexcept;
 
     void drawRect(RectF rect, Color color) const noexcept;
     void drawImage(const Image &image, RectF dst, float alpha) const noexcept;
@@ -652,6 +657,15 @@ enum class SurfaceRange : int32_t {
     extended = 1,
 };
 
+/// The color types an output scans out of.
+enum class ScanoutColorType : int32_t {
+    bgra8 = 0,
+    rgba8 = 1,
+    bgra1010102 = 2,
+    rgba1010102 = 3,
+    rgbaF16 = 4,
+};
+
 /// Records drawing into surfaces and snaps the result into a Recording.
 class Recorder {
 public:
@@ -660,6 +674,10 @@ public:
     bool isValid() const noexcept;
     /// A render-target surface holding `range`'s colors.
     Surface makeOffscreenSurface(int32_t width, int32_t height, SurfaceRange range) const noexcept;
+    /// A render-target surface in a scanout color type, as an output's
+    /// surface is. Invalid where the backend cannot render to it.
+    Surface makeOffscreenSurface(
+        int32_t width, int32_t height, ScanoutColorType colorType) const noexcept;
     /// Copy a CPU/lazy image into a Graphite-backed texture owned by this
     /// recorder. The upload is ordered before later draws in the same recording.
     /// Returned invalid when `image` is invalid or the texture cannot be made.
@@ -687,6 +705,7 @@ public:
     Recording snapRecording() const noexcept;
 
 private:
+    friend struct GraphiteInternalAccess;
     std::shared_ptr<Impl> impl_;
 };
 
@@ -698,6 +717,19 @@ public:
     explicit GraphiteContext(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     Recorder makeRecorder() const noexcept;
+    /// A recorder whose recordings only warm the pipeline cache: their compiles
+    /// are not counted by `onDemandPipelineCount`. Made on the context's
+    /// thread; it may then record and snap on any one thread.
+    Recorder makePipelineWarmupRecorder() const noexcept;
+    /// Pipelines Graphite compiled for recordings other than a warm-up
+    /// recorder's since the context was created: each is a compile some
+    /// recording's snap waited on.
+    uint64_t onDemandPipelineCount() const noexcept;
+    /// Pipelines warm-up recorders compiled since the context was created.
+    uint64_t warmedPipelineCount() const noexcept;
+    /// The labels of the pipelines `onDemandPipelineCount` counted since the
+    /// last call, at most 256 of them.
+    std::vector<std::string> takeOnDemandPipelineLabels() const noexcept;
 #if !defined(__APPLE__)
     /// Insert exactly one recording, signal the borrowed Vulkan binary
     /// semaphore, and submit without waiting on the CPU. The Linux DRM backend

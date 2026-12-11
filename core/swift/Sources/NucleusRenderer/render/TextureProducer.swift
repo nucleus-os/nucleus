@@ -370,19 +370,24 @@ final class TextureProducer {
             width: shadow.width, height: shadow.height, kind: .shadow,
             range: extended ? .extended : .standard
         ) { canvas in
-            var rect = nucleus.skia.RectF()
-            rect.x = shadow.shapeRect.x
-            rect.y = shadow.shapeRect.y
-            rect.width = shadow.shapeRect.w
-            rect.height = shadow.shapeRect.h
-            var paint = nucleus.skia.Paint()
-            paint.color = shadow.color
-            paint.blurSigma = shadow.blurSigma
-            let radii = nucleus.skia.RRectRadii(
-                topLeft: shadow.cornerRadii.0, topRight: shadow.cornerRadii.1,
-                bottomRight: shadow.cornerRadii.2, bottomLeft: shadow.cornerRadii.3)
-            unsafe canvas.drawRRect(rect, radii, paint)
+            unsafe Self.drawShadow(shadow, on: canvas)
         }
+    }
+
+    /// Draw `shadow`'s blurred rounded rect onto its cleared cache canvas.
+    static func drawShadow(_ shadow: ShadowDecoration, on canvas: nucleus.skia.Canvas) {
+        var rect = nucleus.skia.RectF()
+        rect.x = shadow.shapeRect.x
+        rect.y = shadow.shapeRect.y
+        rect.width = shadow.shapeRect.w
+        rect.height = shadow.shapeRect.h
+        var paint = nucleus.skia.Paint()
+        paint.color = shadow.color
+        paint.blurSigma = shadow.blurSigma
+        let radii = nucleus.skia.RRectRadii(
+            topLeft: shadow.cornerRadii.0, topRight: shadow.cornerRadii.1,
+            bottomRight: shadow.cornerRadii.2, bottomLeft: shadow.cornerRadii.3)
+        unsafe canvas.drawRRect(rect, radii, paint)
     }
 
 }

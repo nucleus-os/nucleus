@@ -22,6 +22,7 @@ package final class DesktopObservation: DesktopModelObserver {
         var variableRefresh = false
         var directScanout = false
         var presentedFrames: UInt64 = 0
+        var compiledPipelines: UInt64 = 0
         /// Whether each submission still awaiting its flip scanned a client
         /// buffer out directly.
         var submittedDirectScanout: [UInt64: Bool] = [:]
@@ -73,7 +74,8 @@ package final class DesktopObservation: DesktopModelObserver {
                 latest: record.latest, refreshNanoseconds: display.clock.refreshNs,
                 variableRefresh: record.variableRefresh, directScanout: record.directScanout,
                 presentedFrames: record.presentedFrames,
-                missedDeadlines: display.clock.missedFrames)
+                missedDeadlines: display.clock.missedFrames,
+                compiledPipelines: record.compiledPipelines)
         }
     }
 
@@ -155,7 +157,10 @@ package final class DesktopObservation: DesktopModelObserver {
             focused: server.windows.focusedWindow?.id == window.id,
             minimized: window.minimized, maximized: window.activeMaximized,
             fullscreen: window.activeFullscreen,
-            animating: surface != 0 && sceneAuthor.isAnimating(surfaceID: UInt64(surface)))
+            animating: surface != 0
+                && (wayland.isOpening(window.id)
+                    || sceneAuthor.isAnimating(surfaceID: UInt64(surface)))
+        )
     }
 
     private func queue(_ event: ControlEvent, on output: OutputID?) {
@@ -167,17 +172,27 @@ package final class DesktopObservation: DesktopModelObserver {
 
     // MARK: Presentations
 
-    func noteSubmitted(outputID: UInt64, submissionID: UInt64, directScanout: Bool) {
+    func noteSubmitted(
+        outputID: UInt64, submissionID: UInt64, directScanout: Bool, compiledPipelines: UInt64
+    ) {
         records[outputID, default: OutputRecord()].submittedDirectScanout[submissionID] =
             directScanout
+        records[outputID, default: OutputRecord()].compiledPipelines &+= compiledPipelines
     }
 
-    func notePresented(_ presentation: OutputPresentation) {
+    func notePresented(_ presentation: OutputPresentation, timing: FrameTiming?) {
         let id = presentation.outputID
         var record = records[id] ?? OutputRecord()
-        let shown = ControlPresentation(
+        var shown = ControlPresentation(
             output: OutputID(rawValue: id), sequence: presentation.sequence,
             presentationNanoseconds: presentation.presentationNs)
+        if let timing, timing.presentationNs == presentation.presentationNs {
+            shown.composition = ControlComposition(
+                targetNanoseconds: timing.targetNs, scheduledNanoseconds: timing.scheduledNs,
+                startNanoseconds: timing.latchNs, sceneNanoseconds: timing.sceneNs,
+                commitNanoseconds: timing.commitNs, readyNanoseconds: timing.readyNs,
+                compiledPipelines: timing.compiledPipelines)
+        }
         record.latest = shown
         record.variableRefresh = presentation.variableRefresh
         record.directScanout =

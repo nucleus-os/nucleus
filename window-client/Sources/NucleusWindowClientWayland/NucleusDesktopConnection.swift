@@ -265,6 +265,9 @@ package final class NucleusDesktopConnection {
         capabilities[kind]
     }
 
+    /// Whether the connection to the compositor closed.
+    package var isCompositorDisconnected: Bool { disconnected }
+
     package func markCompositorDisconnected() {
         guard !disconnected else { return }
         disconnected = true

@@ -21,6 +21,7 @@ extension RenderCore {
         captureWorkStalled = false
         snapshots.releaseAll { _ in }
         Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(0))
+        pipelineWarmup = nil
         frameDriver?.shutdown()
         pendingShmUploads.removeAll()
         stagedShmUploads.removeAll()

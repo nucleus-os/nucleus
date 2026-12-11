@@ -19,6 +19,9 @@ package enum CompositorControlOutbound: Codable, Equatable, Sendable {
     case ready(version: String, appliedConfigurationGeneration: UInt64)
     /// The compositor applied the configuration generation.
     case configurationApplied(generation: UInt64)
+    /// The compositor streams events for the subscription now: every event
+    /// it sends after this one matches it.
+    case subscribed(ControlWatch?)
     /// The answer to the request `id`. A `capture` response carries its
     /// pixels as the packet's one descriptor.
     case response(id: UInt64, ControlResponse)

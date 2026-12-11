@@ -58,6 +58,10 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     private var resizeSnapshots: [UInt32: RenderSnapshot] = [:]
     /// Windows mapped since the last flush, which open with a fade.
     private var opening: Set<WindowID> = []
+
+    /// Whether the window mapped and its open fade has not started: it is
+    /// not on screen yet.
+    func isOpening(_ id: WindowID) -> Bool { opening.contains(id) }
     /// Minimized windows still animating out, by window id, with their root
     /// surface: they stay in the order until the animation ends.
     private var minimizing: [WindowID: UInt32] = [:]

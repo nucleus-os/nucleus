@@ -443,6 +443,11 @@ package struct ImportedClientBuffer {
         core.takeFrameTelemetry()
     }
 
+    /// GPU pipelines compiled while recording the latest composed frame.
+    package var lastFrameCompiledPipelines: UInt64 {
+        core.lastFrameTelemetry.compiledPipelines
+    }
+
     // MARK: Explicit synchronization
 
     /// Import a client's syncobj timeline on this renderer's device.

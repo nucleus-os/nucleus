@@ -38,6 +38,9 @@ import Tracy
 
     var context: nucleus.skia.GraphiteContext { unsafe gpu.graphiteContext }
     var frameDriver: FrameDriver?
+    /// The warm-up compiling the current context's pipelines, so no frame
+    /// waits on a compile; dropped before the context goes.
+    var pipelineWarmup: PipelineWarmup?
 
     /// Releasing the core releases its render resources and reports each
     /// client surface whose import released.
@@ -231,6 +234,7 @@ import Tracy
         self.gpu = gpu
         self.asyncRenderWakeSink = asyncRenderWakeSink
         self.frameDriver = driver
+        self.pipelineWarmup = unsafe PipelineWarmup(context: gpu.graphiteContext)
         self.store = store
         self.resourceHost = resourceHost
         self.snapshots = resourceHost.snapshots

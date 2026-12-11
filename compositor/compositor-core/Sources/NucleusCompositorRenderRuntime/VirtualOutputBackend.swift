@@ -375,7 +375,7 @@ package final class VirtualOutputBackend: OutputBackend {
                     outputID: id, outputGeneration: output.generation,
                     submissionID: submissionID,
                     sampledIOSurfaceIDs: sampled,
-                    directScanout: false))
+                    directScanout: false, compiledPipelines: 0))
         }
         return submitted
     }
@@ -408,7 +408,8 @@ package final class VirtualOutputBackend: OutputBackend {
                     outputID: id, outputGeneration: output.generation,
                     submissionID: submissionID,
                     sampledIOSurfaceIDs: frame.sampledIOSurfaceIDs,
-                    directScanout: false))
+                    directScanout: false,
+                    compiledPipelines: presenter.renderer.lastFrameCompiledPipelines))
         }
         return submitted
     }

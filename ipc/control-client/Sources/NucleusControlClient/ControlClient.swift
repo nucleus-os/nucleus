@@ -126,14 +126,17 @@ package struct ControlClient: Sendable {
 
     /// Stream the session's events to `onEvent` until it returns false, or
     /// until the session ends the stream, whose failure this returns.
+    /// `onWatching` runs once the stream started: every session event after
+    /// that reaches `onEvent`.
     package func watch(
         _ watch: ControlWatch,
+        onWatching: () -> Void = {},
         onEvent: (ControlEvent) -> Bool
     ) throws(ControlClientError) -> ControlFailure? {
         let connection = try open(.watch(watch), capabilityDescriptor: nil)
         switch try receive(on: connection).response {
         case .watching:
-            break
+            onWatching()
         case .error(let failure):
             return failure
         case let other:

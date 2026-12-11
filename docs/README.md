@@ -45,6 +45,17 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
+### Renderer pipelines
+
+The session tier's first motion test found frames waiting on GPU pipeline
+compiles; the renderer stops compiling during frames before the remaining
+session suites measure pacing.
+
+1. The [Graphite pipeline precompilation plan](graphite-pipeline-precompilation-plan.md):
+   the compositor renderer's draws declared and precompiled on a worker, the
+   Vulkan pipeline cache persisted across sessions, and on-demand compiles
+   counted and reported.
+
 ### Session testing
 
 The desktop is tested as it ships, on kernel KMS and input devices, before

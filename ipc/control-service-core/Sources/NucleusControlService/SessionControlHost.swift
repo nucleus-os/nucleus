@@ -46,6 +46,9 @@ package final class SessionControlHost {
         let watch: ControlWatch
         /// When each output last sent this watcher a `frame-presented` event.
         var lastFrameNanoseconds: [OutputID: UInt64] = [:]
+        /// Whether it was told it is watching: once the compositor confirmed
+        /// a subscription made with it, so every event after reaches it.
+        var watching = false
         /// Why the stream ended, still to send once the socket has room, and
         /// when to give up on that.
         var ending: (failure: ControlFailure, deadlineNanoseconds: UInt64)?
@@ -68,7 +71,10 @@ package final class SessionControlHost {
     private var compositorToken: UInt64 = 0
     private var compositorAvailability = ControlOwnerAvailability(available: false)
     private var compositorAppliedGeneration: UInt64?
+    /// The subscription last sent to the compositor.
     private var subscription: ControlWatch?
+    /// The subscription the compositor last confirmed it streams.
+    private var confirmedSubscription: ControlWatch?
     private var pending: [UInt64: PendingRequest] = [:]
     private var nextToken: UInt64 = 2
     private var nextRequestID: UInt64 = 1
@@ -259,12 +265,11 @@ package final class SessionControlHost {
                 requestID: envelope.requestID,
                 to: connection)
         case .watch(let watch):
-            guard respond(.watching, requestID: envelope.requestID, to: connection) else {
-                return
-            }
+            // Told it is watching once the compositor streams for it.
             watchers[token] = Watcher(
                 connection: connection, requestID: envelope.requestID, watch: watch)
             updateSubscription()
+            acknowledgeWatchers()
         case .compositor(let request):
             guard let compositor else {
                 respond(
@@ -304,6 +309,23 @@ package final class SessionControlHost {
         } catch {
             compositorUnavailable("owner subscription send failed: \(error)")
         }
+    }
+
+    /// Tell each watcher not yet told that it is watching, once the
+    /// compositor confirmed the subscription that includes it.
+    private func acknowledgeWatchers() {
+        guard compositor != nil, confirmedSubscription != nil,
+            confirmedSubscription == subscription
+        else { return }
+        for (token, var watcher) in watchers where !watcher.watching && watcher.ending == nil {
+            guard respond(.watching, requestID: watcher.requestID, to: watcher.connection) else {
+                watchers[token] = nil
+                continue
+            }
+            watcher.watching = true
+            watchers[token] = watcher
+        }
+        updateSubscription()
     }
 
     private var configurationVersion: String {
@@ -346,7 +368,10 @@ package final class SessionControlHost {
         do {
             (message, descriptors) = try compositor.receive(CompositorControlOutbound.self)
         } catch {
+            // A closed or reset channel stays readable: stop waiting on it
+            // until the supervisor attaches the next compositor's.
             compositorUnavailable("owner message decoding failed: \(error)")
+            self.compositor = nil
             return
         }
         switch message {
@@ -354,7 +379,11 @@ package final class SessionControlHost {
             compositorAvailability = ControlOwnerAvailability(available: true, version: version)
             compositorAppliedGeneration = generation
             subscription = nil
+            confirmedSubscription = nil
             updateSubscription()
+        case .subscribed(let watch):
+            confirmedSubscription = watch
+            acknowledgeWatchers()
         case .configurationApplied(let generation):
             compositorAppliedGeneration = generation
         case .response(let id, let response):
@@ -364,7 +393,7 @@ package final class SessionControlHost {
                 response, requestID: request.requestID, to: request.connection,
                 descriptors: descriptors.map(\.rawValue))
         case .events(let events):
-            for (token, watcher) in watchers where watcher.ending == nil {
+            for (token, watcher) in watchers where watcher.watching && watcher.ending == nil {
                 if !deliver(events, to: token, watcher) {
                     endWatcher(
                         token,
@@ -455,6 +484,7 @@ package final class SessionControlHost {
         compositorAvailability = ControlOwnerAvailability(available: false)
         compositorAppliedGeneration = nil
         subscription = nil
+        confirmedSubscription = nil
         for request in pending.values {
             respond(
                 .error(ControlRouting.unavailableFailure),

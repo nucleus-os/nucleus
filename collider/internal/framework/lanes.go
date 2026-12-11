@@ -2,6 +2,7 @@ package framework
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -37,12 +38,13 @@ type Lane struct {
 	RenderNode bool
 	// VirtualDisplay builds a vkms display device with this many connectors
 	// on the test seat for the runs and removes it after them, and opens that
-	// seat to them; 0 builds none. Lanes that run at once each need their own
-	// count, which names the device.
+	// seat to them; 0 builds none. The count names the device.
 	VirtualDisplay int
 	// Runtime is a development runtime task whose prefix the runs read from
 	// NUCLEUS_TEST_SESSION_RUNTIME; it also opens the test seat to them, on
-	// which they build their own virtual displays.
+	// which they build their own virtual displays. Their sessions hear
+	// udev's device events, as a session on a seat does, so they stay off
+	// the network through a socket filter rather than a network namespace.
 	Runtime  string
 	Hardware string
 	// Tools are what the runs need beyond the build.
@@ -148,9 +150,15 @@ func (lane Lane) Task() task.Task {
 	if lane.Measure {
 		outputs = append(outputs, "results")
 	}
+	// Lanes on the test seat share its virtual displays and input devices,
+	// so they take turns.
+	holds := ""
+	if lane.VirtualDisplay > 0 || lane.Runtime != "" {
+		holds = testSeat
+	}
 	return task.Task{
 		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware,
-		Needs: needs, Recipe: recipe, Outputs: outputs, Tools: append(build.tools(), lane.Tools...),
+		Holds: holds, Needs: needs, Recipe: recipe, Outputs: outputs, Tools: append(build.tools(), lane.Tools...),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
@@ -189,7 +197,7 @@ func (lane Lane) Task() task.Task {
 				return nil, err
 			}
 			if lane.VirtualDisplay > 0 || lane.Runtime != "" {
-				if err := TestSeatReady(); err != nil {
+				if err := TestSeatReady(env.Workspace); err != nil {
 					return nil, fmt.Errorf("%s: %w", lane.Name, err)
 				}
 			}
@@ -260,7 +268,7 @@ func (lane Lane) Task() task.Task {
 					Name: lane.Name + "." + root, After: previous,
 					Command: process.Command{
 						Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
-						Env: variables, Isolated: chain.isolated, Succeeds: succeeds,
+						Env: variables, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "", Succeeds: succeeds,
 					},
 				})
 				previous = []string{lane.Name + "." + root}
@@ -349,23 +357,28 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain toolchain) 
 // test input devices to.
 const testSeat = "seat-nucleus-test"
 
-// TestSeatReady reports the first piece of the test seat
-// tools/session-testing/install provides that this machine lacks: vkms
-// loaded, the seat's udev rule, the virtual display unit, and a writable
-// /dev/uinput.
-func TestSeatReady() error {
+// testSeatStamp is where tools/session-testing/install records the
+// sha256sum lines of the sources it installed.
+const testSeatStamp = "/usr/local/share/nucleus/test-seat.sha256"
+
+// TestSeatReady reports why this machine cannot run the lanes that use the
+// test seat: vkms not loaded, /dev/uinput not writable, or an installation
+// of tools/session-testing missing or older than the workspace's.
+func TestSeatReady(workspace string) error {
 	const install = "; collider setup --install installs it (tools/session-testing/install)"
 	if _, err := os.Stat("/sys/kernel/config/vkms"); err != nil {
 		return fmt.Errorf("vkms is not loaded with configfs%s", install)
 	}
-	for _, file := range []string{
-		"/etc/udev/rules.d/72-nucleus-test-seat.rules",
-		"/etc/systemd/system/nucleus-vkms@.service",
-		"/usr/local/libexec/nucleus-vkms-device",
-	} {
-		if _, err := os.Stat(file); err != nil {
-			return fmt.Errorf("%s is missing%s", file, install)
-		}
+	installed, err := os.ReadFile(testSeatStamp)
+	if err != nil {
+		return fmt.Errorf("the test seat is not installed%s", install)
+	}
+	sources, err := testSeatSums(filepath.Join(workspace, "tools", "session-testing"))
+	if err != nil {
+		return err
+	}
+	if string(installed) != sources {
+		return fmt.Errorf("the test seat installed on this machine is older than tools/session-testing%s", install)
 	}
 	if file, err := os.OpenFile("/dev/uinput", os.O_WRONLY, 0); err != nil {
 		return fmt.Errorf("/dev/uinput is not writable by this user%s", install)
@@ -373,6 +386,27 @@ func TestSeatReady() error {
 		file.Close()
 	}
 	return nil
+}
+
+// testSeatSums is sha256sum's output for every file in directory, in byte
+// order of name, as the installer records it.
+func testSeatSums(directory string) (string, error) {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return "", err
+	}
+	var sums strings.Builder
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(directory, entry.Name()))
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(data), entry.Name())
+	}
+	return sums.String(), nil
 }
 
 // virtualDisplay builds the vkms device nucleus-test-<connectors> through

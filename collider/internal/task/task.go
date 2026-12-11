@@ -42,6 +42,11 @@ type Task struct {
 	// Hardware names what the task needs that no hosted runner has; hosted
 	// CI does not run it.
 	Hardware string
+	// Holds names a machine resource the task's run uses alone, such as the
+	// test seat's virtual displays and input devices: runs that hold the
+	// same resource take turns. It is scheduling, not identity, so it
+	// enters no key.
+	Holds string
 }
 
 // Env is what the planner gives a task while it resolves and runs.

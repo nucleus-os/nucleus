@@ -64,8 +64,55 @@ struct RenderResult {
         return drawn
     }
 
-    /// Composite one non-effect command. The frame driver handles `.backdrop`
-    /// inline because it must snapshot the accumulator at that precise z point.
+    /// Composite `ops` onto `canvas` in order. A backdrop samples `snapshot()`:
+    /// exactly the content composited before it. Returns the draws and the
+    /// backdrop draws made.
+    static func composite(
+        ops: [PlanOp], onto canvas: nucleus.skia.Canvas,
+        snapshot: () -> nucleus.skia.Image,
+        resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
+        resolveShadow: (UInt64) -> nucleus.skia.Image?
+    ) -> (drawn: Int, backdropDraws: Int) {
+        var drawn = 0
+        var backdropDraws = 0
+        for op in ops {
+            if case .backdrop(let spec) = op {
+                let source = unsafe snapshot()
+                backdropDraws += unsafe Backdrop.execute(
+                    spec, liveSnapshot: source, prefix: source, onto: canvas)
+            } else {
+                drawn += unsafe composite(
+                    op: op, onto: canvas, resolveTexture: resolveTexture,
+                    resolveShadow: resolveShadow)
+            }
+        }
+        return (drawn, backdropDraws)
+    }
+
+    /// Draw `image` stretched over `target`, replacing its pixels: the
+    /// accumulator's present into an output's surface. Returns false if either
+    /// side is unusable.
+    static func present(
+        _ image: nucleus.skia.Image, source: nucleus.skia.RectF?,
+        onto target: nucleus.skia.Surface, alpha: Float = 1
+    ) -> Bool {
+        guard unsafe target.isValid(), unsafe image.isValid() else { return false }
+        let canvas = unsafe target.getCanvas()
+        guard unsafe canvas.isValid() else { return false }
+        var dst = nucleus.skia.RectF()
+        dst.x = 0
+        dst.y = 0
+        dst.width = Float(unsafe target.width())
+        dst.height = Float(unsafe target.height())
+        var paint = nucleus.skia.Paint()
+        paint.alpha = alpha
+        paint.blend = nucleus.skia.BlendMode.src
+        unsafe canvas.drawImageRect(image, source ?? nucleus.skia.RectF(), dst, paint)
+        return true
+    }
+
+    /// Composite one non-effect command; `.backdrop` composites through
+    /// `composite(ops:…)`, which snapshots the accumulator at its z point.
     static func composite(
         op: PlanOp, onto canvas: nucleus.skia.Canvas,
         resolveTexture: (PlanTextureReference) -> nucleus.skia.Image?,
@@ -170,17 +217,11 @@ struct RenderResult {
         background.a = 1  // opaque black
         unsafe canvas.clear(background)
 
-        var drawn = 0
-        for op in plan.ops {
-            if case .backdrop(let spec) = op {
-                let source = unsafe surface.snapshotImage()
-                drawn += unsafe Backdrop.execute(
-                    spec, liveSnapshot: source, prefix: source, onto: canvas)
-            } else {
-                drawn += unsafe composite(
-                    op: op, onto: canvas, resolveTexture: resolveTexture)
-            }
-        }
+        let (composited, backdropDraws) = unsafe composite(
+            ops: plan.ops, onto: canvas,
+            snapshot: { unsafe surface.snapshotImage() },
+            resolveTexture: resolveTexture, resolveShadow: { _ in nil })
+        let drawn = composited + backdropDraws
 
         let image = unsafe surface.snapshotImage()
         let recording = unsafe recorder.snapRecording()

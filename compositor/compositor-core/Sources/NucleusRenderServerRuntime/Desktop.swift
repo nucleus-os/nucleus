@@ -33,6 +33,8 @@ package final class Desktop<Backend: OutputBackend> {
     package var onPresentation: (() -> Void)?
     /// Log each due output's redraw reasons and whether it submitted.
     package var traceFrameDemand = false
+    /// Work waiting for each output's next composition to end.
+    private var afterComposition: [UInt64: [@MainActor () -> Void]] = [:]
 
     /// - Parameters:
     ///   - defaultScale: The fractional scale of an output nothing
@@ -159,6 +161,10 @@ package final class Desktop<Backend: OutputBackend> {
         // publishes what changed since the last frame, once for every output
         // composing now.
         wayland.latchScene(nowNs: nowNs, targets: presentations)
+        let latchedNs = backend.time.nowNs
+        for display in due {
+            display.clock.sceneLatched(nowNs: latchedNs)
+        }
         backend.setLockComposition(wayland.sessionLockComposition())
         prepare(backend)
         let submitted = backend.renderOutputs(presentations)
@@ -172,7 +178,25 @@ package final class Desktop<Backend: OutputBackend> {
         for display in due {
             display.clock.finishComposing(nowNs: nowNs)
         }
+        for display in due {
+            for work in afterComposition.removeValue(forKey: display.id) ?? [] {
+                work()
+            }
+        }
         return submitted
+    }
+
+    /// Run `work` once `outputID`'s next frame is composed, which this asks
+    /// for: what it reads of the output's composition then reflects the
+    /// desktop as it is now. False, without running it, for an unknown
+    /// output.
+    package func afterNextComposition(
+        of outputID: UInt64, _ work: @escaping @MainActor () -> Void
+    ) -> Bool {
+        guard let display = server.layout.display(id: outputID) else { return false }
+        afterComposition[outputID, default: []].append(work)
+        display.requestRedraw(.screencopy)
+        return true
     }
 }
 
@@ -184,11 +208,13 @@ package final class Desktop<Backend: OutputBackend> {
 extension Desktop: OutputPresentationSink {
     package func outputSubmitted(_ submission: OutputSubmission) {
         guard let display = server.layout.display(id: submission.outputID) else { return }
-        _ = display.clock.submitted()
+        _ = display.clock.submitted(
+            nowNs: backend.time.nowNs, compiledPipelines: submission.compiledPipelines)
         frameDemand.didSubmit(display)
         observation.noteSubmitted(
             outputID: submission.outputID, submissionID: submission.submissionID,
-            directScanout: submission.directScanout)
+            directScanout: submission.directScanout,
+            compiledPipelines: submission.compiledPipelines)
         wayland.noteSubmitted(
             outputID: submission.outputID,
             outputGeneration: submission.outputGeneration,
@@ -206,8 +232,8 @@ extension Desktop: OutputPresentationSink {
         if let display {
             let nowNs = backend.time.nowNs
             let target: UInt64?
-            if case .frame(_, let targetNs, _) = display.clock.flight {
-                target = targetNs
+            if case .frame(_, let timing) = display.clock.flight {
+                target = timing.targetNs
             } else {
                 target = nil
             }
@@ -225,7 +251,7 @@ extension Desktop: OutputPresentationSink {
             outputID, presentation.outputGeneration, presentation.submissionID,
             presentation.presentationNs, refreshNs, presentation.sequence,
             variableRefresh: presentation.variableRefresh)
-        observation.notePresented(presentation)
+        observation.notePresented(presentation, timing: display?.clock.lastPresented)
         onPresentation?()
     }
 

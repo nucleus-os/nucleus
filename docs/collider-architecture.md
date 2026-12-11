@@ -61,7 +61,10 @@ installed package; a newer one is the host's own.
 `internal/catalog` assembles every task, producers before consumers. A task
 declares its name, role, needs, recipe package, outputs, tools, inputs, and
 run function (`internal/task`); its build group gathers the tasks hosted CI
-builds in one tree, and its hardware names what no hosted runner has.
+builds in one tree, and its hardware names what no hosted runner has. A
+task that holds a machine resource, such as the test seat's virtual
+displays and input devices, executes only while no other task holding it
+does; holding schedules a run and enters no key.
 
 A key is the SHA-256 of a canonical description of:
 

@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
 
 // fillsCache marks a command that can add to the account cache; after it
@@ -27,6 +28,11 @@ func rootCommand() *cobra.Command {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == process.SocketFilterArgument {
+		err := process.RunSocketFiltered(os.Args[2:])
+		fmt.Fprintf(os.Stderr, "collider: %v\n", err)
+		os.Exit(127)
+	}
 	root := rootCommand()
 	if info, ok := debug.ReadBuildInfo(); ok {
 		root.Version = info.GoVersion

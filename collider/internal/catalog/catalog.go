@@ -147,6 +147,10 @@ var LinuxTools = []string{
 // appleGPUTests need an Apple GPU family, which hosted runners lack.
 var appleGPUTests = []string{"EngineGPUMetalTests", "NucleusRendererMetalTests"}
 
+// sessionTests run the shipped session on the test seat, which only the
+// session-kms lane opens.
+var sessionTests = []string{"NucleusSessionTests"}
+
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.
 func EditorBuild(name string) (framework.Build, error) {
@@ -187,6 +191,9 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		Name: "test.apple-gpu." + role.MacOS, Build: macOS, Suites: appleGPUTests, Hardware: "an Apple GPU family",
 	})
 	for _, suite := range suites(graph, framework.Linux) {
+		if slices.Contains(sessionTests, suite) {
+			continue
+		}
 		lanes = append(lanes, framework.Lane{
 			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
 			Selection: task.TestSelection{Skips: []string{"gpu(DRM|Loader|Headless)_"}},
@@ -221,7 +228,7 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		// observed through its control socket.
 		framework.Lane{
 			Name: "test.session-kms." + role.Linux, Build: linux(test),
-			Suites: []string{"NucleusSessionTests"}, RenderNode: true,
+			Suites: sessionTests, RenderNode: true,
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
 			Tools:    []string{"mesa-vulkan-drivers", "kitty"},

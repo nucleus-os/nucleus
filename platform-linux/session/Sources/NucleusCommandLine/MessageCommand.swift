@@ -102,7 +102,7 @@ private func describe(_ frames: ControlOutputFrames) -> String {
         ? "?" : String(format: "%.3f", 1e9 / Double(frames.refreshNanoseconds))
     var line =
         "\(frames.name)\t\(refresh)Hz\tpresented \(frames.presentedFrames)"
-        + "\tmissed \(frames.missedDeadlines)"
+        + "\tmissed \(frames.missedDeadlines)\tcompiled \(frames.compiledPipelines)"
     if let latest = frames.latest {
         line += "\tlatest #\(latest.sequence) at \(latest.presentationNanoseconds)ns"
     }

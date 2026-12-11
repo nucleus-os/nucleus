@@ -130,8 +130,6 @@ package final class DRMOutputBackend: OutputBackend {
             generation: generation, appliedOutputIDs: appliedOutputIDs)
     }
 
-    /// Drain pending DRM events (page-flip completions) on the master fd. Called
-    /// from the reactor's DRM-readiness handler.
     /// Capture `outputID`'s latest composited frame as BGRA pixels, through
     /// `completion`. False, without calling it, when no renderer is up or the
     /// capture cannot start.
@@ -157,6 +155,8 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.pendingWritebackFences ?? []
     }
 
+    /// Drain pending DRM events (page-flip completions) on the master fd. Called
+    /// from the reactor's DRM-readiness handler.
     package func handleDrmEvents() {
         presenter?.handleDrmEvents()
     }
@@ -383,7 +383,9 @@ package final class DRMOutputBackend: OutputBackend {
                     outputID: outputID, outputGeneration: outputGeneration,
                     submissionID: submissionID,
                     sampledIOSurfaceIDs: sampledIOSurfaceIDs,
-                    directScanout: frameSerial == 0))
+                    directScanout: frameSerial == 0,
+                    compiledPipelines: frameSerial == 0
+                        ? 0 : self.presenter?.renderer.lastFrameCompiledPipelines ?? 0))
         }
         runtime.onOutputPresented = {
             [weak self]

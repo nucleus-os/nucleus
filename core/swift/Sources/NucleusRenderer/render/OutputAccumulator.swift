@@ -140,22 +140,8 @@ struct AccumulatorState: Equatable {
     func present(
         onto target: nucleus.skia.Surface, source: nucleus.skia.RectF?, alpha: Float = 1
     ) -> Bool {
-        guard unsafe target.isValid() else { return false }
-        let image = unsafe surface.snapshotImage()
-        guard unsafe image.isValid() else { return false }
-        let canvas = unsafe target.getCanvas()
-        guard unsafe canvas.isValid() else { return false }
-        var dst = nucleus.skia.RectF()
-        dst.x = 0
-        dst.y = 0
-        dst.width = Float(unsafe target.width())
-        dst.height = Float(unsafe target.height())
-        var paint = nucleus.skia.Paint()
-        paint.alpha = alpha
-        paint.blend = nucleus.skia.BlendMode.src
-        unsafe canvas.drawImageRect(
-            image, source ?? nucleus.skia.RectF(), dst, paint)
-        return true
+        unsafe FramePlanRenderer.present(
+            surface.snapshotImage(), source: source, onto: target, alpha: alpha)
     }
 
     /// Convenience pass-throughs to the resize/invalidation state.

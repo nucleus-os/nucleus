@@ -32,7 +32,8 @@ package struct ControlWindow: Codable, Equatable, Sendable {
     package var minimized: Bool
     package var maximized: Bool
     package var fullscreen: Bool
-    /// Whether a motion or an effect of the window is on screen now.
+    /// Whether a motion or an effect of the window is on screen now, or the
+    /// window mapped and its opening has yet to start.
     package var animating: Bool
 
     package init(
@@ -55,6 +56,41 @@ package struct ControlWindow: Codable, Equatable, Sendable {
     }
 }
 
+/// When the compositor composed a presented frame, on `CLOCK_MONOTONIC`: a
+/// frame that started after `scheduledNanoseconds` waited on the
+/// compositor's main thread; one whose `readyNanoseconds` came after its
+/// target was slow to compose.
+package struct ControlComposition: Codable, Equatable, Sendable {
+    /// The presentation the frame aimed at.
+    package var targetNanoseconds: UInt64
+    /// When composition was due to start: the repaint deadline.
+    package var scheduledNanoseconds: UInt64
+    /// When composition started.
+    package var startNanoseconds: UInt64
+    /// When the scene was latched and published, before rendering.
+    package var sceneNanoseconds: UInt64?
+    /// When the frame was committed to the display.
+    package var commitNanoseconds: UInt64?
+    /// When the frame was ready to flip, if the display could tell.
+    package var readyNanoseconds: UInt64?
+    /// GPU pipelines compiled while composing the frame.
+    package var compiledPipelines: UInt64
+
+    package init(
+        targetNanoseconds: UInt64, scheduledNanoseconds: UInt64, startNanoseconds: UInt64,
+        sceneNanoseconds: UInt64?, commitNanoseconds: UInt64?, readyNanoseconds: UInt64?,
+        compiledPipelines: UInt64
+    ) {
+        self.targetNanoseconds = targetNanoseconds
+        self.scheduledNanoseconds = scheduledNanoseconds
+        self.startNanoseconds = startNanoseconds
+        self.sceneNanoseconds = sceneNanoseconds
+        self.commitNanoseconds = commitNanoseconds
+        self.readyNanoseconds = readyNanoseconds
+        self.compiledPipelines = compiledPipelines
+    }
+}
+
 /// One presentation on one output.
 package struct ControlPresentation: Codable, Equatable, Sendable {
     package var output: OutputID
@@ -62,6 +98,9 @@ package struct ControlPresentation: Codable, Equatable, Sendable {
     package var sequence: UInt64
     /// When the frame became visible, on `CLOCK_MONOTONIC`.
     package var presentationNanoseconds: UInt64
+    /// How the compositor composed the frame; nil for a presentation that
+    /// showed no composed frame of its own, such as a cursor move.
+    package var composition: ControlComposition?
 
     package init(output: OutputID, sequence: UInt64, presentationNanoseconds: UInt64) {
         self.output = output
@@ -87,11 +126,14 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
     package var presentedFrames: UInt64
     /// Frames that presented a refresh or more after the one they aimed at.
     package var missedDeadlines: UInt64
+    /// GPU pipelines compiled while composing the output's frames: each one a
+    /// compile a frame waited on.
+    package var compiledPipelines: UInt64
 
     package init(
         output: OutputID, name: String, latest: ControlPresentation?,
         refreshNanoseconds: UInt64, variableRefresh: Bool, directScanout: Bool,
-        presentedFrames: UInt64, missedDeadlines: UInt64
+        presentedFrames: UInt64, missedDeadlines: UInt64, compiledPipelines: UInt64
     ) {
         self.output = output
         self.name = name
@@ -101,6 +143,7 @@ package struct ControlOutputFrames: Codable, Equatable, Sendable {
         self.directScanout = directScanout
         self.presentedFrames = presentedFrames
         self.missedDeadlines = missedDeadlines
+        self.compiledPipelines = compiledPipelines
     }
 }
 
@@ -152,7 +195,8 @@ package struct ControlWatch: Codable, Equatable, Sendable {
 
 /// Where a capture's pixels come from.
 package enum ControlCaptureSource: String, Codable, Equatable, Sendable, CaseIterable {
-    /// The frame the compositor composited, as screen capture clients see it.
+    /// The frame the compositor composites next, as screen capture clients
+    /// see it: the desktop as it was when the capture was asked for.
     case composited
     /// What the display controller scanned out, from its writeback connector:
     /// planes and the hardware cursor included.

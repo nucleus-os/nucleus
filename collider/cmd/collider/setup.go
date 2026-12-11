@@ -142,7 +142,7 @@ func setupCommand() *cobra.Command {
 				fmt.Fprintf(out, "\nPut Swift %s first on PATH, for example with swiftly, to build under the declared keys.\n", baseline.SwiftLinux)
 			}
 			// The test seat the GPU and session lanes run on.
-			if err := framework.TestSeatReady(); err != nil {
+			if err := framework.TestSeatReady(workspace); err != nil {
 				if !install {
 					fmt.Fprintf(out, "\nThe test seat is not installed (%v).\n", err)
 					fmt.Fprintln(out, testSeatPieces)
@@ -170,7 +170,8 @@ lanes run on, apart from the desktop on seat0:
   - vkms, loaded at boot with no default device (/etc/modules-load.d, /etc/modprobe.d)
   - the test seat's udev rule (/etc/udev/rules.d/72-nucleus-test-seat.rules)
   - the vkms device helper and its unit template (nucleus-vkms@.service)
-  - a polkit rule letting this user start and stop that template only`
+  - the unit template that unplugs one of a device's connectors
+  - a polkit rule letting this user start and stop those templates only`
 
 // requireDebian rejects Linux hosts whose package versions dpkg cannot
 // report, since those versions are what such a host's keys record.

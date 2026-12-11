@@ -20,7 +20,6 @@ func (graph *Graph) Run(ctx context.Context, limit int, execute func(context.Con
 	}
 	results := make(map[string]Result, len(graph.order))
 	running := make(map[string]bool)
-	scratchOwners := make(map[string]bool)
 	finished := make(chan Result, limit)
 	var failures []error
 	exclusive := false
@@ -60,7 +59,7 @@ func (graph *Graph) Run(ctx context.Context, limit int, execute func(context.Con
 				record(Result{Name: name, BlockedBy: blocked})
 				continue
 			}
-			if exclusive || len(running) == limit || scratchOwners[task.Scratch] {
+			if exclusive || len(running) == limit {
 				continue
 			}
 			if task.Exclusive && len(running) > 0 {
@@ -68,9 +67,6 @@ func (graph *Graph) Run(ctx context.Context, limit int, execute func(context.Con
 			}
 			exclusive = task.Exclusive
 			running[name] = true
-			if task.Scratch != "" {
-				scratchOwners[task.Scratch] = true
-			}
 			go func(task Task) {
 				err := execute(ctx, task)
 				finished <- Result{Name: task.Name, Err: err, Cancelled: ctx.Err() != nil}
@@ -81,9 +77,7 @@ func (graph *Graph) Run(ctx context.Context, limit int, execute func(context.Con
 		}
 		select {
 		case result := <-finished:
-			task := graph.tasks[result.Name]
 			delete(running, result.Name)
-			delete(scratchOwners, task.Scratch)
 			exclusive = false
 			record(result)
 		case <-cancellation:

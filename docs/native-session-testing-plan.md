@@ -144,7 +144,8 @@ renders on, and binds the seat it is given:
 - **Lanes:** a lane's `VirtualDisplay` count makes Collider start
   `nucleus-vkms@N.service` for its runs and remove the device after them. The
   lane gets `NUCLEUS_TEST_DRM_DISPLAY_NODE`, `NUCLEUS_TEST_SEAT`, and
-  `LIBSEAT_BACKEND=noop`. `gpu-drm` uses one connector.
+  `LIBSEAT_BACKEND=noop`. `gpu-drm` uses one connector. Every lane on the
+  test seat holds it, so Collider runs them one at a time.
 - **Keyboard focus, fixed on the way:** a seat activation or return from
   another VT cleared keyboard focus, so no window had the keyboard until
   clicked. A `wl_keyboard` bound while its client's window held focus never
@@ -183,14 +184,22 @@ flight at once. The separate owner-control vocabulary is deleted.
   - the latest presentation's sequence and time, and the refresh interval;
   - whether that flip was variable-refresh and whether it scanned a client
     buffer out directly (DRM timestamps are always the hardware's);
-  - the frames presented and the deadlines missed since the output appeared.
+  - the frames presented, the deadlines missed, and the GPU pipelines
+    compiled while composing, since the output appeared;
+  - for each presentation, how its frame was composed: the repaint deadline,
+    when composition started, when the scene was latched, when the frame was
+    committed and was ready, and the pipelines it compiled.
 - **`watch`:** a stream of events:
   - window mapped, closed, moved, resized, and focused;
   - motion started and settled;
   - output added and removed;
   - frame presented, at most at the rate the request asks, per output.
 
-  A model change waits for the next presentation on its window's output (on
+  The stream answers `watching` once the compositor confirmed the
+  subscription that includes it, so every event after that reaches the
+  watcher and a test can act the moment it is told. A window reports
+  `animating` from its mapping until its opening settles, so a window at rest
+  is on screen. A model change waits for the next presentation on its window's output (on
   any output when it has none) and carries that presentation, so a reader can
   capture the frame showing it. A change no frame shows is released untagged
   once every output is idle. The compositor drains model changes every loop
@@ -202,8 +211,9 @@ flight at once. The separate owner-control vocabulary is deleted.
   `ownerRestarted` when the compositor is replaced.
 - **`capture`:** an output's pixels in a sealed memfd, from one of two
   sources:
-  - `composited`: the compositor's latest frame, through the readback that
-    serves `ext-image-copy-capture`;
+  - `composited`: the frame the output composes next, through the readback
+    that serves `ext-image-copy-capture`, so it shows the desktop as it was
+    when asked;
   - `writeback`: what the display controller scans out of the next frame,
     plane offload included, through Phase 2's presenter capture. The
     compositor's reactor waits on the writeback's out-fence.
@@ -278,10 +288,17 @@ idle output makes no commit.
 
 Each suite asserts through `watch`, `frames`, and writeback captures:
 
-- **Motion:** kitty tiles through the resizing and moving tiles. Every
-  refresh's writeback shows kitty's tab bar along the eased frame's bottom
-  edge, and no deadline is missed. Minimize and restore, close, and dragging
-  mid-slide get the same checks.
+- **Motion:** kitty tiles through the resizing and moving tiles. Captures
+  through the motion show kitty's tab bar along the eased frame's bottom
+  edge. The output presents at every refresh but at most one a motion, never
+  skipping two at once, and no frame waits on a pipeline compile. A vkms
+  writeback holds the display's commits for over 100 ms, so motion checks
+  read composited captures and frame stats; writeback checks a settled
+  frame. The one-skip allowance is the scheduler's honest limit: on the
+  4090 without a display, frame completion settles around 2 ms a few seconds
+  after start and spikes past 5 ms, and a frame whose CPU and GPU time both
+  exceed the last second's slowest misses its vblank. Minimize and restore,
+  close, and dragging mid-slide get the same checks.
 - **Input:** a uinput key chord tiles and focuses windows, and typed text
   reaches the focused client. A pointer drag moves a window, and the hardware
   cursor plane follows the pointer in the writeback.

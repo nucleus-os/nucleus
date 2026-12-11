@@ -1,7 +1,9 @@
 import Foundation
 import Glibc
+package import NucleusConfig
 package import NucleusControlClient
-import NucleusControlProtocol
+package import NucleusControlProtocol
+package import NucleusFoundation
 
 /// Why a test session could not start or stop cleanly.
 package struct TestSessionFailure: Error, CustomStringConvertible {
@@ -38,23 +40,32 @@ package final class TestSession {
     private let connectors: Int
     private let directory: URL
     private let sessionID: String
-    private let process: Process
+    private let process: TestProcess
     private var stopped = false
+    private(set) var clients: [TestClient] = []
 
     /// Start a session on a vkms device with `connectors` connectors (1 to
     /// 4), run `body` with it, and stop it. The device and the input devices
     /// are gone, and no process of the session remains, when this returns or
     /// throws.
+    ///
+    /// - Parameter configuration: the session's `config.json`, or nil for
+    ///   the built-in configuration.
     package static func run<Result>(
         connectors: Int = 1,
+        configuration: String? = nil,
         _ body: (TestSession) async throws -> Result
     ) async throws -> Result {
-        let session = try await TestSession(connectors: connectors)
+        let session = try await TestSession(connectors: connectors, configuration: configuration)
         let result: Result
         do {
             result = try await body(session)
         } catch {
             print(session.log)
+            for client in session.clients { print(client.report) }
+            print(
+                "--- holders of \(session.displayNode): \(Self.holders(of: session.displayNode)) ---"
+            )
             print(
                 "--- frames at the failure ---\n\((try? session.client.send(.frames)).map { "\($0)" } ?? "<unanswered>")"
             )
@@ -65,7 +76,7 @@ package final class TestSession {
         return result
     }
 
-    private init(connectors: Int) async throws {
+    private init(connectors: Int, configuration: String?) async throws {
         guard (1...4).contains(connectors) else {
             throw TestSessionFailure("a session has 1 to 4 connectors, not \(connectors)")
         }
@@ -79,8 +90,8 @@ package final class TestSession {
         }
         self.runtime = runtime
         self.connectors = connectors
-        // libinput and the compositor read the devices when they start: a
-        // sandboxed lane hears no udev announcement of a device added later.
+        // The session finds the keyboard and pointer when it starts, as it
+        // finds devices present at login.
         displayNode = try await Self.startVirtualDisplay(connectors: connectors)
         guard let keyboard = TestSeatInputDevice.keyboard(keys: Array(1...248)),
             let pointer = TestSeatInputDevice.pointer()
@@ -99,13 +110,22 @@ package final class TestSession {
                 at: directory.appendingPathComponent(path), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
         }
+        if let configuration {
+            let file = directory.appendingPathComponent("state/config/nucleus/config.json")
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(configuration.utf8).write(to: file)
+        }
         client = ControlClient(
             path: directory.appendingPathComponent("nucleus-\(sessionID)/control.sock").path)
 
-        process = Process()
-        process.executableURL = URL(fileURLWithPath: runtime + "/bin/nucleus")
-        process.arguments = [
+        // A wallpaper of the harness's own, so nothing in the developer's home
+        // reaches the session and captures have a known background.
+        let wallpaper = directory.appendingPathComponent("wallpaper.bmp")
+        try Self.solidBitmap(Self.wallpaperColor).write(to: wallpaper)
+        let arguments = [
             "session", "--status-file", directory.appendingPathComponent("status").path,
+            "--wallpaper", wallpaper.path,
             "--display-device", displayNode, "--render-device", renderNode, "--seat", Self.seat,
             "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
         ]
@@ -120,15 +140,11 @@ package final class TestSession {
         ] {
             variables[name] = nil
         }
-        process.environment = variables
-        let logPath = directory.appendingPathComponent("session.log").path
-        _ = FileManager.default.createFile(atPath: logPath, contents: nil)
-        let log = try FileHandle(forWritingTo: URL(fileURLWithPath: logPath))
-        process.standardOutput = log
-        process.standardError = log
+        process = try TestProcess(
+            executable: runtime + "/bin/nucleus", arguments: arguments, environment: variables,
+            log: directory.appendingPathComponent("session.log"))
         do {
-            try process.run()
-            try await awaitMilestone("shellReady", timeoutSeconds: 90)
+            try await awaitMilestone("shellReady", timeoutSeconds: 90, failingOnExit: true)
         } catch {
             print(self.log)
             try? await stop()
@@ -156,11 +172,13 @@ package final class TestSession {
             .map { String($0.dropFirst("milestone=".count)) }
     }
 
-    private func awaitMilestone(_ wanted: String, timeoutSeconds: Double) async throws {
+    private func awaitMilestone(
+        _ wanted: String, timeoutSeconds: Double, failingOnExit: Bool
+    ) async throws {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
         while Date() < deadline {
             if milestone == wanted { return }
-            if milestone == "failed" || !process.isRunning {
+            if failingOnExit, milestone == "failed" || !process.isRunning {
                 throw TestSessionFailure(
                     "the session stopped before \(wanted): milestone \(milestone ?? "none")")
             }
@@ -174,18 +192,13 @@ package final class TestSession {
     package func stop() async throws {
         guard !stopped else { return }
         stopped = true
-        if process.isRunning {
-            kill(process.processIdentifier, SIGTERM)
-            let deadline = Date().addingTimeInterval(20)
-            while process.isRunning, Date() < deadline {
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-        }
+        for client in clients { await client.terminate() }
+        clients.removeAll()
         var problems: [String] = []
-        if process.isRunning {
+        process.send(SIGTERM)
+        if !(await process.wait(seconds: 20)) {
             problems.append("the supervisor ignored SIGTERM for 20 s")
-            kill(process.processIdentifier, SIGKILL)
-            process.waitUntilExit()
+            await process.stop(grace: 0)
         }
         let survivors = Self.processes(ofSession: sessionID)
         if !survivors.isEmpty {
@@ -197,6 +210,16 @@ package final class TestSession {
         } catch {
             problems.append("\(error)")
         }
+        // The session's log outlives it, for a test that failed after the
+        // session itself stopped cleanly.
+        let kept = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nucleus-session-logs")
+        try? FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+        let keptLog = kept.appendingPathComponent("\(sessionID).log")
+        try? FileManager.default.removeItem(at: keptLog)
+        try? FileManager.default.copyItem(
+            at: directory.appendingPathComponent("session.log"), to: keptLog)
+        print("session \(sessionID) log kept at \(keptLog.path)")
         try? FileManager.default.removeItem(at: directory)
         if !problems.isEmpty {
             print(log)
@@ -218,6 +241,173 @@ package final class TestSession {
         }
     }
 
+    // MARK: Clients and observation
+
+    /// The session's runtime directory, where its Wayland socket is.
+    package var runtimeDirectory: String {
+        directory.appendingPathComponent("nucleus-\(sessionID)").path
+    }
+
+    /// Start `executable` as a Wayland client of the session, as an
+    /// application the session launched would be: its runtime directory and
+    /// display, and the session's configuration and data homes. It is
+    /// stopped before the session stops.
+    package func launch(
+        _ executable: String, arguments: [String] = [], environment extra: [String: String] = [:]
+    ) throws -> TestClient {
+        var variables = ProcessInfo.processInfo.environment
+        for name in ["WAYLAND_DISPLAY", "DISPLAY", "NUCLEUS_SESSION_ID", "NUCLEUS_CONTROL_SOCKET"] {
+            variables[name] = nil
+        }
+        variables["XDG_RUNTIME_DIR"] = runtimeDirectory
+        variables["WAYLAND_DISPLAY"] = "wayland-0"
+        variables["HOME"] = directory.appendingPathComponent("home").path
+        for leaf in ["config", "data", "state", "cache"] {
+            variables["XDG_\(leaf.uppercased())_HOME"] =
+                directory.appendingPathComponent("state/\(leaf)").path
+        }
+        variables.merge(extra) { $1 }
+        let client = try TestClient(
+            executable: executable, arguments: arguments, environment: variables,
+            log: directory.appendingPathComponent("client-\(clients.count).log"))
+        clients.append(client)
+        return client
+    }
+
+    /// The session's windows.
+    package func windows() throws -> [ControlWindow] {
+        guard case .windows(let windows) = try client.send(.windows) else {
+            throw TestSessionFailure("the session answered windows with something else")
+        }
+        return windows
+    }
+
+    /// Wait up to `timeoutSeconds` for a window `matching` and return it.
+    package func awaitWindow(
+        timeoutSeconds: Double = 20, _ matching: (ControlWindow) -> Bool
+    ) async throws -> ControlWindow {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while Date() < deadline {
+            if let window = try windows().first(where: matching) { return window }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw TestSessionFailure(
+            "no window matched in \(timeoutSeconds) s; windows: \((try? windows()) ?? [])")
+    }
+
+    /// The session's outputs.
+    package func outputs() throws -> [ControlOutput] {
+        guard case .outputs(let outputs) = try client.send(.outputs) else {
+            throw TestSessionFailure("the session answered outputs with something else")
+        }
+        return outputs.outputs
+    }
+
+    /// The session's per-output frame counts and latest presentations.
+    package func frames() throws -> [ControlOutputFrames] {
+        guard case .frames(let frames) = try client.send(.frames) else {
+            throw TestSessionFailure("the session answered frames with something else")
+        }
+        return frames
+    }
+
+    /// Run a key binding's action, as its key chord would.
+    package func perform(_ action: BindAction) throws {
+        let response = try client.send(.action(action))
+        guard case .completed = response else {
+            throw TestSessionFailure("the session answered \(action.name) with \(response)")
+        }
+    }
+
+    /// Capture `output` from `source`.
+    package func capture(
+        _ output: OutputID, source: ControlCaptureSource = .writeback
+    ) throws -> TestCapture {
+        switch try client.capture(ControlCaptureRequest(output: output, source: source)) {
+        case .success(let (capture, pixels)): return TestCapture(capture, pixels: pixels)
+        case .failure(let failure):
+            throw TestSessionFailure("\(source.rawValue) capture of \(output) failed: \(failure)")
+        }
+    }
+
+    /// The process ID of the session's `role` (`NucleusCompositor`,
+    /// `NucleusShell`), from the processes carrying its session ID.
+    package func processID(of executable: String) -> pid_t? {
+        Self.processes(ofSession: sessionID).first {
+            (try? String(contentsOfFile: "/proc/\($0)/comm", encoding: .utf8))?
+                .hasPrefix(String(executable.prefix(15))) == true
+        }
+    }
+
+    /// Wait for the status file to record `milestone`.
+    package func awaitMilestone(_ wanted: String, timeoutSeconds: Double = 30) async throws {
+        try await awaitMilestone(wanted, timeoutSeconds: timeoutSeconds, failingOnExit: false)
+    }
+
+    /// The failure reason the status file records, once the session failed.
+    package var failureReason: String? {
+        guard
+            let status = try? String(
+                contentsOf: directory.appendingPathComponent("status"), encoding: .utf8)
+        else { return nil }
+        return status.split(separator: "\n").first { $0.hasPrefix("reason=") }
+            .map { String($0.dropFirst("reason=".count)) }
+    }
+
+    /// Whether the supervisor is still running.
+    package var isRunning: Bool { process.isRunning }
+
+    /// The processes holding `node` open, as `pid comm`.
+    package static func holders(of node: String) -> [String] {
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: "/proc")) ?? []
+        return entries.compactMap { entry -> String? in
+            guard pid_t(entry) != nil,
+                let descriptors = try? FileManager.default.contentsOfDirectory(
+                    atPath: "/proc/\(entry)/fd")
+            else { return nil }
+            let holds = descriptors.contains {
+                (try? FileManager.default.destinationOfSymbolicLink(
+                    atPath: "/proc/\(entry)/fd/\($0)")) == node
+            }
+            guard holds else { return nil }
+            let name = (try? String(contentsOfFile: "/proc/\(entry)/comm", encoding: .utf8)) ?? "?"
+            return "\(entry) \(name.trimmingCharacters(in: .whitespacesAndNewlines))"
+        }
+    }
+
+    /// The color of the session's wallpaper.
+    package static let wallpaperColor = TestColor(red: 0x20, green: 0x24, blue: 0x2C)
+
+    /// A 16×16 24-bit BMP of `color`.
+    private static func solidBitmap(_ color: TestColor) -> Data {
+        let side = 16
+        let rowBytes = side * 3  // already a multiple of 4
+        let pixelBytes = rowBytes * side
+        var data = Data()
+        func append<T: FixedWidthInteger>(_ value: T) {
+            withUnsafeBytes(of: value.littleEndian) { unsafe data.append(contentsOf: $0) }
+        }
+        data.append(contentsOf: Array("BM".utf8))
+        append(UInt32(54 + pixelBytes))
+        append(UInt32(0))
+        append(UInt32(54))
+        append(UInt32(40))  // BITMAPINFOHEADER
+        append(Int32(side))
+        append(Int32(side))
+        append(UInt16(1))
+        append(UInt16(24))
+        append(UInt32(0))  // BI_RGB
+        append(UInt32(pixelBytes))
+        append(Int32(2_835))
+        append(Int32(2_835))
+        append(UInt32(0))
+        append(UInt32(0))
+        for _ in 0..<(side * side) {
+            data.append(contentsOf: [color.blue, color.green, color.red])
+        }
+        return data
+    }
+
     // MARK: The virtual display
 
     private static func unit(_ connectors: Int) -> String { "nucleus-vkms@\(connectors).service" }
@@ -228,7 +418,7 @@ package final class TestSession {
     }
 
     private static func startVirtualDisplay(connectors: Int) async throws -> String {
-        try systemctl("start", unit(connectors))
+        try await systemctl("start", unit(connectors))
         let pattern = "/sys/devices/faux/nucleus-test-\(connectors)/drm"
         let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
@@ -244,31 +434,48 @@ package final class TestSession {
             }
             try await Task.sleep(for: .milliseconds(50))
         }
-        try? systemctl("stop", unit(connectors))
+        try? await systemctl("stop", unit(connectors))
         throw TestSessionFailure(
             "the virtual display's primary node never became readable and writable")
     }
 
     private static func stopVirtualDisplay(connectors: Int) async throws {
-        try systemctl("stop", unit(connectors))
+        // An unplugged connector's unit outlives the device it unplugged.
+        for index in 0..<connectors {
+            try await systemctl("stop", "nucleus-vkms-unplug@\(connectors)-\(index).service")
+        }
+        try await systemctl("stop", unit(connectors))
         if virtualDisplayExists(connectors: connectors) {
             throw TestSessionFailure("the vkms device nucleus-test-\(connectors) remains")
         }
     }
 
-    private static func systemctl(_ verb: String, _ unit: String) throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/systemctl")
-        process.arguments = ["--no-ask-password", verb, unit]
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = output
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
-            let text = String(
-                decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            throw TestSessionFailure("systemctl \(verb) \(unit) failed: \(text)")
+    private static func systemctl(_ verb: String, _ unit: String) async throws {
+        let log = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nucleus-test-systemctl-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: log) }
+        let process = try TestProcess(
+            executable: "/usr/bin/systemctl", arguments: ["--no-ask-password", verb, unit],
+            environment: ProcessInfo.processInfo.environment, log: log)
+        guard await process.wait(seconds: 30) else {
+            await process.stop(grace: 1)
+            throw TestSessionFailure("systemctl \(verb) \(unit) did not finish in 30 s")
         }
+        guard process.termination == "exited 0" else {
+            let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
+            throw TestSessionFailure(
+                "systemctl \(verb) \(unit) \(process.termination ?? "failed"): \(text)")
+        }
+    }
+
+    /// Unplug the session display's connector `index`, which the kernel
+    /// announces as a hotplug; ``plug(connector:)`` reconnects it.
+    package func unplug(connector index: Int) async throws {
+        try await Self.systemctl("start", "nucleus-vkms-unplug@\(connectors)-\(index).service")
+    }
+
+    /// Reconnect a connector ``unplug(connector:)`` disconnected.
+    package func plug(connector index: Int) async throws {
+        try await Self.systemctl("stop", "nucleus-vkms-unplug@\(connectors)-\(index).service")
     }
 }

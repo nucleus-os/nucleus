@@ -188,6 +188,12 @@ package final class WaylandRuntime {
         host.runtime.securityContext.acceptPendingClients()
     }
 
+    /// Whether the window mapped and its open animation has not started yet,
+    /// so no frame has shown it.
+    package func isOpening(_ id: WindowID) -> Bool {
+        host.runtime.feeder.isOpening(id)
+    }
+
     /// The process of the Wayland client whose surface has `surfaceObjectId`:
     /// the application for a Wayland window, Xwayland for an X11 one.
     package func clientProcessID(surfaceObjectId: UInt32) -> Int32? {

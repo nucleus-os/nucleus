@@ -15,7 +15,7 @@ import Testing
         // With no grid yet, a frame composed now aims a lead later.
         clock.request(.surfaceDamage, nowNs: flipNs - margin)
         let target = clock.tick(nowNs: flipNs - margin)
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(atNs: flipNs, readyNs: nil, nowNs: flipNs)
         #expect(target == flipNs)
         #expect(clock.missedFrames == 0)
@@ -50,7 +50,7 @@ import Testing
         // The loop woke late; the frame still aims at the vblank it armed for.
         let target = clock.tick(nowNs: vblank + 2_000_000)
         #expect(target == vblank)
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(atNs: vblank + Self.refresh, readyNs: nil, nowNs: vblank + Self.refresh)
         #expect(clock.missedFrames == 1)
     }
@@ -60,7 +60,7 @@ import Testing
         let vblank = Self.flip + Self.refresh
         clock.request(.surfaceDamage, nowNs: vblank - 5_000_000)
         _ = clock.tick(nowNs: vblank - Self.margin)
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.request(.animation, nowNs: vblank - 500_000)
         #expect(clock.nextTickNs == nil)
         clock.presented(atNs: vblank, readyNs: nil, nowNs: vblank)
@@ -68,26 +68,51 @@ import Testing
         #expect(clock.demand == .animation)
     }
 
-    @Test func compositionCostMovesTheDeadlineEarlierAndDecays() {
+    @Test func theFirstFrameAfterAModeSetLeavesTheLeadAlone() {
+        var clock = PresentationClock(refreshNs: Self.refresh)
+        clock.request(.surfaceDamage, nowNs: 1_000_000)
+        let deadline = clock.nextTickNs!
+        _ = clock.tick(nowNs: deadline)
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
+        // The modeset and the renderer's first frame took a second.
+        clock.presented(
+            atNs: deadline + 1_000_000_000, readyNs: deadline + 1_000_000_000,
+            nowNs: deadline + 1_000_000_000)
+        #expect(clock.compositionCostNs == 0)
+        #expect(clock.leadNs == Self.margin)
+    }
+
+    @Test func theSlowestRecentCompositionSetsTheLeadUntilItLeavesTheWindow() {
         var clock = Self.clock()
         var vblank = Self.flip + Self.refresh
         clock.request(.surfaceDamage, nowNs: vblank - 8_000_000)
-        let latch = clock.nextTickNs!
-        _ = clock.tick(nowNs: latch)
-        _ = clock.submitted()
-        // The frame took 6 ms to be ready.
-        clock.presented(atNs: vblank, readyNs: latch + 6_000_000, nowNs: vblank)
+        let deadline = clock.nextTickNs!
+        // The timer woke half a millisecond late, and the frame took 5.5 ms
+        // more to be ready: it cost 6 ms from its deadline.
+        _ = clock.tick(nowNs: deadline + 500_000)
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
+        clock.presented(atNs: vblank, readyNs: deadline + 6_000_000, nowNs: vblank)
         #expect(clock.compositionCostNs == 6_000_000)
         #expect(clock.leadNs == 6_000_000 + Self.margin)
+        // Cheaper frames keep the lead while the slow one is in the window.
+        for _ in 1..<PresentationClock.costWindow {
+            clock.request(.surfaceDamage, nowNs: vblank)
+            vblank += Self.refresh
+            #expect(clock.nextTickNs == vblank - 6_000_000 - Self.margin)
+            let next = clock.nextTickNs!
+            _ = clock.tick(nowNs: next)
+            _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
+            clock.presented(atNs: vblank, readyNs: next + 1_000_000, nowNs: vblank)
+        }
+        #expect(clock.compositionCostNs == 6_000_000)
+        // One more cheap frame pushes it out.
         clock.request(.surfaceDamage, nowNs: vblank)
         vblank += Self.refresh
-        #expect(clock.nextTickNs == vblank - 6_000_000 - Self.margin)
-        // A cheaper frame relaxes the lead by an eighth.
         let next = clock.nextTickNs!
         _ = clock.tick(nowNs: next)
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(atNs: vblank, readyNs: next + 1_000_000, nowNs: vblank)
-        #expect(clock.compositionCostNs == 6_000_000 - 750_000)
+        #expect(clock.compositionCostNs == 1_000_000)
     }
 
     @Test func aCompositionThatOverrunsItsDeadlineMissesAndLeadsByUpToARefresh() {
@@ -96,7 +121,7 @@ import Testing
         clock.request(.surfaceDamage, nowNs: vblank - 5_000_000)
         let latch = clock.nextTickNs!
         _ = clock.tick(nowNs: latch)
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         // 30 ms of composition: ready after the vblank, flips two later.
         clock.presented(
             atNs: vblank + 2 * Self.refresh, readyNs: latch + 30_000_000,
@@ -116,7 +141,7 @@ import Testing
         #expect(clock.nextTickNs == now)
         let target = clock.tick(nowNs: now)
         #expect(target == now + Self.margin)
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(atNs: now + 4_000_000, readyNs: nil, nowNs: now + 4_000_000)
         clock.request(.surfaceDamage, nowNs: now + 4_000_000)
         #expect(clock.nextTickNs == now + 4_000_000 + refresh144 - Self.margin)
@@ -129,7 +154,7 @@ import Testing
         clock.request(.surfaceDamage, nowNs: Self.flip + 2_000_000)
         #expect(clock.armed?.targetNs == Self.flip + Self.refresh)
         _ = clock.tick(nowNs: clock.nextTickNs!)
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(
             atNs: Self.flip + Self.refresh, readyNs: nil,
             nowNs: Self.flip + Self.refresh)
@@ -159,7 +184,7 @@ import Testing
         clock.request(.surfaceDamage, nowNs: Self.flip + 1_000_000)
         clock.wake(atNs: Self.flip + 100_000_000, nowNs: Self.flip + 1_000_000)
         _ = clock.tick(nowNs: vblank - Self.margin)
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(atNs: vblank, readyNs: nil, nowNs: vblank)
         #expect(clock.nextTickNs! >= Self.flip + 100_000_000)
     }
@@ -177,7 +202,7 @@ import Testing
         #expect(clock.nextTickNs == vblank - Self.margin)
         #expect(clock.tick(nowNs: vblank - Self.margin) == vblank)
         // The timer still composes at its own deadline afterward.
-        _ = clock.submitted()
+        _ = clock.submitted(nowNs: 0, compiledPipelines: 0)
         clock.presented(atNs: vblank, readyNs: nil, nowNs: vblank)
         #expect(clock.nextTickNs! >= Self.flip + 150_000_000)
     }

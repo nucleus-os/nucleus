@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Install, as root, what Nucleus session tests need on a developer machine:
 # vkms loaded with no default device, the test seat's udev rule, the vkms
-# device helper and its unit template, and the polkit rule that lets USER
-# start and stop that template.
+# device helper and its unit templates, and the polkit rule that lets USER
+# start and stop those templates.
 set -euo pipefail
 
 user=${1:?usage: install USER}
@@ -19,7 +19,14 @@ udevadm control --reload
 
 install -D -m 755 "$here/nucleus-vkms-device" /usr/local/libexec/nucleus-vkms-device
 install -m 644 "$here/nucleus-vkms@.service" /etc/systemd/system/nucleus-vkms@.service
+install -m 644 "$here/nucleus-vkms-unplug@.service" /etc/systemd/system/nucleus-vkms-unplug@.service
 systemctl daemon-reload
 
 mkdir -p /etc/polkit-1/rules.d
 sed "s/@USER@/$user/g" "$here/50-nucleus-vkms.rules" > /etc/polkit-1/rules.d/50-nucleus-vkms.rules
+
+# What was installed, so Collider can tell an installation older than these
+# sources: sha256sum's lines for every file here, in byte order of name.
+mkdir -p /usr/local/share/nucleus
+(cd "$here" && LC_ALL=C find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | xargs sha256sum) \
+	> /usr/local/share/nucleus/test-seat.sha256

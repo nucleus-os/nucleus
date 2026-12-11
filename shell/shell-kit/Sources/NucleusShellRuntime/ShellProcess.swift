@@ -65,6 +65,7 @@ package func runShell() async -> Int32 {
     // not outlive its run: a reference cycle would leave the authentication
     // helper and bus connections to process exit.
     weak var released: ShellHost?
+    var compositorLost = false
     do {
         guard
             let host = ShellHost(
@@ -84,10 +85,11 @@ package func runShell() async -> Int32 {
         }
         released = host
         await host.run(readinessReporter: readiness)
+        compositorLost = host.client.isCompositorDisconnected
     }
     if released != nil {
         NucleusLogger(subsystem: "shell").error(
             "the shell host outlived its run: a reference cycle holds it")
     }
-    return 0
+    return compositorLost ? SessionChildExit.compositorLost : 0
 }

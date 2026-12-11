@@ -206,7 +206,9 @@ everything in the frame is sampled at that presentation's time.
   input and its connection.
 - **The platform supplies every target.** The compositor's output clock
   reads DRM page flips and the mode's timings, and latches client commits
-  at its repaint deadline, the vblank less the measured composition cost. A
+  at its repaint deadline: the vblank less the slowest composition of the
+  last 64 frames, from deadline to ready, and a 1 ms commit margin. An
+  output's first frame after a mode set leaves that window alone. A
   Wayland surface ticks on `wl_surface.frame` and aims at the next refresh
   on the grid its `wp_presentation` feedback reports. macOS uses the display
   link's target timestamp, and Android the expected presentation and

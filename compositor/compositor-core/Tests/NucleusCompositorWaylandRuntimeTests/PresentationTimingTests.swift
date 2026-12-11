@@ -220,7 +220,7 @@ private final class TimingScene {
         // The flip phases the output's grid, as the backend's presentation
         // does.
         if let display = server.layout.display(id: outputID) {
-            _ = display.clock.submitted()
+            _ = display.clock.submitted(nowNs: clock, compiledPipelines: 0)
             display.clock.presented(atNs: target, readyNs: nil, nowNs: clock)
         }
         compositor.presentSubmittedFrame(

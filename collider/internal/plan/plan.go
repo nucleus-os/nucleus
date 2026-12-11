@@ -147,7 +147,9 @@ type planner struct {
 	// fetching serializes the fetches of one task's outputs.
 	fetching map[string]*sync.Mutex
 	trees    map[string]*sync.Mutex
-	session  *execution.Session
+	// holding serializes the runs that hold one machine resource.
+	holding map[string]*sync.Mutex
+	session *execution.Session
 	// poll is how often an awaited product is looked up again.
 	poll time.Duration
 	// producing finds the protected CI run still producing the checkout's
@@ -535,6 +537,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 		local:    make(map[string]map[string]string),
 		fetching: make(map[string]*sync.Mutex),
 		trees:    make(map[string]*sync.Mutex),
+		holding:  make(map[string]*sync.Mutex),
 		poll:     20 * time.Second,
 	}
 	if options.Run != nil {
@@ -1029,6 +1032,17 @@ func (p *planner) produce(ctx context.Context, t task.Task, inputs identity.Inpu
 		reason = "reproducing"
 	case result.Local:
 		reason = "this host's toolchains"
+	}
+	if t.Holds != "" {
+		p.mu.Lock()
+		lock := p.holding[t.Holds]
+		if lock == nil {
+			lock = new(sync.Mutex)
+			p.holding[t.Holds] = lock
+		}
+		p.mu.Unlock()
+		lock.Lock()
+		defer lock.Unlock()
 	}
 	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
 	started := time.Now()

@@ -21,20 +21,49 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
 /// The clock keeps the output's vblank grid: the mode's period, phased by
 /// each flip's kernel timestamp. A frame aims at the first vblank whose
 /// repaint deadline has not passed. The deadline is that vblank less the
-/// measured composition cost and a commit margin, and the compositor
+/// longest composition of the last second's frames and a commit margin, and
+/// the compositor
 /// composes at it: client commits applied before the deadline appear in the
 /// frame, later ones wait for the next. Under variable refresh the target is
 /// the earliest moment the panel accepts after the last flip, or the moment
 /// the frame can be ready, whichever is later.
 ///
+/// When a frame was composed, against the presentation it aimed at, on
+/// `CLOCK_MONOTONIC`.
+package struct FrameTiming: Sendable, Equatable {
+    /// The presentation the frame aimed at.
+    package var targetNs: UInt64
+    /// When the clock meant composition to start: the repaint deadline.
+    package var scheduledNs: UInt64
+    /// When composition started.
+    package var latchNs: UInt64
+    /// When the scene was latched and published, before rendering.
+    package var sceneNs: UInt64?
+    /// When the frame was committed to the display.
+    package var commitNs: UInt64?
+    /// GPU pipelines compiled while composing the frame.
+    package var compiledPipelines: UInt64 = 0
+    /// When the frame was ready to flip, once it presented, if the backend
+    /// could tell.
+    package var readyNs: UInt64?
+    /// When the frame presented.
+    package var presentationNs: UInt64?
+
+    package init(targetNs: UInt64, scheduledNs: UInt64, latchNs: UInt64) {
+        self.targetNs = targetNs
+        self.scheduledNs = scheduledNs
+        self.latchNs = latchNs
+    }
+}
+
 /// Every time is an argument, on `CLOCK_MONOTONIC`, so the clock behaves
 /// identically under a session's time and a test's stepped time.
 package struct PresentationClock: Sendable {
     /// What the output's pipeline holds between a commit and its flip. KMS
     /// takes one commit per CRTC in flight.
     package enum Flight: Sendable, Equatable {
-        /// A composed frame aimed at `targetNs`, composed from `latchNs`.
-        case frame(serial: UInt64, targetNs: UInt64, latchNs: UInt64)
+        /// A composed frame and when it was composed.
+        case frame(serial: UInt64, timing: FrameTiming)
         /// The cursor plane alone.
         case cursor
     }
@@ -52,8 +81,18 @@ package struct PresentationClock: Sendable {
     /// The latest flip's timestamp, which phases the grid. Nil until the
     /// first flip after a mode is set.
     package private(set) var lastFlipNs: UInt64?
-    /// The decaying maximum of recent latch-to-flip-ready times.
-    package private(set) var compositionCostNs: UInt64 = 0
+    /// How many recent frames' composition costs the lead covers: about a
+    /// second at 60 Hz, so one slow frame keeps the lead up through the
+    /// motion it starts.
+    package static let costWindow = 64
+    /// The recent frames' deadline-to-flip-ready times, oldest overwritten.
+    private var recentCostsNs: [UInt64] = []
+    /// Where the next cost is written in `recentCostsNs`.
+    private var nextCostIndex = 0
+    /// The longest deadline-to-flip-ready time among the last `costWindow`
+    /// frames: what a frame must be composed ahead of its vblank for, the
+    /// timer's wake-up latency included.
+    package var compositionCostNs: UInt64 { recentCostsNs.max() ?? 0 }
     /// What the next frame must show.
     package private(set) var demand: RedrawReasons = []
     /// The earliest time a timer wants a frame composed at or after.
@@ -61,7 +100,9 @@ package struct PresentationClock: Sendable {
     /// The armed frame: the presentation it aims at and when to compose it.
     package private(set) var armed: (targetNs: UInt64, tickNs: UInt64)?
     /// The frame being composed: when it latched and what it aims at.
-    package private(set) var composing: (latchNs: UInt64, targetNs: UInt64)?
+    package private(set) var composing: FrameTiming?
+    /// The timing of the latest frame that presented.
+    package private(set) var lastPresented: FrameTiming?
     /// The commit awaiting its flip.
     package private(set) var flight: Flight?
     /// Whether the output is withheld from presentation, as across a VT
@@ -154,18 +195,26 @@ package struct PresentationClock: Sendable {
     package mutating func tick(nowNs: UInt64) -> UInt64? {
         guard let frame = armed, nowNs >= frame.tickNs else { return nil }
         armed = nil
-        composing = (nowNs, frame.targetNs)
+        composing = FrameTiming(targetNs: frame.targetNs, scheduledNs: frame.tickNs, latchNs: nowNs)
         demand = []
         if let timer = timerNs, timer <= nowNs { timerNs = nil }
         return frame.targetNs
     }
 
-    /// The composed frame was committed. Returns its serial.
-    package mutating func submitted() -> UInt64 {
-        let frame = composing ?? (0, 0)
+    /// The frame being composed latched and published its scene.
+    package mutating func sceneLatched(nowNs: UInt64) {
+        composing?.sceneNs = nowNs
+    }
+
+    /// The composed frame was committed, having compiled
+    /// `compiledPipelines` GPU pipelines. Returns its serial.
+    package mutating func submitted(nowNs: UInt64, compiledPipelines: UInt64) -> UInt64 {
+        var timing = composing ?? FrameTiming(targetNs: 0, scheduledNs: 0, latchNs: 0)
+        timing.commitNs = nowNs
+        timing.compiledPipelines = compiledPipelines
         composing = nil
         submittedSerial &+= 1
-        flight = .frame(serial: submittedSerial, targetNs: frame.targetNs, latchNs: frame.latchNs)
+        flight = .frame(serial: submittedSerial, timing: timing)
         // The commit carries the cursor where it is now.
         cursorPending = false
         return submittedSerial
@@ -186,16 +235,30 @@ package struct PresentationClock: Sendable {
     package mutating func presented(
         atNs presentationNs: UInt64, readyNs: UInt64?, nowNs: UInt64
     ) {
-        guard case .frame(let serial, let targetNs, let latchNs) = flight else { return }
+        guard case .frame(let serial, var timing) = flight else { return }
+        let targetNs = timing.targetNs
+        let scheduledNs = timing.scheduledNs
+        timing.readyNs = readyNs
+        timing.presentationNs = presentationNs
+        lastPresented = timing
         flight = nil
         presentedSerial = max(presentedSerial, serial)
-        // A frame aimed before the grid had a phase guessed its vblank.
-        if lastFlipNs != nil, presentationNs > targetNs &+ refreshNs / 2 { missedFrames &+= 1 }
+        // A frame aimed before the grid had a phase guessed its vblank, and
+        // its cost is the bring-up's (the modeset, the renderer's first
+        // frame), not a composition's.
+        let phased = lastFlipNs != nil
+        if phased, presentationNs > targetNs &+ refreshNs / 2 { missedFrames &+= 1 }
         lastFlipNs = presentationNs
-        if let readyNs, readyNs >= latchNs {
-            // A decaying maximum: one slow frame raises the lead at once, and
-            // it relaxes by an eighth a frame as frames get cheaper.
-            compositionCostNs = max(readyNs - latchNs, compositionCostNs - compositionCostNs / 8)
+        if phased, let readyNs, readyNs >= scheduledNs {
+            // From the deadline, not the latch: a timer that wakes late
+            // costs the frame as much as a slow render.
+            let costNs = readyNs - scheduledNs
+            if recentCostsNs.count < Self.costWindow {
+                recentCostsNs.append(costNs)
+            } else {
+                recentCostsNs[nextCostIndex] = costNs
+            }
+            nextCostIndex = (nextCostIndex + 1) % Self.costWindow
         }
         arm(nowNs: nowNs)
     }

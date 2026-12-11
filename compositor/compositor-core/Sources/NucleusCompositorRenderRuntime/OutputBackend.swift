@@ -33,16 +33,20 @@ package struct OutputSubmission: Sendable, Equatable {
     package var sampledIOSurfaceIDs: [UInt64]
     /// Whether a client buffer went to the screen without composition.
     package var directScanout: Bool
+    /// GPU pipelines compiled while composing the frame: each one a compile
+    /// the frame waited on.
+    package var compiledPipelines: UInt64
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
-        sampledIOSurfaceIDs: [UInt64], directScanout: Bool
+        sampledIOSurfaceIDs: [UInt64], directScanout: Bool, compiledPipelines: UInt64
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
         self.submissionID = submissionID
         self.sampledIOSurfaceIDs = sampledIOSurfaceIDs
         self.directScanout = directScanout
+        self.compiledPipelines = compiledPipelines
     }
 }
 

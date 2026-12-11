@@ -9,7 +9,6 @@ import (
 type Task struct {
 	Name         string
 	Dependencies []string
-	Scratch      string
 	Exclusive    bool
 }
 

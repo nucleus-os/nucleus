@@ -1,0 +1,11 @@
+# Connector INDEX of the running nucleus-test-CONNECTORS vkms device, as
+# instance CONNECTORS-INDEX, unplugged for Nucleus session tests. Starting it
+# disconnects the connector; stopping it connects it again.
+[Unit]
+Description=Unplugged connector of a vkms device for Nucleus session tests (%i)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/nucleus-vkms-device unplug %i
+ExecStop=/usr/local/libexec/nucleus-vkms-device plug %i

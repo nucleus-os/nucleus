@@ -4,15 +4,33 @@
 # a cursor, and an overlay plane. The device is named nucleus-test-CONNECTORS,
 # so the test seat's udev rule assigns its card to seat-nucleus-test.
 #
-# It runs as root, from the nucleus-vkms@.service template, which polkit lets
-# the developer start and stop; setup installs a root-owned copy.
+# unplug and plug take CONNECTORS-INDEX and set that device's connector
+# INDEX disconnected or connected while it runs, which the kernel announces
+# as a hotplug.
+#
+# It runs as root, from the nucleus-vkms@.service and
+# nucleus-vkms-unplug@.service templates, which polkit lets the developer
+# start and stop; setup installs a root-owned copy.
 set -euo pipefail
 
-verb=${1:?usage: nucleus-vkms-device create|remove CONNECTORS}
-connectors=${2:?usage: nucleus-vkms-device create|remove CONNECTORS}
+usage="usage: nucleus-vkms-device create|remove CONNECTORS | unplug|plug CONNECTORS-INDEX"
+verb=${1:?$usage}
+target=${2:?$usage}
+connectors=${target%%-*}
 [[ "$connectors" =~ ^[1-4]$ ]] || { echo "CONNECTORS must be 1 to 4" >&2; exit 2; }
 root=/sys/kernel/config/vkms
 device="$root/nucleus-test-$connectors"
+
+# Set connector INDEX of the running device to drm_connector_status STATUS:
+# 1 connected, 2 disconnected.
+set_status() {
+	local index=${target#*-}
+	[[ "$target" == *-* && "$index" =~ ^[0-3]$ && "$index" -lt "$connectors" ]] \
+		|| { echo "INDEX must name one of the device's $connectors connectors" >&2; exit 2; }
+	local connector="$device/connectors/connector$index"
+	[[ -d "$connector" ]] || { echo "nucleus-test-$connectors is not running" >&2; exit 1; }
+	echo "$1" > "$connector/status"
+}
 
 remove() {
 	[[ -d "$device" ]] || return 0
@@ -50,5 +68,7 @@ create() {
 case "$verb" in
 create) create ;;
 remove) remove ;;
+unplug) set_status 2 ;;
+plug) [[ -d "$device" ]] || exit 0; set_status 1 ;;
 *) echo "unknown verb: $verb" >&2; exit 2 ;;
 esac
