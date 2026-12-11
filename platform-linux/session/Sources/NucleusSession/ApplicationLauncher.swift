@@ -96,7 +96,8 @@ final class ApplicationLauncher {
             var environment = applicationEnvironment()
             environment.merge(request.environment) { $1 }
             let executable = try Self.resolve(first, path: environment["PATH"] ?? "")
-            let name = request.appId.flatMap { $0.isEmpty ? nil : $0 }
+            let name =
+                request.appId.flatMap { $0.isEmpty ? nil : $0 }
                 ?? (first as NSString).lastPathComponent
             let unit = try manager.start(
                 SystemdUserManager.TransientService(
