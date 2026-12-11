@@ -35,6 +35,15 @@ int nucleus_ipc_receive(
     size_t fd_capacity,
     size_t *output_fd_count);
 
+/* An anonymous file in memory, closed on exec: memfd_create(2). */
+int nucleus_ipc_memfd(const char *name);
+
+/* A 32-bit word in memory shared between processes, read with acquire and
+ * written with release ordering: what one process wrote before a release
+ * store is visible to another after the acquire load that sees it. */
+uint32_t nucleus_ipc_load_acquire_u32(const uint32_t *address);
+void nucleus_ipc_store_release_u32(uint32_t *address, uint32_t value);
+
 #ifdef __cplusplus
 }
 #endif

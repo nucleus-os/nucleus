@@ -1,4 +1,5 @@
 import Foundation
+import Glibc
 import NucleusConfig
 import NucleusFoundation
 import Testing
@@ -34,6 +35,7 @@ import Testing
             .action(.activateWorkspace(3)),
             .action(.tile(.bottomRight)),
             .action(.launch(appIDs: ["kitty.desktop"], command: ["kitty"])),
+            .record(ControlRecordRequest(output: OutputID(rawValue: 2), width: 640, slots: 4)),
         ]
         for request in requests {
             #expect(try roundTrip(request) == request, "\(request)")
@@ -103,6 +105,17 @@ import Testing
                             modeError: "3840x2160@120.0Hz is not a mode the display lists")
                     ],
                     appliedConfigurationGeneration: 3)),
+            .recording(
+                ControlRecording(
+                    output: OutputID(rawValue: 2), width: 640, height: 360, stride: 2560,
+                    slots: 4)),
+            .recordedFrame(
+                ControlRecordedFrame(
+                    slot: 3, frame: 41,
+                    presentation: ControlPresentation(
+                        output: OutputID(rawValue: 2), sequence: 9,
+                        presentationNanoseconds: 1_000),
+                    directScanout: true)),
             .error(
                 ControlFailure(
                     code: .rejected,
@@ -175,5 +188,43 @@ import Testing
         #expect(
             try ControlCoding.packet(envelope)
                 == ControlCoding.packet(envelope))
+    }
+
+    // MARK: recordings
+
+    @Test func aRingSlotPassesBetweenTheCompositorAndTheReader() throws {
+        let recording = ControlRecording(
+            output: OutputID(rawValue: 1), width: 6, height: 2, stride: 24, slots: 3)
+        let (compositor, descriptor) = try #require(ControlRecordingRing.create(recording))
+        defer { close(descriptor) }
+        let reader = try #require(
+            ControlRecordingRing(recording: recording, descriptor: descriptor))
+        #expect((0..<3).allSatisfy { compositor.isFree($0) })
+
+        compositor.claim(1)
+        #expect(!compositor.isFree(1) && compositor.isFree(0) && compositor.isFree(2))
+        // The compositor's copy writes the slot through the memfd.
+        let rows = [UInt8](repeating: 0x5a, count: 48)
+        let written = rows.withUnsafeBytes {
+            unsafe pwrite(descriptor, $0.baseAddress!, 48, off_t(recording.offset(ofSlot: 1)))
+        }
+        #expect(written == 48)
+        #expect(unsafe Array(reader.rows(1)) == rows)
+        #expect(unsafe Array(reader.rows(0)) == [UInt8](repeating: 0, count: 48))
+
+        reader.release(1)
+        #expect(compositor.isFree(1))
+        #expect(recording.offset(ofSlot: 1) == ControlRecording.headerBytes + recording.slotBytes)
+        #expect(recording.slotBytes % 4096 == 0)
+    }
+
+    @Test func aRingThatDoesNotHoldItsSlotsIsRefused() throws {
+        let recording = ControlRecording(
+            output: OutputID(rawValue: 1), width: 6, height: 2, stride: 24, slots: 3)
+        let (ring, descriptor) = try #require(ControlRecordingRing.create(recording))
+        _ = ring
+        defer { close(descriptor) }
+        #expect(ftruncate(descriptor, off_t(recording.ringBytes - 1)) == 0)
+        #expect(ControlRecordingRing(recording: recording, descriptor: descriptor) == nil)
     }
 }

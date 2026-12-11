@@ -126,6 +126,7 @@ extension RenderCore {
         outputPresentationLedger.detach(outputID)
         frameDriver?.dropAccumulator(output: outputID)
         scannedOutSurfaces[outputID] = nil
+        shownFrameCounts[outputID] = nil
         failFrameCopies(outputID: outputID)
     }
 

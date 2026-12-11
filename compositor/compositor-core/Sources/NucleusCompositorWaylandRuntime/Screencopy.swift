@@ -31,16 +31,23 @@ struct ScreencopyConfiguration {
 }
 
 /// Result of filling a client buffer with the capture.
-struct ScreencopyResult: Sendable {
+struct ScreencopyResult {
     var ok: Bool
     var tvSecHi: UInt32
     var tvSecLo: UInt32
     var tvNsec: UInt32
     var flags: UInt32  // zwlr_screencopy_frame_v1.flags (y_invert = 1)
+    /// What the copy held, which the next copy reports damage since.
+    var mark: OutputCaptureMark? = nil
+    /// What changed since the previous copy, in buffer pixels; nil for the
+    /// whole buffer.
+    var damage: [WlRect]? = nil
 }
 
 /// The render seam. params advertises the buffer for an output/region (nil =
-/// uncapturable → failed); capture fills the client buffer and reports timing/flags.
+/// uncapturable → failed); capture fills the client buffer and reports
+/// timing, flags, and damage since `previous`. A copy with damage waits for
+/// a frame that changes the output.
 @MainActor
 protocol ScreencopyDelegate: AnyObject {
     func screencopyConfiguration(
@@ -51,6 +58,7 @@ protocol ScreencopyDelegate: AnyObject {
         overlayCursor: Bool,
         buffer: WaylandResourceReference<WlBufferServer>,
         withDamage: Bool,
+        previous: OutputCaptureMark?,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64?
     func screencopyCancelCapture(_ requestID: UInt64)
@@ -76,12 +84,13 @@ final class ScreencopyManager {
         overlayCursor: Bool,
         buffer: WaylandResourceReference<WlBufferServer>,
         withDamage: Bool,
+        previous: OutputCaptureMark?,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
         delegate?.screencopyCapture(
             output: output, configuration: configuration,
             overlayCursor: overlayCursor,
-            buffer: buffer, withDamage: withDamage,
+            buffer: buffer, withDamage: withDamage, previous: previous,
             completion: completion)
     }
 
@@ -126,8 +135,9 @@ final class ScreencopyManager {
         }
     }
 
-    private func makeFrame(
+    fileprivate func makeFrame(
         frame frameId: WlNewId<ZwlrScreencopyFrameV1Server>,
+        binding: ScreencopyBinding,
         output outputObj: WlOutput?,
         region: WlRect?, overlayCursor: Bool
     ) {
@@ -138,6 +148,7 @@ final class ScreencopyManager {
                 ScreencopyFrame(
                     resource: handle,
                     manager: self,
+                    binding: binding,
                     output: outputObj,
                     clientKey: clientID,
                     overlayCursor: overlayCursor,
@@ -166,7 +177,20 @@ final class ScreencopyManager {
     }
 }
 
-extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
+/// One client's bound manager, whose copies report damage since the copy
+/// before them.
+@MainActor
+final class ScreencopyBinding {
+    private let manager: ScreencopyManager
+    /// What each output's last copy held.
+    fileprivate var marks: [UInt64: OutputCaptureMark] = [:]
+
+    init(manager: ScreencopyManager) {
+        self.manager = manager
+    }
+}
+
+extension ScreencopyBinding: ZwlrScreencopyManagerV1Requests {
     // capture_output(frame, overlay_cursor, output)
     func captureOutput(
         _ request: WaylandRequest<ZwlrScreencopyManagerV1Server>,
@@ -174,8 +198,9 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
         overlay_cursor: Int32,
         output: WaylandBorrowedObject<WlOutputServer>
     ) {
-        makeFrame(
+        manager.makeFrame(
             frame: frame,
+            binding: self,
             output: output.output,
             region: nil,
             overlayCursor: overlay_cursor != 0)
@@ -192,8 +217,9 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
         width: Int32,
         height: Int32
     ) {
-        makeFrame(
+        manager.makeFrame(
             frame: frame,
+            binding: self,
             output: output.output,
             region: WlRect(
                 x: x, y: y, width: width, height: height),
@@ -210,6 +236,7 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
     }
 
     private weak var manager: ScreencopyManager?
+    private weak var binding: ScreencopyBinding?
     private weak var output: WlOutput?
     fileprivate let clientKey: WaylandClientID
     private let overlayCursor: Bool
@@ -226,11 +253,12 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
 
     init(
         resource: WaylandResourceHandle<ZwlrScreencopyFrameV1Server>,
-        manager: ScreencopyManager, output: WlOutput?, clientKey: WaylandClientID,
-        overlayCursor: Bool, version: Int32
+        manager: ScreencopyManager, binding: ScreencopyBinding, output: WlOutput?,
+        clientKey: WaylandClientID, overlayCursor: Bool, version: Int32
     ) {
         self.resource = resource
         self.manager = manager
+        self.binding = binding
         self.output = output
         self.clientKey = clientKey
         self.overlayCursor = overlayCursor
@@ -341,11 +369,13 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
         let generation = captureGeneration
         activeCaptureGeneration = generation
         let callState = CaptureCallState()
+        let outputID = output?.outputId ?? 0
         let requestID = manager?.capture(
             output: output, configuration: configuration,
             overlayCursor: overlayCursor,
             buffer: buffer,
             withDamage: withDamage,
+            previous: binding?.marks[outputID],
             completion: { [weak self] result in
                 guard callState.hasReturned else {
                     callState.inlineResult = result
@@ -392,13 +422,22 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
             resource.sendFailed()
             return
         }
+        if let mark = result.mark, let outputID = output?.outputId {
+            binding?.marks[outputID] = mark
+        }
         resource.sendFlags(
             flags: ZwlrScreencopyFrameV1Flags(rawValue: result.flags))
         if withDamage, let p = configuration?.params {
-            // We do not retain cross-frame damage history, so report the whole
-            // destination buffer in buffer-local coordinates.
-            resource.sendDamage(
-                x: 0, y: 0, width: p.width, height: p.height)
+            // A copy that waited for a change reports one; an empty damage
+            // (a cursor's image changing in place) reports the whole buffer.
+            let damage = result.damage.flatMap { $0.isEmpty ? nil : $0 }
+            for rect in damage
+                ?? [WlRect(x: 0, y: 0, width: Int32(p.width), height: Int32(p.height))]
+            {
+                resource.sendDamage(
+                    x: UInt32(rect.x), y: UInt32(rect.y), width: UInt32(rect.width),
+                    height: UInt32(rect.height))
+            }
         }
         resource.sendReady(
             tv_sec_hi: result.tvSecHi,

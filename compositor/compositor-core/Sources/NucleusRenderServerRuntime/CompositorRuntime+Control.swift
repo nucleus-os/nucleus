@@ -28,6 +28,8 @@ extension CompositorRuntime {
             return
         }
         switch message {
+        case .stopRecording(let id):
+            recordings.removeValue(forKey: id)?.stop()
         case .subscribe(let watch):
             // Events made under the old subscription go first, so every
             // event after the acknowledgement matches the new one.
@@ -96,6 +98,8 @@ extension CompositorRuntime {
             respond(id, .frames(desktop.observation.controlFrames))
         case .capture(let capture):
             beginCapture(capture, id: id)
+        case .record(let record):
+            beginRecording(record, id: id)
         case .version, .configuration, .reloadConfiguration, .validateConfiguration,
             .replaceConfiguration, .exportConfiguration, .watch, .launch:
             respond(

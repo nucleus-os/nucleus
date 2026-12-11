@@ -314,6 +314,8 @@ private func serveFixtureControl(
             return
         }
         switch message {
+        case .stopRecording:
+            continue
         case .subscribe(let watch):
             let started = watching.replace(with: watch) == nil && watch != nil
             send(.subscribed(watch))
@@ -398,6 +400,34 @@ private func serveFixtureControl(
                                 stride: 8,
                                 format: capture.source == .composited ? "ARGB8888" : "XRGB8888"))),
                     descriptors: [memory])
+                close(memory)
+            case .record(let record):
+                // Frames 1, 2, and 4 of a 2×2 output, each one color, into
+                // the first slots: the recording lost frame 3.
+                let recording = ControlRecording(
+                    output: output, width: 2, height: 2, stride: 8, slots: record.slots)
+                guard let (ring, memory) = ControlRecordingRing.create(recording) else {
+                    fixtureError("fixture could not make a recording ring")
+                    continue
+                }
+                send(.response(id: id, .recording(recording)), descriptors: [memory])
+                for (slot, frame) in [(UInt32(0), UInt64(1)), (1, 2), (2, 4)] {
+                    ring.claim(slot)
+                    let pixels = [UInt8](repeating: UInt8(frame * 10), count: 16)
+                    _ = pixels.withUnsafeBytes {
+                        unsafe pwrite(
+                            memory, $0.baseAddress, 16, off_t(recording.offset(ofSlot: slot)))
+                    }
+                    send(
+                        .recordedFrame(
+                            id: id,
+                            ControlRecordedFrame(
+                                slot: slot, frame: frame,
+                                presentation: ControlPresentation(
+                                    output: output, sequence: frame,
+                                    presentationNanoseconds: frame * 8_333_333),
+                                directScanout: false)))
+                }
                 close(memory)
             case .action:
                 send(.response(id: id, .completed))

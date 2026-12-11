@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -212,4 +213,16 @@ int nucleus_ipc_receive(
     }
     *output_fd_count = copied;
     return (int)received;
+}
+
+uint32_t nucleus_ipc_load_acquire_u32(const uint32_t *address) {
+    return __atomic_load_n(address, __ATOMIC_ACQUIRE);
+}
+
+void nucleus_ipc_store_release_u32(uint32_t *address, uint32_t value) {
+    __atomic_store_n(address, value, __ATOMIC_RELEASE);
+}
+
+int nucleus_ipc_memfd(const char *name) {
+    return memfd_create(name, MFD_CLOEXEC);
 }

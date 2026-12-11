@@ -126,6 +126,8 @@ import Tracy
     /// The client surface each output scanned out directly in its latest
     /// frame; absent when the output composited it.
     var scannedOutSurfaces: [UInt64: UInt64] = [:]
+    /// Each output's count of frames shown, which numbers frame copies.
+    var shownFrameCounts: [UInt64: UInt64] = [:]
     var capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
     var rejectedCaptureCount: UInt64 = 0
     package internal(set) var captureWorkStalled = false

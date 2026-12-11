@@ -58,9 +58,9 @@ private final class CopyScene {
 
         if submissionFirst {
             scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 7)
-            scene.event(.presented(directScanout: true), for: id)
+            scene.event(.presented(directScanout: true, frame: 1, damage: nil), for: id)
         } else {
-            scene.event(.presented(directScanout: true), for: id)
+            scene.event(.presented(directScanout: true, frame: 1, damage: nil), for: id)
             scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 7)
         }
         scene.scheduler.renderPassEnded()
@@ -84,7 +84,7 @@ private final class CopyScene {
         scene.scheduler.renderPassEnded()
 
         let id = scene.copy()
-        scene.event(.presented(directScanout: false), for: id)
+        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: id)
         scene.scheduler.renderPassEnded()
         scene.event(.copied(nil), for: id)
         scene.scheduler.notePresented(
@@ -107,7 +107,7 @@ private final class CopyScene {
         scene.scheduler.notePresented(
             outputID: CopyScene.output, submissionID: 1, presentationNs: 9_000, sequence: 4)
         let id = scene.copy()
-        scene.event(.unchanged, for: id)
+        scene.event(.unchanged(frame: 1), for: id)
         scene.event(.copied(nil), for: id)
         let delivered = try #require(scene.delivered[id] ?? nil)
         #expect(delivered.presentation == FrameCopyPresentation(sequence: 4, presentationNs: 9_000))
@@ -117,7 +117,7 @@ private final class CopyScene {
     @Test func aDiscardedPresentationDeliversWithoutOne() throws {
         let scene = CopyScene()
         let id = scene.copy()
-        scene.event(.presented(directScanout: false), for: id)
+        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: id)
         scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 5)
         scene.scheduler.renderPassEnded()
         scene.event(.copied(nil), for: id)
@@ -132,7 +132,7 @@ private final class CopyScene {
         let cancelled = scene.copy()
         scene.scheduler.cancel(cancelled)
         #expect(scene.service.cancelledFrameCopies == [cancelled])
-        scene.event(.presented(directScanout: false), for: cancelled)
+        scene.event(.presented(directScanout: false, frame: 1, damage: nil), for: cancelled)
         scene.event(.copied(nil), for: cancelled)
 
         let removed = scene.copy()
@@ -140,5 +140,51 @@ private final class CopyScene {
         #expect(scene.delivered[cancelled] == nil)
         #expect(scene.delivered[removed].map { $0 == nil } == true)
         #expect(scene.service.cancelledFrameCopies == [cancelled, removed])
+    }
+
+    /// A copy that waits for a change asks the output for no frame; a cursor
+    /// move releases it when it draws the cursor, with the cursor then.
+    @Test func aWaitingCopyAsksForNoFrameUntilTheCursorMoves() throws {
+        let scene = CopyScene()
+        let cursor = RenderCaptureCursor(pixels: [0, 0, 0, 255], width: 1, height: 1, x: 3, y: 4)
+        var drawn = cursor
+        let id = scene.scheduler.copy(
+            RenderFrameCopy(
+                outputID: CopyScene.output, width: 640, height: 480, destination: .pixels,
+                cursor: cursor, waitsForChange: true),
+            cursor: { drawn }
+        ) { _ in }
+        #expect(id == 1)
+        #expect(scene.server.layout.display(id: CopyScene.output)?.clock.hasDemand == false)
+
+        drawn = RenderCaptureCursor(pixels: [0, 0, 0, 255], width: 1, height: 1, x: 9, y: 9)
+        scene.scheduler.cursorMoved(on: CopyScene.output)
+        #expect(scene.service.releasedFrameCopies.map(\.id) == [1])
+        #expect(scene.service.releasedFrameCopies.first?.cursor == drawn)
+        #expect(scene.server.layout.display(id: CopyScene.output)?.clock.hasDemand == true)
+
+        // Released once: a second move leaves it alone.
+        scene.scheduler.cursorMoved(on: CopyScene.output)
+        #expect(scene.service.releasedFrameCopies.count == 1)
+    }
+
+    /// A copy's damage covers what changed since an earlier copy only when
+    /// that copy held the frame before, or the same frame.
+    @Test func aCopysDamageIsKnownOnlySinceTheFrameBefore() throws {
+        let scene = CopyScene()
+        let id = scene.copy()
+        let changed = [RenderCaptureRegion(x: 1, y: 2, width: 3, height: 4)]
+        scene.event(.presented(directScanout: false, frame: 8, damage: changed), for: id)
+        scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 1)
+        scene.scheduler.renderPassEnded()
+        scene.event(.copied(nil), for: id)
+        scene.scheduler.notePresented(
+            outputID: CopyScene.output, submissionID: 1, presentationNs: 1, sequence: 1)
+        let delivered = try #require(scene.delivered[id] ?? nil)
+        #expect(delivered.frame == 8)
+        #expect(delivered.damage(since: 7) == changed)
+        #expect(delivered.damage(since: 8) == [])
+        #expect(delivered.damage(since: 6) == nil)
+        #expect(delivered.damage(since: nil) == nil)
     }
 }

@@ -131,7 +131,8 @@ extension ScreencopyManager {
     func register(in router: NucleusWaylandRouter) {
         router.addGlobal(
             ZwlrScreencopyManagerV1Server.global(
-                implementation: self, advertisedVersion: 3))
+                implementation: self, advertisedVersion: 3,
+                owner: { manager, _ in ScreencopyBinding(manager: manager) }))
     }
 }
 

@@ -5,7 +5,7 @@ import Tracy
 /// A copy waiting for its output's next frame.
 struct PendingFrameCopy<Target> {
     let id: UInt64
-    let request: FrameCopyRequest<Target>
+    var request: FrameCopyRequest<Target>
     let onEvent: @MainActor (FrameCopyEvent) -> Void
 }
 
@@ -132,7 +132,7 @@ extension RenderCore {
         copyShownFrame(
             [PendingFrameCopy(id: id, request: request, onEvent: onEvent)],
             outputID: request.outputID, scannedOut: scannedOutSurfaces[request.outputID],
-            event: .unchanged)
+            event: .unchanged(frame: shownFrameCounts[request.outputID] ?? 0))
         return id
     }
 
@@ -148,9 +148,23 @@ extension RenderCore {
         inFlightFrameCopies[id]?.onEvent = nil
     }
 
-    /// Whether `outputID` has copies waiting for its next frame.
+    /// Make the waiting copy `id` take its output's next frame, changed or
+    /// not, drawing `overlay` over it. False when no such copy waits.
+    @discardableResult
+    package func releaseWaitingFrameCopy(_ id: UInt64, overlay: CaptureOverlay?) -> Bool {
+        for (outputID, copies) in pendingFrameCopies {
+            guard let index = copies.firstIndex(where: { $0.id == id }) else { continue }
+            pendingFrameCopies[outputID]?[index].request.waitsForChange = false
+            pendingFrameCopies[outputID]?[index].request.overlay = overlay
+            return true
+        }
+        return false
+    }
+
+    /// Whether `outputID` has copies that ask for its next frame; copies that
+    /// wait for a change do not.
     func hasPendingFrameCopies(_ outputID: UInt64) -> Bool {
-        !(pendingFrameCopies[outputID]?.isEmpty ?? true)
+        pendingFrameCopies[outputID]?.contains { !$0.request.waitsForChange } ?? false
     }
 
     var pendingFrameCopyCount: Int {

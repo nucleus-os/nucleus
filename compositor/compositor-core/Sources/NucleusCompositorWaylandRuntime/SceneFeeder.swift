@@ -71,6 +71,10 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// The order last published, departing scenes included.
     private var publishedOrder: [UInt64] = []
 
+    /// Called with a window's layer context when what it shows changes: its
+    /// client committed content, or its layout changed.
+    var onWindowContentChanged: ((UInt32) -> Void)?
+
     /// Resolves router surfaces by wire id so the flush can push output
     /// membership (`wl_surface.enter`/`leave` + preferred scale) directly to the
     /// surface model. Weak: the runtime owns the compositor.
@@ -88,6 +92,32 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
 
     private var renderService: (any CompositorRenderService)? {
         injectedRenderService ?? server.renderService
+    }
+
+    /// The layers a capture of the window `windowID` draws: its scene's root
+    /// over its frame, at the scale of its output. Nil while it has no scene.
+    func captureLayers(ofWindow windowID: UInt64) -> WindowCaptureLayers? {
+        guard let window = server.window(id: windowID), window.mapped else { return nil }
+        let surfaceID = UInt64(window.surfaceObjectId)
+        guard let scene = author.scene(for: surfaceID),
+            let context = author.contextID(forSurface: surfaceID),
+            let outputID = window.currentOutputID ?? server.layout.primaryDisplayID(),
+            let display = server.layout.display(id: outputID)
+        else { return nil }
+        return WindowCaptureLayers(
+            contextID: context.rawValue, rootLayerID: scene.rootLayer.rawValue,
+            outputID: outputID, x: scene.frame.x, y: scene.frame.y,
+            width: scene.frame.width, height: scene.frame.height,
+            scale: display.fractionalScale)
+    }
+
+    /// Tell `onWindowContentChanged` the window that `surfaceID` belongs to
+    /// changed.
+    private func windowContentChanged(surfaceID: UInt64) {
+        guard let onWindowContentChanged,
+            let context = author.contextID(forSurface: surfaceID)
+        else { return }
+        onWindowContentChanged(context.rawValue)
     }
 
     @discardableResult
@@ -492,6 +522,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                 chromeFocused: focused,
                 transition: transition)
         }
+        windowContentChanged(surfaceID: surfaceID)
     }
 
     /// Scale and fade a minimized window into its taskbar rectangle, else the
@@ -605,6 +636,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                 content: .external(IOSurfaceContent(handle: UInt64(iosurfaceID))),
                 contentSample: sample)
         }
+        windowContentChanged(surfaceID: UInt64(surfaceID))
     }
 
     /// Clear a detached surface's backing without tearing down its topology. Root
@@ -653,6 +685,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                 content: .external(IOSurfaceContent(handle: UInt64(iosurfaceID))),
                 contentSample: sample)
         }
+        windowContentChanged(surfaceID: UInt64(surfaceID))
     }
 
     /// Publish an xdg popup's committed content: ensure its backing layer exists
@@ -675,6 +708,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
                 content: .external(IOSurfaceContent(handle: UInt64(iosurfaceID))),
                 contentSample: sample)
         }
+        windowContentChanged(surfaceID: UInt64(surfaceID))
     }
 
     /// Tear down a child surface's (subsurface/popup) backing layer. No-ops for a

@@ -30,8 +30,11 @@ package enum SessionControlHostFailure: Error, CustomStringConvertible {
 /// hands every event to `handle(_:)`. A relaunched compositor's control
 /// channel replaces its predecessor's through `attachCompositor(_:)`.
 ///
-/// The host never blocks on a client: a watcher whose socket fills ends with
-/// a `watchOverflow` error.
+/// A `record` keeps its connection too, and the compositor's recorded frames
+/// follow on it until the client closes it.
+///
+/// The host never blocks on a client: a watcher or recorder whose socket
+/// fills ends with a `watchOverflow` error.
 @MainActor
 package final class SessionControlHost {
     private struct PendingRequest {
@@ -54,6 +57,16 @@ package final class SessionControlHost {
         var ending: (failure: ControlFailure, deadlineNanoseconds: UInt64)?
     }
 
+    private struct Recorder {
+        let connection: PacketConnection
+        let requestID: ControlRequestID
+        /// The compositor's identifier for the `record` request.
+        let id: UInt64
+        /// Why the stream ended, still to send once the socket has room, and
+        /// when to give up on that.
+        var ending: (failure: ControlFailure, deadlineNanoseconds: UInt64)?
+    }
+
     /// Set on every token this host owns, so its tokens never collide with
     /// the session's or the configuration host's.
     package static let tokenBit: UInt64 = 1 << 60
@@ -67,6 +80,7 @@ package final class SessionControlHost {
     private let elevatedCapability: Int32
     private var clients: [UInt64: PacketConnection] = [:]
     private var watchers: [UInt64: Watcher] = [:]
+    private var recorders: [UInt64: Recorder] = [:]
     private var compositor: CompositorControlChannel?
     private var compositorToken: UInt64 = 0
     private var compositorAvailability = ControlOwnerAvailability(available: false)
@@ -152,6 +166,12 @@ package final class SessionControlHost {
                 token: $0.key, fileDescriptor: $0.value.connection.fileDescriptor,
                 events: Int16($0.value.ending == nil ? POLLIN : POLLIN | POLLOUT))
         }
+        // A recorder, likewise, only closes its end.
+        interests += recorders.map {
+            LinuxReactorInterest(
+                token: $0.key, fileDescriptor: $0.value.connection.fileDescriptor,
+                events: Int16($0.value.ending == nil ? POLLIN : POLLIN | POLLOUT))
+        }
         return interests
     }
 
@@ -159,7 +179,8 @@ package final class SessionControlHost {
     /// earliest deadline of a request the compositor has not answered.
     package var wakeAfterNanoseconds: UInt64? {
         (pending.values.map(\.deadlineNanoseconds)
-            + watchers.values.compactMap(\.ending?.deadlineNanoseconds)).min().map {
+            + watchers.values.compactMap(\.ending?.deadlineNanoseconds)
+            + recorders.values.compactMap(\.ending?.deadlineNanoseconds)).min().map {
                 let now = Self.now()
                 return $0 > now ? $0 - now : 0
             }
@@ -188,6 +209,16 @@ package final class SessionControlHost {
             }
             watchers[event.token] = nil
             updateSubscription()
+        } else if let recorder = recorders.removeValue(forKey: event.token) {
+            if let ending = recorder.ending {
+                if result.isWritable {
+                    respond(
+                        .error(ending.failure), requestID: recorder.requestID,
+                        to: recorder.connection)
+                }
+            } else {
+                stopRecording(recorder.id)
+            }
         }
         return true
     }
@@ -403,11 +434,37 @@ package final class SessionControlHost {
         case .configurationApplied(let generation):
             compositorAppliedGeneration = generation
         case .response(let id, let response):
-            // A request that timed out has already been answered.
-            guard let request = pending.removeValue(forKey: id) else { return }
-            respond(
+            // A request that timed out has already been answered; a recording
+            // it started stops.
+            guard let request = pending.removeValue(forKey: id) else {
+                if case .recording = response { stopRecording(id) }
+                return
+            }
+            let sent = respond(
                 response, requestID: request.requestID, to: request.connection,
                 descriptors: descriptors.map(\.rawValue))
+            if case .recording = response {
+                guard sent else { return stopRecording(id) }
+                recorders[takeToken()] = Recorder(
+                    connection: request.connection, requestID: request.requestID, id: id)
+            }
+        case .recordedFrame(let id, let frame):
+            guard let token = recorders.first(where: { $0.value.id == id })?.key,
+                let recorder = recorders[token], recorder.ending == nil
+            else { return }
+            if !respond(
+                .recordedFrame(frame), requestID: recorder.requestID, to: recorder.connection)
+            {
+                stopRecording(id)
+                endRecorder(
+                    token,
+                    ControlFailure(
+                        code: .watchOverflow,
+                        message: "the recorder fell behind the recording's frames"))
+            }
+        case .recordingEnded(let id, let failure):
+            guard let token = recorders.first(where: { $0.value.id == id })?.key else { return }
+            endRecorder(token, failure)
         case .events(let events):
             for (token, watcher) in watchers where watcher.watching && watcher.ending == nil {
                 if !deliver(events, to: token, watcher) {
@@ -468,6 +525,28 @@ package final class SessionControlHost {
         for token in Array(watchers.keys) { endWatcher(token, failure) }
     }
 
+    /// End the recorder's stream with `failure`: at once when its socket has
+    /// room, otherwise once it drains, within the request timeout.
+    private func endRecorder(_ token: UInt64, _ failure: ControlFailure) {
+        guard var recorder = recorders[token], recorder.ending == nil else { return }
+        if respond(.error(failure), requestID: recorder.requestID, to: recorder.connection) {
+            recorders[token] = nil
+        } else {
+            recorder.ending = (failure, Self.now() + Self.requestTimeoutNanoseconds)
+            recorders[token] = recorder
+        }
+    }
+
+    /// Tell the compositor to stop the recording `id`.
+    private func stopRecording(_ id: UInt64) {
+        guard let compositor else { return }
+        do {
+            try compositor.send(CompositorControlInbound.stopRecording(id: id))
+        } catch {
+            compositorUnavailable("owner recording stop send failed: \(error)")
+        }
+    }
+
     private func capabilityMatches(_ descriptor: Int32) -> Bool {
         var expected = stat()
         var actual = stat()
@@ -485,6 +564,11 @@ package final class SessionControlHost {
                 watchers[token] = nil
             }
         }
+        for (token, recorder) in recorders {
+            if let ending = recorder.ending, ending.deadlineNanoseconds <= now {
+                recorders[token] = nil
+            }
+        }
         for (id, request) in pending where request.deadlineNanoseconds <= now {
             pending[id] = nil
             respond(
@@ -494,7 +578,7 @@ package final class SessionControlHost {
     }
 
     private func compositorUnavailable(_ reason: String) {
-        if compositor != nil || !pending.isEmpty || !watchers.isEmpty {
+        if compositor != nil || !pending.isEmpty || !watchers.isEmpty || !recorders.isEmpty {
             diagnostic("render server unavailable: \(reason)")
         }
         compositorAvailability = ControlOwnerAvailability(available: false)
@@ -510,6 +594,7 @@ package final class SessionControlHost {
         let failure = ControlFailure(
             code: .ownerRestarted, message: "the compositor serving the stream exited")
         for token in Array(watchers.keys) { endWatcher(token, failure) }
+        for token in Array(recorders.keys) { endRecorder(token, failure) }
     }
 
     /// Send `response` without blocking; whether the client took it.

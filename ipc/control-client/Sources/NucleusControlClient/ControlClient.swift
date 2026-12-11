@@ -154,6 +154,61 @@ package struct ControlClient: Sendable {
         }
     }
 
+    /// Record `request`'s output: `onFrame` gets each recorded frame with
+    /// the ring that holds it, and the slot returns to the compositor when it
+    /// returns. Recording stops when `onFrame` returns false or when
+    /// `shouldContinue`, asked at least every `pollMilliseconds` while no
+    /// frame arrives, returns false; it returns the session's failure when
+    /// the session ends it. `onStarted` runs once with the ring.
+    package func record(
+        _ request: ControlRecordRequest,
+        pollMilliseconds: Int32 = 100,
+        shouldContinue: () -> Bool = { true },
+        onStarted: (ControlRecordingRing) -> Void = { _ in },
+        onFrame: (ControlRecordedFrame, ControlRecordingRing) -> Bool
+    ) throws(ControlClientError) -> ControlFailure? {
+        let connection = try open(.record(request), capabilityDescriptor: nil)
+        let (response, descriptors) = try receive(on: connection, maximumDescriptors: 1)
+        let ring: ControlRecordingRing
+        switch response {
+        case .recording(let recording):
+            guard let descriptor = descriptors.first,
+                let mapped = ControlRecordingRing(
+                    recording: recording, descriptor: descriptor.rawValue)
+            else { throw .malformedResponse("the recording's ring did not map") }
+            ring = mapped
+        case .error(let failure):
+            return failure
+        case let other:
+            throw .malformedResponse("expected a recording, got \(other)")
+        }
+        onStarted(ring)
+        while true {
+            var ready = pollfd(fd: connection.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            let polled = unsafe poll(&ready, 1, pollMilliseconds)
+            guard shouldContinue() else { return nil }
+            if polled < 0 {
+                if errno == EINTR { continue }
+                throw .transportFailed("poll: \(systemMessage(errno))")
+            }
+            guard polled > 0 else { continue }
+            switch try receive(on: connection).response {
+            case .recordedFrame(let frame):
+                guard frame.slot < ring.recording.slots else {
+                    throw .malformedResponse(
+                        "frame in slot \(frame.slot) of \(ring.recording.slots)")
+                }
+                let more = onFrame(frame, ring)
+                ring.release(frame.slot)
+                guard more else { return nil }
+            case .error(let failure):
+                return failure
+            case let other:
+                throw .malformedResponse("expected a recorded frame, got \(other)")
+            }
+        }
+    }
+
     private func open(
         _ request: ControlRequest,
         capabilityDescriptor: Int32?

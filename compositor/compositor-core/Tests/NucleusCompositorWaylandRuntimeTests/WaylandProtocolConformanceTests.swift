@@ -216,6 +216,9 @@ struct WaylandProtocolConformanceTests {
             "ext_idle_notifier_v1": 2,
             "ext_session_lock_manager_v1": 1,
             "ext_foreign_toplevel_list_v1": 1,
+            "ext_foreign_toplevel_image_capture_source_manager_v1": 1,
+            "ext_image_copy_capture_manager_v1": 1,
+            "ext_output_image_capture_source_manager_v1": 1,
             "ext_workspace_manager_v1": 1,
             "org_kde_kwin_blur_manager": 1,
             "zwlr_foreign_toplevel_manager_v1": 3,
@@ -1113,6 +1116,7 @@ struct WaylandProtocolConformanceTests {
             overlayCursor: Bool,
             buffer: WaylandResourceReference<WlBufferServer>,
             withDamage: Bool,
+            previous: OutputCaptureMark?,
             completion: @escaping @MainActor (ScreencopyResult) -> Void
         ) -> UInt64? {
             completion(
@@ -1146,6 +1150,7 @@ struct WaylandProtocolConformanceTests {
             overlayCursor: Bool,
             buffer: WaylandResourceReference<WlBufferServer>,
             withDamage: Bool,
+            previous: OutputCaptureMark?,
             completion: @escaping @MainActor (ScreencopyResult) -> Void
         ) -> UInt64? {
             captureCount += 1

@@ -17,8 +17,8 @@ import WaylandServerDispatch
 
 @MainActor
 final class RouterRenderDriver {
-    private let server: NucleusCompositorServer
-    private let frameCopies: FrameCopyScheduler
+    let server: NucleusCompositorServer
+    let frameCopies: FrameCopyScheduler
 
     init(server: NucleusCompositorServer, frameCopies: FrameCopyScheduler) {
         self.server = server
@@ -222,37 +222,16 @@ extension RouterRenderDriver: ScreencopyDelegate {
         output: WlOutput?, configuration: ScreencopyConfiguration,
         overlayCursor: Bool,
         buffer: WaylandResourceReference<WlBufferServer>,
-        withDamage _: Bool,
+        withDamage: Bool,
+        previous: OutputCaptureMark?,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
-        guard let id = output?.outputId, id != 0 else { return nil }
-        return captureImpl(
-            outputId: id, configuration: configuration,
-            overlayCursor: overlayCursor,
-            buffer: buffer,
-            completion: completion)
-    }
-
-    func screencopyCancelCapture(_ requestID: UInt64) {
-        frameCopies.cancel(requestID)
-    }
-
-    /// Copy the output's next frame into the client's wl_buffer: a DMA-BUF in
-    /// the frame's own GPU submission, or `wl_shm` from the GPU's readback on
-    /// the main actor, under libwayland's access guard. A nil region copies
-    /// the whole output.
-    private func captureImpl(
-        outputId: UInt64,
-        configuration: ScreencopyConfiguration,
-        overlayCursor: Bool,
-        buffer: WaylandResourceReference<WlBufferServer>,
-        completion: @escaping @MainActor (ScreencopyResult) -> Void
-    ) -> UInt64? {
-        guard buffer.isLive,
+        guard let outputId = output?.outputId, outputId != 0,
             let currentParams = RenderBridge.screencopyParams(
                 server: server,
                 outputId: outputId)
         else { return nil }
+        // The output must still have the geometry the frame advertised.
         if let source = configuration.sourceRegion {
             let endX = Int64(source.x) + Int64(source.width)
             let endY = Int64(source.y) + Int64(source.height)
@@ -270,39 +249,33 @@ extension RouterRenderDriver: ScreencopyDelegate {
                 currentParams.height == configuration.params.height
             else { return nil }
         }
-        let sourceRegion = configuration.sourceRegion.map {
-            RenderCaptureRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-        }
-        let cursor = overlayCursor ? Self.cursor(server: server, outputId: outputId) : nil
-        let width = configuration.params.width
-        let height = configuration.params.height
-        if let dmabuf = buffer.retainedSemanticOwner(as: DmabufBuffer.self) {
-            guard !dmabuf.attrs.planes.isEmpty else { return nil }
-            return frameCopies.copy(
-                RenderFrameCopy(
-                    outputID: outputId, sourceRegion: sourceRegion, width: width,
-                    height: height,
-                    destination: .dmabuf(Self.renderDmabufDestination(dmabuf.attrs)),
-                    cursor: cursor)
-            ) { delivered in
-                completion(delivered.map(Self.captureResult) ?? .failed)
-            }
-        }
-        guard buffer.shmMetadata != nil else { return nil }
-        return frameCopies.copy(
-            RenderFrameCopy(
-                outputID: outputId, sourceRegion: sourceRegion, width: width, height: height,
-                destination: .pixels, cursor: cursor)
-        ) { delivered in
-            guard let delivered, let pixels = delivered.pixels,
-                Self.write(pixels, toShmResource: buffer)
-            else { return completion(.failed) }
-            completion(Self.captureResult(delivered))
+        return captureOutput(
+            OutputCaptureRequest(
+                outputID: outputId, sourceRegion: configuration.sourceRegion,
+                width: configuration.params.width, height: configuration.params.height,
+                buffer: buffer, paintsCursor: overlayCursor, waitsForChange: withDamage,
+                previous: previous)
+        ) { result in
+            guard let result else { return completion(.failed) }
+            // Top-down rows, so no y_invert flag.
+            let ns = result.presentationNs
+            let sec = ns / 1_000_000_000
+            completion(
+                ScreencopyResult(
+                    ok: true,
+                    tvSecHi: UInt32(truncatingIfNeeded: sec >> 32),
+                    tvSecLo: UInt32(truncatingIfNeeded: sec),
+                    tvNsec: UInt32(truncatingIfNeeded: ns % 1_000_000_000),
+                    flags: 0, mark: result.mark, damage: result.damage))
         }
     }
 
+    func screencopyCancelCapture(_ requestID: UInt64) {
+        cancelOutputCapture(requestID)
+    }
+
     /// Write a copy's rows into a `wl_shm` buffer of the same size.
-    private static func write(
+    static func write(
         _ pixels: any RenderFrameCopyPixels,
         toShmResource buffer: WaylandResourceReference<WlBufferServer>
     ) -> Bool {
@@ -330,7 +303,7 @@ extension RouterRenderDriver: ScreencopyDelegate {
 
     /// The cursor as `outputId` shows it, in output pixels; nil when it has
     /// no image or the output is unknown.
-    private static func cursor(
+    static func cursor(
         server: NucleusCompositorServer, outputId: UInt64
     ) -> RenderCaptureCursor? {
         guard let output = server.layout.display(id: outputId) else { return nil }
@@ -350,19 +323,5 @@ extension RouterRenderDriver: ScreencopyDelegate {
         return RenderCaptureCursor(
             pixels: Array(cursor.pixels.prefix(width * height * 4)), width: Int32(width),
             height: Int32(height), x: x, y: y)
-    }
-
-    /// A finished copy's result, stamped with the presentation that showed
-    /// its frame, or the time now when that presentation had no usable time.
-    /// Top-down rows, so no y_invert flag.
-    private static func captureResult(_ delivered: DeliveredFrameCopy) -> ScreencopyResult {
-        let ns = delivered.presentation?.presentationNs ?? LinuxMonotonicClock.nowNanoseconds()
-        let sec = ns / 1_000_000_000
-        return ScreencopyResult(
-            ok: true,
-            tvSecHi: UInt32(truncatingIfNeeded: sec >> 32),
-            tvSecLo: UInt32(truncatingIfNeeded: sec),
-            tvNsec: UInt32(truncatingIfNeeded: ns % 1_000_000_000),
-            flags: 0)
     }
 }

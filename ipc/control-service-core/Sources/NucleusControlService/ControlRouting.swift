@@ -43,7 +43,7 @@ package enum ControlRouting {
             return compositorAvailability.available ? .watch(watch) : unavailable
         case .launch(let launch):
             return .launch(launch)
-        case .outputs, .binds, .action, .activateWindow, .windows, .frames, .capture:
+        case .outputs, .binds, .action, .activateWindow, .windows, .frames, .capture, .record:
             return compositorAvailability.available ? .compositor(request) : unavailable
         }
     }

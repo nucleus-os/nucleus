@@ -50,6 +50,46 @@ extension SessionTests {
             }
         }
 
+        /// Both tiers: a recording of the output holds every frame it shows
+        /// while kitty tiles, and costs the output no refresh: at 4K and
+        /// 120 Hz on the seat tier.
+        @Test func aRecordingHoldsEveryFrameKittyTilesThrough() async throws {
+            try await TestSession.run { session in
+                var window = try await Self.openKitty(in: session)
+                let output = try #require(window.output)
+                let recorder = TestRecorder(session.client, output: output)
+                try await recorder.awaitRecording()
+                for direction in Self.tiles {
+                    window = try await tile(session, window: window, output: output, to: direction)
+                    {}
+                }
+                let frames = try recorder.stop()
+                #expect(frames.count >= Self.tiles.count * 2, "\(frames.count) frames recorded")
+                let numbers = frames.map(\.frame)
+                let lost = zip(numbers.dropFirst(), numbers).filter { $0 != $1 + 1 }
+                #expect(
+                    lost.isEmpty,
+                    "the recording lost frames between \(lost.map { "\($0.1)→\($0.0)" })")
+                let sequences = frames.compactMap(\.presentation?.sequence)
+                #expect(
+                    sequences.count == frames.count,
+                    "\(frames.count - sequences.count) recorded frames have no presentation")
+                #expect(
+                    zip(sequences.dropFirst(), sequences).allSatisfy { $0 > $1 },
+                    "recorded presentations run backwards: \(sequences)")
+                // The recording holds what the output showed: kitty at rest,
+                // where its window is.
+                let last = try #require(frames.last).capture
+                let shown = try #require(try session.outputs().first { $0.id == output })
+                let scale = Double(last.width) / Double(shown.width)
+                let rested = try contentRect(last, label: "the recording's last frame")
+                let expected = (window.frame.x - Double(shown.x)) * scale
+                #expect(
+                    abs(Double(rested.minX) - expected) <= 3,
+                    "kitty shows at \(rested) in the recording, its frame is \(window.frame)")
+            }
+        }
+
         @Test(.kmsTier) func kittyTravelsWithItsFrameThroughMovesAndResizes() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(in: session)

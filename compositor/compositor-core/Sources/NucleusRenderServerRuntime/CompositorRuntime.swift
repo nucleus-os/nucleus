@@ -73,6 +73,8 @@ final class CompositorRuntime {
     let shellPolicyAttachments: ShellPolicyAttachmentChannel?
     var shellPolicyChannel: ShellPolicyChannel?
     var offeredWindowMenuID: UInt64?
+    /// The recordings `record` requests started, by the session's request id.
+    var recordings: [UInt64: OutputRecording] = [:]
     private var exitRequested = false
     private var paused = false
     private var retirement = RendererRetirementCoordinator(

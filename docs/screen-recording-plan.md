@@ -1,6 +1,6 @@
 # Screen capture and recording plan
 
-Status: active. Phase 1 is complete; Phase 2 is next.
+Status: active. Phases 1 through 3 are complete; Phase 4 is next.
 
 ## Invariant
 
@@ -14,8 +14,9 @@ readback pipelines.
 Compositor-owned capture scheduling, damage tracking, GPU-backed frame
 production, and the `wlr-screencopy` adapter are implemented with focused
 tests. Every output capture is a frame copy recorded in the frame's own
-submission. The plan resumes with the modern image-capture protocol family,
-recordings, and external publication. Do not create another capture owner or
+submission, and `wlr-screencopy` and `ext-image-copy-capture-v1` share one
+output capture path. Recordings take every frame an output shows. The plan
+resumes with external publication. Do not create another capture owner or
 renderer readback pipeline.
 
 ## Phase 1 — Frame copies that cost the compositor no main-thread work
@@ -57,29 +58,75 @@ removal.
 
 ## Phase 2 — Complete modern Wayland capture adapters
 
-Audit the capture engine and the `wlr-screencopy` adapter against current
-ownership, cancellation, source-removal, resize, cursor, damage, SHM, DMA-BUF,
-and teardown contracts. Add `ext-image-copy-capture-v1` with the output and
-toplevel image-capture sources over the same frame copies: a session states
-its buffer constraints, and each frame reports its damage and presentation
-time.
+Complete. Every capture protocol is an adapter over the frame copies:
 
-Gate: wire and behavior tests cover output and toplevel sources, malformed
-clients, source replacement, backpressure, cancellation, and teardown.
+- `ext-foreign-toplevel-list-v1` lists the desktop's application windows under
+  identifiers every client shares for a window's lifetime, follows their
+  titles and app ids, and reports their closing.
+- `ext-image-copy-capture-v1` captures outputs and listed windows. A session
+  states its buffer size, the `wl_shm` formats, and the DMA-BUF device and
+  modifiers the renderer imports; it resends them when the source changes
+  size and fails a frame whose buffer no longer fits. A session on an output
+  that is removed or a window that closes stops.
+- An output frame after the first waits for a change and does not force a
+  frame of its own; a cursor move releases it when cursors are painted. The
+  renderer numbers each output's shown frames and reports each frame's damage
+  in output pixels, so a frame reports exactly what changed since the
+  client's previous frame, its cursor's old and new rectangles included, or
+  the whole buffer when frames were skipped. `wlr-screencopy`'s
+  `copy_with_damage` takes the same path, per manager binding.
+- A window frame is a layer copy: the renderer draws the window's layer
+  subtree as it is now, at its output's scale, offscreen over transparency,
+  and copies it in a submission of its own. A frame after the first waits
+  until the window's client commits or its layout changes.
+- Cursor sessions are accepted and report no cursor image: cursors are drawn
+  into frames when a session asks for them.
+
+Gate evidence: `ExtImageCopyCaptureTests` covers buffer constraints, a first
+frame and a waiting second frame with its exact damage, skipped frames, output
+removal, duplicate frames, window sessions that copy their layers and wait
+for their own window, and a closing window. `ExtForeignToplevelListTests`
+covers shared identifiers, titles, closing, and stopping.
+`FrameCopySchedulerTests` covers waiting copies and damage across frames. On
+the RTX 4070 Ti, `gpuDRM_frameCopiesCostAt4KLessThanARefresh` shows a waiting
+copy draws no frame of its own, takes the next changed frame with that frame's
+damage, and that a layer copy holds its subtree over transparency.
 
 ## Phase 3 — Recordings of every presented frame
 
-The control socket's `record` copies every frame an output presents, scaled on
-the GPU (to 960 pixels wide by default), into a ring of shared-memory buffers
-the client reads, until it stops. Each frame carries the presentation it
-showed, so a recording lines up exactly with the control socket's event
-stream. `nucleus msg record` writes a recording to a directory: its frames and
-a `timeline.json` of each frame's presentation beside the events around it.
-A reader that falls behind loses frames it is told about, never the
-compositor's pacing.
+Complete. The control socket's `record` copies every frame an output shows,
+scaled on the GPU (960 pixels wide by default, even dimensions at the output's
+aspect), into a ring of shared-memory slots: one memfd the response carries,
+a header page of one state word per slot, then the slots. The compositor
+claims a free slot before a copy writes it and the reader releases it once
+read, each with release and acquire ordering, so neither touches rows the
+other owns.
 
-Gate: a recording of kitty tiling at 4K and 120 Hz on the seat tier holds
-every presented frame while the compositor presents every refresh.
+A recording keeps one frame copy waiting for the output's next changed frame;
+the render pass whose frame takes it queues the next, so every frame the
+output shows takes a copy, composited or scanned out directly, and an idle
+output records nothing and draws nothing extra. Each frame arrives on the
+connection as `recorded-frame` with its slot, the output's frame number, and
+its presentation. A frame that finds every slot held is not copied: the next
+frame's number shows the gap, and the compositor never waits for the reader.
+The session forwards frames to the client and stops the recording when the
+client closes its connection; a client whose socket fills is ended with
+`watchOverflow`.
+
+`nucleus msg record <output> <directory>` writes `frames.bgra`, the frames
+back to back in a layout `ffmpeg -f rawvideo -pixel_format bgra` reads, and
+`timeline.json`: each frame's position, number, and presentation, the frames
+lost, and the session's events while it recorded. The session tests'
+`TestRecorder` holds a recording's frames as captures.
+
+Gate evidence: `aRecordingHoldsEveryFrameKittyTilesThrough` records kitty
+through six tiles on the KMS tier and on the seat tier at 3840×2160 and
+120 Hz: no frame is lost, every frame carries its presentation, the output
+presents at every refresh with at most one missed deadline, and the last
+frame shows kitty where its window rests. `ControlProtocolTests` hands a ring
+slot between the two sides. `NucleusLinuxSessionTests` runs `nucleus msg
+record` through the real supervisor and writes the frames and a timeline that
+counts the lost frame.
 
 ## Phase 4 — Add PipeWire and portal publication
 

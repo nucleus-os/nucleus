@@ -75,12 +75,13 @@ extension RenderCore {
     }
 
     /// Record `planned` into `target`, drawing `copies` of the composed frame
-    /// in the same recording. Returns the copies drawn, nil when nothing was
+    /// in the same recording. Returns the copies drawn and the frame's damage
+    /// in output pixels (nil for all of it), or nil when nothing was
     /// submitted.
     func recordFrame(
         _ planned: PlannedOutputFrame, target: GPU.FrameTarget,
         copies: [PendingFrameCopy<GPU.FrameTarget>]
-    ) -> [RecordedFrameCopy]? {
+    ) -> ([RecordedFrameCopy], [FrameCopyRegion]?)? {
         let renderStarted = telemetryClock.now
         lastFrameRenderStarted = renderStarted
         lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)
@@ -116,13 +117,15 @@ extension RenderCore {
         let treeSnapshotNs = planned.treeSnapshotNs
         let submissionSerial = frameSerial
         var recordedCopies: [RecordedFrameCopy] = []
+        var copiedDamage: [FrameCopyRegion]?
         let result = unsafe driver.renderFrame(
             planned.frame,
             scanout: surface,
             resolver: RenderCoreFrameResourceResolver(owner: self),
             copying: copies.isEmpty
                 ? nil
-                : { composed in
+                : { composed, damage in
+                    copiedDamage = damage
                     recordedCopies = unsafe self.drawFrameCopies(
                         copies, from: composed, recorder: driver.recorder)
                 }
@@ -235,7 +238,7 @@ extension RenderCore {
             return nil
         }
         lastSubmittedSerial = frameSerial
-        return recordedCopies
+        return (recordedCopies, copiedDamage)
     }
 
     /// Drain telemetry produced by actual frame records since the previous call.
@@ -303,6 +306,8 @@ extension RenderCore {
             // Any miss falls through to compositing this output normally.
             if let scannedOut = backend.tryDirectScanout(outputID) {
                 scannedOutSurfaces[outputID] = scannedOut
+                let frame = (shownFrameCounts[outputID] ?? 0) &+ 1
+                shownFrameCounts[outputID] = frame
                 if copies.isEmpty {
                     // No composition or copy waits on the buffer's acquire:
                     // the display waited on its own copy of it.
@@ -310,7 +315,7 @@ extension RenderCore {
                 } else {
                     copyShownFrame(
                         copies, outputID: outputID, scannedOut: scannedOut,
-                        event: .presented(scannedOutDirectly: true))
+                        event: .presented(scannedOutDirectly: true, frame: frame, damage: nil))
                 }
                 outputPresentationLedger.acknowledge(
                     outputID, treeRevision: targetRevision,
@@ -334,10 +339,14 @@ extension RenderCore {
                 let driver = frameDriver, driver.drawsNothingNew(planned.frame)
             {
                 driver.adoptUnchangedFrame(planned.frame)
-                // The copies show what the output already shows.
+                // The copies that asked for a frame show what the output
+                // already shows; those waiting for a change keep waiting.
+                restoreFrameCopies(
+                    copies.filter(\.request.waitsForChange), outputID: outputID)
                 copyShownFrame(
-                    copies, outputID: outputID, scannedOut: scannedOutSurfaces[outputID],
-                    event: .unchanged)
+                    copies.filter { !$0.request.waitsForChange }, outputID: outputID,
+                    scannedOut: scannedOutSurfaces[outputID],
+                    event: .unchanged(frame: shownFrameCounts[outputID] ?? 0))
                 outputPresentationLedger.acknowledge(
                     outputID, treeRevision: targetRevision,
                     lockGeneration: targetLockGeneration,
@@ -359,7 +368,9 @@ extension RenderCore {
                 outputAcquisitionCount)
             let acquireTargetNs = elapsedNanoseconds(acquireStarted, telemetryClock.now)
             let recordStarted = telemetryClock.now
-            guard let recordedCopies = recordFrame(planned, target: target, copies: copies)
+            guard
+                let (recordedCopies, damage) = recordFrame(
+                    planned, target: target, copies: copies)
             else {
                 // The frame failed its copies.
                 // The acquire succeeded but the frame could not be recorded. Let the
@@ -383,12 +394,21 @@ extension RenderCore {
             }
             let presentStarted = telemetryClock.now
             let accepted = backend.present(outputID)
-            scannedOutSurfaces[outputID] = nil
+            // A frame after a scanned-out one changed everything the client
+            // buffer showed, whatever the composition's own damage says.
+            let followsScanout = scannedOutSurfaces.removeValue(forKey: outputID) != nil
             lastFrameTelemetry.backendPresentNs = elapsedNanoseconds(
                 presentStarted, telemetryClock.now)
             // The copies hold a frame shown only when the backend accepted it.
             if accepted {
-                for copy in recordedCopies { copy.onEvent(.presented(scannedOutDirectly: false)) }
+                let frame = (shownFrameCounts[outputID] ?? 0) &+ 1
+                shownFrameCounts[outputID] = frame
+                for copy in recordedCopies {
+                    copy.onEvent(
+                        .presented(
+                            scannedOutDirectly: false, frame: frame,
+                            damage: followsScanout ? nil : damage))
+                }
                 submittedFrameCopies(recordedCopies, serial: frameSerial)
             } else {
                 abandonFrameCopies(recordedCopies, submittedAt: frameSerial)

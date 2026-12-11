@@ -24,6 +24,21 @@ package struct DeliveredFrameCopy {
     package var directScanout: Bool
     /// The rows of a copy into a `.pixels` destination.
     package var pixels: (any RenderFrameCopyPixels)?
+    /// The output's number for the frame the copy holds; each frame shown
+    /// is one more than the frame before.
+    package var frame: UInt64
+    /// What the frame changed since frame `frame - 1`, in output pixels;
+    /// nil when unknown.
+    var frameDamage: [RenderCaptureRegion]?
+
+    /// What changed between frame `previous` of the same output and this
+    /// copy's frame, in output pixels: nil when that is unknown, so a
+    /// consumer must treat everything as changed.
+    package func damage(since previous: UInt64?) -> [RenderCaptureRegion]? {
+        guard let previous else { return nil }
+        if previous == frame { return [] }
+        return previous &+ 1 == frame ? frameDamage : nil
+    }
 }
 
 /// Copies outputs' next frames and delivers each with the presentation of the
@@ -37,16 +52,33 @@ package final class FrameCopyScheduler {
     private final class Copy {
         let outputID: UInt64
         let completion: @MainActor (DeliveredFrameCopy?) -> Void
+        /// The cursor to draw when a cursor move releases the copy from
+        /// waiting for a change; nil when the copy draws no cursor.
+        let cursor: (@MainActor () -> RenderCaptureCursor?)?
+        /// Called at the end of the render pass whose frame took the copy.
+        let taken: (@MainActor () -> Void)?
         var id: UInt64 = 0
+        /// Whether the copy still waits for a frame that changes the output.
+        var waitsForChange: Bool
         var directScanout = false
+        var frame: UInt64 = 0
+        var frameDamage: [RenderCaptureRegion]?
         /// The presentation, once known: `.some(nil)` for a frame whose
         /// presentation has no usable time.
         var presentation: FrameCopyPresentation??
         var copied = false
         var pixels: (any RenderFrameCopyPixels)?
 
-        init(outputID: UInt64, completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void) {
+        init(
+            outputID: UInt64, waitsForChange: Bool,
+            cursor: (@MainActor () -> RenderCaptureCursor?)?,
+            taken: (@MainActor () -> Void)?,
+            completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
+        ) {
             self.outputID = outputID
+            self.waitsForChange = waitsForChange
+            self.cursor = cursor
+            self.taken = taken
             self.completion = completion
         }
     }
@@ -67,18 +99,29 @@ package final class FrameCopyScheduler {
     private var submittedThisPass: [UInt64: UInt64] = [:]
     private var awaitingPresentation: [SubmissionKey: [Copy]] = [:]
     private var latest: [UInt64: FrameCopyPresentation] = [:]
+    /// Copies a frame took this pass whose `taken` runs at its end.
+    private var takenCallbacks: [@MainActor () -> Void] = []
+    /// Runs at the end of every render pass, after the copies taken in it
+    /// are paired with their submissions.
+    package var afterRenderPass: (@MainActor () -> Void)?
 
     package init(server: NucleusCompositorServer) {
         self.server = server
     }
 
-    /// Copy `request.outputID`'s next frame, asking the output for one.
-    /// `completion` gets the copy, or nil when it fails; it is never called
-    /// from this call. Returns an id for `cancel`, or nil when the renderer
-    /// refuses the copy.
+    /// Copy `request.outputID`'s next frame, asking the output for one, or,
+    /// when the request waits for a change, the next frame that changes what
+    /// the output shows. A cursor move releases a waiting copy that draws the
+    /// cursor: `cursor` gives the cursor drawn then. `taken` runs at the end
+    /// of the render pass whose frame took the copy, so a caller can ask for
+    /// the frame after it. `completion` gets the copy, or nil when it fails;
+    /// neither is called from this call. Returns an id for `cancel`, or nil
+    /// when the renderer refuses the copy.
     @discardableResult
     package func copy(
         _ request: RenderFrameCopy,
+        cursor: (@MainActor () -> RenderCaptureCursor?)? = nil,
+        taken: (@MainActor () -> Void)? = nil,
         completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
     ) -> UInt64? {
         guard let service = server.renderService else {
@@ -89,7 +132,9 @@ package final class FrameCopyScheduler {
             Self.log.warning("refused a frame copy of output \(request.outputID): no display")
             return nil
         }
-        let copy = Copy(outputID: request.outputID, completion: completion)
+        let copy = Copy(
+            outputID: request.outputID, waitsForChange: request.waitsForChange,
+            cursor: request.cursor == nil ? nil : cursor, taken: taken, completion: completion)
         guard
             let id = service.requestFrameCopy(
                 request,
@@ -99,8 +144,24 @@ package final class FrameCopyScheduler {
         else { return nil }
         copy.id = id
         copies[id] = copy
-        display.requestRedraw(.screencopy)
+        if !request.waitsForChange { display.requestRedraw(.screencopy) }
         return id
+    }
+
+    /// The cursor moved on `outputID` without a frame: copies that draw the
+    /// cursor stop waiting for a change and take the output's next frame.
+    package func cursorMoved(on outputID: UInt64) {
+        guard let service = server.renderService,
+            let display = server.layout.display(id: outputID)
+        else { return }
+        var released = false
+        for copy in copies.values
+        where copy.outputID == outputID && copy.waitsForChange {
+            guard let cursor = copy.cursor else { continue }
+            copy.waitsForChange = false
+            released = service.releaseWaitingFrameCopy(copy.id, cursor: cursor()) || released
+        }
+        if released { display.requestRedraw(.screencopy) }
     }
 
     /// Drop the copy `id`: its completion is not called.
@@ -136,6 +197,10 @@ package final class FrameCopyScheduler {
         }
         takenThisPass.removeAll()
         submittedThisPass.removeAll()
+        let callbacks = takenCallbacks
+        takenCallbacks.removeAll()
+        for callback in callbacks { callback() }
+        afterRenderPass?()
     }
 
     /// `submissionID` reached the screen on `outputID`.
@@ -167,11 +232,18 @@ package final class FrameCopyScheduler {
     private func handle(_ event: RenderFrameCopyEvent, of copy: Copy) {
         guard copies[copy.id] === copy else { return }
         switch event {
-        case .presented(let directScanout):
+        case .presented(let directScanout, let frame, let damage):
+            copy.waitsForChange = false
             copy.directScanout = directScanout
+            copy.frame = frame
+            copy.frameDamage = damage
             takenThisPass[copy.outputID, default: []].append(copy)
-        case .unchanged:
+            if let taken = copy.taken { takenCallbacks.append(taken) }
+        case .unchanged(let frame):
+            copy.waitsForChange = false
+            copy.frame = frame
             copy.presentation = .some(latest[copy.outputID])
+            if let taken = copy.taken { takenCallbacks.append(taken) }
         case .copied(let pixels):
             copy.copied = true
             copy.pixels = pixels
@@ -195,7 +267,7 @@ package final class FrameCopyScheduler {
         copy.completion(
             DeliveredFrameCopy(
                 presentation: presentation, directScanout: copy.directScanout,
-                pixels: copy.pixels))
+                pixels: copy.pixels, frame: copy.frame, frameDamage: copy.frameDamage))
     }
 
     private func fail(_ copy: Copy) {

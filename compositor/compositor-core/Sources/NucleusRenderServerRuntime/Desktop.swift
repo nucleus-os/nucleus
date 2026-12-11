@@ -283,6 +283,7 @@ extension Desktop: OutputPresentationSink {
         observation.noteCursorPresented(
             outputID: outputID, sequence: sequence, presentationNs: presentationNs)
         display.clock.cursorPresented(atNs: presentationNs, nowNs: backend.time.nowNs)
+        wayland.noteCursorPresented(outputID: outputID)
         commitPendingCursor(display)
     }
 

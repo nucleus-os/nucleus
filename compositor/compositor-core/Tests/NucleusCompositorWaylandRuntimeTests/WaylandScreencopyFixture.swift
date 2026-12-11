@@ -27,6 +27,7 @@ private final class ScreencopyStub: ScreencopyDelegate {
         output: WlOutput?, configuration: ScreencopyConfiguration,
         overlayCursor: Bool,
         buffer: WaylandResourceReference<WlBufferServer>, withDamage: Bool,
+        previous: OutputCaptureMark?,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
         completion(

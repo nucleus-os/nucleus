@@ -437,6 +437,27 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         let listed = try fixture.runCLI(["msg", "windows", "--json"])
         #expect(listed.status == 0)
         #expect(listed.stdout.contains(#""appId":"fixture.window""#))
+
+        // A recording writes its frames back to back and a timeline that
+        // counts the frame it lost, beside the session's events.
+        let recording = fixture.path("recording").path
+        let recorded = try fixture.runCLI(["msg", "record", "1", recording, "--seconds", "1"])
+        #expect(recorded.status == 0, "\(recorded.stderr)")
+        #expect(
+            try Data(contentsOf: URL(fileURLWithPath: recording + "/frames.bgra"))
+                == Data(
+                    [UInt8](repeating: 10, count: 16) + [UInt8](repeating: 20, count: 16)
+                        + [UInt8](repeating: 40, count: 16)))
+        let timeline =
+            try JSONSerialization.jsonObject(
+                with: Data(contentsOf: URL(fileURLWithPath: recording + "/timeline.json")))
+            as? [String: Any]
+        let recordedFrames = timeline?["frames"] as? [[String: Any]]
+        #expect(recordedFrames?.compactMap { $0["frame"] as? Int } == [1, 2, 4])
+        #expect(timeline?["lostFrames"] as? Int == 1)
+        #expect(
+            (timeline?["events"] as? [[String: Any]])?.first?["kind"] as? String
+                == "window-mapped")
     }
 
     /// A watcher that stops reading is cut off with `watchOverflow` once its

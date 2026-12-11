@@ -370,6 +370,22 @@ package struct ImportedClientBuffer {
 
     package func cancelFrameCopy(_ id: UInt64) { core.cancelFrameCopy(id) }
 
+    /// Draw layers as they are now into a copy; see `RenderCore.copyLayers`.
+    @discardableResult
+    package func copyLayers(
+        _ request: LayerCopyRequest<VulkanFrameTarget>,
+        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+    ) -> UInt64? {
+        core.copyLayers(request, onEvent: onEvent)
+    }
+
+    /// Make a copy waiting for a change take its output's next frame; see
+    /// `RenderCore.releaseWaitingFrameCopy`.
+    @discardableResult
+    package func releaseWaitingFrameCopy(_ id: UInt64, overlay: CaptureOverlay?) -> Bool {
+        core.releaseWaitingFrameCopy(id, overlay: overlay)
+    }
+
     /// Copy what `request.outputID` shows now; see `RenderCore.copyShownFrame`.
     @discardableResult
     package func copyShownFrame(

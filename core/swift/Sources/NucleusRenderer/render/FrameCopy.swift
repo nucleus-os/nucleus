@@ -57,10 +57,15 @@ package struct FrameCopyRequest<Target> {
     /// An image drawn over the copy at its position in output pixels, such
     /// as a cursor.
     package var overlay: CaptureOverlay?
+    /// Whether the copy waits for a frame that changes what the output shows,
+    /// rather than asking for a frame: a frame that draws nothing new leaves
+    /// it waiting. `releaseWaitingFrameCopy` makes it take the next frame.
+    package var waitsForChange: Bool
 
     package init(
         outputID: UInt64, source: FrameCopyRegion? = nil, width: Int32, height: Int32,
-        destination: FrameCopyDestination<Target>, overlay: CaptureOverlay? = nil
+        destination: FrameCopyDestination<Target>, overlay: CaptureOverlay? = nil,
+        waitsForChange: Bool = false
     ) {
         self.outputID = outputID
         self.source = source
@@ -68,6 +73,7 @@ package struct FrameCopyRequest<Target> {
         self.height = height
         self.destination = destination
         self.overlay = overlay
+        self.waitsForChange = waitsForChange
     }
 }
 
@@ -75,11 +81,14 @@ package struct FrameCopyRequest<Target> {
 /// either `copied` or `failed`; or `failed` alone.
 package enum FrameCopyEvent {
     /// The copy holds a frame the presentation backend accepted, which the
-    /// backend's next submission report for the output names.
-    case presented(scannedOutDirectly: Bool)
-    /// The copy holds what the output already showed: its frame drew
-    /// nothing new.
-    case unchanged
+    /// backend's next submission report for the output names. `frame`
+    /// numbers the output's frames, one more than the frame before; `damage`
+    /// is what the frame changed since that frame, in output pixels, nil when
+    /// it may have changed everything.
+    case presented(scannedOutDirectly: Bool, frame: UInt64, damage: [FrameCopyRegion]?)
+    /// The copy holds what the output already showed, frame number `frame`:
+    /// its frame drew nothing new.
+    case unchanged(frame: UInt64)
     /// The copy's pixels are in place: in its target or memory, or, for a
     /// `.pixels` destination, in the rows given here.
     case copied(FrameCopyPixels?)

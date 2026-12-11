@@ -196,11 +196,14 @@ package struct RenderFrameCopy: Equatable, Sendable {
     package let destination: RenderFrameCopyDestination
     /// The cursor drawn into the copy; nil for none.
     package let cursor: RenderCaptureCursor?
+    /// Whether the copy waits for a frame that changes what the output
+    /// shows, rather than asking for a frame.
+    package let waitsForChange: Bool
 
     package init(
         outputID: UInt64, sourceRegion: RenderCaptureRegion? = nil, width: UInt32,
         height: UInt32, destination: RenderFrameCopyDestination,
-        cursor: RenderCaptureCursor? = nil
+        cursor: RenderCaptureCursor? = nil, waitsForChange: Bool = false
     ) {
         self.outputID = outputID
         self.sourceRegion = sourceRegion
@@ -208,6 +211,40 @@ package struct RenderFrameCopy: Equatable, Sendable {
         self.height = height
         self.destination = destination
         self.cursor = cursor
+        self.waitsForChange = waitsForChange
+    }
+}
+
+/// A copy of one window's layers as they are now: the layers under
+/// `rootLayerID` in `contextID`, over the logical rectangle given, drawn at
+/// `outputID`'s resources into `width`×`height` pixels.
+package struct RenderLayerCopy: Equatable, Sendable {
+    package let contextID: UInt32
+    package let rootLayerID: UInt64
+    package let outputID: UInt64
+    package let logicalX: Double
+    package let logicalY: Double
+    package let logicalWidth: Double
+    package let logicalHeight: Double
+    package let width: UInt32
+    package let height: UInt32
+    package let destination: RenderFrameCopyDestination
+
+    package init(
+        contextID: UInt32, rootLayerID: UInt64, outputID: UInt64, logicalX: Double,
+        logicalY: Double, logicalWidth: Double, logicalHeight: Double, width: UInt32,
+        height: UInt32, destination: RenderFrameCopyDestination
+    ) {
+        self.contextID = contextID
+        self.rootLayerID = rootLayerID
+        self.outputID = outputID
+        self.logicalX = logicalX
+        self.logicalY = logicalY
+        self.logicalWidth = logicalWidth
+        self.logicalHeight = logicalHeight
+        self.width = width
+        self.height = height
+        self.destination = destination
     }
 }
 
@@ -226,10 +263,12 @@ package protocol RenderFrameCopyPixels: AnyObject {
 @MainActor
 package enum RenderFrameCopyEvent {
     /// The copy holds a frame the backend accepted; the output's next
-    /// submission report names it.
-    case presented(directScanout: Bool)
-    /// The copy holds what the output already showed.
-    case unchanged
+    /// submission report names it. `frame` numbers the output's frames, one
+    /// more than the frame before; `damage` is what the frame changed since
+    /// that frame, in output pixels, nil when it may have changed everything.
+    case presented(directScanout: Bool, frame: UInt64, damage: [RenderCaptureRegion]?)
+    /// The copy holds what the output already showed, frame number `frame`.
+    case unchanged(frame: UInt64)
     /// The copy's pixels are in place; for a `.pixels` destination, these.
     case copied((any RenderFrameCopyPixels)?)
     case failed
@@ -315,11 +354,26 @@ package protocol CompositorRenderService: AnyObject {
     func holdsRelease(_ release: RenderSyncPoint) -> Bool
 
     /// Copy `copy.outputID`'s next frame, which renders for it even when
-    /// nothing on the output changed. `onEvent` is never called from this
-    /// call. Returns the copy's id, or nil when the copy is refused.
+    /// nothing on the output changed, unless the copy waits for a change.
+    /// `onEvent` is never called from this call. Returns the copy's id, or
+    /// nil when the copy is refused.
     @discardableResult
     func requestFrameCopy(
         _ copy: RenderFrameCopy,
+        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+    ) -> UInt64?
+    /// Make the copy `id`, waiting for a change, take its output's next
+    /// frame instead, with `cursor` drawn into it. False when it no longer
+    /// waits.
+    @discardableResult
+    func releaseWaitingFrameCopy(_ id: UInt64, cursor: RenderCaptureCursor?) -> Bool
+    /// Draw `copy`'s layers as they are now into its destination, without
+    /// waiting for a frame. `onEvent` reports `.unchanged(frame: 0)` then the
+    /// outcome; it is never called from this call. Returns the copy's id for
+    /// `cancelFrameCopy`, or nil when the copy is refused.
+    @discardableResult
+    func requestLayerCopy(
+        _ copy: RenderLayerCopy,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
     ) -> UInt64?
     /// Stop `id`'s events; work already submitted for it still completes.

@@ -49,6 +49,7 @@ import Testing
         for request in [
             ControlRequest.windows, .frames, .activateWindow(7),
             .capture(ControlCaptureRequest(output: .init(rawValue: 1), source: .writeback)),
+            .record(ControlRecordRequest(output: .init(rawValue: 1))),
         ] {
             #expect(
                 ControlRouting.route(

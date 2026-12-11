@@ -11,6 +11,8 @@ package enum CompositorControlInbound: Codable, Equatable, Sendable {
     /// Stream events matching `watch` while any client watches; nil stops
     /// them. A newer subscription replaces the previous one.
     case subscribe(ControlWatch?)
+    /// The client of the `record` request `id` closed its connection.
+    case stopRecording(id: UInt64)
 }
 
 /// What the compositor sends the session.
@@ -23,8 +25,12 @@ package enum CompositorControlOutbound: Codable, Equatable, Sendable {
     /// it sends after this one matches it.
     case subscribed(ControlWatch?)
     /// The answer to the request `id`. A `capture` response carries its
-    /// pixels as the packet's one descriptor.
+    /// pixels as the packet's one descriptor, and a `recording` its ring.
     case response(id: UInt64, ControlResponse)
+    /// The recording the `record` request `id` started copied a frame.
+    case recordedFrame(id: UInt64, ControlRecordedFrame)
+    /// The recording the `record` request `id` started ended, and why.
+    case recordingEnded(id: UInt64, ControlFailure)
     /// Events for the session's watchers, oldest first.
     case events([ControlEvent])
     /// The compositor could not send events without blocking and dropped

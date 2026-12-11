@@ -9,9 +9,15 @@ package struct TestCapture: Sendable {
     package let pixels: [UInt8]
 
     package init(_ capture: ControlCapture, pixels: [UInt8]) {
-        width = Int(capture.width)
-        height = Int(capture.height)
-        stride = Int(capture.stride)
+        self.init(
+            width: Int(capture.width), height: Int(capture.height), stride: Int(capture.stride),
+            pixels: pixels)
+    }
+
+    package init(width: Int, height: Int, stride: Int, pixels: [UInt8]) {
+        self.width = width
+        self.height = height
+        self.stride = stride
         self.pixels = pixels
     }
 

@@ -108,6 +108,18 @@ final class RenderServiceSpy: CompositorRenderService {
 
     func holdsRelease(_ release: RenderSyncPoint) -> Bool { false }
 
+    var releasedFrameCopies: [(id: UInt64, cursor: RenderCaptureCursor?)] = []
+    var layerCopies:
+        [(request: RenderLayerCopy, onEvent: @MainActor (RenderFrameCopyEvent) -> Void)] = []
+
+    func requestLayerCopy(
+        _ request: RenderLayerCopy,
+        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+    ) -> UInt64? {
+        layerCopies.append((request, onEvent))
+        return 1_000 + UInt64(layerCopies.count)
+    }
+
     func requestFrameCopy(
         _ request: RenderFrameCopy,
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
@@ -117,6 +129,11 @@ final class RenderServiceSpy: CompositorRenderService {
     }
 
     func cancelFrameCopy(_ id: UInt64) { cancelledFrameCopies.append(id) }
+
+    func releaseWaitingFrameCopy(_ id: UInt64, cursor: RenderCaptureCursor?) -> Bool {
+        releasedFrameCopies.append((id, cursor))
+        return true
+    }
 
     func beginReadSurface(
         iosurfaceID _: UInt32,

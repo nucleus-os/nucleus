@@ -321,9 +321,22 @@ package final class WaylandRuntime {
     @discardableResult
     package func copyFrame(
         _ request: RenderFrameCopy,
+        taken: (@MainActor () -> Void)? = nil,
         completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
     ) -> UInt64? {
-        host.runtime.frameCopies.copy(request, completion: completion)
+        host.runtime.frameCopies.copy(request, taken: taken, completion: completion)
+    }
+
+    /// Drop the frame copy `id`; see `FrameCopyScheduler.cancel`.
+    package func cancelFrameCopy(_ id: UInt64) {
+        host.runtime.frameCopies.cancel(id)
+    }
+
+    /// Runs at the end of every render pass; see
+    /// `FrameCopyScheduler.afterRenderPass`.
+    package var afterRenderPass: (@MainActor () -> Void)? {
+        get { host.runtime.frameCopies.afterRenderPass }
+        set { host.runtime.frameCopies.afterRenderPass = newValue }
     }
 
     /// Complete the immutable record matching this binding generation and
@@ -365,6 +378,12 @@ package final class WaylandRuntime {
             outputGeneration: outputGeneration,
             submissionID: submissionID)
         host.runtime.frameCopies.noteDiscarded(outputID: outputID, submissionID: submissionID)
+    }
+
+    /// The cursor plane alone flipped on `outputID`: captures that draw the
+    /// cursor and wait for a change take the output's next frame.
+    package func noteCursorPresented(outputID: UInt64) {
+        host.runtime.frameCopies.cursorMoved(on: outputID)
     }
 
     /// A renderer-imported client generation is no longer referenced by Vulkan or

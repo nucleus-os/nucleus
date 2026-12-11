@@ -568,6 +568,38 @@ package protocol FrameResourceResolver: AnyObject {
             planNs: elapsedNanoseconds(started, clock.now))
     }
 
+    /// Draw `plan` into an offscreen image the size of `target`, over
+    /// transparency, resolving its resources as a frame does. Returns the
+    /// image and the client surfaces whose pending acquires its submission
+    /// must wait on; nil when no surface could be made.
+    @MainActor
+    func renderOffscreen(
+        _ plan: FramePlan, target: RenderTarget, resolver: any FrameResourceResolver
+    ) -> (image: nucleus.skia.Image, acquiredSurfaceIDs: [UInt64])? {
+        let summary = plan.resourceSummary
+        let acquired = summary.clientSurfaceIDs.filter {
+            resolver.hasPendingAcquire(forClientSurfaceID: $0)
+        }
+        var resolved = unsafe producePaintTextures(
+            summary: summary, target: target, outputID: target.outputId, resolver: resolver)
+        let shadows = unsafe produceShadowTextures(summary: summary)
+        unsafe Self.resolveGenericTextures(summary: summary, resolver: resolver, into: &resolved)
+        let surface = unsafe recorder.makeOffscreenSurface(
+            Int32(clamping: target.pixelSize.width), Int32(clamping: target.pixelSize.height),
+            .standard)
+        guard unsafe surface.isValid() else { return nil }
+        let canvas = unsafe surface.getCanvas()
+        var transparent = nucleus.skia.Color()
+        transparent.a = 0
+        unsafe canvas.clear(transparent)
+        _ = unsafe FramePlanRenderer.composite(
+            ops: plan.ops, onto: canvas,
+            snapshot: { unsafe surface.snapshotImage() },
+            resolveTexture: { unsafe resolved[$0] },
+            resolveShadow: { unsafe shadows[$0] })
+        return unsafe (surface.snapshotImage(), acquired)
+    }
+
     /// Render a planned frame into `scanout`. The stable resolver is
     /// consulted only before recording; recording consumes the resolved snapshot
     /// without calling back into Swift ownership. `submit` receives the snapped
@@ -579,7 +611,7 @@ package protocol FrameResourceResolver: AnyObject {
         _ planned: PlannedFrame,
         scanout: nucleus.skia.Surface,
         resolver: any FrameResourceResolver,
-        copying: ((nucleus.skia.Image) -> Void)? = nil,
+        copying: ((nucleus.skia.Image, _ damage: [FrameCopyRegion]?) -> Void)? = nil,
         submit: (
             _ recording: nucleus.skia.Recording,
             _ acquiredSurfaceIDs: [UInt64]
@@ -671,8 +703,19 @@ package protocol FrameResourceResolver: AnyObject {
         // Present the composited accumulator into the scanout surface.
         phaseStart = clock.now
         let presented = unsafe accumulator.present(onto: scanout)
-        // Copies of the composed frame draw in the same recording.
-        if presented { unsafe copying?(accumulator.snapshotImage()) }
+        // Copies of the composed frame draw in the same recording, knowing
+        // what the frame changed.
+        if presented, let copying = unsafe copying {
+            let changed: [FrameCopyRegion]? =
+                damage.full
+                ? nil
+                : damage.rects.map {
+                    FrameCopyRegion(
+                        x: $0.x, y: $0.y, width: Int32(clamping: $0.width),
+                        height: Int32(clamping: $0.height))
+                }
+            unsafe copying(accumulator.snapshotImage(), changed)
+        }
         timings.blitNs = elapsedNanoseconds(phaseStart, clock.now)
         guard presented else {
             timings.totalNs = elapsedNanoseconds(totalStart, clock.now)

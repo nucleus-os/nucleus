@@ -140,30 +140,10 @@ extension CompositorRenderer: CompositorRenderService {
         onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
     ) -> UInt64? {
         guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
-            width > 0, height > 0
+            width > 0, height > 0,
+            let destination = frameCopyDestination(
+                copy.destination, width: copy.width, height: copy.height)
         else { return nil }
-        let destination: FrameCopyDestination<VulkanFrameTarget>
-        switch copy.destination {
-        case .dmabuf(let dmabuf):
-            guard let first = dmabuf.planes.first,
-                let target = frameCopyTarget(
-                    fd: first.fd, width: copy.width, height: copy.height,
-                    drmFormat: dmabuf.drmFormat, modifier: dmabuf.modifier,
-                    planes: dmabuf.planes.map {
-                        DmaBufPlane(
-                            fd: $0.fd, offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
-                    })
-            else { return nil }
-            destination = target
-        case .memory(let fd, let offset, let stride):
-            guard
-                let memory = FrameCopyMemory(
-                    fd: fd, offset: offset, stride: stride, height: Int(height))
-            else { return nil }
-            destination = .memory(memory)
-        case .pixels:
-            destination = .pixels
-        }
         let source = copy.sourceRegion.map {
             FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
         }
@@ -171,16 +151,76 @@ extension CompositorRenderer: CompositorRenderService {
             FrameCopyRequest(
                 outputID: copy.outputID, source: source, width: width, height: height,
                 destination: destination,
-                overlay: copy.cursor.map(Self.overlay))
+                overlay: copy.cursor.map(Self.overlay), waitsForChange: copy.waitsForChange)
         ) { event in
             switch event {
-            case .presented(let scannedOutDirectly):
-                onEvent(.presented(directScanout: scannedOutDirectly))
-            case .unchanged: onEvent(.unchanged)
+            case .presented(let scannedOutDirectly, let frame, let damage):
+                onEvent(
+                    .presented(
+                        directScanout: scannedOutDirectly, frame: frame,
+                        damage: damage?.map {
+                            RenderCaptureRegion(
+                                x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+                        }))
+            case .unchanged(let frame): onEvent(.unchanged(frame: frame))
             case .copied(let pixels): onEvent(.copied(pixels))
             case .failed: onEvent(.failed)
             }
         }
+    }
+
+    package func requestLayerCopy(
+        _ copy: RenderLayerCopy,
+        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
+    ) -> UInt64? {
+        guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
+            width > 0, height > 0,
+            let destination = frameCopyDestination(
+                copy.destination, width: copy.width, height: copy.height)
+        else { return nil }
+        return copyLayers(
+            LayerCopyRequest(
+                contextID: copy.contextID, rootLayerID: copy.rootLayerID,
+                outputID: copy.outputID, logicalX: copy.logicalX, logicalY: copy.logicalY,
+                logicalWidth: copy.logicalWidth, logicalHeight: copy.logicalHeight,
+                width: width, height: height, destination: destination)
+        ) { event in
+            switch event {
+            case .presented(let scannedOutDirectly, let frame, _):
+                onEvent(.presented(directScanout: scannedOutDirectly, frame: frame, damage: nil))
+            case .unchanged(let frame): onEvent(.unchanged(frame: frame))
+            case .copied(let pixels): onEvent(.copied(pixels))
+            case .failed: onEvent(.failed)
+            }
+        }
+    }
+
+    /// `destination` as the renderer writes it: a DMA-BUF imported as a
+    /// render target, mapped memory, or rows handed over; nil when it cannot
+    /// be one.
+    private func frameCopyDestination(
+        _ destination: RenderFrameCopyDestination, width: UInt32, height: UInt32
+    ) -> FrameCopyDestination<VulkanFrameTarget>? {
+        switch destination {
+        case .dmabuf(let dmabuf):
+            guard let first = dmabuf.planes.first else { return nil }
+            return frameCopyTarget(
+                fd: first.fd, width: width, height: height,
+                drmFormat: dmabuf.drmFormat, modifier: dmabuf.modifier,
+                planes: dmabuf.planes.map {
+                    DmaBufPlane(
+                        fd: $0.fd, offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                })
+        case .memory(let fd, let offset, let stride):
+            return FrameCopyMemory(fd: fd, offset: offset, stride: stride, height: Int(height))
+                .map { .memory($0) }
+        case .pixels:
+            return .pixels
+        }
+    }
+
+    package func releaseWaitingFrameCopy(_ id: UInt64, cursor: RenderCaptureCursor?) -> Bool {
+        releaseWaitingFrameCopy(id, overlay: cursor.map(Self.overlay))
     }
 
     /// `cursor` as the RGBA image a copy draws.

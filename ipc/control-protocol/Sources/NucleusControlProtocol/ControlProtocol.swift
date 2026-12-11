@@ -79,6 +79,9 @@ package enum ControlRequest: Codable, Equatable, Sendable {
     case watch(ControlWatch)
     /// One output's next frame, from the source named.
     case capture(ControlCaptureRequest)
+    /// Every frame an output shows, into a shared ring, until the client
+    /// closes the connection.
+    case record(ControlRecordRequest)
     /// Start an application in a unit of its own.
     case launch(ControlLaunch)
 
@@ -88,6 +91,7 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case source
         case watch
         case capture
+        case record
         case window
         case launch
     }
@@ -113,6 +117,8 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case "watch": self = .watch(try container.decode(ControlWatch.self, forKey: .watch))
         case "capture":
             self = .capture(try container.decode(ControlCaptureRequest.self, forKey: .capture))
+        case "record":
+            self = .record(try container.decode(ControlRecordRequest.self, forKey: .record))
         case "action":
             self = .action(
                 try container.decode(BindAction.self, forKey: .action))
@@ -159,6 +165,9 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case .capture(let capture):
             try container.encode("capture", forKey: .request)
             try container.encode(capture, forKey: .capture)
+        case .record(let record):
+            try container.encode("record", forKey: .request)
+            try container.encode(record, forKey: .record)
         case .action(let action):
             try container.encode("action", forKey: .request)
             try container.encode(action, forKey: .action)
@@ -363,6 +372,11 @@ package enum ControlResponse: Codable, Equatable, Sendable {
     case watching
     case event(ControlEvent)
     case capture(ControlCapture)
+    /// The `record` stream started. Its ring is the packet's one descriptor;
+    /// `recorded-frame` responses follow on the connection.
+    case recording(ControlRecording)
+    /// A frame the recording copied into its ring.
+    case recordedFrame(ControlRecordedFrame)
     /// The application started, in the unit named.
     case launched(ControlLaunched)
     case error(ControlFailure)
@@ -379,6 +393,8 @@ package enum ControlResponse: Codable, Equatable, Sendable {
         case frames
         case event
         case capture
+        case recording
+        case frame
         case errorCode
         case message
     }
@@ -421,6 +437,10 @@ package enum ControlResponse: Codable, Equatable, Sendable {
             self = .capture(try container.decode(ControlCapture.self, forKey: .capture))
         case "launched":
             self = .launched(try container.decode(ControlLaunched.self, forKey: .launched))
+        case "recording":
+            self = .recording(try container.decode(ControlRecording.self, forKey: .recording))
+        case "recorded-frame":
+            self = .recordedFrame(try container.decode(ControlRecordedFrame.self, forKey: .frame))
         case "error":
             self = .error(
                 ControlFailure(
@@ -475,6 +495,12 @@ package enum ControlResponse: Codable, Equatable, Sendable {
         case .capture(let value):
             try container.encode("capture", forKey: .response)
             try container.encode(value, forKey: .capture)
+        case .recording(let value):
+            try container.encode("recording", forKey: .response)
+            try container.encode(value, forKey: .recording)
+        case .recordedFrame(let value):
+            try container.encode("recorded-frame", forKey: .response)
+            try container.encode(value, forKey: .frame)
         case .error(let failure):
             try container.encode("error", forKey: .response)
             try container.encode(failure.code, forKey: .errorCode)

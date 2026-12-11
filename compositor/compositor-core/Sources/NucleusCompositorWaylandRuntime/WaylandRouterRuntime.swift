@@ -63,6 +63,8 @@ package final class WaylandRouterRuntime {
     /// The read-only window list, whose handles name toplevels to other
     /// protocols.
     let toplevelList: ExtForeignToplevelList
+    /// Copy-capture sessions on outputs and toplevels.
+    let imageCopyCapture: ExtImageCopyCaptureManager
     /// Offers direct-scanout candidates their output's scanout tranche.
     let dmabuf: ZwpLinuxDmabuf
     private let gamma: ZwlrGammaControlManager
@@ -138,6 +140,7 @@ package final class WaylandRouterRuntime {
         let foreignToplevel = ZwlrForeignToplevelManager(
             compositor: compositor, server: server)
         let toplevelList = ExtForeignToplevelList(server: server)
+        let imageCopyCapture = ExtImageCopyCaptureManager(server: server)
         // Workspace / virtual-desktop pager projection of the Spaces model.
         let extWorkspace = ExtWorkspaceManager(
             compositor: compositor, server: server)
@@ -179,6 +182,12 @@ package final class WaylandRouterRuntime {
         dmabuf.delegate = renderDriver
         syncobj.delegate = renderDriver
         screencopy.delegate = renderDriver
+        imageCopyCapture.capture = renderDriver
+        imageCopyCapture.windowLayers = { [weak feeder] in feeder?.captureLayers(ofWindow: $0) }
+        feeder.onWindowContentChanged = { [weak imageCopyCapture] in
+            imageCopyCapture?.windowContentChanged(contextID: $0)
+        }
+        imageCopyCapture.start()
         gamma.delegate = renderDriver
         dataDevice.delegate = dataDeviceDriver
         sessionLock.delegate = sessionLockDriver
@@ -313,7 +322,16 @@ package final class WaylandRouterRuntime {
                 implementation: syncobj))
         router.addGlobal(
             ZwlrScreencopyManagerV1Server.global(
-                implementation: screencopy, advertisedVersion: 3))
+                implementation: screencopy, advertisedVersion: 3,
+                owner: { manager, _ in ScreencopyBinding(manager: manager) }))
+        router.addGlobal(
+            ExtOutputImageCaptureSourceManagerV1Server.global(
+                implementation: ExtOutputImageCaptureSourceManager()))
+        router.addGlobal(
+            ExtForeignToplevelImageCaptureSourceManagerV1Server.global(
+                implementation: ExtForeignToplevelImageCaptureSourceManager(list: toplevelList)))
+        router.addGlobal(
+            ExtImageCopyCaptureManagerV1Server.global(implementation: imageCopyCapture))
         router.addGlobal(
             ZwlrGammaControlManagerV1Server.global(
                 implementation: gamma))
@@ -421,6 +439,7 @@ package final class WaylandRouterRuntime {
         self.screencopy = screencopy
         self.frameCopies = frameCopies
         self.toplevelList = toplevelList
+        self.imageCopyCapture = imageCopyCapture
         self.dmabuf = dmabuf
         self.gamma = gamma
         self.pointerConstraints = pointerConstraints
@@ -452,6 +471,7 @@ package final class WaylandRouterRuntime {
         if let output = compositor.output(id: state.id) {
             output.apply(state)
             compositor.outputStateChanged(id: state.id)
+            imageCopyCapture.outputChanged(state.id)
             gamma.outputRestored(output)
             xdgShell.outputTopologyChanged()
             outputTopologyChangedForXwayland()
@@ -484,6 +504,7 @@ package final class WaylandRouterRuntime {
         else { return false }
         feeder.outputRemoved(outputID)
         frameCopies.outputRemoved(outputID)
+        imageCopyCapture.outputRemoved(outputID)
         gamma.outputRemoved(output)
         return compositor.prepareOutputRemoval(id: outputID)
     }

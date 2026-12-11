@@ -24,7 +24,8 @@ struct Message: ParsableCommand {
         abstract: "Send a request to the compositor.",
         subcommands: [
             Version.self, Configuration.self, Reload.self, Outputs.self,
-            Binds.self, Windows.self, Frames.self, Watch.self, Capture.self, CloseWindow.self,
+            Binds.self, Windows.self, Frames.self, Watch.self, Capture.self, Record.self,
+            CloseWindow.self,
             MinimizeWindow.self, ActivateWindow.self, Workspace.self,
             MoveToWorkspace.self, Tile.self, Launch.self,
         ],
@@ -152,7 +153,7 @@ private func defaultRender(_ response: ControlResponse) {
         print(describe(event))
     case .launched(let launched):
         print("\(launched.unit)\t\(launched.processId)")
-    case .watching, .capture:
+    case .watching, .capture, .recording, .recordedFrame:
         break
     case .error(let failure):
         // `perform` turns an error response into a thrown ValidationError

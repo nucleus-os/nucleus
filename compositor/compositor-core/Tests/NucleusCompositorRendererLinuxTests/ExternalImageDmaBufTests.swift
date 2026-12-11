@@ -286,20 +286,99 @@ private final class ReleaseLog {
                 "a 4K frame copy held the frame \(frame - plainMedian) past one without copies")
         }
 
+        // A small layer, whose changes damage only itself.
+        var badge = LayerCreated(
+            nodeId: 2, kind: .container, position: Point2D(x: 100, y: 100),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 50, h: 40))
+        badge.visualStyle = VisualStyle(backgroundColor: Color(1, 1, 1, 1))
+        var addBadge = Transaction(contextId: compositorContextId)
+        addBadge.created = [badge]
+        addBadge.inserted = [LayerInserted(nodeId: 2, parentId: 0, index: 1)]
+        guard case .success = core.store.ingest(addBadge) else {
+            throw VulkanLaneTestFailure.requirement("the badge was rejected")
+        }
+        _ = try pass()
+
         // Nothing changes: the copy holds what the output shows.
         var unchangedEvents: [String] = []
         var unchangedPixels: [UInt8]?
+        var shownFrame: UInt64?
         _ = try requireValue(
             core.requestFrameCopy(
                 FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
             ) { event in
                 unchangedEvents.append(Self.name(event))
+                if case .unchanged(let frame) = event { shownFrame = frame }
                 if case .copied(let pixels) = event { unchangedPixels = pixels?.bytes() }
             },
             "could not ask for a frame copy")
         #expect(!core.renderReady(backend: presenter), "an unchanged frame presents nothing")
         try waitForCopy(core: core) { unchangedPixels != nil || unchangedEvents.last == "failed" }
         #expect(unchangedEvents == ["unchanged", "copied"])
+
+        // A copy that waits for a change asks for no frame and stays through
+        // a pass that draws nothing new; the next frame that changes the
+        // output takes it, numbered one past the frame shown, with what it
+        // changed.
+        var waitingEvents: [String] = []
+        var waitingFrame: UInt64?
+        var waitingDamage: [FrameCopyRegion]?
+        _ = try requireValue(
+            core.requestFrameCopy(
+                FrameCopyRequest(
+                    outputID: 1, width: 64, height: 36, destination: .pixels,
+                    waitsForChange: true)
+            ) { event in
+                waitingEvents.append(Self.name(event))
+                if case .presented(_, let frame, let damage) = event {
+                    waitingFrame = frame
+                    waitingDamage = damage
+                }
+            },
+            "could not ask for a waiting frame copy")
+        #expect(!core.renderReady(backend: presenter), "a waiting copy asks for no frame")
+        #expect(waitingEvents.isEmpty, "a frame that drew nothing new took the waiting copy")
+        var recolor = LayerPropertyUpdate(nodeId: 2)
+        recolor.visualStyle = .set(VisualStyle(backgroundColor: Color(1, 0, 0, 1)))
+        var change = Transaction(contextId: compositorContextId)
+        change.propertyUpdates = [recolor]
+        guard case .success = core.store.ingest(change) else {
+            throw VulkanLaneTestFailure.requirement("the badge's recolor was rejected")
+        }
+        _ = try pass()
+        try waitForCopy(core: core) {
+            waitingEvents.last == "copied" || waitingEvents.last == "failed"
+        }
+        #expect(waitingEvents == ["presented", "copied"])
+        #expect(waitingFrame == shownFrame.map { $0 + 1 }, "the copy's frame follows the shown one")
+        #expect(
+            waitingDamage == [FrameCopyRegion(x: 100, y: 100, width: 50, height: 40)],
+            "the recolored badge is the frame's damage")
+
+        // A layer copy draws only its subtree, as it is now, over
+        // transparency: the badge, without the background around it.
+        var layerEvents: [String] = []
+        var layerPixels: [UInt8]?
+        _ = try requireValue(
+            core.copyLayers(
+                LayerCopyRequest(
+                    contextID: compositorContextId.raw, rootLayerID: 2, outputID: 1,
+                    logicalX: 90, logicalY: 90, logicalWidth: 70, logicalHeight: 60, width: 70,
+                    height: 60, destination: .pixels)
+            ) { event in
+                layerEvents.append(Self.name(event))
+                if case .copied(let pixels) = event { layerPixels = pixels?.bytes() }
+            },
+            "could not copy the badge's layers")
+        try waitForCopy(core: core) { layerPixels != nil || layerEvents.last == "failed" }
+        #expect(layerEvents == ["unchanged", "copied"])
+        let layer = try requireValue(layerPixels, "the layer copy has no pixels")
+        func layerPixel(_ x: Int, _ y: Int) -> [UInt8] {
+            let offset = (y * 70 + x) * 4
+            return Array(layer[offset..<(offset + 4)])
+        }
+        #expect(layerPixel(35, 30) == [0, 0, 255, 255], "the badge is in the copy")
+        #expect(layerPixel(3, 3) == [0, 0, 0, 0], "the background is not in the badge's copy")
 
         // The output scans the client buffer out directly: the copy is of it.
         var orange = nucleus.skia.Color()
@@ -356,7 +435,7 @@ private final class ReleaseLog {
 
     private static func name(_ event: FrameCopyEvent) -> String {
         switch event {
-        case .presented(let direct): direct ? "presented(direct)" : "presented"
+        case .presented(let direct, _, _): direct ? "presented(direct)" : "presented"
         case .unchanged: "unchanged"
         case .copied: "copied"
         case .failed: "failed"
