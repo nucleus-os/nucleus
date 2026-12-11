@@ -76,18 +76,16 @@ package final class DisplayFrameDemand {
         Trace.frameMarkEnd(frameRangeName(display))
         if let targetNs {
             let errorNs = Int64(bitPattern: presentationNs) - Int64(bitPattern: targetNs)
-            Trace.plot(plotName(display, "target_error_ms"), Double(errorNs) / 1_000_000.0)
+            Trace.plot(plotName(display, "target_error_ns"), errorNs)
         }
         plotClock(display)
     }
 
     private func plotClock(_ display: Display) {
         let clock = display.clock
-        Trace.plot(plotName(display, "lead_ms"), Double(clock.leadNs) / 1_000_000.0)
-        Trace.plot(
-            plotName(display, "composition_cost_ms"),
-            Double(clock.compositionCostNs) / 1_000_000.0)
-        Trace.plot(plotName(display, "refresh_interval_ms"), Double(clock.refreshNs) / 1_000_000.0)
+        Trace.plot(plotName(display, "lead_ns"), clock.leadNs)
+        Trace.plot(plotName(display, "composition_cost_ns"), clock.compositionCostNs)
+        Trace.plot(plotName(display, "refresh_interval_ns"), clock.refreshNs)
         Trace.plot(plotName(display, "missed_frames"), clock.missedFrames)
     }
 

@@ -5,7 +5,7 @@
 //
 // - CPU zones: `Profile.zone("name") { … }`, or a `Profile.Zone` that ends when consumed.
 // - Frame marks: `Profile.frameMark()` once per presented frame.
-// - Plots: `Profile.plot("name", value)`.
+// - Plots: `Profile.plot("name", value)`; integer plots also reach system traces.
 // - GPU zones: `GPUProfiler.submit` turns a backend's timestamps into Tracy GPU zones (GPU.swift).
 //
 // Connect the Tracy profiler (`tracy-profiler`, or `tracy-capture` to record headless).
@@ -61,12 +61,23 @@ public enum Profile {
         swift_tracy_frame_mark()
     }
 
-    /// Adds a sample to the plot `name`. Tracy identifies a plot by its name's address, so the
-    /// name is a static string.
+    /// Adds a real-valued sample to the plot `name` in Tracy. Tracy identifies a plot by its
+    /// name's address, so the name is a static string. System traces carry integer counters
+    /// only, so a real-valued plot reaches Tracy alone; plot a count or a duration in integer
+    /// nanoseconds with ``plot(_:_:)-(_,Int64)`` to see it in a system trace too.
     public static func plot(_ name: StaticString, _ value: Double) {
         precondition(name.hasPointerRepresentation, "a plot name must be a string literal")
         // A string literal is immortal and NUL-terminated.
         unsafe swift_tracy_plot(
+            UnsafeRawPointer(name.utf8Start).assumingMemoryBound(to: CChar.self), value)
+    }
+
+    /// Adds an integer sample to the plot `name`, in Tracy and, when the process records
+    /// system-trace markers, as a counter in the system trace. The name is a static string.
+    public static func plot(_ name: StaticString, _ value: Int64) {
+        precondition(name.hasPointerRepresentation, "a plot name must be a string literal")
+        // A string literal is immortal and NUL-terminated.
+        unsafe swift_tracy_plot_int(
             UnsafeRawPointer(name.utf8Start).assumingMemoryBound(to: CChar.self), value)
     }
 

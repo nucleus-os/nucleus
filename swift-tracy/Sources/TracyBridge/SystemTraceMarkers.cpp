@@ -96,15 +96,6 @@ void end()
   emit(fd, "E|%d", getpid());
 }
 
-void counter(const char *name, double value)
-{
-  int fd = descriptor();
-  if (fd < 0) return;
-  char clean[256];
-  size_t length = sanitized(name, std::strlen(name), clean, sizeof(clean));
-  emit(fd, "C|%d|%.*s|%.6f", getpid(), static_cast<int>(length), clean, value);
-}
-
 void counter(const char *name, int64_t value)
 {
   int fd = descriptor();

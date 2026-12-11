@@ -22,9 +22,7 @@ struct ShellLoopCounters {
             "swift.shell.loop.completion_budget_exhaustions",
             completionBudgetExhaustionCount)
         if let latency = batch.executorResumeLatencyNanoseconds {
-            Trace.plot(
-                "swift.shell.loop.main_actor_resume_ms",
-                Double(latency) / 1_000_000.0)
+            Trace.plot("swift.shell.loop.main_actor_resume_ns", latency)
         }
     }
 

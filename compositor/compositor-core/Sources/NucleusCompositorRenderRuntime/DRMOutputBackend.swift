@@ -192,18 +192,14 @@ package final class DRMOutputBackend: OutputBackend {
         }
     }
 
-    private func plotMilliseconds(_ name: String, _ nanoseconds: UInt64) {
-        Trace.plot(name, Double(nanoseconds) / 1_000_000.0)
+    private func plotNanoseconds(_ name: String, _ nanoseconds: UInt64) {
+        Trace.plot(name, nanoseconds)
     }
 
-    private func plotSignedIntervalMilliseconds(
+    private func plotSignedIntervalNanoseconds(
         _ name: String, from startNs: UInt64, to endNs: UInt64
     ) {
-        let value =
-            endNs >= startNs
-            ? Double(endNs - startNs) / 1_000_000.0
-            : -Double(startNs - endNs) / 1_000_000.0
-        Trace.plot(name, value)
+        Trace.plot(name, Int64(bitPattern: endNs &- startNs))
     }
 
     private func saturatingSum(_ values: [UInt64]) -> UInt64 {
@@ -225,20 +221,20 @@ package final class DRMOutputBackend: OutputBackend {
         let timing = frame.timings
         Trace.plot("swift.renderer.frame.output_id", frame.outputID)
         Trace.plot("swift.renderer.frame.serial", frame.frameSerial)
-        plotMilliseconds("swift.renderer.frame.acquire_target_ms", frame.acquireTargetNs)
-        plotMilliseconds("swift.renderer.frame.target_wrap_ms", frame.targetWrapNs)
-        plotMilliseconds("swift.renderer.frame.tree_snapshot_ms", frame.treeSnapshotNs)
-        plotMilliseconds("swift.renderer.frame.plan_ms", timing.planNs)
-        plotMilliseconds("swift.renderer.frame.resolve_ms", timing.resolveNs)
-        plotMilliseconds("swift.renderer.frame.accumulator_ms", timing.accumulatorNs)
-        plotMilliseconds("swift.renderer.frame.damage_ms", timing.damageNs)
-        plotMilliseconds("swift.renderer.frame.composite_ms", timing.compositeNs)
-        plotMilliseconds("swift.renderer.frame.blit_ms", timing.blitNs)
-        plotMilliseconds("swift.renderer.frame.frame_snap_ms", timing.frameSnapNs)
-        plotMilliseconds("swift.renderer.frame.submit_ms", timing.submitNs)
-        plotMilliseconds("swift.renderer.frame.driver_total_ms", timing.totalNs)
-        plotMilliseconds(
-            "swift.renderer.frame.driver_residual_ms",
+        plotNanoseconds("swift.renderer.frame.acquire_target_ns", frame.acquireTargetNs)
+        plotNanoseconds("swift.renderer.frame.target_wrap_ns", frame.targetWrapNs)
+        plotNanoseconds("swift.renderer.frame.tree_snapshot_ns", frame.treeSnapshotNs)
+        plotNanoseconds("swift.renderer.frame.plan_ns", timing.planNs)
+        plotNanoseconds("swift.renderer.frame.resolve_ns", timing.resolveNs)
+        plotNanoseconds("swift.renderer.frame.accumulator_ns", timing.accumulatorNs)
+        plotNanoseconds("swift.renderer.frame.damage_ns", timing.damageNs)
+        plotNanoseconds("swift.renderer.frame.composite_ns", timing.compositeNs)
+        plotNanoseconds("swift.renderer.frame.blit_ns", timing.blitNs)
+        plotNanoseconds("swift.renderer.frame.frame_snap_ns", timing.frameSnapNs)
+        plotNanoseconds("swift.renderer.frame.submit_ns", timing.submitNs)
+        plotNanoseconds("swift.renderer.frame.driver_total_ns", timing.totalNs)
+        plotNanoseconds(
+            "swift.renderer.frame.driver_residual_ns",
             saturatingResidual(
                 total: timing.totalNs,
                 phases: [
@@ -246,20 +242,20 @@ package final class DRMOutputBackend: OutputBackend {
                     timing.compositeNs, timing.blitNs, timing.frameSnapNs,
                     timing.submitNs,
                 ]))
-        plotMilliseconds(
-            "swift.renderer.frame.resource_summary_ms",
+        plotNanoseconds(
+            "swift.renderer.frame.resource_summary_ns",
             timing.resourceSummaryNs)
-        plotMilliseconds("swift.renderer.frame.record_total_ms", frame.recordNs)
-        plotMilliseconds(
-            "swift.renderer.frame.record_residual_ms",
+        plotNanoseconds("swift.renderer.frame.record_total_ns", frame.recordNs)
+        plotNanoseconds(
+            "swift.renderer.frame.record_residual_ns",
             saturatingResidual(
                 total: frame.recordNs,
                 phases: [
                     frame.targetWrapNs, frame.treeSnapshotNs, timing.totalNs,
                 ]))
-        plotMilliseconds("swift.renderer.frame.fence_export_ms", frame.backendFinalizeNs)
-        plotMilliseconds("swift.renderer.frame.atomic_commit_ms", frame.backendPresentNs)
-        plotMilliseconds("swift.renderer.frame.record_to_submit_ms", frame.recordToSubmitNs)
+        plotNanoseconds("swift.renderer.frame.fence_export_ns", frame.backendFinalizeNs)
+        plotNanoseconds("swift.renderer.frame.atomic_commit_ns", frame.backendPresentNs)
+        plotNanoseconds("swift.renderer.frame.record_to_submit_ns", frame.recordToSubmitNs)
         Trace.plot("swift.renderer.frame.operations", frame.operationCount)
         Trace.plot("swift.renderer.frame.referenced_surfaces", frame.referencedSurfaceCount)
         Trace.plot("swift.renderer.frame.unique_textures", frame.uniqueTextureCount)
@@ -273,7 +269,7 @@ package final class DRMOutputBackend: OutputBackend {
         Trace.plot("swift.renderer.frame.damage_pixels", frame.damagePixelCount)
         Trace.plot("swift.renderer.frame.full_damage", UInt64(frame.fullDamage ? 1 : 0))
         for duration in frame.clientCommitToRenderNs {
-            plotMilliseconds("swift.renderer.client_commit_to_render_ms", duration)
+            plotNanoseconds("swift.renderer.client_commit_to_render_ns", duration)
         }
         Trace.plot("swift.renderer.client_upload.enqueued", uploadStats.enqueued)
         Trace.plot("swift.renderer.client_upload.coalesced", uploadStats.coalesced)
@@ -297,7 +293,7 @@ package final class DRMOutputBackend: OutputBackend {
             ? presented.pageflipNs - presented.atomicCommitAcceptedNs : 0
         Trace.plot("swift.renderer.pageflip.output_id", presented.frame.outputID)
         Trace.plot("swift.renderer.pageflip.frame_serial", presented.frame.frameSerial)
-        plotMilliseconds("swift.renderer.frame.submit_to_pageflip_ms", submitToPageflipNs)
+        plotNanoseconds("swift.renderer.frame.submit_to_pageflip_ns", submitToPageflipNs)
         let fences = presented.fenceTelemetry
         Trace.plot(
             "swift.renderer.frame.client_acquire_fences",
@@ -312,15 +308,15 @@ package final class DRMOutputBackend: OutputBackend {
             "swift.renderer.frame.gpu_timestamp_available",
             UInt64(fences.gpuElapsedNs == nil ? 0 : 1))
         if let gpuElapsedNs = fences.gpuElapsedNs {
-            plotMilliseconds("swift.renderer.frame.gpu_execution_ms", gpuElapsedNs)
+            plotNanoseconds("swift.renderer.frame.gpu_execution_ns", gpuElapsedNs)
         }
         if let clientAcquireNs = fences.latestClientAcquireSignalNs {
-            plotSignedIntervalMilliseconds(
-                "swift.renderer.frame.client_acquire_ready_after_submit_ms",
+            plotSignedIntervalNanoseconds(
+                "swift.renderer.frame.client_acquire_ready_after_submit_ns",
                 from: presented.atomicCommitAcceptedNs, to: clientAcquireNs)
             if let renderCompleteNs = fences.renderCompleteNs {
-                plotSignedIntervalMilliseconds(
-                    "swift.renderer.frame.client_acquire_to_render_complete_ms",
+                plotSignedIntervalNanoseconds(
+                    "swift.renderer.frame.client_acquire_to_render_complete_ns",
                     from: clientAcquireNs, to: renderCompleteNs)
             }
         }
@@ -328,24 +324,24 @@ package final class DRMOutputBackend: OutputBackend {
             let submitToRenderNs =
                 renderCompleteNs >= presented.atomicCommitAcceptedNs
                 ? renderCompleteNs - presented.atomicCommitAcceptedNs : 0
-            plotSignedIntervalMilliseconds(
-                "swift.renderer.frame.submit_to_render_complete_ms",
+            plotSignedIntervalNanoseconds(
+                "swift.renderer.frame.submit_to_render_complete_ns",
                 from: presented.atomicCommitAcceptedNs, to: renderCompleteNs)
             if let gpuElapsedNs = fences.gpuElapsedNs {
-                plotMilliseconds(
-                    "swift.renderer.frame.gpu_queue_residual_ms",
+                plotNanoseconds(
+                    "swift.renderer.frame.gpu_queue_residual_ns",
                     submitToRenderNs >= gpuElapsedNs ? submitToRenderNs - gpuElapsedNs : 0)
             }
-            plotSignedIntervalMilliseconds(
-                "swift.renderer.frame.render_complete_to_pageflip_ms",
+            plotSignedIntervalNanoseconds(
+                "swift.renderer.frame.render_complete_to_pageflip_ns",
                 from: renderCompleteNs, to: presented.pageflipNs)
         }
         for commitToRenderNs in presented.frame.clientCommitToRenderNs {
             let clientCommitToPageflipNs = saturatingSum([
                 commitToRenderNs, presented.frame.recordToSubmitNs, submitToPageflipNs,
             ])
-            plotMilliseconds(
-                "swift.renderer.client_commit_to_pageflip_ms",
+            plotNanoseconds(
+                "swift.renderer.client_commit_to_pageflip_ns",
                 clientCommitToPageflipNs)
         }
     }

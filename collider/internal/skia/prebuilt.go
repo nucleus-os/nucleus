@@ -204,6 +204,10 @@ var sharedGNArguments = []string{
 	// Ultra HDR and ISO 21496-1 JPEGs carry a gain map the renderer applies
 	// at the display's headroom; Skia builds the decoder only on request.
 	"skia_use_jpeg_gainmaps=true",
+	// Skia's trace points stay compiled in: Nucleus forwards them into Tracy
+	// and system traces when a process traces, and each costs one flag load
+	// otherwise. An official build drops them by default.
+	"skia_disable_tracing=false",
 	"skia_use_libwebp_decode=true", "skia_use_libwebp_encode=true",
 	"skia_enable_skshaper=true", "skia_enable_skparagraph=true",
 	"skia_enable_skunicode=true", "skia_enable_svg=true",

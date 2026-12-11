@@ -9,7 +9,7 @@ import Tracy
         Trace.setThreadName("swift-tracy-test")
         Trace.message("hello")
         Trace.message("colored", color: Trace.Color.green)
-        Trace.plot("metric", 1.5)
+        Trace.plot("metric", Int64(15))
         Trace.plot("count", Int64(3))
         Trace.frameMarkStart("output-frame")
         Trace.frameMarkEnd("output-frame")

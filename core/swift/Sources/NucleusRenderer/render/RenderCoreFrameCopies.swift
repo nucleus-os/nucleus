@@ -435,7 +435,7 @@ extension RenderCore {
 
     private func plotFrameCopyLatency(_ copy: InFlightFrameCopy) {
         Trace.plot(
-            "swift.nucleus.renderer.capture.frame_copy_ms",
-            Double(elapsedNanoseconds(copy.startedAt, telemetryClock.now)) / 1_000_000.0)
+            "swift.nucleus.renderer.capture.frame_copy_ns",
+            elapsedNanoseconds(copy.startedAt, telemetryClock.now))
     }
 }

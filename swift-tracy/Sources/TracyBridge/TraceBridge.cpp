@@ -330,7 +330,8 @@ extern "C" void swift_tracy_message_color(
 
 extern "C" void swift_tracy_plot(const char *name, double value)
 {
-  swift_tracy_markers::counter(name, value);
+  // atrace counters carry integers only, so a real-valued plot reaches
+  // Tracy alone.
 #if SWIFT_TRACY_ENABLED
   const auto *stableName = internString(name, std::strlen(name));
   if (stableName != nullptr) {

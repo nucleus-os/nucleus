@@ -20,7 +20,7 @@ while Date().timeIntervalSince(start) < seconds {
         Thread.sleep(forTimeInterval: 0.002)
         record.end()
     }
-    Profile.plot("frame index", Double(frame))
+    Profile.plot("frame index", Int64(frame))
     // A 1 GHz clock: 2 ms of culling, 5 ms of lighting.
     let base = frame * 16_000_000
     let timestamps = [

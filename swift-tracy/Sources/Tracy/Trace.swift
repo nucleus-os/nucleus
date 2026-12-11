@@ -75,12 +75,6 @@ package enum Trace {
         }
     }
 
-    package static func plot(_ name: String, _ value: Double) {
-        name.withCString { pointer in
-            unsafe swift_tracy_plot(pointer, value)
-        }
-    }
-
     package static func plot(_ name: String, _ value: Int64) {
         name.withCString { pointer in
             unsafe swift_tracy_plot_int(pointer, value)

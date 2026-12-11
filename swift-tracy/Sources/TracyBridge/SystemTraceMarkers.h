@@ -13,7 +13,6 @@ namespace swift_tracy_markers {
 bool enabled();
 void begin(const char *name, size_t nameLength);
 void end();
-void counter(const char *name, double value);
 void counter(const char *name, int64_t value);
 void instant(const char *text, size_t textLength);
 void asyncBegin(const char *name);
