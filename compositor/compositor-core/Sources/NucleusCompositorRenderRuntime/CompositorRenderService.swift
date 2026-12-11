@@ -7,6 +7,8 @@ internal import NucleusRendererVulkan
 
 extension DrmSyncobjTimeline: RenderSyncobjTimeline {}
 
+extension FrameCopyPixels: RenderFrameCopyPixels {}
+
 extension CompositorRenderer: CompositorRenderService {
     package func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)? {
         syncobjTimeline(importing: fd)
@@ -133,28 +135,61 @@ extension CompositorRenderer: CompositorRenderService {
             blue: ramp.blue) ?? false
     }
 
-    package func beginCaptureOutput(
-        outputID: UInt64,
-        sourceRegion: RenderCaptureRegion?,
-        completion: @escaping @MainActor (RenderPixelCapture?) -> Void
+    package func requestFrameCopy(
+        _ copy: RenderFrameCopy,
+        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
     ) -> UInt64? {
-        beginCaptureOutputBGRA(
-            outputID: outputID,
-            sourceX: sourceRegion?.x ?? 0,
-            sourceY: sourceRegion?.y ?? 0,
-            sourceWidth: sourceRegion?.width ?? 0,
-            sourceHeight: sourceRegion?.height ?? 0
-        ) { capture in
-            completion(
-                capture.map {
-                    RenderPixelCapture(
-                        pixels: $0.pixels,
-                        width: $0.width,
-                        height: $0.height,
-                        originX: $0.originX,
-                        originY: $0.originY)
-                })
+        guard let width = Int32(exactly: copy.width), let height = Int32(exactly: copy.height),
+            width > 0, height > 0
+        else { return nil }
+        let destination: FrameCopyDestination<VulkanFrameTarget>
+        switch copy.destination {
+        case .dmabuf(let dmabuf):
+            guard let first = dmabuf.planes.first,
+                let target = frameCopyTarget(
+                    fd: first.fd, width: copy.width, height: copy.height,
+                    drmFormat: dmabuf.drmFormat, modifier: dmabuf.modifier,
+                    planes: dmabuf.planes.map {
+                        DmaBufPlane(
+                            fd: $0.fd, offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                    })
+            else { return nil }
+            destination = target
+        case .memory(let fd, let offset, let stride):
+            guard
+                let memory = FrameCopyMemory(
+                    fd: fd, offset: offset, stride: stride, height: Int(height))
+            else { return nil }
+            destination = .memory(memory)
+        case .pixels:
+            destination = .pixels
         }
+        let source = copy.sourceRegion.map {
+            FrameCopyRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+        }
+        return requestFrameCopy(
+            FrameCopyRequest(
+                outputID: copy.outputID, source: source, width: width, height: height,
+                destination: destination,
+                overlay: copy.cursor.map(Self.overlay))
+        ) { event in
+            switch event {
+            case .presented(let scannedOutDirectly):
+                onEvent(.presented(directScanout: scannedOutDirectly))
+            case .unchanged: onEvent(.unchanged)
+            case .copied(let pixels): onEvent(.copied(pixels))
+            case .failed: onEvent(.failed)
+            }
+        }
+    }
+
+    /// `cursor` as the RGBA image a copy draws.
+    private static func overlay(_ cursor: RenderCaptureCursor) -> CaptureOverlay {
+        var rgba = cursor.pixels
+        for index in stride(from: 0, to: rgba.count - 3, by: 4) { rgba.swapAt(index, index + 2) }
+        return CaptureOverlay(
+            rgbaPixels: rgba, width: cursor.width, height: cursor.height, x: cursor.x,
+            y: cursor.y)
     }
 
     package func beginReadSurface(
@@ -164,12 +199,7 @@ extension CompositorRenderer: CompositorRenderService {
         beginReadSurfaceTextureBGRA(iosurfaceID: iosurfaceID) { capture in
             completion(
                 capture.map {
-                    RenderPixelCapture(
-                        pixels: $0.pixels,
-                        width: $0.width,
-                        height: $0.height,
-                        originX: $0.originX,
-                        originY: $0.originY)
+                    RenderPixelCapture(pixels: $0.pixels, width: $0.width, height: $0.height)
                 })
         }
     }
@@ -186,32 +216,5 @@ extension CompositorRenderer: CompositorRenderService {
             width: capture.width,
             height: capture.height,
             release: { [self] in releaseSnapshot($0) })
-    }
-
-    package func beginCaptureOutput(
-        to request: RenderDmabufCapture,
-        completion: @escaping @MainActor (Bool) -> Void
-    ) -> UInt64? {
-        guard let firstPlane = request.planes.first else { return nil }
-        let region = request.sourceRegion
-        return beginCaptureOutputToDmabuf(
-            outputID: request.outputID,
-            fd: firstPlane.fd,
-            width: request.width,
-            height: request.height,
-            drmFormat: request.drmFormat,
-            modifier: request.modifier,
-            planes: request.planes.map {
-                DmaBufPlane(
-                    fd: $0.fd,
-                    offset: UInt64($0.offset),
-                    rowPitch: UInt64($0.stride))
-            },
-            sourceX: region?.x ?? 0,
-            sourceY: region?.y ?? 0,
-            sourceWidth: region?.width ?? 0,
-            sourceHeight: region?.height ?? 0,
-            overlayCursor: request.overlaysCursor,
-            completion: completion)
     }
 }

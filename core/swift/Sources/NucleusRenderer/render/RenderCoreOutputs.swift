@@ -125,6 +125,8 @@ extension RenderCore {
         outputsNeedingInitialFrame.remove(outputID)
         outputPresentationLedger.detach(outputID)
         frameDriver?.dropAccumulator(output: outputID)
+        scannedOutSurfaces[outputID] = nil
+        failFrameCopies(outputID: outputID)
     }
 
     // MARK: - The render loop

@@ -120,24 +120,17 @@ extension CompositorRuntime {
         let started: Bool
         switch capture.source {
         case .composited:
-            // The composition the output makes next, so the capture shows
-            // what the desktop held when it was asked for.
-            started = desktop.afterNextComposition(of: output.rawValue) { [weak self] in
-                guard let self else { return }
-                let reading = self.desktop.backend.captureComposited(outputID: output.rawValue) {
-                    [weak self] pixels in
-                    guard let self else { return }
-                    guard let pixels else { return self.respond(id, unavailable) }
-                    self.deliverCapture(
-                        id: id,
-                        ControlCapture(
-                            output: output, source: .composited, width: UInt32(pixels.width),
-                            height: UInt32(pixels.height), stride: UInt32(pixels.width * 4),
-                            format: "ARGB8888"),
-                        pixels: pixels.pixels)
-                }
-                if !reading { self.respond(id, unavailable) }
+            if let refusal = beginCompositedCapture(of: output, id: id) {
+                return respond(
+                    id,
+                    .error(
+                        ControlFailure(
+                            code: .rejected,
+                            message:
+                                "output \(output.rawValue) has no composited capture: \(refusal)")
+                    ))
             }
+            started = true
         case .writeback:
             started = desktop.backend.captureScannedOut(outputID: output.rawValue) {
                 [weak self] frame in
@@ -159,9 +152,89 @@ extension CompositorRuntime {
         }
     }
 
+    /// Copy `output`'s next frame into a memfd the copy writes off the main
+    /// actor, then answer with it sealed and the presentation that showed it.
+    /// Nil once the copy is asked for, or why it could not be.
+    private func beginCompositedCapture(of output: OutputID, id: UInt64) -> String? {
+        guard let state = desktop.outputs.states.first(where: { $0.id == output.rawValue }) else {
+            return "no such output"
+        }
+        guard let width = UInt32(exactly: state.pixelSize.width),
+            let height = UInt32(exactly: state.pixelSize.height), width > 0, height > 0
+        else { return "no mode" }
+        let stride = Int(width) * 4
+        guard let memory = Self.memory(byteCount: stride * Int(height)) else {
+            return "no memory for the capture"
+        }
+        let copy = desktop.wayland.copyFrame(
+            RenderFrameCopy(
+                outputID: output.rawValue, width: width, height: height,
+                destination: .memory(fd: memory, offset: 0, stride: stride))
+        ) { [weak self] delivered in
+            defer { close(memory) }
+            guard let self else { return }
+            guard let delivered else {
+                return self.respond(
+                    id,
+                    .error(
+                        ControlFailure(
+                            code: .rejected,
+                            message: "the copy of output \(output.rawValue)'s frame failed")))
+            }
+            guard Self.seal(memory) else {
+                return self.respond(
+                    id,
+                    .error(
+                        ControlFailure(
+                            code: .internalTransport, message: "could not seal the capture")))
+            }
+            var presentation: ControlPresentation?
+            if let shown = delivered.presentation {
+                presentation = ControlPresentation(
+                    output: output, sequence: shown.sequence,
+                    presentationNanoseconds: shown.presentationNs)
+            }
+            self.respond(
+                id,
+                .capture(
+                    ControlCapture(
+                        output: output, source: .composited, width: width, height: height,
+                        stride: UInt32(stride), format: "ARGB8888", presentation: presentation,
+                        directScanout: delivered.directScanout)),
+                descriptors: [memory])
+        }
+        guard copy != nil else {
+            close(memory)
+            return "the renderer refused the copy"
+        }
+        return nil
+    }
+
     /// Answer with `capture`, its pixels in a sealed memfd.
     private func deliverCapture(id: UInt64, _ capture: ControlCapture, pixels: [UInt8]) {
-        guard let memory = Self.sealedMemory(pixels) else {
+        guard let memory = Self.memory(byteCount: pixels.count) else {
+            return respond(
+                id,
+                .error(
+                    ControlFailure(code: .internalTransport, message: "no memory for the capture")))
+        }
+        var written = 0
+        while written < pixels.count {
+            let result = pixels.withUnsafeBytes {
+                unsafe write(memory, $0.baseAddress! + written, pixels.count - written)
+            }
+            guard result > 0 else {
+                close(memory)
+                return respond(
+                    id,
+                    .error(
+                        ControlFailure(
+                            code: .internalTransport, message: "no memory for the capture")))
+            }
+            written += result
+        }
+        guard Self.seal(memory) else {
+            close(memory)
             return respond(
                 id,
                 .error(
@@ -171,28 +244,23 @@ extension CompositorRuntime {
         close(memory)
     }
 
-    /// A memfd holding `bytes`, sealed against every change.
-    private static func sealedMemory(_ bytes: [UInt8]) -> Int32? {
+    /// A sealable memfd of `byteCount` bytes.
+    private static func memory(byteCount: Int) -> Int32? {
         let descriptor = unsafe memfd_create(
             "nucleus-capture", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
         guard descriptor >= 0 else { return nil }
-        var written = 0
-        while written < bytes.count {
-            let result = bytes.withUnsafeBytes {
-                unsafe write(descriptor, $0.baseAddress! + written, bytes.count - written)
-            }
-            guard result > 0 else {
-                close(descriptor)
-                return nil
-            }
-            written += result
-        }
-        // F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE
-        guard fcntl(descriptor, F_ADD_SEALS, Int32(0x1 | 0x2 | 0x4 | 0x8)) == 0 else {
+        guard ftruncate(descriptor, off_t(byteCount)) == 0 else {
             close(descriptor)
             return nil
         }
         return descriptor
+    }
+
+    /// Seal `memory` against every change: F_SEAL_SEAL, F_SEAL_SHRINK,
+    /// F_SEAL_GROW, and F_SEAL_WRITE. Writing needs every shared writable
+    /// mapping gone, so the copy unmapped it first.
+    private static func seal(_ memory: Int32) -> Bool {
+        fcntl(memory, F_ADD_SEALS, Int32(0x1 | 0x2 | 0x4 | 0x8)) == 0
     }
 
     /// The render server's version and the device it renders on, which

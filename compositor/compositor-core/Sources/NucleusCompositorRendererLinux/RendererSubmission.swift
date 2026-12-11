@@ -434,7 +434,7 @@ extension DRMScanoutPresenter {
 
     package func tryDirectScanout(
         _ outputID: UInt64
-    ) -> Bool {
+    ) -> UInt64? {
         guard backendState.admitsPresentation,
             let binding = bindings[outputID],
             binding.drm.lifecycleState.admitsScanoutCommit,
@@ -442,14 +442,14 @@ extension DRMScanoutPresenter {
                 evaluateScanout(outputID),
             iosurfaceID != 0,
             renderer.hasExplicitRelease(iosurfaceID)
-        else { return false }
+        else { return nil }
         let framebufferID = clientScanoutFramebuffer(
             iosurfaceID: iosurfaceID,
             validateWith: binding.drm)
         guard framebufferID != 0,
             let clientBuffer =
                 clientScanoutBuffers[iosurfaceID]
-        else { return false }
+        else { return nil }
 
         let vrr = binding.drm.requestedVrr(
             directScanoutEligible: true)
@@ -469,7 +469,7 @@ extension DRMScanoutPresenter {
             cursor: cursorCommitState(for: binding),
             writeback: writebackRequest(outputID))
         noteWritebackCommitted(outputID, accepted: result == 0)
-        guard result == 0 else { return false }
+        guard result == 0 else { return nil }
 
         let acceptedNs = rendererMonotonicNowNs()
         let presentationSubmissionID =
@@ -491,6 +491,6 @@ extension DRMScanoutPresenter {
             0,
             acceptedNs,
             [iosurfaceID])
-        return true
+        return iosurfaceID
     }
 }

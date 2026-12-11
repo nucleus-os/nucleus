@@ -38,8 +38,6 @@ package protocol RendererPresenter: AnyObject {
     func clearGamma(outputID: UInt64)
     /// Present `outputID` on the next frame even with nothing new to draw.
     func forcePresent(outputID: UInt64)
-    /// The cursor as a capture of `outputID` should draw it, if one is shown.
-    func captureOverlay(outputID: UInt64) -> CaptureOverlay?
     /// A client dma-buf became `iosurfaceID`'s current buffer. The presenter
     /// may keep its own reference to scan it out; it owns `acquireFenceFD`
     /// (-1 for none) and closes it.
@@ -329,10 +327,10 @@ package struct ImportedClientBuffer {
     }
 
     /// A presenter put `iosurfaceID`'s current buffer on a plane directly: no
-    /// composition will wait on its acquire point.
+    /// composition will wait on its acquire point. The core drops the acquire
+    /// or spends it on the output's frame copies.
     func noteScannedOutDirectly(_ iosurfaceID: UInt64) {
         pendingClientAcquireFenceDiagnostics[iosurfaceID] = nil
-        core.discardPendingSurfaceAcquire(iosurfaceID: iosurfaceID)
     }
 
     /// The acquire diagnostics of the surfaces the last frame waited on.
@@ -361,18 +359,35 @@ package struct ImportedClientBuffer {
 
     // MARK: Captures and snapshots
 
+    /// Copy `request.outputID`'s next frame; see `RenderCore.requestFrameCopy`.
     @discardableResult
-    package func beginCaptureOutputBGRA(
-        outputID: UInt64,
-        sourceX: Int32 = 0,
-        sourceY: Int32 = 0,
-        sourceWidth: Int32 = 0,
-        sourceHeight: Int32 = 0,
-        completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
+    package func requestFrameCopy(
+        _ request: FrameCopyRequest<VulkanFrameTarget>,
+        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
     ) -> UInt64? {
-        core.beginCaptureOutputBGRA(
-            outputID: outputID, sourceX: sourceX, sourceY: sourceY,
-            sourceWidth: sourceWidth, sourceHeight: sourceHeight, completion: completion)
+        core.requestFrameCopy(request, onEvent: onEvent)
+    }
+
+    package func cancelFrameCopy(_ id: UInt64) { core.cancelFrameCopy(id) }
+
+    /// Copy what `request.outputID` shows now; see `RenderCore.copyShownFrame`.
+    @discardableResult
+    package func copyShownFrame(
+        _ request: FrameCopyRequest<VulkanFrameTarget>,
+        onEvent: @escaping @MainActor (FrameCopyEvent) -> Void
+    ) -> UInt64? {
+        core.copyShownFrame(request, onEvent: onEvent)
+    }
+
+    /// Import a client DMA-BUF as a frame copy's destination; nil when it
+    /// cannot be a render target.
+    package func frameCopyTarget(
+        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
+        planes: [DmaBufPlane]
+    ) -> FrameCopyDestination<VulkanFrameTarget>? {
+        core.frameCopyTarget(
+            fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
+            planes: planes)
     }
 
     @discardableResult
@@ -382,31 +397,6 @@ package struct ImportedClientBuffer {
     ) -> UInt64? {
         core.beginReadSurfaceTextureBGRA(
             iosurfaceID: UInt64(iosurfaceID), completion: completion)
-    }
-
-    @discardableResult
-    package func beginCaptureOutputToDmabuf(
-        outputID: UInt64,
-        fd: Int32,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        modifier: UInt64,
-        planes: [DmaBufPlane],
-        sourceX: Int32 = 0,
-        sourceY: Int32 = 0,
-        sourceWidth: Int32 = 0,
-        sourceHeight: Int32 = 0,
-        overlayCursor: Bool = false,
-        completion: @escaping @MainActor (Bool) -> Void
-    ) -> UInt64? {
-        core.beginCaptureOutputToDmabuf(
-            outputID: outputID, fd: fd, width: width, height: height,
-            drmFormat: drmFormat, modifier: modifier, planes: planes,
-            sourceX: sourceX, sourceY: sourceY,
-            sourceWidth: sourceWidth, sourceHeight: sourceHeight,
-            overlay: overlayCursor ? presenter?.captureOverlay(outputID: outputID) : nil,
-            completion: completion)
     }
 
     package var hasPendingCaptureWork: Bool { core.hasPendingCaptureWork }

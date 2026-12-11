@@ -796,7 +796,6 @@ final class CompositorRuntime {
                 animatedX: root?.animatedX ?? 0, animatedY: root?.animatedY ?? 0)
             let inputs = ScanoutInputs(
                 sessionLocked: f.sessionLocked,
-                screenshotCaptureActive: f.screenshotCaptureActive,
                 notificationCount: 0,
                 hotkeyHasContent: f.hotkeyHasContent,
                 layerShellActiveOnOutput: f.layerShellActiveOnOutput,

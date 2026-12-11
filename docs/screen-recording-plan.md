@@ -1,6 +1,6 @@
 # Screen capture and recording plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 1 is complete; Phase 2 is next.
 
 ## Invariant
 
@@ -11,33 +11,49 @@ readback pipelines.
 
 ## Current disposition
 
-Compositor-owned capture scheduling, renderer capture work, damage tracking,
-direct-scanout suppression, GPU-backed frame production, and the
-`wlr-screencopy` adapter are implemented with focused tests. The plan resumes
-with frame copies recorded in the frame's own submission, then the modern
-image-capture protocol family, recordings, and external publication. Do not
-create another capture owner or renderer readback pipeline.
+Compositor-owned capture scheduling, damage tracking, GPU-backed frame
+production, and the `wlr-screencopy` adapter are implemented with focused
+tests. Every output capture is a frame copy recorded in the frame's own
+submission. The plan resumes with the modern image-capture protocol family,
+recordings, and external publication. Do not create another capture owner or
+renderer readback pipeline.
 
 ## Phase 1 — Frame copies that cost the compositor no main-thread work
 
-A capture is part of a frame. Today a composited capture reads the output's
-last composed image back through Skia, and the main thread copies the pixels
-into the memfd it hands over: at 4K that holds the compositor 40 to 100 ms,
-and a test sampling the screen that way misses what one frame showed.
+Complete. A capture is part of a frame. The renderer keeps the copies asked of
+each output and hands them to the output's next frame; an output with copies
+waiting renders even when nothing changed. Each copy names a destination, a
+source region in output pixels, the size the GPU scales to, and the cursor to
+draw:
 
-The renderer takes a list of copies for an output's next presented frame.
-Each names a destination (a client's DMA-BUF, or shared memory imported into
-the GPU as host memory), a source region, and the size to scale to. The
-frame's own submission records each copy after composing, from the composed
-image, or from the client buffer when the frame scans one out directly, and
-the frame's fence completes it. A copy reports the presentation of the frame
-it copied. The control socket's `capture` and the `wlr-screencopy` adapter
-issue frame copies; the Skia readback path and the main-thread copies are
-deleted.
+- A composited frame draws its copies in its own recording, after presenting,
+  from the composed image.
+- A frame that scans a client buffer out directly copies that buffer in a
+  submission of its own, consuming the acquire the frame would have dropped.
+  An active capture no longer blocks direct scanout.
+- A pass that draws nothing new copies what the output shows: its composed
+  image or the client buffer it still scans out.
 
-Gate: a 4K composited capture holds the compositor's frame for no more than
-one refresh, and a capture of a frame scanned out directly matches the client
-buffer it showed.
+A client DMA-BUF is drawn into directly, complete at the submission's serial.
+Shared memory, the control socket's memfd, is read back from the GPU into a
+worker that writes it off the main actor. A `wl_shm` buffer takes its rows on
+the main actor, under libwayland's single-threaded access guard. The
+Wayland runtime's `FrameCopyScheduler` pairs each copy with the submission of
+the frame that took it, at the end of the render pass, and delivers it with
+that submission's presentation: `wlr-screencopy`'s `ready` carries the
+presentation time, and the control socket's `capture` carries the
+presentation's sequence and time. The Skia readback of the last composed
+image, the screencopy wait for a later submission, and the main-thread memfd
+copy are deleted.
+
+Gate evidence: `gpuDRM_frameCopiesCostAt4KLessThanARefresh` on the RTX 4070 Ti
+renders 3840×2160 frames with and without a shared-memory copy; each copy adds
+less than one 120 Hz refresh to the frame's main-thread time and holds that
+frame's pixels. The same test copies a directly scanned-out client buffer and
+matches its color, and copies an unchanged frame without presenting one.
+`FrameCopySchedulerTests` covers the pairing in both report orders, a late
+submission report, unchanged and discarded frames, cancellation, and output
+removal.
 
 ## Phase 2 — Complete modern Wayland capture adapters
 

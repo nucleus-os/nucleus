@@ -51,6 +51,38 @@ import Testing
         #expect(!damage.full)
     }
 
+    /// A frame that changed the tree's structure redraws everything once; the
+    /// frame after it, with nothing new, damages nothing.
+    @Test func aStructuralChangeDamagesOnlyTheFrameThatMadeIt() {
+        let background = PhysicalRect(x: 0, y: 0, width: 1920, height: 1080)
+        let window = PhysicalRect(x: 40, y: 30, width: 320, height: 180)
+        func plan(structural: Bool) -> FramePlan {
+            let plan = FramePlan()
+            plan.reset(FrameInfo())
+            plan.recordLayerSnapshot(
+                1, LayerFrameSnapshot(rect: background, visualSignature: 1, structural: structural))
+            plan.recordLayerSnapshot(
+                7, LayerFrameSnapshot(rect: window, visualSignature: 99, structural: structural))
+            return plan
+        }
+        let structuralFrame = plan(structural: true)
+        let previous = [
+            UInt64(1): LayerFrameSnapshot(rect: background, visualSignature: 1, structural: false)
+        ]
+        #expect(
+            FrameDriver.planFrameDamage(
+                plan: structuralFrame, previous: previous,
+                forceFull: false, width: 1920, height: 1080
+            ).full)
+
+        let after = FrameDriver.planFrameDamage(
+            plan: plan(structural: false), previous: structuralFrame.layerSnapshots,
+            forceFull: false, width: 1920, height: 1080)
+        #expect(after.rects.isEmpty)
+        #expect(after.bounds == nil)
+        #expect(!after.full)
+    }
+
     @Test func localizedPaintChangeDamagesOnlyItsProjectedRegion() {
         let footprint = PhysicalRect(
             x: 40,

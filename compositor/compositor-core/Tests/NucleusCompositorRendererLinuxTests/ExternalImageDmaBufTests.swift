@@ -34,40 +34,70 @@ private final class ReleaseLog {
 /// frame, and shutdown releases the rest.
 @MainActor
 @Suite(.serialized) struct ExternalImageDmaBufTests {
-    @Test func gpuDRM_externalFramesImportAndReleaseInOrder() throws {
-        let renderPath = try requireProvisionedDrmRenderNode()
-        guard let drm = DrmDeviceLifetime(openingNode: renderPath) else {
-            throw VulkanLaneTestFailure.requirement(
-                "could not open required DRM render node \(renderPath)")
-        }
-        guard let gbm = GbmDeviceLifetime(drm: drm) else {
-            throw VulkanLaneTestFailure.requirement(
-                "GBM rejected required render node \(renderPath)")
-        }
-        var deviceStat = stat()
-        let statSucceeded = unsafe fstat(drm.fileDescriptor, &deviceStat) == 0
-        try requireTrue(statSucceeded, "fstat failed for DRM render node")
-        let renderDevice = UInt64(deviceStat.st_rdev)
-        let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
+    /// A render core on the provisioned render node, with the node's GBM
+    /// device and identity.
+    @MainActor
+    private struct NodeCore {
+        let drm: DrmDeviceLifetime
+        let gbm: GbmDeviceLifetime
+        let renderDevice: UInt64
+        let core: RenderCore<VulkanRenderGPU>
 
-        let bootstrap = try requireValue(
-            VulkanBootstrap.create(
-                applicationName: "ExternalImageDmaBufTests", pipelineCache: nil),
-            "Vulkan bootstrap failed")
-        let resourceHost = SwiftResourceHost()
-        let core = try requireValue(
-            RenderCore<VulkanRenderGPU>.create(
-                bootstrap: bootstrap,
-                qualification: .platformProbe { instance, physicalDevice, _ in
-                    unsafe ScanoutBufferTests.physicalDevice(
-                        physicalDevice.vkPhysicalDevice,
-                        belongsToRenderNode: identity,
-                        instance: instance.vkInstance)
-                },
-                store: RetainedTreeStore(resourceHost: resourceHost),
-                resourceHost: resourceHost,
-                asyncRenderWakeSink: IgnoredWakeSink()),
-            "no Vulkan render core on the provisioned render node")
+        init(applicationName: String) throws {
+            let renderPath = try requireProvisionedDrmRenderNode()
+            guard let drm = DrmDeviceLifetime(openingNode: renderPath) else {
+                throw VulkanLaneTestFailure.requirement(
+                    "could not open required DRM render node \(renderPath)")
+            }
+            guard let gbm = GbmDeviceLifetime(drm: drm) else {
+                throw VulkanLaneTestFailure.requirement(
+                    "GBM rejected required render node \(renderPath)")
+            }
+            var deviceStat = stat()
+            let statSucceeded = unsafe fstat(drm.fileDescriptor, &deviceStat) == 0
+            try requireTrue(statSucceeded, "fstat failed for DRM render node")
+            let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
+            let bootstrap = try requireValue(
+                VulkanBootstrap.create(applicationName: applicationName, pipelineCache: nil),
+                "Vulkan bootstrap failed")
+            let resourceHost = SwiftResourceHost()
+            self.drm = drm
+            self.gbm = gbm
+            renderDevice = UInt64(deviceStat.st_rdev)
+            core = try requireValue(
+                RenderCore<VulkanRenderGPU>.create(
+                    bootstrap: bootstrap,
+                    qualification: .platformProbe { instance, physicalDevice, _ in
+                        unsafe ScanoutBufferTests.physicalDevice(
+                            physicalDevice.vkPhysicalDevice,
+                            belongsToRenderNode: identity,
+                            instance: instance.vkInstance)
+                    },
+                    store: RetainedTreeStore(resourceHost: resourceHost),
+                    resourceHost: resourceHost,
+                    asyncRenderWakeSink: IgnoredWakeSink()),
+                "no Vulkan render core on the provisioned render node")
+        }
+
+        /// ARGB8888 modifiers the external images advertise and the device
+        /// renders into.
+        func renderableAdvertisedModifiers(_ images: WindowClientExternalImages) -> [UInt64] {
+            let renderable = Set(
+                core.gpu.renderTargetDmaBufFormats
+                    .filter { $0.format == DrmFourcc.argb8888 }
+                    .map(\.modifier))
+            return images.dmaBufTarget.formats
+                .filter { $0.fourcc == DrmFourcc.argb8888 && renderable.contains($0.modifier) }
+                .map(\.modifier)
+        }
+    }
+
+    @Test func gpuDRM_externalFramesImportAndReleaseInOrder() throws {
+        let node = try NodeCore(applicationName: "ExternalImageDmaBufTests")
+        let gbm = node.gbm
+        let renderDevice = node.renderDevice
+        let core = node.core
+        defer { withExtendedLifetime(node) {} }
         let images = WindowClientExternalImages(core: core, renderDevice: renderDevice)
         core.onSurfaceReleaseSync = { [weak images] in images?.surfaceReleased($0) }
         #expect(images.dmaBufTarget.renderDevice == renderDevice)
@@ -77,13 +107,7 @@ private final class ReleaseLog {
         // a driver may pick a compressed layout the renderer cannot sample. This
         // test also draws each buffer's content on the GPU, so it keeps the
         // advertised modifiers the device can render into as well.
-        let renderable = Set(
-            core.gpu.renderTargetDmaBufFormats
-                .filter { $0.format == DrmFourcc.argb8888 }
-                .map(\.modifier))
-        let advertised = images.dmaBufTarget.formats
-            .filter { $0.fourcc == DrmFourcc.argb8888 && renderable.contains($0.modifier) }
-            .map(\.modifier)
+        let advertised = node.renderableAdvertisedModifiers(images)
         try requireTrue(
             !advertised.isEmpty, "the renderer samples and renders no common ARGB8888 dma-buf")
 
@@ -141,6 +165,227 @@ private final class ReleaseLog {
         #expect(log.released == ["first", "second", "held"], "shutdown releases held frames")
     }
 
+    /// A frame copy costs the frame that takes it no more than one refresh
+    /// of main-thread time at 4K, holds that frame's pixels, and, when the
+    /// output scans a client buffer out directly, holds that buffer.
+    @Test func gpuDRM_frameCopiesCostAt4KLessThanARefresh() throws {
+        let node = try NodeCore(applicationName: "FrameCopyTests")
+        let core = node.core
+        defer { withExtendedLifetime(node) {} }
+        let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
+        core.onSurfaceReleaseSync = { [weak images] in images?.surfaceReleased($0) }
+        let modifiers = node.renderableAdvertisedModifiers(images)
+        let width: Int32 = 3840
+        let height: Int32 = 2160
+        guard
+            let outputBuffer = ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: UInt32(width),
+                height: UInt32(height),
+                modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                keepDmaBufFdForKms: false),
+            let clientBuffer = ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: UInt32(width),
+                height: UInt32(height),
+                modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                keepDmaBufFdForKms: true)
+        else {
+            throw VulkanLaneTestFailure.requirement("GBM allocation or DMA-BUF import failed")
+        }
+        defer { core.waitForGpuIdle() }
+        let target = unsafe VulkanFrameTarget(
+            image: outputBuffer.imageHandle, width: width, height: height,
+            format: vulkanFormatForDrm(outputBuffer.drmFormat),
+            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            usageFlags: DmaBufImageUse.renderTarget.usage,
+            queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+            kind: .clientBackingStore)
+        let presenter = DmaBufTestPresenter(target: target)
+        core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: Double(width),
+            logicalHeight: Double(height), pixelWidth: UInt32(width), pixelHeight: UInt32(height),
+            fractionalScale: 1)
+        var background = LayerCreated(
+            nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: Float(width), h: Float(height)))
+        background.visualStyle = VisualStyle(backgroundColor: Color(0, 0, 1, 1))
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [background]
+        transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        guard case .success = core.store.ingest(transaction) else {
+            throw VulkanLaneTestFailure.requirement("the 4K tree was rejected")
+        }
+        // Each frame repaints the whole output a new color.
+        var shade = 0
+        func repaint() throws -> Color {
+            shade += 1
+            let color = Color(Float(shade % 2), Float(shade / 2 % 2), 1, 1)
+            var update = LayerPropertyUpdate(nodeId: 1)
+            update.visualStyle = .set(VisualStyle(backgroundColor: color))
+            var change = Transaction(contextId: compositorContextId)
+            change.propertyUpdates = [update]
+            guard case .success = core.store.ingest(change) else {
+                throw VulkanLaneTestFailure.requirement("the repaint was rejected")
+            }
+            return color
+        }
+        func pass() throws -> Duration {
+            let started = ContinuousClock.now
+            try requireTrue(core.renderReady(backend: presenter), "the frame did not present")
+            let elapsed = ContinuousClock.now - started
+            core.waitForGpuIdle()
+            return elapsed
+        }
+        // Warm the pipelines, then time frames without copies.
+        for _ in 0..<3 {
+            _ = try repaint()
+            _ = try pass()
+        }
+        var plain: [Duration] = []
+        for _ in 0..<5 {
+            _ = try repaint()
+            plain.append(try pass())
+        }
+
+        let stride = Int(width) * 4
+        let memfd = unsafe memfd_create(
+            "nucleus-frame-copy", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
+        try requireTrue(memfd >= 0 && ftruncate(memfd, off_t(stride * Int(height))) == 0, "memfd")
+        defer { close(memfd) }
+        var copied: [Duration] = []
+        for _ in 0..<5 {
+            let color = try repaint()
+            let memory = try requireValue(
+                FrameCopyMemory(fd: memfd, offset: 0, stride: stride, height: Int(height)),
+                "could not map the copy's memory")
+            var events: [String] = []
+            _ = try requireValue(
+                core.requestFrameCopy(
+                    FrameCopyRequest(
+                        outputID: 1, width: width, height: height,
+                        destination: .memory(memory))
+                ) { event in events.append(Self.name(event)) },
+                "could not ask for a frame copy")
+            copied.append(try pass())
+            try waitForCopy(core: core) { events.last == "copied" || events.last == "failed" }
+            #expect(events == ["presented", "copied"])
+            #expect(
+                try Self.pixel(memfd, stride: stride, x: 1920, y: 1080)
+                    == Self.bgra(color), "the copy holds the frame that took it")
+        }
+        // A finished copy leaves no mapping of the memory: its owner can seal
+        // it against writes, as the control socket does before handing it on.
+        #expect(
+            fcntl(memfd, F_ADD_SEALS, Int32(0x8)) == 0,
+            "a finished copy still maps its memory: errno \(errno)")
+        let plainMedian = plain.sorted()[plain.count / 2]
+        let refresh = Duration.nanoseconds(8_333_333)
+        for frame in copied {
+            #expect(
+                frame - plainMedian < refresh,
+                "a 4K frame copy held the frame \(frame - plainMedian) past one without copies")
+        }
+
+        // Nothing changes: the copy holds what the output shows.
+        var unchangedEvents: [String] = []
+        var unchangedPixels: [UInt8]?
+        _ = try requireValue(
+            core.requestFrameCopy(
+                FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
+            ) { event in
+                unchangedEvents.append(Self.name(event))
+                if case .copied(let pixels) = event { unchangedPixels = pixels?.bytes() }
+            },
+            "could not ask for a frame copy")
+        #expect(!core.renderReady(backend: presenter), "an unchanged frame presents nothing")
+        try waitForCopy(core: core) { unchangedPixels != nil || unchangedEvents.last == "failed" }
+        #expect(unchangedEvents == ["unchanged", "copied"])
+
+        // The output scans the client buffer out directly: the copy is of it.
+        var orange = nucleus.skia.Color()
+        orange.r = 1
+        orange.g = 0.5
+        orange.a = 1
+        let ready = try paint(clientBuffer, width: width, height: height, color: orange, core: core)
+        defer {
+            core.waitForGpuIdle()
+            withExtendedLifetime(ready) {}
+        }
+        let surface = images.makeSurface()
+        let log = ReleaseLog()
+        try requireTrue(
+            images.present(
+                DmaBufImageFrame.Parts(
+                    fd: clientBuffer.keptDmaBufFd,
+                    format: DmaBufFormat(
+                        fourcc: clientBuffer.drmFormat, modifier: clientBuffer.modifier),
+                    planes: clientBuffer.planes.map { ($0.offset, $0.stride) },
+                    width: Int(width), height: Int(height)
+                ).frame(acquireFence: ready.syncFd, log.handler("client")),
+                on: surface),
+            "the client frame was not accepted")
+        presenter.scannedOut = surface
+        _ = try repaint()
+        var scanoutEvents: [String] = []
+        var scanoutPixels: [UInt8]?
+        _ = try requireValue(
+            core.requestFrameCopy(
+                FrameCopyRequest(outputID: 1, width: 64, height: 36, destination: .pixels)
+            ) { event in
+                scanoutEvents.append(Self.name(event))
+                if case .copied(let pixels) = event { scanoutPixels = pixels?.bytes() }
+            },
+            "could not ask for a frame copy")
+        _ = core.renderReady(backend: presenter)
+        try waitForCopy(core: core) { scanoutPixels != nil || scanoutEvents.last == "failed" }
+        #expect(scanoutEvents == ["presented(direct)", "copied"])
+        let pixels = try requireValue(scanoutPixels, "the scanned-out copy has no pixels")
+        let center = (18 * 64 + 32) * 4
+        let shown = Array(pixels[center..<(center + 4)])
+        #expect(
+            shown[0] < 8 && abs(Int(shown[1]) - 128) < 8 && shown[2] > 247 && shown[3] > 247,
+            "the copy holds the client buffer the output scanned out: \(shown)")
+        #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
+        presenter.scannedOut = nil
+        images.releaseSurface(surface)
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        core.shutdownRenderResources()
+        images.invalidate()
+    }
+
+    private static func name(_ event: FrameCopyEvent) -> String {
+        switch event {
+        case .presented(let direct): direct ? "presented(direct)" : "presented"
+        case .unchanged: "unchanged"
+        case .copied: "copied"
+        case .failed: "failed"
+        }
+    }
+
+    private func waitForCopy(core: RenderCore<VulkanRenderGPU>, until done: () -> Bool) throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+        while !done(), ContinuousClock.now < deadline {
+            core.pollCaptureWork()
+            sched_yield()
+        }
+        try requireTrue(done(), "the frame copy did not finish")
+    }
+
+    /// The BGRA bytes at (`x`, `y`) of a copy in `memfd`.
+    private static func pixel(_ memfd: Int32, stride: Int, x: Int, y: Int) throws -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: 4)
+        let read = bytes.withUnsafeMutableBytes {
+            unsafe pread(memfd, $0.baseAddress, 4, off_t(y * stride + x * 4))
+        }
+        try requireTrue(read == 4, "could not read the copy")
+        return bytes
+    }
+
+    private static func bgra(_ color: Color) -> [UInt8] {
+        [color.b, color.g, color.r, color.a].map { UInt8(($0 * 255).rounded()) }
+    }
+
     private func checkFrames(
         first firstBuffer: ScanoutBuffer,
         second secondBuffer: ScanoutBuffer,
@@ -151,7 +396,7 @@ private final class ReleaseLog {
         var green = nucleus.skia.Color()
         green.g = 1
         green.a = 1
-        let firstReady = try paint(firstBuffer, size: 48, color: green, core: core)
+        let firstReady = try paint(firstBuffer, width: 48, height: 48, color: green, core: core)
         defer {
             core.waitForGpuIdle()
             withExtendedLifetime(firstReady) {}
@@ -160,7 +405,7 @@ private final class ReleaseLog {
         magenta.r = 1
         magenta.b = 1
         magenta.a = 1
-        let secondReady = try paint(secondBuffer, size: 32, color: magenta, core: core)
+        let secondReady = try paint(secondBuffer, width: 32, height: 32, color: magenta, core: core)
         defer {
             core.waitForGpuIdle()
             withExtendedLifetime(secondReady) {}
@@ -240,14 +485,14 @@ private final class ReleaseLog {
     }
 
     private func paint(
-        _ buffer: ScanoutBuffer, size: Int32,
+        _ buffer: ScanoutBuffer, width: Int32, height: Int32,
         color: nucleus.skia.Color, core: RenderCore<VulkanRenderGPU>
     ) throws -> DrmRenderSync {
         let producerContext = unsafe core.gpu.graphiteContext
         let recorder = unsafe producerContext.makeRecorder()
         let producerParams = unsafe ScanoutImageParams(
             image: buffer.imageHandle, memory: nil, allocSize: 0,
-            width: size, height: size, format: vulkanFormatForDrm(buffer.drmFormat),
+            width: width, height: height, format: vulkanFormatForDrm(buffer.drmFormat),
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.renderTarget.usage,
@@ -307,15 +552,31 @@ private final class ReleaseLog {
     private func captureComposition(
         core: RenderCore<VulkanRenderGPU>, target: VulkanFrameTarget
     ) throws -> RenderCorePixelCapture {
+        var capture: RenderCorePixelCapture?
+        var completed = false
+        _ = try requireValue(
+            core.requestFrameCopy(
+                FrameCopyRequest(outputID: 1, width: 64, height: 64, destination: .pixels)
+            ) { event in
+                switch event {
+                case .copied(let pixels):
+                    capture = pixels.flatMap { pixels in
+                        pixels.bytes().map {
+                            RenderCorePixelCapture(
+                                pixels: $0, width: pixels.width, height: pixels.height)
+                        }
+                    }
+                    completed = true
+                case .failed: completed = true
+                case .presented, .unchanged: break
+                }
+            },
+            "could not ask for a frame copy")
         try requireTrue(
             core.renderReady(backend: DmaBufTestPresenter(target: target)),
             "external image composition did not submit")
-        var capture: RenderCorePixelCapture?
-        _ = try requireValue(
-            core.beginCaptureOutputBGRA(outputID: 1) { capture = $0 },
-            "could not start output capture")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-        while capture == nil && ContinuousClock.now < deadline {
+        while !completed && ContinuousClock.now < deadline {
             core.pollCaptureWork()
             sched_yield()
         }
@@ -359,8 +620,12 @@ private final class DmaBufTestPresenter: PresentationBackend {
     typealias GPU = VulkanRenderGPU
 
     private let target: VulkanFrameTarget
+    /// The client surface the output scans out directly; nil composites.
+    var scannedOut: UInt64?
 
     init(target: VulkanFrameTarget) { self.target = target }
+
+    func tryDirectScanout(_ outputID: UInt64) -> UInt64? { outputID == 1 ? scannedOut : nil }
 
     func presentableOutputIDs() -> [UInt64] { [1] }
     func isReadyToPresent(_ outputID: UInt64) -> Bool { outputID == 1 }

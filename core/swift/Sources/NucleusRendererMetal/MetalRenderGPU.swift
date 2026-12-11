@@ -212,6 +212,10 @@ package struct MetalClientImage {
         return image.event.signaledValue < image.readyValue
     }
 
+    /// Metal compositions wait on a client's shared event value, never on a
+    /// held acquire object, so there is nothing to drop.
+    package func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64) {}
+
     package func importClientImage(
         _ image: MetalClientImage,
         forClientSurface clientSurfaceID: UInt64,

@@ -70,6 +70,11 @@ package protocol RenderGPU: AnyObject {
     /// client's producer to finish writing it.
     func hasPendingAcquire(forClientSurface clientSurfaceID: UInt64) -> Bool
 
+    /// Drop `clientSurfaceID`'s pending acquire without submitting it: the
+    /// surface's buffer went to the display, which waits on its own copy of
+    /// the acquire, and nothing the core submits samples it.
+    func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64)
+
     /// Import `image` as the content of `clientSurfaceID` and wrap it as a
     /// sampleable Graphite image. On success the backend owns the import, the
     /// client's previous import retires at `previousRetirementSerial`, and the

@@ -1106,14 +1106,12 @@ struct WaylandProtocolConformanceTests {
                     stride: 256, drmFourcc: 0x3432_5258),
                 sourceRegion: nil)
         }
-        func screencopyRequestFrame(output: WlOutput?) {}
         func screencopyCapture(
             output: WlOutput?,
             configuration: ScreencopyConfiguration,
             overlayCursor: Bool,
             buffer: WaylandResourceReference<WlBufferServer>,
             withDamage: Bool,
-            preferRegionReadback: Bool,
             completion: @escaping @MainActor (ScreencopyResult) -> Void
         ) -> UInt64? {
             completion(
@@ -1126,7 +1124,6 @@ struct WaylandProtocolConformanceTests {
     }
 
     private final class SuccessfulScreencopyStub: ScreencopyDelegate {
-        var requestedOutputIDs: [UInt64] = []
         var captureCount = 0
         var cancelledRequestIDs: [UInt64] = []
         var pendingCompletion: (@MainActor (ScreencopyResult) -> Void)?
@@ -1142,17 +1139,12 @@ struct WaylandProtocolConformanceTests {
                 sourceRegion: nil)
         }
 
-        func screencopyRequestFrame(output: WlOutput?) {
-            requestedOutputIDs.append(output?.outputId ?? 0)
-        }
-
         func screencopyCapture(
             output: WlOutput?,
             configuration: ScreencopyConfiguration,
             overlayCursor: Bool,
             buffer: WaylandResourceReference<WlBufferServer>,
             withDamage: Bool,
-            preferRegionReadback: Bool,
             completion: @escaping @MainActor (ScreencopyResult) -> Void
         ) -> UInt64? {
             captureCount += 1
@@ -1209,9 +1201,9 @@ struct WaylandProtocolConformanceTests {
                 pixelExtent: 200) == nil)
     }
 
-    /// A copy request must wait for a newly accepted submission on its exact output.
-    /// Completing it in the request handler reads an arbitrary older accumulator.
-    @Test func screencopyCompletesAgainstRequestedOutputSubmission() throws {
+    /// A copy asks the renderer for its output's next frame at once, and
+    /// reports `ready` only when that copy finishes, with its time.
+    @Test func screencopyCompletesWhenItsFrameCopyFinishes() throws {
         let router = try #require(NucleusWaylandRouter())
         let outputID: UInt64 = 701
         let output = WlOutput(
@@ -1265,21 +1257,11 @@ struct WaylandProtocolConformanceTests {
         }
         #expect(client.send(capture))
         client.pump()
-        #expect(manager.isCapturing(outputID: outputID))
-        #expect(!manager.isCapturing(outputID: outputID + 1))
-        #expect(!ScreencopyManager().isCapturing(outputID: outputID))
-
-        let beforeSubmission = client.drainEvents()
+        let beforeCopy = client.drainEvents()
         #expect(
             WireMessage.first(
-                beforeSubmission, object: frameID,
+                beforeCopy, object: frameID,
                 opcode: 2) == nil)
-        #expect(stub.requestedOutputIDs == [outputID])
-        #expect(stub.captureCount == 0)
-
-        manager.outputSubmitted(outputID)
-        client.pump()
-        #expect(client.drainEvents().isEmpty)
         #expect(stub.captureCount == 1)
 
         stub.complete()
@@ -1300,7 +1282,6 @@ struct WaylandProtocolConformanceTests {
         destroyCompletedFrame.message(object: frameID, opcode: 1) { _ in }
         #expect(client.send(destroyCompletedFrame))
         client.pump()
-        #expect(!manager.isCapturing(outputID: outputID))
 
         // Destroying a frame after its GPU capture begins must cancel that exact
         // request and discard its completion before the retained wl_buffer dies.
@@ -1317,7 +1298,6 @@ struct WaylandProtocolConformanceTests {
         #expect(client.send(cancelledCapture))
         client.pump()
         _ = client.drainEvents()
-        manager.outputSubmitted(outputID)
         #expect(stub.captureCount == 2)
         #expect(stub.pendingCompletion != nil)
 
@@ -1325,7 +1305,6 @@ struct WaylandProtocolConformanceTests {
         destroyFrame.message(object: cancelledFrameID, opcode: 1) { _ in }
         #expect(client.send(destroyFrame))
         client.pump()
-        #expect(!manager.isCapturing(outputID: outputID))
         #expect(stub.cancelledRequestIDs == [88])
         #expect(stub.pendingCompletion == nil)
         stub.repeatLastCompletion()

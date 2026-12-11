@@ -579,6 +579,7 @@ package protocol FrameResourceResolver: AnyObject {
         _ planned: PlannedFrame,
         scanout: nucleus.skia.Surface,
         resolver: any FrameResourceResolver,
+        copying: ((nucleus.skia.Image) -> Void)? = nil,
         submit: (
             _ recording: nucleus.skia.Recording,
             _ acquiredSurfaceIDs: [UInt64]
@@ -670,6 +671,8 @@ package protocol FrameResourceResolver: AnyObject {
         // Present the composited accumulator into the scanout surface.
         phaseStart = clock.now
         let presented = unsafe accumulator.present(onto: scanout)
+        // Copies of the composed frame draw in the same recording.
+        if presented { unsafe copying?(accumulator.snapshotImage()) }
         timings.blitNs = elapsedNanoseconds(phaseStart, clock.now)
         guard presented else {
             timings.totalNs = elapsedNanoseconds(totalStart, clock.now)
@@ -749,7 +752,9 @@ package protocol FrameResourceResolver: AnyObject {
         for id in allIDs {
             let old = previous[id]
             let new = plan.layerSnapshots[id]
-            structural = structural || old?.structural == true || new?.structural == true
+            // A structural change damages the frame that makes it: the
+            // previous frame's already drew its own.
+            structural = structural || new?.structural == true
             // A Wayland surface deliberately retains one stable texture handle
             // across buffer generations. Its geometry/signature can therefore be
             // unchanged while the sampled pixels are new; the render-model content

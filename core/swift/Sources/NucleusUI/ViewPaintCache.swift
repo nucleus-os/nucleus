@@ -148,17 +148,23 @@ extension ViewLayerPublisher {
         didMutate: inout Bool
     ) {
         guard snapshot.external != state.external else { return }
-        let content: LayerContent
+        var update: LayerPropertyUpdate
         if let external = snapshot.external {
             // Surface lifetime belongs to the host's external-image service,
             // not to the layer, so the content holds no lifetime reference.
-            content = .external(IOSurfaceContent(handle: external.surfaceID))
+            update = LayerPropertyUpdate(
+                content: .external(IOSurfaceContent(handle: external.surfaceID)))
+            // A new frame of the surface the layer already shows damages the
+            // whole layer: the content itself names nothing new.
+            if state.external?.surfaceID == external.surfaceID {
+                update.contentDamage = Rect(
+                    x: 0, y: 0, width: snapshot.frame.width, height: snapshot.frame.height)
+            }
         } else {
-            content = .none
+            update = LayerPropertyUpdate(content: LayerContent.none)
         }
         stagePaintReferenceRemoval(for: state, cacheDelta: &cacheDelta)
-        transaction.mutations.append(
-            .properties(layer: state.layer.id, LayerPropertyUpdate(content: content)))
+        transaction.mutations.append(.properties(layer: state.layer.id, update))
         state.paintWidth = nil
         state.paintHeight = nil
         state.paintRecording = PaintRecording()

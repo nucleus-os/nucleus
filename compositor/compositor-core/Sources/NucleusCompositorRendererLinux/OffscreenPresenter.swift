@@ -212,8 +212,6 @@ extension OffscreenPresenter: RendererPresenter {
         if targets[outputID] != nil { forced.insert(outputID) }
     }
 
-    package func captureOverlay(outputID: UInt64) -> CaptureOverlay? { nil }
-
     package func clientBufferImported(_ buffer: ImportedClientBuffer, acquireFenceFD: Int32) {
         if acquireFenceFD >= 0 { close(acquireFenceFD) }
     }

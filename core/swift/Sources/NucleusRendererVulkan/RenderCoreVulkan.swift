@@ -103,38 +103,21 @@ extension RenderCore where GPU == VulkanRenderGPU {
             modifier: modifier, planes: planes)
     }
 
-    /// Drop an acquire semaphore that the DRM direct-scanout path consumed through
-    /// its duplicate sync_file. It was never submitted to Vulkan and is safe to
-    /// destroy immediately after the atomic commit accepts the buffer.
-    package func discardPendingSurfaceAcquire(iosurfaceID: UInt64) {
-        gpu.discardPendingAcquire(forClientSurface: iosurfaceID)
-    }
-
     // MARK: - Capture
 
-    /// Queue a compositor-accumulator blit into a client dmabuf without waiting on
-    /// the CPU. The imported image and Graphite surface are retained until the GPU
-    /// completion serial advances past this capture. The caller keeps `fd` and
-    /// the plane fds; the import consumes duplicates.
-    @discardableResult
-    package func beginCaptureOutputToDmabuf(
-        outputID: UInt64,
+    /// Import a client DMA-BUF as a frame copy's destination. The caller keeps
+    /// `fd` and the plane fds; the import consumes duplicates. Nil when the
+    /// buffer cannot be a render target.
+    package func frameCopyTarget(
         fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane], sourceX: Int32 = 0, sourceY: Int32 = 0,
-        sourceWidth: Int32 = 0, sourceHeight: Int32 = 0,
-        overlay: CaptureOverlay? = nil,
-        completion: @escaping @MainActor (Bool) -> Void
-    ) -> UInt64? {
-        guard admitsTargetCapture(outputID: outputID, width: width, height: height),
+        planes: [DmaBufPlane]
+    ) -> FrameCopyDestination<VulkanFrameTarget>? {
+        guard
             let imported = gpu.importCaptureTarget(
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
                 modifier: modifier, planes: planes)
         else { return nil }
-        return beginCaptureOutput(
-            outputID: outputID, into: imported.target, retaining: imported.backing,
-            sourceX: sourceX, sourceY: sourceY,
-            sourceWidth: sourceWidth, sourceHeight: sourceHeight,
-            overlay: overlay, completion: completion)
+        return .target(imported.target, retaining: imported.backing)
     }
 }
 #endif

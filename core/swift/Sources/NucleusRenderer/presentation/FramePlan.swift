@@ -204,10 +204,11 @@ struct LayerFrameSnapshot: Equatable {
     var rect: PhysicalRect
     var visualSignature: UInt64
     var compositeSignature: UInt64 = 0
+    /// Per-frame structural and content invalidation are excluded from
+    /// equality. Each damages the frame that carries it once, without making
+    /// the following frame look changed merely because RetainedTreeStore
+    /// cleared its flags.
     var structural: Bool
-    /// Per-frame content invalidation is intentionally excluded from equality.
-    /// It forces the current footprint dirty once without making the following
-    /// frame look changed merely because RetainedTreeStore cleared its flags.
     var contentDamaged: Bool = false
     /// Output-physical projection of a safe layer-local paint invalidation.
     var localizedContentDamage: PhysicalRect? = nil
@@ -216,7 +217,6 @@ struct LayerFrameSnapshot: Equatable {
         lhs.rect == rhs.rect
             && lhs.visualSignature == rhs.visualSignature
             && lhs.compositeSignature == rhs.compositeSignature
-            && lhs.structural == rhs.structural
     }
 }
 

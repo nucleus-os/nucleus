@@ -85,99 +85,48 @@ import Tracy
     var nextContentGeneration: UInt64 = 1
     var nextCaptureRequestID: UInt64 = 1
 
-    struct PixelCaptureKey: Hashable {
-        let outputID: UInt64
-        let submissionSerial: UInt64
-        let x: Int32
-        let y: Int32
-        let width: Int32
-        let height: Int32
-    }
-
-    struct PixelCaptureSubscriber {
-        let requestID: UInt64
-        var completion: (@MainActor (RenderCorePixelCapture?) -> Void)?
-    }
-
-    /// Keeps readback and optional backing surface alive until completion on the
-    /// main actor; neither value crosses an actor or outlives the context.
+    /// Keeps a client texture's readback and the surface it read alive until
+    /// completion on the main actor; neither crosses an actor or outlives the
+    /// context.
     @safe final class PendingPixelCaptureJob {
-        let key: PixelCaptureKey?
         let readback: nucleus.skia.SurfaceReadback
         var retainedSurface: nucleus.skia.Surface?
-        let originX: Int
-        let originY: Int
         let width: Int
         let height: Int
         let byteCount: Int
         let startedAt: ContinuousClock.Instant
-        var subscribers: [PixelCaptureSubscriber]
+        var completion: (@MainActor (RenderCorePixelCapture?) -> Void)?
 
         init(
-            key: PixelCaptureKey?,
             readback: nucleus.skia.SurfaceReadback,
             retainedSurface: nucleus.skia.Surface?,
-            originX: Int,
-            originY: Int,
             width: Int,
             height: Int,
             byteCount: Int,
             startedAt: ContinuousClock.Instant,
-            subscriber: PixelCaptureSubscriber
+            completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
         ) {
-            self.key = key
             unsafe self.readback = unsafe readback
             unsafe self.retainedSurface = unsafe retainedSurface
-            self.originX = originX
-            self.originY = originY
             self.width = width
             self.height = height
             self.byteCount = byteCount
             self.startedAt = startedAt
-            subscribers = [subscriber]
-        }
-    }
-
-    /// Keeps the surface and the GPU backing it wraps paired until completion,
-    /// then releases the surface before the backing.
-    @safe final class PendingTargetCapture {
-        let submissionSerial: UInt64
-        var surface: nucleus.skia.Surface?
-        var backing: AnyObject?
-        let startedAt: ContinuousClock.Instant
-        var completion: (@MainActor (Bool) -> Void)?
-
-        init(
-            submissionSerial: UInt64,
-            surface: nucleus.skia.Surface,
-            backing: AnyObject,
-            startedAt: ContinuousClock.Instant,
-            completion: @escaping @MainActor (Bool) -> Void
-        ) {
-            self.submissionSerial = submissionSerial
-            unsafe self.surface = unsafe surface
-            self.backing = backing
-            self.startedAt = startedAt
             self.completion = completion
-        }
-
-        func releaseBacking() {
-            unsafe surface = nil
-            backing = nil
-        }
-
-        deinit {
-            releaseBacking()
         }
     }
 
     var pendingPixelCaptureJobs: [UInt64: PendingPixelCaptureJob] = [:]
-    var pixelCaptureJobByKey: [PixelCaptureKey: UInt64] = [:]
-    var pixelCaptureJobByRequest: [UInt64: UInt64] = [:]
     var pendingPixelCaptureBytes = 0
-    var pendingTargetCaptures: [UInt64: PendingTargetCapture] = [:]
+    /// Copies waiting for their output's next frame, per output.
+    var pendingFrameCopies: [UInt64: [PendingFrameCopy<GPU.FrameTarget>]] = [:]
+    /// Copies whose GPU work or memory write has not finished.
+    var inFlightFrameCopies: [UInt64: InFlightFrameCopy] = [:]
+    let frameCopyWriter = FrameCopyWriter()
+    /// The client surface each output scanned out directly in its latest
+    /// frame; absent when the output composited it.
+    var scannedOutSurfaces: [UInt64: UInt64] = [:]
     var capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
-    var coalescedPixelCaptureCount: UInt64 = 0
     var rejectedCaptureCount: UInt64 = 0
     package internal(set) var captureWorkStalled = false
 
@@ -263,30 +212,25 @@ package struct RenderCoreClientUploadStats: Sendable, Equatable {
     package var bytesCopied: UInt64 = 0
 }
 
-/// Pixels read back from an output or a client texture.
+/// Pixels read back from a client texture.
 package struct RenderCorePixelCapture: Sendable, Equatable {
     package var pixels: [UInt8]
     package let width: Int
     package let height: Int
-    package let originX: Int
-    package let originY: Int
 
-    package init(
-        pixels: [UInt8], width: Int, height: Int,
-        originX: Int = 0, originY: Int = 0
-    ) {
+    package init(pixels: [UInt8], width: Int, height: Int) {
         self.pixels = pixels
         self.width = width
         self.height = height
-        self.originX = originX
-        self.originY = originY
     }
 }
 
 /// Bounds on outstanding capture work and the adaptive poll interval.
 enum RenderCaptureLimits {
     static let maximumPendingPixelJobs = 8
-    static let maximumPendingTargetJobs = 16
+    /// Copies waiting or in flight, across outputs: a recording keeps a few
+    /// frames in flight per output.
+    static let maximumFrameCopies = 32
     static let maximumPendingPixelBytes = 256 * 1024 * 1024
     static let pollMinimumNanoseconds: UInt64 = 250_000
     static let pollMaximumNanoseconds: UInt64 = 16_000_000

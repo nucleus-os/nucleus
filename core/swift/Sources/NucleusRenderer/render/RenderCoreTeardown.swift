@@ -22,13 +22,17 @@ extension RenderCore {
     /// surface whose import released. Releasing the core runs it.
     func shutdownRenderResources() {
         pendingPixelCaptureJobs.removeAll()
-        pixelCaptureJobByKey.removeAll()
-        pixelCaptureJobByRequest.removeAll()
         pendingPixelCaptureBytes = 0
-        for pending in pendingTargetCaptures.values {
-            pending.releaseBacking()
+        let waiting = pendingFrameCopies.values.flatMap { $0 }
+        pendingFrameCopies.removeAll()
+        let inFlight = Array(inFlightFrameCopies.values)
+        inFlightFrameCopies.removeAll()
+        scannedOutSurfaces.removeAll()
+        for copy in waiting { copy.onEvent(.failed) }
+        for copy in inFlight {
+            copy.releaseSurface()
+            copy.onEvent?(.failed)
         }
-        pendingTargetCaptures.removeAll()
         captureWorkStalled = false
         snapshots.releaseAll { _ in }
         Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(0))

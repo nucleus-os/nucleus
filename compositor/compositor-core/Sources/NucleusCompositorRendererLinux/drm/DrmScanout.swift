@@ -39,7 +39,6 @@ func opaqueScanoutFormat(_ format: UInt32) -> UInt32? {
 /// from the per-plane `DirectScanoutBlock`). Mirrors `ScanoutBlockReason`.
 enum ScanoutBlockReason: Sendable, Equatable {
     case sessionLocked
-    case screenshotCapture
     case nativeOverlay
     case layerShell
     case toplevelAnimation
@@ -49,7 +48,6 @@ enum ScanoutBlockReason: Sendable, Equatable {
     var name: String {
         switch self {
         case .sessionLocked: return "session locked"
-        case .screenshotCapture: return "screenshot capture"
         case .nativeOverlay: return "native overlay"
         case .layerShell: return "layer-shell surface"
         case .toplevelAnimation: return "toplevel animation"
@@ -64,7 +62,6 @@ enum ScanoutBlockReason: Sendable, Equatable {
 /// each frame (public: constructed across the module boundary).
 package struct ScanoutInputs: Sendable, Equatable {
     package var sessionLocked = false
-    package var screenshotCaptureActive = false
     package var notificationCount = 0
     package var hotkeyHasContent = false
     package var layerShellActiveOnOutput = false
@@ -75,7 +72,6 @@ package struct ScanoutInputs: Sendable, Equatable {
 
     package init(
         sessionLocked: Bool = false,
-        screenshotCaptureActive: Bool = false,
         notificationCount: Int = 0,
         hotkeyHasContent: Bool = false,
         layerShellActiveOnOutput: Bool = false,
@@ -83,7 +79,6 @@ package struct ScanoutInputs: Sendable, Equatable {
         isShellOutput: Bool = false
     ) {
         self.sessionLocked = sessionLocked
-        self.screenshotCaptureActive = screenshotCaptureActive
         self.notificationCount = notificationCount
         self.hotkeyHasContent = hotkeyHasContent
         self.layerShellActiveOnOutput = layerShellActiveOnOutput
@@ -93,11 +88,11 @@ package struct ScanoutInputs: Sendable, Equatable {
 }
 
 /// Classify why `inputs`' output can't direct-scanout, or nil if unblocked.
-/// Mirrors `blockReasonForOutput`'s ordering exactly: lock → capture →
-/// notifications → hotkey → layer-shell → animation.
+/// Mirrors `blockReasonForOutput`'s ordering exactly: lock → notifications →
+/// hotkey → layer-shell → animation. A capture never blocks: a frame copy of a
+/// directly scanned-out frame copies the client buffer it shows.
 func scanoutBlockReason(_ inputs: ScanoutInputs) -> ScanoutBlockReason? {
     if inputs.sessionLocked { return .sessionLocked }
-    if inputs.screenshotCaptureActive { return .screenshotCapture }
     if inputs.notificationCount > 0 { return inputs.isShellOutput ? .nativeOverlay : nil }
     if inputs.hotkeyHasContent { return inputs.isShellOutput ? .nativeOverlay : nil }
     if inputs.layerShellActiveOnOutput { return .layerShell }
@@ -305,7 +300,7 @@ package struct ScanoutCandidate: Sendable, Equatable {
 enum ScanoutEligibility: Sendable, Equatable {
     /// The root surface can scan out the primary plane; carries the buffer id.
     case eligible(rootIOSurfaceID: UInt64)
-    /// The output is blocked by compositor state (lock, capture, overlay, …).
+    /// The output is blocked by compositor state (lock, overlay, …).
     case blockedOutput(ScanoutBlockReason)
     /// The output is unblocked but the root surface can't scan out (geometry,
     /// format, modifier, …).

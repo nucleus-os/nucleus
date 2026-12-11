@@ -1,6 +1,6 @@
 import Glibc
 import NucleusCompositorDrmC
-package import NucleusRenderer
+internal import NucleusRenderer
 package import NucleusRendererVulkan
 
 // The KMS presenter's side of client buffers: a KMS-importable reference to
@@ -55,30 +55,6 @@ extension DRMScanoutPresenter: RendererPresenter {
 
     package func clientBufferReleased(_ iosurfaceID: UInt64) {
         clientScanoutBuffers.removeValue(forKey: iosurfaceID)
-    }
-
-    package func captureOverlay(outputID: UInt64) -> CaptureOverlay? {
-        guard let binding = bindings[outputID],
-            cursorImageWidth > 0,
-            cursorImageHeight > 0,
-            cursorPixels.count >= Int(cursorImageWidth * cursorImageHeight * 4)
-        else { return nil }
-        var rgba = cursorPixels
-        for index in stride(from: 0, to: rgba.count, by: 4) {
-            rgba.swapAt(index, index + 2)
-        }
-        let x =
-            Int32(((cursorX - binding.logicalRect.x) * binding.fractionalScale).rounded())
-            - cursorHotspotX
-        let y =
-            Int32(((cursorY - binding.logicalRect.y) * binding.fractionalScale).rounded())
-            - cursorHotspotY
-        return CaptureOverlay(
-            rgbaPixels: rgba,
-            width: Int32(cursorImageWidth),
-            height: Int32(cursorImageHeight),
-            x: x,
-            y: y)
     }
 
     func clientScanoutFramebuffer(

@@ -5,7 +5,7 @@ package import NucleusCompositorServer
 internal import NucleusLayers
 import NucleusRenderHost
 package import NucleusRenderModel
-package import NucleusRenderer
+internal import NucleusRenderer
 import Tracy
 
 // The DRM output backend: brings up the Swift render path over a DRM master fd,
@@ -128,16 +128,6 @@ package final class DRMOutputBackend: OutputBackend {
     package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) {
         presenter?.commitProposedTopology(
             generation: generation, appliedOutputIDs: appliedOutputIDs)
-    }
-
-    /// Capture `outputID`'s latest composited frame as BGRA pixels, through
-    /// `completion`. False, without calling it, when no renderer is up or the
-    /// capture cannot start.
-    package func captureComposited(
-        outputID: UInt64, completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
-    ) -> Bool {
-        presenter?.renderer.beginCaptureOutputBGRA(outputID: outputID, completion: completion)
-            != nil
     }
 
     /// Capture what the display controller scans out of `outputID`'s next

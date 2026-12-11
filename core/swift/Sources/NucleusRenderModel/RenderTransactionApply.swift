@@ -665,9 +665,12 @@ package enum TransactionApplier: Sendable {
     }
 
     /// Content delta — writes `model.content` and the `presentation.content`
-    /// mirror in lockstep. External/snapshot rebinds to the same handle are
-    /// suppressed; paint always replaces. Mirrors the `pu.content` switch (minus
-    /// the refcount retain/release, which is renderer-owned).
+    /// mirror in lockstep. Paint always replaces. An external surface
+    /// republished on the same layer changes nothing unless the update
+    /// carries content damage: a producer's new frame of the surface damages
+    /// that. A snapshot rebind to the same handle is suppressed. Mirrors the
+    /// `pu.content` switch (minus the refcount retain/release, which is
+    /// renderer-owned).
     private static func applyContentDelta(
         _ delta: ContentDelta,
         localDamage: RenderRect?,
@@ -686,7 +689,9 @@ package enum TransactionApplier: Sendable {
                 if case .external(let cur) = node.model.content { return cur == newId }
                 return false
             }()
-            if !same {
+            if same {
+                if let localDamage { node.damage.markContent(localDamage) }
+            } else {
                 node.model.content = .external(newId)
                 node.presentation.content = .external(newId)
                 node.model.visualRevision &+= 1

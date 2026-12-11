@@ -460,7 +460,7 @@ import Android
     }
 
     /// Drop an acquire semaphore that was never submitted to Vulkan.
-    func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64) {
+    package func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64) {
         pendingClientAcquireSemaphores[clientSurfaceID] = nil
     }
 

@@ -23,12 +23,10 @@ private final class ScreencopyStub: ScreencopyDelegate {
             ? ScreencopyConfiguration(params: full, sourceRegion: nil)
             : nil  // region capture "unsupported" here → failed
     }
-    func screencopyRequestFrame(output: WlOutput?) {}
     func screencopyCapture(
         output: WlOutput?, configuration: ScreencopyConfiguration,
         overlayCursor: Bool,
         buffer: WaylandResourceReference<WlBufferServer>, withDamage: Bool,
-        preferRegionReadback: Bool,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
         completion(
@@ -130,11 +128,6 @@ enum WaylandScreencopyFixture {
         var c = WireBuilder()
         c.message(object: frame1, opcode: 0) { $0.object(bufId) }  // copy
         guard client.send(c) else { fail("send c") }
-        client.pump()
-        guard client.drainEvents().isEmpty else {
-            fail("copy completed before output submission")
-        }
-        screencopy.outputSubmitted(output.outputId)
         client.pump()
         let rC = client.drainEvents()
         guard let flags = WireMessage.first(rC, object: frame1, opcode: 1), flags.u32(0) == 1 else {

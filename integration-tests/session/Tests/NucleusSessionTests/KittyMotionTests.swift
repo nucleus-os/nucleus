@@ -59,8 +59,10 @@ extension SessionTests {
                     let start = try contentRect(
                         try session.capture(output, source: .composited), label: label)
                     var captures: [TestCapture] = []
-                    window = try await tile(session, window: window, output: output, to: direction)
-                    {
+                    window = try await tile(
+                        session, window: window, output: output, to: direction,
+                        judgesDeadlines: false
+                    ) {
                         captures.append(try session.capture(output, source: .composited))
                     }
                     let end = try contentRect(
@@ -202,7 +204,8 @@ extension SessionTests {
         /// window at rest after it.
         private func tile(
             _ session: TestSession, window: ControlWindow, output: OutputID,
-            to direction: TileDirection, during: () throws -> Void
+            to direction: TileDirection, judgesDeadlines: Bool = true,
+            during: () throws -> Void
         ) async throws -> ControlWindow {
             let label = "tile \(direction.rawValue)"
             let missedBefore = try session.missedDeadlines(output)
@@ -249,8 +252,14 @@ extension SessionTests {
                 longest <= refresh * 5 / 2 && skips <= 1,
                 "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; motion started at \(String(format: "%.1f", Double(startedAt) / 1e6)) ms; \(timeline)"
             )
-            let missed = try session.missedDeadlines(output) - missedBefore
-            #expect(missed <= 1, "\(label): \(missed) missed deadlines; \(timeline)")
+            // A copy of every frame adds GPU work the clock's lead has not
+            // learned when the motion starts, so a test that captures each
+            // frame judges skipped refreshes only; the pacing tests judge
+            // deadlines without captures.
+            if judgesDeadlines {
+                let missed = try session.missedDeadlines(output) - missedBefore
+                #expect(missed <= 1, "\(label): \(missed) missed deadlines; \(timeline)")
+            }
             let compiled = presentationsDuringMotion.reduce(0) {
                 $0 + ($1.composition?.compiledPipelines ?? 0)
             }

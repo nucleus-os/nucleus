@@ -174,6 +174,7 @@ package final class Desktop<Backend: OutputBackend> {
         backend.setLockComposition(wayland.sessionLockComposition())
         prepare(backend)
         let submitted = backend.renderOutputs(presentations)
+        wayland.renderPassEnded()
         // The frames sampled their content: what the latch held applies for
         // the next one.
         wayland.finishContentLatch(nowNs: nowNs, targets: presentations)

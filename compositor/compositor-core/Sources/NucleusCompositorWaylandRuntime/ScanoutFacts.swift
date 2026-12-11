@@ -90,7 +90,6 @@ package struct FullscreenRootFacts: Sendable, Equatable {
 /// toplevel). Output geometry is filled by the composition root from the `Display`.
 package struct OutputScanoutFacts: Sendable, Equatable {
     package var sessionLocked = false
-    package var screenshotCaptureActive = false
     package var notificationCount = 0
     package var hotkeyHasContent = false
     package var layerShellActiveOnOutput = false
@@ -142,8 +141,6 @@ extension RouterHost {
             let outputID = display.id
             var facts = OutputScanoutFacts()
             facts.sessionLocked = locked
-            facts.screenshotCaptureActive =
-                runtime.screencopy.isCapturing(outputID: outputID)
             facts.isShellOutput = (outputID == shellOutputID)
             facts.layerShellActiveOnOutput = server.windows.windows.contains {
                 $0.source == .layerShell && $0.mapped && $0.currentOutputID == outputID

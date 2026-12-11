@@ -58,6 +58,8 @@ package final class WaylandRouterRuntime {
     let textInputSeat: TextInputSeat
     let tablet: TabletManager
     let screencopy: ScreencopyManager
+    /// Copies of outputs' frames, delivered with their presentations.
+    let frameCopies: FrameCopyScheduler
     /// Offers direct-scanout candidates their output's scanout tranche.
     let dmabuf: ZwpLinuxDmabuf
     private let gamma: ZwlrGammaControlManager
@@ -149,7 +151,8 @@ package final class WaylandRouterRuntime {
             seatDriver: seatDriver, compositor: compositor, feeder: feeder,
             sceneDriver: windowDriver.sceneDriver, windowDriver: windowDriver,
             model: model)
-        let renderDriver = RouterRenderDriver(server: server)
+        let frameCopies = FrameCopyScheduler(server: server)
+        let renderDriver = RouterRenderDriver(server: server, frameCopies: frameCopies)
         let dataDeviceDriver = RouterDataDeviceDriver(
             compositor: compositor, server: server)
         let sessionLockDriver = RouterSessionLockDriver(
@@ -405,6 +408,7 @@ package final class WaylandRouterRuntime {
         self.textInputSeat = textInputSeat
         self.tablet = tablet
         self.screencopy = screencopy
+        self.frameCopies = frameCopies
         self.dmabuf = dmabuf
         self.gamma = gamma
         self.pointerConstraints = pointerConstraints
@@ -467,7 +471,7 @@ package final class WaylandRouterRuntime {
         guard let output = compositor.output(id: outputID)
         else { return false }
         feeder.outputRemoved(outputID)
-        screencopy.outputRemoved(outputID)
+        frameCopies.outputRemoved(outputID)
         gamma.outputRemoved(output)
         return compositor.prepareOutputRemoval(id: outputID)
     }

@@ -309,8 +309,21 @@ package final class WaylandRuntime {
             sampledIOSurfaceIDs: sampledIOSurfaceIDs,
             shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
             zeroCopy: directScanout)
-        host.runtime.screencopy.outputSubmitted(
-            outputID)
+        host.runtime.frameCopies.noteSubmitted(outputID: outputID, submissionID: submissionID)
+    }
+
+    /// The render pass that composed the latched outputs ended.
+    package func renderPassEnded() {
+        host.runtime.frameCopies.renderPassEnded()
+    }
+
+    /// Copy `request.outputID`'s next frame; see `FrameCopyScheduler.copy`.
+    @discardableResult
+    package func copyFrame(
+        _ request: RenderFrameCopy,
+        completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
+    ) -> UInt64? {
+        host.runtime.frameCopies.copy(request, completion: completion)
     }
 
     /// Complete the immutable record matching this binding generation and
@@ -337,6 +350,9 @@ package final class WaylandRuntime {
             refreshNs: refreshNs,
             sequence: sequence,
             flags: flags.rawValue)
+        host.runtime.frameCopies.notePresented(
+            outputID: outputId, submissionID: submissionID, presentationNs: presentationNs,
+            sequence: sequence)
     }
 
     package func discardSubmitted(
@@ -348,6 +364,7 @@ package final class WaylandRuntime {
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID)
+        host.runtime.frameCopies.noteDiscarded(outputID: outputID, submissionID: submissionID)
     }
 
     /// A renderer-imported client generation is no longer referenced by Vulkan or

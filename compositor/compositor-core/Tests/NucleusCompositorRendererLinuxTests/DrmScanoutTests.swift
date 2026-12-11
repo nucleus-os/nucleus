@@ -36,12 +36,8 @@ import Testing
         // Ordering: lock wins over everything.
         var locked = ScanoutInputs()
         locked.sessionLocked = true
-        locked.screenshotCaptureActive = true
+        locked.layerShellActiveOnOutput = true
         #expect(scanoutBlockReason(locked) == .sessionLocked, "gate-lock-first")
-        // Capture before notifications.
-        var capture = ScanoutInputs()
-        capture.screenshotCaptureActive = true
-        #expect(scanoutBlockReason(capture) == .screenshotCapture, "gate-capture")
         // Notifications only block the shell output.
         var notif = ScanoutInputs()
         notif.notificationCount = 1

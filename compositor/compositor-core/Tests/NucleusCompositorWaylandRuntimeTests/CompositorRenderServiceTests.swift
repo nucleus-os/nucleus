@@ -25,7 +25,10 @@ final class RenderServiceSpy: CompositorRenderService {
     var clearedOutputID: UInt64?
     var forcedOutputIDs: [UInt64] = []
     var importedTimelineDescriptors: [Int32] = []
-    var dmabufCapture: RenderDmabufCapture?
+    var frameCopies:
+        [(request: RenderFrameCopy, onEvent: @MainActor (RenderFrameCopyEvent) -> Void)] =
+            []
+    var cancelledFrameCopies: [UInt64] = []
     var releasedSnapshotHandles: [UInt64] = []
     /// Observes each release, for a test that outlives the spy's own state.
     var onSnapshotRelease: (@MainActor (UInt64) -> Void)?
@@ -105,16 +108,15 @@ final class RenderServiceSpy: CompositorRenderService {
 
     func holdsRelease(_ release: RenderSyncPoint) -> Bool { false }
 
-    func beginCaptureOutput(
-        outputID _: UInt64,
-        sourceRegion _: RenderCaptureRegion?,
-        completion: @escaping @MainActor (RenderPixelCapture?) -> Void
+    func requestFrameCopy(
+        _ request: RenderFrameCopy,
+        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
     ) -> UInt64? {
-        completion(
-            RenderPixelCapture(
-                pixels: [1, 2, 3, 4], width: 1, height: 1))
-        return 1
+        frameCopies.append((request, onEvent))
+        return UInt64(frameCopies.count)
     }
+
+    func cancelFrameCopy(_ id: UInt64) { cancelledFrameCopies.append(id) }
 
     func beginReadSurface(
         iosurfaceID _: UInt32,
@@ -124,15 +126,6 @@ final class RenderServiceSpy: CompositorRenderService {
             RenderPixelCapture(
                 pixels: [5, 6, 7, 8], width: 1, height: 1))
         return 2
-    }
-
-    func beginCaptureOutput(
-        to request: RenderDmabufCapture,
-        completion: @escaping @MainActor (Bool) -> Void
-    ) -> UInt64? {
-        dmabufCapture = request
-        completion(true)
-        return 3
     }
 
     var hasPendingCaptureWork: Bool { false }
@@ -166,7 +159,8 @@ final class RenderServiceSpy: CompositorRenderService {
     let graph = WaylandTestGraph()
     let server = graph.server
 
-    let driver = RouterRenderDriver(server: server)
+    let driver = RouterRenderDriver(
+        server: server, frameCopies: FrameCopyScheduler(server: server))
     #expect(driver.presentationClockId == UInt32(CLOCK_MONOTONIC))
     #expect(driver.dmabufSupportedFormats().isEmpty)
     #expect(driver.importSyncobjTimeline(fd: 17) == nil)
@@ -287,25 +281,9 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(driver.importSyncobjTimeline(fd: 17) is SpyTimeline)
     #expect(spy.importedTimelineDescriptors == [17])
 
-    let region = RenderCaptureRegion(
-        x: 3, y: 5, width: 320, height: 200)
-    let captureRequest = RouterRenderDriver.renderDmabufCapture(
-        outputID: 73,
-        attrs: attrs,
-        sourceRegion: region,
-        overlaysCursor: true)
-    var captureSucceeded = false
     #expect(
-        spy.beginCaptureOutput(to: captureRequest) {
-            captureSucceeded = $0
-        } != nil)
-    #expect(captureSucceeded)
-    #expect(
-        spy.dmabufCapture
-            == RenderDmabufCapture(
-                outputID: 73,
-                width: 640,
-                height: 480,
+        RouterRenderDriver.renderDmabufDestination(attrs)
+            == RenderDmabufDestination(
                 drmFormat: 0x3432_5258,
                 modifier: 99,
                 planes: [
@@ -313,9 +291,7 @@ final class RenderServiceSpy: CompositorRenderService {
                         fd: firstPipe[0], offset: 4, stride: 2_560),
                     RenderDmabufPlane(
                         fd: secondPipe[0], offset: 8, stride: 1_280),
-                ],
-                sourceRegion: region,
-                overlaysCursor: true))
+                ]))
 }
 
 @MainActor

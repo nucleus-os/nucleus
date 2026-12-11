@@ -31,12 +31,14 @@ package protocol PresentationBackend: AnyObject {
     func isReadyToPresent(_ outputID: UInt64) -> Bool
 
     /// Attempt to present `outputID` by scanning out a client buffer directly on the
-    /// primary plane, bypassing composition entirely (no `acquireTarget`/record). Returns
-    /// true when the output was presented this way; the core then skips it. Returns false
-    /// when the output is not eligible or the direct flip failed, and the core falls back
-    /// to compositing it normally. Default: false (never direct-scanout — the WSI/Android
+    /// primary plane, bypassing composition entirely (no `acquireTarget`/record).
+    /// Returns the client surface whose buffer the output now scans out; the core
+    /// then skips composing it, and either copies the buffer for the output's frame
+    /// copies, waiting on its acquire, or drops that acquire. Returns nil when the
+    /// output is not eligible or the direct flip failed, and the core falls back to
+    /// compositing it normally. Default: nil (never direct-scanout — the WSI/Android
     /// backend always composites).
-    func tryDirectScanout(_ outputID: UInt64) -> Bool
+    func tryDirectScanout(_ outputID: UInt64) -> UInt64?
 
     /// Prepare `outputID`'s next target to hold `contentRange`'s colors. The
     /// core calls this before every `acquireTarget`; a backend whose target
@@ -97,5 +99,5 @@ extension PresentationBackend {
 
     /// Default: never direct-scanout. The DRM backend overrides this; the WSI/Android
     /// backend always composites.
-    package func tryDirectScanout(_ outputID: UInt64) -> Bool { false }
+    package func tryDirectScanout(_ outputID: UInt64) -> UInt64? { nil }
 }

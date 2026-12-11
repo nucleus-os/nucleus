@@ -46,13 +46,11 @@ protocol ScreencopyDelegate: AnyObject {
     func screencopyConfiguration(
         output: WlOutput?, region: WlRect?
     ) -> ScreencopyConfiguration?
-    func screencopyRequestFrame(output: WlOutput?)
     func screencopyCapture(
         output: WlOutput?, configuration: ScreencopyConfiguration,
         overlayCursor: Bool,
         buffer: WaylandResourceReference<WlBufferServer>,
         withDamage: Bool,
-        preferRegionReadback: Bool,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64?
     func screencopyCancelCapture(_ requestID: UInt64)
@@ -60,30 +58,12 @@ protocol ScreencopyDelegate: AnyObject {
 @MainActor
 final class ScreencopyManager {
     weak var delegate: (any ScreencopyDelegate)?
-    private var pendingFrames: [UInt64: WeakObjectList<ScreencopyFrame>] = [:]
     private var admittedByClient: [WaylandClientID: Int] = [:]
     private var admittedByOutput: [UInt64: Int] = [:]
     private var admittedTotal = 0
-    private var liveFramesByOutput: [UInt64: Int] = [:]
     private static let maximumCapturesPerClient = 8
     private static let maximumCapturesPerOutput = 8
     private static let maximumCapturesGlobal = 32
-
-    /// Whether this server has a live frame that may read the output's
-    /// composited accumulator.
-    func isCapturing(outputID: UInt64) -> Bool {
-        liveFramesByOutput[outputID, default: 0] > 0
-    }
-
-    fileprivate func retainFrame(outputID: UInt64) {
-        guard outputID != 0 else { return }
-        liveFramesByOutput[outputID, default: 0] += 1
-    }
-
-    fileprivate func releaseFrame(outputID: UInt64) {
-        guard let count = liveFramesByOutput[outputID] else { return }
-        liveFramesByOutput[outputID] = count > 1 ? count - 1 : nil
-    }
 
     fileprivate func configuration(
         output: WlOutput?, region: WlRect?
@@ -96,14 +76,12 @@ final class ScreencopyManager {
         overlayCursor: Bool,
         buffer: WaylandResourceReference<WlBufferServer>,
         withDamage: Bool,
-        preferRegionReadback: Bool,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
         delegate?.screencopyCapture(
             output: output, configuration: configuration,
             overlayCursor: overlayCursor,
             buffer: buffer, withDamage: withDamage,
-            preferRegionReadback: preferRegionReadback,
             completion: completion)
     }
 
@@ -118,36 +96,8 @@ final class ScreencopyManager {
             return
         }
         frame.holdAdmission(outputID: outputID)
-        pendingFrames[outputID, default: WeakObjectList()].append(frame)
-        delegate?.screencopyRequestFrame(output: output)
-    }
-
-    /// Complete captures only after the renderer accepted a new submission for
-    /// their output. At this point the composited accumulator contains the exact
-    /// frame requested by `copy`, rather than an older frame that happened to be
-    /// resident while the Wayland request was dispatched.
-    func outputSubmitted(_ outputID: UInt64) {
-        var frames =
-            pendingFrames.removeValue(forKey: outputID)
-            ?? WeakObjectList()
-        let liveFrames = frames.liveValues()
-        let preferRegionReadback = liveFrames.count == 1
-        for frame in liveFrames {
-            frame.completeQueuedCopy(
-                preferRegionReadback: preferRegionReadback)
-        }
-    }
-
-    /// A removed output can no longer produce the frame promised to its pending
-    /// captures. Existing frame resources remain valid and receive one terminal
-    /// `failed` event.
-    func outputRemoved(_ outputID: UInt64) {
-        var frames =
-            pendingFrames.removeValue(forKey: outputID)
-            ?? WeakObjectList()
-        for frame in frames.liveValues() {
-            frame.failQueuedCopy()
-        }
+        // The copy is of the output's next frame, which it asks for.
+        frame.startCopy()
     }
 
     private func admit(clientKey: WaylandClientID, outputID: UInt64) -> Bool {
@@ -194,7 +144,6 @@ final class ScreencopyManager {
                     version: version)
             },
             installed: { frame in
-                frame.installed()
                 guard
                     let configuration = self.configuration(
                         output: outputObj, region: region)
@@ -274,7 +223,6 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
     private var captureGeneration: UInt64 = 0
     private var activeCaptureGeneration: UInt64?
     private var admittedOutputID: UInt64?
-    private var activityOutputID: UInt64?
 
     init(
         resource: WaylandResourceHandle<ZwlrScreencopyFrameV1Server>,
@@ -289,19 +237,11 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
         self.version = version
     }
 
-    fileprivate func installed() {
-        guard let outputID = output?.outputId, outputID != 0 else { return }
-        activityOutputID = outputID
-        manager?.retainFrame(outputID: outputID)
-    }
     isolated deinit {
         if let pendingCaptureID {
             manager?.delegate?.screencopyCancelCapture(pendingCaptureID)
         }
         releaseAdmission()
-        if let activityOutputID {
-            manager?.releaseFrame(outputID: activityOutputID)
-        }
     }
     /// Whether the client's attached wl_buffer matches the advertised capture params.
     /// shm buffers are validated by format/width/height/stride; dmabuf buffers by
@@ -384,9 +324,7 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
             clientKey: clientKey, outputID: outputID)
     }
 
-    fileprivate func completeQueuedCopy(
-        preferRegionReadback: Bool
-    ) {
+    fileprivate func startCopy() {
         guard resource.isLive,
             let buffer = pendingBuffer,
             let configuration
@@ -408,7 +346,6 @@ extension ScreencopyManager: ZwlrScreencopyManagerV1Requests {
             overlayCursor: overlayCursor,
             buffer: buffer,
             withDamage: withDamage,
-            preferRegionReadback: preferRegionReadback,
             completion: { [weak self] result in
                 guard callState.hasReturned else {
                     callState.inlineResult = result

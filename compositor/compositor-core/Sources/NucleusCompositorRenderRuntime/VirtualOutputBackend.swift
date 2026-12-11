@@ -209,18 +209,33 @@ package final class VirtualOutputBackend: OutputBackend {
         presenter?.renderer.onSurfaceBufferRetired = { retired(UInt32(truncatingIfNeeded: $0)) }
     }
 
-    /// Capture `outputID`'s latest frame as BGRA pixels. Returns nil when no
-    /// renderer is up or the capture fails.
+    /// What `outputID` shows now, as tightly packed BGRA rows the size of the
+    /// output. Nil when no renderer is up or the copy fails.
     package func capture(outputID: UInt64) -> RenderCorePixelCapture? {
-        guard let renderer = presenter?.renderer else { return nil }
+        guard let renderer = presenter?.renderer, let output = attached[outputID] else {
+            return nil
+        }
+        let width = Int32(output.attachment.mode.mode.pixelWidth)
+        let height = Int32(output.attachment.mode.mode.pixelHeight)
         var result: RenderCorePixelCapture?
         var finished = false
         guard
-            renderer.beginCaptureOutputBGRA(
-                outputID: outputID,
-                completion: {
-                    result = $0
-                    finished = true
+            renderer.copyShownFrame(
+                FrameCopyRequest(
+                    outputID: outputID, width: width, height: height, destination: .pixels),
+                onEvent: { event in
+                    switch event {
+                    case .copied(let pixels):
+                        result = pixels.flatMap { pixels in
+                            pixels.bytes().map {
+                                RenderCorePixelCapture(
+                                    pixels: $0, width: pixels.width, height: pixels.height)
+                            }
+                        }
+                        finished = true
+                    case .failed: finished = true
+                    case .presented, .unchanged: break
+                    }
                 }) != nil
         else { return nil }
         while !finished {

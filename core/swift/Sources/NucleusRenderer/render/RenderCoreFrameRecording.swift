@@ -71,12 +71,23 @@ extension RenderCore {
     /// Record `planned` into `target`, which the backend prepared for the
     /// frame's content range.
     package func recordFrame(_ planned: PlannedOutputFrame, target: GPU.FrameTarget) -> Bool {
+        recordFrame(planned, target: target, copies: []) != nil
+    }
+
+    /// Record `planned` into `target`, drawing `copies` of the composed frame
+    /// in the same recording. Returns the copies drawn, nil when nothing was
+    /// submitted.
+    func recordFrame(
+        _ planned: PlannedOutputFrame, target: GPU.FrameTarget,
+        copies: [PendingFrameCopy<GPU.FrameTarget>]
+    ) -> [RecordedFrameCopy]? {
         let renderStarted = telemetryClock.now
         lastFrameRenderStarted = renderStarted
         lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)
         let outputID = planned.outputID
         guard let driver = frameDriver, planned.frameSerial == frameSerial else {
-            return false
+            for copy in copies { copy.onEvent(.failed) }
+            return nil
         }
 
         // Wrap a TRANSIENT surface over the borrowed image, render into it, and let
@@ -87,7 +98,10 @@ extension RenderCore {
         // signal never degrades into an ordinary or CPU-synchronous submit.
         guard let surface = unsafe gpu.makeSurface(for: target, recorder: driver.recorder),
             unsafe surface.isValid()
-        else { return false }
+        else {
+            for copy in copies { copy.onEvent(.failed) }
+            return nil
+        }
         let targetWrapNs = elapsedNanoseconds(phaseStarted, telemetryClock.now)
 
         // Materialize the latest coalesced SHM generations only after the target
@@ -101,10 +115,17 @@ extension RenderCore {
         let pipelinesBefore = unsafe driver.context.onDemandPipelineCount()
         let treeSnapshotNs = planned.treeSnapshotNs
         let submissionSerial = frameSerial
+        var recordedCopies: [RecordedFrameCopy] = []
         let result = unsafe driver.renderFrame(
             planned.frame,
             scanout: surface,
-            resolver: RenderCoreFrameResourceResolver(owner: self)
+            resolver: RenderCoreFrameResourceResolver(owner: self),
+            copying: copies.isEmpty
+                ? nil
+                : { composed in
+                    recordedCopies = unsafe self.drawFrameCopies(
+                        copies, from: composed, recorder: driver.recorder)
+                }
         ) { recording, acquiredSurfaceIDs in
             unsafe gpu.submit(
                 recording, into: target, surface: surface,
@@ -114,7 +135,12 @@ extension RenderCore {
         guard let result else {
             rollbackStagedShmUploads()
             driver.abandonSubmissionScope()
-            return false
+            // Nothing was submitted, so nothing reads the copies' surfaces.
+            if recordedCopies.isEmpty {
+                for copy in copies { copy.onEvent(.failed) }
+            }
+            for copy in recordedCopies { copy.onEvent(.failed) }
+            return nil
         }
         if result.submitted {
             commitStagedShmUploads(submissionSerial: frameSerial)
@@ -199,9 +225,17 @@ extension RenderCore {
         {
             _ = acceptGraphiteSubmission(submission)
         }
-        guard result.presented, result.submitted else { return false }
+        guard result.presented, result.submitted else {
+            if result.submitted {
+                abandonFrameCopies(recordedCopies, submittedAt: frameSerial)
+            } else {
+                if recordedCopies.isEmpty { for copy in copies { copy.onEvent(.failed) } }
+                for copy in recordedCopies { copy.onEvent(.failed) }
+            }
+            return nil
+        }
         lastSubmittedSerial = frameSerial
-        return true
+        return recordedCopies
     }
 
     /// Drain telemetry produced by actual frame records since the previous call.
@@ -243,6 +277,7 @@ extension RenderCore {
         var acknowledgedUnchanged = false
         for outputID in outputIDs {
             if !backend.isReadyToPresent(outputID) { continue }
+            let hasCopies = hasPendingFrameCopies(outputID)
             let targetResourceGeneration =
                 frameDriver?.imageResourceRevision(outputID: outputID) ?? 0
             let invalidation = outputPresentationLedger.invalidation(
@@ -257,14 +292,26 @@ extension RenderCore {
                 OutputPresentationLedger.shouldRenderOutput(
                     hasPendingDamage: invalidation.treeRevisionChanged,
                     forced: forced,
-                    wantsPresent: backend.wantsPresent(outputID),
+                    wantsPresent: backend.wantsPresent(outputID) || hasCopies,
                     needsInitialFrame: outputsNeedingInitialFrame.contains(outputID)
                 )
             else { continue }
+            // The frame rendered now takes the copies waiting for it.
+            let copies = takeFrameCopies(outputID)
             // Direct scanout: if a fullscreen client buffer can go straight onto the
             // primary plane, present it with no composition and skip the record pass.
             // Any miss falls through to compositing this output normally.
-            if backend.tryDirectScanout(outputID) {
+            if let scannedOut = backend.tryDirectScanout(outputID) {
+                scannedOutSurfaces[outputID] = scannedOut
+                if copies.isEmpty {
+                    // No composition or copy waits on the buffer's acquire:
+                    // the display waited on its own copy of it.
+                    gpu.discardPendingAcquire(forClientSurface: scannedOut)
+                } else {
+                    copyShownFrame(
+                        copies, outputID: outputID, scannedOut: scannedOut,
+                        event: .presented(scannedOutDirectly: true))
+                }
                 outputPresentationLedger.acknowledge(
                     outputID, treeRevision: targetRevision,
                     lockGeneration: targetLockGeneration,
@@ -276,7 +323,10 @@ extension RenderCore {
             guard
                 let planned = planFrame(
                     outputID: outputID, forceFullDamage: invalidation.forceFullDamage)
-            else { continue }
+            else {
+                restoreFrameCopies(copies, outputID: outputID)
+                continue
+            }
             // A revision that changed nothing this output shows (another
             // output's window drew) presents nothing here: the output keeps
             // its own pace. A present the backend asked for still happens.
@@ -284,6 +334,10 @@ extension RenderCore {
                 let driver = frameDriver, driver.drawsNothingNew(planned.frame)
             {
                 driver.adoptUnchangedFrame(planned.frame)
+                // The copies show what the output already shows.
+                copyShownFrame(
+                    copies, outputID: outputID, scannedOut: scannedOutSurfaces[outputID],
+                    event: .unchanged)
                 outputPresentationLedger.acknowledge(
                     outputID, treeRevision: targetRevision,
                     lockGeneration: targetLockGeneration,
@@ -295,14 +349,19 @@ extension RenderCore {
             // before acquiring it, so no frame presents clipped.
             backend.prepareTarget(outputID, contentRange: planned.contentRange)
             let acquireStarted = telemetryClock.now
-            guard let target = backend.acquireTarget(outputID) else { continue }
+            guard let target = backend.acquireTarget(outputID) else {
+                restoreFrameCopies(copies, outputID: outputID)
+                continue
+            }
             outputAcquisitionCount &+= 1
             Trace.plot(
                 "swift.nucleus.renderer.output_acquisitions",
                 outputAcquisitionCount)
             let acquireTargetNs = elapsedNanoseconds(acquireStarted, telemetryClock.now)
             let recordStarted = telemetryClock.now
-            guard recordFrame(planned, target: target) else {
+            guard let recordedCopies = recordFrame(planned, target: target, copies: copies)
+            else {
+                // The frame failed its copies.
                 // The acquire succeeded but the frame could not be recorded. Let the
                 // backend undo the acquire (WSI: consume the acquire semaphore +
                 // return the image via a blank present), so the next acquire does not
@@ -317,14 +376,23 @@ extension RenderCore {
             lastFrameTelemetry.backendFinalizeNs = elapsedNanoseconds(
                 finalizeStarted, telemetryClock.now)
             guard finalized else {
+                abandonFrameCopies(recordedCopies, submittedAt: frameSerial)
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
                 backend.discardAcquiredTarget(outputID)
                 continue
             }
             let presentStarted = telemetryClock.now
             let accepted = backend.present(outputID)
+            scannedOutSurfaces[outputID] = nil
             lastFrameTelemetry.backendPresentNs = elapsedNanoseconds(
                 presentStarted, telemetryClock.now)
+            // The copies hold a frame shown only when the backend accepted it.
+            if accepted {
+                for copy in recordedCopies { copy.onEvent(.presented(scannedOutDirectly: false)) }
+                submittedFrameCopies(recordedCopies, serial: frameSerial)
+            } else {
+                abandonFrameCopies(recordedCopies, submittedAt: frameSerial)
+            }
             if accepted {
                 frameDriver?.commitSubmittedSnapshot(output: outputID)
                 if let renderStarted = lastFrameRenderStarted {

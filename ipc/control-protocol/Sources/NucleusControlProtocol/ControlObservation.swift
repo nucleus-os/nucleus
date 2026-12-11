@@ -209,8 +209,10 @@ package struct ControlWatch: Codable, Equatable, Sendable {
 
 /// Where a capture's pixels come from.
 package enum ControlCaptureSource: String, Codable, Equatable, Sendable, CaseIterable {
-    /// The frame the compositor composites next, as screen capture clients
-    /// see it: the desktop as it was when the capture was asked for.
+    /// The output's next frame, as screen capture clients see it: the
+    /// desktop as it was when the capture was asked for, copied in that
+    /// frame's own GPU submission. A frame scanned out directly copies the
+    /// client buffer it showed.
     case composited
     /// What the display controller scanned out, from its writeback connector:
     /// planes and the hardware cursor included.
@@ -240,11 +242,19 @@ package struct ControlCapture: Codable, Equatable, Sendable {
     /// `XRGB8888` for writeback. Both lay each pixel out as blue, green, red,
     /// then alpha or padding.
     package var format: String
+    /// The presentation that showed the captured frame; nil when its flip's
+    /// time was unusable or the output had not presented yet.
+    package var presentation: ControlPresentation?
+    /// Whether the frame was a client buffer scanned out directly.
+    package var directScanout: Bool
 
     package init(
         output: OutputID, source: ControlCaptureSource, width: UInt32, height: UInt32,
-        stride: UInt32, format: String
+        stride: UInt32, format: String, presentation: ControlPresentation? = nil,
+        directScanout: Bool = false
     ) {
+        self.presentation = presentation
+        self.directScanout = directScanout
         self.output = output
         self.source = source
         self.width = width

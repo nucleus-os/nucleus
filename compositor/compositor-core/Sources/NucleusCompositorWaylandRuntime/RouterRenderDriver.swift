@@ -18,9 +18,11 @@ import WaylandServerDispatch
 @MainActor
 final class RouterRenderDriver {
     private let server: NucleusCompositorServer
+    private let frameCopies: FrameCopyScheduler
 
-    init(server: NucleusCompositorServer) {
+    init(server: NucleusCompositorServer, frameCopies: FrameCopyScheduler) {
         self.server = server
+        self.frameCopies = frameCopies
     }
 }
 
@@ -216,48 +218,37 @@ extension RouterRenderDriver: ScreencopyDelegate {
         return (projectedStart, projectedLength)
     }
 
-    func screencopyRequestFrame(output: WlOutput?) {
-        let outputID = output?.outputId ?? 0
-        RenderBridge.requestFrame(
-            server: server,
-            outputId: outputID, reason: .screencopy)
-    }
-
     func screencopyCapture(
         output: WlOutput?, configuration: ScreencopyConfiguration,
         overlayCursor: Bool,
         buffer: WaylandResourceReference<WlBufferServer>,
         withDamage _: Bool,
-        preferRegionReadback: Bool,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
         guard let id = output?.outputId, id != 0 else { return nil }
         return captureImpl(
             outputId: id, configuration: configuration,
             overlayCursor: overlayCursor,
-            preferRegionReadback: preferRegionReadback,
             buffer: buffer,
             completion: completion)
     }
 
     func screencopyCancelCapture(_ requestID: UInt64) {
-        server.renderService?
-            .cancelCapture(requestID)
+        frameCopies.cancel(requestID)
     }
 
-    /// Resolve the client wl_buffer (shm via libwayland, dmabuf via the router's
-    /// DmabufBuffer) and copy the accumulator region into it. A nil region captures
-    /// the whole output. Runs on the main actor (libwayland resource access).
+    /// Copy the output's next frame into the client's wl_buffer: a DMA-BUF in
+    /// the frame's own GPU submission, or `wl_shm` from the GPU's readback on
+    /// the main actor, under libwayland's access guard. A nil region copies
+    /// the whole output.
     private func captureImpl(
         outputId: UInt64,
         configuration: ScreencopyConfiguration,
         overlayCursor: Bool,
-        preferRegionReadback: Bool,
         buffer: WaylandResourceReference<WlBufferServer>,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
-        guard buffer.isLive else { return nil }
-        guard
+        guard buffer.isLive,
             let currentParams = RenderBridge.screencopyParams(
                 server: server,
                 outputId: outputId)
@@ -279,199 +270,99 @@ extension RouterRenderDriver: ScreencopyDelegate {
                 currentParams.height == configuration.params.height
             else { return nil }
         }
-
-        // dmabuf target: blit the composited frame straight into the client buffer on the
-        // GPU (no CPU round-trip), sampling either the whole accumulator or the
-        // requested clipped source region into the client-sized target.
-        if let dmabuf = buffer.retainedSemanticOwner(
-            as: DmabufBuffer.self)
-        {
-            let attrs = dmabuf.attrs
-            let sourceRegion = configuration.sourceRegion.map {
-                RenderCaptureRegion(
-                    x: $0.x, y: $0.y,
-                    width: $0.width, height: $0.height)
-            }
-            guard !attrs.planes.isEmpty else { return nil }
-            return self.server.renderService?.beginCaptureOutput(
-                to: Self.renderDmabufCapture(
-                    outputID: outputId,
-                    attrs: attrs,
-                    sourceRegion: sourceRegion,
-                    overlaysCursor: overlayCursor)
-            ) { succeeded in
-                completion(succeeded ? Self.captureResult() : .failed)
+        let sourceRegion = configuration.sourceRegion.map {
+            RenderCaptureRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
+        }
+        let cursor = overlayCursor ? Self.cursor(server: server, outputId: outputId) : nil
+        let width = configuration.params.width
+        let height = configuration.params.height
+        if let dmabuf = buffer.retainedSemanticOwner(as: DmabufBuffer.self) {
+            guard !dmabuf.attrs.planes.isEmpty else { return nil }
+            return frameCopies.copy(
+                RenderFrameCopy(
+                    outputID: outputId, sourceRegion: sourceRegion, width: width,
+                    height: height,
+                    destination: .dmabuf(Self.renderDmabufDestination(dmabuf.attrs)),
+                    cursor: cursor)
+            ) { delivered in
+                completion(delivered.map(Self.captureResult) ?? .failed)
             }
         }
-
-        // SHM target: read the composited frame back (whole output, BGRA8888 = the wl_shm
-        // XRGB8888 byte order — the block forces composition so this is current content),
-        // then copy the requested region into the client buffer.
         guard buffer.shmMetadata != nil else { return nil }
-        let sourceRegion =
-            preferRegionReadback
-            ? configuration.sourceRegion.map {
-                RenderCaptureRegion(
-                    x: $0.x, y: $0.y,
-                    width: $0.width, height: $0.height)
-            }
-            : nil
-        let server = self.server
-        return server.renderService?.beginCaptureOutput(
-            outputID: outputId,
-            sourceRegion: sourceRegion
-        ) { capture in
-            guard var capture else {
-                completion(.failed)
-                return
-            }
-            if overlayCursor {
-                Self.compositeCursor(
-                    server: server,
-                    into: &capture.pixels,
-                    outputId: outputId,
-                    width: capture.width,
-                    height: capture.height,
-                    captureOriginX: capture.originX,
-                    captureOriginY: capture.originY)
-            }
-            let copied = Self.copyCapture(
-                capture,
-                configuration: configuration,
-                toShmResource: buffer)
-            completion(copied ? Self.captureResult() : .failed)
+        return frameCopies.copy(
+            RenderFrameCopy(
+                outputID: outputId, sourceRegion: sourceRegion, width: width, height: height,
+                destination: .pixels, cursor: cursor)
+        ) { delivered in
+            guard let delivered, let pixels = delivered.pixels,
+                Self.write(pixels, toShmResource: buffer)
+            else { return completion(.failed) }
+            completion(Self.captureResult(delivered))
         }
     }
 
-    private static func copyCapture(
-        _ capture: RenderPixelCapture,
-        configuration: ScreencopyConfiguration,
+    /// Write a copy's rows into a `wl_shm` buffer of the same size.
+    private static func write(
+        _ pixels: any RenderFrameCopyPixels,
         toShmResource buffer: WaylandResourceReference<WlBufferServer>
     ) -> Bool {
-        let outW = capture.width
-        let outH = capture.height
-        let pixelCount = outW.multipliedReportingOverflow(by: outH)
-        let byteCount = pixelCount.partialValue.multipliedReportingOverflow(by: 4)
-        guard outW > 0,
-            outH > 0,
-            !pixelCount.overflow,
-            !byteCount.overflow,
-            capture.pixels.count >= byteCount.partialValue
-        else { return false }
-
-        guard let copyWidth = Int(exactly: configuration.params.width),
-            let copyHeight = Int(exactly: configuration.params.height)
-        else { return false }
-        let sourceRegion =
-            configuration.sourceRegion
-            ?? WlRect(
-                x: 0, y: 0,
-                width: Int32(clamping: outW),
-                height: Int32(clamping: outH))
-        let rx = Int(sourceRegion.x) - capture.originX
-        let ry = Int(sourceRegion.y) - capture.originY
-        guard rx >= 0,
-            ry >= 0,
-            Int(sourceRegion.width) == copyWidth,
-            Int(sourceRegion.height) == copyHeight,
-            rx <= outW - copyWidth,
-            ry <= outH - copyHeight
-        else { return false }
-
-        return
-            (try? buffer.withMutableShmBytes { metadata, destination in
-                guard copyWidth == metadata.width,
-                    copyHeight == metadata.height,
-                    copyWidth > 0,
-                    copyHeight > 0,
-                    metadata.stride >= copyWidth * 4
-                else { return false }
-                let rowBytes = copyWidth * 4
-                return destination.copyRows(
-                    from: capture.pixels,
-                    sourceOffset: (ry * outW + rx) * 4,
-                    sourceStride: outW * 4,
-                    destinationStride: metadata.stride,
-                    rowBytes: rowBytes,
-                    rowCount: copyHeight)
-            }) ?? false
+        (try? buffer.withMutableShmBytes { metadata, destination in
+            guard metadata.width == pixels.width, metadata.height == pixels.height else {
+                return false
+            }
+            return unsafe destination.withUnsafeMutableBytes { bytes in
+                unsafe pixels.copy(into: bytes, stride: metadata.stride)
+            }
+        }) ?? false
     }
 
-    /// Translate a Wayland-owned destination buffer into the neutral capture
-    /// request without losing plane order or confusing crop and cursor fields.
-    static func renderDmabufCapture(
-        outputID: UInt64,
-        attrs: DmabufAttrs,
-        sourceRegion: RenderCaptureRegion?,
-        overlaysCursor: Bool
-    ) -> RenderDmabufCapture {
-        RenderDmabufCapture(
-            outputID: outputID,
-            width: UInt32(bitPattern: attrs.width),
-            height: UInt32(bitPattern: attrs.height),
+    /// A client DMA-BUF as a frame copy's destination, planes in order.
+    static func renderDmabufDestination(_ attrs: DmabufAttrs) -> RenderDmabufDestination {
+        RenderDmabufDestination(
             drmFormat: attrs.format,
             modifier: attrs.modifier,
             planes: attrs.planes.map { plane in
                 plane.withBorrowedDescriptor {
-                    RenderDmabufPlane(
-                        fd: $0.rawValue,
-                        offset: plane.offset,
-                        stride: plane.stride)
+                    RenderDmabufPlane(fd: $0.rawValue, offset: plane.offset, stride: plane.stride)
                 }
-            },
-            sourceRegion: sourceRegion,
-            overlaysCursor: overlaysCursor)
+            })
     }
 
-    private static func compositeCursor(
-        server: NucleusCompositorServer,
-        into pixels: inout [UInt8], outputId: UInt64, width: Int, height: Int,
-        captureOriginX: Int, captureOriginY: Int
-    ) {
-        guard let output = server.layout.display(id: outputId) else { return }
+    /// The cursor as `outputId` shows it, in output pixels; nil when it has
+    /// no image or the output is unknown.
+    private static func cursor(
+        server: NucleusCompositorServer, outputId: UInt64
+    ) -> RenderCaptureCursor? {
+        guard let output = server.layout.display(id: outputId) else { return nil }
         let cursor = server.cursor
-        let cw = Int(cursor.width)
-        let ch = Int(cursor.height)
-        guard cw > 0, ch > 0, cursor.pixels.count >= cw * ch * 4 else { return }
-        let scale = output.fractionalScale
-        let originX =
-            Int(((server.events.cursorX - output.logicalRect.x) * scale).rounded())
-            - Int(cursor.hotSpotX) - captureOriginX
-        let originY =
-            Int(((server.events.cursorY - output.logicalRect.y) * scale).rounded())
-            - Int(cursor.hotSpotY) - captureOriginY
-        for cy in 0..<ch {
-            let dy = originY + cy
-            guard dy >= 0, dy < height else { continue }
-            for cx in 0..<cw {
-                let dx = originX + cx
-                guard dx >= 0, dx < width else { continue }
-                let si = (cy * cw + cx) * 4
-                let di = (dy * width + dx) * 4
-                let a = UInt32(cursor.pixels[si + 3])
-                if a == 0 { continue }
-                let inv = 255 - a
-                for channel in 0..<3 {
-                    let source = UInt32(cursor.pixels[si + channel])
-                    let destination = UInt32(pixels[di + channel])
-                    // Wayland ARGB8888 cursor pixels are premultiplied.
-                    pixels[di + channel] = UInt8(min(255, source + (destination * inv + 127) / 255))
-                }
-                pixels[di + 3] = 255
-            }
+        let width = Int(cursor.width)
+        let height = Int(cursor.height)
+        guard width > 0, height > 0, cursor.pixels.count >= width * height * 4 else {
+            return nil
         }
+        let scale = output.fractionalScale
+        let x =
+            Int32(((server.events.cursorX - output.logicalRect.x) * scale).rounded())
+            - Int32(cursor.hotSpotX)
+        let y =
+            Int32(((server.events.cursorY - output.logicalRect.y) * scale).rounded())
+            - Int32(cursor.hotSpotY)
+        return RenderCaptureCursor(
+            pixels: Array(cursor.pixels.prefix(width * height * 4)), width: Int32(width),
+            height: Int32(height), x: x, y: y)
     }
 
-    /// A successful capture's result with a monotonic timestamp. Top-down readback, so
-    /// no y_invert flag.
-    private static func captureResult() -> ScreencopyResult {
-        let now = LinuxMonotonicClock.nowNanoseconds()
-        let sec = now / 1_000_000_000
+    /// A finished copy's result, stamped with the presentation that showed
+    /// its frame, or the time now when that presentation had no usable time.
+    /// Top-down rows, so no y_invert flag.
+    private static func captureResult(_ delivered: DeliveredFrameCopy) -> ScreencopyResult {
+        let ns = delivered.presentation?.presentationNs ?? LinuxMonotonicClock.nowNanoseconds()
+        let sec = ns / 1_000_000_000
         return ScreencopyResult(
             ok: true,
             tvSecHi: UInt32(truncatingIfNeeded: sec >> 32),
             tvSecLo: UInt32(truncatingIfNeeded: sec),
-            tvNsec: UInt32(truncatingIfNeeded: now % 1_000_000_000),
+            tvNsec: UInt32(truncatingIfNeeded: ns % 1_000_000_000),
             flags: 0)
     }
 }

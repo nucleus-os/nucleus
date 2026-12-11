@@ -141,53 +141,110 @@ package struct RenderCaptureRegion: Equatable, Sendable {
     }
 }
 
-package struct RenderDmabufCapture: Equatable, Sendable {
-    package let outputID: UInt64
-    package let width: UInt32
-    package let height: UInt32
+/// A client DMA-BUF a frame copy draws into.
+package struct RenderDmabufDestination: Equatable, Sendable {
     package let drmFormat: UInt32
     package let modifier: UInt64
     package let planes: [RenderDmabufPlane]
-    package let sourceRegion: RenderCaptureRegion?
-    package let overlaysCursor: Bool
 
-    package init(
-        outputID: UInt64,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        modifier: UInt64,
-        planes: [RenderDmabufPlane],
-        sourceRegion: RenderCaptureRegion? = nil,
-        overlaysCursor: Bool = false
-    ) {
-        self.outputID = outputID
-        self.width = width
-        self.height = height
+    package init(drmFormat: UInt32, modifier: UInt64, planes: [RenderDmabufPlane]) {
         self.drmFormat = drmFormat
         self.modifier = modifier
         self.planes = planes
-        self.sourceRegion = sourceRegion
-        self.overlaysCursor = overlaysCursor
     }
 }
 
+/// Where a frame copy puts its BGRA pixels.
+package enum RenderFrameCopyDestination: Equatable, Sendable {
+    /// A client DMA-BUF the frame's submission draws the copy into.
+    case dmabuf(RenderDmabufDestination)
+    /// Shared memory at `offset` in `fd`, rows `stride` bytes apart, which a
+    /// worker writes once the GPU finishes. The renderer maps it for the
+    /// copy's life; the caller keeps `fd`.
+    case memory(fd: Int32, offset: Int, stride: Int)
+    /// Rows the copy hands over on completion, for memory only the main
+    /// actor may write.
+    case pixels
+}
+
+/// A cursor image drawn into a frame copy.
+package struct RenderCaptureCursor: Equatable, Sendable {
+    /// Premultiplied ARGB8888 pixels: blue, green, red, alpha bytes.
+    package let pixels: [UInt8]
+    package let width: Int32
+    package let height: Int32
+    /// The image's top-left corner in output pixels.
+    package let x: Int32
+    package let y: Int32
+
+    package init(pixels: [UInt8], width: Int32, height: Int32, x: Int32, y: Int32) {
+        self.pixels = pixels
+        self.width = width
+        self.height = height
+        self.x = x
+        self.y = y
+    }
+}
+
+/// A copy of an output's next frame, scaled on the GPU to `width`×`height`.
+package struct RenderFrameCopy: Equatable, Sendable {
+    package let outputID: UInt64
+    /// The output pixels the copy shows; nil for the whole output.
+    package let sourceRegion: RenderCaptureRegion?
+    package let width: UInt32
+    package let height: UInt32
+    package let destination: RenderFrameCopyDestination
+    /// The cursor drawn into the copy; nil for none.
+    package let cursor: RenderCaptureCursor?
+
+    package init(
+        outputID: UInt64, sourceRegion: RenderCaptureRegion? = nil, width: UInt32,
+        height: UInt32, destination: RenderFrameCopyDestination,
+        cursor: RenderCaptureCursor? = nil
+    ) {
+        self.outputID = outputID
+        self.sourceRegion = sourceRegion
+        self.width = width
+        self.height = height
+        self.destination = destination
+        self.cursor = cursor
+    }
+}
+
+/// A finished frame copy's BGRA rows, premultiplied.
+@MainActor
+package protocol RenderFrameCopyPixels: AnyObject {
+    var width: Int { get }
+    var height: Int { get }
+    /// Copy the rows into `destination`, `stride` bytes apart. False when
+    /// they do not fit.
+    func copy(into destination: UnsafeMutableRawBufferPointer, stride: Int) -> Bool
+}
+
+/// What became of a frame copy: how its frame showed, then `copied` or
+/// `failed`; or `failed` alone.
+@MainActor
+package enum RenderFrameCopyEvent {
+    /// The copy holds a frame the backend accepted; the output's next
+    /// submission report names it.
+    case presented(directScanout: Bool)
+    /// The copy holds what the output already showed.
+    case unchanged
+    /// The copy's pixels are in place; for a `.pixels` destination, these.
+    case copied((any RenderFrameCopyPixels)?)
+    case failed
+}
+
+/// Pixels read back from a client texture.
 package struct RenderPixelCapture: Equatable, Sendable {
     package var pixels: [UInt8]
     package let width: Int
     package let height: Int
-    package let originX: Int
-    package let originY: Int
 
-    package init(
-        pixels: [UInt8], width: Int, height: Int,
-        originX: Int = 0, originY: Int = 0
-    ) {
+    package init(pixels: [UInt8], width: Int, height: Int) {
         self.pixels = pixels
         self.width = width
         self.height = height
-        self.originX = originX
-        self.originY = originY
     }
 }
 
@@ -257,21 +314,20 @@ package protocol CompositorRenderService: AnyObject {
     /// committed with it is still read, by composition or by scanout.
     func holdsRelease(_ release: RenderSyncPoint) -> Bool
 
+    /// Copy `copy.outputID`'s next frame, which renders for it even when
+    /// nothing on the output changed. `onEvent` is never called from this
+    /// call. Returns the copy's id, or nil when the copy is refused.
     @discardableResult
-    func beginCaptureOutput(
-        outputID: UInt64,
-        sourceRegion: RenderCaptureRegion?,
-        completion: @escaping @MainActor (RenderPixelCapture?) -> Void
+    func requestFrameCopy(
+        _ copy: RenderFrameCopy,
+        onEvent: @escaping @MainActor (RenderFrameCopyEvent) -> Void
     ) -> UInt64?
+    /// Stop `id`'s events; work already submitted for it still completes.
+    func cancelFrameCopy(_ id: UInt64)
     @discardableResult
     func beginReadSurface(
         iosurfaceID: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
-    ) -> UInt64?
-    @discardableResult
-    func beginCaptureOutput(
-        to request: RenderDmabufCapture,
-        completion: @escaping @MainActor (Bool) -> Void
     ) -> UInt64?
     var hasPendingCaptureWork: Bool { get }
     var capturePollDelay: UInt64? { get }

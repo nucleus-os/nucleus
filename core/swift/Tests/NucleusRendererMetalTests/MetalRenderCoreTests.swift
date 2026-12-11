@@ -91,25 +91,60 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         #expect(!core.renderReady(backend: presenter))
     }
 
-    @Test func theCompositedAccumulatorReadsBackThroughGraphite() throws {
+    /// A frame copy asked for before a pass is taken by that pass's frame and
+    /// holds its pixels; one asked for when nothing changes copies what the
+    /// output shows.
+    @Test func aFrameCopyHoldsTheFrameThatTookIt() throws {
         try commitSolidAndRoundedRect()
-        try #require(core.renderReady(backend: presenter))
+        let presented = try copyFrame {
+            try #require(core.renderReady(backend: presenter))
+        }
+        #expect(presented.events == ["presented"])
+        let unchanged = try copyFrame {
+            #expect(!core.renderReady(backend: presenter))
+        }
+        #expect(unchanged.events == ["unchanged"])
+        for pixels in [presented.pixels, unchanged.pixels] {
+            #expect(pixels.width == Self.size && pixels.height == Self.size)
+            let offset = (32 * Self.size + 32) * 4
+            #expect(Array(pixels.pixels[offset..<offset + 4]) == [0, 0, 255, 255])
+        }
+    }
 
+    /// Ask for a copy of the output's next frame, run `pass`, and wait for
+    /// the copy: the events before it and its pixels.
+    private func copyFrame(
+        _ pass: () throws -> Void
+    ) throws -> (events: [String], pixels: RenderCorePixelCapture) {
+        var events: [String] = []
         var capture: RenderCorePixelCapture?
         var completed = false
         try #require(
-            core.beginCaptureOutputBGRA(outputID: Self.outputID) {
-                capture = $0
-                completed = true
+            core.requestFrameCopy(
+                FrameCopyRequest(
+                    outputID: Self.outputID, width: Int32(Self.size), height: Int32(Self.size),
+                    destination: .pixels)
+            ) { event in
+                switch event {
+                case .presented: events.append("presented")
+                case .unchanged: events.append("unchanged")
+                case .copied(let pixels):
+                    capture = pixels.flatMap { pixels in
+                        pixels.bytes().map {
+                            RenderCorePixelCapture(
+                                pixels: $0, width: pixels.width, height: pixels.height)
+                        }
+                    }
+                    completed = true
+                case .failed: completed = true
+                }
             } != nil)
+        try pass()
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !completed, ContinuousClock.now < deadline {
             core.pollCaptureWork()
         }
-        let pixels = try #require(capture)
-        #expect(pixels.width == Self.size && pixels.height == Self.size)
-        let offset = (32 * Self.size + 32) * 4
-        #expect(Array(pixels.pixels[offset..<offset + 4]) == [0, 0, 255, 255])
+        return (events, try #require(capture))
     }
 
     /// The presented target holds what the scene draws: 8-bit sRGB for sRGB
