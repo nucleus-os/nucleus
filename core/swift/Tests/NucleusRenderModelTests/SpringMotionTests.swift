@@ -47,17 +47,32 @@ import Testing
         }
     }
 
+    /// The displacement and the travel the velocity still carries.
+    private func reach(_ motion: SpringMotion, at t: Double) -> Double {
+        let state = motion.state(displacement: -100, velocity: 250, at: t)
+        return max(abs(state.displacement), abs(state.velocity) / 10)
+    }
+
     @Test(arguments: [2.0, 20.0, 40.0, 90.0])
     func aSettledSpringStaysWithinItsThreshold(damping: Double) {
+        // Stiffness 100 and mass 1: a natural frequency of 10 per second.
         let motion = SpringMotion(mass: 1, stiffness: 100, damping: Float(damping))
         let settle = motion.settlingDuration(displacement: -100, velocity: 250, threshold: 0.01)
         #expect(settle.isFinite && settle > 0)
         var t = settle
         while t < settle + 2 {
-            let state = motion.state(displacement: -100, velocity: 250, at: t)
-            #expect(abs(state.displacement) <= 0.01 && abs(state.velocity) <= 0.01, "at \(t)")
+            #expect(reach(motion, at: t) <= 0.01, "at \(t)")
             t += 0.003
         }
+    }
+
+    /// A spring rests once nothing is left to see: a window's motion ends
+    /// with its last visible frame, not refreshes later.
+    @Test(arguments: [20.0, 40.0, 90.0])
+    func aSpringThatStopsMovingRestsWithinARefresh(damping: Double) {
+        let motion = SpringMotion(mass: 1, stiffness: 100, damping: Float(damping))
+        let settle = motion.settlingDuration(displacement: -100, velocity: 250, threshold: 0.01)
+        #expect(reach(motion, at: settle - 1.0 / 120) > 0.01)
     }
 
     private func store() -> RetainedTreeStore {

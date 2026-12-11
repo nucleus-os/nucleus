@@ -210,8 +210,11 @@ package struct SpringMotion: Equatable, Sendable {
         return (c1 * e1 + c2 * e2, c1 * r1 * e1 + c2 * r2 * e2)
     }
 
-    /// Seconds after which displacement and velocity stay within
-    /// `threshold`: the time a monotone bound on both falls below it.
+    /// Seconds after which displacement stays within `threshold` and so
+    /// does the travel the velocity still carries, velocity over the natural
+    /// frequency: the time a monotone bound on both falls below it. Velocity
+    /// is per second, so comparing it to a distance directly would hold a
+    /// spring in motion for a natural period after it visibly rests.
     /// Undamped motion never settles.
     package func settlingDuration(
         displacement x0: Double, velocity v0: Double, threshold: Double
@@ -229,7 +232,7 @@ package struct SpringMotion: Equatable, Sendable {
                 let decay = exp(-w0 * t)
                 return max(
                     (abs(x0) + abs(b) * t) * decay,
-                    (abs(b) + w0 * (abs(x0) + abs(b) * t)) * decay)
+                    (abs(b) / w0 + abs(x0) + abs(b) * t) * decay)
             }
             start = 1 / w0
         } else if zeta < 1 {
@@ -239,7 +242,7 @@ package struct SpringMotion: Equatable, Sendable {
             let displacementAmplitude = (a * a + b * b).squareRoot()
             let p = b * wd - zeta * w0 * a
             let q = a * wd + zeta * w0 * b
-            let velocityAmplitude = (p * p + q * q).squareRoot()
+            let velocityAmplitude = (p * p + q * q).squareRoot() / w0
             let amplitude = max(displacementAmplitude, velocityAmplitude)
             guard amplitude > threshold else { return 0 }
             return log(amplitude / threshold) / (zeta * w0)
@@ -254,7 +257,7 @@ package struct SpringMotion: Equatable, Sendable {
                 let e2 = exp(r2 * t)
                 return max(
                     abs(c1) * e1 + abs(c2) * e2,
-                    abs(c1 * r1) * e1 + abs(c2 * r2) * e2)
+                    (abs(c1 * r1) * e1 + abs(c2 * r2) * e2) / w0)
             }
         }
         guard bound(start) > threshold else {
