@@ -14,6 +14,11 @@
 // waits for its answer with no timeout, so the window never shows content
 // stretched off its size, and a commit answering an older step applies that
 // step, so a client a configure behind the pointer still resizes with it.
+//
+// The commit that answers a waiting entry is held in its surface's content
+// queue until the latch that applies the entry's transaction, which applies
+// it first: the client's content for the new size and the window's new frame
+// change in the same scene publication, never one before the other.
 
 import Glibc
 internal import NucleusCompositorServer
@@ -75,6 +80,53 @@ final class WindowTransactions {
         /// Whether the client's content for the new frame has landed, so a
         /// snapshot covering the old content dissolves into it.
         let contentLanded: Bool
+    }
+
+    /// Whether a commit acknowledging `ackedSerial` (xdg) or at `x11Size`
+    /// (Xwayland) answers an entry of `windowID` that waits for it, so its
+    /// surface holds it until the latch that applies the entry.
+    func answersWaitingEntry(
+        _ windowID: WindowID, ackedSerial: UInt32?, x11Size: (UInt32, UInt32)?
+    ) -> Bool {
+        let answers = Self.answers(ackedSerial: ackedSerial, x11Size: x11Size)
+        if ([open] + sealed).contains(where: { transaction in
+            transaction.entries[windowID].map { answers($0.wait) } ?? false
+        }) {
+            return true
+        }
+        return supersededSteps[windowID]?.contains { answers($0.wait) } ?? false
+    }
+
+    /// Whether the latch at `nowNs` applies the entry a held commit of
+    /// `windowID` answers: every other entry of its transaction is answered,
+    /// holds its answer too, or is past its timeout. An answer to a superseded
+    /// step of an interactive resize applies at any latch.
+    func appliesHeldAnswer(
+        _ windowID: WindowID, ackedSerial: UInt32?, x11Size: (UInt32, UInt32)?,
+        nowNs: UInt64, held: (WindowID) -> Bool
+    ) -> Bool {
+        let answers = Self.answers(ackedSerial: ackedSerial, x11Size: x11Size)
+        for transaction in [open] + sealed {
+            guard let entry = transaction.entries[windowID], answers(entry.wait) else { continue }
+            return transaction.entries.values.allSatisfy { other in
+                other.windowID == windowID || other.wait == .none
+                    || other.deadlineNs.map { nowNs >= $0 } ?? false || held(other.windowID)
+            }
+        }
+        return supersededSteps[windowID]?.contains { answers($0.wait) } ?? false
+    }
+
+    private static func answers(
+        ackedSerial: UInt32?, x11Size: (UInt32, UInt32)?
+    ) -> (Wait) -> Bool {
+        { wait in
+            switch wait {
+            case .none: false
+            case .configure(let serial): ackedSerial.map { $0 >= serial } ?? false
+            case .x11(let width, let height):
+                x11Size.map { $0.0 == width && $0.1 == height } ?? false
+            }
+        }
     }
 
     /// How a client's commit relates to the transactions.
@@ -202,14 +254,7 @@ final class WindowTransactions {
         _ windowID: WindowID, ackedSerial: UInt32?, x11Size: (UInt32, UInt32)?,
         frameSize: RenderSize
     ) -> Answer {
-        func answers(_ wait: Wait) -> Bool {
-            switch wait {
-            case .none: false
-            case .configure(let serial): ackedSerial.map { $0 >= serial } ?? false
-            case .x11(let width, let height):
-                x11Size.map { $0.0 == width && $0.1 == height } ?? false
-            }
-        }
+        let answers = Self.answers(ackedSerial: ackedSerial, x11Size: x11Size)
         if let awaiting = awaitingContent[windowID], answers(awaiting.wait) {
             awaitingContent[windowID] = nil
             if !hasEntry(windowID) { return .landedLate }

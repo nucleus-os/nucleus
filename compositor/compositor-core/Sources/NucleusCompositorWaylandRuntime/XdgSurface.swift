@@ -346,6 +346,12 @@ extension SurfaceRoleState {
         if case .xdgSurface(let state) = self { return state }
         return nil
     }
+
+    /// The configure an xdg_surface update acknowledges, if it acknowledges
+    /// one.
+    var acknowledgedConfigureSerial: UInt32? {
+        xdgSurface?.acknowledgement?.serial.rawValue
+    }
 }
 
 // MARK: - xdg_toplevel

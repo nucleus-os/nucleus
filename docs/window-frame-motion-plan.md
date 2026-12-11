@@ -1,6 +1,6 @@
 # Window frame motion plan
 
-Status: active. Phase 1 is complete; Phase 2 is next.
+Status: active. Phases 1 and 2 are complete; Phase 3 is next.
 
 ## Invariant
 
@@ -24,11 +24,6 @@ changed it.
   animations disagreeing: the texture that snapped while the shadow eased
   (f21481bc), the doubled texture, the frozen resize (bf48f2a6), and the flash
   of kitty's content at its end position as a tile begins.
-- **Content applies before its frame.** A commit from a client without FIFO or
-  commit timing applies when it arrives. The commit answering a resize
-  therefore puts the new buffer in the scene at the old frame; the window's
-  frame changes later, at the output's latch. Only the resize snapshot, drawn
-  above the backing, hides the gap, and a translucent window shows it.
 - **Edge-triggered frame demand.** Outputs are asked for frames when events
   arrive. A frame that changed nothing on screen produced no event, so a
   motion's last spring steps slept until an unrelated commit, up to half a
@@ -68,20 +63,25 @@ still scene built at the resolved values.
 
 ## Phase 2: The answering commit applies with its frame
 
-- A commit that acknowledges a configure belonging to a waiting layout
-  transaction is held in the surface's content queue, blocked by that
-  transaction. The latch that applies the transaction applies the held update
-  first, in the same scene publication. An Xwayland commit at the requested
-  size and the answer to a step of an interactive resize are held the same way.
-- A transaction that reaches its timeout applies with the content the window
-  has; its late answer applies at the first latch after it arrives.
-- Every other commit applies as before: at once, unless a FIFO barrier or a
-  commit timer holds it.
+Complete. A commit that answers a waiting layout transaction, a toplevel's
+acknowledging the configure the transaction sent or an Xwayland window's
+buffer at the size it asked the X client for, waits in its surface's content
+queue. It is ready only at a latch that applies its transaction: every other
+entry of the transaction is answered, holds its answer too, or is past its
+timeout. That latch applies the held commits first and then the transaction,
+in one scene publication. A held answer wakes the outputs once its
+transaction can apply; a waiting transaction's timeout arms the latch as
+before, and a held answer to a superseded interactive-resize step applies at
+any latch. Every other commit applies as before: at once, unless a FIFO
+barrier or a commit timer holds it.
 
-Gate: fixture tests in which a client answers a resize between two frames, an
-opaque one and a translucent one, never publish a scene holding the new buffer
-with the old frame, nor the new frame with the old buffer once the answer
-arrived.
+Gate evidence: the gpu-drm lane's
+`gpuDRM_theAnsweringCommitAppliesWithItsFrame`, for an opaque and a
+translucent client, answers a resizing tile between two frames: until the
+next latch neither the window's frame nor its committed content changes, and
+that latch changes both. It fails with the hold removed. The motion,
+timeout, late-answer, interactive-resize, and kitty suites pass on the
+gpu-drm lane and the KMS tier.
 
 ## Phase 3: Frame demand from state
 

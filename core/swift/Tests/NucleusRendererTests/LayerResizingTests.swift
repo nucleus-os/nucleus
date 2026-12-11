@@ -189,7 +189,9 @@ import Testing
     @Test func everyChildStaysOnTheRootsFrameThroughASpring() {
         let start = Rect(x: 100, y: 80, w: 800, h: 600)
         let store = store(root: start)
-        #expect(drawn(store)[Node.buffer]?.isClose(to: Self.expected(root: start)[Node.buffer]!) == true)
+        #expect(
+            drawn(store)[Node.buffer]?.isClose(to: Self.expected(root: start)[Node.buffer]!) == true
+        )
 
         spring(store, id: 1, to: Rect(x: 1000, y: 80, w: 600, h: 1200))
         let moving = expectChildrenFollow(store, from: 1.0, through: 2.0)

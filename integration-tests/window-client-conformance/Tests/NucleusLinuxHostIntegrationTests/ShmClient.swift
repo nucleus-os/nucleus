@@ -5,6 +5,7 @@ import NucleusWindowClientContracts
 import NucleusWindowClientWayland
 import Testing
 import WaylandClientDispatch
+import WaylandProtocolTypes
 
 enum ShmClientFailure: Error { case mapping }
 
@@ -35,11 +36,12 @@ enum ShmClientFailure: Error { case mapping }
                 title: title, applicationID: "dev.nucleus.\(title)"))
     }
 
-    /// Fill a `width` × `height` XRGB8888 buffer with `color` (BGRA bytes),
-    /// attach it at `logicalWidth` × `logicalHeight`, and commit.
+    /// Fill a `width` × `height` buffer of `format` (XRGB8888, or ARGB8888
+    /// for a translucent one) with `color` (BGRA bytes), attach it at
+    /// `logicalWidth` × `logicalHeight`, and commit.
     func present(
         width: Int32, height: Int32, logicalWidth: Int32, logicalHeight: Int32,
-        color: [UInt8]
+        color: [UInt8], format: WlShmFormat = .xrgb8888
     ) throws {
         let shm = try #require(connection.shm)
         let stride = width * 4
@@ -59,7 +61,7 @@ enum ShmClientFailure: Error { case mapping }
         let pool = try shm.createPool(
             fd: WaylandClientOwnedFileDescriptor(descriptor), size: Int32(size))
         let buffer = try pool.createBuffer(
-            offset: 0, width: width, height: height, stride: stride, format: .xrgb8888)
+            offset: 0, width: width, height: height, stride: stride, format: format)
         self.pool = pool
         self.buffer = buffer
         try window.setDestinationSize(width: logicalWidth, height: logicalHeight)

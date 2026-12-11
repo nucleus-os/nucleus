@@ -7,6 +7,8 @@ import NucleusCompositorWindowScene
 import NucleusRenderServerTestSupport
 import NucleusRenderer
 import Testing
+import WaylandClientDispatch
+import WaylandProtocolTypes
 
 /// Window layout changes as a session shows them: a tile is a layout
 /// transaction that lands at an output's latch, and the window eases to its
@@ -90,11 +92,13 @@ struct WindowMotionTests {
     private static let answerColor: [UInt8] = [0xE0, 0x30, 0x50, 0xFF]
 
     /// Present a buffer at the size of the latest configure.
-    private func answer(_ scene: Scene, color: [UInt8] = Self.color) throws {
+    private func answer(
+        _ scene: Scene, color: [UInt8] = Self.color, format: WlShmFormat = .xrgb8888
+    ) throws {
         let size = try #require(scene.configured())
         try scene.client.present(
             width: size.width, height: size.height, logicalWidth: size.width,
-            logicalHeight: size.height, color: color)
+            logicalHeight: size.height, color: color, format: format)
         scene.client.pump(scene.fixture)
     }
 
@@ -164,6 +168,38 @@ struct WindowMotionTests {
         settle(scene)
         #expect(!author(scene).isAnimating(surfaceID: scene.surfaceID))
         #expect(liveSnapshots(scene) == 0)
+    }
+
+    /// The commit answering a resize applies with the frame that asked for
+    /// it, for an opaque client and a translucent one, whose content no
+    /// snapshot hides: between the answer and the next latch neither the
+    /// window's frame nor its content changes, and that latch changes both.
+    @Test(arguments: [false, true])
+    func gpuDRM_theAnsweringCommitAppliesWithItsFrame(translucent: Bool) throws {
+        let scene = try scene()
+        defer { scene.client.close(fixture: scene.fixture) }
+        let before = scene.window.frame
+        let content = scene.window.committedFrameSize()
+        tile(scene, .left)
+        scene.fixture.run(untilNanoseconds: scene.fixture.nowNs + 50_000_000)
+        #expect(scene.window.frame == before, "the frame waits for the client")
+
+        try answer(
+            scene, color: translucent ? [0x50, 0x30, 0xE0, 0x80] : Self.answerColor,
+            format: translucent ? .argb8888 : .xrgb8888)
+        #expect(scene.window.frame == before, "the answer arrived between frames")
+        #expect(
+            scene.window.committedFrameSize() == content,
+            "the answer waits for the latch that applies its frame")
+
+        #expect(scene.fixture.presentFrame())
+        let frame = scene.window.frame
+        let committed = scene.window.committedFrameSize()
+        #expect(frame.x == 0 && frame.height == 1080, "the latch applied the tile: \(frame)")
+        #expect(
+            Double(frame.width) == committed.w.rounded(.up)
+                && Double(frame.height) == committed.h.rounded(.up),
+            "the latch applied the answer with it: frame \(frame), content \(committed)")
     }
 
     /// A client that does not answer a resize within its timeout gets its

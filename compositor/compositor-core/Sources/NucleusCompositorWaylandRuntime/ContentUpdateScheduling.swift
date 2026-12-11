@@ -1,7 +1,9 @@
 // When queued content updates apply. A `wp_fifo_v1` barrier and a
 // `wp_commit_timer_v1` timestamp hold a surface's updates in its queue; this
 // releases them at output latches, and on a timer while the surface is shown
-// nowhere.
+// nowhere. A window's commit answering the configure a waiting layout
+// transaction sent is held too, until the latch that applies the
+// transaction, so the content for a new size shows with the new frame.
 
 internal import NucleusCompositorServer
 
@@ -47,6 +49,14 @@ extension WlCompositor {
     func contentUpdateIsReady(
         _ update: SurfaceTransaction, of surface: WlSurface, at latch: ContentLatch?
     ) -> Bool {
+        if let answer = layoutAnswer(update, of: surface) {
+            guard let latch else { return false }
+            guard
+                model.transactions.appliesHeldAnswer(
+                    answer.window, ackedSerial: answer.ackedSerial, x11Size: answer.x11Size,
+                    nowNs: latch.nowNs, held: holdsLayoutAnswer)
+            else { return false }
+        }
         let constraints = update.constraints
         guard constraints.constrainsTiming else { return true }
         if constraints.waitsForBarrier, surface.fifoBarrierSetNs != nil { return false }
@@ -64,6 +74,49 @@ extension WlCompositor {
             }
             return target &+ Self.timestampSlack(refreshNs: display.clock.refreshNs) >= timestamp
         }
+    }
+
+    /// What a held commit answers: its window, and the configure it
+    /// acknowledges or the size an Xwayland window commits at.
+    struct LayoutAnswer {
+        let window: WindowID
+        let ackedSerial: UInt32?
+        let x11Size: (UInt32, UInt32)?
+    }
+
+    /// The waiting layout transaction `update` answers, if any: a toplevel's
+    /// commit acknowledging the configure the transaction sent, or an
+    /// Xwayland window's buffer at the size it asked the X client for.
+    func layoutAnswer(_ update: SurfaceTransaction, of surface: WlSurface) -> LayoutAnswer? {
+        guard let window = model.server.windows.window(bySurfaceObjectId: surface.objectId)
+        else { return nil }
+        let answer: LayoutAnswer
+        if let serial = update.roleState.acknowledgedConfigureSerial {
+            answer = LayoutAnswer(window: window.id, ackedSerial: serial, x11Size: nil)
+        } else if window.source == .xwayland, update.bufferAttached, update.buffer != nil {
+            let size = surface.logicalSize(after: update)
+            answer = LayoutAnswer(
+                window: window.id, ackedSerial: nil,
+                x11Size: (
+                    UInt32(max(1, size.width.rounded())), UInt32(max(1, size.height.rounded()))
+                ))
+        } else {
+            return nil
+        }
+        guard
+            model.transactions.answersWaitingEntry(
+                answer.window, ackedSerial: answer.ackedSerial, x11Size: answer.x11Size)
+        else { return nil }
+        return answer
+    }
+
+    /// Whether `windowID`'s surface holds a commit answering its layout
+    /// transaction.
+    private func holdsLayoutAnswer(_ windowID: WindowID) -> Bool {
+        guard let window = model.server.window(id: windowID),
+            let surface = surface(id: window.surfaceObjectId)
+        else { return false }
+        return surface.contentQueue.contains { layoutAnswer($0, of: surface) != nil }
     }
 
     /// Follows `surface` until its queue empties and its barrier clears, and
@@ -151,6 +204,20 @@ extension WlCompositor {
     /// frame aims at its timestamp.
     private func scheduleContentLatch(for surface: WlSurface) {
         guard let head = surface.contentQueue.first else { return }
+        // A held answer waits for the latch that applies its transaction: the
+        // next one once every window of it has answered, or the timeout's,
+        // which the latch arms.
+        if let answer = layoutAnswer(head, of: surface) {
+            if model.transactions.appliesHeldAnswer(
+                answer.window, ackedSerial: answer.ackedSerial, x11Size: answer.x11Size,
+                nowNs: contentClockNow(), held: holdsLayoutAnswer)
+            {
+                for display in model.server.layout.displays {
+                    display.wake(atNanoseconds: display.now())
+                }
+            }
+            return
+        }
         for display in displaysShowing(surface) {
             if head.constraints.waitsForBarrier, surface.fifoBarrierSetNs != nil {
                 display.wake(atNanoseconds: display.now())

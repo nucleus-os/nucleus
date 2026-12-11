@@ -873,6 +873,18 @@ import WaylandServerDispatch
         current.bufferPixelSize
     }
 
+    /// The logical size the surface would have once `update` applies: its
+    /// buffer's, or the current one where it attaches none, under its scale,
+    /// transform, and viewport.
+    func logicalSize(after update: SurfaceTransaction) -> SurfaceLogicalSize {
+        resolveSurfaceLogicalSize(
+            pixels: update.bufferAttached
+                ? bufferPixelSize(update.buffer) : committedBufferPixelSize(),
+            bufferScale: update.bufferScale, bufferTransform: update.bufferTransform,
+            viewportDestination: update.auxViewportDestinationSet
+                ? update.auxViewportDestination : aux.viewportDestination)
+    }
+
     private func bufferPixelSize(
         _ buffer: WaylandResourceReference<WlBufferServer>?
     ) -> BufferPixelSize {
