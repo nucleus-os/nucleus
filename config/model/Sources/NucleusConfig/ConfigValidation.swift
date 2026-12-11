@@ -45,6 +45,12 @@ extension OutputConfig {
                     message: "must be an absolute path to an ICC profile",
                     keyPath: path + ["color_profile"]))
         }
+        if let sdrWhite, !(80...1_000).contains(sdrWhite) {
+            issues.append(
+                ConfigValidationIssue(
+                    severity: .error, message: "must be between 80 and 1000 cd/m²",
+                    keyPath: path + ["sdr_white"]))
+        }
     }
 }
 

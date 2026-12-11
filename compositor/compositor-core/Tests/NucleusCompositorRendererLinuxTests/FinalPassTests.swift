@@ -55,6 +55,61 @@ import Testing
         #expect(abs(linearRatio - expected) < 1e-3)
     }
 
+    /// A 600 cd/m² HDR10 display with SDR white at 203 cd/m².
+    private static let hdr10 = OutputColorState(
+        hdrFacts: DisplayColorFacts(
+            primaries: .displayP3, supportsPQ: true, supportsBT2020: true,
+            desiredMaxLuminance: 600, desiredMaxFrameAverageLuminance: 400,
+            desiredMinLuminance: 0.05, colorspaces: ["Default", "BT2020_RGB"],
+            acceptsHDRMetadata: true),
+        sdrWhite: 203)!
+
+    /// The extended-sRGB value whose linear light is `linear`.
+    private static func extended(_ linear: Float) -> Float { ColorMath.encodeSRGB(linear) }
+
+    /// In HDR10 the working space's one is SDR white: white lands on the PQ
+    /// code of 203 cd/m², an SDR gray on the PQ code of its share of that,
+    /// and a highlight below the knee on the PQ code of its own luminance.
+    /// A highlight far beyond the display rolls off onto its peak.
+    @Test func hdr10PutsSDRWhiteAndHighlightsOnTheirPQCodes() {
+        let state = Self.hdr10
+        #expect(state.hdr != nil && state.primaries == .bt2020 && state.headroom > 2.9)
+        let parameters = FinalPassParameters(OutputColorPipeline(color: state, targetBits: 10))
+        #expect(!parameters.isIdentity)
+        func pq(_ nits: Float) -> Float { ColorMath.encodePQ(nits / 10_000) }
+        let white = parameters.evaluate(SIMD3(repeating: 1))
+        #expect(abs(white.x - pq(203)) < 1e-3 && abs(white.z - pq(203)) < 1e-3, "\(white)")
+        let gray = parameters.evaluate(SIMD3(repeating: 0.5))
+        let grayNits = ColorMath.decodeSRGB(0.5) * 203
+        #expect(abs(gray.y - pq(grayNits)) < 1e-3, "\(gray)")
+        let highlight = parameters.evaluate(SIMD3(repeating: Self.extended(2)))
+        #expect(abs(highlight.y - pq(406)) < 1e-3, "\(highlight)")
+        let beyond = parameters.evaluate(SIMD3(repeating: Self.extended(50)))
+        #expect(abs(beyond.y - pq(600)) < 1e-3, "\(beyond)")
+        // The roll-off keeps a highlight's hue and stays below the peak.
+        let reddish = parameters.evaluate(SIMD3(Self.extended(2.8), Self.extended(1.4), 0))
+        #expect(reddish.x < pq(600) && reddish.x > pq(406) && reddish.y < reddish.x)
+    }
+
+    /// SDR white follows the configuration, and an output that cannot run
+    /// HDR10 has no HDR state.
+    @Test func hdr10FollowsSDRWhiteAndNeedsTheDisplaysSupport() {
+        let dim = OutputColorState(
+            hdrFacts: DisplayColorFacts(
+                supportsPQ: true, supportsBT2020: true, colorspaces: ["BT2020_RGB"],
+                acceptsHDRMetadata: true),
+            sdrWhite: 120)!
+        // Without a peak in its EDID a display is taken to reach 1000 cd/m².
+        #expect(dim.luminance.referenceWhite == 120 && dim.luminance.maximum == 1_000)
+        let white = FinalPassParameters(OutputColorPipeline(color: dim, targetBits: 10))
+            .evaluate(SIMD3(repeating: 1))
+        #expect(abs(white.x - ColorMath.encodePQ(0.012)) < 1e-3, "\(white)")
+        #expect(
+            OutputColorState(
+                hdrFacts: DisplayColorFacts(supportsPQ: true, supportsBT2020: true),
+                sdrWhite: 203) == nil)
+    }
+
     /// Night light at daylight changes nothing; lower, it keeps the
     /// brightest channel at full and lowers blue most.
     @Test func nightLightWarmsWhite() {
@@ -200,6 +255,11 @@ import Testing
             let written = try Self.run(pipeline, width: 64, height: 8, pixels: pixels)
             Self.expectMatches(written, pixels, pipeline)
         }
+        // HDR10 through highlights far past the display's peak.
+        let highlights = pixels.map { $0 * 2.6 }
+        let hdr = OutputColorPipeline(color: Self.hdr10, targetBits: 8)
+        let written = try Self.run(hdr, width: 64, height: 8, pixels: highlights)
+        Self.expectMatches(written, highlights, hdr)
     }
 
     /// A shallow gradient dithers: each 16 × 16 block averages to the

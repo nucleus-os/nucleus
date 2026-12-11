@@ -118,6 +118,12 @@ final class LinuxSceneController {
                 NucleusLogger(subsystem: "linux-host").error(
                     "scene \(request.id.rawValue) has no Vulkan swapchain")
             }
+            // The compositor's preferred description names the display's
+            // headroom; Linux has no brightness-dependent potential beyond it.
+            renderOutput?.onDisplayHeadroomChange = { [weak self] headroom in
+                self?.scene.displayHeadroom = DisplayHeadroom(
+                    current: headroom, potential: headroom)
+            }
         }
         if let renderOutputID = renderOutput?.id {
             renderer.placeSurface(

@@ -1,8 +1,9 @@
 # Color management plan
 
 Status: active. Phases 1 through 5 are complete. Phase 6 is complete but for
-its comparison under KWin, and Phase 7 is next; it builds on the output owner
-the [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
+its comparison under KWin. Phase 7 is in progress: HDR10 output is done and
+gain-map images remain. It builds on the output owner the
+[shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
 ## Invariant
 
@@ -512,31 +513,61 @@ Gate evidence:
   wallpaper, rendered and declared in P3, as red in the composited capture and
   as the P3 values of that red in the writeback.
 
-## Phase 7 — HDR output
+## Phase 7 — HDR output (in progress)
 
-An output whose EDID advertises PQ support can run in HDR, a per-output
-setting:
+An output whose display and connector support HDR10 runs in it when its
+configuration says `hdr`, and shows SDR content at the configured SDR white.
 
-- The output signals BT.2020 primaries through the connector's `Colorspace`
-  and PQ through `HDR_OUTPUT_METADATA`, with the display's luminance range.
-- SDR reference white is a per-output setting, 203 nits by default after
-  ITU-R BT.2408. The working space's one maps to reference white, and values
-  above one are EDR headroom up to the display's maximum, tone-mapped beyond
-  it.
-- Display brightness in HDR mode scales reference white, as macOS does, so
-  SDR content dims while HDR highlights keep their headroom.
-- Hosts expose the current headroom; on Linux it comes from the output's
-  state, on macOS from `NSScreen`.
-- PQ and HLG client buffers convert into the working space. HDR images decode
-  with their gain maps (Ultra HDR and ISO 21496-1) through Skia and render
-  with the available headroom.
+Achieved state:
 
-Gate: an HDR10 EDID fixture enables HDR; reference white and peak values land
-on the expected PQ code values in a readback; SDR content at reference white
-matches its SDR-mode appearance through the documented mapping; and the
-`session-seat` suite, on an HDR10 panel, reads the connector's HDR output
-metadata and colorspace back from the kernel and shows the panel in HDR.
-`NucleusCompositor*` lanes and `gpu-drm`.
+- `outputs[].hdr` runs an output in HDR10 and `outputs[].sdr_white` sets SDR
+  white in cd/m², 203 by default after ITU-R BT.2408, between 80 and 1000. SDR
+  white is the HDR output's brightness: SDR content dims or brightens with it
+  while HDR highlights keep their headroom, as display brightness does on
+  macOS. A brightness control, when Nucleus has one, sets it.
+- An HDR10 output's state is BT.2020 primaries and PQ, reference white at SDR
+  white, and its display's EDID peak, or 1000 cd/m² when the EDID has none;
+  its `HDRSignal` carries the display's own primaries and luminance range.
+  The ICC profile characterizes SDR mode only. Turning HDR10 on or off is a
+  modeset; changing SDR white is not.
+- The connector signals `Colorspace` `BT2020_RGB` and an
+  `HDR_OUTPUT_METADATA` infoframe (ST 2084, the display's primaries, peak,
+  frame-average, and minimum luminance) in HDR10, and `Default` without
+  metadata in SDR, which also clears what another compositor left. HDR10
+  scans out `ABGR2101010` only.
+- An output that cannot run HDR10 runs in SDR and names why in
+  `nucleus msg outputs` as `HDR error`: a display or connector without HDR10
+  support, a connector without the properties, a kernel that refuses the
+  metadata, or no ten-bit layout shared by plane and renderer.
+- The final pass's third step fits the display's headroom, its peak over
+  reference white: a color's largest component rolls off exponentially from
+  three quarters of the headroom toward it, keeping hue. In SDR the headroom
+  is one and the step is the clip it was.
+- An HDR10 output's Wayland description is BT.2020 and PQ at its SDR white,
+  with the display's own primaries and luminance as its target and its peak
+  and frame average as maxCLL and maxFALL. Nucleus's window client reads the
+  headroom of the display the compositor prefers a surface for into
+  `WindowScene.displayHeadroom`, as macOS reads `NSScreen`'s.
+
+Remaining: HDR images decode with their gain maps (Ultra HDR and ISO 21496-1)
+through Skia and render at the headroom of the scene they draw in.
+
+Gate evidence so far:
+
+- `FinalPassTests`: on a 600 cd/m² HDR10 display with SDR white at 203,
+  white lands on PQ's code for 203 cd/m², an SDR gray on its share of it, a
+  highlight below the knee on its own luminance's code, and a highlight far
+  beyond on the peak's; the shader agrees with the reference through
+  highlights past the peak on the GPU.
+- `DrmColorCursorTests`: SDR and HDR10 connector signaling, and the
+  infoframe's layout. `OutputTopologyTests`: HDR10 on and off by modeset, SDR
+  white without one, and the SDR fallback with its reason.
+- `gpuDRM_aWindowOnAnHDR10OutputLearnsItsHeadroom`: an application on a
+  1000 cd/m² HDR10 output reads a headroom of 1000/203.
+- `anHDR10DisplaySignalsHDR10` in `session-seat`, on the RTX 4070 Ti and its
+  Dell over HDMI: the kernel's connector state, read back without DRM master,
+  is `BT2020_RGB` with an ST 2084 infoframe carrying the panel's peak, on
+  `AB30` scanout.
 
 ## Phase 8 — Per-plane KMS color pipeline
 

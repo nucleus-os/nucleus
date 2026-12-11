@@ -6,24 +6,29 @@
 // directly in the live atomic presentation path.
 
 import NucleusCompositorDrmC
+internal import NucleusRenderer
 
 // MARK: - Legacy color state
 
-/// The CRTC's legacy color properties, which stay identity: every color
-/// conversion, gamma-control ramps included, happens once, in the output's
-/// final pass, so capture, composition, and scanout agree.
-enum LegacyColorState {
-    /// Add full-range RGB, the link's deepest `max bpc`, and identity
-    /// `DEGAMMA_LUT`, `CTM`, and `GAMMA_LUT` to an atomic request, clearing
-    /// whatever another compositor left. The driver lowers the link's depth
-    /// itself when the mode's bandwidth needs it. Optional props (id 0) are
-    /// skipped.
-    static func addIdentity(
+/// The output's color signaling. The CRTC's legacy color properties stay
+/// identity: every color conversion, gamma-control ramps included, happens
+/// once, in the output's final pass, so capture, composition, and scanout
+/// agree. The connector signals what the final pass encodes: the default
+/// colorimetry in SDR, BT.2020 with PQ metadata in HDR10.
+enum OutputColorSignal {
+    /// Add full-range RGB, the link's deepest `max bpc`, identity
+    /// `DEGAMMA_LUT`, `CTM`, and `GAMMA_LUT`, and the connector's colorimetry
+    /// to an atomic request, clearing whatever another compositor left:
+    /// `hdrMetadataBlob` is the output's `HDR_OUTPUT_METADATA` in HDR10, and
+    /// 0 in SDR. The driver lowers the link's depth itself when the mode's
+    /// bandwidth needs it. Optional props (id 0) are skipped.
+    static func add(
         into builder: inout AtomicRequestBuilder,
         connectorId: UInt32,
         planeId: UInt32,
         crtcId: UInt32,
         props: AtomicProps,
+        hdrMetadataBlob: UInt32,
         includePlaneState: Bool
     ) {
         func addOptional(_ objectId: UInt32, _ propId: UInt32, _ value: UInt64, _ label: String) {
@@ -39,6 +44,51 @@ enum LegacyColorState {
         addOptional(crtcId, props.crtcGammaLut, 0, "crtc.GAMMA_LUT")
         addOptional(crtcId, props.crtcDegammaLut, 0, "crtc.DEGAMMA_LUT")
         addOptional(crtcId, props.crtcCtm, 0, "crtc.CTM")
+        let colorspace =
+            hdrMetadataBlob != 0
+            ? props.colorspaceBT2020 ?? props.colorspaceDefault : props.colorspaceDefault
+        addOptional(connectorId, props.connColorspace, colorspace, "connector.Colorspace")
+        addOptional(
+            connectorId, props.connHdrOutputMetadata, UInt64(hdrMetadataBlob),
+            "connector.HDR_OUTPUT_METADATA")
+    }
+
+    /// The HDR10 static metadata infoframe for `signal`, laid out as the
+    /// kernel's `struct hdr_output_metadata`: SMPTE ST 2084, the display's
+    /// primaries in units of 0.00002, its peak and frame-average luminance in
+    /// cd/m², and its minimum in units of 0.0001 cd/m².
+    static func hdrMetadata(_ signal: HDRSignal) -> [UInt8] {
+        func chromaticity(_ value: Double) -> UInt16 {
+            UInt16(clamping: Int((value * 50_000).rounded()))
+        }
+        func nits(_ value: Double) -> UInt16 { UInt16(clamping: Int(value.rounded())) }
+        let primaries = signal.masteringPrimaries
+        let words: [UInt16] = [
+            chromaticity(primaries.red.x), chromaticity(primaries.red.y),
+            chromaticity(primaries.green.x), chromaticity(primaries.green.y),
+            chromaticity(primaries.blue.x), chromaticity(primaries.blue.y),
+            chromaticity(primaries.white.x), chromaticity(primaries.white.y),
+            nits(signal.maximumLuminance),
+            UInt16(clamping: Int((signal.minimumLuminance * 10_000).rounded())),
+            nits(signal.maximumLuminance), nits(signal.maximumFrameAverageLuminance),
+        ]
+        // metadata_type (u32) HDMI_STATIC_METADATA_TYPE1, then the infoframe:
+        // eotf HDMI_EOTF_SMPTE_ST2084, its metadata_type, and the u16 fields.
+        var bytes: [UInt8] = [0, 0, 0, 0, 2, 0]
+        for word in words { bytes += [UInt8(word & 0xFF), UInt8(word >> 8)] }
+        bytes += [UInt8](repeating: 0, count: MemoryLayout<hdr_output_metadata>.size - bytes.count)
+        return bytes
+    }
+
+    /// Create the `HDR_OUTPUT_METADATA` blob for `signal` on `fd`; 0 when the
+    /// kernel refuses it.
+    static func createHDRMetadataBlob(fd: Int32, _ signal: HDRSignal) -> UInt32 {
+        let metadata = hdrMetadata(signal)
+        var blob: UInt32 = 0
+        let result = metadata.withUnsafeBytes { bytes in
+            unsafe drmModeCreatePropertyBlob(fd, bytes.baseAddress, bytes.count, &blob)
+        }
+        return result == 0 ? blob : 0
     }
 }
 

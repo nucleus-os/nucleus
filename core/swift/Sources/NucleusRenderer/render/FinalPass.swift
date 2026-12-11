@@ -84,7 +84,8 @@ import NucleusSkiaGraphiteBridge
         let uniforms: [Float] =
             m + [
                 encoding, exponent, Float(tables.curveSize), Float(tables.cubeSize),
-                Float(tables.rampSize), parameters.levels,
+                Float(tables.rampSize), parameters.levels, parameters.headroom,
+                parameters.knee,
             ]
         let shader = unsafe effect.makeShaderWithChildren(uniforms.span, children)
         guard unsafe shader.isValid() else { return false }
@@ -183,6 +184,8 @@ import NucleusSkiaGraphiteBridge
         uniform float cubeSize;
         uniform float rampSize;
         uniform float levels;
+        uniform float headroom;
+        uniform float knee;
 
         float decodeSRGB(float v) {
             float a = abs(v);
@@ -253,7 +256,12 @@ import NucleusSkiaGraphiteBridge
                 m20 * l.r + m21 * l.g + m22 * l.b);
             d = max(d, float3(0.0));
             float largest = max(d.r, max(d.g, d.b));
-            if (largest > 1.0) { d /= largest; }
+            if (largest > knee) {
+                float span = headroom - knee;
+                float mapped = span > 0.0
+                    ? knee + span * (1.0 - exp(-(largest - knee) / span)) : headroom;
+                d *= mapped / largest;
+            }
             float3 e;
             if (encoding < 0.5) {
                 e = float3(encodeSRGB(d.r), encodeSRGB(d.g), encodeSRGB(d.b));

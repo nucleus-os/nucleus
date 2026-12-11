@@ -131,9 +131,12 @@ struct ScanoutFormatUnavailable: Error, Equatable, CustomStringConvertible {
 /// The scanout formats in preference order for a link carrying
 /// `linkBitsPerComponent`: ten bits per channel first when the link carries
 /// them, so the final pass's dither works on a finer step; eight otherwise,
-/// since a deeper buffer than the link would only be truncated.
-func scanoutFormatPreference(linkBitsPerComponent: Int) -> [UInt32] {
-    linkBitsPerComponent >= 10
+/// since a deeper buffer than the link would only be truncated. HDR10 takes
+/// ten bits only: PQ spreads the display's whole range over the code values,
+/// and eight bits band visibly.
+func scanoutFormatPreference(linkBitsPerComponent: Int, hdr: Bool = false) -> [UInt32] {
+    if hdr { return [drmFormatABGR2101010] }
+    return linkBitsPerComponent >= 10
         ? [drmFormatABGR2101010, drmFormatXRGB8888]
         : [drmFormatXRGB8888, drmFormatABGR2101010]
 }
@@ -150,9 +153,10 @@ func selectScanoutFormat(
     plane: FormatSet,
     renderTarget: FormatSet,
     copyDestination: FormatSet? = nil,
-    linkBitsPerComponent: Int = 8
+    linkBitsPerComponent: Int = 8,
+    hdr: Bool = false
 ) throws(ScanoutFormatUnavailable) -> ScanoutFormat {
-    for format in scanoutFormatPreference(linkBitsPerComponent: linkBitsPerComponent) {
+    for format in scanoutFormatPreference(linkBitsPerComponent: linkBitsPerComponent, hdr: hdr) {
         guard let planeModifiers = plane.get(format),
             let renderModifiers = renderTarget.get(format),
             !renderModifiers.modifiers.isEmpty

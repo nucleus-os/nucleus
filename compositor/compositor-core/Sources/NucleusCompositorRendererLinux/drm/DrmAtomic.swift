@@ -128,6 +128,12 @@ struct AtomicProps: Sendable, Equatable {
     /// own dithering: ten bits lose nothing on a narrower link and keep
     /// every bit on one that carries them.
     static let driverChosenLinkBits = 10
+    /// The connector's `Colorspace` and its `Default` and `BT2020_RGB`
+    /// values; 0 when it has none.
+    var connColorspace: UInt32 = 0
+    var colorspaceDefault: UInt64 = 0
+    var colorspaceBT2020: UInt64? = nil
+    var connHdrOutputMetadata: UInt32 = 0
     var crtcActive: UInt32 = 0
     var crtcModeId: UInt32 = 0
     var crtcVrrEnabled: UInt32 = 0
@@ -183,12 +189,17 @@ enum AtomicPropsDiscovery {
         }
         func findPlane(_ name: String) -> UInt32 { DrmProperties.findId(in: plane, name: name) }
         let maxBpc = connector.first { $0.name == "max bpc" }
+        let colorspace = connector.first { $0.name == "Colorspace" }
         return AtomicProps(
             connCrtcId: findConn("CRTC_ID"),
             connBroadcastRgb: findConn("Broadcast RGB"),
             connMaxBpc: maxBpc?.id ?? 0,
             linkBitsPerComponent: maxBpc?.range.map { Int(clamping: $0.upperBound) }
                 ?? AtomicProps.driverChosenLinkBits,
+            connColorspace: colorspace?.id ?? 0,
+            colorspaceDefault: colorspace?.enumValue(named: "Default") ?? 0,
+            colorspaceBT2020: colorspace?.enumValue(named: "BT2020_RGB"),
+            connHdrOutputMetadata: findConn("HDR_OUTPUT_METADATA"),
             crtcActive: findCrtc("ACTIVE"),
             crtcModeId: findCrtc("MODE_ID"),
             crtcVrrEnabled: findCrtc("VRR_ENABLED"),

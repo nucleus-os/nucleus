@@ -99,9 +99,11 @@ enum ImageDescriptionInformation {
         init(output color: OutputColorState) {
             let luminance = color.luminance
             primaries = color.primaries
-            targetPrimaries = color.primaries
-            maxCLL = nil
-            maxFALL = nil
+            // An HDR10 output's signal is BT.2020; the display it shows on
+            // is its own gamut and luminance.
+            targetPrimaries = color.hdr?.masteringPrimaries ?? color.primaries
+            maxCLL = color.hdr.map { UInt32($0.maximumLuminance.rounded()) }
+            maxFALL = color.hdr.map { UInt32($0.maximumFrameAverageLuminance.rounded()) }
             switch color.transfer {
             case .perceptualQuantizer:
                 transfer = .named(.st2084Pq)

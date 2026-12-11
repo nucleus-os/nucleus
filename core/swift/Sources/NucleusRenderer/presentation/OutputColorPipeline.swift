@@ -54,8 +54,12 @@ package struct OutputColorPipeline: Sendable, Hashable {
 /// 1. Decode extended sRGB to linear light, sign-preserving.
 /// 2. Convert to the display's primaries, adapting D65 to its white with
 ///    Bradford, and night light's shift of white in linear light.
-/// 3. Clip: negative components to zero, and a color above one scaled down
-///    by its largest component, which keeps its hue.
+/// 3. Clip negative components to zero, and fit the display's headroom: a
+///    color whose largest component passes the knee, three quarters of the
+///    headroom and never below one, has that component rolled off
+///    exponentially toward the headroom, the others scaled with it so its hue
+///    stays. In SDR the headroom is one, and a color above one is scaled down
+///    by its largest component.
 /// 4. Encode with the display's transfer function, or for a LUT profile with
 ///    the sRGB curve and the profile's cube.
 /// 5. Apply the gamma-control ramp.
@@ -83,6 +87,8 @@ struct FinalPassParameters: Hashable {
     var ramp: [Float]?
     /// The target's largest code value: 255 for eight bits.
     var levels: Float
+    /// The largest working-space value the display shows: one in SDR.
+    var headroom: Float
 
     init(_ pipeline: OutputColorPipeline) {
         let color = pipeline.color
@@ -120,6 +126,18 @@ struct FinalPassParameters: Hashable {
                 ramp.blue.map { Float($0) / 65535 })
         }
         levels = Float((1 << max(1, pipeline.targetBits)) - 1)
+        headroom = Float(color.headroom)
+    }
+
+    /// Where the roll-off toward `headroom` begins.
+    var knee: Float { headroom <= 1 ? 1 : max(1, 0.75 * headroom) }
+
+    /// The value the largest component `largest` maps to.
+    func toneMapped(_ largest: Float) -> Float {
+        guard largest > knee else { return largest }
+        guard headroom > knee else { return headroom }
+        let span = headroom - knee
+        return knee + span * (1 - Float(exp(-Double((largest - knee) / span))))
     }
 
     /// Whether sRGB content comes out as it went in.
@@ -141,7 +159,7 @@ struct FinalPassParameters: Hashable {
             matrix[6] * linear.x + matrix[7] * linear.y + matrix[8] * linear.z)
         converted = converted.map { max($0, 0) }
         let largest = max(converted.x, converted.y, converted.z)
-        if largest > 1 { converted /= largest }
+        if largest > knee { converted *= toneMapped(largest) / largest }
         var encoded: SIMD3<Float>
         switch encoding {
         case .sRGB:

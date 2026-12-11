@@ -82,7 +82,9 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
                 scale: 1,
                 position: OutputPosition(x: 0, y: 0),
                 adaptiveSync: true,
-                colorProfile: "")
+                colorProfile: "",
+                hdr: false,
+                sdrWhite: 0)
         ],
         shell: .defaults,
         nightLight: NightLightConfig(

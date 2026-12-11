@@ -161,7 +161,9 @@ private func expectClose(
             DrmPropertyEntry(id: 1, value: 8, name: "max bpc", range: 6...12),
             DrmPropertyEntry(
                 id: 2, value: 0, name: "Colorspace",
-                enumNames: ["Default", "BT709_YCC", "BT2020_RGB", "BT2020_YCC"]),
+                enums: ["Default", "BT709_YCC", "BT2020_RGB", "BT2020_YCC"].enumerated().map {
+                    DrmEnumValue(name: $1, value: UInt64($0))
+                }),
             DrmPropertyEntry(id: 3, value: 0, name: "HDR_OUTPUT_METADATA"),
         ]
         let color = describe(edid, properties: properties).color
@@ -226,7 +228,9 @@ private func expectClose(
                 maxLuminanceCode: 138, frameAverageCode: 115, minLuminanceCode: 64)
         let properties = [
             DrmPropertyEntry(id: 1, value: 8, name: "max bpc", range: 6...12),
-            DrmPropertyEntry(id: 2, value: 0, name: "Colorspace", enumNames: ["BT2020_RGB"]),
+            DrmPropertyEntry(
+                id: 2, value: 0, name: "Colorspace",
+                enums: [DrmEnumValue(name: "BT2020_RGB", value: 9)]),
             DrmPropertyEntry(id: 3, value: 0, name: "HDR_OUTPUT_METADATA"),
         ]
         let summary = OutputColorState(
@@ -235,7 +239,8 @@ private func expectClose(
         .summary
         #expect(summary.hasPrefix("EDID: primaries R 0.7080,0.2920"), "\(summary)")
         #expect(
-            summary.hasSuffix("gamma 2.20, 0.63–993 cd/m² white 80, up to 12 bpc, HDR10"),
+            summary.hasSuffix(
+                "gamma 2.20, 0.63–993 cd/m² white 80, up to 12 bpc, HDR10 capable"),
             "\(summary)")
     }
 

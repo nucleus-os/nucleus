@@ -177,6 +177,28 @@ package struct ColorProfileCharacterization: Sendable, Hashable {
     }
 }
 
+/// What an HDR10 output signals its display: the luminance range and
+/// primaries of the display it is mastered for, which is the display itself.
+package struct HDRSignal: Sendable, Hashable {
+    /// The display's own primaries, which the BT.2020 signal stays within.
+    package var masteringPrimaries: DisplayPrimaries
+    /// The display's luminance range, in cd/m².
+    package var minimumLuminance: Double
+    package var maximumLuminance: Double
+    /// The highest frame-average luminance the display sustains, in cd/m².
+    package var maximumFrameAverageLuminance: Double
+
+    package init(
+        masteringPrimaries: DisplayPrimaries, minimumLuminance: Double,
+        maximumLuminance: Double, maximumFrameAverageLuminance: Double
+    ) {
+        self.masteringPrimaries = masteringPrimaries
+        self.minimumLuminance = minimumLuminance
+        self.maximumLuminance = maximumLuminance
+        self.maximumFrameAverageLuminance = maximumFrameAverageLuminance
+    }
+}
+
 /// How an output shows color: what the final pass converts the working space
 /// into. One value per output state, produced whole from the display's facts
 /// and the configuration's profile.
@@ -207,11 +229,14 @@ package struct OutputColorState: Sendable, Hashable {
     package var maxBitsPerComponent: Int
     /// Whether the output can run in HDR10.
     package var supportsHDR10: Bool
+    /// What the output signals its display when it runs in HDR10; nil in
+    /// SDR.
+    package var hdr: HDRSignal?
 
     package init(
         source: Source, primaries: DisplayPrimaries, transfer: OutputTransferFunction,
         luminance: OutputLuminance, lut: OutputColorLUT? = nil, iccProfile: [UInt8]? = nil,
-        maxBitsPerComponent: Int = 8, supportsHDR10: Bool = false
+        maxBitsPerComponent: Int = 8, supportsHDR10: Bool = false, hdr: HDRSignal? = nil
     ) {
         self.source = source
         self.primaries = primaries
@@ -221,12 +246,46 @@ package struct OutputColorState: Sendable, Hashable {
         self.iccProfile = iccProfile
         self.maxBitsPerComponent = maxBitsPerComponent
         self.supportsHDR10 = supportsHDR10
+        self.hdr = hdr
+    }
+
+    /// The working space's largest value the output shows before tone
+    /// mapping: the display's peak over its reference white, one in SDR.
+    package var headroom: Double {
+        switch transfer {
+        case .perceptualQuantizer, .hybridLogGamma:
+            max(1, luminance.maximum / max(luminance.referenceWhite, 1))
+        default: 1
+        }
     }
 
     /// The sRGB reference display, whose final pass is an identity: what an
     /// uncharacterized output is.
     package static let sRGBDefault = OutputColorState(
         source: .sRGBDefault, primaries: .sRGB, transfer: .sRGB, luminance: .sRGBReference)
+
+    /// The state of a display with `facts` in HDR10, with SDR white at
+    /// `sdrWhite` cd/m²: BT.2020 and PQ, reference white at `sdrWhite` up to
+    /// the display's peak, which is 1000 cd/m² when its EDID gives none.
+    /// Nil when the display or its connector cannot run HDR10.
+    package init?(hdrFacts facts: DisplayColorFacts, sdrWhite: Double) {
+        guard facts.supportsHDR10 else { return nil }
+        let peak = facts.desiredMaxLuminance > 0 ? facts.desiredMaxLuminance : 1_000
+        let average =
+            facts.desiredMaxFrameAverageLuminance > 0
+            ? facts.desiredMaxFrameAverageLuminance : peak
+        self.init(
+            source: .edid, primaries: .bt2020, transfer: .perceptualQuantizer,
+            luminance: OutputLuminance(
+                minimum: facts.desiredMinLuminance, referenceWhite: min(sdrWhite, peak),
+                maximum: peak),
+            maxBitsPerComponent: facts.maxBitsPerComponent?.upperBound ?? 10,
+            supportsHDR10: true,
+            hdr: HDRSignal(
+                masteringPrimaries: facts.primaries ?? .bt2020,
+                minimumLuminance: facts.desiredMinLuminance, maximumLuminance: peak,
+                maximumFrameAverageLuminance: average))
+    }
 
     /// The state of a display with `facts`, characterized by `profile` when
     /// the configuration names one, which overrides its EDID.
@@ -287,7 +346,11 @@ extension OutputColorState {
             + "white \(Self.format(luminance.referenceWhite, 0)), "
             + "up to \(maxBitsPerComponent) bpc"
         if let lut { line += ", \(lut.size)³ LUT" }
-        if supportsHDR10 { line += ", HDR10" }
+        if hdr != nil {
+            line += ", in HDR10"
+        } else if supportsHDR10 {
+            line += ", HDR10 capable"
+        }
         return line
     }
 

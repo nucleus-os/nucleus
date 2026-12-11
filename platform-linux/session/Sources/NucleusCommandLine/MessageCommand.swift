@@ -188,6 +188,7 @@ private func describe(_ output: ControlOutput) -> String {
     if output.adaptiveSyncCapable { line += "\n\tadaptive sync: capable" }
     if !output.color.isEmpty { line += "\n\tcolor: \(output.color)" }
     if let error = output.colorProfileError { line += "\n\tcolor profile error: \(error)" }
+    if let error = output.hdrError { line += "\n\tHDR error: \(error)" }
     return line
 }
 

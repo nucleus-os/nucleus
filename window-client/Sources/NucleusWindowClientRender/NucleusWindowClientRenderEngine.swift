@@ -88,6 +88,8 @@ package enum WindowClientImageResidency: Sendable, Equatable {
     /// The surfaces `ExternalImageView`s present DMA-BUF frames into.
     package let externalImages: WindowClientExternalImages
     private var presenters: [UInt64: WaylandBufferPresenter] = [:]
+    /// Each surface's `onDisplayHeadroomChange`.
+    fileprivate var headroomHandlers: [UInt64: (Float) -> Void] = [:]
     /// Each surface's presentation clock, which paces its presenter.
     private var frameClocks: [UInt64: NucleusSurfaceFrameClock] = [:]
     private var presentationContextIDByOutput: [UInt64: UInt32] = [:]
@@ -187,6 +189,9 @@ package enum WindowClientImageResidency: Sendable, Equatable {
             return nil
         }
         presenter.configure(width: width, height: height)
+        presenter.onDisplayHeadroomChanged = { [weak self] headroom in
+            self?.headroomHandlers[id]?(headroom)
+        }
         presenter.onTargetColorChanged = { [weak self] color in
             guard let self else { return }
             if let color {
@@ -276,6 +281,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
 
     fileprivate func removeSurface(_ id: UInt64) {
         presenters[id] = nil
+        headroomHandlers[id] = nil
         frameClocks[id]?.disarm()
         frameClocks[id] = nil
         presentationContextIDByOutput[id] = nil
@@ -431,6 +437,14 @@ package final class NucleusWindowClientRenderOutput {
 
     isolated deinit {
         engine.removeSurface(id)
+    }
+
+    /// Told the headroom of the display the compositor prefers the surface
+    /// for whenever it changes: the largest extended-sRGB component that
+    /// display shows, one for SDR.
+    package var onDisplayHeadroomChange: ((Float) -> Void)? {
+        get { engine.headroomHandlers[id] }
+        set { engine.headroomHandlers[id] = newValue }
     }
 }
 #endif

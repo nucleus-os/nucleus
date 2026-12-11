@@ -435,6 +435,26 @@ struct LinuxHostPresentationTests {
         try expectCleanExit(app, transcript)
     }
 
+    /// A window on an HDR10 output learns its display's headroom: its
+    /// 1000 cd/m² peak over 203 cd/m² SDR white.
+    @Test func gpuDRM_aWindowOnAnHDR10OutputLearnsItsHeadroom() throws {
+        let app = try LaunchedApp(
+            test: self,
+            colorFacts: DisplayColorFacts(
+                primaries: .displayP3, supportsPQ: true, supportsBT2020: true,
+                desiredMaxLuminance: 1_000, colorspaces: ["Default", "BT2020_RGB"],
+                acceptsHDRMetadata: true),
+            hdr: true)
+        app.run(until: { app.transcript.contains("headroom ") }) { app.serve() }
+        app.terminate()
+        app.run(until: { app.exitStatus != nil }) {}
+        let transcript = app.finish()
+        let line = transcript.split(separator: "\n").first { $0.hasPrefix("headroom ") }
+        let headroom = line.flatMap { Float($0.split(separator: " ")[1]) }
+        #expect(abs((headroom ?? 0) - 1_000 / 203) < 0.01, "\(transcript)")
+        try expectCleanExit(app, transcript)
+    }
+
     /// 8-bit Display P3 values, gamma 2.2, of an sRGB color.
     private static func displayP3Gamma22(srgb: [Double]) -> [Int] {
         let linear = srgb.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
@@ -522,7 +542,8 @@ struct LinuxHostPresentationTests {
             test: LinuxHostPresentationTests, executable: String = "NucleusLinuxHostFixtureApp",
             environment: [String] = [],
             neighbor: VirtualOutputBackend.Output? = nil,
-            colorFacts: DisplayColorFacts = .unreported
+            colorFacts: DisplayColorFacts = .unreported,
+            hdr: Bool = false
         ) throws {
             guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
                 case let node = unsafe String(cString: variable), !node.isEmpty
@@ -539,7 +560,7 @@ struct LinuxHostPresentationTests {
                             id: 7, name: "DP-1", colorFacts: colorFacts, pixelWidth: 2880,
                             pixelHeight: 1620)
                     ] + (neighbor.map { [$0] } ?? []),
-                    configuredOutputs: [OutputConfig(name: "DP-1", scale: 1.5)]))
+                    configuredOutputs: [OutputConfig(name: "DP-1", scale: 1.5, hdr: hdr)]))
             process = try SpawnedClient(
                 fixture: fixture, path: test.fixturePath(executable), environment: environment)
         }

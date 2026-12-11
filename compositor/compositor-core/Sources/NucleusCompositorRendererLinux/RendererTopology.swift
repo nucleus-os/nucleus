@@ -38,6 +38,7 @@ extension DRMScanoutPresenter {
                 height: pixelHeight,
                 vrrCapable: vrrCapable,
                 adaptiveSync: adaptiveSync,
+                hdr: color.hdr,
                 onPageFlip: { [weak self] event in
                     self?.notePageFlipComplete(
                         outputId, generation, event)
@@ -51,6 +52,12 @@ extension DRMScanoutPresenter {
             throw .missingAtomicProperties
         }
         guard drm.supportsInFence else { throw .missingRenderFence }
+        if color.hdr != nil, drm.hdrMetadataBlobId == 0 {
+            throw .hdrUnavailable(
+                drm.props.connHdrOutputMetadata == 0 || drm.props.colorspaceBT2020 == nil
+                    ? "the connector has no HDR_OUTPUT_METADATA or BT2020_RGB Colorspace"
+                    : "the kernel refused the HDR metadata")
+        }
 
         // The slots allocate in layouts the primary plane scans out and the
         // renderer draws into, never in the driver's implicit choice.
@@ -65,9 +72,13 @@ extension DRMScanoutPresenter {
                     ? FormatSet(
                         core.gpu.copyDestinationDmaBufFormats.map { ($0.format, $0.modifier) })
                     : nil,
-                linkBitsPerComponent: drm.props.linkBitsPerComponent)
+                linkBitsPerComponent: drm.props.linkBitsPerComponent,
+                hdr: color.hdr != nil)
         } catch {
             rendererDrmLog.error("connector \(connectorId): \(error)")
+            if color.hdr != nil {
+                throw .hdrUnavailable("no ten-bit layout is both scanned out and rendered to")
+            }
             throw .noScanoutFormat
         }
 
@@ -140,6 +151,8 @@ extension DRMScanoutPresenter {
                 + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
                 + "scanout=\(drmFourccName(scanoutFormat.format)) "
                 + "link_bpc=\(drm.props.linkBitsPerComponent) "
+                + (color.hdr != nil
+                    ? "hdr10 sdr_white=\(Int(color.luminance.referenceWhite)) " : "")
                 + "preserves_srgb=\(core.outputScanoutSpace(outputId)?.isSRGB == true) "
                 + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
                 + (scanoutFormat.copySourceModifiers.isEmpty

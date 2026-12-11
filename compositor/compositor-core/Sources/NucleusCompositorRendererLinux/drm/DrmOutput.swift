@@ -12,6 +12,7 @@
 import NucleusDrm
 import Glibc
 import NucleusCompositorDrmC
+internal import NucleusRenderer
 
 /// The cursor-plane state one commit programs: the framebuffer to scan out and its
 /// placement. A nil placement (or `fbId == 0`) clears the plane — the pointer is off
@@ -98,6 +99,9 @@ final class DrmOutput {
     /// for the cursor plane's atomic state; the property ids are in `cursorProps`.
     let cursorPlaneId: UInt32
     var modeBlobId: UInt32
+    /// The `HDR_OUTPUT_METADATA` blob this output owns and signals in
+    /// HDR10; 0 in SDR.
+    let hdrMetadataBlobId: UInt32
     let width: UInt32
     let height: UInt32
 
@@ -149,9 +153,11 @@ final class DrmOutput {
         writeback: WritebackConnector? = nil,
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
+        hdrMetadataBlobId: UInt32 = 0,
         onPageFlip: @escaping @MainActor @Sendable (DrmPageFlipEvent) -> Void = { _ in }
     ) {
         self.device = device
+        self.hdrMetadataBlobId = hdrMetadataBlobId
         self.writeback = writeback
         self.connectorId = connectorId
         self.crtcId = crtcId
@@ -173,6 +179,9 @@ final class DrmOutput {
         // Destroy the MODE_ID blob this output owns; sole owner, so no
         // double-free.
         if modeBlobId != 0 { _ = drmModeDestroyPropertyBlob(deviceFd, modeBlobId) }
+        if hdrMetadataBlobId != 0 {
+            _ = drmModeDestroyPropertyBlob(deviceFd, hdrMetadataBlobId)
+        }
     }
 
     /// Discover the pipeline's atomic + cursor property ids live, then build the
@@ -188,11 +197,18 @@ final class DrmOutput {
         height: UInt32,
         vrrCapable: Bool = false,
         adaptiveSync: Bool? = nil,
+        hdr: HDRSignal? = nil,
         onPageFlip: @escaping @MainActor @Sendable (DrmPageFlipEvent) -> Void = { _ in }
     ) -> DrmOutput? {
         let props = AtomicPropsDiscovery.discover(
             fd: device.fileDescriptor, connectorId: connectorId, crtcId: crtcId, planeId: planeId)
         guard props.hasRequired else { return nil }
+        // An HDR request the connector cannot signal leaves the blob 0,
+        // which the caller reports.
+        var hdrBlob: UInt32 = 0
+        if let hdr, props.connHdrOutputMetadata != 0, props.colorspaceBT2020 != nil {
+            hdrBlob = OutputColorSignal.createHDRMetadataBlob(fd: device.fileDescriptor, hdr)
+        }
         let cursor =
             cursorPlaneId != 0
             ? CursorPlaneProps.discover(fd: device.fileDescriptor, planeId: cursorPlaneId)
@@ -204,6 +220,7 @@ final class DrmOutput {
             writeback: WritebackConnector.find(fd: device.fileDescriptor, crtcId: crtcId),
             vrrCapable: vrrCapable,
             adaptiveSync: adaptiveSync,
+            hdrMetadataBlobId: hdrBlob,
             onPageFlip: onPageFlip)
     }
 
@@ -370,12 +387,13 @@ final class DrmOutput {
                         value: request.outFencePointer, label: "writeback.WRITEBACK_OUT_FENCE_PTR")
                 }
             }
-            LegacyColorState.addIdentity(
+            OutputColorSignal.add(
                 into: &builder,
                 connectorId: connectorId,
                 planeId: planeId,
                 crtcId: crtcId,
                 props: props,
+                hdrMetadataBlob: hdrMetadataBlobId,
                 includePlaneState: false)
             addOptionalAtomicProperty(
                 into: &builder, objectId: crtcId,

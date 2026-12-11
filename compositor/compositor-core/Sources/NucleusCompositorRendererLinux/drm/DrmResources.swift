@@ -291,8 +291,21 @@ struct DrmPropertyEntry: Sendable, Equatable {
     var name: String
     /// A range property's bounds; nil for any other kind.
     var range: ClosedRange<UInt64>? = nil
-    /// An enum property's value names; empty for any other kind.
-    var enumNames: [String] = []
+    /// An enum property's values and their names; empty for any other kind.
+    var enums: [DrmEnumValue] = []
+
+    var enumNames: [String] { enums.map(\.name) }
+
+    /// The value of enum entry `name`, if the property has it.
+    func enumValue(named name: String) -> UInt64? {
+        enums.first { $0.name == name }?.value
+    }
+}
+
+/// One entry of an enum property.
+struct DrmEnumValue: Sendable, Equatable {
+    var name: String
+    var value: UInt64
 }
 
 /// KMS object kinds the property enumeration runs against.
@@ -337,21 +350,20 @@ enum DrmProperties {
             {
                 range = unsafe bounds[0]...bounds[1]
             }
-            var enumNames: [String] = []
+            var enumValues: [DrmEnumValue] = []
             if flags & UInt32(DRM_MODE_PROP_ENUM) != 0, let enums = unsafe prop.pointee.enums {
                 for index in 0..<Int(unsafe prop.pointee.count_enums) {
                     var rawEnumName = unsafe enums[index].name
-                    enumNames.append(
-                        withUnsafeBytes(of: &rawEnumName) { bytes in
-                            unsafe String(
-                                cString: bytes.bindMemory(to: CChar.self).baseAddress!)
-                        })
+                    let name = withUnsafeBytes(of: &rawEnumName) { bytes in
+                        unsafe String(cString: bytes.bindMemory(to: CChar.self).baseAddress!)
+                    }
+                    enumValues.append(DrmEnumValue(name: name, value: unsafe enums[index].value))
                 }
             }
             entries.append(
                 DrmPropertyEntry(
                     id: propId, value: unsafe values[i], name: name, range: range,
-                    enumNames: enumNames))
+                    enums: enumValues))
         }
         return entries
     }

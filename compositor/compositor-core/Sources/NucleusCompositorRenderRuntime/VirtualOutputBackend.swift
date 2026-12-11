@@ -150,6 +150,9 @@ package final class VirtualOutputBackend: OutputBackend {
 
     /// Outputs whose attach fails, as a connector that rejects its mode does.
     package var failingAttaches: Set<UInt64> = []
+    /// Outputs whose device cannot signal HDR10: an attach asking for it
+    /// fails as a DRM device without the connector properties does.
+    package var refusingHDR: Set<UInt64> = []
     /// What the next retirement reports; it then returns to `.complete`.
     package var nextRetirement: RendererRetirementResult = .complete
     /// The backend's time, on `CLOCK_MONOTONIC`, which moves only when the
@@ -311,6 +314,9 @@ package final class VirtualOutputBackend: OutputBackend {
         _ output: ConnectedOutput, _ attachment: OutputAttachment
     ) throws(OutputAttachFailure) {
         guard !failingAttaches.contains(output.id) else { throw .modeRejected }
+        if attachment.color.hdr != nil, refusingHDR.contains(output.id) {
+            throw .hdrUnavailable("the connector has no HDR_OUTPUT_METADATA")
+        }
         if case .listed(let mode) = attachment.mode, !output.modes.contains(mode) {
             throw .modeRejected
         }

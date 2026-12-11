@@ -132,6 +132,9 @@ package enum OutputAttachFailure: Error, Sendable, Equatable, CustomStringConver
     case scanoutAllocationFailed
     /// A previous binding's flip has not retired yet.
     case priorFlipPending
+    /// HDR10 was asked for, but the connector cannot signal it or no
+    /// ten-bit layout is both scanned out and rendered to.
+    case hdrUnavailable(String)
 
     package var description: String {
         switch self {
@@ -143,6 +146,7 @@ package enum OutputAttachFailure: Error, Sendable, Equatable, CustomStringConver
         case .noScanoutFormat: "no scanout format is also a render target"
         case .scanoutAllocationFailed: "scanout buffer allocation failed"
         case .priorFlipPending: "the previous binding's flip has not retired"
+        case .hdrUnavailable(let reason): "HDR10 is unavailable: \(reason)"
         }
     }
 }

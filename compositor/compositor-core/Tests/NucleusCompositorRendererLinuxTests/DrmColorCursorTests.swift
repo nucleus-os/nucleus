@@ -14,9 +14,9 @@ import Testing
         let props = AtomicProps(
             connBroadcastRgb: 50, connMaxBpc: 54, linkBitsPerComponent: 12, crtcGammaLut: 51,
             crtcDegammaLut: 0, crtcCtm: 52, planeColorRange: 53)
-        LegacyColorState.addIdentity(
+        OutputColorSignal.add(
             into: &builder, connectorId: 1, planeId: 2, crtcId: 3,
-            props: props, includePlaneState: true)
+            props: props, hdrMetadataBlob: 0, includePlaneState: true)
         // Broadcast RGB + max bpc + COLOR_RANGE + GAMMA_LUT + CTM; DEGAMMA_LUT's
         // id 0 is skipped.
         #expect(builder.count == 5)
@@ -29,12 +29,58 @@ import Testing
                 $0.label == "connector.Broadcast RGB" && $0.value == 1
             })
         var withoutPlane = AtomicRequestBuilder()!
-        LegacyColorState.addIdentity(
+        OutputColorSignal.add(
             into: &withoutPlane, connectorId: 1, planeId: 2, crtcId: 3,
-            props: props, includePlaneState: false)
+            props: props, hdrMetadataBlob: 0, includePlaneState: false)
         #expect(
             withoutPlane.count == 4
                 && !withoutPlane.entries.contains { $0.label == "plane.COLOR_RANGE" })
+    }
+
+    /// An SDR output signals the default colorimetry without HDR metadata,
+    /// clearing what another compositor left; an HDR10 output signals
+    /// BT.2020 and its metadata blob.
+    @Test func theConnectorSignalsWhatTheFinalPassEncodes() {
+        let props = AtomicProps(
+            connColorspace: 60, colorspaceDefault: 0, colorspaceBT2020: 9,
+            connHdrOutputMetadata: 61)
+        func signaled(_ blob: UInt32) -> (colorspace: UInt64?, metadata: UInt64?) {
+            var builder = AtomicRequestBuilder()!
+            OutputColorSignal.add(
+                into: &builder, connectorId: 1, planeId: 2, crtcId: 3,
+                props: props, hdrMetadataBlob: blob, includePlaneState: false)
+            return (
+                builder.entries.first { $0.label == "connector.Colorspace" }?.value,
+                builder.entries.first { $0.label == "connector.HDR_OUTPUT_METADATA" }?.value
+            )
+        }
+        let sdr = signaled(0)
+        #expect(sdr.colorspace == 0 && sdr.metadata == 0, "\(sdr)")
+        let hdr = signaled(77)
+        #expect(hdr.colorspace == 9 && hdr.metadata == 77, "\(hdr)")
+    }
+
+    /// The HDR10 infoframe carries ST 2084, the display's primaries in
+    /// 0.00002 units, and its luminances: peak and frame average in cd/m²,
+    /// minimum in 0.0001 cd/m².
+    @Test func hdrMetadataDescribesTheDisplay() {
+        let bytes = OutputColorSignal.hdrMetadata(
+            HDRSignal(
+                masteringPrimaries: .displayP3, minimumLuminance: 0.05,
+                maximumLuminance: 600, maximumFrameAverageLuminance: 400))
+        #expect(bytes.count == MemoryLayout<hdr_output_metadata>.size)
+        let metadata = bytes.withUnsafeBytes {
+            unsafe $0.loadUnaligned(as: hdr_output_metadata.self)
+        }
+        let frame = metadata.hdmi_metadata_type1
+        #expect(metadata.metadata_type == 0 && frame.eotf == 2 && frame.metadata_type == 0)
+        func word(_ index: Int) -> UInt16 {
+            UInt16(bytes[6 + 2 * index]) | UInt16(bytes[7 + 2 * index]) << 8
+        }
+        #expect(
+            (0..<8).map(word) == [34_000, 16_000, 13_250, 34_500, 7_500, 3_000, 15_635, 16_450])
+        #expect(frame.max_display_mastering_luminance == 600 && frame.max_cll == 600)
+        #expect(frame.min_display_mastering_luminance == 500 && frame.max_fall == 400)
     }
 
     @Test func cursorPlacement() {

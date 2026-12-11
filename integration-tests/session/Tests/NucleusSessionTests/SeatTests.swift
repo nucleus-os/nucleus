@@ -1,5 +1,7 @@
 import Foundation
+import Glibc
 import NucleusControlProtocol
+import NucleusCompositorDrmC
 import NucleusFoundation
 import NucleusSessionTestSupport
 import Testing
@@ -199,6 +201,123 @@ extension SessionTests {
                     "median interval \(median) ms sits on the \(fastest) ms refresh grid; variable refresh \(variable ?? false)"
                 )
             }
+        }
+
+        /// An output the configuration runs in HDR10 signals it to its
+        /// display: read back from the kernel, its connector's colorimetry
+        /// is BT.2020 and its HDR metadata carries ST 2084 and the display's
+        /// peak; SDR white sits at 203 cd/m².
+        @Test func anHDR10DisplaySignalsHDR10() async throws {
+            let connectors = Self.connectedConnectors()
+            try #require(!connectors.isEmpty, "no connected connector in /sys/class/drm")
+            let configuration =
+                #"{"outputs": ["#
+                + connectors.map { #"{"name": "\#($0)", "hdr": true}"# }
+                .joined(separator: ", ") + "]}"
+            try await TestSession.run(configuration: configuration) { session in
+                try await session.awaitMilestone("shellReady")
+                let outputs = try session.outputs().filter(\.enabled)
+                guard let output = outputs.first(where: { $0.color.contains("in HDR10") }) else {
+                    let reasons = outputs.map { "\($0.name): \($0.hdrError ?? $0.color)" }
+                    if outputs.allSatisfy({ $0.hdrError?.contains("does not support") == true }) {
+                        try Test.cancel("no connected display supports HDR10: \(reasons)")
+                    }
+                    Issue.record("no output runs in HDR10: \(reasons)")
+                    return
+                }
+                try await session.awaitQuiet(output.id, quiet: 1)
+                let kernel = try #require(
+                    Self.kernelColor(of: output.name), "no kernel connector \(output.name)")
+                #expect(kernel.colorspace == "BT2020_RGB", "\(kernel)")
+                let metadata = try #require(kernel.hdrMetadata, "no HDR_OUTPUT_METADATA")
+                // The infoframe's EOTF is ST 2084 and its peak the display's.
+                #expect(metadata.count >= 30 && metadata[4] == 2, "\(metadata)")
+                let peak = Int(metadata[22]) | Int(metadata[23]) << 8
+                #expect(output.color.contains("–\(peak) cd/m²"), "peak \(peak): \(output.color)")
+                #expect(output.color.contains("white 203"), "\(output.color)")
+                let attached = session.log.split(separator: "\n").filter {
+                    $0.contains("[renderer-drm]") && $0.contains(": attached ")
+                        && $0.contains("hdr10")
+                }
+                #expect(
+                    attached.contains { Self.fields(of: String($0))["scanout"] == "AB30" },
+                    "\(attached)")
+            }
+        }
+
+        /// The names of the connectors with a display plugged in.
+        private static func connectedConnectors() -> [String] {
+            let entries =
+                (try? FileManager.default.contentsOfDirectory(atPath: "/sys/class/drm")) ?? []
+            return entries.filter { entry in
+                entry.hasPrefix("card") && entry.contains("-")
+                    && (try? String(
+                        contentsOfFile: "/sys/class/drm/\(entry)/status", encoding: .utf8))?
+                        .hasPrefix("connected") == true
+            }
+            .map { String($0[$0.index(after: $0.firstIndex(of: "-")!)...]) }
+            .filter { !$0.hasPrefix("Writeback") }
+            .sorted()
+        }
+
+        /// What the kernel holds for connector `name`'s colorimetry and HDR
+        /// metadata, read without DRM master.
+        private static func kernelColor(
+            of name: String
+        ) -> (colorspace: String?, hdrMetadata: [UInt8]?)? {
+            let entries =
+                (try? FileManager.default.contentsOfDirectory(atPath: "/sys/class/drm")) ?? []
+            guard
+                let entry = entries.first(where: {
+                    $0.hasPrefix("card") && $0.hasSuffix("-\(name)")
+                }),
+                let text = try? String(
+                    contentsOfFile: "/sys/class/drm/\(entry)/connector_id", encoding: .utf8),
+                let connector = UInt32(text.trimmingCharacters(in: .whitespacesAndNewlines))
+            else { return nil }
+            let node = "/dev/dri/" + entry.split(separator: "-")[0]
+            let fd = unsafe open(node, O_RDONLY | O_CLOEXEC)
+            guard fd >= 0 else { return nil }
+            defer { close(fd) }
+            _ = drmSetClientCap(fd, UInt64(DRM_CLIENT_CAP_ATOMIC), 1)
+            guard
+                let properties = unsafe drmModeObjectGetProperties(
+                    fd, connector, UInt32(DRM_MODE_OBJECT_CONNECTOR))
+            else { return nil }
+            defer { unsafe drmModeFreeObjectProperties(properties) }
+            var colorspace: String?
+            var hdrMetadata: [UInt8]?
+            for index in 0..<Int(unsafe properties.pointee.count_props) {
+                guard let property = unsafe drmModeGetProperty(fd, properties.pointee.props[index])
+                else { continue }
+                defer { unsafe drmModeFreeProperty(property) }
+                var rawName = unsafe property.pointee.name
+                let propertyName = withUnsafeBytes(of: &rawName) { bytes in
+                    unsafe String(cString: bytes.bindMemory(to: CChar.self).baseAddress!)
+                }
+                let value = unsafe properties.pointee.prop_values[index]
+                switch propertyName {
+                case "Colorspace":
+                    for entry in 0..<Int(unsafe property.pointee.count_enums) {
+                        var enumeration = unsafe property.pointee.enums[entry]
+                        guard enumeration.value == value else { continue }
+                        colorspace = withUnsafeBytes(of: &enumeration.name) { bytes in
+                            unsafe String(cString: bytes.bindMemory(to: CChar.self).baseAddress!)
+                        }
+                    }
+                case "HDR_OUTPUT_METADATA" where value != 0:
+                    guard let blob = unsafe drmModeGetPropertyBlob(fd, UInt32(value)) else {
+                        continue
+                    }
+                    defer { unsafe drmModeFreePropertyBlob(blob) }
+                    hdrMetadata = unsafe Array(
+                        UnsafeRawBufferPointer(
+                            start: blob.pointee.data, count: Int(blob.pointee.length)))
+                default:
+                    break
+                }
+            }
+            return (colorspace, hdrMetadata)
         }
 
         /// A physical connector unplugged and plugged back while the session

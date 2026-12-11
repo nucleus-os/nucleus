@@ -290,6 +290,7 @@ extension CompositorRuntime {
                 enabled: state.enabled,
                 color: state.color.summary,
                 colorProfileError: desktop.outputs.colorProfileFailure(of: state.id)?.description,
+                hdrError: desktop.outputs.hdrFailure(of: state.id),
                 mode: ControlOutputMode(state.mode),
                 customMode: state.customMode,
                 modes: state.modes.map(ControlOutputMode.init),

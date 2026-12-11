@@ -49,6 +49,14 @@ shader to it on the GPU.
   transfer, and a configured profile that failed to load. An EDID that
   misstates the panel is common; a calibrated ICC profile set as the output's
   `color_profile` overrides it.
+- **HDR10** shows as `in HDR10` in the output's color line, and an `HDR
+  error` line says why an output the configuration runs in HDR10 is in SDR.
+  The attach line in the compositor's log names `hdr10` and the SDR white.
+  The connector's `Colorspace` and `HDR_OUTPUT_METADATA` can be read without
+  DRM master (`drm_info`, or `modetest -c`): `BT2020_RGB` and a blob in
+  HDR10, `Default` and 0 in SDR. SDR content too dim or too bright in HDR10
+  is `sdr_white`; highlights clipped flat at the display's peak are its EDID
+  peak luminance, which the roll-off fits.
 - **Night light and gamma tools** both act in the final pass: turn night
   light off in the configuration and stop any `wlr-gamma-control` client
   before suspecting the conversion. Night light is applied after the

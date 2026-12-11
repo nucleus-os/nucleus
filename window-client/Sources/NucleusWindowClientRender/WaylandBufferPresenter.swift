@@ -115,6 +115,11 @@ import WaylandProtocolTypes
     /// Told the color frames render to from now on: the preferred
     /// description's, or nil for sRGB.
     var onTargetColorChanged: ((OutputColorState?) -> Void)?
+    /// The headroom of the display the compositor prefers the surface for:
+    /// the largest extended-sRGB component it shows.
+    private var displayHeadroom: Float = 1
+    /// Told when that headroom changes.
+    var onDisplayHeadroomChanged: ((Float) -> Void)?
     /// The surface's feedback, most preferred first: its own once the
     /// compositor sends it, the compositor's default until then.
     private var tranches: [NucleusDesktopDmaBufTranche]
@@ -371,6 +376,11 @@ import WaylandProtocolTypes
     /// conversion; otherwise to sRGB, which the compositor converts.
     private func preferredColorChanged() {
         guard let preferred = surfaceColor?.preferred else { return }
+        let headroom = Float(preferred.description.headroom)
+        if headroom != displayHeadroom {
+            displayHeadroom = headroom
+            onDisplayHeadroomChanged?(headroom)
+        }
         let color = OutputColorState(preferred: preferred.description)
         let next = color == nil ? nil : preferred.object
         guard next !== targetDescription else { return }

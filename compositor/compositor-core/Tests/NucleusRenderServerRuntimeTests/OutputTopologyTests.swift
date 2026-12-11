@@ -404,6 +404,59 @@ private let hdmi = VirtualOutputBackend.Output(
         }
     }
 
+    /// The configuration runs an HDR10 display in HDR10 with a modeset, at
+    /// the SDR white it names, and back to SDR with another; changing SDR
+    /// white alone needs none.
+    @Test func hdr10TurnsOnAndOffWithAModeset() {
+        let topology = Topology()
+        topology.backend.connect(Self.studio)
+        #expect(topology.owner.reconcile())
+        #expect(topology.backend.modesets[3] == 1)
+        #expect(topology.state(3)?.color.hdr == nil)
+
+        #expect(topology.owner.adoptConfiguration([OutputConfig(name: "DP-2", hdr: true)]))
+        let hdr = topology.state(3)?.color
+        #expect(hdr?.transfer == .perceptualQuantizer && hdr?.primaries == .bt2020)
+        #expect(hdr?.luminance.referenceWhite == OutputConfig.defaultSDRWhite)
+        #expect(hdr?.hdr?.masteringPrimaries == .displayP3)
+        #expect(hdr?.hdr?.maximumLuminance == 600)
+        #expect(topology.backend.modesets[3] == 2)
+        #expect(topology.owner.hdrFailure(of: 3) == nil)
+
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(name: "DP-2", hdr: true, sdrWhite: 300)
+            ]))
+        #expect(topology.state(3)?.color.luminance.referenceWhite == 300)
+        #expect(topology.backend.modesets[3] == 2)
+
+        #expect(topology.owner.adoptConfiguration([]))
+        #expect(topology.state(3)?.color.hdr == nil)
+        #expect(topology.backend.modesets[3] == 3)
+    }
+
+    /// HDR10 on a display or connector that cannot run it leaves the output
+    /// in SDR and names why.
+    @Test func hdr10AnOutputCannotRunStaysSDRAndNamesWhy() {
+        let topology = Topology()
+        topology.backend.connect(Self.studio)
+        var plain = Self.studio
+        plain.id = 4
+        plain.name = "DP-3"
+        plain.serial = "S2"
+        plain.colorFacts = DisplayColorFacts(primaries: .displayP3, gamma: 2.2)
+        topology.backend.connect(plain)
+        topology.backend.refusingHDR = [3]
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(name: "DP-2", hdr: true), OutputConfig(name: "DP-3", hdr: true),
+            ]))
+        #expect(topology.state(3)?.enabled == true && topology.state(3)?.color.hdr == nil)
+        #expect(topology.owner.hdrFailure(of: 3)?.contains("HDR_OUTPUT_METADATA") == true)
+        #expect(topology.state(4)?.color.hdr == nil)
+        #expect(topology.owner.hdrFailure(of: 4)?.contains("does not support HDR10") == true)
+    }
+
     @Test func aProfileThatFailsLeavesTheEDIDAndNamesWhy() {
         let topology = Topology()
         topology.backend.connect(Self.studio)

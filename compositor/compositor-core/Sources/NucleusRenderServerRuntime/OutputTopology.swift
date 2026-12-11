@@ -51,6 +51,9 @@ package final class OutputTopology {
         /// The ICC profile the configuration file names; nil characterizes
         /// the output from its EDID.
         var colorProfile: String?
+        /// SDR white, in cd/m², when the configuration asks for HDR10; nil
+        /// runs the output in SDR.
+        var hdrSDRWhite: Double?
     }
 
     private var records: [DisplayID: Record] = [:]
@@ -69,6 +72,9 @@ package final class OutputTopology {
     private var modeFailures: [DisplayID: OutputModeFailure] = [:]
     /// Each ICC profile the configuration names, parsed once per
     /// configuration.
+    /// Why an output the configuration runs in HDR10 runs in SDR, until the
+    /// configuration changes.
+    private var hdrFailures: [DisplayID: String] = [:]
     private var colorProfiles: [String: Result<ColorProfileCharacterization, ColorProfileError>] =
         [:]
     private let server: NucleusCompositorServer
@@ -112,6 +118,7 @@ package final class OutputTopology {
     package func adoptConfiguration(_ outputs: [OutputConfig]) -> Bool {
         configuredOutputs = outputs
         colorProfiles.removeAll()
+        hdrFailures.removeAll()
         modeFailures.removeAll()
         protocolOverrides.removeAll()
         return reconcile()
@@ -205,8 +212,12 @@ package final class OutputTopology {
             case (false, true):
                 modeset.append(output.id)
             case (true, true):
+                // HDR10 changes what the connector signals, which only a
+                // modeset applies.
                 if !output.driven || Self.pipelineChanged(record.hardware, output)
                     || record.attachment?.mode != want.mode
+                    || record.attachment?.color.hdr
+                        != resolvedState(output, want, previous: record.state).color.hdr
                 {
                     modeset.append(output.id)
                 } else if Self.attachment(
@@ -328,7 +339,9 @@ package final class OutputTopology {
                     ?? rememberedHomes[output.id],
                 adaptiveSync: entry?.adaptiveSync,
                 // Display tools set placement, never color.
-                colorProfile: configured?.colorProfile)
+                colorProfile: configured?.colorProfile,
+                hdrSDRWhite: configured?.hdr == true
+                    ? configured?.sdrWhite ?? OutputConfig.defaultSDRWhite : nil)
         }
         if !outputs.isEmpty, !desired.values.contains(where: \.enabled) {
             let kept =
@@ -423,7 +436,7 @@ package final class OutputTopology {
             modes: output.modes.map(DisplayMode.init),
             physicalWidthMM: output.physicalWidthMM,
             physicalHeightMM: output.physicalHeightMM,
-            color: colorState(output, profile: want.colorProfile),
+            color: colorState(output, want),
             logicalX: position.x,
             logicalY: position.y,
             fractionalScale: want.scale,
@@ -432,10 +445,36 @@ package final class OutputTopology {
             enabled: want.enabled)
     }
 
-    /// How `output` shows color: characterized by the configuration's ICC
-    /// profile, else by its EDID. A profile that cannot characterize it is a
-    /// configuration error, reported once per configuration.
-    private func colorState(_ output: ConnectedOutput, profile path: String?) -> OutputColorState {
+    /// How `output` shows color: in HDR10 when the configuration asks and
+    /// the output can, else characterized by the configuration's ICC
+    /// profile, else by its EDID. A profile that cannot characterize it, and
+    /// HDR10 an output cannot run, are configuration errors, reported once
+    /// per configuration.
+    private func colorState(_ output: ConnectedOutput, _ want: Desired) -> OutputColorState {
+        if let sdrWhite = want.hdrSDRWhite, hdrFailures[output.id] == nil {
+            if let hdr = OutputColorState(hdrFacts: output.colorFacts, sdrWhite: sdrWhite) {
+                return hdr
+            }
+            noteHDRFailure(
+                output, "the display's EDID or its connector does not support HDR10")
+        }
+        return sdrColorState(output, profile: want.colorProfile)
+    }
+
+    private func noteHDRFailure(_ output: ConnectedOutput, _ reason: String) {
+        hdrFailures[output.id] = reason
+        NucleusLogger(subsystem: "configuration").error(
+            "output \(output.name): \(reason); it runs in SDR")
+    }
+
+    /// Why the configuration's HDR10 for `id` does not apply, if it asks
+    /// for HDR10 and it does not.
+    package func hdrFailure(of id: DisplayID) -> String? {
+        hdrFailures[id]
+    }
+
+    private func sdrColorState(_ output: ConnectedOutput, profile path: String?) -> OutputColorState
+    {
         guard let path else { return OutputColorState(facts: output.colorFacts, profile: nil) }
         let parsed: Result<ColorProfileCharacterization, ColorProfileError>
         if let cached = colorProfiles[path] {
@@ -495,6 +534,11 @@ package final class OutputTopology {
         let attachment = Self.attachment(for: state, want)
         do {
             try backend.attach(output, attachment)
+        } catch .hdrUnavailable(let reason) {
+            // The connector or the device cannot show HDR10: run in SDR.
+            noteHDRFailure(output, "HDR10 is unavailable: \(reason)")
+            attach(output, want)
+            return
         } catch {
             logRuntime(
                 "output topology: \(output.name) failed to attach: \(error.description)")

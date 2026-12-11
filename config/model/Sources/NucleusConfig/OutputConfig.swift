@@ -78,6 +78,18 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     /// read or is not an RGB display profile is reported as a configuration
     /// error naming the file, and the output keeps its EDID characterization.
     public var colorProfile: String?
+    /// Whether the output runs in HDR10: BT.2020 primaries and the PQ
+    /// transfer function, signaled to the display with its luminance range.
+    /// Applies only where the display's EDID and the connector support HDR10;
+    /// elsewhere the output stays SDR and reports why. An HDR output's colors
+    /// follow its EDID; `color_profile` characterizes its SDR mode. Absent
+    /// means false.
+    public var hdr: Bool?
+    /// The luminance, in cd/m², SDR white shows at on an HDR output: its
+    /// brightness. SDR content dims or brightens with it, and HDR content
+    /// keeps its highlights above it, up to what the display reaches. Between
+    /// 80 and 1000; absent means 203, after ITU-R BT.2408.
+    public var sdrWhite: Double?
 
     /// Creates the override for connector `name`. A `nil` setting keeps its
     /// default.
@@ -88,7 +100,9 @@ public struct OutputConfig: Codable, Equatable, Sendable {
         scale: Double? = nil,
         position: OutputPosition? = nil,
         adaptiveSync: Bool? = nil,
-        colorProfile: String? = nil
+        colorProfile: String? = nil,
+        hdr: Bool? = nil,
+        sdrWhite: Double? = nil
     ) {
         self.name = name
         self.enabled = enabled
@@ -97,7 +111,13 @@ public struct OutputConfig: Codable, Equatable, Sendable {
         self.position = position
         self.adaptiveSync = adaptiveSync
         self.colorProfile = colorProfile
+        self.hdr = hdr
+        self.sdrWhite = sdrWhite
     }
+
+    /// SDR white on an HDR output when the configuration names none, in
+    /// cd/m².
+    public static let defaultSDRWhite = 203.0
 }
 
 extension Array where Element == OutputConfig {

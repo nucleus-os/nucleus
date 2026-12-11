@@ -210,6 +210,8 @@ package struct ControlOutput: Codable, Equatable, Sendable {
     package var color: String
     /// Why the configuration's ICC profile does not characterize the output.
     package var colorProfileError: String?
+    /// Why the output runs in SDR although the configuration asks for HDR10.
+    package var hdrError: String?
     /// The timing the output runs at, in pixels.
     package var mode: ControlOutputMode
     /// Whether `mode` is a generated timing the display does not list.
@@ -233,6 +235,7 @@ package struct ControlOutput: Codable, Equatable, Sendable {
         enabled: Bool,
         color: String = "",
         colorProfileError: String? = nil,
+        hdrError: String? = nil,
         mode: ControlOutputMode,
         customMode: Bool = false,
         modes: [ControlOutputMode] = [],
@@ -250,6 +253,7 @@ package struct ControlOutput: Codable, Equatable, Sendable {
         self.enabled = enabled
         self.color = color
         self.colorProfileError = colorProfileError
+        self.hdrError = hdrError
         self.mode = mode
         self.customMode = customMode
         self.modes = modes

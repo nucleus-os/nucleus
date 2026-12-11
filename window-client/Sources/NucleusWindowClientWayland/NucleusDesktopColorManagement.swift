@@ -78,10 +78,27 @@ package struct NucleusDesktopImageDescription: Sendable, Equatable {
     package var transfer: Transfer
     /// cd/m²: minimum, maximum, reference white.
     package var luminances: (minimum: Double, maximum: Double, reference: Double)
+    /// The brightest the display it is meant for shows, in cd/m², when the
+    /// description says.
+    package var targetMaximumLuminance: Double? = nil
 
     package static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.primaries == rhs.primaries && lhs.transfer == rhs.transfer
             && lhs.luminances == rhs.luminances
+            && lhs.targetMaximumLuminance == rhs.targetMaximumLuminance
+    }
+
+    /// How far above reference white the display it describes shows, as a
+    /// multiple of it: its peak over its reference white for PQ and HLG, one
+    /// for any SDR curve.
+    package var headroom: Double {
+        switch transfer {
+        case .named(.st2084Pq), .named(.hlg):
+            let peak = targetMaximumLuminance ?? luminances.maximum
+            return max(1, peak / max(luminances.reference, 1))
+        default:
+            return 1
+        }
     }
 }
 
@@ -149,6 +166,7 @@ private final class ImageDescriptionInformation: WpImageDescriptionInfoV1Events 
     private var primaries: [Double]?
     private var transfer: NucleusDesktopImageDescription.Transfer?
     private var luminances: (minimum: Double, maximum: Double, reference: Double)?
+    private var targetMaximumLuminance: Double?
     private var onDone: ((NucleusDesktopImageDescription?) -> Void)?
 
     init?(
@@ -165,7 +183,8 @@ private final class ImageDescriptionInformation: WpImageDescriptionInfoV1Events 
             transfer.map { transfer in
                 NucleusDesktopImageDescription(
                     primaries: primaries, transfer: transfer,
-                    luminances: luminances ?? Self.defaultLuminances(transfer))
+                    luminances: luminances ?? Self.defaultLuminances(transfer),
+                    targetMaximumLuminance: targetMaximumLuminance)
             }
         }
         let onDone = self.onDone
@@ -232,7 +251,9 @@ private final class ImageDescriptionInformation: WpImageDescriptionInfoV1Events 
     func targetLuminance(
         _ proxy: WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>, min_lum: UInt32,
         max_lum: UInt32
-    ) {}
+    ) {
+        targetMaximumLuminance = Double(max_lum)
+    }
 
     func targetMaxCll(
         _ proxy: WaylandBorrowedProxy<WpImageDescriptionInfoV1Client>, max_cll: UInt32

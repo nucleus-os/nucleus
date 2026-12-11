@@ -5,7 +5,9 @@
 // whether its main-actor code runs on the main thread. With
 // `NUCLEUS_FIXTURE_SECOND_WINDOW` set it opens a second window, and each line
 // names the window it reports. With `NUCLEUS_FIXTURE_WIDE_GAMUT` set its
-// marker is Display P3 red, outside sRGB, from frame 40 to frame 100.
+// marker is Display P3 red, outside sRGB, from frame 40 to frame 100. A
+// display headroom above one is reported once per change, as
+// `headroom <value> window <name>`.
 
 import Foundation
 import Nucleus
@@ -29,6 +31,7 @@ final class FixtureRootView: View {
     private let name: String
     private let marker = View()
     private var frames = 0
+    private var headroom: Float = 1
 
     init(name: String) {
         self.name = name
@@ -61,6 +64,10 @@ final class FixtureRootView: View {
         let size = bounds.size
         let scale = window?.surfaceAssociation?.transform.backingScaleFactor.value ?? 0
         let thread = Thread.isMainThread ? "main" : "worker"
+        if let current = window?.windowScene?.displayHeadroom.current, current != headroom {
+            headroom = current
+            FileHandle.standardOutput.write(Data("headroom \(current) window \(name)\n".utf8))
+        }
         // Unbuffered, so the harness reads each frame as it happens.
         FileHandle.standardOutput.write(
             Data(
