@@ -800,7 +800,7 @@ final class CompositorRuntime {
                 isShellOutput: f.isShellOutput)
             let surface: ScanoutSurfaceInfo? = root.map { r in
                 ScanoutSurfaceInfo(
-                    hasViewportTransform: r.hasViewportTransform,
+                    remapsBuffer: r.remapsBuffer,
                     hasAlphaModifier: r.hasAlphaModifier,
                     currentWidth: r.currentWidth, currentHeight: r.currentHeight,
                     dmabuf: r.dmabuf.map {

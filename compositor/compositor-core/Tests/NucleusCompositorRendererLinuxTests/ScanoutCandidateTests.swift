@@ -29,7 +29,7 @@ import Testing
 
     static func defaultSurface() -> ScanoutSurfaceInfo {
         ScanoutSurfaceInfo(
-            hasViewportTransform: false, currentWidth: 1920, currentHeight: 1080,
+            remapsBuffer: false, currentWidth: 1920, currentHeight: 1080,
             dmabuf: ScanoutDmabufInfo(
                 format: drmFormatXRGB8888, modifier: modifier, width: 1920, height: 1080))
     }
@@ -73,12 +73,12 @@ import Testing
         #expect(decision == .blockedSurface(.missingDmabuf))
     }
 
-    @Test func viewportTransformBlocksSurface() {
+    @Test func aRemappedBufferBlocksSurface() {
         var surface = Self.defaultSurface()
-        surface.hasViewportTransform = true
+        surface.remapsBuffer = true
         let decision = Self.candidate(surface: surface).evaluate(
             primaryPlaneFormats: Self.planeFormats())
-        #expect(decision == .blockedSurface(.viewportTransform))
+        #expect(decision == .blockedSurface(.bufferRemapped))
     }
 
     @Test func unsupportedModifierBlocksSurface() {

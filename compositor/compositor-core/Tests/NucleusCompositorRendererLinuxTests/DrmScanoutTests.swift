@@ -20,7 +20,7 @@ import Testing
 
     static func surface() -> ScanoutSurfaceInfo {
         ScanoutSurfaceInfo(
-            hasViewportTransform: false, currentWidth: 1920, currentHeight: 1080,
+            remapsBuffer: false, currentWidth: 1920, currentHeight: 1080,
             dmabuf: ScanoutDmabufInfo(
                 format: drmFormatXRGB8888, modifier: 0x100, width: 1920, height: 1080))
     }
@@ -77,14 +77,14 @@ import Testing
                 primaryPlaneFormats: Self.planeFormats()) == .blocked(.missingDmabuf),
             "block-nil-surface")
 
-        // Viewport transform blocks.
+        // A cropped or transformed buffer blocks.
         var vp = Self.surface()
-        vp.hasViewportTransform = true
+        vp.remapsBuffer = true
         #expect(
             evaluateDirectScanout(
                 candidate: Self.candidate(), surface: vp,
-                primaryPlaneFormats: Self.planeFormats()) == .blocked(.viewportTransform),
-            "block-viewport")
+                primaryPlaneFormats: Self.planeFormats()) == .blocked(.bufferRemapped),
+            "block-remapped-buffer")
 
         // An alpha multiplier requires composition.
         var alpha = Self.surface()

@@ -20,6 +20,7 @@ import NucleusCompositorServerTypes
 internal import NucleusCompositorWindowScene
 import NucleusDiagnostics
 internal import NucleusLayers
+internal import NucleusLinuxPrimitives
 import Tracy
 
 import struct NucleusRenderModel.TextureHandle
@@ -335,6 +336,15 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         else { return }
         releaseResizeSnapshot(surfaceID: surfaceID, overlayReplaced: true)
         resizeSnapshots[surfaceID] = snapshot
+        Self.logResize(surfaceID, "covers its content")
+    }
+
+    /// A resize snapshot's step, at `CLOCK_MONOTONIC`, the clock frame
+    /// presentations report on.
+    private static func logResize(_ surfaceID: UInt32, _ step: String) {
+        let ms = Double(LinuxMonotonicClock.nowNanoseconds()) / 1_000_000
+        NucleusLogger(subsystem: "scene-feeder").info(
+            "surface \(surfaceID): resize snapshot \(step) at \(String(format: "%.1f", ms)) ms")
     }
 
     /// The client's content for the window's new frame landed: the snapshot
@@ -342,9 +352,11 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func contentLanded(_ window: Window) {
         let surfaceID = window.surfaceObjectId
         guard let snapshot = resizeSnapshots[surfaceID] else { return }
+        Self.logResize(surfaceID, "dissolves")
         authoring("dissolve resize snapshot", surfaceID: UInt64(surfaceID)) {
             try author.dissolveSnapshot(surfaceID: UInt64(surfaceID), spring: Self.spring) {
                 [weak self, weak snapshot] in
+                Self.logResize(surfaceID, "is gone")
                 guard let self, let snapshot, self.resizeSnapshots[surfaceID] === snapshot
                 else { return }
                 self.resizeSnapshots[surfaceID] = nil

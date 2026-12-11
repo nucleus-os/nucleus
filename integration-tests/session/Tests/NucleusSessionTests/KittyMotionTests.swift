@@ -247,7 +247,7 @@ extension SessionTests {
             let skips = gaps.filter { $0 > refresh * 3 / 2 }.count
             #expect(
                 longest <= refresh * 5 / 2 && skips <= 1,
-                "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; \(timeline)"
+                "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; motion started at \(String(format: "%.1f", Double(startedAt) / 1e6)) ms; \(timeline)"
             )
             let missed = try session.missedDeadlines(output) - missedBefore
             #expect(missed <= 1, "\(label): \(missed) missed deadlines; \(timeline)")

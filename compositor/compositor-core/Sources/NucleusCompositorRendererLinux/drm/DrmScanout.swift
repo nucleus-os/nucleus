@@ -105,7 +105,7 @@ func scanoutBlocked(_ inputs: ScanoutInputs) -> Bool {
 /// The per-plane reason a surface can't direct-scanout. Mirrors
 /// `DirectScanoutBlock` (the subset the single-surface evaluation produces).
 enum DirectScanoutBlock: Sendable, Equatable {
-    case viewportTransform
+    case bufferRemapped
     case alphaModifier
     case layoutRectMismatch
     case surfaceOriginMismatch
@@ -132,20 +132,20 @@ package struct ScanoutDmabufInfo: Sendable, Equatable {
 /// The root surface's scanout-relevant attributes (the live Wayland surface state
 /// feeds these each frame).
 package struct ScanoutSurfaceInfo: Sendable, Equatable {
-    package var hasViewportTransform = false
+    package var remapsBuffer = false
     package var hasAlphaModifier = false
     package var currentWidth: UInt32 = 0
     package var currentHeight: UInt32 = 0
     package var dmabuf: ScanoutDmabufInfo?
 
     package init(
-        hasViewportTransform: Bool = false,
+        remapsBuffer: Bool = false,
         hasAlphaModifier: Bool = false,
         currentWidth: UInt32 = 0,
         currentHeight: UInt32 = 0,
         dmabuf: ScanoutDmabufInfo? = nil
     ) {
-        self.hasViewportTransform = hasViewportTransform
+        self.remapsBuffer = remapsBuffer
         self.hasAlphaModifier = hasAlphaModifier
         self.currentWidth = currentWidth
         self.currentHeight = currentHeight
@@ -215,7 +215,7 @@ func evaluateDirectScanout(
 ) -> DirectScanoutResult {
     guard let surface else { return .blocked(.missingDmabuf) }
 
-    if surface.hasViewportTransform { return .blocked(.viewportTransform) }
+    if surface.remapsBuffer { return .blocked(.bufferRemapped) }
     if surface.hasAlphaModifier { return .blocked(.alphaModifier) }
 
     if !approxEqual(candidate.layoutX, candidate.outputLogicalX)

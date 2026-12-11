@@ -14,6 +14,7 @@
 // combined with shell-overlay facts by the composition root.
 
 internal import NucleusCompositorServer
+import struct NucleusTypes.BufferPixelSize
 import WaylandServer
 import WaylandServerC
 
@@ -45,7 +46,10 @@ package struct FullscreenRootFacts: Sendable, Equatable {
     package var layoutHeight: UInt32
     package var animatedX: Double
     package var animatedY: Double
-    package var hasViewportTransform: Bool
+    /// Whether the surface shows its buffer other than whole and upright: a
+    /// viewport source that crops it, or a buffer transform. A viewport
+    /// destination only sets the surface's size, which the size checks cover.
+    package var remapsBuffer: Bool
     package var hasAlphaModifier: Bool
     package var currentWidth: UInt32
     package var currentHeight: UInt32
@@ -56,7 +60,7 @@ package struct FullscreenRootFacts: Sendable, Equatable {
         rootIOSurfaceID: UInt64,
         layoutX: Double, layoutY: Double, layoutWidth: UInt32, layoutHeight: UInt32,
         animatedX: Double, animatedY: Double,
-        hasViewportTransform: Bool,
+        remapsBuffer: Bool,
         hasAlphaModifier: Bool = false,
         currentWidth: UInt32, currentHeight: UInt32,
         dmabuf: DmabufFacts?
@@ -69,7 +73,7 @@ package struct FullscreenRootFacts: Sendable, Equatable {
         self.layoutHeight = layoutHeight
         self.animatedX = animatedX
         self.animatedY = animatedY
-        self.hasViewportTransform = hasViewportTransform
+        self.remapsBuffer = remapsBuffer
         self.hasAlphaModifier = hasAlphaModifier
         self.currentWidth = currentWidth
         self.currentHeight = currentHeight
@@ -111,13 +115,23 @@ extension WaylandRuntime {
     /// Gather the per-output direct-scanout facts from the live window model. Empty
     /// until the router is activated. `@MainActor`: the compositor loop calls it on
     /// the main thread each frame, before the render pass.
-    package func scanoutFacts() -> [UInt64: OutputScanoutFacts] {
-        let server = host.server
-        let runtime = host.runtime
+    package func scanoutFacts() -> [UInt64: OutputScanoutFacts] { host.scanoutFacts() }
+}
+
+extension RouterHost {
+    func scanoutFacts() -> [UInt64: OutputScanoutFacts] {
+        let server = self.server
+        let runtime = self.runtime
         let compositor = runtime.compositor
-        let locked = host.model.sessionLockGate.isActive()
+        let locked = model.sessionLockGate.isActive()
         guard !server.layout.displays.isEmpty else { return [:] }
         let shellOutputID = server.spaces.overlayDisplayID(layout: server.layout)
+        // A fullscreen window covers the layer surfaces below the overlay
+        // layer on its output, which then leave it free to scan out.
+        var occluded: [UInt64: Set<WindowID>] = [:]
+        for occlusion in server.fullscreenOcclusion() {
+            occluded[occlusion.output] = occlusion.occluded
+        }
 
         var result: [UInt64: OutputScanoutFacts] = [:]
         for display in server.layout.displays {
@@ -127,7 +141,10 @@ extension WaylandRuntime {
             facts.screenshotCaptureActive =
                 runtime.screencopy.isCapturing(outputID: outputID)
             facts.isShellOutput = (outputID == shellOutputID)
-            facts.layerShellActiveOnOutput = compositor.hasMappedLayerSurface(on: outputID)
+            facts.layerShellActiveOnOutput = server.windows.windows.contains {
+                $0.source == .layerShell && $0.mapped && $0.currentOutputID == outputID
+                    && !(occluded[outputID]?.contains($0.id) ?? false)
+            }
             // notificationCount / hotkeyHasContent are the native-overlay inputs; the
             // overlay scene lives in the shell module (not reachable here), so the
             // composition root supplies the runtime-owned shell overlay activity
@@ -164,8 +181,6 @@ extension WaylandRuntime {
         window: Window, surface: WlSurface, presented: WindowRect
     ) -> FullscreenRootFacts {
         let layout = window.frame
-        let hasViewport =
-            surface.aux.viewportSource != nil || surface.aux.viewportDestination != nil
 
         var dmabuf: DmabufFacts?
         if let buffer = surface.currentBuffer,
@@ -184,7 +199,11 @@ extension WaylandRuntime {
             layoutX: layout.x, layoutY: layout.y,
             layoutWidth: layout.width, layoutHeight: layout.height,
             animatedX: presented.x, animatedY: presented.y,
-            hasViewportTransform: hasViewport,
+            remapsBuffer: surfaceRemapsBuffer(
+                pixels: BufferPixelSize(
+                    width: dmabuf?.width ?? 0, height: dmabuf?.height ?? 0),
+                bufferScale: surface.bufferScale, bufferTransform: surface.bufferTransform,
+                viewportSource: surface.aux.viewportSource),
             hasAlphaModifier:
                 surface.aux.alphaMultiplier != .max,
             currentWidth: UInt32(surface.committedLogicalWidth.rounded()),

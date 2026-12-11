@@ -312,6 +312,39 @@ struct FrameCallbackVisibilityTests {
         #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), panelCallback))
     }
 
+    /// The shell's panels under a fullscreen window leave its output free to
+    /// scan the window out directly; an overlay-level surface above it, or a
+    /// panel once the window leaves fullscreen, does not.
+    @Test func aShellPanelUnderAFullscreenWindowLeavesItsOutputFreeToScanOut() throws {
+        let scene = try FrameCallbackScene()
+        let (_, panelSurface) = try scene.makeSurface()
+        let panel = scene.mapWindow(
+            panelSurface, source: .layerShell, at: WindowRect(x: 0, y: 0, width: 640, height: 28))
+        panel.level = 100
+        panel.currentOutputID = FrameCallbackScene.leftOutput
+        let (_, fullscreenSurface) = try scene.makeSurface()
+        let fullscreen = scene.mapWindow(
+            fullscreenSurface, at: WindowRect(x: 0, y: 0, width: 640, height: 480))
+        fullscreen.specialOutputID = FrameCallbackScene.leftOutput
+        fullscreen.currentOutputID = FrameCallbackScene.leftOutput
+        let output = FrameCallbackScene.leftOutput
+
+        #expect(scene.graph.host.scanoutFacts()[output]?.layerShellActiveOnOutput == true)
+        fullscreen.activeFullscreen = true
+        #expect(scene.graph.host.scanoutFacts()[output]?.layerShellActiveOnOutput == false)
+
+        let (_, overlaySurface) = try scene.makeSurface()
+        let overlay = scene.mapWindow(
+            overlaySurface, source: .layerShell,
+            at: WindowRect(x: 400, y: 40, width: 200, height: 80))
+        overlay.level = Window.layerShellOverlayLevel
+        overlay.currentOutputID = output
+        #expect(scene.graph.host.scanoutFacts()[output]?.layerShellActiveOnOutput == true)
+        overlay.mapped = false
+        fullscreen.activeFullscreen = false
+        #expect(scene.graph.host.scanoutFacts()[output]?.layerShellActiveOnOutput == true)
+    }
+
     @Test func whileLockedOnlyLockSurfacesCompleteCallbacks() throws {
         let scene = try FrameCallbackScene()
         let (wire, surface) = try scene.makeSurface()

@@ -535,25 +535,6 @@ final class WlCompositor {
         return count
     }
 
-    func hasMappedLayerSurface(on outputID: UInt64) -> Bool {
-        var found = false
-        var sawDead = false
-        for box in surfaces {
-            guard let surface = box.surface else {
-                sawDead = true
-                continue
-            }
-            if let layer = surface.role as? ZwlrLayerSurface,
-                layer.mapped,
-                layer.outputID == outputID
-            {
-                found = true
-            }
-        }
-        if sawDead { compactDeadSurfaces() }
-        return found
-    }
-
     @MainActor
     private func surfaceTargetsOutput(_ surface: WlSurface, outputID: UInt64) -> Bool {
         if outputID == 0 { return true }

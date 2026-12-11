@@ -20,6 +20,23 @@ extension WlSize {
     }
 }
 
+/// Whether a surface shows its buffer other than whole and upright: a buffer
+/// transform, or a viewport source that crops it. The source is in surface
+/// coordinates after buffer scale, so one covering the whole buffer is an
+/// identity however the destination sizes the surface.
+func surfaceRemapsBuffer(
+    pixels: BufferPixelSize, bufferScale: Int32, bufferTransform: Int32,
+    viewportSource: WlFRect?
+) -> Bool {
+    if bufferTransform != 0 { return true }
+    guard let viewportSource else { return false }
+    let scale = Double(max(1, bufferScale))
+    return viewportSource
+        != WlFRect(
+            x: 0, y: 0, width: Double(pixels.width) / scale,
+            height: Double(pixels.height) / scale)
+}
+
 func resolveSurfaceLogicalSize(
     pixels: BufferPixelSize,
     bufferScale: Int32,

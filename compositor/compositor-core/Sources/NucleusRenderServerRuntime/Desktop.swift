@@ -175,8 +175,8 @@ package final class Desktop<Backend: OutputBackend> {
             logRuntime(
                 "frame-demand: outputs=\(presentations.keys.sorted()) submitted=\(submitted)")
         }
-        for display in due {
-            display.clock.finishComposing(nowNs: nowNs)
+        for display in due where display.clock.finishComposing(nowNs: nowNs) {
+            observation.noteUnchanged(outputID: display.id)
         }
         for display in due {
             for work in afterComposition.removeValue(forKey: display.id) ?? [] {

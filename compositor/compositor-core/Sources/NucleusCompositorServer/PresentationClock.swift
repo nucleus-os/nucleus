@@ -221,10 +221,14 @@ package struct PresentationClock: Sendable {
     }
 
     /// Composition ended; a frame with nothing new to show commits nothing.
-    package mutating func finishComposing(nowNs: UInt64) {
-        guard composing != nil else { return }
+    /// Whether this one committed nothing, so the output still shows its
+    /// latest flip.
+    @discardableResult
+    package mutating func finishComposing(nowNs: UInt64) -> Bool {
+        guard composing != nil else { return false }
         composing = nil
         arm(nowNs: nowNs)
+        return true
     }
 
     // MARK: Flips

@@ -228,6 +228,15 @@ package final class DesktopObservation: DesktopModelObserver {
         }
     }
 
+    /// `outputID` composed a frame with nothing new to show, so it still
+    /// shows its latest presentation: a motion that ended in that frame
+    /// settled on it. A spring's last step can change nothing on screen, as
+    /// at a high or variable refresh, and then no flip follows to report it.
+    func noteUnchanged(outputID: UInt64) {
+        noteMotion(
+            on: outputID, shownBy: subscription == nil ? nil : records[outputID]?.latest)
+    }
+
     func noteDiscarded(outputID: UInt64, submissionID: UInt64) {
         records[outputID]?.submittedDirectScanout[submissionID] = nil
     }
