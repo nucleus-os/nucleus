@@ -109,9 +109,13 @@ package enum FrameCopyEvent {
         guard !rows.overflow else { return nil }
         let length = offset.addingReportingOverflow(rows.partialValue)
         guard !length.overflow else { return nil }
-        let mapped = unsafe mmap(
+        // Glibc imports the result as optional and Bionic as not, and Bionic
+        // does not import `MAP_FAILED`: (void *)-1 on both.
+        let result: UnsafeMutableRawPointer? = unsafe mmap(
             nil, length.partialValue, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
-        guard let mapped = unsafe mapped, unsafe mapped != MAP_FAILED else { return nil }
+        guard let mapped = unsafe result,
+            unsafe mapped != UnsafeMutableRawPointer(bitPattern: -1)
+        else { return nil }
         unsafe self.mapping = mapped
         self.mappedLength = length.partialValue
         self.offset = offset
