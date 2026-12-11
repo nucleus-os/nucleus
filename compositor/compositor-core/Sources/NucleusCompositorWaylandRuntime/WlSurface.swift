@@ -577,11 +577,16 @@ import WaylandServerDispatch
                 }
             }
         }
+        let readiness =
+            observerStateValid && attachedBufferIsNonNull
+            ? compositor?.bufferReadiness(of: pending.buffer, acquire: capturedAux.syncAcquire)
+            : nil
         let latch = pending.capture(
             commitID: commitID,
             isInitial: isInitial,
             syncAcquire: capturedAux.syncAcquire,
             syncRelease: capturedAux.syncRelease,
+            readiness: readiness,
             effects: effects,
             roleState: roleState,
             topology: topology,

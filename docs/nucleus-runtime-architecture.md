@@ -219,8 +219,13 @@ No frame waits on a GPU pipeline compile:
   context's cache. A frame that finds the warm-up running waits for it.
 - **Coverage.** A change that adds a draw to the frame path (a paint, blend,
   shader, mask, or effect shape) adds its catalog entry in the same change.
-  The renderer's warmed-frame test and the session tier's kitty pacing test
-  fail on any compile a frame waited on.
+  Client buffers in a declared SDR color space are catalogued too: Graphite
+  keys their conversion by transfer kind alone. The HDR transfers (PQ and
+  HLG) cost some eighty pipelines each of Graphite's 512 and compile on an
+  HDR surface's first frame, into the persisted cache. The catalog snaps one
+  recording per source image, so no recording outgrows what the warm-up can
+  allocate. The renderer's warmed-frame tests and the session tier's kitty
+  pacing test fail on any compile a frame waited on.
 - **Single-sampled composition.** Borders are one analytic shader draw, so
   the composite pass never turns MSAA.
 - **Persisted.** A Vulkan renderer keeps its pipeline cache in
@@ -306,6 +311,12 @@ The compositor's contracts to clients:
   size the compositor asked of its X client) applies at the latch that
   applies the transaction, in the same scene publication as the frame change.
   The client's content for a new size never shows in the old frame.
+- An update applies only once the buffers it attaches have finished
+  rendering: its `wp_linux_drm_syncobj_v1` acquire point has signaled, or,
+  without one, the writes in its DMA-BUF's implicit reservation have. The
+  loop wakes on the point's eventfd or the exported sync_file, so a frame
+  never latches a buffer its GPU work would have to wait for, and the
+  surface keeps showing its previous content meanwhile.
 - A `wp_fifo_v1` barrier holds the next update until the outputs showing
   the surface have sampled a frame with the content that set it, or for a
   second while no output shows it. A `wp_commit_timer_v1` timestamp holds its
@@ -368,6 +379,16 @@ SDK.
 
 Native dependencies such as Skia, Wayland, and Tracy's receivers are Collider
 products: each builds once per key and every machine fetches it.
+
+Skia and CEF are unmodified upstream releases. `core/third-party/skia` is a
+commit on Skia's newest `chrome/mNNN` milestone branch, fetched from Skia's
+canonical repository, and tracks Skia's milestones on its own. CEF is the
+official minimal distribution `cef-builds.spotifycdn.com` publishes for a
+stable release on CEF's newest release branch: `cef/distribution.json` pins
+its CEF and Chromium commits and each target's SHA-256, Collider acquires it
+on the host and packages it, and Nucleus builds no Chromium. A need upstream
+does not meet is met through configuration or in Nucleus's own code, never by
+changing Skia, Chromium, or CEF.
 [Collider's architecture](collider-architecture.md) owns keys, the product
 store, local storage, and execution; underlying build systems keep their own
 incremental state, and Collider validates source submodules but never mutates

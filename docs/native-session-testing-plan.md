@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phases 1 through 7 are complete; Phase 8 is next.
+Status: active. Phases 1 through 8 are complete; Phase 9 is next.
 
 ## Invariant
 
@@ -443,36 +443,43 @@ back to back, judge pacing. Phase 8's traces explain that cost.
 
 ## Phase 8: System traces
 
-The seat tier's frames whose composition took 3.6 to 5.6 ms of main-thread
-time against a 4 ms lead are not visible in frame reports alone. A system
-trace answers what crosses processes and the kernel: when a client
-committed, what the compositor's thread waited on, when GPU work signaled,
-and when the flip landed. Tracy stays the tool for inside one process.
-
-Nucleus writes its trace points as atrace markers to tracefs's
+Complete. Nucleus writes its trace points as atrace markers to tracefs's
 `trace_marker` when `NUCLEUS_TRACE_MARKERS=1`: the `Trace` facade's zones,
-plots, messages, and frame ranges become begin and end, counter, instant,
-and async markers, in every build, at one atomic load each when off.
-Perfetto's `traced_probes` records them as ftrace print events beside the
-kernel's scheduling, DRM vblank, dma-fence, and CPU events, on one clock,
-and its trace processor turns them into slices and counters on each
-thread. No Perfetto SDK, producer thread, or shared memory enters the
-compositor.
+integer plots, messages, and frame ranges become begin and end, counter,
+instant, and async markers, in every build, at one atomic load each when
+off. Real-valued plots stay Tracy's, since atrace counters are integers;
+the renderer's and loop's timings are nanosecond counters. Skia's own trace
+points (Graphite's snaps, resource preparation, and pipeline creation)
+reach the same markers through an `SkEventTracer` the bridge installs when
+markers are on. Perfetto's `traced_probes` records them as ftrace print
+events beside the kernel's scheduling, DRM vblank, dma-fence, and CPU
+events, on one clock. No Perfetto SDK, producer thread, or shared memory
+enters a Nucleus process.
 
 `collider test LANE --trace` and `collider run --trace` record the trace
-under `.nucleus/traces`, set the variable for the session, and stop the
-recording when the run ends; a traced lane never reuses a passing record.
-`tools/system-tracing/install` sets the machine up once, as root: Perfetto's
-services running, traced's consumer socket in the developer's own group,
-and their group allowed to write `trace_marker` and traverse tracefs and
-nothing more. Collider refuses to trace on an installation older than
-those sources.
+under `.nucleus/traces`; a traced lane never reuses a passing record.
+`tools/system-tracing/install` sets the machine up once, as root.
 
-The trace also explains why a recording's first copies after the GPU sat
-idle take 30 to 50 ms of GPU time at 4K, against 0.7 ms once it is busy.
+Gate evidence: a traced seat run of kitty tiling at 4K and 120 Hz named the
+cause of each of its six missed refreshes, and both causes are fixed:
 
-Gate: a trace of kitty tiling at 4K names the cause of every missed frame in
-it, each fixed or recorded with its cause.
+- Two early frames, 37 and 12 ms, waited on Graphite compiling pipelines for
+  the shell's surfaces, which render in the compositor's preferred color
+  description and so sample through a color conversion the warm-up never
+  drew. The warm-up now catalogs client buffers in a declared SDR color
+  space, and snaps one recording per source image: the single recording had
+  been outgrowing what the warm-up recorder could allocate and silently
+  dropping draws.
+- Four frames each missed one refresh while the compositor's GPU work waited
+  on kitty's still-rendering buffer: a commit applied when it arrived, not
+  when its buffer was ready. A content update now waits in its surface's
+  queue until its acquire point or its DMA-BUF's implicit fences signal.
+
+The rerun compiled no pipeline in any frame and presented every refresh.
+NVIDIA's driver exports no GPU clock or queue events, so the trace does not
+explain why a recording's first copies after the GPU sat idle take 30 to
+50 ms of GPU time; that stays open in the
+[screen capture plan](screen-recording-plan.md).
 
 ## Phase 9: Record the contract
 

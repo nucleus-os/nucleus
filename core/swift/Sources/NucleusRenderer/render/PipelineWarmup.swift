@@ -124,13 +124,47 @@ import Darwin
             unsafe surfaces.append(source)
         }
         let shadows = unsafe shadowImages(recorder: recorder, range: range, surfaces: &surfaces)
+        // Client buffers in a declared color space other than sRGB: Graphite
+        // keys their sampling by the conversion's transfer kind, never by its
+        // values or gamut. Only content draws sample a client buffer, and the
+        // damage clip is a scissor, so they composite the content ops alone,
+        // unclipped.
+        var tagged: [nucleus.skia.Image] = unsafe []
+        for space in taggedColorSpaces {
+            guard let skia = space.skiaColorSpace() else { continue }
+            for unsafe image in unsafe images {
+                let image = unsafe image.withColorSpace(skia)
+                if unsafe image.isValid() { unsafe tagged.append(image) }
+            }
+        }
+        let sources: [(image: nucleus.skia.Image, damage: [Bool])] =
+            unsafe images.map { unsafe ($0, [false, true]) } + tagged.map { unsafe ($0, [false]) }
 
+        let contentOps = ops.filter {
+            if case .textureQuad(let quad) = $0 { return quad.role == .content }
+            return false
+        }
         var composited: [nucleus.skia.Image] = unsafe []
-        for unsafe image in unsafe images {
-            for damaged in [false, true] {
+        for unsafe (index, (image, damage)) in unsafe sources.enumerated() {
+            let isTagged = unsafe index >= images.count
+            // Each source's accumulators snap on their own, so the recording
+            // never holds every accumulator at once; the first source's stay
+            // for the present below.
+            var batch: [nucleus.skia.Surface] = unsafe []
+            defer {
+                if index > 0 {
+                    _ = unsafe recorder.snapRecording()
+                    unsafe withExtendedLifetime(batch) {}
+                }
+            }
+            for damaged in damage {
                 let accumulator = unsafe recorder.makeOffscreenSurface(width, height, range)
                 guard unsafe accumulator.isValid() else { return }
-                unsafe surfaces.append(accumulator)
+                if index == 0 {
+                    unsafe surfaces.append(accumulator)
+                } else {
+                    unsafe batch.append(accumulator)
+                }
                 let canvas = unsafe accumulator.getCanvas()
                 if damaged {
                     unsafe canvas.save()
@@ -143,13 +177,13 @@ import Darwin
                 black.a = 1
                 unsafe canvas.clear(black)
                 _ = unsafe FramePlanRenderer.composite(
-                    ops: ops, onto: canvas,
+                    ops: isTagged ? contentOps : ops, onto: canvas,
                     snapshot: { unsafe accumulator.snapshotImage() },
                     resolveTexture: { reference in
                         reference.role == .shadow ? unsafe shadows.first : unsafe image
                     },
                     resolveShadow: { _ in unsafe shadows.first })
-                for (cell, alpha) in zip(textCells, [Float(1), 0.5]) {
+                for (cell, alpha) in zip(textCells, [Float(1), 0.5]) where !isTagged {
                     var white = nucleus.skia.Color()
                     white.r = 1
                     white.g = 1
@@ -160,7 +194,7 @@ import Darwin
                         white, alpha)
                 }
                 if damaged { unsafe canvas.restore() }
-                unsafe composited.append(accumulator.snapshotImage())
+                if index == 0 { unsafe composited.append(accumulator.snapshotImage()) }
             }
         }
 
@@ -191,6 +225,17 @@ import Darwin
         _ = unsafe recorder.snapRecording()
         unsafe withExtendedLifetime(surfaces) {}
     }
+
+    /// A declared color space for the conversion every SDR client surface
+    /// not in sRGB needs: a parametric curve, whatever its primaries, as the
+    /// compositor's preferred description gives the shell and applications.
+    /// Each transfer kind costs some eighty pipelines of Graphite's 512, so
+    /// the HDR ones (PQ and HLG) compile on an HDR surface's first frame,
+    /// into the device's on-disk pipeline cache, instead of in every
+    /// process's warm-up.
+    private static let taggedColorSpaces: [SurfaceColorSpace] = [
+        .parametric(primaries: .displayP3, transfer: .curve(.power(2.2)))
+    ]
 
     /// Blur sigmas spanning every kernel Graphite's blur picks, and its
     /// downsampled passes.

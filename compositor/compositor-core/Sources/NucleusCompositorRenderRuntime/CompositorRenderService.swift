@@ -14,6 +14,16 @@ extension CompositorRenderer: CompositorRenderService {
         syncobjTimeline(importing: fd)
     }
 
+    package func readinessDescriptor(acquire: RenderSyncPoint) -> Int32? {
+        guard let timeline = acquire.timeline as? DrmSyncobjTimeline else { return nil }
+        return DrmSyncPoint(timeline: timeline, point: acquire.point).signalDescriptor()?
+            .release()
+    }
+
+    package func readinessDescriptor(dmabufPlane planeFD: Int32) -> Int32? {
+        DmaBufSync.exportSyncFile(dmabufFd: planeFD, flags: DmaBufSync.read)?.release()
+    }
+
     package func holdsRelease(_ release: RenderSyncPoint) -> Bool {
         guard let timeline = release.timeline as? DrmSyncobjTimeline else { return false }
         return holdsRelease(DrmSyncPoint(timeline: timeline, point: release.point))

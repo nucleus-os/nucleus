@@ -39,6 +39,8 @@ struct SurfaceTransaction {
     let auxColorSpaceSet: Bool
     let syncAcquire: RenderSyncPoint?
     let syncRelease: RenderSyncPoint?
+    /// Whether the attached buffer may be shown yet; nil when it may.
+    let readiness: BufferReadiness?
     let effects: [() -> Void]
     /// The role's double-buffered state committed with this update.
     let roleState: SurfaceRoleState
@@ -124,6 +126,7 @@ struct SurfaceTransaction {
                 bufferAttached
                 ? syncRelease
                 : previous.syncRelease,
+            readiness: bufferAttached ? readiness : previous.readiness,
             effects: previous.effects + effects,
             roleState: previous.roleState.merging(roleState),
             topology: previous.topology.merging(topology),
@@ -139,6 +142,12 @@ struct SurfaceTransaction {
     /// descendants' depth first.
     var subtree: [SurfaceTransaction] {
         [self] + descendants.flatMap(\.update.subtree)
+    }
+
+    /// Whether every buffer the update and its synchronized descendants
+    /// attach may be shown.
+    @MainActor var buffersAreReady: Bool {
+        subtree.allSatisfy { $0.readiness?.isReady ?? true }
     }
 }
 

@@ -40,6 +40,7 @@ extension WlCompositor {
     /// Whether `update` may apply now: at `latch`, or between latches when
     /// nil.
     ///
+    /// An update whose buffers are still being rendered is not ready.
     /// An update waiting for the barrier is not ready while it is set. A
     /// timestamped update is ready once a frame of an output showing the
     /// surface aims at or after its timestamp: the frame composing at
@@ -49,6 +50,7 @@ extension WlCompositor {
     func contentUpdateIsReady(
         _ update: SurfaceTransaction, of surface: WlSurface, at latch: ContentLatch?
     ) -> Bool {
+        guard update.buffersAreReady else { return false }
         if let answer = layoutAnswer(update, of: surface) {
             guard let latch else { return false }
             guard
@@ -167,11 +169,12 @@ extension WlCompositor {
     }
 
     /// Between latches: a surface shown nowhere clears its barrier once a
-    /// second and applies what is ready, so a client's queue progresses
-    /// while no output shows it.
+    /// second, and every surface applies what is ready, so a client's queue
+    /// progresses while no output shows it and an update applies once its
+    /// buffers finish rendering.
     func serviceContentUpdates(nowNs: UInt64) {
-        for surface in liveTimedSurfaces() where displaysShowing(surface).isEmpty {
-            if let setNs = surface.fifoBarrierSetNs,
+        for surface in liveTimedSurfaces() {
+            if displaysShowing(surface).isEmpty, let setNs = surface.fifoBarrierSetNs,
                 nowNs >= setNs &+ Self.hiddenBarrierIntervalNs
             {
                 surface.fifoBarrierSetNs = nil
@@ -179,6 +182,19 @@ extension WlCompositor {
             surface.applyReadyContentUpdates(at: nil)
         }
         settleTimedSurfaces()
+    }
+
+    /// The descriptors that turn readable when a queued update's buffers
+    /// finish rendering: each queue head's still waiting. The loop wakes on
+    /// them and services content updates.
+    var bufferReadinessDescriptors: [Int32] {
+        liveTimedSurfaces().flatMap { surface -> [Int32] in
+            guard let head = surface.contentQueue.first else { return [] }
+            return head.subtree.compactMap { update in
+                guard let readiness = update.readiness, !readiness.isReady else { return nil }
+                return readiness.fileDescriptor
+            }
+        }
     }
 
     /// When a surface shown nowhere next has an update to release, if one
@@ -211,7 +227,9 @@ extension WlCompositor {
     /// waits for: the next one, to clear its barrier, or the first whose
     /// frame aims at its timestamp.
     private func armLatch(for surface: WlSurface) {
-        guard let head = surface.contentQueue.first else { return }
+        // An update waiting for its buffers wakes the loop through their
+        // descriptors, not a latch.
+        guard let head = surface.contentQueue.first, head.buffersAreReady else { return }
         // A held answer waits for the latch that applies its transaction: the
         // next one once every window of it has answered, or the timeout's.
         if let answer = layoutAnswer(head, of: surface) {

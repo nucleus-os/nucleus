@@ -118,6 +118,13 @@ final class RenderServiceSpy: CompositorRenderService {
     }
 
     func holdsRelease(_ release: RenderSyncPoint) -> Bool { false }
+    /// What a buffer's readiness waits on: a duplicate of it is handed out
+    /// for every DMA-BUF commit; nil reports nothing to wait for.
+    var dmabufReadiness: Int32?
+    func readinessDescriptor(acquire: RenderSyncPoint) -> Int32? { nil }
+    func readinessDescriptor(dmabufPlane planeFD: Int32) -> Int32? {
+        dmabufReadiness.map { dup($0) }
+    }
 
     var releasedFrameCopies: [(id: UInt64, cursor: RenderCaptureCursor?)] = []
     var layerCopies:

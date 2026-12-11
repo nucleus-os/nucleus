@@ -51,8 +51,8 @@ The desktop is tested as it ships, on kernel KMS and input devices, before
 the color work it will verify. Recordings take every frame an output
 presents, so the tests judge motion frame by frame.
 
-1. Phases 8 and 9 of the [native session testing plan](native-session-testing-plan.md):
-   system traces and the recorded contract.
+1. Phase 9 of the [native session testing plan](native-session-testing-plan.md):
+   the recorded contract.
 
 ### Color
 
@@ -129,12 +129,6 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
     applications with native texture and compressed-asset decoding,
     positional audio, and pointer events from NitroUI's gestures.
 11. Complete the NitroUI SDK plan with Phase 8: `nitro-mmkv` on Nucleus.
-
-### Upstream convergence
-
-1. Complete Phase 2 of the [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md):
-   CEF from its official binary distributions, with the Chromium build
-   pipeline and every Chromium-stack fork deleted.
 
 ### Engine
 
@@ -286,6 +280,9 @@ deferred Linux product delivery:
 - The [Graphite pipeline precompilation plan](graphite-pipeline-precompilation-plan.md)
   is complete; its rules live in the
   [runtime architecture](nucleus-runtime-architecture.md#gpu-pipelines).
+- The [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md)
+  is complete; its rules live in the
+  [runtime architecture](nucleus-runtime-architecture.md#toolchains-and-artifacts).
 
 ## Deferred product plans
 

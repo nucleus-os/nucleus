@@ -155,3 +155,9 @@ recordings in hosted CI. Multi-output capture, direct-scanout transitions,
 hotplug, and suspend on physical hardware run as seat-tier scenarios of the
 [native session testing plan](native-session-testing-plan.md), which owns
 physical DRM and session qualification.
+
+The first copies a recording takes after the GPU sat idle cost 30 to 50 ms
+of GPU time at 4K, against 0.7 ms once it is busy. A system trace cannot
+attribute that on NVIDIA, whose driver exports no GPU clock or queue events;
+qualification measures it against the GPU's clocks and decides whether a
+recording keeps the GPU warm.

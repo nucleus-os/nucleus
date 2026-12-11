@@ -152,4 +152,97 @@ import Testing
                 "the frame compiled \(compiled):\n\(labels.joined(separator: "\n"))")
         }
     }
+
+    /// Two client surfaces, one rounded and one plain, both showing the
+    /// client buffer `5`.
+    private static func clientSurfaceScene() -> Transaction {
+        var transaction = Transaction(contextId: compositorContextId)
+        var created: [LayerCreated] = []
+        for (id, x) in [(UInt64(1), Float(4)), (2, 34)] {
+            var layer = LayerCreated(
+                nodeId: id, kind: .container, position: Point2D(x: x, y: 4),
+                anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 26, h: 56))
+            layer.initialContent = .external(IOSurfaceID(raw: 5))
+            created.append(layer)
+        }
+        transaction.created = created
+        transaction.inserted = [
+            LayerInserted(nodeId: 1, parentId: 0, index: 0),
+            LayerInserted(nodeId: 2, parentId: 0, index: 1),
+        ]
+        var rounded = LayerPropertyUpdate(nodeId: 1)
+        rounded.cornerRadii = Float4(8, 8, 8, 8)
+        transaction.propertyUpdates = [rounded]
+        return transaction
+    }
+
+    @Test @MainActor
+    func gpuHeadless_aWarmedFrameCompilesNoPipelinesForClientColorSpaces() throws {
+        var tree = LayerTree()
+        guard case .success = TransactionApplier.apply(Self.clientSurfaceScene(), to: &tree)
+        else {
+            Issue.record("scene setup was rejected")
+            return
+        }
+        // What SDR applications declare: a display's own primaries and gamma,
+        // as the compositor prefers, a plain gamma, and linear light.
+        let spaces: [SurfaceColorSpace] = [
+            .parametric(
+                primaries: DisplayPrimaries(
+                    red: Chromaticity(x: 0.6748, y: 0.3223),
+                    green: Chromaticity(x: 0.3008, y: 0.6143),
+                    blue: Chromaticity(x: 0.1387, y: 0.0576),
+                    white: Chromaticity(x: 0.3135, y: 0.3291)),
+                transfer: .curve(.power(2.2))),
+            .parametric(primaries: .sRGB, transfer: .curve(.power(2.2))),
+            .parametric(primaries: .bt2020, transfer: .curve(.linear)),
+        ]
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless,
+            applicationName: "PipelineCompileTests"
+        ) { _, context, _ in
+            let warmup = try requireValue(
+                unsafe PipelineWarmup(context: context), "could not start the warm-up")
+            warmup.wait()
+            let driver = try requireValue(
+                unsafe FrameDriver(
+                    context: context,
+                    resourceHost: SwiftResourceHost(),
+                    wakeSink: RendererTestWakeSink()),
+                "could not create the frame driver")
+            defer { driver.shutdown() }
+            let pixels = [UInt8](repeating: 128, count: 16 * 16 * 4)
+            let buffer = unsafe driver.recorder.makeTextureImage(
+                nucleus.skia.makeRasterImageRGBA(16, 16, pixels.span))
+            for (index, space) in spaces.enumerated() {
+                let skia = try requireValue(space.skiaColorSpace(), "\(space) has no Skia space")
+                let resolver = TestFrameResourceResolver()
+                unsafe resolver.textures[
+                    PlanTextureReference(role: .content, handle: TextureHandle(raw: 5))] =
+                    buffer.withColorSpace(skia)
+                let serial = UInt64(index + 1)
+                let before = unsafe context.onDemandPipelineCount()
+                let planned = driver.planFrame(
+                    FrameDriver.FramePlanRequest(
+                        tree: tree, target: Self.target,
+                        frame: FrameInfo(outputId: 1, frameSerial: serial)),
+                    resolver: resolver)
+                for range in [nucleus.skia.SurfaceRange.standard, .extended] {
+                    let surface = unsafe driver.recorder.makeOffscreenSurface(64, 64, range)
+                    let result = try unsafe requireValue(
+                        driver.renderFrame(planned, scanout: surface, resolver: resolver) {
+                            recording, _ in
+                            unsafe context.submitAsync(recording, serial)
+                        },
+                        "frame \(serial) failed")
+                    #expect(result.submitted)
+                }
+                let compiled = unsafe context.onDemandPipelineCount() - before
+                let labels = unsafe context.takeOnDemandPipelineLabels().map { String($0) }
+                #expect(
+                    compiled == 0,
+                    "a buffer in \(space) compiled \(compiled):\n\(labels.joined(separator: "\n"))")
+            }
+        }
+    }
 }

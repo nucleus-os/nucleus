@@ -272,11 +272,19 @@ package final class WaylandRuntime {
         host.runtime.finishContentLatch(nowNs: nowNs, targets: targets)
     }
 
-    /// Releases content updates held for surfaces no output shows: a
-    /// `wp_fifo_v1` barrier clears once a second, and a timestamp applies
-    /// when its time comes.
+    /// Releases held content updates that became ready between latches:
+    /// those whose buffers finished rendering, and those of surfaces no
+    /// output shows, whose `wp_fifo_v1` barrier clears once a second and
+    /// whose timestamp applies when its time comes.
     package func serviceContentUpdates(nowNs: UInt64) {
         host.runtime.compositor.serviceContentUpdates(nowNs: nowNs)
+    }
+
+    /// The descriptors that turn readable when a queued content update's
+    /// buffers finish rendering; the loop services content updates when one
+    /// does.
+    package var bufferReadinessDescriptors: [Int32] {
+        host.runtime.compositor.bufferReadinessDescriptors
     }
 
     /// Arm every output for the latches content and layout state want: each

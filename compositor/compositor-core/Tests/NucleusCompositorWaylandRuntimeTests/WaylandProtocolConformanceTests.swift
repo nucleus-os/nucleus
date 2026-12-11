@@ -1631,6 +1631,86 @@ struct WaylandProtocolConformanceTests {
         #expect(error.code == 6)
     }
 
+    @Test func aCommitWaitsUntilItsBufferFinishesRendering() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let service = RenderServiceSpy()
+        // The buffer's rendering finishes when the pipe turns readable.
+        var rendering: [Int32] = [-1, -1]
+        #expect(unsafe pipe(&rendering) == 0)
+        defer { rendering.forEach { _ = close($0) } }
+        service.dmabufReadiness = rendering[0]
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let dmabuf = ZwpLinuxDmabuf()
+        let dmabufDelegate = AcceptingDmabufDelegate()
+        dmabuf.delegate = dmabufDelegate
+        dmabuf.register(in: router)
+
+        let client = try #require(WaylandTestClient(display: router.display))
+        let globals = client.globals()
+        let compositorID: UInt32 = 3
+        let dmabufID: UInt32 = 4
+        let surfaceID: UInt32 = 5
+        let paramsID: UInt32 = 6
+        let bufferID: UInt32 = 7
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", compositorID, globals)
+        try bind(&setup, "zwp_linux_dmabuf_v1", dmabufID, globals)
+        setup.message(object: compositorID, opcode: 0) { $0.newId(surfaceID) }
+        #expect(client.send(setup))
+        client.pump()
+        _ = client.drainEvents()
+
+        let dmabufFDValue = unsafe memfd_create("nucleus-readiness-dmabuf", 0)
+        try #require(dmabufFDValue >= 0)
+        try #require(ftruncate(dmabufFDValue, 256) == 0)
+        let dmabufFD = OwnedTestFD(dmabufFDValue)
+        var createBuffer = WireBuilder()
+        createBuffer.message(object: dmabufID, opcode: 1) { $0.newId(paramsID) }
+        createBuffer.message(object: paramsID, opcode: 1) {
+            $0.uint(0)
+            $0.uint(0)
+            $0.uint(64)
+            $0.uint(0)
+            $0.uint(0)
+        }
+        createBuffer.message(object: paramsID, opcode: 3) {
+            $0.newId(bufferID)
+            $0.int(4)
+            $0.int(4)
+            $0.uint(testDrmFormatXrgb8888)
+            $0.uint(0)
+        }
+        try client.send(createBuffer, fds: dmabufFD)
+        client.pump()
+        _ = client.drainEvents()
+
+        graph.server.renderService = service
+        var commit = WireBuilder()
+        commit.message(object: surfaceID, opcode: 1) {
+            $0.object(bufferID)
+            $0.int(0)
+            $0.int(0)
+        }
+        commit.message(object: surfaceID, opcode: 6) { _ in }
+        #expect(client.send(commit))
+        client.pump()
+        #expect(WireError.first(client.drainEvents()) == nil)
+
+        let surface = try #require(surface(in: compositor, withWireObjectID: surfaceID))
+        // Still rendering: the update waits, and the loop watches for it.
+        #expect(surface.contentQueue.count == 1)
+        #expect(compositor.bufferReadinessDescriptors.count == 1)
+        compositor.serviceContentUpdates(nowNs: 0)
+        #expect(surface.contentQueue.count == 1)
+
+        var done: UInt8 = 1
+        #expect(unsafe write(rendering[1], &done, 1) == 1)
+        compositor.serviceContentUpdates(nowNs: 0)
+        #expect(surface.contentQueue.isEmpty)
+        #expect(compositor.bufferReadinessDescriptors.isEmpty)
+    }
+
     private final class RecordingSurfaceScene: SurfaceSceneDelegate {
         var commits: [SurfaceCommit] = []
         var destroyedSurfaceIDs: [UInt32] = []

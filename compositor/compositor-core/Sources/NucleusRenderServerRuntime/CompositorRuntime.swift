@@ -54,6 +54,7 @@ final class CompositorRuntime {
         case shellPolicy = 28
         case securityContextListen = 29
         case writeback = 30
+        case bufferReadiness = 31
     }
 
     private let reactor: LinuxHostReactor
@@ -345,6 +346,13 @@ final class CompositorRuntime {
             appendInterest(
                 .writeback, fileDescriptor: fence, instance: instOf(fence), to: &interests)
         }
+        // A queued content update's buffers turn ready; the turn's content
+        // servicing applies it.
+        for descriptor in desktop.wayland.bufferReadinessDescriptors {
+            appendInterest(
+                .bufferReadiness, fileDescriptor: descriptor, instance: instOf(descriptor),
+                to: &interests)
+        }
         appendInterest(
             .configService,
             fileDescriptor: configurationChannel?.fileDescriptor ?? -1,
@@ -481,9 +489,7 @@ final class CompositorRuntime {
                 "swift.runtime.loop.completion_budget_exhausted",
                 UInt64(batch.didExhaustCompletionBudget ? 1 : 0))
             if let latency = batch.executorResumeLatencyNanoseconds {
-                Trace.plot(
-                    "swift.runtime.loop.main_actor_resume_ms",
-                    Double(latency) / 1_000_000.0)
+                Trace.plot("swift.runtime.loop.main_actor_resume_ns", latency)
             }
             recordIdleWakeupRate()
 
@@ -548,9 +554,7 @@ final class CompositorRuntime {
         }
         Trace.plot(
             "swift.runtime.idle_wakeups_per_second",
-            Double(idleWakeupsInWindow)
-                * 1_000_000_000.0
-                / Double(elapsed))
+            UInt64(idleWakeupsInWindow) &* 1_000_000_000 / elapsed)
         idleWakeupsInWindow = 0
         idleWakeupWindowStartNs = now
     }
@@ -597,6 +601,10 @@ final class CompositorRuntime {
             "swift.runtime.loop.last_completion_kind",
             UInt64(kind.rawValue))
 
+        // A buffer's readiness descriptor closes with its update, which a
+        // client can discard at any time; the turn's content servicing reads
+        // readiness from the updates themselves.
+        if kind == .bufferReadiness { return }
         if let failure = event.failureCode {
             descriptorFailure(kind: kind, result: failure)
             return
@@ -639,6 +647,8 @@ final class CompositorRuntime {
             }
         case .writeback:
             desktop.backend.handleDrmEvents()
+        case .bufferReadiness:
+            break
         case .controlService:
             if result.isReadable {
                 receiveControlRequest()
