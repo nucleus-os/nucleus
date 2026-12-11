@@ -56,10 +56,8 @@ window's motion is one frame before the tests judge motion frame by frame.
 2. The [session process ownership plan](session-process-ownership-plan.md):
    sessions in delegated cgroups that a launcher obtains from the user
    manager, applications as units, and tests that signal only what they own.
-3. The [window frame motion plan](window-frame-motion-plan.md): layers that
-   follow their parent's presented bounds, the answering commit applied with
-   its frame, frame demand from state, and the window scene rebuilt on one
-   animated frame.
+3. The [window frame motion plan](window-frame-motion-plan.md): every phase
+   has landed; its kitty motion run on the seat tier remains.
 4. Phases 1 through 3 of the [screen capture plan](screen-recording-plan.md):
    frame copies recorded in the frame's own submission,
    `ext-image-copy-capture-v1`, and recordings of every presented frame.

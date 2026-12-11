@@ -1,7 +1,8 @@
 # Window frame motion plan
 
-Status: active. Phases 1 to 4 have landed except for Phase 4's run of the kitty
-motion suites on the seat tier; Phase 5 follows it.
+Status: active. Every phase has landed; Phase 4's run of the kitty motion
+suites on the seat tier remains, after which this plan is complete and leaves
+the execution order.
 
 ## Invariant
 
@@ -126,7 +127,7 @@ Remaining: the kitty motion suites on the seat tier.
 
 ## Phase 5: Record the contract
 
-The resizing rules and the answering-commit rule move into the window-scene
-and compositor-contract sections of
-[the runtime architecture](nucleus-runtime-architecture.md). This plan is then
-complete.
+Complete. [The runtime architecture](nucleus-runtime-architecture.md) states
+the frame-motion and resizing rule under presentation clocks, the loop's
+arming from state, and the answering-commit rule among the compositor's
+contracts to clients.

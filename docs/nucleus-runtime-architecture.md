@@ -230,6 +230,14 @@ everything in the frame is sampled at that presentation's time.
   nothing armed delivers nothing, so a surface without work, or one the
   platform shows nowhere, renders nothing while its process keeps serving
   input and its connection.
+- **The compositor arms its outputs from state.** Each turn of its loop,
+  after composing what is due and before choosing how long to sleep, it arms
+  every output's clock from what the state wants: the retained store
+  animating or holding a revision an output has not presented, each queued
+  content update's latch, and the waiting layout transactions' timeouts.
+  Events arm nothing they leave waiting; one-shot requests (input, damage)
+  are flags in the clocks. A frame that draws nothing new therefore never
+  strands an animation.
 - **The platform supplies every target.** The compositor's output clock
   reads DRM page flips and the mode's timings, and latches client commits
   at its repaint deadline: the vblank less the slowest composition of the
@@ -250,10 +258,16 @@ everything in the frame is sampled at that presentation's time.
   animations; layout; then one publication stamped with the frame's target.
   Input-to-presentation latency is measured from each event's timestamp to
   the presentation feedback of the frame that shows it.
-- **The window scene is model events.** A window has one frame. Layout
-  changes are transactions applied at an output's latch once every client
-  they resize has drawn, and the scene author turns each model event into
-  layer animations once.
+- **A window's motion is one animated value: its frame.** Layout changes
+  are transactions applied at an output's latch once every client they
+  resize has drawn, and the scene author springs the window's root frame
+  once per model event. Every other layer follows the root's presented
+  bounds through its `LayerResizing`, resolved by the renderer at each
+  frame: the content viewport and titlebar autoresize inside the chrome
+  insets, and the client's surface tree and the resize snapshot scale to
+  fill the viewport from the model size they were authored at, so content
+  rests unscaled at the size its client committed. The window's parts
+  cannot drift apart.
 - **A frame waits for its target.** A Wayland client commits its buffer
   with a `wp_commit_timer_v1` timestamp at the frame's target, so the
   compositor holds the update until the frame aimed at it. On Android, where
@@ -265,6 +279,11 @@ The compositor's contracts to clients:
 - A commit is one content update: its buffer and surface state, role state,
   subsurface stack, and its synchronized children's cached updates, applied
   whole and in commit order.
+- The commit that answers a layout transaction (a toplevel's acknowledging
+  the configure the transaction sent, or an Xwayland window's buffer at the
+  size the compositor asked of its X client) applies at the latch that
+  applies the transaction, in the same scene publication as the frame change.
+  The client's content for a new size never shows in the old frame.
 - A `wp_fifo_v1` barrier holds the next update until the outputs showing
   the surface have sampled a frame with the content that set it, or for a
   second while no output shows it. A `wp_commit_timer_v1` timestamp holds its
