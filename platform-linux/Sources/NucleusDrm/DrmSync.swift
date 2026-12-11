@@ -145,6 +145,14 @@ package struct DrmSyncPoint {
             && drmSyncobjTransfer(descriptor, timeline.handle, point, temporary, 0, 0) == 0
     }
 
+    /// Ask the point's fence to signal by `deadlineNs` on `CLOCK_MONOTONIC`,
+    /// so a driver that implements fence deadlines raises its clocks to meet
+    /// it. A point no fence has reached yet takes none.
+    package func setDeadline(_ deadlineNs: UInt64) {
+        _ = nucleus_drm_syncobj_set_deadline(
+            timeline.device.fileDescriptor, timeline.handle, point, deadlineNs)
+    }
+
     /// An eventfd that becomes readable once the point signals, including a
     /// point no fence has reached yet; the caller owns it.
     package func signalDescriptor() -> FenceFd? {
@@ -176,6 +184,13 @@ package enum DmaBufSync {
         let fd = nucleus_drm_dmabuf_export_sync_file(dmabufFd, flags)
         guard fd >= 0 else { return nil }
         return FenceFd(owning: fd)
+    }
+
+    /// Ask the fences of the sync_file `fd` to signal by `deadlineNs` on
+    /// `CLOCK_MONOTONIC`, so a driver that implements fence deadlines raises
+    /// its clocks to meet it.
+    package static func setDeadline(syncFile fd: Int32, _ deadlineNs: UInt64) {
+        _ = nucleus_drm_sync_file_set_deadline(fd, deadlineNs)
     }
 
     /// Attach a sync_file fence to a DMA-BUF's implicit reservation. The

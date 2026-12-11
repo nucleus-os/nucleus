@@ -579,7 +579,8 @@ import WaylandServerDispatch
         }
         let readiness =
             observerStateValid && attachedBufferIsNonNull
-            ? compositor?.bufferReadiness(of: pending.buffer, acquire: capturedAux.syncAcquire)
+            ? compositor?.bufferReadiness(
+                of: pending.buffer, acquire: capturedAux.syncAcquire, outputIDs: enteredOutputs)
             : nil
         let latch = pending.capture(
             commitID: commitID,

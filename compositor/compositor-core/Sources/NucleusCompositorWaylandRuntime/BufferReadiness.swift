@@ -40,19 +40,24 @@ extension WlCompositor {
     /// The readiness of the buffer a commit attaches: its acquire point's
     /// under explicit synchronization, its DMA-BUF's implicit fences
     /// otherwise. Nil when it is ready already or has nothing to wait for,
-    /// as a shared-memory buffer does.
+    /// as a shared-memory buffer does. The fences are asked to signal by the
+    /// next latch of the outputs `outputIDs` name, the primary output's when
+    /// they name none, so a driver that implements fence deadlines raises
+    /// its clocks for the frame the buffer is committed to.
     func bufferReadiness(
-        of buffer: WaylandResourceReference<WlBufferServer>?, acquire: RenderSyncPoint?
+        of buffer: WaylandResourceReference<WlBufferServer>?, acquire: RenderSyncPoint?,
+        outputIDs: Set<UInt64>
     ) -> BufferReadiness? {
         guard let service = model.server.renderService else { return nil }
+        let deadlineNs = nextLatchNs(outputIDs: outputIDs)
         let descriptor: Int32?
         if let acquire {
-            descriptor = service.readinessDescriptor(acquire: acquire)
+            descriptor = service.readinessDescriptor(acquire: acquire, deadlineNs: deadlineNs)
         } else if let plane = buffer?.retainedSemanticOwner(as: DmabufBuffer.self)?.attrs.planes
             .first
         {
             descriptor = plane.withBorrowedDescriptor {
-                service.readinessDescriptor(dmabufPlane: $0.rawValue)
+                service.readinessDescriptor(dmabufPlane: $0.rawValue, deadlineNs: deadlineNs)
             }
         } else {
             descriptor = nil
@@ -60,5 +65,15 @@ extension WlCompositor {
         guard let descriptor else { return nil }
         let readiness = BufferReadiness(owning: descriptor)
         return readiness.isReady ? nil : readiness
+    }
+
+    /// The earliest next latch among the outputs `outputIDs` name, or the
+    /// primary output's when they name none on the desktop.
+    private func nextLatchNs(outputIDs: Set<UInt64>) -> UInt64 {
+        let layout = model.server.layout
+        let latches = layout.displays.filter { outputIDs.contains($0.id) }.map(\.nextLatchNs)
+        if let earliest = latches.min() { return earliest }
+        return layout.primaryDisplayID().flatMap { layout.display(id: $0) }?.nextLatchNs
+            ?? layout.now()
     }
 }

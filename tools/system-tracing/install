@@ -4,9 +4,11 @@
 # running; traced's consumer socket in USER's own group, so USER records
 # without a new login; a boot unit that lets USER's group write tracefs's
 # trace_marker, where Nucleus writes its markers, and traverse tracefs to
-# reach it, without reading anything else there; and Perfetto's traced_perf,
+# reach it, without reading anything else there; Perfetto's traced_perf,
 # which the distribution does not package, from Perfetto's release at the
-# version the distribution's traced runs, to sample call stacks.
+# version the distribution's traced runs, to sample call stacks; and on an
+# NVIDIA display GPU, gpu-clock-floor, which USER may run as root without a
+# password to set or clear a clock floor on that GPU alone.
 set -euo pipefail
 
 user=${1:?usage: install USER}
@@ -27,6 +29,23 @@ echo "$release_sha256  $download/perfetto.zip" | sha256sum --check --quiet
 unzip -q -j "$download/perfetto.zip" linux-amd64/tracebox -d "$download"
 install -D -m 0755 "$download/tracebox" /usr/local/libexec/nucleus/tracebox
 install -m 0644 "$here/nucleus-traced-perf.service" /etc/systemd/system/nucleus-traced-perf.service
+
+# The clock floor reaches only the NVIDIA GPU that drives the displays.
+display=
+for card in /sys/class/drm/card[0-9]*; do
+	device=$(readlink -f "$card/device")
+	if [ "$(cat "$device/boot_vga" 2>/dev/null)" = 1 ] &&
+		[ "$(basename "$(readlink -f "$device/driver")")" = nvidia ]; then
+		display=0000$(basename "$device")
+	fi
+done
+if [ -n "$display" ]; then
+	sed "s/@ADDRESS@/$display/" "$here/gpu-clock-floor" > "$download/gpu-clock-floor"
+	install -m 0755 "$download/gpu-clock-floor" /usr/local/libexec/nucleus/gpu-clock-floor
+	echo "$user ALL=(root) NOPASSWD: /usr/local/libexec/nucleus/gpu-clock-floor" > "$download/sudoers"
+	visudo -c -q -f "$download/sudoers"
+	install -m 0440 "$download/sudoers" /etc/sudoers.d/nucleus-gpu-clock-floor
+fi
 
 mkdir -p /etc/systemd/system/traced.service.d
 sed "s/@GROUP@/$group/g" "$here/traced-consumer-group.conf" \

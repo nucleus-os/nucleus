@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Set or clear a floor under the graphics and memory clocks of the GPU that
+# drives this machine's displays, to measure how the compositor's frames and
+# the machine's idle power depend on it. The installer fixes the GPU's
+# address, so no other GPU is reachable, and lets its user run this, and no
+# other clock control, as root.
+set -euo pipefail
+
+address=@ADDRESS@
+
+usage() {
+	echo "usage: gpu-clock-floor GRAPHICS_MHZ [MEMORY_MHZ] | reset" >&2
+	exit 64
+}
+
+case "${1:-}" in
+reset)
+	[ $# -eq 1 ] || usage
+	nvidia-smi -i "$address" --reset-gpu-clocks
+	nvidia-smi -i "$address" --reset-memory-clocks
+	;;
+*)
+	[ $# -ge 1 ] && [ $# -le 2 ] || usage
+	[[ "$1" =~ ^[0-9]{2,4}$ ]] || usage
+	[ $# -eq 1 ] || [[ "$2" =~ ^[0-9]{2,5}$ ]] || usage
+	IFS=', ' read -r graphics memory < <(nvidia-smi -i "$address" \
+		--query-gpu=clocks.max.graphics,clocks.max.memory --format=csv,noheader,nounits)
+	nvidia-smi -i "$address" --lock-gpu-clocks="$1,$graphics"
+	if [ $# -eq 2 ]; then
+		nvidia-smi -i "$address" --lock-memory-clocks="$2,$memory"
+	fi
+	;;
+esac

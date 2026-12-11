@@ -63,6 +63,12 @@ package final class Display {
         clock.wake(atNs: nanoseconds, nowNs: now())
     }
 
+    /// When the output next latches client content: the repaint deadline of
+    /// the first presentation a frame composed from now can make.
+    package var nextLatchNs: UInt64 {
+        clock.target(composingNoEarlierThan: now()) &- clock.leadNs
+    }
+
     /// Withhold the output from presentation, as across a VT switch.
     package func suspendRedraws() {
         clock.suspend()

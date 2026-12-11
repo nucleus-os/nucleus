@@ -14,6 +14,7 @@
 #include <string.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <errno.h>
 #include <sys/ioctl.h>
 #include <sys/eventfd.h>
 
@@ -118,6 +119,36 @@ static inline int nucleus_drm_dmabuf_import_sync_file(int dmabuf_fd, uint32_t fl
     struct dma_buf_import_sync_file req = { .flags = flags, .fd = sync_fd };
     if (ioctl(dmabuf_fd, DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &req) != 0) return -1;
     return 0;
+}
+
+/*
+ * Ask the fences of the sync_file `fd` to signal by `deadline_ns` on
+ * CLOCK_MONOTONIC. A driver that implements fence deadlines raises its
+ * clocks to meet it; others ignore it. Returns 0 or -1.
+ */
+static inline int nucleus_drm_sync_file_set_deadline(int fd, uint64_t deadline_ns) {
+    struct sync_set_deadline req = { .deadline_ns = deadline_ns, .pad = 0 };
+    return ioctl(fd, SYNC_IOC_SET_DEADLINE, &req) == 0 ? 0 : -1;
+}
+
+/*
+ * The same for the fence that reached point `point` of the syncobj
+ * timeline `handle` on `device_fd`, through a wait that times out at once.
+ * A point no fence has reached yet takes no deadline. Returns 0 or -1.
+ */
+static inline int nucleus_drm_syncobj_set_deadline(
+    int device_fd, uint32_t handle, uint64_t point, uint64_t deadline_ns
+) {
+    struct drm_syncobj_timeline_wait req = {
+        .handles = (uint64_t)(uintptr_t)&handle,
+        .points = (uint64_t)(uintptr_t)&point,
+        .timeout_nsec = 0,
+        .count_handles = 1,
+        .flags = DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE,
+        .deadline_nsec = deadline_ns,
+    };
+    if (ioctl(device_fd, DRM_IOCTL_SYNCOBJ_TIMELINE_WAIT, &req) == 0) return 0;
+    return errno == ETIME ? 0 : -1;
 }
 
 #ifdef __cplusplus

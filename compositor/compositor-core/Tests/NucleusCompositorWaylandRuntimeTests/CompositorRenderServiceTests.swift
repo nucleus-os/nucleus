@@ -121,9 +121,15 @@ final class RenderServiceSpy: CompositorRenderService {
     /// What a buffer's readiness waits on: a duplicate of it is handed out
     /// for every DMA-BUF commit; nil reports nothing to wait for.
     var dmabufReadiness: Int32?
-    func readinessDescriptor(acquire: RenderSyncPoint) -> Int32? { nil }
-    func readinessDescriptor(dmabufPlane planeFD: Int32) -> Int32? {
-        dmabufReadiness.map { dup($0) }
+    /// The deadline each readiness asked its fences to signal by.
+    var readinessDeadlines: [UInt64] = []
+    func readinessDescriptor(acquire: RenderSyncPoint, deadlineNs: UInt64) -> Int32? {
+        readinessDeadlines.append(deadlineNs)
+        return nil
+    }
+    func readinessDescriptor(dmabufPlane planeFD: Int32, deadlineNs: UInt64) -> Int32? {
+        readinessDeadlines.append(deadlineNs)
+        return dmabufReadiness.map { dup($0) }
     }
 
     var releasedFrameCopies: [(id: UInt64, cursor: RenderCaptureCursor?)] = []

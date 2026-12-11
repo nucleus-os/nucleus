@@ -360,12 +360,14 @@ package protocol CompositorRenderService: AnyObject {
     func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)?
     /// A descriptor, owned by the caller, that turns readable once `acquire`
     /// signals: the client's rendering into the buffer committed with it has
-    /// finished. Nil when one cannot be made.
-    func readinessDescriptor(acquire: RenderSyncPoint) -> Int32?
+    /// finished. Nil when one cannot be made. The fence is asked to signal by
+    /// `deadlineNs` on `CLOCK_MONOTONIC`, the latch it must make.
+    func readinessDescriptor(acquire: RenderSyncPoint, deadlineNs: UInt64) -> Int32?
     /// A descriptor, owned by the caller, that turns readable once the
     /// writes the DMA-BUF `planeFD`'s implicit reservation holds have
-    /// finished. Nil when one cannot be made.
-    func readinessDescriptor(dmabufPlane planeFD: Int32) -> Int32?
+    /// finished. Nil when one cannot be made. Its fences are asked to signal
+    /// by `deadlineNs` on `CLOCK_MONOTONIC`, the latch they must make.
+    func readinessDescriptor(dmabufPlane planeFD: Int32, deadlineNs: UInt64) -> Int32?
     /// Whether the renderer still holds `release` unsignaled: the buffer
     /// committed with it is still read, by composition or by scanout.
     func holdsRelease(_ release: RenderSyncPoint) -> Bool

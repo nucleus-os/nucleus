@@ -1685,6 +1685,13 @@ struct WaylandProtocolConformanceTests {
         client.pump()
         _ = client.drainEvents()
 
+        var mode = WireDisplayMode()
+        mode.pixelWidth = 640
+        mode.pixelHeight = 480
+        mode.refreshMhz = 60_000
+        graph.server.layout.time = DesktopTimeSource(steppedFrom: 1_000_000_000)
+        graph.server.applyDisplay(OutputState(id: 1, name: "Test", mode: mode), primary: true)
+        let display = try #require(graph.server.layout.display(id: 1))
         graph.server.renderService = service
         var commit = WireBuilder()
         commit.message(object: surfaceID, opcode: 1) {
@@ -1696,6 +1703,12 @@ struct WaylandProtocolConformanceTests {
         #expect(client.send(commit))
         client.pump()
         #expect(WireError.first(client.drainEvents()) == nil)
+        // Its fences were asked to signal by the frame it is committed to:
+        // the next latch of the output it will show on.
+        let deadline = try #require(service.readinessDeadlines.first)
+        #expect(service.readinessDeadlines.count == 1)
+        #expect(deadline == display.nextLatchNs)
+        #expect(deadline >= graph.server.layout.now())
 
         let surface = try #require(surface(in: compositor, withWireObjectID: surfaceID))
         // Still rendering: the update waits, and the loop watches for it.
