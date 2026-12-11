@@ -53,28 +53,38 @@ import Glibc
     /// A keyboard with `keys`, Linux evdev key codes, none of them
     /// `Code.systemKeys`. Nil without `/dev/uinput`, when the kernel refuses
     /// the device, or when udev puts it on a seat other than the one it is
-    /// for.
+    /// for. With `vt`, the device is on the machine's own seat for the
+    /// session on that VT; otherwise it is on the test seat.
     package static func keyboard(
-        keys: [UInt16] = Code.typingKeys, onOwnSeat: Bool = false
+        keys: [UInt16] = Code.typingKeys, onVT vt: Int? = nil
     ) -> TestSeatInputDevice? {
         precondition(
             keys.allSatisfy { !Code.systemKeys.contains($0) },
             "a test keyboard never carries a key the machine acts on")
         return TestSeatInputDevice(
-            name: (onOwnSeat ? ownSeatNamePrefix : namePrefix) + "keyboard", product: 1, keys: keys,
-            relative: false)
+            name: (vt == nil ? namePrefix : ownSeatNamePrefix) + "keyboard", product: 1, keys: keys,
+            relative: false, vt: vt)
     }
 
     /// A mouse: relative motion, a wheel, and left, right, and middle
     /// buttons. libinput treats a pointer without a middle button or wheel
     /// as another kind of device, holding a left press back.
-    package static func pointer(onOwnSeat: Bool = false) -> TestSeatInputDevice? {
+    /// With `vt`, the pointer is on the machine's own seat for the session
+    /// on that VT, as for `keyboard(keys:onVT:)`.
+    package static func pointer(onVT vt: Int? = nil) -> TestSeatInputDevice? {
         TestSeatInputDevice(
-            name: (onOwnSeat ? ownSeatNamePrefix : namePrefix) + "pointer", product: 2,
-            keys: [Code.buttonLeft, Code.buttonRight, Code.buttonMiddle], relative: true)
+            name: (vt == nil ? namePrefix : ownSeatNamePrefix) + "pointer", product: 2,
+            keys: [Code.buttonLeft, Code.buttonRight, Code.buttonMiddle], relative: true, vt: vt)
     }
 
-    private init?(name: String, product: UInt16, keys: [UInt16], relative: Bool) {
+    /// The VT whose session a device on the machine's own seat is for. The
+    /// desktop on that seat reads the device once its own VT is in front, so
+    /// the device sends nothing then.
+    private let vt: Int?
+    /// Whether the device removed itself because its VT was not in front.
+    package private(set) var refused = false
+
+    private init?(name: String, product: UInt16, keys: [UInt16], relative: Bool, vt: Int?) {
         let descriptor = unsafe open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         // struct uinput_setup: struct input_id (bustype, vendor, product,
@@ -129,6 +139,7 @@ import Glibc
         self.descriptor = descriptor
         self.name = name
         self.eventNode = event
+        self.vt = vt
     }
 
     /// The names of the test seat's input devices that exist now.
@@ -189,6 +200,15 @@ import Glibc
     /// then type, code, and value.
     private func emit(type: UInt16, code: UInt16, value: Int32) {
         guard !removed else { return }
+        if let vt, Self.activeVT() != vt {
+            // Another session, likely the desktop, is in front: whatever
+            // this device sends would reach it.
+            refused = true
+            remove()
+            FileHandle.standardError.write(
+                Data("\(name): VT \(vt) is not in front; removed without sending\n".utf8))
+            return
+        }
         var event = [UInt8](repeating: 0, count: 24)
         event.withUnsafeMutableBytes { bytes in
             unsafe bytes.storeBytes(of: type, toByteOffset: 16, as: UInt16.self)
@@ -203,6 +223,15 @@ import Glibc
     /// libinput does when it starts, then finds the device; one in a network
     /// namespace of its own, as a sandboxed test lane is, hears no udev
     /// announcements of devices added later.
+    /// The VT in front, from the kernel's console; nil when it names none.
+    private static func activeVT() -> Int? {
+        guard
+            let active = try? String(contentsOfFile: "/sys/class/tty/tty0/active", encoding: .utf8),
+            active.hasPrefix("tty")
+        else { return nil }
+        return Int(String(active.dropFirst(3)).trimmingSuffix("\n"))
+    }
+
     /// Whether udev recorded the device at `node` on `seat` within five
     /// seconds.
     private static func awaitUdev(_ node: String, seat: String) -> Bool {

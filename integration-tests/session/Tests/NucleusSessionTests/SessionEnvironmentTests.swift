@@ -11,7 +11,7 @@ extension SessionTests {
     /// its process tree, the environment the session contract requires, and
     /// a shell that idles once settled and animates at the display's rate.
     @MainActor
-    @Suite
+    @Suite(.kmsTier)
     struct SessionEnvironmentTests {
         /// Before anything is launched, the supervisor's children are the
         /// session bus, the compositor, and the shell, and no other Nucleus
@@ -105,8 +105,7 @@ extension SessionTests {
 
         /// Switching one output's workspace redraws that output only: the
         /// other presents nothing new, and its window stays.
-        @Test(.enabled(if: TestSession.tier == .kms, "needs two virtual connectors"))
-        func aWorkspaceSwitchOnOneOutputLeavesTheOther() async throws {
+        @Test func aWorkspaceSwitchOnOneOutputLeavesTheOther() async throws {
             try await TestSession.run(connectors: 2) { session in
                 let outputs = try session.outputs().filter(\.enabled)
                 try #require(outputs.count == 2)

@@ -90,9 +90,11 @@ package final class TestSession {
     package static func run<Result>(
         connectors: Int = 1,
         configuration: String? = nil,
+        wallpaper: TestWallpaper = .solid,
         _ body: (TestSession) async throws -> Result
     ) async throws -> Result {
-        let session = try await TestSession(connectors: connectors, configuration: configuration)
+        let session = try await TestSession(
+            connectors: connectors, configuration: configuration, wallpaper: wallpaper)
         let result: Result
         do {
             result = try await body(session)
@@ -112,7 +114,9 @@ package final class TestSession {
         return result
     }
 
-    private init(connectors: Int, configuration: String?) async throws {
+    private init(connectors: Int, configuration: String?, wallpaper pattern: TestWallpaper)
+        async throws
+    {
         guard (1...4).contains(connectors) else {
             throw TestSessionFailure("a session has 1 to 4 connectors, not \(connectors)")
         }
@@ -151,7 +155,7 @@ package final class TestSession {
         // A wallpaper of the harness's own, so nothing in the developer's home
         // reaches the session and captures have a known background.
         let wallpaper = directory.appendingPathComponent("wallpaper.bmp")
-        try Self.solidBitmap(Self.wallpaperColor).write(to: wallpaper)
+        try pattern.bitmap.write(to: wallpaper)
         var arguments = [
             "session", "--status-file", directory.appendingPathComponent("status").path,
             "--wallpaper", wallpaper.path,
@@ -205,8 +209,8 @@ package final class TestSession {
             // The devices exist only while the session is the seat's active
             // one, so the desktop waiting on its VT never reads them.
             guard
-                let keyboard = TestSeatInputDevice.keyboard(onOwnSeat: true),
-                let pointer = TestSeatInputDevice.pointer(onOwnSeat: true)
+                let keyboard = TestSeatInputDevice.keyboard(onVT: own.vt),
+                let pointer = TestSeatInputDevice.pointer(onVT: own.vt)
             else {
                 _ = await own.stop()
                 throw TestSessionFailure("uinput made no keyboard or pointer")
@@ -496,8 +500,8 @@ package final class TestSession {
         let offset = logged().utf8.count
         try await OwnSeatSession.activate(own.logindSession)
         let activated = Date().timeIntervalSince(start)
-        guard let keyboard = TestSeatInputDevice.keyboard(onOwnSeat: true),
-            let pointer = TestSeatInputDevice.pointer(onOwnSeat: true)
+        guard let keyboard = TestSeatInputDevice.keyboard(onVT: own.vt),
+            let pointer = TestSeatInputDevice.pointer(onVT: own.vt)
         else { throw TestSessionFailure("uinput made no keyboard or pointer") }
         self.keyboard = keyboard
         self.pointer = pointer
@@ -543,38 +547,8 @@ package final class TestSession {
         }
     }
 
-    /// The color of the session's wallpaper.
-    package static let wallpaperColor = TestColor(red: 0x20, green: 0x24, blue: 0x2C)
-
-    /// A 16×16 24-bit BMP of `color`.
-    private static func solidBitmap(_ color: TestColor) -> Data {
-        let side = 16
-        let rowBytes = side * 3  // already a multiple of 4
-        let pixelBytes = rowBytes * side
-        var data = Data()
-        func append<T: FixedWidthInteger>(_ value: T) {
-            withUnsafeBytes(of: value.littleEndian) { unsafe data.append(contentsOf: $0) }
-        }
-        data.append(contentsOf: Array("BM".utf8))
-        append(UInt32(54 + pixelBytes))
-        append(UInt32(0))
-        append(UInt32(54))
-        append(UInt32(40))  // BITMAPINFOHEADER
-        append(Int32(side))
-        append(Int32(side))
-        append(UInt16(1))
-        append(UInt16(24))
-        append(UInt32(0))  // BI_RGB
-        append(UInt32(pixelBytes))
-        append(Int32(2_835))
-        append(Int32(2_835))
-        append(UInt32(0))
-        append(UInt32(0))
-        for _ in 0..<(side * side) {
-            data.append(contentsOf: [color.blue, color.green, color.red])
-        }
-        return data
-    }
+    /// The color of the session's solid wallpaper.
+    nonisolated package static let wallpaperColor = TestColor(red: 0x20, green: 0x24, blue: 0x2C)
 
     // MARK: The virtual display
 

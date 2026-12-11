@@ -21,6 +21,9 @@ extension SessionTests {
         /// that also move it, a move at its size, and a return.
         private static let tiles: [TileDirection] = [.left, .right, .top, .left, .bottom, .top]
 
+        /// Both tiers: on the machine's own seat it paces to the display's
+        /// real refresh. It reads frame reports only, so measuring it costs
+        /// the compositor nothing.
         @Test func theOutputPresentsAtEveryRefreshThroughMovesAndResizes() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(in: session)
@@ -32,7 +35,22 @@ extension SessionTests {
             }
         }
 
-        @Test func kittyTravelsWithItsFrameThroughMovesAndResizes() async throws {
+        /// Both tiers: blurring what is behind a translucent kitty costs no
+        /// frames as it tiles, at the machine's own resolution and refresh
+        /// on the seat tier.
+        @Test func aBlurredKittyPresentsAtEveryRefreshThroughMovesAndResizes() async throws {
+            try await TestSession.run { session in
+                var window = try await Self.openKitty(
+                    in: session, options: ["background_opacity=0.5", "background_blur=1"])
+                let output = try #require(window.output)
+                for direction in Self.tiles {
+                    window = try await tile(session, window: window, output: output, to: direction)
+                    {}
+                }
+            }
+        }
+
+        @Test(.kmsTier) func kittyTravelsWithItsFrameThroughMovesAndResizes() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
@@ -73,7 +91,7 @@ extension SessionTests {
             }
         }
 
-        @Test func minimizeAndRestorePresentAtEveryRefresh() async throws {
+        @Test(.kmsTier) func minimizeAndRestorePresentAtEveryRefresh() async throws {
             try await TestSession.run { session in
                 let window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
@@ -102,7 +120,7 @@ extension SessionTests {
             }
         }
 
-        @Test func closingFadesAtEveryRefresh() async throws {
+        @Test(.kmsTier) func closingFadesAtEveryRefresh() async throws {
             try await TestSession.run { session in
                 let window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
@@ -116,7 +134,7 @@ extension SessionTests {
             }
         }
 
-        @Test func draggingMidSlideStopsTheSlideAndFollowsThePointer() async throws {
+        @Test(.kmsTier) func draggingMidSlideStopsTheSlideAndFollowsThePointer() async throws {
             // The pointer moves one logical pixel per device unit.
             let flatPointer = """
                 {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
@@ -169,8 +187,10 @@ extension SessionTests {
         }
 
         /// kitty's window once it is open, focused, and at rest.
-        private static func openKitty(in session: TestSession) async throws -> ControlWindow {
-            _ = try Kitty.launch(in: session, title: title)
+        private static func openKitty(
+            in session: TestSession, options: [String] = []
+        ) async throws -> ControlWindow {
+            _ = try Kitty.launch(in: session, title: title, options: options)
             return try await session.awaitWindow {
                 $0.title == title && $0.focused && !$0.animating
             }

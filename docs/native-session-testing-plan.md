@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phases 1 through 5 are complete and Phase 6 is next.
+Status: active. Phases 1 through 5 are complete and Phase 6 is in progress.
 
 ## Invariant
 
@@ -345,14 +345,26 @@ logging in at a VT would.
 - **Input:** uinput devices named `nucleus-seat-test-*`, which the test
   seat's rule leaves on `seat0`. They exist only while the test session is
   active, so the desktop's libinput, suspended while its session is
-  inactive, never reads them.
+  inactive, never reads them, and each event they send first checks that
+  the session's VT is in front: when another is, the device removes itself
+  unsent and the test fails rather than typing into the desktop. Every test
+  device, on either tier, is removed before it sends anything unless udev
+  recorded it on the seat it was made for, and no test keyboard carries a
+  key the machine acts on outside a session (SysRq, power, sleep, wake-up,
+  screen lock, suspend).
 - **Opt-in:** the lane takes over the display while it runs. Collider never
   matches it with a pattern, only by its exact name, and runs it only after
   the user confirms at the terminal or passes `--interrupt-desktop`. A run
   confirmed at the terminal is attended, which the hotplug check needs.
-- **Suites:** the motion, input, and supervision suites run on real
-  hardware, each check that needs a writeback skipped where the GPU has no
-  writeback connector. The seat suite adds what vkms cannot model:
+- **Tiers:** each test or suite declares its tier with `.kmsTier` or
+  `.seatTier`, and one that declares neither runs on both; both lanes run
+  the whole suite. The seat tier runs only what needs real hardware, so it
+  holds the display for minutes, not the length of the KMS lane: the seat
+  suite, supervision, and the motion pacing checks, plain and blurred, at
+  the display's own resolution and refresh. It measures through frame
+  reports only: a capture at 4K stalls the compositor for 40 to 100 ms, so
+  checks that read pixels stay in the KMS tier, at 1024×768. The seat suite
+  adds what vkms cannot model:
   - a VT switch away and back: the session stops presenting while away,
     presents again on return, and the key window keeps its focus;
   - each output's attach line names its scanout format and each slot's
@@ -369,13 +381,43 @@ logging in at a VT would.
   isolated session bus against a parent-bus singleton, and the shell's
   surfaces idle once settled and responsive on one output while another
   switches workspaces.
+- **Blur:** a KMS suite shows a translucent kitty asking for its background
+  blurred over a wallpaper of two-pixel black and white stripes, which the
+  harness writes at the output's size. Behind kitty's content neighboring
+  pixels differ by no more than the material's noise; beside it they differ
+  by most of the range; and after a tile the blur has moved with the window.
+  The seat tier's pacing check runs the same kitty through the tiles.
 - **HDR:** an HDR link's metadata joins the seat suite with the
   [color management plan](color-management-plan.md)'s Phase 7, as its gate.
 
 Gate: the seat suites pass from this workstation's VT, and the developer
 machine checks document is removed with its remaining items covered.
 
-## Phase 7: Record the contract
+## Phase 7: Captures that do not stall, and system traces
+
+The seat tier's first runs found frames whose composition took 3.6 to 5.6 ms
+of main-thread time against a 4 ms lead, near a tile's start and where
+kitty's new buffer lands, and captures that cost the compositor 40 to 100 ms
+each at 4K. Neither is visible in frame reports alone.
+
+- **Captures:** the GPU writes a capture straight into the sealed memfd the
+  control socket hands over, imported as host memory, and the main thread
+  copies nothing. A composited capture then costs the compositor its GPU
+  readback and no more, so a test may capture mid-motion at 4K.
+- **System traces:** the compositor emits its frame events (latch, scene,
+  commit, GPU completion, flip) as Perfetto track events beside its Tracy
+  zones, and `collider run --trace` records them with the kernel's
+  scheduling, DRM vblank and flip, and dma-fence events through `traced`.
+  Setup grants the user the tracefs events the recording reads, as it grants
+  the test seat. Tracy stays the tool for inside one process; a trace
+  answers what crosses processes and the kernel: when a client committed,
+  what the compositor's thread waited on, and when the flip landed.
+
+Gate: a 4K composited capture holds the compositor's frame for no more than
+one refresh, and a trace of kitty tiling at 4K names the cause of every
+missed frame in it, each fixed or recorded with its cause.
+
+## Phase 8: Record the contract
 
 The tiers, the harness's lifecycle rules, and the observation interfaces move
 into [the runtime architecture](nucleus-runtime-architecture.md). The

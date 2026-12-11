@@ -10,7 +10,7 @@ extension SessionTests {
     /// and the frame callbacks of the output it moves to, and a connector
     /// that goes away hands its windows to the one that stays.
     @MainActor
-    @Suite
+    @Suite(.kmsTier)
     struct OutputsTests {
         /// `Virtual-1` at its listed 60 Hz and scale 1; `Virtual-2` beside it
         /// at a generated 75 Hz and scale 2. The pointer moves one logical

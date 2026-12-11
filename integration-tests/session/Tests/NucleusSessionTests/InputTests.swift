@@ -9,7 +9,7 @@ extension SessionTests {
     /// keyboard and pointer reach the session through libinput, as a
     /// physical keyboard and mouse reach a desktop session.
     @MainActor
-    @Suite
+    @Suite(.kmsTier)
     struct InputTests {
         /// The pointer moves one logical pixel per device unit: a flat curve
         /// at its default speed.

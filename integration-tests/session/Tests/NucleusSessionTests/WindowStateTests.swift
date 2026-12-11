@@ -7,7 +7,7 @@ import Testing
 extension SessionTests {
     /// A window's states as its client and the screen see them.
     @MainActor
-    @Suite
+    @Suite(.kmsTier)
     struct WindowStateTests {
         /// A decorated window that goes fullscreen gives up its titlebar: its
         /// client is configured to the whole output, and its content fills

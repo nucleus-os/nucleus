@@ -9,7 +9,7 @@ extension SessionTests {
     /// display controller was given, direct scanout and variable refresh of a
     /// fullscreen client, and a physical connector's hotplug.
     @MainActor
-    @Suite(.enabled(if: TestSession.tier == .seat, "runs on the machine's own seat"))
+    @Suite(.seatTier)
     struct SeatTests {
         /// Linux evdev key codes.
         private enum Key {

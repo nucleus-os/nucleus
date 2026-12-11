@@ -11,7 +11,7 @@ extension SessionTests {
     /// `nucleus session` on the test seat's vkms display: it starts, presents,
     /// answers its control socket, and stops without leaving anything behind.
     @MainActor
-    @Suite
+    @Suite(.kmsTier)
     struct SessionLifecycleTests {
         @Test func aSessionStartsAndStopsCleanlyTwentyTimes() async throws {
             for cycle in 1...20 {
