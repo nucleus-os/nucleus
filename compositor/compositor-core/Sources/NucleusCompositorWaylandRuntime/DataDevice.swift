@@ -792,7 +792,8 @@ extension WlDataDevice: WlDataDeviceRequests {
             seat?.authorize(
                 serial: serial,
                 clientKey: clientKey,
-                kinds: [.pointerButton, .touchDown, .keyboardKey]) == true
+                kinds: [.pointerButton, .touchDown, .keyboardKey],
+                held: false) == true
         else { return }
         if let source, !source.claimForSelection() {
             request.postError(.usedSource, message: "data source was already used")

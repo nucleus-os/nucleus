@@ -7,6 +7,12 @@ import WaylandServer
 /// which the corresponding input event was delivered. Keeping that provenance in
 /// one owner prevents XDG grabs and other privileged requests from treating an
 /// arbitrary display serial as proof of user intent.
+///
+/// Two kinds of request ask for that proof. A grab, move, resize, or drag
+/// needs the press still held. Setting the selection or asking for an
+/// activation token needs only that the user acted: an application runs a
+/// menu's Copy when the button comes up, and copies asynchronously after a
+/// key, so a released press, and the release itself, still authorize it.
 enum SeatSerialKind: Hashable, Sendable {
     case pointerEnter
     case pointerButton
@@ -20,6 +26,8 @@ struct SeatSerialRecord: Equatable, Sendable {
     let clientKey: WaylandClientID
     let surfaceID: UInt32?
     let sessionGeneration: UInt64
+    /// Whether the press this serial records has come back up.
+    var released: Bool
 }
 
 final class SeatSerialLedger {
@@ -39,14 +47,16 @@ final class SeatSerialLedger {
         serial: SeatInputSerial,
         kind: SeatSerialKind,
         clientKey: WaylandClientID,
-        surfaceID: UInt32?
+        surfaceID: UInt32?,
+        released: Bool = false
     ) -> SeatSerialRecord {
         let record = SeatSerialRecord(
             serial: serial,
             kind: kind,
             clientKey: clientKey,
             surfaceID: surfaceID,
-            sessionGeneration: sessionGeneration)
+            sessionGeneration: sessionGeneration,
+            released: released)
         records[serial] = record
         while records.count > capacity { records.removeFirst() }
         return record
@@ -57,16 +67,34 @@ final class SeatSerialLedger {
         kinds: Set<SeatSerialKind>,
         clientKey: WaylandClientID,
         surfaceID: UInt32?,
+        held: Bool = true,
         consume: Bool
     ) -> Bool {
         guard let record = records[serial],
             record.sessionGeneration == sessionGeneration,
             record.clientKey == clientKey,
             kinds.contains(record.kind),
+            !held || !record.released,
             surfaceID == nil || record.surfaceID == surfaceID
         else { return false }
         if consume { records.removeValue(forKey: serial) }
         return true
+    }
+
+    /// The client's `kind` presses came back up, with the release's own
+    /// `serial`: none holds a grab any more, and each still shows the user
+    /// acted.
+    func release(
+        kind: SeatSerialKind, clientKey: WaylandClientID, serial: SeatInputSerial,
+        surfaceID: UInt32?
+    ) {
+        for key in records.keys
+        where records[key]?.kind == kind && records[key]?.clientKey == clientKey {
+            records[key]?.released = true
+        }
+        record(
+            serial: serial, kind: kind, clientKey: clientKey, surfaceID: surfaceID,
+            released: true)
     }
 
     func invalidate(kind: SeatSerialKind, clientKey: WaylandClientID? = nil) {

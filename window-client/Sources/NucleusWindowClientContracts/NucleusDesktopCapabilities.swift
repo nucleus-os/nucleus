@@ -13,6 +13,11 @@ public enum NucleusDesktopCapabilityKind: String, Sendable, CaseIterable {
     case outputDescription = "zxdg_output_manager_v1"
     case textInput = "zwp_text_input_manager_v3"
     case cursorShape = "wp_cursor_shape_manager_v1"
+    /// Trackpad pinches and holds: magnify and rotate, and fingers resting
+    /// on the pad.
+    case pointerGestures = "zwp_pointer_gestures_v1"
+    /// Pen tablets: a stylus or eraser's position, pressure, and buttons.
+    case tablet = "zwp_tablet_manager_v2"
     case dataControl = "ext_data_control_manager_v1"
     case dataDevice = "wl_data_device_manager"
     case windowManagement = "xdg_wm_base"

@@ -145,7 +145,8 @@ extension XdgActivationToken: XdgActivationTokenV1Requests {
                 serial: serial,
                 clientKey: clientID,
                 surfaceID: surface.objectId,
-                kinds: [.pointerButton, .touchDown, .keyboardKey])
+                kinds: [.pointerButton, .touchDown, .keyboardKey],
+                held: false)
         } else {
             authorized = false
         }

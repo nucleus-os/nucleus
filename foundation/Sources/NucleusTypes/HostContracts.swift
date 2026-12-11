@@ -154,6 +154,9 @@ public enum InputEventKind: Sendable, Equatable {
     case tabletToolMotion
     case tabletToolButtonDown
     case tabletToolButtonUp
+    /// A two-finger pinch: `magnification` and `rotation` carry its change,
+    /// and `scrollPhase` where it falls in the gesture.
+    case pinch
     case focusGained
     case focusLost
     case textPreedit
@@ -319,8 +322,13 @@ public enum InputScrollSource: Sendable, Equatable {
     case wheelTilt
 }
 
+/// Where a scroll or gesture sample falls in its touch sequence.
 public enum InputScrollPhase: Sendable, Equatable {
+    /// Not part of a touch sequence: a wheel or a continuous device.
     case none
+    /// Fingers came to rest on the trackpad with no motion yet: a sequence
+    /// may begin. A scroll view gliding from an earlier fling stops.
+    case mayBegin
     case began
     case changed
     case ended
@@ -352,6 +360,11 @@ public struct ApplicationInputEvent: Sendable, Equatable {
     public var key: PhysicalKey
     public var text: String?
     public var isRepeat: Bool
+    /// A pinch's change in scale: the content's scale multiplies by
+    /// `1 + magnification`.
+    public var magnification: Double
+    /// A pinch's change in angle, in degrees, counterclockwise positive.
+    public var rotation: Double
 
     public init(
         kind: InputEventKind,
@@ -374,7 +387,9 @@ public struct ApplicationInputEvent: Sendable, Equatable {
         scrollPhase: InputScrollPhase = .none,
         key: PhysicalKey = .unknown,
         text: String? = nil,
-        isRepeat: Bool = false
+        isRepeat: Bool = false,
+        magnification: Double = 0,
+        rotation: Double = 0
     ) {
         self.kind = kind
         self.surfaceID = surfaceID
@@ -397,6 +412,8 @@ public struct ApplicationInputEvent: Sendable, Equatable {
         self.key = key
         self.text = text
         self.isRepeat = isRepeat
+        self.magnification = magnification
+        self.rotation = rotation
     }
 }
 

@@ -4,7 +4,8 @@ package import NucleusUI
 package import NucleusWindowClientWayland
 
 /// Adapts role-neutral application input into NucleusUI events and dispatches
-/// them into a scene.
+/// each into the scene of the window its surface presents: the shell's one
+/// scene, or an application's scene per window.
 ///
 /// `NucleusWindowClientWayland` resolves native Wayland/evdev values without importing
 /// the UI framework. This desktop adapter is the only layer that knows the
@@ -12,7 +13,6 @@ package import NucleusWindowClientWayland
 @MainActor
 package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, ApplicationEventSink {
     package var onSurfaceWillUnregister: (@MainActor (_ surfaceID: UInt) -> Void)?
-    private let scene: WindowScene
     /// Optional so the router can exist before — or without — a live seat. A
     /// seat comes from a real Wayland connection; the translation and routing do
     /// not depend on having one.
@@ -27,11 +27,9 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
     private var pointerLocation = Point(x: 0, y: 0)
 
     package init(
-        scene: WindowScene,
         seat: NucleusDesktopSeat?,
         client: NucleusDesktopConnection? = nil
     ) {
-        self.scene = scene
         self.seat = seat
         if let seat, let client {
             self.textInput = NucleusDesktopTextInput(
@@ -93,13 +91,8 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
         forSurface surfaceID: UInt,
         location: Point
     ) -> (scene: WindowScene, sceneLocation: Point)? {
-        guard windowsBySurface[surfaceID]?.windowScene === scene else {
-            return nil
-        }
-        return (
-            scene,
-            rebased(location, forSurface: surfaceID)
-        )
+        guard let scene = windowsBySurface[surfaceID]?.windowScene else { return nil }
+        return (scene, rebased(location, forSurface: surfaceID))
     }
 
     /// Emit any key repeats now due. Driven from the host's event loop, which
@@ -127,16 +120,16 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
     /// anything driving the router without a live seat.
     package func deliver(_ event: ApplicationInputEvent) {
         let surfaceID = UInt(event.surfaceID?.rawValue ?? 0)
+        let window = windowsBySurface[surfaceID]
+        guard let scene = window?.windowScene else { return }
         switch event.kind {
         case .keyboardEnter:
             // Keyboard focus arriving at a surface makes its window the key
             // window; without this no first responder would ever receive keys.
-            if let window = windowsBySurface[surfaceID] {
-                scene.makeKey(window)
-            }
+            if let window { scene.makeKey(window) }
         case .keyboardLeave:
             scene.resignKey()
-        case .pointerLeave:
+        case .pointerLeave, .tabletToolLeave:
             scene.cancelInputSequences()
             // Nothing is under the pointer any more, so any tracked view must be
             // told it was exited.
@@ -146,20 +139,17 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
                     location: pointerLocation,
                     timestampNanoseconds: event.timestampNanoseconds))
         default:
-            guard
-                var nucleon = NucleusDesktopInputRouter.nucleonEvent(
-                    event, lastLocation: pointerLocation)
-            else { return }
-            if nucleon.isPointerEvent {
-                // Wayland reports pointer positions surface-local, but the scene
-                // hit-tests in its own logical space, where a window may sit at
-                // any origin — the desktop host places its surfaces in disjoint regions
-                // so they do not composite on top of each other. Rebase, or every
-                // hit test misses by the window's origin.
-                nucleon.location = rebased(nucleon.location, forSurface: surfaceID)
-                pointerLocation = nucleon.location
+            for var nucleon in Self.nucleonEvents(event, lastLocation: pointerLocation) {
+                if nucleon.isPointerEvent {
+                    // Wayland reports positions surface-local, but the scene
+                    // hit-tests in its own logical space, where a window may
+                    // sit at any origin. Rebase, or every hit test misses by
+                    // the window's origin.
+                    nucleon.location = rebased(nucleon.location, forSurface: surfaceID)
+                    if nucleon.pointerTool != .finger { pointerLocation = nucleon.location }
+                }
+                scene.receiveInput(nucleon)
             }
-            scene.receiveInput(nucleon)
         }
     }
 
@@ -169,7 +159,9 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
         _ location: Point,
         forSurface surfaceID: UInt
     ) -> Point {
-        guard let window = windowsBySurface[surfaceID] else { return location }
+        guard let window = windowsBySurface[surfaceID], let scene = window.windowScene else {
+            return location
+        }
         let inWindow =
             window.surfaceAssociation?.transform.windowPoint(
                 fromSurface: location
@@ -179,8 +171,83 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
 
     // MARK: - Translation
 
-    /// Map one Wayland record onto a framework event, or `nil` when it carries
-    /// nothing the framework models.
+    /// The framework events one Wayland record becomes: none when it carries
+    /// nothing the framework models, and for a pinch its change of scale and
+    /// of angle, as AppKit reports a pinch's magnify and rotate apart.
+    static func nucleonEvents(
+        _ event: ApplicationInputEvent, lastLocation: Point
+    ) -> [Event] {
+        let modifiers = modifierFlags(event.modifiers)
+        let deviceID = InputDeviceID(rawValue: event.deviceID.rawValue)
+        let sequence = event.sequenceID.rawValue
+        let tool = pointerTool(event.pointerTool)
+        switch event.kind {
+        case .touchDown, .touchMotion, .touchUp, .touchCancel:
+            let type: EventType =
+                switch event.kind {
+                case .touchDown: .touchDown
+                case .touchMotion: .touchMoved
+                case .touchUp: .touchUp
+                default: .touchCancelled
+                }
+            return [
+                Event(
+                    type: type, modifierFlags: modifiers, location: event.location,
+                    timestampNanoseconds: event.timestampNanoseconds, deviceID: deviceID,
+                    sequenceID: .init(rawValue: sequence), pointerTool: .finger)
+            ]
+        case .tabletToolEnter, .tabletToolMotion, .tabletToolButtonDown, .tabletToolButtonUp:
+            let type: EventType =
+                switch event.kind {
+                case .tabletToolEnter: .pointerEntered
+                case .tabletToolButtonDown: .pointerDown
+                case .tabletToolButtonUp: .pointerUp
+                default: event.activeButtons.isEmpty ? .pointerMoved : .pointerDragged
+                }
+            return [
+                Event(
+                    type: type, modifierFlags: modifiers, location: event.location,
+                    timestampNanoseconds: event.timestampNanoseconds,
+                    button: pointerButton(event.button),
+                    activeButtons: pointerButtonMask(event.activeButtons),
+                    pressure: event.pressure, pointerTool: tool,
+                    clickCount: type == .pointerDown || type == .pointerUp ? 1 : 0)
+            ]
+        case .pinch:
+            let phase = scrollPhase(event.scrollPhase)
+            var events: [Event] = []
+            if phase != .changed || event.magnification != 0 {
+                events.append(
+                    Event(
+                        type: .magnify, modifierFlags: modifiers, location: event.location,
+                        timestampNanoseconds: event.timestampNanoseconds, pointerTool: .finger,
+                        scrollPhase: phase, magnification: event.magnification))
+            }
+            if phase != .changed || event.rotation != 0 {
+                events.append(
+                    Event(
+                        type: .rotate, modifierFlags: modifiers, location: event.location,
+                        timestampNanoseconds: event.timestampNanoseconds, pointerTool: .finger,
+                        scrollPhase: phase, rotation: event.rotation))
+            }
+            return events
+        default:
+            return nucleonEvent(event, lastLocation: lastLocation).map { [$0] } ?? []
+        }
+    }
+
+    static func pointerTool(_ tool: PointerToolKind) -> PointerTool {
+        switch tool {
+        case .unknown: .unknown
+        case .mouse: .mouse
+        case .finger: .finger
+        case .stylus: .stylus
+        case .eraser: .eraser
+        }
+    }
+
+    /// Map one pointer or key record onto a framework event, or `nil` when it
+    /// carries nothing the framework models.
     static func nucleonEvent(
         _ event: ApplicationInputEvent, lastLocation: Point
     ) -> Event? {
@@ -227,6 +294,7 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
             return Event(
                 type: .scrollWheel, modifierFlags: modifiers, location: location,
                 timestampNanoseconds: event.timestampNanoseconds,
+                pointerTool: pointerTool(event.pointerTool),
                 scrollDeltaX: event.scrollX, scrollDeltaY: event.scrollY,
                 scrollSource: scrollSource(event.scrollSource),
                 scrollDetentsX: event.scrollDetentsX,
@@ -244,7 +312,7 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
         case .pointerLeave, .keyboardEnter, .keyboardLeave,
             .touchDown, .touchMotion, .touchUp, .touchCancel,
             .tabletToolEnter, .tabletToolLeave, .tabletToolMotion,
-            .tabletToolButtonDown, .tabletToolButtonUp,
+            .tabletToolButtonDown, .tabletToolButtonUp, .pinch,
             .focusGained, .focusLost, .textPreedit, .textCommit:
             return nil
         }
@@ -281,10 +349,34 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
     static func scrollPhase(_ phase: InputScrollPhase) -> ScrollPhase {
         switch phase {
         case .none: .none
+        case .mayBegin: .mayBegin
         case .began: .began
         case .changed: .changed
         case .ended: .ended
         case .cancelled: .cancelled
+        }
+    }
+
+    /// NucleusUI's cursor vocabulary onto the protocol's.
+    ///
+    /// Total rather than optional: every `Cursor` NucleusUI can resolve has a
+    /// `wp_cursor_shape_device_v1` counterpart, so there is no "unmappable"
+    /// case to decide a fallback for.
+    package static func cursorShape(for cursor: Cursor) -> NucleusDesktopCursorShape {
+        switch cursor {
+        case .arrow: .default_
+        case .pointingHand: .pointer
+        case .text: .text
+        case .crosshair: .crosshair
+        case .notAllowed: .notAllowed
+        case .grab: .grab
+        case .grabbing: .grabbing
+        case .resizeLeftRight: .ewResize
+        case .resizeUpDown: .nsResize
+        case .resizeNorthWestSouthEast: .nwseResize
+        case .resizeNorthEastSouthWest: .neswResize
+        case .wait: .wait
+        case .help: .help
         }
     }
 }

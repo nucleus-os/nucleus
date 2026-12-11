@@ -402,6 +402,15 @@ open class ScrollView: View {
     }
 
     private func handleScrollWheel(_ event: Event) -> EventHandling {
+        if event.scrollPhase == .mayBegin {
+            // Fingers resting on the trackpad stop a glide. An ancestor
+            // scroll view may be the one gliding, so the event goes on.
+            if interactionPhase == .decelerating {
+                cancelKineticScrolling()
+                finishInteraction()
+            }
+            return .notHandled
+        }
         if event.scrollMomentumPhase != .none {
             return handleScrollMomentum(event)
         }

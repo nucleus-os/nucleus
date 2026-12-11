@@ -67,7 +67,24 @@ window back from its output at 1.5.
 
 ## Phase 2 — Input, text input, clipboard, and cursor
 
-Status: active.
+Status: complete. `SeatInputPathTests` drive pointer, scroll, keys, touch, a
+pen, a pinch, and a hold through the headless compositor's seat into a client
+window's views, including a hold stopping a fling, and copy in one client
+window and paste in the next one focused; `MacInputTranslationTests` observe
+`mayBegin` arriving as that phase. `collider test gpu-drm.linux-x86_64`,
+`NucleusUITests` on Linux and macOS, and `NucleusMacHostTests` pass.
+
+The application host binds one `NucleusDesktopSeat` for every window, and the
+input router delivers each event to the scene of the window whose surface it
+arrived on. Applications copy and paste through the core `wl_data_device`
+selection (`NucleusDesktopSelectionAdapter`), which confined clients have;
+`ext-data-control` stays the shell's and clipboard managers'. Building the
+gate corrected the compositor in two places: a pen's tip and buttons now
+report surface-local positions, as its motion does, and a released key,
+button, or touch still authorizes a selection or an activation token, since
+applications copy on release and asynchronously. A host's `pointerEntered`
+now reaches the view under the pointer once, and its `pointerExited` leaves
+the tracked view, so the next arrival enters it again.
 
 Seat input from `NucleusWindowClientInput` reaches NucleusUI as the same
 `Event` values the macOS host produces: pointer, scroll, and keys with xkb

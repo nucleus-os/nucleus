@@ -317,12 +317,23 @@ public enum ScrollSource: UInt8, Sendable, Equatable, CaseIterable {
     case wheelTilt
 }
 
+/// Where a scroll or gesture event falls in its touch sequence, after
+/// `NSEvent.Phase`.
 public enum ScrollPhase: UInt8, Sendable, Equatable {
+    /// Not part of a touch sequence: a wheel or a continuous device.
     case none
+    /// The sequence's first motion.
     case began
+    /// A sample of a sequence in progress.
     case changed
+    /// The fingers lifted.
     case ended
+    /// The system ended the sequence, as when another gesture took it.
     case cancelled
+    /// Fingers came to rest on the trackpad with no motion yet: a sequence
+    /// may begin. A scroll view gliding from an earlier fling stops, as
+    /// touching a trackpad stops a fling on macOS. It carries no delta.
+    case mayBegin
 }
 
 public struct Event: Sendable, Equatable {

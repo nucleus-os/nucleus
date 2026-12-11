@@ -53,6 +53,34 @@ private func seatSerial(_ value: UInt32) -> SeatInputSerial {
                 surfaceID: 19, consume: false))
     }
 
+    /// A released press no longer holds a grab, but it and its release still
+    /// show the user acted, which is all a selection or an activation asks.
+    @Test func aReleasedPressAuthorizesAnActionButNotAGrab() {
+        let ledger = SeatSerialLedger()
+        let client = clientID(7)
+        ledger.record(
+            serial: seatSerial(10), kind: .keyboardKey, clientKey: client, surfaceID: 3)
+        ledger.release(
+            kind: .keyboardKey, clientKey: client, serial: seatSerial(11), surfaceID: 3)
+
+        for serial in [seatSerial(10), seatSerial(11)] {
+            #expect(
+                !ledger.authorizes(
+                    serial: serial, kinds: [.keyboardKey], clientKey: client,
+                    surfaceID: nil, consume: false))
+            #expect(
+                ledger.authorizes(
+                    serial: serial, kinds: [.keyboardKey], clientKey: client,
+                    surfaceID: nil, held: false, consume: false))
+        }
+        // Focus leaving ends it.
+        ledger.invalidate(kind: .keyboardKey, clientKey: client)
+        #expect(
+            !ledger.authorizes(
+                serial: seatSerial(11), kinds: [.keyboardKey], clientKey: client,
+                surfaceID: nil, held: false, consume: false))
+    }
+
     @Test func sessionAndFocusInvalidationRejectStaleAuthority() {
         let ledger = SeatSerialLedger()
         let client10 = clientID(10)

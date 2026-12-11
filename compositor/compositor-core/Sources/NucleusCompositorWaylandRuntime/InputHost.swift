@@ -14,7 +14,7 @@ import NucleusDiagnostics
 import Glibc
 import NucleusCompositorInputC
 internal import NucleusCompositorServer
-import NucleusCompositorServerTypes
+package import NucleusCompositorServerTypes
 package import NucleusConfig
 
 // The composition root owns process exit + VT session lifecycle. The area DAG
@@ -436,6 +436,27 @@ extension WaylandRuntime {
         } else {
             host.input?.updateKeyboardRepeat(configuration.keyboard)
         }
+    }
+
+    /// Advertise the devices a session without libinput feeds itself, as
+    /// libinput's inventory would: the seat's pointer, keyboard, and touch.
+    package func declareVirtualDevices(pointer: Bool, keyboard: Bool, touch: Bool) {
+        host.runtime.seat.updateCapabilities(pointer: pointer, keyboard: keyboard, touch: touch)
+    }
+
+    /// Run a trackpad gesture as libinput's normalizer reports one.
+    package func dispatchGesture(_ event: NormalizedGestureEvent) {
+        host.input?.dispatch(event)
+    }
+
+    /// Add a pen tablet a session without libinput feeds itself.
+    package func addTablet(_ descriptor: TabletDeviceDescriptor) {
+        host.runtime.tablet.addTablet(descriptor)
+    }
+
+    /// Run a tablet tool's event as libinput's normalizer reports one.
+    package func dispatchTablet(_ event: NormalizedTabletEvent) {
+        host.runtime.tablet.handle(event)
     }
 
     package func startLibinput() -> Bool { host.inputHost?.startLibinput() ?? false }

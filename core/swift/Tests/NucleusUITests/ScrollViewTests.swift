@@ -378,6 +378,33 @@ import Testing
         #expect(scroll.contentOffset == scroll.maximumOffset)
     }
 
+    @Test func fingersRestingOnTheTrackpadStopAFling() {
+        let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
+        for (time, delta) in [(100_000_000, 10.0), (200_000_000, 20.0)] {
+            _ = scroll.handleEvent(
+                Event(
+                    type: .scrollWheel, timestampNanoseconds: UInt64(time),
+                    scrollDeltaY: delta, scrollSource: .finger))
+        }
+        _ = scroll.handleEvent(
+            Event(
+                type: .scrollWheel, timestampNanoseconds: 200_000_000,
+                scrollSource: .finger, scrollPhase: .ended))
+        #expect(scroll.interactionPhase == .decelerating)
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 300_000_000))
+        let touched = scroll.contentOffset.y
+
+        // The resting touch passes on, so an ancestor gliding stops too.
+        #expect(
+            scroll.handleEvent(
+                Event(
+                    type: .scrollWheel, timestampNanoseconds: 300_000_000,
+                    scrollSource: .finger, scrollPhase: .mayBegin)) == .notHandled)
+        #expect(scroll.interactionPhase == .idle)
+        _ = scroll.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_300_000_000))
+        #expect(scroll.contentOffset.y == touched)
+    }
+
     @Test func aCancelledGestureDoesNotFling() {
         let scroll = makeScrollView(content: Size(width: 100, height: 2_000))
         _ = scroll.handleEvent(

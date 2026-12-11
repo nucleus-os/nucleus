@@ -52,14 +52,25 @@ verification below.
    published SDK version carries a DocC site of the supported surface on the
    SDK repository's GitHub Pages.
 
-### Linux SDK
+### Linux applications and desktop
 
-The published SDK builds on Linux with a stock Swift toolchain, as on macOS.
+The published SDK builds on Linux with a stock Swift toolchain, as on macOS,
+and the desktop does what daily use needs first: night light as Night Shift
+does it, and screen sharing, screenshots, and calls in the applications people
+use.
 
 1. Complete the [Linux application host plan](linux-app-host-plan.md):
    `App.main()` launches a standard Wayland client with input, text input,
    clipboard, and DMA-BUF external images.
-2. Complete Phase 7 of the
+2. Phase 1 of the [native shell completion plan](native-shell-completion-plan.md):
+   night light from sunset to sunrise, computed locally, with overrides,
+   live warmth preview, and the shell's controls.
+3. Phases 4 through 9 of [screen capture and recording](screen-recording-plan.md):
+   portal screen and window sharing over PipeWire, the share picker,
+   sharing indicator, and capture exclusion, screenshots, global shortcuts,
+   remote control, encoded recording, and qualification with Firefox,
+   Chromium, Discord, Zoom, and OBS.
+4. Complete Phase 7 of the
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the Linux
    manifest closure, the static-library artifact bundle, and Linux consumer
    and samples checks.
@@ -68,7 +79,7 @@ The published SDK builds on Linux with a stock Swift toolchain, as on macOS.
 
 Nucleus is a NitroUI platform: a NitroUI application builds against the
 published SDK and npm packages on macOS and Linux, shown by a sample in
-`nucleus-os/samples`. It follows the Linux SDK above.
+`nucleus-os/samples`. It follows the Linux SDK packaging above.
 
 1. Phases 1 and 2 of the [NitroUI platform plan](nitro-ui-platform-plan.md):
    NucleusUI laid out by Lynx Starlight through NitroUI's layout provider
@@ -231,15 +242,14 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 5. Phase 5 of the
    [GPU driver capability adoption plan](gpu-driver-capability-adoption-plan.md)
    once its entry condition holds.
-6. [Native shell completion](native-shell-completion-plan.md)
+6. Phases 2 through 7 of [native shell completion](native-shell-completion-plan.md)
 7. Complete the [distributed actors plan](distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
-8. Phases 4 through 6 of [screen capture and recording](screen-recording-plan.md)
-9. [View pixel alignment](view-pixel-alignment-plan.md)
-10. [Glyph dilation](text-glyph-dilation-plan.md)
-11. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
+8. [View pixel alignment](view-pixel-alignment-plan.md)
+9. [Glyph dilation](text-glyph-dilation-plan.md)
+10. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer
     runtimes from the Linux role's toolchain, every sanitizer selection
     passing, and sanitizers in the hosted Linux role job.
 

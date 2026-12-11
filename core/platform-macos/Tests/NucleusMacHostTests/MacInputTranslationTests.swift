@@ -122,12 +122,16 @@ import Testing
         #expect(ended.scrollMomentumPhase == .ended)
     }
 
-    @Test func aRestingTouchThatMayBeginAScrollIsNotAnEvent() {
-        #expect(
-            MacInputTranslation.event(
-                MacInputRecord(
-                    kind: .scrollWheel, hasPreciseScrollingDeltas: true,
-                    phase: MacEventPhase.mayBegin)) == nil)
+    @Test func aRestingTouchArrivesAsAScrollThatMayBegin() throws {
+        let resting = try translate(
+            MacInputRecord(
+                kind: .scrollWheel, hasPreciseScrollingDeltas: true,
+                phase: MacEventPhase.mayBegin))
+        #expect(resting.type == .scrollWheel)
+        #expect(resting.scrollPhase == .mayBegin)
+        #expect(resting.scrollSource == .finger)
+        #expect(resting.scrollDeltaX == 0 && resting.scrollDeltaY == 0)
+        #expect(!resting.isContinuous)
     }
 
     @Test func aLineWheelScrollsByDetentsWithoutPlatformMomentum() throws {

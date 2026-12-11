@@ -56,6 +56,8 @@ package final class NucleusDesktopConnection {
     package private(set) var xdgOutput: WaylandProxy<ZxdgOutputManagerV1Client>?
     package private(set) var textInputManager: WaylandProxy<ZwpTextInputManagerV3Client>?
     package private(set) var cursorShape: WaylandProxy<WpCursorShapeManagerV1Client>?
+    package private(set) var pointerGestures: WaylandProxy<ZwpPointerGesturesV1Client>?
+    package private(set) var tablet: WaylandProxy<ZwpTabletManagerV2Client>?
     package private(set) var dataControl: WaylandProxy<ExtDataControlManagerV1Client>?
     package private(set) var dataDeviceManager: WaylandProxy<WlDataDeviceManagerClient>?
     package private(set) var windowManagement: WaylandProxy<XdgWmBaseClient>?
@@ -185,6 +187,16 @@ package final class NucleusDesktopConnection {
                 maximumVersion: 1,
                 kind: .cursorShape,
                 at: \.cursorShape),
+            singleton(
+                ZwpPointerGesturesV1Client.self,
+                maximumVersion: 3,
+                kind: .pointerGestures,
+                at: \.pointerGestures),
+            singleton(
+                ZwpTabletManagerV2Client.self,
+                maximumVersion: 1,
+                kind: .tablet,
+                at: \.tablet),
             singleton(
                 ExtDataControlManagerV1Client.self,
                 maximumVersion: 1,
@@ -476,6 +488,7 @@ private final class NucleusDesktopSeatEventBroker: WlSeatEvents {
         if let capabilities {
             consumer.bindPointerIfNeeded(capabilities)
             consumer.bindKeyboardIfNeeded(capabilities)
+            consumer.bindTouchIfNeeded(capabilities)
         }
     }
 
@@ -491,6 +504,7 @@ private final class NucleusDesktopSeatEventBroker: WlSeatEvents {
         self.capabilities = capabilities
         consumer?.bindPointerIfNeeded(capabilities)
         consumer?.bindKeyboardIfNeeded(capabilities)
+        consumer?.bindTouchIfNeeded(capabilities)
     }
 
     func name(

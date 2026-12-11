@@ -108,17 +108,19 @@ import WaylandServerDispatch
             }
 
         case .tip(_, let toolID, let timestampNs, let down, let axes):
+            let target = resolveTarget(axes)
             bindings.forEach {
                 $0.tip(
                     toolID: toolID, timestampMs: Self.timestampMs(timestampNs),
-                    down: down, axes: axes)
+                    down: down, target: target, axes: axes)
             }
 
         case .toolButton(_, let toolID, let timestampNs, let button, let down, let axes):
+            let target = resolveTarget(axes)
             bindings.forEach {
                 $0.toolButton(
                     toolID: toolID, timestampMs: Self.timestampMs(timestampNs),
-                    button: button, down: down, axes: axes)
+                    button: button, down: down, target: target, axes: axes)
             }
 
         case .proximityOut(_, let toolID, let timestampNs):
@@ -294,16 +296,22 @@ import WaylandServerDispatch
         }
     }
 
-    func tip(toolID: TabletToolID, timestampMs: UInt32, down: Bool, axes: TabletAxes) {
-        tools.value(forKey: toolID)?.tip(down: down, axes: axes, timestampMs: timestampMs)
+    func tip(
+        toolID: TabletToolID, timestampMs: UInt32, down: Bool,
+        target: TabletManager.Target?, axes: TabletAxes
+    ) {
+        guard let tool = tools.value(forKey: toolID) else { return }
+        tool.tip(down: down, axes: tool.localized(axes, at: target), timestampMs: timestampMs)
     }
 
     func toolButton(
         toolID: TabletToolID, timestampMs: UInt32, button: UInt32,
-        down: Bool, axes: TabletAxes
+        down: Bool, target: TabletManager.Target?, axes: TabletAxes
     ) {
-        tools.value(forKey: toolID)?.button(
-            button, down: down, axes: axes, timestampMs: timestampMs)
+        guard let tool = tools.value(forKey: toolID) else { return }
+        tool.button(
+            button, down: down, axes: tool.localized(axes, at: target),
+            timestampMs: timestampMs)
     }
 
     func proximityOut(toolID: TabletToolID, timestampMs: UInt32) {
@@ -486,6 +494,21 @@ import WaylandServerDispatch
         }
         proximityOut(timestampMs: timestampMs)
         proximityIn(tablet: tablet, target: target, timestampMs: timestampMs, axes: axes)
+    }
+
+    /// `axes` with its position in the active surface's coordinates, as the
+    /// protocol reports it: the position where `target` is that surface, and
+    /// none where the tool is over anything else.
+    func localized(_ axes: TabletAxes, at target: TabletManager.Target?) -> TabletAxes {
+        var local = axes
+        if let target, target.surface === activeSurface {
+            local.x = target.localX
+            local.y = target.localY
+        } else {
+            local.x = nil
+            local.y = nil
+        }
+        return local
     }
 
     func axes(_ axes: TabletAxes, timestampMs: UInt32) {

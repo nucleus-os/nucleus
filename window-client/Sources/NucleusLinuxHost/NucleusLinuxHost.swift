@@ -3,13 +3,18 @@
 // scene, the text system, and one xdg-shell toplevel per scene.
 //
 // The loop is the shell's: it waits on the Wayland display, the render wake,
-// and process-exit signals through the io_uring reactor, dispatches what
-// arrived, and renders the scenes that have work and whose window's frame
-// clock is due. A window's clock is its `wl_surface.frame` callbacks, so a
-// window renders at most once per presentation the compositor makes of it,
-// and not at all while the compositor shows it nowhere. A frame samples its
-// scenes' animations at the predicted presentation time, publishes them, and
-// lets the renderer present each due window's swapchain.
+// process-exit signals, and clipboard transfers through the io_uring reactor,
+// with a timeout for the next key repeat; dispatches what arrived; and renders
+// the scenes that have work and whose window's frame clock is due. A window's
+// clock is its `wl_surface.frame` callbacks, so a window renders at most once
+// per presentation the compositor makes of it, and not at all while the
+// compositor shows it nowhere. A frame samples its scenes' animations at the
+// predicted presentation time, publishes them, and lets the renderer present
+// each due window's surface.
+//
+// One seat serves every window: the input router sends each event to the
+// scene of the window whose surface it arrived on, and one clipboard over the
+// core data device serves every scene.
 
 #if os(Linux)
 import Foundation
@@ -24,6 +29,8 @@ import NucleusRenderModel
 package import NucleusUI
 internal import NucleusWindowClientContracts
 package import NucleusWindowClientHost
+import NucleusWindowClientInput
+import NucleusWindowClientPasteboard
 import NucleusWindowClientProcessC
 import NucleusWindowClientRender
 import NucleusWindowClientRuntime
@@ -36,6 +43,11 @@ package final class NucleusLinuxHost: PlatformAppHost {
     private let exitSignalFileDescriptor: Int32
     private let applicationID: String
     private var controllers: [SceneID: LinuxSceneController] = [:]
+    private var seat: NucleusDesktopSeat?
+    private let inputRouter: NucleusDesktopInputRouter
+    private var selection: NucleusDesktopSelectionAdapter?
+    /// Every scene's clipboard: the one selection of the session.
+    private let pasteboard: Pasteboard
     private var displayNeedsWrite = false
     private var running = true
     private var exitStatus: Int32 = 0
@@ -81,6 +93,15 @@ package final class NucleusLinuxHost: PlatformAppHost {
         self.renderWake = renderWake
         self.exitSignalFileDescriptor = exitSignalFileDescriptor
         self.applicationID = Self.defaultApplicationID()
+        // A session without input devices is legitimate: windows still render.
+        let seat = NucleusDesktopSeat(client: desktop.wayland)
+        self.seat = seat
+        inputRouter = NucleusDesktopInputRouter(seat: seat, client: desktop.wayland)
+        pasteboard = Pasteboard(adapter: UnavailablePasteboardAdapter())
+        configureSelection()
+        desktop.wayland.onGlobalChanged = { [weak self] kind in
+            self?.waylandGlobalChanged(kind)
+        }
     }
 
     isolated deinit {
@@ -117,7 +138,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
         let sceneID = request.id.rawValue
         return UIHostServices(
             textSystem: desktop.textSystem,
-            pasteboard: Pasteboard(adapter: UnavailablePasteboardAdapter()),
+            pasteboard: pasteboard,
             imageSourceResolver: .directResourcesOnly,
             externalImages: desktop.renderer.externalImages,
             diagnosticSink: { diagnostic in
@@ -147,6 +168,13 @@ package final class NucleusLinuxHost: PlatformAppHost {
                 "scene \(request.id.rawValue) has no Wayland window: \(error)")
         }
         controllers[request.id] = controller
+        inputRouter.register(window: window, forSurface: controller.surfaceIdentity)
+        // NucleusUI decides which cursor from the tracking areas under the
+        // pointer; the seat asks the compositor for it.
+        scene.onCursorChange = { [weak self] cursor in
+            self?.seat?.setCursor(NucleusDesktopInputRouter.cursorShape(for: cursor))
+        }
+        controller.applySurfaceAssociation()
         scene.transition(to: .active)
     }
 
@@ -178,7 +206,12 @@ package final class NucleusLinuxHost: PlatformAppHost {
             return false
         }
 
-        let interests = [
+        let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
+        var deadlines = NucleusWindowClientDeadlineSet()
+        deadlines.add(relativeNanoseconds: inputRouter.nanosecondsUntilNextRepeat(nowNs: now))
+        deadlines.add(
+            relativeNanoseconds: selection?.nanosecondsUntilTransferDeadline(nowNanoseconds: now))
+        var interests = [
             LinuxReactorInterest(
                 token: Token.display.rawValue,
                 fileDescriptor: client.fd,
@@ -195,12 +228,20 @@ package final class NucleusLinuxHost: PlatformAppHost {
                 events: Int16(POLLIN),
                 mode: .multishot),
         ]
+        for descriptor in selection?.pollDescriptors ?? [] {
+            interests.append(
+                LinuxReactorInterest(
+                    token: Token.selectionTransfer.rawValue << Self.tokenKindShift
+                        | descriptor.token,
+                    fileDescriptor: descriptor.fileDescriptor,
+                    events: descriptor.events))
+        }
 
         let batch: LinuxReactorBatch
         do {
             batch = try await desktop.reactor.wait(
                 interests: interests,
-                timeoutNanoseconds: nil)
+                timeoutNanoseconds: deadlines.earliestNanoseconds)
         } catch {
             preparation.read.cancel()
             stop(status: 1, "event reactor failed: \(error)")
@@ -208,7 +249,16 @@ package final class NucleusLinuxHost: PlatformAppHost {
         }
 
         var displayEvents: Int16 = 0
+        let eventTime = NucleusWindowClientMonotonicClock.nowNanoseconds()
         for event in batch.events {
+            if event.token >> Self.tokenKindShift == Token.selectionTransfer.rawValue {
+                selection?.processPollResult(
+                    token: event.token & Self.tokenInstanceMask,
+                    result: NucleusWindowClientPollResult(
+                        revents: event.failureCode == nil ? event.returnedEvents : Int16(POLLERR)),
+                    nowNanoseconds: eventTime)
+                continue
+            }
             switch Token(rawValue: event.token) {
             case .display:
                 displayEvents |= event.failureCode == nil ? event.returnedEvents : Int16(POLLERR)
@@ -217,7 +267,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
             case .exitSignal:
                 _ = nucleus_window_client_consume_exit_signal(exitSignalFileDescriptor)
                 stop(status: 0, nil)
-            case nil:
+            case .selectionTransfer, nil:
                 break
             }
         }
@@ -227,6 +277,11 @@ package final class NucleusLinuxHost: PlatformAppHost {
             client.markCompositorDisconnected()
             stop(status: 1, "the Wayland compositor disconnected")
             return false
+        }
+        let afterDispatch = NucleusWindowClientMonotonicClock.nowNanoseconds()
+        selection?.expireTransfers(nowNanoseconds: afterDispatch)
+        if inputRouter.nanosecondsUntilNextRepeat(nowNs: afterDispatch) == 0 {
+            inputRouter.advanceKeyRepeat(nowNs: afterDispatch)
         }
         renderFrameIfDue()
         if controllers.isEmpty { stop(status: 0, nil) }
@@ -247,7 +302,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
         guard !due.isEmpty else { return }
         // Each scene runs its frame at its own window's target, where the
         // renderer also evaluates its layer animations. A scene without a
-        // swapchain yet presents as soon as it can.
+        // rendered surface yet presents as soon as it can.
         let now = NucleusWindowClientMonotonicClock.nowNanoseconds()
         for controller in due {
             controller.prepareFrame(target: controller.target ?? .immediate(now))
@@ -290,9 +345,44 @@ package final class NucleusLinuxHost: PlatformAppHost {
     // MARK: Scenes
 
     func sceneDidClose(_ controller: LinuxSceneController) {
+        inputRouter.unregister(surfaceID: controller.surfaceIdentity)
         if controllers[controller.request.id] === controller {
             controllers[controller.request.id] = nil
         }
+    }
+
+    // MARK: Seat
+
+    /// Rebind what depends on a global the compositor replaced: the seat and
+    /// everything scoped to it, or the data device the clipboard rides.
+    private func waylandGlobalChanged(_ kind: NucleusDesktopCapabilityKind) {
+        switch kind {
+        case .seat:
+            let replacement = NucleusDesktopSeat(client: desktop.wayland)
+            seat = replacement
+            inputRouter.replaceSeat(replacement, client: desktop.wayland)
+            configureSelection()
+        case .dataDevice:
+            configureSelection()
+        default:
+            break
+        }
+    }
+
+    /// Put the clipboard on the current seat's data device, or make it
+    /// unavailable without one.
+    private func configureSelection() {
+        selection?.shutdown()
+        selection = seat.flatMap { seat in
+            NucleusDesktopSelectionAdapter(
+                client: desktop.wayland,
+                seat: seat,
+                pollSetDidChange: { [reactor = desktop.reactor] in reactor.wake() },
+                diagnosticHandler: { [weak pasteboard] operation, failure in
+                    pasteboard?.reportAdapterFailure(failure, operation: operation)
+                })
+        }
+        pasteboard.replaceAdapter(selection ?? UnavailablePasteboardAdapter())
     }
 
     /// The xdg-shell application ID: the executable's name, which is the
@@ -301,10 +391,16 @@ package final class NucleusLinuxHost: PlatformAppHost {
         ProcessInfo.processInfo.processName
     }
 
+    /// A reactor token's kind sits above its instance, which only clipboard
+    /// transfers carry.
+    private static let tokenKindShift: UInt64 = 56
+    private static let tokenInstanceMask: UInt64 = (1 << tokenKindShift) - 1
+
     private enum Token: UInt64 {
         case display = 1
         case renderWake = 2
         case exitSignal = 3
+        case selectionTransfer = 4
     }
 }
 #endif

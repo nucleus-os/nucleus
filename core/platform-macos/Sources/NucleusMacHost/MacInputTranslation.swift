@@ -155,7 +155,10 @@ package enum MacInputTranslation {
             return scrollEvent(
                 record, modifiers: modifiers, timestamp: timestamp)
         case .magnify, .rotate:
-            guard let phase = gesturePhase(record.phase) else { return nil }
+            // A resting touch is a scroll's to report; a pinch begins with
+            // its first change.
+            let phase = gesturePhase(record.phase)
+            guard phase != .mayBegin else { return nil }
             return Event(
                 type: record.kind == .magnify ? .magnify : .rotate,
                 modifierFlags: modifiers, location: location,
@@ -191,9 +194,8 @@ package enum MacInputTranslation {
         modifiers: EventModifierFlags,
         timestamp: UInt64
     ) -> Event? {
-        guard let phase = gesturePhase(record.phase),
-            let momentumPhase = gesturePhase(record.momentumPhase)
-        else { return nil }
+        let phase = gesturePhase(record.phase)
+        let momentumPhase = gesturePhase(record.momentumPhase)
         let deltaX = -record.scrollingDeltaX
         let deltaY = -record.scrollingDeltaY
         let isGesture = phase != .none || momentumPhase != .none
@@ -225,10 +227,10 @@ package enum MacInputTranslation {
         return flags
     }
 
-    /// One `NSEvent.Phase`, or `nil` for `mayBegin`. A stationary sample is part
-    /// of a changing gesture.
-    package static func gesturePhase(_ raw: UInt) -> ScrollPhase? {
-        if raw & MacEventPhase.mayBegin != 0 { return nil }
+    /// One `NSEvent.Phase`. A stationary sample is part of a changing
+    /// gesture.
+    package static func gesturePhase(_ raw: UInt) -> ScrollPhase {
+        if raw & MacEventPhase.mayBegin != 0 { return .mayBegin }
         if raw & MacEventPhase.began != 0 { return .began }
         if raw & MacEventPhase.ended != 0 { return .ended }
         if raw & MacEventPhase.cancelled != 0 { return .cancelled }

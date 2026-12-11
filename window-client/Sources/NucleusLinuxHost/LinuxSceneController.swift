@@ -1,13 +1,13 @@
-// One presented scene: its xdg-shell toplevel and its swapchain in the shared
+// One presented scene: its xdg-shell toplevel and its surface in the shared
 // renderer. The controller turns toplevel configure, preferred-scale, and
 // close events into scene geometry and lifecycle, and prepares the scene's
 // part of each frame.
 //
-// The swapchain renders at the logical size times the compositor's preferred
-// scale, and the surface's viewport displays it at the logical size, so a
-// window at 1.25 or 1.5 is sharp rather than resampled. The swapchain exists
-// from the first configure; until then the window has no buffer and the
-// compositor maps nothing.
+// The surface renders at the logical size times the compositor's preferred
+// scale, and its viewport displays it at the logical size, so a window at 1.25
+// or 1.5 is sharp rather than resampled. The renderer's surface exists from
+// the first configure; until then the window has no buffer and the compositor
+// maps nothing.
 
 #if os(Linux)
 internal import NucleusApp
@@ -28,6 +28,9 @@ final class LinuxSceneController {
     let scene: WindowScene
     let window: Window
     private let desktopWindow: NucleusDesktopWindow
+    /// The `wl_surface` the window presents: the identity seat events and
+    /// text-input geometry name.
+    let surfaceIdentity: UInt
     private var renderOutput: NucleusWindowClientRenderOutput?
     private var logicalWidth: Int32 = 800
     private var logicalHeight: Int32 = 600
@@ -58,6 +61,7 @@ final class LinuxSceneController {
             configuration: NucleusDesktopWindowConfiguration(
                 title: request.title.isEmpty ? applicationID : request.title,
                 applicationID: applicationID))
+        surfaceIdentity = desktopWindow.surface.identity
         desktopWindow.onEvent = { [weak self] event in
             self?.handle(event)
         }
@@ -87,7 +91,7 @@ final class LinuxSceneController {
         }
     }
 
-    /// Size the window, its swapchain, and its viewport for the current
+    /// Size the window, its rendered surface, and its viewport for the current
     /// logical size and scale, then ask for a frame.
     private func applyGeometry() {
         let width = Double(logicalWidth)
@@ -116,7 +120,7 @@ final class LinuxSceneController {
                 presentationContextID: scene.visualContext.id.rawValue)
             if renderOutput == nil {
                 NucleusLogger(subsystem: "linux-host").error(
-                    "scene \(request.id.rawValue) has no Vulkan swapchain")
+                    "scene \(request.id.rawValue) has no rendered surface")
             }
             // The compositor's preferred description names the display's
             // headroom; Linux has no brightness-dependent potential beyond it.
@@ -129,13 +133,17 @@ final class LinuxSceneController {
             renderer.placeSurface(
                 renderOutputID, logicalX: 0, logicalY: 0,
                 logicalWidth: width, logicalHeight: height, scale: scale)
-            window.setSurfaceAssociation(
-                WindowSurfaceAssociation(
-                    surfaceID: PresentationSurfaceID(rawValue: renderOutputID),
-                    transform: WindowSurfaceTransform(
-                        backingScaleFactor: BackingScaleFactor(scale))))
         }
+        applySurfaceAssociation()
         needsFrame = true
+    }
+
+    /// Tell the window which surface shows it, and at what backing scale.
+    func applySurfaceAssociation() {
+        window.setSurfaceAssociation(
+            WindowSurfaceAssociation(
+                surfaceID: PresentationSurfaceID(rawValue: UInt64(surfaceIdentity)),
+                transform: WindowSurfaceTransform(backingScaleFactor: BackingScaleFactor(scale))))
     }
 
     // MARK: Frames
@@ -146,19 +154,19 @@ final class LinuxSceneController {
     }
 
     /// Whether the scene's window may present a new frame now: before its
-    /// swapchain exists the scene publishes freely, and after, its frame
+    /// rendered surface exists the scene publishes freely, and after, its frame
     /// clock decides.
     var isDue: Bool {
         renderOutput.map { renderer.isDue($0.id) } ?? true
     }
 
-    /// The target of the window's due frame, once its swapchain exists.
+    /// The target of the window's due frame, once its rendered surface exists.
     var target: FrameTarget? {
         renderOutput.flatMap { renderer.target(of: $0.id) }
     }
 
     /// Run the scene's frame at `target` and route the window's root to its
-    /// swapchain, handing the input the frame shows to the surface's clock,
+    /// surface, handing the input the frame shows to the surface's clock,
     /// whose presentation feedback closes its latency. The scene asks for its
     /// next frame itself while it still animates.
     func prepareFrame(target: FrameTarget) {
@@ -184,13 +192,14 @@ final class LinuxSceneController {
         }
     }
 
-    /// The swapchain this scene presents to, once the first configure has
-    /// created it.
+    /// The renderer surface this scene presents to, once the first configure
+    /// has created it.
     var presentedOutputID: UInt64? { renderOutput?.id }
 
     // MARK: Teardown
 
-    /// Disconnect the scene, release its swapchain, and destroy the toplevel.
+    /// Disconnect the scene, release its rendered surface, and destroy the
+    /// toplevel.
     /// Idempotent. Releasing the controller releases the same objects.
     func close() {
         guard !isClosed else { return }

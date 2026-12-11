@@ -114,10 +114,15 @@ struct TabletV2WireTests {
             resolveTarget: { _ in
                 TabletManager.Target(surface: secondSurface, localX: 6.5, localY: 7.5)
             })
+        // A tip carrying the pen's position on the output reports it in the
+        // surface's coordinates, as motion does.
         runtime.tablet.handle(
             .tip(
                 deviceID: tabletID, toolID: tool.id, timestampNs: 2_000_000,
-                down: true, axes: TabletAxes(pressure: 0.5)))
+                down: true, axes: TabletAxes(x: 31, y: 41, pressure: 0.5)),
+            resolveTarget: { _ in
+                TabletManager.Target(surface: secondSurface, localX: 7.5, localY: 8.5)
+            })
         runtime.tablet.handle(
             .toolButton(
                 deviceID: tabletID, toolID: tool.id, timestampNs: 3_000_000,
@@ -157,6 +162,9 @@ struct TabletV2WireTests {
             WireMessage.first(events, object: toolObjectID, opcode: 10))
         #expect(motion.i32(0) == Int32((3.5 * 256).rounded()))
         #expect(motion.i32(4) == Int32((4.5 * 256).rounded()))
+        let motions = events.filter { $0.objectId == toolObjectID && $0.opcode == 10 }
+        #expect(motions.last?.i32(0) == Int32((7.5 * 256).rounded()))
+        #expect(motions.last?.i32(4) == Int32((8.5 * 256).rounded()))
         #expect(WireMessage.first(events, object: toolObjectID, opcode: 8) != nil)
         #expect(WireMessage.first(events, object: toolObjectID, opcode: 17) != nil)
         #expect(WireMessage.first(events, object: toolObjectID, opcode: 9) != nil)

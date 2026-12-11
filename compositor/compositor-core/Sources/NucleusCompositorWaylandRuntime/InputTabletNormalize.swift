@@ -1,41 +1,53 @@
 import NucleusCompositorInputC
 
-struct TabletDeviceID: Hashable, Comparable {
-    let rawValue: UInt64
+package struct TabletDeviceID: Hashable, Comparable {
+    package let rawValue: UInt64
 
-    init(rawValue: UInt64) {
+    package init(rawValue: UInt64) {
         precondition(rawValue != 0, "zero is not a valid tablet-device identity")
         self.rawValue = rawValue
     }
 
-    static func < (lhs: Self, rhs: Self) -> Bool {
+    package static func < (lhs: Self, rhs: Self) -> Bool {
         lhs.rawValue < rhs.rawValue
     }
 }
 
-struct TabletToolID: Hashable, Comparable {
-    let rawValue: UInt64
+package struct TabletToolID: Hashable, Comparable {
+    package let rawValue: UInt64
 
-    init(rawValue: UInt64) {
+    package init(rawValue: UInt64) {
         precondition(rawValue != 0, "zero is not a valid tablet-tool identity")
         self.rawValue = rawValue
     }
 
-    static func < (lhs: Self, rhs: Self) -> Bool {
+    package static func < (lhs: Self, rhs: Self) -> Bool {
         lhs.rawValue < rhs.rawValue
     }
 }
 
-struct TabletDeviceDescriptor: Equatable {
-    let id: TabletDeviceID
-    let groupID: UInt64
-    let name: String
-    let vendorID: UInt32
-    let productID: UInt32
-    let path: String
+package struct TabletDeviceDescriptor: Equatable {
+    package let id: TabletDeviceID
+    package let groupID: UInt64
+    package let name: String
+    package let vendorID: UInt32
+    package let productID: UInt32
+    package let path: String
+
+    package init(
+        id: TabletDeviceID, groupID: UInt64, name: String, vendorID: UInt32, productID: UInt32,
+        path: String
+    ) {
+        self.id = id
+        self.groupID = groupID
+        self.name = name
+        self.vendorID = vendorID
+        self.productID = productID
+        self.path = path
+    }
 }
 
-enum TabletToolKind: Equatable {
+package enum TabletToolKind: Equatable {
     case pen
     case eraser
     case brush
@@ -46,36 +58,68 @@ enum TabletToolKind: Equatable {
     case lens
 }
 
-struct TabletToolCapabilities: OptionSet, Equatable {
-    let rawValue: UInt8
+package struct TabletToolCapabilities: OptionSet, Equatable {
+    package let rawValue: UInt8
 
-    static let pressure = Self(rawValue: 1 << 0)
-    static let distance = Self(rawValue: 1 << 1)
-    static let tilt = Self(rawValue: 1 << 2)
-    static let rotation = Self(rawValue: 1 << 3)
-    static let slider = Self(rawValue: 1 << 4)
-    static let wheel = Self(rawValue: 1 << 5)
+    package init(rawValue: UInt8) {
+        self.rawValue = rawValue
+    }
+
+    package static let pressure = Self(rawValue: 1 << 0)
+    package static let distance = Self(rawValue: 1 << 1)
+    package static let tilt = Self(rawValue: 1 << 2)
+    package static let rotation = Self(rawValue: 1 << 3)
+    package static let slider = Self(rawValue: 1 << 4)
+    package static let wheel = Self(rawValue: 1 << 5)
 }
 
-struct TabletToolDescriptor: Equatable {
-    let id: TabletToolID
-    let kind: TabletToolKind
-    let serial: UInt64
-    let hardwareID: UInt64
-    let capabilities: TabletToolCapabilities
+package struct TabletToolDescriptor: Equatable {
+    package let id: TabletToolID
+    package let kind: TabletToolKind
+    package let serial: UInt64
+    package let hardwareID: UInt64
+    package let capabilities: TabletToolCapabilities
+
+    package init(
+        id: TabletToolID, kind: TabletToolKind, serial: UInt64, hardwareID: UInt64,
+        capabilities: TabletToolCapabilities
+    ) {
+        self.id = id
+        self.kind = kind
+        self.serial = serial
+        self.hardwareID = hardwareID
+        self.capabilities = capabilities
+    }
 }
 
-struct TabletAxes: Equatable {
-    var x: Double?
-    var y: Double?
-    var pressure: Double?
-    var distance: Double?
-    var tiltX: Double?
-    var tiltY: Double?
-    var rotationDegrees: Double?
-    var slider: Double?
-    var wheelDegrees: Double?
-    var wheelClicks: Int32?
+package struct TabletAxes: Equatable {
+    package var x: Double?
+    package var y: Double?
+    package var pressure: Double?
+    package var distance: Double?
+    package var tiltX: Double?
+    package var tiltY: Double?
+    package var rotationDegrees: Double?
+    package var slider: Double?
+    package var wheelDegrees: Double?
+    package var wheelClicks: Int32?
+
+    package init(
+        x: Double? = nil, y: Double? = nil, pressure: Double? = nil, distance: Double? = nil,
+        tiltX: Double? = nil, tiltY: Double? = nil, rotationDegrees: Double? = nil,
+        slider: Double? = nil, wheelDegrees: Double? = nil, wheelClicks: Int32? = nil
+    ) {
+        self.x = x
+        self.y = y
+        self.pressure = pressure
+        self.distance = distance
+        self.tiltX = tiltX
+        self.tiltY = tiltY
+        self.rotationDegrees = rotationDegrees
+        self.slider = slider
+        self.wheelDegrees = wheelDegrees
+        self.wheelClicks = wheelClicks
+    }
 
     var isFinite: Bool {
         [x, y, pressure, distance, tiltX, tiltY, rotationDegrees, slider, wheelDegrees]
@@ -102,7 +146,7 @@ struct TabletPadDescriptor: Equatable {
     let groups: [TabletPadGroupDescriptor]
 }
 
-enum TabletPadControlSource: Equatable {
+package enum TabletPadControlSource: Equatable {
     case finger
     case unknown
 }
@@ -164,7 +208,7 @@ enum TabletInputSample: Equatable {
         mode: UInt32)
 }
 
-enum NormalizedTabletEvent: Equatable {
+package enum NormalizedTabletEvent: Equatable {
     case proximityIn(
         deviceID: TabletDeviceID,
         tool: TabletToolDescriptor,

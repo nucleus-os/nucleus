@@ -89,9 +89,9 @@ extension ShellHost {
         // cursor from the tracking areas under the pointer; the seat asks the
         // compositor for it. Neither layer knows the other's spelling.
         scene.onCursorChange = { [weak seat] cursor in
-            seat?.setCursor(ShellHost.cursorShape(for: cursor))
+            seat?.setCursor(NucleusDesktopInputRouter.cursorShape(for: cursor))
         }
-        let router = NucleusDesktopInputRouter(scene: scene, seat: seat, client: client)
+        let router = NucleusDesktopInputRouter(seat: seat, client: client)
         router.onSurfaceWillUnregister = { [weak self] surfaceID in
             self?.dragDropAdapter?.surfaceWillClose(surfaceID)
         }
@@ -135,7 +135,7 @@ extension ShellHost {
             seat = replacement
             inputRouter?.replaceSeat(replacement, client: client)
             inputScene?.onCursorChange = { [weak replacement] cursor in
-                replacement?.setCursor(ShellHost.cursorShape(for: cursor))
+                replacement?.setCursor(NucleusDesktopInputRouter.cursorShape(for: cursor))
             }
             configurePasteboard(for: replacement)
             configureDragDrop(for: replacement)
@@ -208,28 +208,5 @@ extension ShellHost {
         accessibilityAdapter = adapter
         accessibilityBridge = bridge
         _ = bridge.publish()
-    }
-
-    /// NucleusUI's cursor vocabulary onto the protocol's.
-    ///
-    /// Total rather than optional: every `Cursor` NucleusUI can resolve has a
-    /// `wp_cursor_shape_device_v1` counterpart, so there is no "unmappable"
-    /// case to decide a fallback for.
-    static func cursorShape(for cursor: Cursor) -> NucleusDesktopCursorShape {
-        switch cursor {
-        case .arrow: return .default_
-        case .pointingHand: return .pointer
-        case .text: return .text
-        case .crosshair: return .crosshair
-        case .notAllowed: return .notAllowed
-        case .grab: return .grab
-        case .grabbing: return .grabbing
-        case .resizeLeftRight: return .ewResize
-        case .resizeUpDown: return .nsResize
-        case .resizeNorthWestSouthEast: return .nwseResize
-        case .resizeNorthEastSouthWest: return .neswResize
-        case .wait: return .wait
-        case .help: return .help
-        }
     }
 }

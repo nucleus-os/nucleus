@@ -100,8 +100,11 @@ final class RootView: View {
 - `requestFrames { time in … }` calls back once per display frame; time animation from
   `time.targetPresentationNanoseconds`, the presentation the frame aims at, not wall-clock time.
 - Override `handleEvent(_:)` and return `.handled`, or defer to `super.handleEvent(_:)`. Events
-  cover pointer, scroll, magnify, rotate, and keys. A view that takes keys overrides
+  cover pointer, touch, scroll, magnify, rotate, and keys. A pen arrives as pointer events whose
+  `pointerTool` is `.stylus` or `.eraser`, with its `pressure`. A view that takes keys overrides
   `acceptsFirstResponder` to return `true`.
+- A scroll in the `.mayBegin` phase means fingers came to rest on the trackpad without moving:
+  a view animating its own scroll, as `ScrollView` does when flung, stops.
 - Pointer motion and scrolling arrive once per frame: a drag event's `coalescedEvents` holds
   the samples merged into it, oldest first, for a view that follows the whole stroke.
 - A `Color` names the space its components are in: `Color(r:g:b:a:)` is sRGB, and

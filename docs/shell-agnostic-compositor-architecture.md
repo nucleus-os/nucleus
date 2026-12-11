@@ -52,8 +52,8 @@ needs a named current consumer (a product feature or a supported application) an
 that complete behavioral contract and registry coverage. Deprecated shell versions,
 test-only protocols, obsolete aliases, and protocols whose accepted requests would be inert
 are never registered. Capture protocols and portal publication belong to the
-[screen recording plan](screen-recording-plan.md); remote-desktop authorization is portal and
-security work, not an unauthenticated input global. Dispatch isolation and resource
+[screen recording plan](screen-recording-plan.md). Remote control is a portal session over the
+compositor's EIS server, approved by the user, never an unauthenticated input global. Dispatch isolation and resource
 ownership follow [Swift Wayland Architecture](swift-wayland-architecture.md).
 
 `WaylandRouterRuntime` registers these families:
@@ -78,6 +78,15 @@ selection, output power management, pointer warp, DRM lease, and ext-foreign-top
 `productionRegistryMatchesSupportedProtocolContract` asserts the exact public global names
 and versions and the absence of every unregistered or privileged global; every registry
 change updates it.
+
+A request that claims the user's intent quotes the serial of the input that caused it, and
+the seat's serial ledger checks it against what that client was sent. A grab, move, resize,
+or drag needs the press still held. Setting the selection or asking for an activation token
+needs only that the user acted: a key, button, or touch the client received, pressed or
+released, until its keyboard focus leaves. Applications run a menu's Copy when the button
+comes up and copy asynchronously after a key, so a released press must still authorize them.
+Applications copy and paste through the core data device's selection; `ext-data-control`
+serves clipboard managers and the shell, and confined clients never see it.
 
 ## Trackpad gestures
 

@@ -262,6 +262,36 @@ import Testing
         #expect(right.received.contains(.pointerEntered))
     }
 
+    /// A host reports the pointer arriving; the view under it hears one enter.
+    @Test func thePointerArrivingEntersTheViewUnderItOnce() {
+        let root = RecordingView()
+        let target = RecordingView()
+        target.frame = Rect(x: 0, y: 0, width: 40, height: 40)
+        root.addSubview(target)
+        let (scene, _) = makeScene(root: root)
+
+        _ = scene.dispatchEvent(Event(type: .pointerEntered, location: Point(x: 10, y: 10)))
+        _ = scene.dispatchEvent(Event(type: .pointerMoved, location: Point(x: 12, y: 10)))
+        #expect(target.received.filter { $0 == .pointerEntered }.count == 1)
+    }
+
+    /// A host reports the pointer leaving, wherever it last was; the view it
+    /// was over hears it leave, and the next arrival enters it again.
+    @Test func thePointerLeavingExitsTheViewItWasOver() {
+        let root = RecordingView()
+        let target = RecordingView()
+        target.frame = Rect(x: 0, y: 0, width: 40, height: 40)
+        root.addSubview(target)
+        let (scene, _) = makeScene(root: root)
+
+        _ = scene.dispatchEvent(Event(type: .pointerMoved, location: Point(x: 10, y: 10)))
+        _ = scene.dispatchEvent(Event(type: .pointerExited, location: Point(x: 10, y: 10)))
+        #expect(target.received.filter { $0 == .pointerExited }.count == 1)
+
+        _ = scene.dispatchEvent(Event(type: .pointerMoved, location: Point(x: 10, y: 10)))
+        #expect(target.received.filter { $0 == .pointerEntered }.count == 2)
+    }
+
     @Test func scrollEventsReachTheViewUnderThePointer() {
         let root = RecordingView()
         let target = RecordingView()

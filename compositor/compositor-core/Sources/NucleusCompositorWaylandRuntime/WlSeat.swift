@@ -353,6 +353,7 @@ import WaylandServerDispatch
         clientKey: WaylandClientID,
         surfaceID: UInt32? = nil,
         kinds: Set<SeatSerialKind>,
+        held: Bool = true,
         consume: Bool = true
     ) -> Bool {
         serials.authorizes(
@@ -360,6 +361,7 @@ import WaylandServerDispatch
             kinds: kinds,
             clientKey: clientKey,
             surfaceID: surfaceID,
+            held: held,
             consume: consume)
     }
 
@@ -499,7 +501,9 @@ import WaylandServerDispatch
                 kind: .pointerButton, clientKey: key,
                 surfaceID: surface?.objectId)
         } else {
-            serials.invalidate(kind: .pointerButton, clientKey: key)
+            serials.release(
+                kind: .pointerButton, clientKey: key,
+                serial: SeatInputSerial(rawValue: serial), surfaceID: surface?.objectId)
         }
         for pointer in resources {
             pointer.sendButton(
@@ -585,7 +589,9 @@ import WaylandServerDispatch
         for touch in resources {
             touch.sendUp(serial: serial, time: timeMsec, id: id)
         }
-        serials.invalidate(kind: .touchDown, clientKey: key)
+        serials.release(
+            kind: .touchDown, clientKey: key, serial: SeatInputSerial(rawValue: serial),
+            surfaceID: nil)
     }
 
     func touchMotion(
@@ -698,7 +704,9 @@ import WaylandServerDispatch
                 kind: .keyboardKey, clientKey: key,
                 surfaceID: keyboardFocusSurface?.objectId)
         } else {
-            serials.invalidate(kind: .keyboardKey, clientKey: key)
+            serials.release(
+                kind: .keyboardKey, clientKey: key, serial: SeatInputSerial(rawValue: serial),
+                surfaceID: keyboardFocusSurface?.objectId)
         }
         for keyboard in resources {
             keyboard.sendKey(

@@ -248,7 +248,7 @@ import struct NucleusUI.Point
 
         // Real seats come from a live Wayland connection, so drive the router's
         // delegate path directly rather than binding one.
-        let router = NucleusDesktopInputRouter(scene: scene, seat: nil)
+        let router = NucleusDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         var enter = ApplicationInputEvent(kind: .keyboardEnter)
@@ -256,7 +256,9 @@ import struct NucleusUI.Point
         router.deliver(enter)
         #expect(scene.keyWindow === window)
 
-        router.deliver(ApplicationInputEvent(kind: .keyboardLeave))
+        var leave = ApplicationInputEvent(kind: .keyboardLeave)
+        leave.surfaceID = SurfaceID(rawValue: 42)
+        router.deliver(leave)
         #expect(scene.keyWindow == nil, "focus genuinely left")
 
         withExtendedLifetime(window) {}
@@ -276,7 +278,7 @@ import struct NucleusUI.Point
         }
         scene.addWindow(window)
 
-        let router = NucleusDesktopInputRouter(scene: scene, seat: nil)
+        let router = NucleusDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         var enter = ApplicationInputEvent(kind: .keyboardEnter)
@@ -305,7 +307,7 @@ import struct NucleusUI.Point
         }
         scene.addWindow(window)
 
-        let router = NucleusDesktopInputRouter(scene: scene, seat: nil)
+        let router = NucleusDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         // Surface-local (10, 10) — near the window's top-left, a million points
@@ -335,7 +337,7 @@ import struct NucleusUI.Point
         }
         scene.addWindow(window)
 
-        let router = NucleusDesktopInputRouter(scene: scene, seat: nil)
+        let router = NucleusDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         var press = ApplicationInputEvent(kind: .pointerButtonDown)
@@ -360,9 +362,11 @@ import struct NucleusUI.Point
         }
         scene.addWindow(window)
 
-        let router = NucleusDesktopInputRouter(scene: scene, seat: nil)
+        let router = NucleusDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
-        router.deliver(pointerEvent(.pointerButtonDown, x: 10, y: 10))
+        var press = pointerEvent(.pointerButtonDown, x: 10, y: 10)
+        press.surfaceID = SurfaceID(rawValue: 42)
+        router.deliver(press)
 
         #expect(view.received.contains(.pointerDown))
         withExtendedLifetime(window) {}
@@ -386,7 +390,7 @@ import struct NucleusUI.Point
             return (window, view)
         }
         let scene = publication.makeWindowScene(windows: [window])
-        let router = NucleusDesktopInputRouter(scene: scene, seat: nil)
+        let router = NucleusDesktopInputRouter(seat: nil)
         router.register(window: window, forSurface: 42)
 
         _ = try scene.publish()

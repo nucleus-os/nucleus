@@ -471,6 +471,17 @@ public final class WindowScene: ~Sendable {
             return normalized(route.handling)
         }
 
+        // The pointer left the scene: the view it was over hears it leave,
+        // and the next arrival enters afresh.
+        if event.type == .pointerExited {
+            if let previous = trackedView {
+                trackedView = nil
+                _ = previous.deliverEvent(event)
+            }
+            updateHover(nil, event: event)
+            return .handled
+        }
+
         guard let hit = hitTest(at: event.location) else {
             // Nothing under the pointer: whatever was hovered no longer is.
             updateHover(nil, event: event)
@@ -508,6 +519,9 @@ public final class WindowScene: ~Sendable {
             updateTrackedView(hit.view, event: localEvent)
             updateHover(hit, event: event)
         }
+        // A host's arrival is the tracking update itself: the view under the
+        // pointer has just been told it entered.
+        if event.type == .pointerEntered { return .handled }
         let route = hit.view.deliverEventRoute(localEvent)
         if eventBeginsSequence(event),
             route.handling != .notHandled,
