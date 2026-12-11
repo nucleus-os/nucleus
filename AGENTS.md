@@ -69,7 +69,9 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   [Nucleus frameworks plan](docs/nucleus-frameworks-plan.md).
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI's
-  hygiene job runs the same checks over the whole tree (Swift formatting;
+  hygiene job runs the same checks over the whole tree (Swift formatting; no
+  `Synchronization.Mutex`, since ThreadSanitizer cannot see its contended
+  locks on Linux, so shared state uses `NucleusSynchronization.Lock`;
   Collider's `gofmt`, `go mod tidy`, and `go vet`; the Collider skill against
   Collider's command tree; and `shellcheck`). `--fix` rewrites what is
   mechanical, regenerating the skill. Never bypass the hook with `--no-verify`

@@ -114,11 +114,30 @@ check_swift() {
       return 1
     }
   fi
+  local status=0
   if $fix; then
     swift_files | xargs -0 -r "$formatter" format --configuration .swift-format --parallel --in-place
   else
     swift_files |
-      (cd "$tree" && xargs -0 -r "$formatter" lint --configuration .swift-format --parallel --strict)
+      (cd "$tree" && xargs -0 -r "$formatter" lint --configuration .swift-format --parallel --strict) ||
+      status=1
+  fi
+  check_swift_locks || status=1
+  return $status
+}
+
+# Shared state is guarded by NucleusSynchronization.Lock, never
+# Synchronization.Mutex: on Linux a contended Mutex locks in the standard
+# library's uninstrumented slow path, so ThreadSanitizer reports every
+# contended section as a race. Comments may name Mutex; code may not.
+check_swift_locks() {
+  local found
+  found=$(swift_files | (cd "$tree" && xargs -0 -r grep -nE '(^|[^A-Za-z_.])(Synchronization\.)?Mutex[<(]' --) |
+    grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
+  if [[ -n $found ]]; then
+    echo "$found" >&2
+    echo "check-hygiene: use NucleusSynchronization.Lock, not Mutex, which ThreadSanitizer cannot observe on Linux" >&2
+    return 1
   fi
 }
 
