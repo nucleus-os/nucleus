@@ -17,5 +17,17 @@ void counter(const char *name, int64_t value);
 void instant(const char *text, size_t textLength);
 void asyncBegin(const char *name);
 void asyncEnd(const char *name);
+// A finished interval on a named track of this process, spanning
+// CLOCK_MONOTONIC nanoseconds start to end: work whose times are known only
+// once it is over, such as the GPU's. Atrace has no timestamped event, so
+// the marker is Nucleus's own, which Perfetto's trace processor ignores and
+// Collider turns into a track event slice when it finishes the trace.
+void interval(
+    const char *track,
+    size_t trackLength,
+    const char *name,
+    size_t nameLength,
+    uint64_t start,
+    uint64_t end);
 
 } // namespace swift_tracy_markers

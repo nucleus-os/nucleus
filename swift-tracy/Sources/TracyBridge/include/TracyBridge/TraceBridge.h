@@ -46,9 +46,12 @@ void swift_tracy_frame_mark_end(const char *name);
 /// Marks the end of one continuous frame.
 void swift_tracy_frame_mark(void);
 
+/// Reserves one of the process's Tracy GPU contexts, numbered 0 to 254, or
+/// returns -1 when every one is taken.
+int swift_tracy_gpu_allocate_context(void);
 /// Creates GPU context `context`, calibrated so `gpu_time` is now, with one
-/// tick lasting `period` nanoseconds. Tracy numbers GPU contexts 0 to 254 per
-/// process; the caller allocates them.
+/// tick lasting `period` nanoseconds; `context` comes from
+/// swift_tracy_gpu_allocate_context.
 void swift_tracy_gpu_new_context(
     uint8_t context,
     int64_t gpu_time,
@@ -65,6 +68,18 @@ void swift_tracy_gpu_zone(
     int64_t end,
     const char *name,
     size_t name_length);
+
+/// Records a finished interval named `name` on the track `track` of this
+/// process, from `start` to `end` in CLOCK_MONOTONIC nanoseconds: Tracy shows
+/// it as a GPU zone of a context named for the track, and a system trace as
+/// a slice on the track.
+void swift_tracy_interval(
+    const char *track,
+    size_t track_length,
+    const char *name,
+    size_t name_length,
+    uint64_t start,
+    uint64_t end);
 
 #ifdef __cplusplus
 }

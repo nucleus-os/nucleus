@@ -1,0 +1,16 @@
+[Unit]
+Description=Perfetto's CPU profiler, for Nucleus system traces
+Documentation=https://perfetto.dev/docs/quickstart/callstack-sampling
+Requires=traced.service
+After=traced.service
+
+[Service]
+# traced_perf samples other processes' call stacks and reads their memory
+# to unwind them, which takes root. It records only what a trace's
+# configuration asks for, through traced's producer socket.
+Environment=PERFETTO_PRODUCER_SOCK_NAME=/run/perfetto/traced-producer.sock
+ExecStart=/usr/local/libexec/nucleus/tracebox traced_perf
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

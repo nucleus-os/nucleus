@@ -330,7 +330,7 @@ func (lane Lane) Task() task.Task {
 				}
 			}
 			if selection.Trace != "" {
-				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"))
+				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"), os.Getenv(testGPUVariable))
 				if err != nil {
 					return nil, fmt.Errorf("%s: %w", lane.Name, err)
 				}

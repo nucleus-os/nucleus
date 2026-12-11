@@ -157,7 +157,8 @@ hotplug, and suspend on physical hardware run as seat-tier scenarios of the
 physical DRM and session qualification.
 
 The first copies a recording takes after the GPU sat idle cost 30 to 50 ms
-of GPU time at 4K, against 0.7 ms once it is busy. A system trace cannot
-attribute that on NVIDIA, whose driver exports no GPU clock or queue events;
-qualification measures it against the GPU's clocks and decides whether a
-recording keeps the GPU warm.
+of GPU time at 4K, against 0.7 ms once it is busy: a system trace shows the
+GPU still at its idle performance state then. Qualification measures a
+recording's copies once the
+[render concurrency and presentation pipeline plan](render-concurrency-and-presentation-pipeline-plan.md)
+keeps the GPU's clocks up across motion.

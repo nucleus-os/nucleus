@@ -2,9 +2,11 @@
 # Install, as root, what recording a system trace of a Nucleus session needs
 # on a developer machine: Perfetto's traced and traced_probes services,
 # running; traced's consumer socket in USER's own group, so USER records
-# without a new login; and a boot unit that lets USER's group write
-# tracefs's trace_marker, where Nucleus writes its markers, and traverse
-# tracefs to reach it, without reading anything else there.
+# without a new login; a boot unit that lets USER's group write tracefs's
+# trace_marker, where Nucleus writes its markers, and traverse tracefs to
+# reach it, without reading anything else there; and Perfetto's traced_perf,
+# which the distribution does not package, from Perfetto's release at the
+# version the distribution's traced runs, to sample call stacks.
 set -euo pipefail
 
 user=${1:?usage: install USER}
@@ -15,6 +17,17 @@ if ! dpkg-query -W -f='${Status}' perfetto 2>/dev/null | grep -q 'install ok ins
 	apt-get install -y perfetto
 fi
 
+# traced_perf comes from the tracebox in Perfetto's pinned release.
+release=https://github.com/google/perfetto/releases/download/v56.0/linux-amd64.zip
+release_sha256=efcc166b6c066bf25617fa8dc037c30e5849d9fe40e41fafd10d0c5ab82f9ac4
+download=$(mktemp -d)
+trap 'rm -rf "$download"' EXIT
+curl --fail --location --silent --show-error --output "$download/perfetto.zip" "$release"
+echo "$release_sha256  $download/perfetto.zip" | sha256sum --check --quiet
+unzip -q -j "$download/perfetto.zip" linux-amd64/tracebox -d "$download"
+install -D -m 0755 "$download/tracebox" /usr/local/libexec/nucleus/tracebox
+install -m 0644 "$here/nucleus-traced-perf.service" /etc/systemd/system/nucleus-traced-perf.service
+
 mkdir -p /etc/systemd/system/traced.service.d
 sed "s/@GROUP@/$group/g" "$here/traced-consumer-group.conf" \
 	> /etc/systemd/system/traced.service.d/nucleus-consumer-group.conf
@@ -22,8 +35,8 @@ sed "s/@GROUP@/$group/g" "$here/nucleus-trace-markers.service" \
 	> /etc/systemd/system/nucleus-trace-markers.service
 systemctl daemon-reload
 systemctl enable --now nucleus-trace-markers.service
-systemctl enable traced.service traced-probes.service
-systemctl restart traced.service traced-probes.service
+systemctl enable traced.service traced-probes.service nucleus-traced-perf.service
+systemctl restart traced.service traced-probes.service nucleus-traced-perf.service
 
 # What was installed, so Collider can tell an installation older than these
 # sources: sha256sum's lines for every file here, in byte order of name.

@@ -132,6 +132,24 @@ void asyncEnd(const char *name)
   emit(fd, "F|%d|%.*s|%" PRIu64, getpid(), static_cast<int>(length), clean, cookie(name));
 }
 
+void interval(
+    const char *track,
+    size_t trackLength,
+    const char *name,
+    size_t nameLength,
+    uint64_t start,
+    uint64_t end)
+{
+  int fd = descriptor();
+  if (fd < 0) return;
+  char cleanTrack[128];
+  char cleanName[256];
+  size_t trackSize = sanitized(track, trackLength, cleanTrack, sizeof(cleanTrack));
+  size_t nameSize = sanitized(name, nameLength, cleanName, sizeof(cleanName));
+  emit(fd, "nucleus-interval|%d|%.*s|%" PRIu64 "|%" PRIu64 "|%.*s", getpid(),
+       static_cast<int>(trackSize), cleanTrack, start, end, static_cast<int>(nameSize), cleanName);
+}
+
 } // namespace swift_tracy_markers
 
 #else
@@ -141,11 +159,11 @@ namespace swift_tracy_markers {
 bool enabled() { return false; }
 void begin(const char *, size_t) {}
 void end() {}
-void counter(const char *, double) {}
 void counter(const char *, int64_t) {}
 void instant(const char *, size_t) {}
 void asyncBegin(const char *) {}
 void asyncEnd(const char *) {}
+void interval(const char *, size_t, const char *, size_t, uint64_t, uint64_t) {}
 } // namespace swift_tracy_markers
 
 #endif

@@ -446,3 +446,76 @@ extern "C" void swift_tracy_gpu_zone(
   (void)nameLength;
 #endif
 }
+
+#include <atomic>
+
+extern "C" int swift_tracy_gpu_allocate_context(void)
+{
+  static std::atomic<int> next{0};
+  int context = next.fetch_add(1, std::memory_order_relaxed);
+  return context < 255 ? context : -1;
+}
+
+#if SWIFT_TRACY_ENABLED
+
+#include <map>
+#include <time.h>
+
+namespace {
+
+// One Tracy GPU context per interval track, ticking in CLOCK_MONOTONIC
+// nanoseconds, so an interval's times need no calibration of their own.
+struct IntervalTrack {
+  uint8_t context;
+  uint16_t nextQuery;
+};
+
+std::mutex intervalTracksMutex;
+std::map<std::string, IntervalTrack> intervalTracks;
+
+} // namespace
+
+#endif
+
+extern "C" void swift_tracy_interval(
+    const char *track,
+    size_t trackLength,
+    const char *name,
+    size_t nameLength,
+    uint64_t start,
+    uint64_t end)
+{
+  swift_tracy_markers::interval(track, trackLength, name, nameLength, start, end);
+#if SWIFT_TRACY_ENABLED
+  uint8_t context;
+  uint16_t query;
+  {
+    std::lock_guard<std::mutex> lock(intervalTracksMutex);
+    std::string key(track, trackLength);
+    auto found = intervalTracks.find(key);
+    if (found == intervalTracks.end()) {
+      int allocated = swift_tracy_gpu_allocate_context();
+      if (allocated < 0) return;
+      timespec now{};
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      swift_tracy_gpu_new_context(
+          static_cast<uint8_t>(allocated),
+          static_cast<int64_t>(now.tv_sec) * 1000000000 + now.tv_nsec, 1.0f, track, trackLength);
+      found = intervalTracks.emplace(key, IntervalTrack{static_cast<uint8_t>(allocated), 0}).first;
+    }
+    context = found->second.context;
+    query = found->second.nextQuery;
+    found->second.nextQuery = static_cast<uint16_t>(query + 2);
+  }
+  swift_tracy_gpu_zone(
+      context, query, static_cast<uint16_t>(query + 1), static_cast<int64_t>(start),
+      static_cast<int64_t>(end), name, nameLength);
+#else
+  (void)track;
+  (void)trackLength;
+  (void)name;
+  (void)nameLength;
+  (void)start;
+  (void)end;
+#endif
+}

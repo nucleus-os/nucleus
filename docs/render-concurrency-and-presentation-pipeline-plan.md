@@ -217,9 +217,20 @@ block preparation and submission for another ready output. Queue ordering,
 client acquire synchronization, resource retirement, and presentation
 acknowledgement remain device-authoritative.
 
+A deadline also needs the GPU's clocks. A traced seat run at 4K found the
+first composites after the session sat idle running at NVIDIA's idle
+performance state, P8 at 210 MHz, and taking 73 to 94 ms of GPU time each,
+against a few milliseconds once the clocks rise. The scheduler knows when
+deadline-bound work begins, when motion or a client's frame starts after
+idle, so it raises the GPU's performance state ahead of that work and lets
+it fall once the outputs go quiet. The mechanism is the driver's own, chosen
+by measurement on each supported driver; the session tier's traced counters
+judge it.
+
 Gate this phase with deterministic scheduler tests for fixed refresh, variable
 refresh, flip-pending outputs, deadline misses, bursty commits, continuous
-animation, and two outputs with different refresh rates. Benchmark evidence
+animation, and two outputs with different refresh rates, and with a traced
+seat run whose first frame of motion after idle meets its deadline. Benchmark evidence
 must show bounded prepared-frame age and queue depth and no regression in
 commit-to-present or input/Wayland dispatch latency.
 

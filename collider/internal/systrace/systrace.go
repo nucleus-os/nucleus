@@ -33,7 +33,7 @@ const (
 )
 
 // Ready reports why this machine cannot record a system trace: Perfetto
-// missing, its services not running, the consumer socket or trace_marker
+// missing, its services or traced_perf not running, the consumer socket or trace_marker
 // not writable by this user, or an installation of tools/system-tracing
 // missing or older than the workspace's.
 func Ready(workspace string) error {
@@ -56,6 +56,9 @@ func Ready(workspace string) error {
 	}
 	if err := unix.Access(traceMarker, unix.W_OK); err != nil {
 		return fmt.Errorf("%s is not writable by this user%s", traceMarker, installAdvice)
+	}
+	if err := exec.Command("systemctl", "is-active", "--quiet", "nucleus-traced-perf.service").Run(); err != nil {
+		return fmt.Errorf("traced_perf, which samples call stacks, is not running%s", installAdvice)
 	}
 	return nil
 }
@@ -85,9 +88,13 @@ func Sums(directory string) (string, error) {
 // crosses outside the compositor. Scheduling says what a thread waited
 // on; DRM vblank events say when a flip landed; dma-fence events say when
 // GPU work signaled; print carries Nucleus's markers; process stats name
-// the processes and threads.
+// the processes and threads. traced_perf samples the call stacks of the
+// session's own processes and its clients a thousand times a second of
+// CPU time, kernel frames included, so a slow stretch shows the code that
+// ran in it.
 const Config = `buffers { size_kb: 262144 fill_policy: RING_BUFFER }
 buffers { size_kb: 4096 fill_policy: RING_BUFFER }
+buffers { size_kb: 262144 fill_policy: RING_BUFFER }
 data_sources {
   config {
     name: "linux.ftrace"
@@ -120,6 +127,24 @@ data_sources {
     process_stats_config { scan_all_processes_on_start: true }
   }
 }
+data_sources {
+  config {
+    name: "linux.perf"
+    target_buffer: 2
+    perf_event_config {
+      timebase { frequency: 1000 timestamp_clock: PERF_CLOCK_MONOTONIC }
+      callstack_sampling {
+        scope {
+          target_cmdline: "*Nucleus*"
+          target_cmdline: "*nucleus*"
+          target_cmdline: "*kitty*"
+        }
+        kernel_frames: true
+      }
+      ring_buffer_pages: 2048
+    }
+  }
+}
 write_into_file: true
 file_write_period_ms: 1000
 flush_period_ms: 5000
@@ -130,12 +155,15 @@ type Recording struct {
 	Path    string
 	command *exec.Cmd
 	done    chan error
+	gpu     *gpuSampler
 }
 
 // Start records a system trace into path, beside the configuration it
 // records, and returns once every data source has started, so what runs
-// after it is in the trace.
-func Start(ctx context.Context, path string) (*Recording, error) {
+// after it is in the trace. renderNode is the DRM render node of the GPU
+// the traced work renders on, or empty for the GPU that drives the
+// console; an NVIDIA GPU's clocks are sampled into the trace.
+func Start(ctx context.Context, path, renderNode string) (*Recording, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -190,20 +218,44 @@ func Start(ctx context.Context, path string) (*Recording, error) {
 		recording.Stop()
 		return nil, fmt.Errorf("perfetto did not start tracing in 45 s; its log is %s", log.Name())
 	}
+	if address, ok := nvidiaGPU("/sys/class/drm", renderNode); ok {
+		// The sampler outlives ctx like the recording, until Stop.
+		sampler, err := startGPUSampler(context.WithoutCancel(ctx), address)
+		if err != nil {
+			recording.Stop()
+			return nil, err
+		}
+		recording.gpu = sampler
+	}
 	return recording, nil
 }
 
-// Stop ends the recording and waits for its file to be complete.
+// Stop ends the recording, waits for its file to be complete, and finishes
+// it: the intervals the session marked become slices at their own times,
+// and the GPU's samples become counter tracks.
 func (recording *Recording) Stop() error {
+	var samples []gpuSample
+	var label string
+	var sampled error
+	if recording.gpu != nil {
+		samples, sampled = recording.gpu.stop()
+		label = recording.gpu.label
+	}
 	if err := recording.command.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return err
 	}
 	select {
 	case <-recording.done:
-		return nil
 	case <-time.After(60 * time.Second):
 		_ = recording.command.Process.Kill()
 		<-recording.done
 		return fmt.Errorf("perfetto did not finish %s in 60 s", recording.Path)
 	}
+	if err := finish(recording.Path, samples, label); err != nil {
+		return fmt.Errorf("finish %s: %w", recording.Path, err)
+	}
+	if sampled != nil {
+		return fmt.Errorf("sample the GPU's clocks: %w", sampled)
+	}
+	return nil
 }

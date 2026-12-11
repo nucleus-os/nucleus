@@ -460,6 +460,24 @@ enters a Nucleus process.
 under `.nucleus/traces`; a traced lane never reuses a passing record.
 `tools/system-tracing/install` sets the machine up once, as root.
 
+A trace carries the GPU's side as well:
+
+- **GPU work.** Each composite pass is a slice on its process's GPU track,
+  ending at its render fence's kernel signal time and lasting the GPU time
+  Graphite measured. `Trace.interval` writes such a finished interval as a
+  marker of Nucleus's own, which Collider, finishing the trace, turns into
+  a track event slice on the trace's boot clock and places ahead of the
+  recorded packets, since the trace processor sorts within a sliding
+  window.
+- **GPU state.** On an NVIDIA GPU, Collider samples the clocks, performance
+  state, utilization, power, temperature, and clock-event reasons every
+  20 ms with `nvidia-smi`, as counter tracks. It names only the GPU the
+  traced work renders on.
+- **Call stacks.** `traced_perf`, which the installer takes from Perfetto's
+  pinned release since the distribution does not package it, samples the
+  call stacks of the session's processes and kitty at 1 kHz of CPU time,
+  kernel frames included.
+
 Gate evidence: a traced seat run of kitty tiling at 4K and 120 Hz named the
 cause of each of its six missed refreshes, and both causes are fixed:
 
@@ -476,10 +494,12 @@ cause of each of its six missed refreshes, and both causes are fixed:
   queue until its acquire point or its DMA-BUF's implicit fences signal.
 
 The rerun compiled no pipeline in any frame and presented every refresh.
-NVIDIA's driver exports no GPU clock or queue events, so the trace does not
-explain why a recording's first copies after the GPU sat idle take 30 to
-50 ms of GPU time; that stays open in the
-[screen capture plan](screen-recording-plan.md).
+The GPU counters then explained the slow GPU work that remained: the first
+composites after the session sat idle ran at the idle performance state,
+P8 at 210 MHz against a 2850 MHz peak, and took 73 to 94 ms each, as did a
+recording's first copies after the GPU sat idle. Keeping the GPU's clocks
+up across motion is open in the
+[render concurrency and presentation pipeline plan](render-concurrency-and-presentation-pipeline-plan.md).
 
 ## Phase 9: Record the contract
 

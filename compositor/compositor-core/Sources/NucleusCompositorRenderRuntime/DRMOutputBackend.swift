@@ -331,6 +331,13 @@ package final class DRMOutputBackend: OutputBackend {
                 plotNanoseconds(
                     "swift.renderer.frame.gpu_queue_residual_ns",
                     submitToRenderNs >= gpuElapsedNs ? submitToRenderNs - gpuElapsedNs : 0)
+                // The render fence's signal time ends the composition's GPU
+                // work, which ran for its measured elapsed time.
+                if renderCompleteNs >= gpuElapsedNs {
+                    Trace.interval(
+                        track: "GPU", "composite output \(presented.frame.outputID)",
+                        start: renderCompleteNs - gpuElapsedNs, end: renderCompleteNs)
+                }
             }
             plotSignedIntervalNanoseconds(
                 "swift.renderer.frame.render_complete_to_pageflip_ns",
