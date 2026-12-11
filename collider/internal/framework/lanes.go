@@ -374,12 +374,23 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain toolchain) 
 			variables = append(variables, "LSAN_OPTIONS=exitcode=23:report_objects=1:use_unaligned=0:suppressions="+filepath.Join(env.Workspace, lsanSuppressions))
 		}
 	}
-	if lane.RenderNode {
-		node, err := renderNode()
+	if build.Role == role.Linux {
+		chosen, found, err := testGPU("/sys/class/drm", os.Getenv(testGPUVariable))
 		if err != nil {
 			return nil, err
 		}
-		variables = append(variables, "NUCLEUS_TEST_DRM_RENDER_NODE="+node)
+		if found {
+			variables = append(variables, chosen.deviceFilter())
+		}
+		if lane.RenderNode {
+			if !found {
+				return nil, fmt.Errorf("the lane needs a GPU's DRM render node under /dev/dri, or %s naming one", testGPUVariable)
+			}
+			if err := readWritable(chosen.renderNode); err != nil {
+				return nil, err
+			}
+			variables = append(variables, testGPUVariable+"="+chosen.renderNode)
+		}
 	}
 	if lane.Libraries != "" {
 		libraries, err := env.Tree(ctx, lane.Libraries)
@@ -497,27 +508,13 @@ func virtualDisplay(ctx context.Context, connectors int) (string, func(), error)
 	return "", nil, fmt.Errorf("the virtual display's primary node never became readable and writable; is the test seat's udev rule installed?")
 }
 
-// renderNode is the DRM render node the tests allocate on: the one
-// NUCLEUS_TEST_DRM_RENDER_NODE names, otherwise the first this process can
-// read and write. Its Vulkan device must be the node's GPU, which a software
-// driver over a display-only node such as vkms's is not.
-func renderNode() (string, error) {
-	candidates, _ := filepath.Glob("/dev/dri/renderD*")
-	slices.Sort(candidates)
-	if explicit := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE"); explicit != "" {
-		candidates = []string{explicit}
+// readWritable fails unless this process can open the node to render.
+func readWritable(node string) error {
+	file, err := os.OpenFile(node, os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("the tests' GPU: %w", err)
 	}
-	for _, candidate := range candidates {
-		info, err := os.Stat(candidate)
-		if err != nil || info.Mode()&os.ModeCharDevice == 0 {
-			continue
-		}
-		if file, err := os.OpenFile(candidate, os.O_RDWR, 0); err == nil {
-			file.Close()
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("the lane needs a readable and writable DRM render node of a GPU under /dev/dri, or NUCLEUS_TEST_DRM_RENDER_NODE naming one")
+	return file.Close()
 }
 
 // Tasks declares every lane's runs and the builds they need, each build

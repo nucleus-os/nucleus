@@ -94,7 +94,12 @@ interfaces, binary module, and shared library, and checks that a module
 imports only declared modules below it. Test suites, benchmarks, and
 sanitizer workloads run as lanes (`lanes.go`, `internal/catalog`) over
 those frameworks, and the development runtime installs their libraries and
-executables. SwiftPM builds only where others consume Nucleus: the SDK's
+executables. Every Linux lane renders on one GPU: the render node
+`NUCLEUS_TEST_DRM_RENDER_NODE` names, or else the GPU that drives the
+console, or else the machine's only one. Its lanes run with the Vulkan
+loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
+GPUs, such as one reserved for compute, never take a test's work; a lane
+that needs a render node gets that GPU's. SwiftPM builds only where others consume Nucleus: the SDK's
 package, whose manifest Collider renders from the same declarations
 (`internal/sdk`), its consumer fixture, and the Android host library, a
 package Collider generates because swift-java's JNI extraction runs as a

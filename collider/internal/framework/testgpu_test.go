@@ -1,0 +1,69 @@
+package framework
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// fakeDRM lays out a sysfs DRM class directory: each render node's device
+// carries its PCI device ID and whether it is the boot display, and a node
+// without an ID stands for a display-only driver.
+func fakeDRM(t *testing.T, nodes map[string][2]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for node, facts := range nodes {
+		device := filepath.Join(root, node, "device")
+		if err := os.MkdirAll(device, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if facts[0] != "" {
+			if err := os.WriteFile(filepath.Join(device, "device"), []byte(facts[0]+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(device, "boot_vga"), []byte(facts[1]+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func TestTestsRenderOnTheGPUThatDrivesTheConsole(t *testing.T) {
+	// A compute GPU enumerates first; the console's GPU is the tests'.
+	drm := fakeDRM(t, map[string][2]string{
+		"renderD128": {"0x2684", "0"},
+		"renderD129": {"0x2782", "1"},
+		"renderD130": {"", "0"},
+	})
+	chosen, found, err := testGPU(drm, "")
+	if err != nil || !found {
+		t.Fatalf("testGPU: %v, found %v", err, found)
+	}
+	if chosen.renderNode != "/dev/dri/renderD129" || chosen.deviceFilter() != "VK_LOADER_DEVICE_ID_FILTER=0x2782" {
+		t.Fatalf("chose %+v (%s)", chosen, chosen.deviceFilter())
+	}
+	named, _, err := testGPU(drm, "/dev/dri/renderD128")
+	if err != nil || named.deviceID != 0x2684 {
+		t.Fatalf("an explicit node: %+v, %v", named, err)
+	}
+	if _, _, err := testGPU(drm, "/dev/dri/renderD130"); err == nil {
+		t.Fatal("a display-only node was accepted as the tests' GPU")
+	}
+}
+
+func TestAMachineWithoutAConsoleGPUNeedsOneNamedUnlessItHasOne(t *testing.T) {
+	single := fakeDRM(t, map[string][2]string{"renderD128": {"0x2782", "0"}})
+	if chosen, found, err := testGPU(single, ""); err != nil || !found || chosen.deviceID != 0x2782 {
+		t.Fatalf("the only GPU: %+v, %v, %v", chosen, found, err)
+	}
+	several := fakeDRM(t, map[string][2]string{
+		"renderD128": {"0x2684", "0"}, "renderD129": {"0x2782", "0"},
+	})
+	if _, _, err := testGPU(several, ""); err == nil {
+		t.Fatal("two GPUs, neither the console's, chose one")
+	}
+	if _, found, err := testGPU(fakeDRM(t, nil), ""); err != nil || found {
+		t.Fatalf("no GPU: found %v, %v", found, err)
+	}
+}
