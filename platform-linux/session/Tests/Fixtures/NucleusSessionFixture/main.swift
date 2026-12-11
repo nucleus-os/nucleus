@@ -348,7 +348,10 @@ private func serveFixtureControl(
                                         id: output, name: "fixture-output", width: 1920,
                                         height: 1080,
                                         refreshMillihertz: 60_000, scale: 1, x: 0, y: 0,
-                                        enabled: true)
+                                        enabled: true,
+                                        mode: ControlOutputMode(
+                                            width: 1920, height: 1080,
+                                            refreshMillihertz: 60_000))
                                 ],
                                 appliedConfigurationGeneration: generation))))
             case .binds:

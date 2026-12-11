@@ -156,12 +156,36 @@ extension WindowManager {
                 }
             }
 
+            let wasShownOnRemoved = window.currentOutputID == plan.removedOutputID
             migrateOptionalOutput(&window.currentOutputID)
             migrateOptionalOutput(&window.preferredOutputID)
 
             if !window.isManagedAppWindow() {
                 return OutputMigrationResult(
                     managed: false, changed: changed, specialChanged: false)
+            }
+
+            // A window the removed output showed keeps its place relative to
+            // the work area, moved onto the fallback output and kept inside
+            // it. Fullscreen and maximized windows follow their special
+            // output below.
+            if wasShownOnRemoved, window.specialOutputID != plan.removedOutputID,
+                let fallbackOutputID = plan.fallbackOutputID,
+                let fallback = server.layout.display(id: fallbackOutputID),
+                let fallbackUsable = plan.fallbackUsable
+            {
+                let frame = window.frame
+                let placed = server.spaces.translateRectToOutput(
+                    frame,
+                    fromOutputID: plan.removedOutputID,
+                    fromUsable: plan.removedUsable,
+                    toOutput: fallback,
+                    toUsable: fallbackUsable,
+                    layout: server.layout)
+                // Only the origin moves: a size change belongs to the client.
+                window.setFrame(
+                    WindowRect(x: placed.x, y: placed.y, width: frame.width, height: frame.height))
+                changed = true
             }
 
             if window.restoreOutputID == plan.removedOutputID {

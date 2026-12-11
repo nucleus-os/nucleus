@@ -89,8 +89,16 @@ import Testing
                             x: 0, y: 0, enabled: true,
                             color: "EDID; P3 primaries; gamma 2.2; 0-600 cd/m²; 10 bpc",
                             colorProfileError:
-                                "ICC profile /var/lib/icc/u2723.icc: cannot be opened: No such file or directory"
-                        )
+                                "ICC profile /var/lib/icc/u2723.icc: cannot be opened: No such file or directory",
+                            mode: ControlOutputMode(
+                                width: 3840, height: 2160, refreshMillihertz: 143_998),
+                            modes: [
+                                ControlOutputMode(
+                                    width: 3840, height: 2160, refreshMillihertz: 143_998),
+                                ControlOutputMode(
+                                    width: 3840, height: 2160, refreshMillihertz: 60_000),
+                            ],
+                            modeError: "3840x2160@120.0Hz is not a mode the display lists")
                     ],
                     appliedConfigurationGeneration: 3)),
             .error(
@@ -109,7 +117,8 @@ import Testing
         let output = ControlOutput(
             id: OutputID(rawValue: 2),
             name: "HDMI-A-1", width: 1920, height: 1080,
-            refreshMillihertz: 59_940, scale: 1, x: 0, y: 0, enabled: true)
+            refreshMillihertz: 59_940, scale: 1, x: 0, y: 0, enabled: true,
+            mode: ControlOutputMode(width: 1920, height: 1080, refreshMillihertz: 59_940))
         guard
             case .outputs(let decoded) = try roundTrip(
                 .outputs(

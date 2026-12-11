@@ -341,6 +341,30 @@ package protocol FrameResourceResolver: AnyObject {
         submittedLayerSnapshots[output] = nil
     }
 
+    /// Whether `planned` draws exactly what its output last presented: the
+    /// accumulator holds a frame of its size and colors, and no layer the
+    /// frame draws changed. Such a frame is neither recorded nor presented.
+    func drawsNothingNew(_ planned: PlannedFrame) -> Bool {
+        let output = planned.target.outputId
+        let width = planned.target.pixelSize.width
+        let height = planned.target.pixelSize.height
+        guard !planned.plan.frame.fullDamage,
+            let accumulator = accumulators[output],
+            accumulator.holds(
+                width: Int32(width), height: Int32(height), range: planned.contentRange)
+        else { return false }
+        let damage = Self.planFrameDamage(
+            plan: planned.plan, previous: previousLayerSnapshots[output],
+            forceFull: false, width: width, height: height)
+        return damage.bounds == nil && !damage.full
+    }
+
+    /// Take `planned`, which draws nothing new, as its output's presented
+    /// frame: the next frame's damage compares against its layers.
+    func adoptUnchangedFrame(_ planned: PlannedFrame) {
+        previousLayerSnapshots[planned.target.outputId] = planned.plan.layerSnapshots
+    }
+
     /// The output's persistent composited accumulator, for screencopy/screenshot
     /// readback. nil until the output has recorded a frame.
     func accumulator(for output: UInt64) -> OutputAccumulator? {

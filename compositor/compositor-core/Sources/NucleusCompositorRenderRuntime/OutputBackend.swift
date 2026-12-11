@@ -3,6 +3,8 @@ package import NucleusCompositorServer
 
 /// Where an attached output sits in the desktop and how it is driven.
 package struct OutputAttachment: Sendable, Equatable {
+    /// The timing the output is driven at; changing it takes a modeset.
+    package var mode: OutputModeChoice
     package var logicalX: Double
     package var logicalY: Double
     package var logicalWidth: Double
@@ -12,9 +14,11 @@ package struct OutputAttachment: Sendable, Equatable {
     package var adaptiveSync: Bool?
 
     package init(
+        mode: OutputModeChoice,
         logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
         fractionalScale: Double, adaptiveSync: Bool?
     ) {
+        self.mode = mode
         self.logicalX = logicalX
         self.logicalY = logicalY
         self.logicalWidth = logicalWidth

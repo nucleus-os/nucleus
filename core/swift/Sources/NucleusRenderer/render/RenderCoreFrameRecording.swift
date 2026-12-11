@@ -240,6 +240,7 @@ extension RenderCore {
         // producer-cache GC to passes where a layer may have gone away.
         let hadDamage = store.hasPendingDamage
         var any = false
+        var acknowledgedUnchanged = false
         for outputID in outputIDs {
             if !backend.isReadyToPresent(outputID) { continue }
             let targetResourceGeneration =
@@ -276,6 +277,20 @@ extension RenderCore {
                 let planned = planFrame(
                     outputID: outputID, forceFullDamage: invalidation.forceFullDamage)
             else { continue }
+            // A revision that changed nothing this output shows (another
+            // output's window drew) presents nothing here: the output keeps
+            // its own pace. A present the backend asked for still happens.
+            if !forced, !backend.wantsPresent(outputID),
+                let driver = frameDriver, driver.drawsNothingNew(planned.frame)
+            {
+                driver.adoptUnchangedFrame(planned.frame)
+                outputPresentationLedger.acknowledge(
+                    outputID, treeRevision: targetRevision,
+                    lockGeneration: targetLockGeneration,
+                    resourceGeneration: targetResourceGeneration)
+                acknowledgedUnchanged = true
+                continue
+            }
             // The backend prepares a target that holds the frame's colors
             // before acquiring it, so no frame presents clipped.
             backend.prepareTarget(outputID, contentRange: planned.contentRange)
@@ -329,8 +344,8 @@ extension RenderCore {
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
             }
         }
-        if any {
-            backend.didPresentFrame()
+        if any { backend.didPresentFrame() }
+        if any || acknowledgedUnchanged {
             // Clear the shared tree flags only after every attached output has
             // accepted this exact revision. Per-output revisions remain the render
             // authority; the shared flag is producer bookkeeping and diagnostics.

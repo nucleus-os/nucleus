@@ -342,11 +342,13 @@ enum DrmTopologyPlanner {
     }
 
     static func selectMode(for connector: DrmConnectorCandidate) -> DrmModeInfo? {
+        let modes = connector.modes.filter(\.isProgressive)
         guard
-            let preferred = connector.modes.first(where: \.isPreferred)
-                ?? connector.modes.first
+            let preferred = modes.first(where: \.isPreferred)
+                ?? modes.first
         else { return nil }
-        return connector.modes
+        return
+            modes
             .filter {
                 $0.hdisplay == preferred.hdisplay
                     && $0.vdisplay == preferred.vdisplay

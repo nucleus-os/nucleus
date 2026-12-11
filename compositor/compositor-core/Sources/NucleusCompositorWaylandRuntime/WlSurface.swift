@@ -857,6 +857,18 @@ import WaylandServerDispatch
         pending.alphaMultiplierSet = true
     }
 
+    /// The scale the surface is asked to draw at: the largest among the
+    /// outputs it is on.
+    var preferredScale: Double { Double(preferredFractionalScale120) / 120 }
+
+    /// The scale the client draws at: its committed buffer's pixels per
+    /// logical pixel. Nil before the surface shows content.
+    var drawnScale: Double? {
+        let width = Double(committedBufferPixelSize().width)
+        guard width > 0, committedLogicalWidth > 0 else { return nil }
+        return width / committedLogicalWidth
+    }
+
     private func committedBufferPixelSize() -> BufferPixelSize {
         current.bufferPixelSize
     }

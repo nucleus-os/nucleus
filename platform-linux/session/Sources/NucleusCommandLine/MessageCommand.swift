@@ -175,9 +175,18 @@ private func describe(_ output: ControlOutput) -> String {
     var line =
         "\(output.name)\t\(output.width)x\(output.height)@\(refresh)Hz"
         + "\tscale \(output.scale)\tat \(output.x),\(output.y)\(state)"
+    line += "\n\tmode: \(describe(output.mode))\(output.customMode ? " (custom)" : "")"
+    if !output.modes.isEmpty {
+        line += "\n\tmodes: " + output.modes.map(describe).joined(separator: ", ")
+    }
+    if let error = output.modeError { line += "\n\tmode error: \(error)" }
     if !output.color.isEmpty { line += "\n\tcolor: \(output.color)" }
     if let error = output.colorProfileError { line += "\n\tcolor profile error: \(error)" }
     return line
+}
+
+private func describe(_ mode: ControlOutputMode) -> String {
+    "\(mode.width)x\(mode.height)@\(Double(mode.refreshMillihertz) / 1000)Hz"
 }
 
 // MARK: - queries

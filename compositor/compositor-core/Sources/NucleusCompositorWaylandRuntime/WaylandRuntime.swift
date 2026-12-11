@@ -194,6 +194,15 @@ package final class WaylandRuntime {
         host.runtime.feeder.isOpening(id)
     }
 
+    /// The scale the surface with `surfaceObjectId` is asked to draw at, and
+    /// the scale its client draws at, nil before it shows content.
+    package func scales(surfaceObjectId: UInt32) -> (preferred: Double, drawn: Double?)? {
+        guard let surface = host.runtime.compositor.surface(id: surfaceObjectId) else {
+            return nil
+        }
+        return (surface.preferredScale, surface.drawnScale)
+    }
+
     /// The process of the Wayland client whose surface has `surfaceObjectId`:
     /// the application for a Wayland window, Xwayland for an X11 one.
     package func clientProcessID(surfaceObjectId: UInt32) -> Int32? {

@@ -35,11 +35,18 @@ package struct ControlWindow: Codable, Equatable, Sendable {
     /// Whether a motion or an effect of the window is on screen now, or the
     /// window mapped and its opening has yet to start.
     package var animating: Bool
+    /// The scale the window's surface is asked to draw at: the largest of
+    /// the outputs it is on. Nil for a window without a Wayland surface.
+    package var preferredScale: Double?
+    /// The scale the client draws at: its buffer's pixels per logical pixel.
+    /// Nil before the window shows content.
+    package var drawnScale: Double?
 
     package init(
         id: UInt64, appId: String, title: String, processId: Int32?, frame: ControlRect,
         output: OutputID?, workspace: UInt64?, focused: Bool, minimized: Bool,
-        maximized: Bool, fullscreen: Bool, animating: Bool
+        maximized: Bool, fullscreen: Bool, animating: Bool, preferredScale: Double? = nil,
+        drawnScale: Double? = nil
     ) {
         self.id = id
         self.appId = appId
@@ -53,6 +60,8 @@ package struct ControlWindow: Codable, Equatable, Sendable {
         self.maximized = maximized
         self.fullscreen = fullscreen
         self.animating = animating
+        self.preferredScale = preferredScale
+        self.drawnScale = drawnScale
     }
 }
 

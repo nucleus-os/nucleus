@@ -29,9 +29,10 @@ enum Kitty {
     }
 
     /// Start kitty in `session` with window title `title`, running `command`
-    /// (a shell that waits, by default).
+    /// (a shell that waits, by default), with kitty's `options` added.
     static func launch(
-        in session: TestSession, title: String, command: [String] = ["sh", "-c", "sleep 600"]
+        in session: TestSession, title: String, command: [String] = ["sh", "-c", "sleep 600"],
+        options: [String] = []
     ) throws -> TestClient {
         try #require(
             FileManager.default.isExecutableFile(atPath: executable), "the role installs kitty")
@@ -52,7 +53,6 @@ enum Kitty {
                 "-o", "active_tab_background=\(bar)", "-o", "active_tab_foreground=\(bar)",
                 "-o", "inactive_tab_background=\(bar)", "-o", "inactive_tab_foreground=\(bar)",
                 "-o", "background_opacity=1",
-                "--",
-            ] + command)
+            ] + options.flatMap { ["-o", $0] } + ["--"] + command)
     }
 }

@@ -14,13 +14,37 @@ public struct OutputPosition: Codable, Equatable, Sendable {
     }
 }
 
+/// The timing an output runs at: its size in pixels and its refresh rate.
+public struct OutputMode: Codable, Equatable, Sendable {
+    /// Width in pixels.
+    public var width: UInt32
+    /// Height in pixels.
+    public var height: UInt32
+    /// Refresh rate in hertz. Absent means the highest rate the display lists
+    /// at this size. The listed rate nearest this one, within 1 Hz, is used.
+    public var refresh: Double?
+    /// Whether to drive a timing the display does not list, generated with
+    /// VESA CVT, when none within 1 Hz of `refresh` is listed. A display can
+    /// refuse a timing outside its specification and show nothing, so a
+    /// timing is only generated when this says to; without `refresh` it runs
+    /// at 60 Hz. Absent means false.
+    public var custom: Bool?
+
+    /// Creates a mode of `width`×`height` pixels at `refresh` hertz.
+    public init(width: UInt32, height: UInt32, refresh: Double? = nil, custom: Bool? = nil) {
+        self.width = width
+        self.height = height
+        self.refresh = refresh
+        self.custom = custom
+    }
+}
+
 /// Per-output configuration.
 ///
 /// Deliberately narrow: it carries only settings the compositor can actually
-/// apply today. Mode and transform remain absent — both need renderer work that
-/// does not exist — because a settings key that silently does nothing is worse
-/// than a missing one: a user who writes it concludes the compositor is broken
-/// rather than that the feature is unimplemented.
+/// apply today. Transform remains absent because a settings key that silently
+/// does nothing is worse than a missing one: a user who writes it concludes the
+/// compositor is broken rather than that the feature is unimplemented.
 public struct OutputConfig: Codable, Equatable, Sendable {
     /// The output this entry configures: its connector name, as
     /// `nucleus msg outputs` reports it (`DP-1`, `HDMI-A-1`), or the make,
@@ -32,6 +56,11 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     /// stays connected and listed, but shows nothing and holds no place in
     /// the desktop. The last enabled output stays enabled.
     public var enabled: Bool?
+    /// The timing the output runs at. Absent means the display's preferred
+    /// size at its highest listed refresh. A mode the display does not list,
+    /// without `custom`, leaves the output at its preferred mode, and
+    /// `nucleus msg outputs` reports why.
+    public var mode: OutputMode?
     /// Fractional scale. Absent means the session default.
     public var scale: Double?
     /// Logical position. Absent means automatic placement, which is a real
@@ -55,6 +84,7 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     public init(
         name: String,
         enabled: Bool? = nil,
+        mode: OutputMode? = nil,
         scale: Double? = nil,
         position: OutputPosition? = nil,
         adaptiveSync: Bool? = nil,
@@ -62,6 +92,7 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     ) {
         self.name = name
         self.enabled = enabled
+        self.mode = mode
         self.scale = scale
         self.position = position
         self.adaptiveSync = adaptiveSync

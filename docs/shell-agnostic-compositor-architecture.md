@@ -161,10 +161,25 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   state. An output's home is
   fixed when it first joins and a replug returns there. A request that would disable every
   output, or names an unknown head, is refused.
+- **Modes.** An output runs one progressive timing. No configured mode means the display's
+  preferred one. A configured size without a refresh takes the fastest timing listed at that
+  size; with a refresh, the listed one nearest it within 1 Hz. A timing the display does not
+  list is generated with VESA CVT only when the entry says `custom` (at 60 Hz without a
+  refresh), because a display may show nothing for a timing outside its specification.
+  A mode that cannot be resolved leaves the output at its preferred mode, logged once and
+  reported by `nucleus msg outputs`. wlr-output-management heads advertise every listed
+  timing and a running generated one; `set_mode` and `set_custom_mode` are requests for
+  the same resolution.
 - **Change in place.** A change of scale or placement reconfigures the output without a
   modeset; only a new output, a re-enabled one, or a changed mode or pipeline modesets.
   Removing an output runs one sequence: the gesture policy, the window manager's
-  migration of its windows, then the layout.
+  migration of its windows, then the layout. A window the removed output showed keeps
+  its place relative to the work area, moved onto the fallback output and inside it; only
+  the client changes its size.
+- **Each output repaints for itself.** One retained tree feeds every output, but an output
+  whose next frame draws nothing new over its last (no layer it shows changed) records,
+  submits, and flips nothing; it acknowledges the tree revision and keeps its own pace.
+  Frame callbacks and cursor updates still force a present on the outputs they concern.
 - **One composition.** `Desktop` holds the retained tree, the window server and manager,
   the Wayland runtime, frame demand, the output owner, and presentation reporting over an
   `OutputBackend`. The render server builds it over the DRM backend; tests build the same

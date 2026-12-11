@@ -254,9 +254,8 @@ extension DRMScanoutPresenter {
                     model: connector.description.model,
                     serial: connector.description.serial,
                     colorFacts: connector.description.color,
-                    pixelWidth: UInt32(assignment.mode.hdisplay),
-                    pixelHeight: UInt32(assignment.mode.vdisplay),
-                    refreshMhz: assignment.mode.refreshMilliHz,
+                    preferredMode: assignment.mode.connectorMode,
+                    modes: Self.listedModes(connector.modes),
                     physicalWidthMM:
                         connector.physicalSizeMM.widthMM,
                     physicalHeightMM:
@@ -274,8 +273,23 @@ extension DRMScanoutPresenter {
             generation: generation, outputs: proposed)
     }
 
+    /// The timings `modes` list, once each, largest and fastest first.
+    private static func listedModes(_ modes: [DrmModeInfo]) -> [ConnectorMode] {
+        var seen: Set<ConnectorMode> = []
+        return modes.filter(\.isProgressive).map(\.connectorMode)
+            .filter { seen.insert($0).inserted }
+            .sorted {
+                let area0 = UInt64($0.pixelWidth) * UInt64($0.pixelHeight)
+                let area1 = UInt64($1.pixelWidth) * UInt64($1.pixelHeight)
+                if area0 != area1 { return area0 > area1 }
+                if $0.pixelWidth != $1.pixelWidth { return $0.pixelWidth > $1.pixelWidth }
+                return $0.refreshMhz > $1.refreshMhz
+            }
+    }
+
     package func applyProposedOutput(
         _ proposed: ConnectedOutput,
+        mode choice: OutputModeChoice,
         logicalX: Double,
         logicalY: Double,
         logicalWidth: Double,
@@ -313,7 +327,21 @@ extension DRMScanoutPresenter {
         else {
             throw .staleProposal
         }
-        guard let modeBlobID = assignment.mode.createModeBlob(fd: drmDeviceFd) else {
+        let mode: DrmModeInfo
+        switch choice {
+        case .listed(let listed):
+            // Among duplicates of one timing the driver's preferred wins.
+            guard
+                let found = connector.modes.filter({
+                    $0.isProgressive && $0.connectorMode == listed
+                })
+                .max(by: { !$0.isPreferred && $1.isPreferred })
+            else { throw .modeRejected }
+            mode = found
+        case .custom(let timing):
+            mode = timing.modeInfo
+        }
+        guard let modeBlobID = mode.createModeBlob(fd: drmDeviceFd) else {
             throw .modeRejected
         }
         try attachOutput(
@@ -322,8 +350,8 @@ extension DRMScanoutPresenter {
             logicalY: logicalY,
             logicalWidth: logicalWidth,
             logicalHeight: logicalHeight,
-            pixelWidth: proposed.pixelWidth,
-            pixelHeight: proposed.pixelHeight,
+            pixelWidth: UInt32(mode.hdisplay),
+            pixelHeight: UInt32(mode.vdisplay),
             fractionalScale: fractionalScale,
             connectorId: assignment.connectorID.rawValue,
             crtcId: assignment.crtcID.rawValue,

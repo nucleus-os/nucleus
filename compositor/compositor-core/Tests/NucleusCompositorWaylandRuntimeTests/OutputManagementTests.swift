@@ -11,8 +11,7 @@ import Testing
         // These reach the log, not the client — the protocol only ever says
         // `failed` — so they have to be readable on their own.
         for rejection: OutputConfigurationRejection in [
-            .modeChangeUnsupported, .customModeUnsupported,
-            .transformUnsupported, .lastEnabledOutput, .unknownHead,
+            .modeUnavailable, .transformUnsupported, .lastEnabledOutput, .unknownHead,
         ] {
             #expect(!rejection.reason.isEmpty, "\(rejection)")
         }
@@ -21,9 +20,7 @@ import Testing
     @Test func distinctCausesAreDistinctValues() {
         // A single "unsupported" case would make the log useless for telling
         // a rotation request apart from a mode request.
-        #expect(
-            OutputConfigurationRejection.modeChangeUnsupported
-                != .customModeUnsupported)
+        #expect(OutputConfigurationRejection.modeUnavailable != .transformUnsupported)
         #expect(
             OutputConfigurationRejection.transformUnsupported
                 != .lastEnabledOutput)

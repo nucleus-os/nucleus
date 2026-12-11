@@ -2,6 +2,7 @@ import Foundation
 import NucleusCompositorColorProfile
 import NucleusCompositorLcmsC
 import NucleusCompositorRenderRuntime
+import NucleusCompositorRendererLinux
 import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusCompositorWaylandRuntime
@@ -502,5 +503,220 @@ private final class RecordingSink: OutputPresentationSink {
         #expect(sink.discarded == sink.submitted.map(\.submissionID))
         topology.backend.advance(toNanoseconds: 2_000_000_000)
         #expect(sink.presented.isEmpty)
+    }
+}
+
+/// Which timing an output runs: the configuration and display tools name a
+/// listed one or ask for a generated one, and a changed timing is a modeset.
+@MainActor
+@Suite struct OutputModeSelectionTests {
+    /// A display listing its preferred 1440p at 60 Hz, 144 Hz at that size,
+    /// and 1080p.
+    private let monitor = VirtualOutputBackend.Output(
+        id: 1, name: "DP-1", pixelWidth: 2560, pixelHeight: 1440, refreshMhz: 59_951,
+        otherModes: [
+            ConnectorMode(pixelWidth: 2560, pixelHeight: 1440, refreshMhz: 143_998),
+            ConnectorMode(pixelWidth: 1920, pixelHeight: 1080, refreshMhz: 60_000),
+        ])
+
+    @Test func aConfiguredModeRunsAtTheListedRefreshNearestIt() {
+        let topology = Topology()
+        topology.backend.connect(monitor)
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(
+                    name: "DP-1", mode: OutputMode(width: 2560, height: 1440, refresh: 144))
+            ]))
+        #expect(topology.state(1)?.mode.refreshMhz == 143_998)
+        #expect(topology.state(1)?.customMode == false)
+        #expect(
+            topology.backend.attachment(of: 1)?.mode
+                == .listed(ConnectorMode(pixelWidth: 2560, pixelHeight: 1440, refreshMhz: 143_998)))
+        #expect(topology.owner.modeFailure(of: 1) == nil)
+    }
+
+    @Test func aSizeWithoutARefreshRunsAtItsFastestListedRate() {
+        let topology = Topology()
+        topology.backend.connect(monitor)
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(name: "DP-1", mode: OutputMode(width: 2560, height: 1440))
+            ]))
+        #expect(topology.state(1)?.mode.refreshMhz == 143_998)
+    }
+
+    @Test func aModeChangeIsAModesetAndTheLayoutTakesTheNewSize() {
+        let topology = Topology()
+        topology.backend.connect(monitor)
+        #expect(topology.owner.adoptConfiguration([]))
+        #expect(topology.backend.modesets[1] == 1)
+        #expect(topology.state(1)?.mode.refreshMhz == 59_951)
+
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(name: "DP-1", mode: OutputMode(width: 1920, height: 1080))
+            ]))
+        #expect(topology.backend.modesets[1] == 2)
+        #expect(topology.display(1)?.pixelSize.width == 1920)
+        #expect(topology.display(1)?.logicalRect.width == 1920)
+        #expect(topology.backend.attachment(of: 1)?.logicalWidth == 1920)
+
+        // The same mode again changes nothing.
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(name: "DP-1", mode: OutputMode(width: 1920, height: 1080))
+            ]))
+        #expect(topology.backend.modesets[1] == 2)
+    }
+
+    @Test func aModeTheDisplayDoesNotListKeepsThePreferredOneAndSaysWhy() {
+        let topology = Topology()
+        topology.backend.connect(monitor)
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(
+                    name: "DP-1", mode: OutputMode(width: 2560, height: 1440, refresh: 120))
+            ]))
+        #expect(topology.state(1)?.mode.refreshMhz == 59_951)
+        guard case .notListed(let mode, let listed)? = topology.owner.modeFailure(of: 1) else {
+            Issue.record("no mode failure was reported")
+            return
+        }
+        #expect(mode.refresh == 120)
+        #expect(listed.count == 3)
+    }
+
+    @Test func aCustomModeRunsAGeneratedTimingAndPacesToIt() {
+        let topology = Topology()
+        let sink = RecordingSink()
+        topology.backend.presentationSink = sink
+        topology.backend.connect(monitor)
+        #expect(
+            topology.owner.adoptConfiguration([
+                OutputConfig(
+                    name: "DP-1",
+                    mode: OutputMode(width: 1024, height: 768, refresh: 75, custom: true))
+            ]))
+        let state = topology.state(1)
+        #expect(state?.customMode == true)
+        #expect(state?.mode.pixelWidth == 1024)
+        // CVT's 1024x768 at 75 Hz: an 82 MHz clock over 1360x805.
+        #expect(state?.mode.refreshMhz == 74_900)
+        guard case .custom(let timing)? = topology.backend.attachment(of: 1)?.mode else {
+            Issue.record("the output is not driven at a custom timing")
+            return
+        }
+        #expect(timing.clockKHz == 82_000)
+        #expect(state?.refreshIntervalNs == 13_351_135)
+
+        // Frames flip on the custom timing's vblanks.
+        guard
+            case .success = topology.store.ingest(
+                {
+                    var layer = LayerCreated(
+                        nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
+                        anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 10, h: 10))
+                    layer.visualStyle = VisualStyle(backgroundColor: Color(1, 0, 0, 1))
+                    var transaction = NucleusRenderModel.Transaction(
+                        contextId: compositorContextId)
+                    transaction.created = [layer]
+                    transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+                    return transaction
+                }())
+        else {
+            Issue.record("scene setup was rejected")
+            return
+        }
+        #expect(topology.backend.renderOutputs([1: 1_000_000_000]))
+        topology.backend.advance(toNanoseconds: 1_100_000_000)
+        #expect(sink.presented.map(\.presentationNs) == [1_000_000_000 + 13_351_135])
+    }
+
+    @Test func aDisplayToolSelectsAListedModeAndAKeptCustomModeIsNotSetAgain() {
+        let topology = Topology()
+        topology.backend.connect(monitor)
+        #expect(topology.owner.adoptConfiguration([]))
+        #expect(
+            topology.owner.apply([
+                OutputConfigurationRequest(
+                    outputID: 1, enabled: true,
+                    mode: OutputMode(width: 1920, height: 1080, refresh: 60, custom: true))
+            ]))
+        #expect(topology.state(1)?.mode.pixelWidth == 1920)
+        #expect(topology.state(1)?.customMode == false)
+        #expect(topology.backend.modesets[1] == 2)
+
+        let custom = OutputMode(width: 1024, height: 768, refresh: 75, custom: true)
+        #expect(
+            topology.owner.apply([
+                OutputConfigurationRequest(outputID: 1, enabled: true, mode: custom)
+            ]))
+        #expect(topology.backend.modesets[1] == 3)
+        // A tool selects the custom mode it is shown, at the refresh the
+        // timing achieves: the timing already running is kept.
+        let shown = OutputMode(width: 1024, height: 768, refresh: 74.9, custom: true)
+        #expect(
+            topology.owner.apply([
+                OutputConfigurationRequest(outputID: 1, enabled: true, mode: shown)
+            ]))
+        #expect(topology.backend.modesets[1] == 3)
+        // A tool that only moves the output keeps its mode.
+        #expect(
+            topology.owner.apply([
+                OutputConfigurationRequest(outputID: 1, enabled: true, positionX: 100, positionY: 0)
+            ]))
+        #expect(topology.backend.modesets[1] == 3)
+        #expect(topology.state(1)?.mode.pixelWidth == 1024)
+    }
+
+    @Test func aModeNoTimingFitsRejectsTheWholeConfiguration() {
+        let topology = Topology()
+        topology.backend.connect(monitor)
+        #expect(topology.owner.adoptConfiguration([]))
+        let requests = [
+            OutputConfigurationRequest(
+                outputID: 1, enabled: true,
+                mode: OutputMode(width: 70_000, height: 70_000, refresh: 60, custom: true))
+        ]
+        #expect(topology.owner.rejection(requests) == .modeUnavailable)
+        #expect(!topology.owner.apply(requests))
+        #expect(topology.backend.modesets[1] == 1)
+    }
+}
+
+@Suite struct CVTTimingTests {
+    /// What `cvt` prints for each size and rate.
+    @Test(
+        arguments: [
+            (1024, 768, 75.0, [82_000, 1024, 1088, 1192, 1360, 768, 771, 775, 805]),
+            (1024, 768, 30.0, [30_000, 1024, 1056, 1152, 1280, 768, 771, 775, 784]),
+            (1920, 1080, 60.0, [173_000, 1920, 2048, 2248, 2576, 1080, 1083, 1088, 1120]),
+            (2560, 1440, 144.0, [808_750, 2560, 2792, 3072, 3584, 1440, 1443, 1448, 1568]),
+            (800, 600, 50.0, [30_750, 800, 824, 896, 992, 600, 603, 607, 621]),
+        ])
+    func theTimingMatchesTheVESAFormula(
+        width: Int, height: Int, refresh: Double, expected: [Int]
+    ) throws {
+        let timing = try #require(
+            CVTTiming(width: UInt32(width), height: UInt32(height), refreshHz: refresh))
+        #expect(
+            [
+                Int(timing.clockKHz), Int(timing.hdisplay), Int(timing.hsyncStart),
+                Int(timing.hsyncEnd), Int(timing.htotal), Int(timing.vdisplay),
+                Int(timing.vsyncStart), Int(timing.vsyncEnd), Int(timing.vtotal),
+            ] == expected)
+    }
+
+    @Test func aWidthOffTheGranularityKeepsItsPixelsAndItsLinePeriod() throws {
+        let timing = try #require(CVTTiming(width: 1366, height: 768, refreshHz: 60))
+        let rounded = try #require(CVTTiming(width: 1360, height: 768, refreshHz: 60))
+        #expect(timing.hdisplay == 1366)
+        #expect(timing.htotal == rounded.htotal + 6)
+        #expect(abs(Int(timing.refreshMhz) - Int(rounded.refreshMhz)) <= 50)
+    }
+
+    @Test func noTimingFitsSizesBeyondTheKernelsFields() {
+        #expect(CVTTiming(width: 70_000, height: 70_000, refreshHz: 60) == nil)
+        #expect(CVTTiming(width: 1024, height: 768, refreshHz: 0) == nil)
     }
 }

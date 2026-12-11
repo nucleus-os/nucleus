@@ -36,10 +36,11 @@ import Testing
         let proposal = try requireValue(
             presenter.proposeConnectedOutputTopology(), "the virtual display proposed no topology")
         let output = try requireValue(proposal.outputs.first, "the virtual display has no output")
-        let width = Float(output.pixelWidth)
-        let height = Float(output.pixelHeight)
+        let width = Float(output.preferredMode.pixelWidth)
+        let height = Float(output.preferredMode.pixelHeight)
         try presenter.applyProposedOutput(
-            output, logicalX: 0, logicalY: 0, logicalWidth: Double(width),
+            output, mode: .listed(output.preferredMode), logicalX: 0, logicalY: 0,
+            logicalWidth: Double(width),
             logicalHeight: Double(height), fractionalScale: 1)
         presenter.commitProposedTopology(
             generation: proposal.generation, appliedOutputIDs: [output.id])
@@ -90,7 +91,9 @@ import Testing
         }
         let flipped = try requireValue(captured, "the frame never flipped")
         let frame = try requireValue(flipped, "the display controller wrote nothing back")
-        #expect(frame.width == output.pixelWidth && frame.height == output.pixelHeight)
+        #expect(
+            frame.width == output.preferredMode.pixelWidth
+                && frame.height == output.preferredMode.pixelHeight)
         #expect(frame.rgb(x: 10, y: 10) == 0x00FF00, "the background scans out green")
         #expect(
             frame.rgb(x: 132, y: 152) == 0xFF0000, "the square scans out red where it was drawn")

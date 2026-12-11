@@ -679,6 +679,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         status 0
         stdout:
         fixture-output\t1920x1080@60.0Hz\tscale 1.0\tat 0,0
+        \tmode: 1920x1080@60.0Hz
         stderr:
         $ nucleus msg binds
         status 0

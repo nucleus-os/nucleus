@@ -4,21 +4,19 @@
 // there is no way to arrange monitors from outside the compositor's own
 // configuration file.
 //
-// Two honesty constraints shape the implementation.
-//
-// Each head advertises exactly one mode: the one it is currently running.
-// Nucleus takes its mode from the renderer's own enumeration and cannot switch
-// it, so listing modes it could not select would fill a display panel with
-// entries that fail when chosen. One true mode beats a menu of lies.
+// Each head advertises every timing its display lists, and a custom timing
+// it runs besides them, so a display panel offers exactly what the topology
+// owner can select.
 //
 // A configuration is atomic — the protocol says so, and `succeeded`/`failed`
-// exist precisely to say which happened. Enabling, disabling, scale, position,
-// and adaptive sync are applied through the output topology owner; anything
-// else (a different mode, a custom mode, a rotation) fails the *whole*
-// configuration rather than being partially honored. Rejecting inside the
-// protocol contract is not a shortfall; silently applying half of an atomic
-// request would be.
+// exist precisely to say which happened. Enabling, disabling, mode, scale,
+// position, and adaptive sync are applied through the output topology owner;
+// anything else (a rotation, a custom timing CVT cannot generate) fails the
+// *whole* configuration rather than being partially honored. Rejecting inside
+// the protocol contract is not a shortfall; silently applying half of an
+// atomic request would be.
 
+package import NucleusConfig
 import NucleusCompositorServer
 import NucleusDiagnostics
 import WaylandProtocolTypes
@@ -31,17 +29,20 @@ package struct OutputConfigurationRequest: Equatable, Sendable {
     /// False when the configuration disables the head; its settings are then
     /// absent.
     package var enabled: Bool
+    /// The timing asked for: a listed one, or a custom one to generate.
+    package var mode: OutputMode?
     package var scale: Double?
     package var positionX: Int32?
     package var positionY: Int32?
     package var adaptiveSync: Bool?
 
     package init(
-        outputID: UInt64, enabled: Bool, scale: Double? = nil, positionX: Int32? = nil,
-        positionY: Int32? = nil, adaptiveSync: Bool? = nil
+        outputID: UInt64, enabled: Bool, mode: OutputMode? = nil, scale: Double? = nil,
+        positionX: Int32? = nil, positionY: Int32? = nil, adaptiveSync: Bool? = nil
     ) {
         self.outputID = outputID
         self.enabled = enabled
+        self.mode = mode
         self.scale = scale
         self.positionX = positionX
         self.positionY = positionY
@@ -72,18 +73,15 @@ package protocol OutputManagementDelegate: AnyObject {
 /// Why a requested change cannot be honored. Carried so the reason can be
 /// logged; the client only ever sees `failed`, as the protocol specifies.
 package enum OutputConfigurationRejection: Equatable, Sendable {
-    case modeChangeUnsupported
-    case customModeUnsupported
+    case modeUnavailable
     case transformUnsupported
     case lastEnabledOutput
     case unknownHead
 
     package var reason: String {
         switch self {
-        case .modeChangeUnsupported:
-            "mode selection is not supported"
-        case .customModeUnsupported:
-            "custom modes are not supported"
+        case .modeUnavailable:
+            "the output cannot run the requested mode"
         case .transformUnsupported:
             "output transforms are not supported"
         case .lastEnabledOutput:
@@ -222,7 +220,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
 @safe final class OutputHead: ZwlrOutputHeadV1Requests {
     private let resource: WaylandResourceHandle<ZwlrOutputHeadV1Server>
     let outputID: UInt64
-    private var mode: OutputMode?
+    private var modes: [OutputHeadMode] = []
 
     init(
         resource: WaylandResourceHandle<ZwlrOutputHeadV1Server>,
@@ -248,21 +246,23 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
             _ = resource.sendPhysicalSize(
                 width: state.physicalWidthMM, height: state.physicalHeightMM)
         }
-        // Exactly one mode: the one the connector runs. See the file comment.
-        if let mode = resource.createMode(owner: { handle in
-            OutputMode(resource: handle)
-        }) {
-            mode.send(
-                width: Int32(bitPattern: state.mode.pixelWidth),
-                height: Int32(bitPattern: state.mode.pixelHeight),
-                refreshMillihertz: state.mode.refreshMhz)
-            self.mode = mode
+        // Every listed timing, then a custom one the output runs.
+        var current: OutputHeadMode?
+        for timing in state.modes + (state.customMode ? [state.mode] : []) {
+            guard
+                let mode = resource.createMode(owner: { handle in
+                    OutputHeadMode(resource: handle, timing: timing)
+                })
+            else { continue }
+            mode.send(preferred: !state.customMode && timing == state.preferredMode)
+            modes.append(mode)
+            if current == nil, timing == state.mode { current = mode }
         }
         _ = resource.sendEnabled(enabled: state.enabled ? 1 : 0)
         // A disabled head reports no current mode, position, or scale: it
         // holds none.
         guard state.enabled else { return }
-        if let mode { _ = resource.sendCurrentMode(mode: mode.handle) }
+        if let current { _ = resource.sendCurrentMode(mode: current.handle) }
         let rect = state.logicalRect
         _ = resource.sendPosition(
             x: Int32(clamping: Int(rect.x.rounded())),
@@ -276,31 +276,35 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
         }
     }
 
-    /// Is `candidate` the mode this head is currently running?
-    func isCurrentMode(_ candidate: OutputMode) -> Bool {
-        mode === candidate
+    /// Whether `candidate` is one of this head's modes.
+    func advertises(_ candidate: OutputHeadMode) -> Bool {
+        modes.contains { $0 === candidate }
     }
 
     func finish() {
-        mode?.finish()
-        mode = nil
+        for mode in modes { mode.finish() }
+        modes.removeAll()
         _ = resource.sendFinished()
     }
 }
 
+/// One timing a head advertises.
 @MainActor
-@safe final class OutputMode: ZwlrOutputModeV1Requests {
+@safe final class OutputHeadMode: ZwlrOutputModeV1Requests {
     let handle: WaylandResourceHandle<ZwlrOutputModeV1Server>
+    let timing: DisplayMode
 
-    init(resource: WaylandResourceHandle<ZwlrOutputModeV1Server>) {
+    init(resource: WaylandResourceHandle<ZwlrOutputModeV1Server>, timing: DisplayMode) {
         self.handle = resource
+        self.timing = timing
     }
 
-    func send(width: Int32, height: Int32, refreshMillihertz: Int32) {
-        _ = handle.sendSize(width: width, height: height)
-        _ = handle.sendRefresh(refresh: refreshMillihertz)
-        // The only mode offered is by definition the preferred one.
-        _ = handle.sendPreferred()
+    func send(preferred: Bool) {
+        _ = handle.sendSize(
+            width: Int32(bitPattern: timing.pixelWidth),
+            height: Int32(bitPattern: timing.pixelHeight))
+        _ = handle.sendRefresh(refresh: timing.refreshMhz)
+        if preferred { _ = handle.sendPreferred() }
     }
 
     func finish() {
@@ -431,6 +435,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
                 OutputConfigurationRequest(
                     outputID: outputID,
                     enabled: true,
+                    mode: entry.mode,
                     scale: entry.scale,
                     positionX: entry.positionX,
                     positionY: entry.positionY,
@@ -470,6 +475,7 @@ final class OutputConfigurationHead:
 {
     private let configuration: OutputConfiguration
     private let head: OutputHead?
+    private(set) var mode: OutputMode?
     private(set) var scale: Double?
     private(set) var positionX: Int32?
     private(set) var positionY: Int32?
@@ -492,14 +498,16 @@ final class OutputConfigurationHead:
         mode: WaylandBorrowedObject<ZwlrOutputModeV1Server>
     ) {
         guard once(request, &setMode) else { return }
-        // Selecting the mode already running is a no-op and succeeds; anything
-        // else would need renderer-side mode setting.
-        guard let mode = mode.owner(as: OutputMode.self),
-            let head, head.isCurrentMode(mode)
+        guard let mode = mode.owner(as: OutputHeadMode.self), let head, head.advertises(mode)
         else {
-            configuration.reject(.modeChangeUnsupported)
+            configuration.reject(.modeUnavailable)
             return
         }
+        // The exact refresh, so the nearest listed timing is this one; a
+        // custom timing the head advertises is generated again.
+        self.mode = OutputMode(
+            width: mode.timing.pixelWidth, height: mode.timing.pixelHeight,
+            refresh: Double(mode.timing.refreshMhz) / 1_000, custom: true)
     }
 
     func setCustomMode(
@@ -507,7 +515,14 @@ final class OutputConfigurationHead:
         width: Int32, height: Int32, refresh: Int32
     ) {
         guard once(request, &setMode) else { return }
-        configuration.reject(.customModeUnsupported)
+        guard width > 0, height > 0, refresh >= 0 else {
+            configuration.reject(.modeUnavailable)
+            return
+        }
+        // A zero refresh lets the compositor choose.
+        mode = OutputMode(
+            width: UInt32(width), height: UInt32(height),
+            refresh: refresh > 0 ? Double(refresh) / 1_000 : nil, custom: true)
     }
 
     func setPosition(

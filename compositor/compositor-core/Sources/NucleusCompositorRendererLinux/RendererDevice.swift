@@ -9,6 +9,45 @@ internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
 
+/// A timing an output can be driven at.
+package struct ConnectorMode: Sendable, Hashable, CustomStringConvertible {
+    package var pixelWidth: UInt32
+    package var pixelHeight: UInt32
+    package var refreshMhz: Int32
+
+    package init(pixelWidth: UInt32, pixelHeight: UInt32, refreshMhz: Int32) {
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.refreshMhz = refreshMhz
+    }
+
+    package var description: String {
+        "\(pixelWidth)x\(pixelHeight)@\(Double(refreshMhz) / 1_000)Hz"
+    }
+}
+
+/// The timing an attachment drives its output at: one its connector lists,
+/// or a generated one.
+package enum OutputModeChoice: Sendable, Hashable, CustomStringConvertible {
+    case listed(ConnectorMode)
+    case custom(CVTTiming)
+
+    /// The timing's size and the refresh it achieves.
+    package var mode: ConnectorMode {
+        switch self {
+        case .listed(let mode): mode
+        case .custom(let timing): timing.mode
+        }
+    }
+
+    package var description: String {
+        switch self {
+        case .listed(let mode): mode.description
+        case .custom(let timing): "custom \(timing.mode)"
+        }
+    }
+}
+
 /// One connected output's hardware facts, as an output backend proposes it.
 package struct ConnectedOutput: Sendable, Equatable {
     package var topologyGeneration: UInt64
@@ -20,9 +59,12 @@ package struct ConnectedOutput: Sendable, Equatable {
     package var serial: String
     /// What the display and its connector report about color.
     package var colorFacts: DisplayColorFacts
-    package var pixelWidth: UInt32
-    package var pixelHeight: UInt32
-    package var refreshMhz: Int32
+    /// The timing the output runs at unless one is chosen: the connector's
+    /// preferred size at its highest listed refresh.
+    package var preferredMode: ConnectorMode
+    /// Every timing the connector lists, without duplicates, largest and
+    /// fastest first.
+    package var modes: [ConnectorMode]
     package var physicalWidthMM: Int32
     package var physicalHeightMM: Int32
     package var adaptiveSyncCapable: Bool
@@ -37,8 +79,8 @@ package struct ConnectedOutput: Sendable, Equatable {
     package init(
         topologyGeneration: UInt64, id: UInt64, name: String, make: String = "",
         model: String = "", serial: String = "", colorFacts: DisplayColorFacts = .unreported,
-        pixelWidth: UInt32, pixelHeight: UInt32,
-        refreshMhz: Int32, physicalWidthMM: Int32, physicalHeightMM: Int32,
+        preferredMode: ConnectorMode, modes: [ConnectorMode]? = nil,
+        physicalWidthMM: Int32, physicalHeightMM: Int32,
         adaptiveSyncCapable: Bool, crtcID: UInt32, primaryPlaneID: UInt32,
         cursorPlaneID: UInt32, driven: Bool
     ) {
@@ -49,9 +91,8 @@ package struct ConnectedOutput: Sendable, Equatable {
         self.model = model
         self.serial = serial
         self.colorFacts = colorFacts
-        self.pixelWidth = pixelWidth
-        self.pixelHeight = pixelHeight
-        self.refreshMhz = refreshMhz
+        self.preferredMode = preferredMode
+        self.modes = modes ?? [preferredMode]
         self.physicalWidthMM = physicalWidthMM
         self.physicalHeightMM = physicalHeightMM
         self.adaptiveSyncCapable = adaptiveSyncCapable

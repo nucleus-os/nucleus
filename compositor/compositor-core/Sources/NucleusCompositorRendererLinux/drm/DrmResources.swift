@@ -36,6 +36,19 @@ struct DrmModeInfo: Sendable, Equatable {
     /// fixtures leave this empty because they never create kernel blobs.
     private var kernelBytes: [UInt8]
 
+    /// Whether the mode scans every line every frame: neither interlaced
+    /// nor line-doubled, which composition does not produce.
+    var isProgressive: Bool {
+        flags & (UInt32(DRM_MODE_FLAG_INTERLACE) | UInt32(DRM_MODE_FLAG_DBLSCAN)) == 0
+    }
+
+    /// The mode's size and refresh.
+    var connectorMode: ConnectorMode {
+        ConnectorMode(
+            pixelWidth: UInt32(hdisplay), pixelHeight: UInt32(vdisplay),
+            refreshMhz: refreshMilliHz)
+    }
+
     /// True for the connector's driver-preferred mode (`DRM_MODE_TYPE_PREFERRED`).
     var isPreferred: Bool { (type & UInt32(DRM_MODE_TYPE_PREFERRED)) != 0 }
 

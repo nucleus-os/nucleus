@@ -15,6 +15,12 @@ package struct OutputState: Sendable, Equatable {
     package var model: String
     package var serial: String
     package var mode: DisplayMode
+    /// Whether `mode` is a generated timing the display does not list.
+    package var customMode: Bool
+    /// The display's preferred timing.
+    package var preferredMode: DisplayMode
+    /// Every timing the display lists, largest and fastest first.
+    package var modes: [DisplayMode]
     package var physicalWidthMM: Int32
     package var physicalHeightMM: Int32
     /// How the output shows color: what the final pass converts into.
@@ -39,6 +45,9 @@ package struct OutputState: Sendable, Equatable {
         model: String = "",
         serial: String = "",
         mode: DisplayMode,
+        customMode: Bool = false,
+        preferredMode: DisplayMode? = nil,
+        modes: [DisplayMode]? = nil,
         physicalWidthMM: Int32 = 0,
         physicalHeightMM: Int32 = 0,
         color: OutputColorState = .sRGBDefault,
@@ -55,6 +64,9 @@ package struct OutputState: Sendable, Equatable {
         self.model = model
         self.serial = serial
         self.mode = mode
+        self.customMode = customMode
+        self.preferredMode = preferredMode ?? mode
+        self.modes = modes ?? [mode]
         self.physicalWidthMM = physicalWidthMM
         self.physicalHeightMM = physicalHeightMM
         self.color = color

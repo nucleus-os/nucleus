@@ -68,7 +68,7 @@ package enum ControlRequest: Codable, Equatable, Sendable {
     case exportConfiguration
     case outputs
     case binds
-    /// Every window in the compositor's model.
+    /// Every mapped window in the compositor's model.
     case windows
     /// Each output's presentation record.
     case frames
@@ -155,11 +155,26 @@ package enum ControlRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// A timing an output can run at.
+package struct ControlOutputMode: Codable, Equatable, Sendable {
+    package var width: UInt32
+    package var height: UInt32
+    package var refreshMillihertz: Int32
+
+    package init(width: UInt32, height: UInt32, refreshMillihertz: Int32) {
+        self.width = width
+        self.height = height
+        self.refreshMillihertz = refreshMillihertz
+    }
+}
+
 package struct ControlOutput: Codable, Equatable, Sendable {
     package var id: OutputID
     package var name: String
+    /// The output's size in the desktop's logical coordinates.
     package var width: UInt32
     package var height: UInt32
+    /// The refresh the output presents at now.
     package var refreshMillihertz: UInt32
     package var scale: Double
     package var x: Int32
@@ -169,6 +184,14 @@ package struct ControlOutput: Codable, Equatable, Sendable {
     package var color: String
     /// Why the configuration's ICC profile does not characterize the output.
     package var colorProfileError: String?
+    /// The timing the output runs at, in pixels.
+    package var mode: ControlOutputMode
+    /// Whether `mode` is a generated timing the display does not list.
+    package var customMode: Bool
+    /// Every timing the display lists, largest and fastest first.
+    package var modes: [ControlOutputMode]
+    /// Why the output does not run the mode the configuration names.
+    package var modeError: String?
 
     package init(
         id: OutputID,
@@ -181,7 +204,11 @@ package struct ControlOutput: Codable, Equatable, Sendable {
         y: Int32,
         enabled: Bool,
         color: String = "",
-        colorProfileError: String? = nil
+        colorProfileError: String? = nil,
+        mode: ControlOutputMode,
+        customMode: Bool = false,
+        modes: [ControlOutputMode] = [],
+        modeError: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -194,6 +221,10 @@ package struct ControlOutput: Codable, Equatable, Sendable {
         self.enabled = enabled
         self.color = color
         self.colorProfileError = colorProfileError
+        self.mode = mode
+        self.customMode = customMode
+        self.modes = modes
+        self.modeError = modeError
     }
 }
 

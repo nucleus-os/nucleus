@@ -506,4 +506,47 @@ import Testing
                     keyPath: ["outputs", "[0]", "color_profile"])
             ])
     }
+
+    @Test func anOutputNamesItsModeBySizeAndRefresh() {
+        guard
+            case .loaded(let configuration, _) = ConfigLoader.load(
+                text: #"""
+                    { "outputs": [
+                        { "name": "DP-1", "mode": { "width": 2560, "height": 1440, "refresh": 143.9 } },
+                        { "name": "DP-2", "mode": { "width": 1024, "height": 768, "refresh": 30, "custom": true } }
+                    ] }
+                    """#)
+        else {
+            Issue.record("the configuration did not load")
+            return
+        }
+        #expect(configuration.validate().isEmpty)
+        #expect(
+            configuration.outputs.entry(named: "DP-1")?.mode
+                == OutputMode(width: 2560, height: 1440, refresh: 143.9))
+        #expect(configuration.outputs.entry(named: "DP-2")?.mode?.custom == true)
+    }
+
+    @Test func aModeOutOfRangeIsAnError() {
+        guard
+            case .loaded(let configuration, _) = ConfigLoader.load(
+                text: #"""
+                    { "outputs": [
+                        { "name": "DP-1", "mode": { "width": 32, "height": 1440, "refresh": 0 } },
+                        { "name": "DP-2", "mode": { "width": 1024, "height": 768, "custom": true } },
+                        { "name": "DP-3", "mode": { "width": 16385, "height": 768, "refresh": 1001 } }
+                    ] }
+                    """#)
+        else {
+            Issue.record("the configuration did not load")
+            return
+        }
+        #expect(
+            configuration.validate().map(\.keyPath) == [
+                ["outputs", "[0]", "mode", "width"],
+                ["outputs", "[0]", "mode", "refresh"],
+                ["outputs", "[2]", "mode", "width"],
+                ["outputs", "[2]", "mode", "refresh"],
+            ])
+    }
 }

@@ -60,9 +60,10 @@ package final class DesktopObservation: DesktopModelObserver {
 
     // MARK: Queries
 
-    /// Every window in the model, back to front.
+    /// Every mapped window in the model, back to front: the windows the
+    /// event stream reports.
     package var controlWindows: [ControlWindow] {
-        server.windows.windows.map(controlWindow)
+        server.windows.windows.filter(\.mapped).map(controlWindow)
     }
 
     /// Each output's presentation record.
@@ -147,6 +148,7 @@ package final class DesktopObservation: DesktopModelObserver {
     private func controlWindow(_ window: Window) -> ControlWindow {
         let frame = window.frame
         let surface = window.surfaceObjectId
+        let scales = surface == 0 ? nil : wayland.scales(surfaceObjectId: surface)
         return ControlWindow(
             id: window.id, appId: window.appId, title: window.title,
             processId: surface == 0 ? nil : wayland.clientProcessID(surfaceObjectId: surface),
@@ -159,8 +161,9 @@ package final class DesktopObservation: DesktopModelObserver {
             fullscreen: window.activeFullscreen,
             animating: surface != 0
                 && (wayland.isOpening(window.id)
-                    || sceneAuthor.isAnimating(surfaceID: UInt64(surface)))
-        )
+                    || sceneAuthor.isAnimating(surfaceID: UInt64(surface))),
+            preferredScale: scales?.preferred,
+            drawnScale: scales?.drawn)
     }
 
     private func queue(_ event: ControlEvent, on output: OutputID?) {

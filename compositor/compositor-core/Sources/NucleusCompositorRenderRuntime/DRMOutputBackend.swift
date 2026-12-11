@@ -96,7 +96,7 @@ package final class DRMOutputBackend: OutputBackend {
     ) throws(OutputAttachFailure) {
         guard let presenter else { throw .backendInactive }
         try presenter.applyProposedOutput(
-            output,
+            output, mode: attachment.mode,
             logicalX: attachment.logicalX, logicalY: attachment.logicalY,
             logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
             fractionalScale: attachment.fractionalScale,

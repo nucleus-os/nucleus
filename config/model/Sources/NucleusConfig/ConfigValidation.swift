@@ -20,6 +20,21 @@ extension NucleusConfiguration {
 
 extension OutputConfig {
     func validate(at path: [String], into issues: inout [ConfigValidationIssue]) {
+        if let mode {
+            for (key, value) in [("width", mode.width), ("height", mode.height)]
+            where !(64...16_384).contains(value) {
+                issues.append(
+                    ConfigValidationIssue(
+                        severity: .error, message: "must be between 64 and 16384 pixels",
+                        keyPath: path + ["mode", key]))
+            }
+            if let refresh = mode.refresh, !(refresh > 0 && refresh <= 1_000) {
+                issues.append(
+                    ConfigValidationIssue(
+                        severity: .error, message: "must be above 0 and at most 1000 Hz",
+                        keyPath: path + ["mode", "refresh"]))
+            }
+        }
         // The compositor resolves no working directory or home: a profile is
         // where an absolute path says it is.
         if let colorProfile, !colorProfile.hasPrefix("/") {

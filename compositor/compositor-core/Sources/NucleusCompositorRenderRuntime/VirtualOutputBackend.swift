@@ -35,9 +35,12 @@ package final class VirtualOutputBackend: OutputBackend {
         /// What the output's display reports about color, as a DRM
         /// connector's EDID and properties would.
         package var colorFacts: DisplayColorFacts
+        /// The preferred mode's size and refresh.
         package var pixelWidth: UInt32
         package var pixelHeight: UInt32
         package var refreshMhz: Int32
+        /// The timings the output lists besides its preferred one.
+        package var otherModes: [ConnectorMode]
         package var physicalWidthMM: Int32
         package var physicalHeightMM: Int32
         package var adaptiveSyncCapable: Bool
@@ -54,7 +57,8 @@ package final class VirtualOutputBackend: OutputBackend {
             id: UInt64, name: String? = nil, make: String = "", model: String = "",
             serial: String = "", colorFacts: DisplayColorFacts = .unreported,
             pixelWidth: UInt32, pixelHeight: UInt32,
-            refreshMhz: Int32 = 60_000, physicalWidthMM: Int32 = 600,
+            refreshMhz: Int32 = 60_000, otherModes: [ConnectorMode] = [],
+            physicalWidthMM: Int32 = 600,
             physicalHeightMM: Int32 = 340, adaptiveSyncCapable: Bool = false,
             phaseOffsetNs: UInt64 = 0, compositionCostNs: UInt64 = 0, cursorPlane: Bool = true
         ) {
@@ -67,6 +71,7 @@ package final class VirtualOutputBackend: OutputBackend {
             self.pixelWidth = pixelWidth
             self.pixelHeight = pixelHeight
             self.refreshMhz = refreshMhz
+            self.otherModes = otherModes
             self.physicalWidthMM = physicalWidthMM
             self.physicalHeightMM = physicalHeightMM
             self.adaptiveSyncCapable = adaptiveSyncCapable
@@ -75,8 +80,16 @@ package final class VirtualOutputBackend: OutputBackend {
             self.cursorPlane = cursorPlane
         }
 
-        /// The output's refresh period, as its `OutputState` reports it.
-        package var refreshNs: UInt64 {
+        /// The output's preferred timing.
+        package var preferredMode: ConnectorMode {
+            ConnectorMode(pixelWidth: pixelWidth, pixelHeight: pixelHeight, refreshMhz: refreshMhz)
+        }
+
+        /// The output's refresh period at its preferred timing, as its
+        /// `OutputState` reports it.
+        package var refreshNs: UInt64 { Self.periodNs(refreshMhz) }
+
+        static func periodNs(_ refreshMhz: Int32) -> UInt64 {
             let milliHz = UInt64(max(refreshMhz, 1))
             return (1_000_000_000_000 &+ milliHz / 2) / milliHz
         }
@@ -106,6 +119,8 @@ package final class VirtualOutputBackend: OutputBackend {
     private struct Attached {
         var output: ConnectedOutput
         var attachment: OutputAttachment
+        /// The vblank period of the timing the output is driven at.
+        var periodNs: UInt64 { Output.periodNs(attachment.mode.mode.refreshMhz) }
         var generation: UInt64
         /// The store revision this output last presented, nil before its
         /// first frame.
@@ -249,8 +264,9 @@ package final class VirtualOutputBackend: OutputBackend {
                     topologyGeneration: proposalGeneration, id: output.id,
                     name: output.name, make: output.make, model: output.model,
                     serial: output.serial, colorFacts: output.colorFacts,
-                    pixelWidth: output.pixelWidth, pixelHeight: output.pixelHeight,
-                    refreshMhz: output.refreshMhz,
+                    preferredMode: output.preferredMode,
+                    modes: [output.preferredMode]
+                        + output.otherModes.filter { $0 != output.preferredMode },
                     physicalWidthMM: output.physicalWidthMM,
                     physicalHeightMM: output.physicalHeightMM,
                     adaptiveSyncCapable: output.adaptiveSyncCapable,
@@ -280,10 +296,14 @@ package final class VirtualOutputBackend: OutputBackend {
         _ output: ConnectedOutput, _ attachment: OutputAttachment
     ) throws(OutputAttachFailure) {
         guard !failingAttaches.contains(output.id) else { throw .modeRejected }
+        if case .listed(let mode) = attachment.mode, !output.modes.contains(mode) {
+            throw .modeRejected
+        }
+        let mode = attachment.mode.mode
         if let presenter,
             !presenter.attach(
-                outputID: output.id, pixelWidth: output.pixelWidth,
-                pixelHeight: output.pixelHeight,
+                outputID: output.id, pixelWidth: mode.pixelWidth,
+                pixelHeight: mode.pixelHeight,
                 logicalX: attachment.logicalX, logicalY: attachment.logicalY,
                 logicalWidth: attachment.logicalWidth,
                 logicalHeight: attachment.logicalHeight,
@@ -358,7 +378,8 @@ package final class VirtualOutputBackend: OutputBackend {
                     x: attachment.logicalX, y: attachment.logicalY,
                     width: attachment.logicalWidth, height: attachment.logicalHeight),
                 pixelSize: OutputPixelSize(
-                    width: output.output.pixelWidth, height: output.output.pixelHeight),
+                    width: attachment.mode.mode.pixelWidth,
+                    height: attachment.mode.mode.pixelHeight),
                 fractionalScale: attachment.fractionalScale,
                 lockContexts: lockContexts)
             let submissionID = nextSubmissionID
@@ -441,7 +462,7 @@ package final class VirtualOutputBackend: OutputBackend {
     /// made on a vblank misses it, as with KMS.
     private func nextVblank(of output: Attached, after nanoseconds: UInt64) -> UInt64 {
         let declared = self.declared[output.output.id]
-        let period = declared?.refreshNs ?? 16_666_667
+        let period = output.periodNs
         let phase = startNs &+ (declared?.phaseOffsetNs ?? 0)
         guard nanoseconds >= phase else { return phase }
         return phase &+ ((nanoseconds - phase) / period &+ 1) &* period
@@ -458,7 +479,7 @@ package final class VirtualOutputBackend: OutputBackend {
         let variableRefresh = adaptiveSyncEnabled(outputID: output.output.id)
         let presentationNs: UInt64
         if variableRefresh {
-            let earliest = output.lastFlipNs.map { $0 &+ (declared?.refreshNs ?? 0) } ?? readyNs
+            let earliest = output.lastFlipNs.map { $0 &+ output.periodNs } ?? readyNs
             presentationNs = max(readyNs, earliest)
         } else {
             presentationNs = nextVblank(of: output, after: readyNs)

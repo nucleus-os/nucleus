@@ -208,7 +208,11 @@ extension CompositorRuntime {
                 y: Int32(rect.y.rounded()),
                 enabled: state.enabled,
                 color: state.color.summary,
-                colorProfileError: desktop.outputs.colorProfileFailure(of: state.id)?.description)
+                colorProfileError: desktop.outputs.colorProfileFailure(of: state.id)?.description,
+                mode: ControlOutputMode(state.mode),
+                customMode: state.customMode,
+                modes: state.modes.map(ControlOutputMode.init),
+                modeError: desktop.outputs.modeFailure(of: state.id)?.description)
         }
     }
 
@@ -235,5 +239,12 @@ extension CompositorRuntime {
                 value: deferred.value)
             desktop.frameDemand.requestFrame()
         }
+    }
+}
+
+extension ControlOutputMode {
+    init(_ mode: DisplayMode) {
+        self.init(
+            width: mode.pixelWidth, height: mode.pixelHeight, refreshMillihertz: mode.refreshMhz)
     }
 }

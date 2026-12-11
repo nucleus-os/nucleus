@@ -41,6 +41,8 @@ package final class OutputTopology {
     /// What a reconcile wants for one connected output.
     private struct Desired {
         var enabled: Bool
+        /// The timing the output runs at.
+        var mode: OutputModeChoice
         var scale: Double
         /// Nil places the output automatically when it joins the desktop.
         var position: (x: Double, y: Double)?
@@ -62,6 +64,9 @@ package final class OutputTopology {
     private var protocolOverrides: [DisplayID: OutputConfig] = [:]
     /// The configuration file's entries, matched by display or connector.
     private var configuredOutputs: [OutputConfig] = []
+    /// Why each output cannot run the mode it is asked for, reported once
+    /// per configuration.
+    private var modeFailures: [DisplayID: OutputModeFailure] = [:]
     /// Each ICC profile the configuration names, parsed once per
     /// configuration.
     private var colorProfiles: [String: Result<ColorProfileCharacterization, ColorProfileError>] =
@@ -107,6 +112,7 @@ package final class OutputTopology {
     package func adoptConfiguration(_ outputs: [OutputConfig]) -> Bool {
         configuredOutputs = outputs
         colorProfiles.removeAll()
+        modeFailures.removeAll()
         protocolOverrides.removeAll()
         return reconcile()
     }
@@ -117,7 +123,13 @@ package final class OutputTopology {
     ) -> OutputConfigurationRejection? {
         var enabled = Set(records.values.filter(\.state.enabled).map(\.state.id))
         for request in requests {
-            guard records[request.outputID] != nil else { return .unknownHead }
+            guard let record = records[request.outputID] else { return .unknownHead }
+            if let mode = request.mode,
+                case .failure = Self.modeChoice(
+                    mode, on: record.hardware, current: record.attachment?.mode)
+            {
+                return .modeUnavailable
+            }
             if request.enabled {
                 enabled.insert(request.outputID)
             } else {
@@ -135,9 +147,14 @@ package final class OutputTopology {
         for request in requests {
             guard let record = records[request.outputID] else { continue }
             let prior = protocolOverrides[request.outputID]
+            // A tool that leaves the mode alone keeps the configured one.
+            let configured = configuredOutputs.entry(
+                connector: record.hardware.name, make: record.hardware.make,
+                model: record.hardware.model, serial: record.hardware.serial)
             protocolOverrides[request.outputID] = OutputConfig(
                 name: record.state.name,
                 enabled: request.enabled,
+                mode: request.mode ?? prior?.mode ?? configured?.mode,
                 scale: request.scale ?? prior?.scale,
                 position: request.positionX.flatMap { x in
                     request.positionY.map { y in OutputPosition(x: Double(x), y: Double(y)) }
@@ -188,7 +205,9 @@ package final class OutputTopology {
             case (false, true):
                 modeset.append(output.id)
             case (true, true):
-                if !output.driven || Self.pipelineChanged(record.hardware, output) {
+                if !output.driven || Self.pipelineChanged(record.hardware, output)
+                    || record.attachment?.mode != want.mode
+                {
                     modeset.append(output.id)
                 } else if Self.attachment(
                     for: resolvedState(output, want, previous: record.state), want)
@@ -302,6 +321,7 @@ package final class OutputTopology {
             let entry = protocolOverrides[output.id] ?? configured
             desired[output.id] = Desired(
                 enabled: entry?.enabled ?? true,
+                mode: mode(for: output, requested: entry?.mode),
                 scale: entry?.scale ?? defaultScale,
                 position: entry?.position.map { ($0.x, $0.y) }
                     ?? records[output.id]?.home
@@ -320,23 +340,87 @@ package final class OutputTopology {
         return desired
     }
 
+    /// The timing `output` runs at when asked for `requested`: its preferred
+    /// one when nothing is asked for or what is asked for cannot run, which
+    /// is reported once per configuration.
+    private func mode(for output: ConnectedOutput, requested: OutputMode?) -> OutputModeChoice {
+        switch Self.modeChoice(requested, on: output, current: records[output.id]?.attachment?.mode)
+        {
+        case .success(let choice):
+            modeFailures[output.id] = nil
+            return choice
+        case .failure(let failure):
+            if modeFailures[output.id] != failure {
+                modeFailures[output.id] = failure
+                NucleusLogger(subsystem: "configuration").error(
+                    "output \(output.name): \(failure); it runs at \(output.preferredMode)")
+            }
+            return .listed(output.preferredMode)
+        }
+    }
+
+    /// Why the output with `id` does not run the mode it is asked for, if it
+    /// does not.
+    package func modeFailure(of id: DisplayID) -> OutputModeFailure? {
+        modeFailures[id]
+    }
+
+    /// The timing `requested` names on `output`. With no refresh, the
+    /// highest listed at that size; with one, the listed refresh nearest it
+    /// within 1 Hz. A size or refresh not listed is generated with VESA CVT
+    /// when the request is custom, at 60 Hz if it names no refresh, unless
+    /// the custom timing `current` already runs matches it.
+    package static func modeChoice(
+        _ requested: OutputMode?, on output: ConnectedOutput, current: OutputModeChoice? = nil
+    ) -> Result<OutputModeChoice, OutputModeFailure> {
+        guard let requested else { return .success(.listed(output.preferredMode)) }
+        let sized = output.modes.filter {
+            $0.pixelWidth == requested.width && $0.pixelHeight == requested.height
+        }
+        if let refresh = requested.refresh {
+            let wanted = refresh * 1_000
+            if let nearest = sized.min(by: {
+                abs(Double($0.refreshMhz) - wanted) < abs(Double($1.refreshMhz) - wanted)
+            }), abs(Double(nearest.refreshMhz) - wanted) <= 1_000 {
+                return .success(.listed(nearest))
+            }
+        } else if let fastest = sized.max(by: { $0.refreshMhz < $1.refreshMhz }) {
+            return .success(.listed(fastest))
+        }
+        guard requested.custom == true else {
+            return .failure(.notListed(requested, listed: output.modes))
+        }
+        if case .custom(let running)? = current,
+            running.mode.pixelWidth == requested.width,
+            running.mode.pixelHeight == requested.height,
+            abs(Double(running.refreshMhz) - (requested.refresh ?? 60) * 1_000) <= 1_000
+        {
+            return .success(.custom(running))
+        }
+        guard
+            let timing = CVTTiming(
+                width: requested.width, height: requested.height,
+                refreshHz: requested.refresh ?? 60)
+        else { return .failure(.noTiming(requested)) }
+        return .success(.custom(timing))
+    }
+
     /// The state `output` takes under `want`. An output without a position
     /// joins the desktop to the right of what is shown.
     private func resolvedState(
         _ output: ConnectedOutput, _ want: Desired, previous: OutputState?
     ) -> OutputState {
         let position = want.position ?? server.layout.automaticPlacement()
-        var mode = DisplayMode()
-        mode.pixelWidth = output.pixelWidth
-        mode.pixelHeight = output.pixelHeight
-        mode.refreshMhz = output.refreshMhz
         return OutputState(
             id: output.id,
             name: output.name,
             make: output.make,
             model: output.model,
             serial: output.serial,
-            mode: mode,
+            mode: DisplayMode(want.mode.mode),
+            customMode: { if case .custom = want.mode { true } else { false } }(),
+            preferredMode: DisplayMode(output.preferredMode),
+            modes: output.modes.map(DisplayMode.init),
             physicalWidthMM: output.physicalWidthMM,
             physicalHeightMM: output.physicalHeightMM,
             color: colorState(output, profile: want.colorProfile),
@@ -390,6 +474,7 @@ package final class OutputTopology {
     private static func attachment(for state: OutputState, _ want: Desired) -> OutputAttachment {
         let rect = state.logicalRect
         return OutputAttachment(
+            mode: want.mode,
             logicalX: rect.x, logicalY: rect.y,
             logicalWidth: rect.width, logicalHeight: rect.height,
             fractionalScale: state.fractionalScale, adaptiveSync: want.adaptiveSync)
@@ -445,11 +530,10 @@ package final class OutputTopology {
         waylandRuntime.finishOutputRemoval(id)
     }
 
-    /// Whether the backend drives `new` on a different mode or pipeline than
-    /// `old`, which only a modeset changes.
+    /// Whether the backend drives `new` on a different pipeline than `old`,
+    /// which only a modeset changes. A changed mode is the attachment's.
     private static func pipelineChanged(_ old: ConnectedOutput, _ new: ConnectedOutput) -> Bool {
-        old.pixelWidth != new.pixelWidth || old.pixelHeight != new.pixelHeight
-            || old.refreshMhz != new.refreshMhz || old.crtcID != new.crtcID
+        old.crtcID != new.crtcID
             || old.primaryPlaneID != new.primaryPlaneID
             || old.cursorPlaneID != new.cursorPlaneID
     }
@@ -468,5 +552,36 @@ package final class OutputTopology {
             frameDemand.resumeForOutputs()
         }
         frameDemand.requestFrame(reason: .outputChange)
+    }
+}
+
+/// Why an output cannot run the mode it is asked for.
+package enum OutputModeFailure: Error, Equatable, Sendable, CustomStringConvertible {
+    /// The display lists no such timing, and the request is not custom.
+    case notListed(OutputMode, listed: [ConnectorMode])
+    /// No CVT timing fits the size and refresh.
+    case noTiming(OutputMode)
+
+    package var description: String {
+        switch self {
+        case .notListed(let mode, let listed):
+            "\(Self.name(mode)) is not a mode the display lists "
+                + "(\(listed.map(\.description).joined(separator: ", "))); "
+                + "set \"custom\": true to generate it"
+        case .noTiming(let mode):
+            "no CVT timing exists for \(Self.name(mode))"
+        }
+    }
+
+    private static func name(_ mode: OutputMode) -> String {
+        "\(mode.width)x\(mode.height)" + (mode.refresh.map { "@\($0)Hz" } ?? "")
+    }
+}
+
+extension DisplayMode {
+    init(_ mode: ConnectorMode) {
+        self.init(
+            pixelWidth: mode.pixelWidth, pixelHeight: mode.pixelHeight,
+            refreshMhz: mode.refreshMhz)
     }
 }

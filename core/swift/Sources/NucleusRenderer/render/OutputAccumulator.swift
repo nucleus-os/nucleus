@@ -146,6 +146,13 @@ struct AccumulatorState: Equatable {
 
     /// Convenience pass-throughs to the resize/invalidation state.
     var needsFullRedraw: Bool { state.needsFullRedraw }
+
+    /// Whether the accumulator already holds a `width`×`height` frame of
+    /// `range` colors, needing no reallocation and no full redraw.
+    func holds(width: Int32, height: Int32, range: ContentRange) -> Bool {
+        state.width == width && state.height == height && state.range == range
+            && !state.needsFullRedraw
+    }
     func markRedrawn() { state.markRedrawn() }
     func invalidate() {
         state.invalidate()
