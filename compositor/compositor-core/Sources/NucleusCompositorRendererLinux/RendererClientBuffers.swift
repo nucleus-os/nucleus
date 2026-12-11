@@ -23,7 +23,9 @@ extension DRMScanoutPresenter: RendererPresenter {
 
     package func clientBufferImported(_ buffer: ImportedClientBuffer, acquireFenceFD: Int32) {
         clientScanoutBuffers.removeValue(forKey: buffer.iosurfaceID)
-        guard !scanoutAllocation.crossesDevices, isOpaqueScanoutFormat(buffer.drmFormat) else {
+        guard !scanoutAllocation.crossesDevices,
+            let scanoutFormat = opaqueScanoutFormat(buffer.drmFormat)
+        else {
             if acquireFenceFD >= 0 { close(acquireFenceFD) }
             return
         }
@@ -32,7 +34,7 @@ extension DRMScanoutPresenter: RendererPresenter {
             fd: buffer.fd,
             width: buffer.width,
             height: buffer.height,
-            format: buffer.drmFormat,
+            format: scanoutFormat,
             modifier: buffer.modifier,
             planes: buffer.planes,
             acquireFenceFd: acquireFenceFD)

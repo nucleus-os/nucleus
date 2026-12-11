@@ -50,6 +50,8 @@ package struct FullscreenRootFacts: Sendable, Equatable {
     /// viewport source that crops it, or a buffer transform. A viewport
     /// destination only sets the surface's size, which the size checks cover.
     package var remapsBuffer: Bool
+    /// Whether the surface's opaque region covers it whole.
+    package var declaredOpaque: Bool
     package var hasAlphaModifier: Bool
     package var currentWidth: UInt32
     package var currentHeight: UInt32
@@ -61,6 +63,7 @@ package struct FullscreenRootFacts: Sendable, Equatable {
         layoutX: Double, layoutY: Double, layoutWidth: UInt32, layoutHeight: UInt32,
         animatedX: Double, animatedY: Double,
         remapsBuffer: Bool,
+        declaredOpaque: Bool = false,
         hasAlphaModifier: Bool = false,
         currentWidth: UInt32, currentHeight: UInt32,
         dmabuf: DmabufFacts?
@@ -74,6 +77,7 @@ package struct FullscreenRootFacts: Sendable, Equatable {
         self.animatedX = animatedX
         self.animatedY = animatedY
         self.remapsBuffer = remapsBuffer
+        self.declaredOpaque = declaredOpaque
         self.hasAlphaModifier = hasAlphaModifier
         self.currentWidth = currentWidth
         self.currentHeight = currentHeight
@@ -204,6 +208,10 @@ extension RouterHost {
                     width: dmabuf?.width ?? 0, height: dmabuf?.height ?? 0),
                 bufferScale: surface.bufferScale, bufferTransform: surface.bufferTransform,
                 viewportSource: surface.aux.viewportSource),
+            declaredOpaque: surface.opaqueRegion?.region.contains(
+                WlRect(
+                    x: 0, y: 0, width: Int32(surface.committedLogicalWidth.rounded(.up)),
+                    height: Int32(surface.committedLogicalHeight.rounded(.up)))) ?? false,
             hasAlphaModifier:
                 surface.aux.alphaMultiplier != .max,
             currentWidth: UInt32(surface.committedLogicalWidth.rounded()),

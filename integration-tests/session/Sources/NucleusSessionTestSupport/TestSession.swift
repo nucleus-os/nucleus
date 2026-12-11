@@ -303,10 +303,16 @@ package final class TestSession {
         case .unit(let own):
             problems += await own.stop()
         }
+        // The sandbox shares the machine's process namespace, so a process
+        // carrying the session's ID is killed only when it descends from this
+        // test; any other is reported and left alone.
         let survivors = Self.processes(ofSession: sessionID)
         if !survivors.isEmpty {
-            problems.append("session processes outlived it: \(survivors)")
-            for survivor in survivors { kill(survivor, SIGKILL) }
+            problems.append(
+                "session processes outlived it: \(survivors.map(Self.describe))")
+            for survivor in survivors where Self.descendsFromThisProcess(survivor) {
+                kill(survivor, SIGKILL)
+            }
         }
         if case .child = supervisor {
             do {
@@ -344,6 +350,43 @@ package final class TestSession {
             let found = environment.split(separator: 0).contains { Array($0) == marker }
             return found ? pid : nil
         }
+    }
+
+    /// Whether `processID` is a descendant of this test process.
+    static func descendsFromThisProcess(_ processID: pid_t) -> Bool {
+        var current = processID
+        for _ in 0..<64 {
+            guard current > 1, let parent = parentProcessID(of: current) else { return false }
+            if parent == getpid() { return true }
+            current = parent
+        }
+        return false
+    }
+
+    /// The parent of `processID`, from `/proc/<pid>/stat`.
+    private static func parentProcessID(of processID: pid_t) -> pid_t? {
+        guard
+            let stat = try? String(contentsOfFile: "/proc/\(processID)/stat", encoding: .utf8),
+            let close = stat.lastIndex(of: ")")
+        else { return nil }
+        // After the command's closing parenthesis: state, then the parent.
+        let fields = stat[stat.index(after: close)...].split(separator: " ")
+        return fields.count > 1 ? pid_t(fields[1]) : nil
+    }
+
+    /// `pid (command) parent N: arguments`, for a report.
+    static func describe(_ processID: pid_t) -> String {
+        let command =
+            (try? String(contentsOfFile: "/proc/\(processID)/comm", encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "?"
+        let arguments =
+            (FileManager.default.contents(atPath: "/proc/\(processID)/cmdline")
+                .map {
+                    String(decoding: $0, as: UTF8.self).replacingOccurrences(of: "\0", with: " ")
+                })
+            ?? ""
+        let parent = parentProcessID(of: processID).map(String.init) ?? "?"
+        return "\(processID) (\(command)) parent \(parent): \(arguments.prefix(160))"
     }
 
     // MARK: Clients and observation

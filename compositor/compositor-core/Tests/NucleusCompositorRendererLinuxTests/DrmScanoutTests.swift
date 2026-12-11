@@ -132,20 +132,37 @@ import Testing
                 primaryPlaneFormats: Self.planeFormats()) == .blocked(.surfaceSizeMismatch),
             "block-dmabuf-size")
 
-        // Non-opaque format (ARGB) blocks.
+        // A buffer with alpha blocks unless its surface declares itself
+        // wholly opaque; then it scans out as its alpha-free twin, which the
+        // plane must accept.
         var argb = Self.surface()
         argb.dmabuf = ScanoutDmabufInfo(
-            format: drmFormatABGR2101010, modifier: 0x100, width: 1920, height: 1080)
+            format: drmFormatARGB8888, modifier: 0x100, width: 1920, height: 1080)
         #expect(
             evaluateDirectScanout(
                 candidate: Self.candidate(), surface: argb,
                 primaryPlaneFormats: Self.planeFormats()) == .blocked(.formatNotOpaque),
             "block-not-opaque")
-        // The 2101010 X-variants are opaque.
+        argb.declaredOpaque = true
         #expect(
-            isOpaqueScanoutFormat(drmFormatXRGB2101010)
-                && isOpaqueScanoutFormat(drmFormatXBGR2101010)
-                && !isOpaqueScanoutFormat(drmFormatABGR2101010), "opaque-format-set")
+            evaluateDirectScanout(
+                candidate: Self.candidate(), surface: argb,
+                primaryPlaneFormats: Self.planeFormats()) == .eligible,
+            "opaque-argb-scans-out")
+        var abgr10 = argb
+        abgr10.dmabuf?.format = drmFormatABGR2101010
+        #expect(
+            evaluateDirectScanout(
+                candidate: Self.candidate(), surface: abgr10,
+                primaryPlaneFormats: Self.planeFormats()) == .blocked(.modifierUnsupported),
+            "opaque-twin-needs-plane-support")
+        var unknown = argb
+        unknown.dmabuf?.format = drmFormatNV12ForTest
+        #expect(
+            evaluateDirectScanout(
+                candidate: Self.candidate(), surface: unknown,
+                primaryPlaneFormats: Self.planeFormats()) == .blocked(.formatNotOpaque),
+            "no-alpha-free-twin")
 
         // Modifier unsupported by the primary plane.
         var unsupported = Self.surface()
@@ -158,3 +175,6 @@ import Testing
             "block-modifier")
     }
 }
+
+/// NV12 ('N','V','1','2'): a format with no alpha-free RGB twin.
+private let drmFormatNV12ForTest: UInt32 = 0x3231_564E

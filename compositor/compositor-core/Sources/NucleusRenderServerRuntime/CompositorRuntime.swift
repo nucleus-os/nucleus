@@ -801,6 +801,7 @@ final class CompositorRuntime {
             let surface: ScanoutSurfaceInfo? = root.map { r in
                 ScanoutSurfaceInfo(
                     remapsBuffer: r.remapsBuffer,
+                    declaredOpaque: r.declaredOpaque,
                     hasAlphaModifier: r.hasAlphaModifier,
                     currentWidth: r.currentWidth, currentHeight: r.currentHeight,
                     dmabuf: r.dmabuf.map {

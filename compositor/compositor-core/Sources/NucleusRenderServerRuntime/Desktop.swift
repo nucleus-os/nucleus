@@ -183,6 +183,10 @@ package final class Desktop<Backend: OutputBackend> {
                 work()
             }
         }
+        // A frame that committed nothing flips nothing, so no event follows
+        // it to re-collect demand: an output the tree still animates is armed
+        // again here, before the loop decides how long to wait.
+        frameDemand.sync()
         return submitted
     }
 

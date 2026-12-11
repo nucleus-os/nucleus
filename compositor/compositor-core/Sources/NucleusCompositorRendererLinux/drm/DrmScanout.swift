@@ -16,11 +16,21 @@ private func scanoutFourcc(_ a: UInt8, _ b: UInt8, _ c: UInt8, _ d: UInt8) -> UI
 let drmFormatXRGB2101010 = scanoutFourcc(0x58, 0x52, 0x33, 0x30)  // 'X','R','3','0'
 let drmFormatXBGR2101010 = scanoutFourcc(0x58, 0x42, 0x33, 0x30)  // 'X','B','3','0'
 
-/// Opaque scanout formats (alpha-free), eligible for direct scanout. Mirrors
-/// `isOpaqueScanoutFormat`.
-func isOpaqueScanoutFormat(_ format: UInt32) -> Bool {
-    format == drmFormatXRGB8888 || format == drmFormatXBGR8888 || format == drmFormatXRGB2101010
-        || format == drmFormatXBGR2101010
+let drmFormatABGR8888 = scanoutFourcc(0x41, 0x42, 0x32, 0x34)  // 'A','B','2','4'
+let drmFormatARGB2101010 = scanoutFourcc(0x41, 0x52, 0x33, 0x30)  // 'A','R','3','0'
+
+/// The alpha-free format with `format`'s memory layout, which a plane scans
+/// out ignoring the alpha bits: the format itself when it has none, nil when
+/// it has no such twin. A buffer with alpha scans out as its twin only while
+/// its surface declares itself wholly opaque.
+func opaqueScanoutFormat(_ format: UInt32) -> UInt32? {
+    switch format {
+    case drmFormatXRGB8888, drmFormatARGB8888: drmFormatXRGB8888
+    case drmFormatXBGR8888, drmFormatABGR8888: drmFormatXBGR8888
+    case drmFormatXRGB2101010, drmFormatARGB2101010: drmFormatXRGB2101010
+    case drmFormatXBGR2101010, drmFormatABGR2101010: drmFormatXBGR2101010
+    default: nil
+    }
 }
 
 // MARK: - Compositor block-reason gate
@@ -133,6 +143,9 @@ package struct ScanoutDmabufInfo: Sendable, Equatable {
 /// feeds these each frame).
 package struct ScanoutSurfaceInfo: Sendable, Equatable {
     package var remapsBuffer = false
+    /// Whether the surface's opaque region covers it whole, so a buffer with
+    /// alpha may scan out ignoring it.
+    package var declaredOpaque = false
     package var hasAlphaModifier = false
     package var currentWidth: UInt32 = 0
     package var currentHeight: UInt32 = 0
@@ -140,12 +153,14 @@ package struct ScanoutSurfaceInfo: Sendable, Equatable {
 
     package init(
         remapsBuffer: Bool = false,
+        declaredOpaque: Bool = false,
         hasAlphaModifier: Bool = false,
         currentWidth: UInt32 = 0,
         currentHeight: UInt32 = 0,
         dmabuf: ScanoutDmabufInfo? = nil
     ) {
         self.remapsBuffer = remapsBuffer
+        self.declaredOpaque = declaredOpaque
         self.hasAlphaModifier = hasAlphaModifier
         self.currentWidth = currentWidth
         self.currentHeight = currentHeight
@@ -244,9 +259,11 @@ func evaluateDirectScanout(
         return .blocked(.surfaceSizeMismatch)
     }
 
-    if !isOpaqueScanoutFormat(attrs.format) { return .blocked(.formatNotOpaque) }
+    guard let scanoutFormat = opaqueScanoutFormat(attrs.format),
+        scanoutFormat == attrs.format || surface.declaredOpaque
+    else { return .blocked(.formatNotOpaque) }
 
-    if !primaryPlaneFormats.supportsFormatModifier(attrs.format, attrs.modifier) {
+    if !primaryPlaneFormats.supportsFormatModifier(scanoutFormat, attrs.modifier) {
         return .blocked(.modifierUnsupported)
     }
 
