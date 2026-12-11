@@ -70,7 +70,7 @@ import Testing
         layer.model.properties.clip = RenderClip(
             rect: (10, 10, 30, 20), radii: (4, 4, 4, 4),
             antiAlias: true, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
-        let rc = layerClipRect(layer, M44.identity)!
+        let rc = layerClipRect(layer, layer.model.properties.bounds, M44.identity)!
         #expect(
             Self.approxD(rc.rect.x, 10) && Self.approxD(rc.rect.y, 10)
                 && Self.approxD(rc.rect.width, 30) && Self.approxD(rc.rect.height, 20),
@@ -87,7 +87,7 @@ import Testing
         layer.model.properties.clip = RenderClip(
             rect: (50, 50, 100, 100), radii: (0, 0, 0, 0),
             antiAlias: false, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
-        let acc = accumulateClip(parent, layer, M44.identity)
+        let acc = accumulateClip(parent, layer, layer.model.properties.bounds, M44.identity)
         let r = clipRect(acc)!
         #expect(
             Self.approxD(r.x, 50) && Self.approxD(r.y, 50) && Self.approxD(r.width, 50)
@@ -101,7 +101,9 @@ import Testing
         disjoint.model.properties.clip = RenderClip(
             rect: (500, 500, 50, 50), radii: (0, 0, 0, 0),
             antiAlias: false, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
-        if case .empty = accumulateClip(parent, disjoint, M44.identity) {
+        if case .empty = accumulateClip(
+            parent, disjoint, disjoint.model.properties.bounds, M44.identity)
+        {
             #expect(true, "accumulate-empty")
         } else {
             #expect(Bool(false), "accumulate-empty")

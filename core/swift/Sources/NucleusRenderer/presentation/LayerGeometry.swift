@@ -38,17 +38,77 @@ enum ClipState {
     case empty
 }
 
-/// Layer-local → world transform. Reads through `effective*` getters so
-/// in-flight animation overrides drive the world matrix. Mirrors
-/// `layerLocalMatrix`.
-func layerLocalMatrix(_ layer: Layer) -> M44 {
-    let bounds = layer.effectiveBounds()
-    return ComposeHelpers.localCompositionMatrix(
-        position: layer.effectivePosition(),
-        anchorPoint: layer.effectiveAnchorPoint(),
-        transform: layer.composedTransform(),
-        width: bounds.w,
-        height: bounds.h)
+/// The bounds a layer's sublayers resolve their resizing against: the bounds
+/// the producer authored and the bounds the layer presents in this frame.
+struct ParentFrame {
+    var model: Bounds
+    var presented: Bounds
+}
+
+/// A layer's geometry in one frame: its presented bounds and its local →
+/// parent matrix, with its resizing resolved against its parent's frame.
+struct ResolvedLayerGeometry {
+    var bounds: Bounds
+    var localMatrix: M44
+}
+
+/// Resolve `layer`'s geometry for this frame. Its own presented values come
+/// through the `effective*` getters, so in-flight animations drive them; its
+/// resizing then follows `parent`'s presented bounds. A layer without a
+/// parent frame (a root) keeps its own geometry.
+func resolveLayerGeometry(_ layer: Layer, in parent: ParentFrame?) -> ResolvedLayerGeometry {
+    var bounds = layer.effectiveBounds()
+    var position = layer.effectivePosition()
+    let anchor = layer.effectiveAnchorPoint()
+    switch (layer.model.properties.resizing, parent) {
+    case (.scalesToFill, let parent?):
+        let sx = bounds.w > 0 ? parent.presented.w / bounds.w : 1
+        let sy = bounds.h > 0 ? parent.presented.h / bounds.h : 1
+        return ResolvedLayerGeometry(bounds: bounds, localMatrix: M44.scale(sx, sy, 1))
+    case (.autoresizing(let mask), let parent?):
+        let x = autoresize(
+            start: position.x - anchor.x * bounds.w, length: bounds.w,
+            parentModel: parent.model.w, parentPresented: parent.presented.w,
+            leading: mask.contains(.flexibleLeftMargin), size: mask.contains(.flexibleWidth),
+            trailing: mask.contains(.flexibleRightMargin))
+        let y = autoresize(
+            start: position.y - anchor.y * bounds.h, length: bounds.h,
+            parentModel: parent.model.h, parentPresented: parent.presented.h,
+            leading: mask.contains(.flexibleTopMargin), size: mask.contains(.flexibleHeight),
+            trailing: mask.contains(.flexibleBottomMargin))
+        bounds = Bounds(w: x.length, h: y.length)
+        position = Point2D(x: x.start + anchor.x * x.length, y: y.start + anchor.y * y.length)
+    case (.none, _), (.scalesToFill, nil), (.autoresizing, nil):
+        break
+    }
+    return ResolvedLayerGeometry(
+        bounds: bounds,
+        localMatrix: ComposeHelpers.localCompositionMatrix(
+            position: position,
+            anchorPoint: anchor,
+            transform: layer.composedTransform(),
+            width: bounds.w,
+            height: bounds.h))
+}
+
+/// One axis of autoresizing: the parent's change in length is shared among
+/// the flexible parts (leading margin, length, trailing margin) in proportion
+/// to their current lengths, or equally when those sum to zero or less.
+private func autoresize(
+    start: Float, length: Float, parentModel: Float, parentPresented: Float,
+    leading: Bool, size: Bool, trailing: Bool
+) -> (start: Float, length: Float) {
+    let delta = parentPresented - parentModel
+    let flexible = [leading, size, trailing]
+    let count = flexible.filter { $0 }.count
+    guard delta != 0, count > 0 else { return (start, length) }
+    let parts = [start, length, parentModel - start - length]
+    let total = zip(flexible, parts).reduce(Float(0)) { $0 + ($1.0 ? $1.1 : 0) }
+    func share(_ index: Int) -> Float {
+        guard flexible[index] else { return 0 }
+        return total > 0 ? delta * parts[index] / total : delta / Float(count)
+    }
+    return (start + share(0), max(0, length + share(1)))
 }
 
 /// The matrix children compose against: the layer's own world matrix, shifted
@@ -95,14 +155,14 @@ func rectIntersectionArea(_ a: LogicalRect, _ b: LogicalRect) -> Double {
     return (right - left) * (bottom - top)
 }
 
-/// World-space rounded clip of a layer's own clip, if set. Mirrors
-/// `layerClipRect`.
-func layerClipRect(_ layer: Layer, _ worldMatrix: M44) -> RoundedClip? {
+/// World-space rounded clip of a layer's own clip, if set, fitted to the
+/// layer's presented `bounds`. Mirrors `layerClipRect`.
+func layerClipRect(_ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44) -> RoundedClip? {
     guard
         let clip = ComposeHelpers.scaledClipForBounds(
             clip: layer.model.properties.clip,
             modelBounds: layer.model.properties.bounds,
-            effectiveBounds: layer.effectiveBounds())
+            effectiveBounds: bounds)
     else { return nil }
     let clipMatrix = worldMatrix.concat(M44.from3x3(clip.transform))
     let mapped = clipMatrix.mapRect(clip.rect.0, clip.rect.1, clip.rect.2, clip.rect.3)
@@ -116,8 +176,10 @@ func layerClipRect(_ layer: Layer, _ worldMatrix: M44) -> RoundedClip? {
 /// Fold `layer`'s local clip into the inherited parent clip. An empty result
 /// propagates. The tighter (innermost) rounded clip's radii win. Mirrors
 /// `accumulateClip`.
-func accumulateClip(_ parentClip: ClipState, _ layer: Layer, _ worldMatrix: M44) -> ClipState {
-    let localClip = layerClipRect(layer, worldMatrix)
+func accumulateClip(
+    _ parentClip: ClipState, _ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44
+) -> ClipState {
+    let localClip = layerClipRect(layer, bounds, worldMatrix)
     switch parentClip {
     case .empty:
         return .empty

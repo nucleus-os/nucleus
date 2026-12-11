@@ -35,7 +35,7 @@ import Testing
         let input = lowerLayerInput(
             layerId: 1, layer: layer, parentMatrix: M44.identity,
             parentOpacity: 0.8, parentClip: .none,
-            layerOpacity: layer.effectiveOpacity())!
+            parentFrame: nil, layerOpacity: layer.effectiveOpacity())!
         #expect(
             Self.approxD(input.layerRect.x, 10) && Self.approxD(input.layerRect.y, 20),
             "input-rect-origin")
@@ -51,7 +51,8 @@ import Testing
         #expect(
             lowerLayerInput(
                 layerId: 1, layer: layer, parentMatrix: M44.identity,
-                parentOpacity: 1, parentClip: .empty, layerOpacity: 1) == nil, "input-clipped-nil")
+                parentOpacity: 1, parentClip: .empty, parentFrame: nil, layerOpacity: 1) == nil,
+            "input-clipped-nil")
     }
 
     @Test func remoteHostInlineResolution() {
@@ -59,7 +60,7 @@ import Testing
         layer.model.properties.bounds = Bounds(w: 100, h: 100)
         let input = lowerLayerInput(
             layerId: 5, layer: layer, parentMatrix: M44.identity,
-            parentOpacity: 1, parentClip: .none, layerOpacity: 1)!
+            parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1)!
         let geom = HostedContextGeometry(
             rootLayerId: 77, sourceRect: RenderRect(x: 0, y: 0, w: 100, h: 100))
         guard
@@ -95,7 +96,7 @@ import Testing
         rh.model.properties.bounds = Bounds(w: 100, h: 100)
         let rhInput = lowerLayerInput(
             layerId: 5, layer: rh, parentMatrix: M44.identity,
-            parentOpacity: 1, parentClip: .none, layerOpacity: 1)!
+            parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1)!
         let hosted = RemoteHostDamageInput(
             hostContextId: ContextID(raw: 9),
             geometry: HostedContextGeometry(
@@ -107,14 +108,14 @@ import Testing
         let dock = Self.dockLayer()
         let dockInput = lowerLayerInput(
             layerId: 1, layer: dock, parentMatrix: M44.identity,
-            parentOpacity: 1, parentClip: .none, layerOpacity: 1)!
+            parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1)!
         let dockFacts = lowerLayerDamageFacts(Self.target(), dockInput, remoteHost: nil)
         #expect(dockFacts.nativeLayer != nil && dockFacts.descendChildren, "facts-native")
 
         let generic = Layer(id: 2, kind: .container)
         let gInput = lowerLayerInput(
             layerId: 2, layer: generic, parentMatrix: M44.identity,
-            parentOpacity: 1, parentClip: .none, layerOpacity: 1)!
+            parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1)!
         let gFacts = lowerLayerDamageFacts(Self.target(), gInput, remoteHost: nil)
         #expect(gFacts.nativeLayer == nil && gFacts.external == nil, "facts-none")
     }
@@ -125,7 +126,7 @@ import Testing
         layer.presentation.content = .external(IOSurfaceID(raw: 5))
         let input = lowerLayerInput(
             layerId: 3, layer: layer, parentMatrix: M44.identity,
-            parentOpacity: 1, parentClip: .none, layerOpacity: 1)!
+            parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1)!
         let fact = lowerExternalDamageFact(Self.target(), input)!
         if case .compositorExternal = fact.source {
             #expect(true, "external-source")
@@ -138,7 +139,8 @@ import Testing
                 Self.target(),
                 lowerLayerInput(
                     layerId: 4, layer: Layer(id: 4, kind: .container), parentMatrix: M44.identity,
-                    parentOpacity: 1, parentClip: .none, layerOpacity: 1)!) == nil, "external-none")
+                    parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1)!)
+                == nil, "external-none")
     }
 
     @Test func nativeTrackingGateByRole() {
@@ -153,7 +155,7 @@ import Testing
         let dock = Self.dockLayer()
         let input = lowerLayerInput(
             layerId: 1, layer: dock, parentMatrix: M44.identity,
-            parentOpacity: 1, parentClip: .none, layerOpacity: 1)!
+            parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1)!
         let sigA = nativeLayerVisualSignature(input.layer, input.combinedOpacity)
         let sigA2 = nativeLayerVisualSignature(input.layer, input.combinedOpacity)
         #expect(sigA == sigA2, "sig-stable")

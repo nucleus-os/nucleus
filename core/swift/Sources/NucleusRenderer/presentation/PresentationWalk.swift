@@ -42,7 +42,7 @@ enum PresentationWalk {
                 } ?? tree.roots(for: rootContext)
             for rootId in entryRoots {
                 walk(
-                    tree, rootId, .identity, 1.0, .none, [], target, plan,
+                    tree, rootId, .identity, 1.0, .none, nil, [], target, plan,
                     &contextStack, lockContexts
                 )
             }
@@ -58,6 +58,7 @@ enum PresentationWalk {
         _ parentMatrix: M44,
         _ parentOpacity: Float,
         _ parentClip: ClipState,
+        _ parentFrame: ParentFrame?,
         _ vibrancyStack: [UInt64],
         _ target: RenderTarget,
         _ plan: FramePlan,
@@ -69,13 +70,15 @@ enum PresentationWalk {
         guard
             let input = lowerLayerInput(
                 layerId: layerId, layer: layer, parentMatrix: parentMatrix,
-                parentOpacity: parentOpacity, parentClip: parentClip, layerOpacity: layerOpacity
+                parentOpacity: parentOpacity, parentClip: parentClip,
+                parentFrame: parentFrame, layerOpacity: layerOpacity
             )
         else { return }
+        let frame = ParentFrame(model: layer.model.properties.bounds, presented: input.bounds)
 
         if case .remoteHost(let targetContextId) = layer.kind {
             expandRemoteHost(
-                tree, host: input, targetContextId: targetContextId,
+                tree, host: input, frame: frame, targetContextId: targetContextId,
                 vibrancyStack: vibrancyStack, target: target, plan: plan,
                 contextStack: &contextStack, lockContexts: lockContexts)
             return
@@ -142,14 +145,15 @@ enum PresentationWalk {
         let childMatrix = layerContentMatrix(input.worldMatrix, layer)
         for childId in layer.children {
             walk(
-                tree, childId, childMatrix, input.combinedOpacity, input.clip, childStack, target,
-                plan, &contextStack, lockContexts)
+                tree, childId, childMatrix, input.combinedOpacity, input.clip, frame, childStack,
+                target, plan, &contextStack, lockContexts)
         }
     }
 
     private static func expandRemoteHost(
         _ tree: LayerTree,
         host input: LayerInput,
+        frame: ParentFrame,
         targetContextId: ContextID,
         vibrancyStack: [UInt64],
         target: RenderTarget,
@@ -171,7 +175,7 @@ enum PresentationWalk {
         for rootId in roots {
             walk(
                 tree, rootId, input.worldMatrix, input.combinedOpacity,
-                input.clip, vibrancyStack, target, plan, &contextStack, lockContexts)
+                input.clip, frame, vibrancyStack, target, plan, &contextStack, lockContexts)
         }
     }
 

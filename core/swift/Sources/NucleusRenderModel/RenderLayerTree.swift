@@ -10,6 +10,8 @@ package enum LayerId: Equatable, Sendable {
 }
 
 package typealias LayerRole = NucleusTypes.LayerRole
+package typealias LayerResizing = NucleusTypes.LayerResizing
+package typealias AutoresizingMask = NucleusTypes.AutoresizingMask
 
 // MARK: - Damage
 

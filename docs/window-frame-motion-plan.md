@@ -1,6 +1,6 @@
 # Window frame motion plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 1 is complete; Phase 2 is next.
 
 ## Invariant
 
@@ -37,30 +37,34 @@ changed it.
 
 ## Phase 1: Layers that follow their parent
 
-The render model gains a layer's resizing behavior, evaluated by the
-presentation walk from its parent's presented bounds at every frame:
+Complete. A layer's `resizing` (`LayerResizing` in NucleusTypes, set through
+`LayerPropertyUpdate.resizing`) is resolved by the presentation walk from its
+parent's presented bounds at every frame, the way `CALayer`/`NSView`
+autoresizing and content scaling follow a layer's bounds:
 
-- **Autoresizing**, as `CALayer`/`NSView` autoresizing masks: per axis, which
-  of the leading margin, the size, and the trailing margin are flexible. The
-  layer's model frame is authored against its parent's model bounds; each
-  frame the walk resolves it against the parent's presented bounds. A
-  window's content viewport keeps fixed chrome insets with a flexible size;
-  its titlebar keeps fixed top, left, and right margins and a fixed height.
-- **Scaling to the parent**: the layer keeps its own model bounds, and the
-  walk scales it and its sublayers from the top-left by the parent's
-  presented size over the layer's own size. A client's surface tree and a
-  resize snapshot scale this way, so a buffer of any size fills the eased
-  viewport and rests at identity when its size matches the frame.
+- **`.autoresizing(mask)`**: per axis, the leading margin, the size, and the
+  trailing margin that `AutoresizingMask` marks flexible share the parent's
+  change from its model bounds in proportion to their lengths. A window's
+  content viewport keeps fixed chrome insets with a flexible size; its
+  titlebar keeps fixed margins and height with a flexible width.
+- **`.scalesToFill`**: the layer keeps its own bounds, and the walk scales it
+  and its sublayers from the parent's top-left corner so they cover the
+  parent's presented bounds. A client's surface tree and a resize snapshot
+  scale this way, so a buffer of any size fills the eased viewport and rests
+  unscaled when its size matches the frame.
 
-Resolved geometry feeds everything that reads a layer's presented geometry:
-the draw, clips (whose radii stay in points), backdrops, damage, capture
-extents, and the compositor's presented-frame reads. Model values are
-untouched; resizing is presentation, never an animation.
+The resolved bounds and matrix feed the draw, clips (whose radii stay in
+points), backdrops, damage, and footprints through the walk's `LayerInput`.
+Model values are untouched; resizing is presentation, never an animation. A
+root, which has no parent frame, keeps its own geometry.
 
-Gate: render-model tests show an autoresizing layer and a scaling layer at the
-exact resolved frame at every sampled time of their parent's spring, including
-a spring retargeted mid-flight; a GPU pixel test draws a window whose root
-alone springs and matches a still scene built at the resolved values.
+Gate evidence: `LayerResizingTests` (renderer) checks a viewport, a scaled
+buffer of another size, a titlebar, and a control pinned to the top-right
+corner against the root's presented frame at every 120 Hz frame of a spring
+and of a spring retargeted mid-flight; the gpu-headless lane's
+`gpuHeadless_aWindowWhoseRootAloneSpringsMatchesItsResolvedStillScene`
+renders a window whose root alone springs and matches, pixel for pixel, a
+still scene built at the resolved values.
 
 ## Phase 2: The answering commit applies with its frame
 

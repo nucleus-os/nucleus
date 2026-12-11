@@ -14,6 +14,8 @@ public typealias LayerKind = NucleusTypes.LayerKind
 public typealias LayerRole = NucleusTypes.LayerRole
 public typealias ActionPolicy = NucleusTypes.ActionPolicy
 public typealias ForegroundVibrancyMode = NucleusTypes.ForegroundVibrancyMode
+public typealias AutoresizingMask = NucleusTypes.AutoresizingMask
+public typealias LayerResizing = NucleusTypes.LayerResizing
 
 public struct LayerDescriptor: Sendable, Equatable {
     public var kind: LayerKind
@@ -148,6 +150,9 @@ public struct LayerPropertyUpdate: Sendable, Equatable {
     public var bounds: GeometrySize?
     public var anchorPoint: GeometryPoint?
     public var scrollOffset: GeometryPoint?
+    /// How the layer follows its superlayer's presented bounds. A layer
+    /// starts with `.none`.
+    public var resizing: LayerResizing?
     public var transform: GeometryTransform?
     public var clip: ClipMutation?
     public var cornerRadii: CornerRadii?
@@ -179,6 +184,7 @@ public struct LayerPropertyUpdate: Sendable, Equatable {
         bounds: GeometrySize? = nil,
         anchorPoint: GeometryPoint? = nil,
         scrollOffset: GeometryPoint? = nil,
+        resizing: LayerResizing? = nil,
         transform: GeometryTransform? = nil,
         clip: ClipMutation? = nil,
         cornerRadii: CornerRadii? = nil,
@@ -203,6 +209,7 @@ public struct LayerPropertyUpdate: Sendable, Equatable {
         self.bounds = bounds
         self.anchorPoint = anchorPoint
         self.scrollOffset = scrollOffset
+        self.resizing = resizing
         self.transform = transform
         self.clip = clip
         self.cornerRadii = cornerRadii

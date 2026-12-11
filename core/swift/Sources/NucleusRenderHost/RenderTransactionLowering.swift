@@ -334,6 +334,7 @@ package enum RenderTransactionLowering {
             update.scrollOffset = NucleusRenderModel.Point2D(
                 x: renderFloat(scroll.x), y: renderFloat(scroll.y))
         }
+        update.resizing = p.resizing
         update.foregroundVibrancy = p.foregroundVibrancy
         if let radii = p.cornerRadii {
             update.cornerRadii = (radii.tl, radii.tr, radii.br, radii.bl)

@@ -37,6 +37,7 @@ struct RemoteHostDamageInput {
 struct LayerInput {
     var layerId: UInt64
     var layer: Layer
+    /// The layer's presented bounds, its resizing resolved.
     var bounds: Bounds
     var parentMatrix: M44
     var worldMatrix: M44
@@ -55,11 +56,13 @@ func lowerLayerInput(
     parentMatrix: M44,
     parentOpacity: Float,
     parentClip: ClipState,
+    parentFrame: ParentFrame?,
     layerOpacity: Float
 ) -> LayerInput? {
-    let bounds = layer.effectiveBounds()
-    let worldMatrix = parentMatrix.concat(layerLocalMatrix(layer))
-    let clip = accumulateClip(parentClip, layer, worldMatrix)
+    let geometry = resolveLayerGeometry(layer, in: parentFrame)
+    let bounds = geometry.bounds
+    let worldMatrix = parentMatrix.concat(geometry.localMatrix)
+    let clip = accumulateClip(parentClip, layer, bounds, worldMatrix)
     if case .empty = clip { return nil }
     let layerRect = mappedLogicalRect(worldMatrix, bounds)
     return LayerInput(

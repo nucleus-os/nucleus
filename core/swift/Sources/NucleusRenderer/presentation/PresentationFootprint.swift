@@ -109,22 +109,6 @@ func layerVisualOutset(_ layer: Layer?, _ decorationSlot: DecorationFootprintSlo
     return outset
 }
 
-/// The world-logical rect of a layer's *model* (not effective) geometry under a
-/// parent matrix. Mirrors `stableLayerModelLogicalRect`.
-func stableLayerModelLogicalRect(_ parentMatrix: M44, _ layer: Layer) -> LogicalRect {
-    let bounds = layer.model.properties.bounds
-    let modelMatrix = parentMatrix.concat(
-        ComposeHelpers.localCompositionMatrix(
-            position: layer.model.properties.position,
-            anchorPoint: layer.model.properties.anchorPoint,
-            transform: layer.model.properties.transform,
-            width: bounds.w, height: bounds.h))
-    let mapped = modelMatrix.mapRect(0, 0, bounds.w, bounds.h)
-    return LogicalRect(
-        x: Double(mapped.x), y: Double(mapped.y),
-        width: Double(mapped.w), height: Double(mapped.h))
-}
-
 /// Project a logical rect into a composition-plan rect. Mirrors
 /// `planRectFromLogicalRect`.
 func planRectFromLogicalRect(_ target: RenderTarget, _ rect: LogicalRect) -> PlanRect {

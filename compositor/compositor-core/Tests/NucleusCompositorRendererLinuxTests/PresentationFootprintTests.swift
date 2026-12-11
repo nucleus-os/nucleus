@@ -85,15 +85,4 @@ import Testing
             Self.target(), LogicalRect(x: 10, y: 20, width: 30, height: 40))
         #expect(pr == PlanRect(x: 20, y: 40, w: 60, h: 80), "plan-rect")
     }
-
-    @Test func stableModelRectMapping() {
-        var layer = Layer(id: 9, kind: .container)
-        layer.model.properties.position = Point2D(x: 10, y: 20)
-        layer.model.properties.bounds = Bounds(w: 100, h: 50)
-        let r = stableLayerModelLogicalRect(M44.identity, layer)
-        #expect(
-            Self.approxD(r.x, 10) && Self.approxD(r.y, 20) && Self.approxD(r.width, 100)
-                && Self.approxD(r.height, 50),
-            "stable-model-rect")
-    }
 }

@@ -89,6 +89,9 @@ package struct ModelProperties: Equatable, Sendable {
     package var clip: RenderClip?
     package var bounds = Bounds()
     package var scrollOffset = Point2D()
+    /// How the layer follows its parent's presented bounds; the presentation
+    /// walk resolves it at every frame.
+    package var resizing: LayerResizing = .none
 
     package init(
         position: Point2D = Point2D(),
@@ -97,7 +100,8 @@ package struct ModelProperties: Equatable, Sendable {
         opacity: Float = 1.0,
         clip: RenderClip? = nil,
         bounds: Bounds = Bounds(),
-        scrollOffset: Point2D = Point2D()
+        scrollOffset: Point2D = Point2D(),
+        resizing: LayerResizing = .none
     ) {
         self.position = position
         self.anchorPoint = anchorPoint
@@ -106,6 +110,7 @@ package struct ModelProperties: Equatable, Sendable {
         self.clip = clip
         self.bounds = bounds
         self.scrollOffset = scrollOffset
+        self.resizing = resizing
     }
 }
 

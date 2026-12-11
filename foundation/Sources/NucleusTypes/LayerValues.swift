@@ -20,6 +20,52 @@ public enum LayerKind: Swift.Sendable {
     case host
 }
 
+/// The parts of a layer's frame that stretch along each axis when its
+/// superlayer's presented bounds differ from the bounds the layer was laid out
+/// against, as `NSView.AutoresizingMask` describes. A change in the
+/// superlayer's width is shared among the flexible parts of the horizontal axis
+/// in proportion to their current lengths, or equally when they are all zero,
+/// and likewise for its height. An axis with no flexible part keeps the
+/// layer's frame.
+public struct AutoresizingMask: Swift.OptionSet, Swift.Sendable {
+    public let rawValue: Swift.UInt8
+
+    public init(rawValue: Swift.UInt8) { self.rawValue = rawValue }
+
+    /// The distance from the superlayer's left edge stretches.
+    public static let flexibleLeftMargin = AutoresizingMask(rawValue: 1 << 0)
+    /// The layer's width stretches.
+    public static let flexibleWidth = AutoresizingMask(rawValue: 1 << 1)
+    /// The distance from the superlayer's right edge stretches.
+    public static let flexibleRightMargin = AutoresizingMask(rawValue: 1 << 2)
+    /// The distance from the superlayer's top edge stretches.
+    public static let flexibleTopMargin = AutoresizingMask(rawValue: 1 << 3)
+    /// The layer's height stretches.
+    public static let flexibleHeight = AutoresizingMask(rawValue: 1 << 4)
+    /// The distance from the superlayer's bottom edge stretches.
+    public static let flexibleBottomMargin = AutoresizingMask(rawValue: 1 << 5)
+}
+
+/// How a layer's geometry follows its superlayer while the superlayer's
+/// presented bounds differ from its model bounds, as they do while its frame
+/// animates. The renderer resolves it at every frame from the superlayer's
+/// presented bounds, so the layer cannot drift from its superlayer. Resizing
+/// is presentation: it never changes the layer's model values and is never
+/// itself animated.
+public enum LayerResizing: Swift.Equatable, Swift.Sendable {
+    /// The layer keeps its own geometry.
+    case none
+    /// The layer's frame, authored against its superlayer's model bounds, is
+    /// resolved against the superlayer's presented bounds with the mask's
+    /// flexible parts.
+    case autoresizing(NucleusTypes.AutoresizingMask)
+    /// The layer and its sublayers scale from the superlayer's top-left corner
+    /// so that the layer's bounds cover the superlayer's presented bounds. The
+    /// layer's position, anchor point, and transform do not apply. A layer
+    /// whose bounds match the superlayer's presented bounds draws unscaled.
+    case scalesToFill
+}
+
 /// Raw values are the dense indices used by `RenderImplicitActionTable`.
 public enum LayerRole: Swift.UInt8, Swift.Sendable {
     case generic = 0
