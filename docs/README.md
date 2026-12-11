@@ -45,15 +45,6 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Session testing
-
-The desktop is tested as it ships, on kernel KMS and input devices, before
-the color work it will verify. Recordings take every frame an output
-presents, so the tests judge motion frame by frame.
-
-1. Phase 9 of the [native session testing plan](native-session-testing-plan.md):
-   the recorded contract.
-
 ### Color
 
 Apple-tier color on desktop monitors builds on the compositor's output
@@ -283,6 +274,10 @@ deferred Linux product delivery:
 - The [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md)
   is complete; its rules live in the
   [runtime architecture](nucleus-runtime-architecture.md#toolchains-and-artifacts).
+- The [native session testing plan](native-session-testing-plan.md) is
+  complete; its rules live in the
+  [runtime architecture](nucleus-runtime-architecture.md#session-testing) and
+  [CI architecture](ci-architecture.md#session-testing).
 
 ## Deferred product plans
 

@@ -42,7 +42,7 @@ Gate: the new regression tests and the complete compositor test graph pass.
 
 Status: deferred until Phase 2 is complete.
 
-The seat tier of the [native session testing plan](native-session-testing-plan.md)
+The [seat tier of session testing](nucleus-runtime-architecture.md#session-testing)
 owns physical DRM and session qualification, and the KMS tier owns what vkms
 models. Other plans that need a hardware session check (the daily-driver
 shell, screen recording, and Linux package qualification) add their scenarios

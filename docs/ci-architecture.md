@@ -66,6 +66,27 @@ SDK publication and the samples' builds against each SDK version are paused
 until Phase 7 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md);
 every sweep still assembles and checks the SDK release.
 
+## Session testing
+
+The desktop's tests fall in the three tiers of the
+[runtime architecture](nucleus-runtime-architecture.md#session-testing):
+
+- **Fixture** tests run the desktop in-process over the virtual output
+  backend in every Linux lane, hosted runners included. They stay the bulk of
+  the suite: a behavior's test belongs here when the fixture can reach it.
+- **KMS** tests run `session-kms` and the `gpu-drm` lane where a GPU render
+  node is, since the renderer's device contract needs
+  `VK_EXT_physical_device_drm`, which hosted runners' lavapipe lacks. A
+  behavior gets a KMS test when only the executables, DRM commits, PRIME,
+  libinput, or supervision reach it.
+- **Seat** tests run `session-seat` only on a developer's machine, at its
+  own request, for what vkms cannot model: real scanout and planes, VRR,
+  HDR links, hotplug, VT switching, and pacing at the display's own
+  resolution and refresh.
+
+A defect that escapes to a session gets a test in the lowest tier that
+reproduces it, written to fail with the defect put back.
+
 ## Actions cache
 
 The repository's Actions cache, 10 GB evicted least recently used, holds

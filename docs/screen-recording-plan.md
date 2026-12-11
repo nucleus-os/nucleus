@@ -152,9 +152,9 @@ dropped consumers, and produces timestamp-correct media.
 
 Exercise protected-content policy, consumer crashes, revocation, and long
 recordings in hosted CI. Multi-output capture, direct-scanout transitions,
-hotplug, and suspend on physical hardware run as seat-tier scenarios of the
-[native session testing plan](native-session-testing-plan.md), which owns
-physical DRM and session qualification.
+hotplug, and suspend on physical hardware run as
+[seat-tier](nucleus-runtime-architecture.md#session-testing) session tests,
+where physical DRM and session qualification belong.
 
 The first copies a recording takes after the GPU sat idle cost 30 to 50 ms
 of GPU time at 4K, against 0.7 ms once it is busy: a system trace shows the

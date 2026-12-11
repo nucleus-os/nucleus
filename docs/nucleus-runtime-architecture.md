@@ -504,6 +504,138 @@ GBM backend `dri_gbm.so`) is not part of the graph. Every toolchain path (Meson
 cross/native files included) derives from one constant; no checked-in file
 restates it.
 
+## Session testing
+
+The desktop is tested as it ships. A session test starts `nucleus session`
+with the executables the runtime assembles, drives a kernel KMS device and
+libinput devices through the kernel, and observes the session only through
+interfaces the product serves anyway: the control socket, Wayland capture,
+presentation feedback, and system traces. Every session test is a Swift test
+in a Collider lane, under the sandbox and keys every test runs under. There is
+no test-only build, protocol, or hook inside the compositor.
+
+| Tier | Runs | Proves |
+|---|---|---|
+| Fixture | The desktop in-process over the virtual output backend, in virtual time | Protocol, scene, transaction, and motion behavior, deterministically |
+| KMS | `nucleus session` on vkms connectors, rendering on the GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and flip timing, PRIME, libinput, and the pixels the display controller scans out |
+| Seat | `nucleus session` on the machine's own connectors and `seat0`, from a VT | Real scanout and planes, VRR, HDR links, hotplug, VT switching, and pacing at the display's own resolution and refresh |
+
+[CI architecture](ci-architecture.md#session-testing) says which tier a test
+belongs in and where each runs.
+
+### Devices and seats
+
+A session names its display device, render device, and seat
+(`--display-device`, `--render-device`, `--seat`), or discovers them: the
+display device, its own GPU, and `seat0`. The renderer always opens the GPU's
+render node; the presenter owns the display device's primary node. When the
+two differ, each output's frame renders in the GPU's own tiled image and is
+copied once into a linear DMA-BUF in host-cached system memory, which the
+display device imports through PRIME and commits behind the copy's sync file.
+A display device that cannot import it fails bring-up naming both devices.
+Off `seat0`, devices open through libseat's `noop` backend and libinput binds
+the named seat.
+
+`tools/session-testing/install` sets a machine up once, as root, and
+`collider setup --install` runs it:
+
+- `nucleus-vkms@N.service` builds the configfs vkms device `nucleus-test-N`
+  with N connectors, each with a writeback connector, and stopping it removes
+  the device. A polkit rule lets the developer start and stop that template
+  and nothing else, since configfs makes every item root-owned.
+- `72-nucleus-test-seat.rules` puts vkms cards and `nucleus-test-*` input
+  devices on `seat-nucleus-test` and takes back the `seat` and
+  `master-of-seat` tags systemd adds, so logind makes no seat of it and no
+  greeter or desktop on `seat0` opens its devices. The first process to open
+  the vkms card becomes DRM master without a logind session.
+- `nucleus-test-session@.service` runs the seat tier's session as the user on
+  a VT with `PAMName=login`, from a directory only the user can write.
+
+A lane that needs a piece the installation lacks, or an installation older
+than `tools/session-testing`, fails naming it.
+
+### The harness
+
+`NucleusSessionTestSupport`'s `TestSession` owns a session's life:
+
+- **Start.** Build the display device and the test's uinput keyboard and
+  pointer before the session starts, since a sandboxed lane hears no udev
+  announcement of a device added later. Start `nucleus session` with a
+  private runtime directory, home, and state root, and wait for the
+  `shellReady` milestone.
+- **Stop.** Whether the test body returns or throws, send the supervisor
+  SIGTERM, then require that nothing the session started survives and remove
+  its display and input devices. A survivor or a remaining device fails the
+  test. The harness signals only processes it started, directly or through
+  their descendants, and never its parent, the user manager, or anything
+  above them; a match it did not start fails the test naming it.
+- **Input devices.** Every test device is removed before sending anything
+  unless udev recorded it on the seat it was made for, and no test keyboard
+  carries a key the machine acts on outside a session: SysRq, power, sleep,
+  wake-up, screen lock, or suspend. A seat-tier device exists only while the
+  test session is active and checks before each event that the session's VT
+  is in front; when it is not, it removes itself unsent and the test fails.
+- **Seat tier.** Collider matches the seat lane only by its exact name and
+  runs it only after the user confirms at the terminal or passes
+  `--interrupt-desktop`; a confirmation at the terminal makes the run
+  attended, which checks needing the user's hands require. Afterwards it
+  stops any remaining test session and activates the session that was in
+  front, even when a test died.
+- **Tiers.** Each test or suite declares `.kmsTier` or `.seatTier`; one that
+  declares neither runs on both. The seat tier measures through frame
+  reports only, since a capture at 4K stalls the compositor; checks that read
+  pixels run on the KMS tier, at 1024×768.
+- **Failure output.** The session's log and the last `frames` report.
+
+### Observation
+
+Tests read the control socket's `windows`, `frames`, `watch`, and `capture`
+requests (see [session and configuration](#session-and-configuration)), as
+`nucleus msg` does. A `watch` event for a model change carries the
+presentation that showed it, so a test captures the frame showing it. A
+`capture` is `composited`, the frame the output composes next, or
+`writeback`, what the display controller scans out of the next frame with
+plane offload included. vkms composes a writeback on the CPU in about 150 ms
+and holds the display's commits meanwhile, so tests capture settled frames
+through writeback and judge motion through frame reports and recordings.
+
+Motion is judged frame by frame. A recording copies every frame an output
+presents, and `MotionJudge` checks each between a motion's start and settle
+presentations: the content is present with its tab bar along its bottom
+edge, every moving edge is at one spring's progress, progress never falls
+back, and frame numbers run without a gap. A failing tile keeps its
+recording under the temporary directory's `nucleus-session-recordings`: the
+frames, a timeline naming each failing frame's problems, a contact sheet, and
+an `ffmpeg` video.
+
+### System traces
+
+`collider test LANE --trace` and `collider run --trace` record a Perfetto
+system trace under `.nucleus/traces`; a traced lane never reuses a passing
+record. `tools/system-tracing/install` sets the machine up once, as root:
+Perfetto's services, the developer's access to the consumer socket and
+tracefs's `trace_marker`, and `traced_perf` from Perfetto's pinned release.
+
+- **Markers.** With `NUCLEUS_TRACE_MARKERS=1`, the `Trace` facade's zones,
+  integer plots, messages, and frame ranges become atrace markers in
+  `trace_marker`, at one atomic load each when off, and Skia's trace points
+  reach them through the Graphite bridge's `SkEventTracer`. No Perfetto SDK,
+  producer thread, or shared memory enters a Nucleus process.
+- **Kernel.** Scheduling, DRM vblank, dma-fence, and CPU frequency and idle
+  events, on the same clock.
+- **GPU work.** `Trace.interval` records a finished interval, such as a
+  composite pass ending at its render fence's kernel signal time and lasting
+  the GPU time Graphite measured, as a marker of Nucleus's own. Collider,
+  finishing the trace, turns each into a slice on its process's track on the
+  trace's boot clock, places those slices ahead of the recorded packets since
+  the trace processor sorts within a sliding window, and drops the markers.
+- **GPU state.** On an NVIDIA GPU, the clocks, performance state,
+  utilization, power, temperature, and clock-event reasons of the GPU the
+  traced work renders on, every 20 ms through `nvidia-smi`, as counter
+  tracks.
+- **Call stacks.** `traced_perf` samples the session's processes and its
+  clients at 1 kHz of CPU time, kernel frames included.
+
 ## Verification boundary
 
 Agent-runnable verification uses the installed `collider` command, whose

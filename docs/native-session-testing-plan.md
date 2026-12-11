@@ -1,6 +1,8 @@
 # Native session testing plan
 
-Status: active. Phases 1 through 8 are complete; Phase 9 is next.
+Status: complete. Its rules live in
+[the runtime architecture](nucleus-runtime-architecture.md#session-testing)
+and [CI architecture](ci-architecture.md#session-testing).
 
 ## Invariant
 
@@ -503,8 +505,10 @@ up across motion is open in the
 
 ## Phase 9: Record the contract
 
-The tiers, the harness's lifecycle rules, and the observation interfaces move
-into [the runtime architecture](nucleus-runtime-architecture.md). The
-compositor-testing guidance goes into [CI architecture](ci-architecture.md):
-which tier a new behavior's test belongs in, and that an escape gets a test in
-the lowest tier that reproduces it. This plan is then complete.
+Complete. The tiers, device and seat selection, the test-seat installation,
+the harness's lifecycle and safety rules, observation, frame-by-frame motion
+judging, and system traces live in
+[the runtime architecture](nucleus-runtime-architecture.md#session-testing).
+Which tier a test belongs in, where each tier runs, and that an escape gets a
+test in the lowest tier that reproduces it live in
+[CI architecture](ci-architecture.md#session-testing).
