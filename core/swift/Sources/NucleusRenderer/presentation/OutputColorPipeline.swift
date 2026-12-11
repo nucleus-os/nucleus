@@ -147,7 +147,7 @@ struct FinalPassParameters: Hashable {
         case .sRGB:
             encoded = converted.map(ColorMath.encodeSRGB)
         case .gamma(let exponent):
-            encoded = converted.map { pow($0, 1 / exponent) }
+            encoded = converted.map { ColorMath.power($0, 1 / exponent) }
         case .perceptualQuantizer(let white):
             encoded = converted.map { ColorMath.encodePQ($0 * white / 10_000) }
         case .hybridLogGamma(let white):
@@ -314,25 +314,32 @@ enum ColorMath {
     static func decodeSRGB(_ value: Float) -> Float {
         let magnitude = abs(value)
         let linear =
-            magnitude <= 0.04045 ? magnitude / 12.92 : pow((magnitude + 0.055) / 1.055, 2.4)
+            magnitude <= 0.04045 ? magnitude / 12.92 : power((magnitude + 0.055) / 1.055, 2.4)
         return value < 0 ? -linear : linear
     }
 
     static func encodeSRGB(_ value: Float) -> Float {
-        value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
+        value <= 0.0031308 ? value * 12.92 : 1.055 * power(value, 1 / 2.4) - 0.055
     }
 
     static func encodePQ(_ value: Float) -> Float {
         let (m1, m2): (Float, Float) = (0.1593017578125, 78.84375)
         let (c1, c2, c3): (Float, Float, Float) = (0.8359375, 18.8515625, 18.6875)
-        let power = pow(max(value, 0), m1)
-        return pow((c1 + c2 * power) / (1 + c3 * power), m2)
+        let raised = power(max(value, 0), m1)
+        return power((c1 + c2 * raised) / (1 + c3 * raised), m2)
     }
 
     static func encodeHLG(_ value: Float) -> Float {
         let (a, b, c): (Float, Float, Float) = (0.17883277, 0.28466892, 0.55991073)
         let scene = max(value, 0)
-        return scene <= 1 / 12 ? (3 * scene).squareRoot() : a * log(12 * scene - b) + c
+        return scene <= 1 / 12
+            ? (3 * scene).squareRoot() : a * Float(log(Double(12 * scene - b))) + c
+    }
+
+    /// `base` raised to `exponent`, through `Double`: the `Float` overloads
+    /// are not on every platform's C library.
+    static func power(_ base: Float, _ exponent: Float) -> Float {
+        Float(pow(Double(base), Double(exponent)))
     }
 
     /// `lut` at `value`, interpolated tetrahedrally.
