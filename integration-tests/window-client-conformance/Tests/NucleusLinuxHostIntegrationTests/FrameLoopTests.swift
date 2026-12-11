@@ -11,10 +11,11 @@ import Testing
 @Suite(.serialized)
 struct FrameLoopTests {
     /// A pass that draws nothing new flips nothing, so no event follows it.
-    /// While the tree still animates, the pass leaves an output armed, or the
-    /// loop sleeps through the animation and it ends only when something
-    /// unrelated wakes it, as a spring's invisible last steps did at 120 Hz.
-    /// The renderer decides what is new, so this runs on a render node.
+    /// The loop arms every output from state before it sleeps, so while the
+    /// tree still animates its wait ends by the next refresh; otherwise it
+    /// sleeps through the animation, which ends only when something unrelated
+    /// wakes it, as a spring's invisible last steps did at 120 Hz. The
+    /// renderer decides what is new, so this runs on a render node.
     @Test func gpuDRM_anAnimationThatDrawsNothingNewKeepsTheLoopAwakeUntilItEnds() throws {
         guard let variable = unsafe getenv("NUCLEUS_TEST_DRM_RENDER_NODE"),
             case let node = unsafe String(cString: variable), !node.isEmpty
@@ -64,14 +65,16 @@ struct FrameLoopTests {
                         mass: 1, stiffness: 676, damping: 52)),
                 completionToken: CompletionToken(raw: token), beginTimePending: true))
 
-        // The runtime's loop: collect demand after the turn's events, compose
-        // what is due, then sleep until the earliest deadline or flip.
+        // The runtime's loop: compose what is due, arm every output from
+        // state, then sleep until the earliest deadline or flip, which must
+        // come by the next refresh while the tree animates.
+        let refreshNs: UInt64 = 1_000_000_000 / 120
         let limit = Self.nowNs() + 3_000_000_000
         while !completed {
             desktop.backend.advanceToMonotonicNow()
-            desktop.collectFrameDemand()
             desktop.renderDueOutputs()
             if completed { break }
+            desktop.armFrames()
             guard
                 let next = [desktop.nextTickNs(), desktop.backend.nextFlipNs()]
                     .compactMap({ $0 }).min()
@@ -82,6 +85,10 @@ struct FrameLoopTests {
                 return
             }
             let now = Self.nowNs()
+            #expect(
+                next <= now + refreshNs + 1_000_000,
+                "the loop would sleep \((next - min(next, now)) / 1_000_000) ms with the tree animating"
+            )
             guard now < limit else {
                 Issue.record("the animation did not end within 3 s")
                 return

@@ -526,9 +526,6 @@ package final class WaylandRouterRuntime {
         for windowID in transactions.takeAbandonedContent(nowNs: nowNs) {
             if let window = server.window(id: windowID) { feeder.contentLanded(window) }
         }
-        if let deadline = transactions.nextDeadlineNs {
-            for display in server.layout.displays { display.wake(atNanoseconds: deadline) }
-        }
         feeder.flush()
     }
 

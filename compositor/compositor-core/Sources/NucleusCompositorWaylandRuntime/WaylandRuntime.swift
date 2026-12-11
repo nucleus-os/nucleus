@@ -279,6 +279,13 @@ package final class WaylandRuntime {
         host.runtime.compositor.serviceContentUpdates(nowNs: nowNs)
     }
 
+    /// Arm every output for the latches content and layout state want: each
+    /// queued content update's, and the waiting layout transactions'
+    /// timeouts.
+    package func armLatches() {
+        host.runtime.compositor.armLatches()
+    }
+
     /// When a surface no output shows next releases a content update, nil
     /// when none waits.
     package func nextContentDeadlineNs() -> UInt64? {

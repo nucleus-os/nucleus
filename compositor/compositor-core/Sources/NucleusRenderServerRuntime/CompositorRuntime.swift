@@ -429,6 +429,11 @@ final class CompositorRuntime {
             }
             renderZone.end()
 
+            // Arm every output from what this turn's events and frames left:
+            // a frame that committed nothing flips nothing, so no event would
+            // follow it to ask for the next one.
+            desktop.armFrames()
+
             // Block up to the earliest output's repaint deadline. A real event (a page-flip
             // completion, a client request, input) arrives on its fd and preempts this bound, so
             // it is a ceiling, not a fixed cadence.
@@ -492,10 +497,8 @@ final class CompositorRuntime {
             desktop.wayland.flushClients()
             processDueLinuxReactorSources()
 
-            // Post-drain: always dispatch libseat after the reactor batch, then
-            // re-collect frame demand for the turn.
+            // Post-drain: always dispatch libseat after the reactor batch.
             desktop.wayland.dispatchSeat()
-            desktop.collectFrameDemand()
             // Changes made outside client dispatch (input, control actions,
             // motion) reach observers on the turn that made them.
             desktop.server.drainChanges()

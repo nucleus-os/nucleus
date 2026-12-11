@@ -41,7 +41,7 @@ struct DesktopObservationTests {
         // A change waits for the frame that shows it, which the window's
         // mapping has asked for, as the session's loop collects each turn.
         fixture.desktop.server.drainChanges()
-        fixture.desktop.collectFrameDemand()
+        fixture.desktop.armFrames()
         #expect(!observation.takeEvents().contains { $0.kind == .windowMapped })
 
         try #require(fixture.presentFrame())

@@ -1,6 +1,6 @@
 # Window frame motion plan
 
-Status: active. Phases 1 and 2 are complete; Phase 3 is next.
+Status: active. Phases 1 to 3 are complete; Phase 4 is next.
 
 ## Invariant
 
@@ -24,11 +24,6 @@ changed it.
   animations disagreeing: the texture that snapped while the shadow eased
   (f21481bc), the doubled texture, the frozen resize (bf48f2a6), and the flash
   of kitty's content at its end position as a tile begins.
-- **Edge-triggered frame demand.** Outputs are asked for frames when events
-  arrive. A frame that changed nothing on screen produced no event, so a
-  motion's last spring steps slept until an unrelated commit, up to half a
-  second; `renderDueOutputs` now re-syncs demand after rendering (630f18ee),
-  which treats the symptom.
 
 ## Phase 1: Layers that follow their parent
 
@@ -85,16 +80,23 @@ gpu-drm lane and the KMS tier.
 
 ## Phase 3: Frame demand from state
 
-Each turn of the compositor's loop, after dispatch and before it chooses how
-long to wait, arms every output's clock from state: animations running in the
-retained store for that output, a tree revision the output has not presented,
-updates and transactions ready to latch, and the nearest deadline. Event sites
-and the post-render sync stop collecting demand; a one-shot request (input,
-damage) is a flag in that state.
+Complete. Each turn of the compositor's loop, after it composes what is due
+and before it chooses how long to sleep, `Desktop.armFrames()` arms every
+output's clock from state: the retained store animating or holding a
+revision some output has not presented, each queued content update's latch
+(a held layout answer once its transaction can apply, a FIFO barrier's next
+latch, a timestamp's aimed frame), and the waiting layout transactions'
+timeouts. Commits, transactions, latches, and frames no longer arm clocks
+for what they leave waiting, and the post-render sync is gone. One-shot
+requests (input, damage, a new transaction's first latch) stay flags in the
+clocks.
 
-Gate: the loop tests keep an animation that draws nothing new awake without
-the post-render sync, and after any turn with the store animating the loop's
-wait ends by the output's next refresh.
+Gate evidence: the gpu-drm lane's
+`gpuDRM_anAnimationThatDrawsNothingNewKeepsTheLoopAwakeUntilItEnds` runs the
+runtime's order (compose, arm, sleep) and requires every wait while the tree
+animates to end by the next refresh; it fails with the store's arming
+removed. The compositor, timing, motion, and kitty suites pass on the
+gpu-drm and gpu-headless lanes and the KMS tier.
 
 ## Phase 4: The window scene on one frame
 

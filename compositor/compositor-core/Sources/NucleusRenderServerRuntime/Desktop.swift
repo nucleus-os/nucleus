@@ -111,10 +111,16 @@ package final class Desktop<Backend: OutputBackend> {
         return outputs.adoptConfiguration(configuredOutputs)
     }
 
-    /// Arm every output while the tree animates or holds values an output
-    /// has not presented. The loop calls this after each turn's events.
-    package func collectFrameDemand() {
-        frameDemand.sync()
+    /// Arm every output's clock from state: the tree animating or holding
+    /// values an output has not presented, content updates and layout
+    /// transactions waiting for a latch, and their deadlines. One-shot
+    /// requests (input, damage) are already flags in the clocks. The loop
+    /// calls this before it chooses how long to sleep, so a turn that leaves
+    /// the tree animating wakes by the next refresh whatever its events and
+    /// frames did.
+    package func armFrames() {
+        frameDemand.armAnimations()
+        wayland.armLatches()
     }
 
     /// When the next output's frame is composed: the earliest repaint
@@ -183,10 +189,6 @@ package final class Desktop<Backend: OutputBackend> {
                 work()
             }
         }
-        // A frame that committed nothing flips nothing, so no event follows
-        // it to re-collect demand: an output the tree still animates is armed
-        // again here, before the loop decides how long to wait.
-        frameDemand.sync()
         return submitted
     }
 

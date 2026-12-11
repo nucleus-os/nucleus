@@ -262,13 +262,13 @@ final class RouterWindowDriver {
             && target.y + Double(target.height) == frame.y + Double(frame.height)
         transactions.add(entry)
         // The latch that applies the transaction comes at the next frame of
-        // each output the window covers; a waiting one at its timeout too.
+        // each output the window covers; a waiting one's timeout arms every
+        // output from the transactions' state.
         for display in server.layout.displays
         where intersects(target, display.logicalRect)
             || intersects(frame, display.logicalRect)
         {
             display.requestRedraw(.surfaceDamage)
-            if resizes, let deadlineNs { display.wake(atNanoseconds: deadlineNs) }
         }
     }
 

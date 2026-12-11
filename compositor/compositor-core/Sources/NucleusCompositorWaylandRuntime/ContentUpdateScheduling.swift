@@ -119,13 +119,25 @@ extension WlCompositor {
         return surface.contentQueue.contains { layoutAnswer($0, of: surface) != nil }
     }
 
-    /// Follows `surface` until its queue empties and its barrier clears, and
-    /// arms the latch it waits for.
+    /// Follows `surface` until its queue empties and its barrier clears; the
+    /// loop arms the latch it waits for before it next sleeps.
     func trackTimedSurface(_ surface: WlSurface) {
         if !timedSurfaces.contains(where: { $0.value === surface }) {
             timedSurfaces.append(WeakReference(surface))
         }
-        scheduleContentLatch(for: surface)
+    }
+
+    /// Arms every output for the latches content and layout state want: each
+    /// queued update's, and the waiting transactions' timeouts. The loop calls
+    /// this before it chooses how long to sleep, so nothing that wants a latch
+    /// depends on the event that produced it arming one.
+    func armLatches() {
+        for surface in liveTimedSurfaces() where !surface.contentQueue.isEmpty {
+            armLatch(for: surface)
+        }
+        if let deadline = model.transactions.nextDeadlineNs {
+            for display in model.server.layout.displays { display.wake(atNanoseconds: deadline) }
+        }
     }
 
     /// Before the scene publishes at a latch: every queued update ready at
@@ -187,26 +199,21 @@ extension WlCompositor {
         timedSurfaces.compactMap(\.value)
     }
 
-    /// Stops following surfaces with nothing queued and no barrier, and arms
-    /// the latch each remaining queue waits for.
+    /// Stops following surfaces with nothing queued and no barrier.
     private func settleTimedSurfaces() {
         timedSurfaces.removeAll { reference in
             guard let surface = reference.value else { return true }
             return surface.contentQueue.isEmpty && surface.fifoBarrierSetNs == nil
-        }
-        for surface in liveTimedSurfaces() where !surface.contentQueue.isEmpty {
-            scheduleContentLatch(for: surface)
         }
     }
 
     /// Arms the outputs showing `surface` for the latch its queue's head
     /// waits for: the next one, to clear its barrier, or the first whose
     /// frame aims at its timestamp.
-    private func scheduleContentLatch(for surface: WlSurface) {
+    private func armLatch(for surface: WlSurface) {
         guard let head = surface.contentQueue.first else { return }
         // A held answer waits for the latch that applies its transaction: the
-        // next one once every window of it has answered, or the timeout's,
-        // which the latch arms.
+        // next one once every window of it has answered, or the timeout's.
         if let answer = layoutAnswer(head, of: surface) {
             if model.transactions.appliesHeldAnswer(
                 answer.window, ackedSerial: answer.ackedSerial, x11Size: answer.x11Size,

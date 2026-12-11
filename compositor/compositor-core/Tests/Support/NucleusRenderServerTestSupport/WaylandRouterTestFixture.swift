@@ -106,7 +106,7 @@ package final class WaylandRouterTestFixture {
         var composed: Set<UInt64> = []
         var submitted = false
         while true {
-            desktop.collectFrameDemand()
+            desktop.armFrames()
             let eligible = candidates.subtracting(composed)
             if !composed.isEmpty, desktop.backend.nextFlipNs(outputIDs: composed) == nil {
                 return submitted
@@ -130,7 +130,7 @@ package final class WaylandRouterTestFixture {
     package func run(untilNanoseconds nanoseconds: UInt64) {
         while true {
             desktop.wayland.serviceContentUpdates(nowNs: desktop.backend.nowNs)
-            desktop.collectFrameDemand()
+            desktop.armFrames()
             let next = [
                 desktop.nextTickNs(), desktop.backend.nextFlipNs(),
                 desktop.wayland.nextContentDeadlineNs(),
@@ -154,7 +154,7 @@ package final class WaylandRouterTestFixture {
     package func serveFrames() -> Bool {
         desktop.backend.advanceToMonotonicNow()
         desktop.wayland.serviceContentUpdates(nowNs: desktop.backend.nowNs)
-        desktop.collectFrameDemand()
+        desktop.armFrames()
         return desktop.renderDueOutputs()
     }
 

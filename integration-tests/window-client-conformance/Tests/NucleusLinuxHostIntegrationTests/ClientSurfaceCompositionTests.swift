@@ -131,7 +131,7 @@ struct ClientSurfaceCompositionTests {
         }
         client.pump(fixture)
         let display = try #require(fixture.desktop.server.layout.display(id: Self.outputID))
-        fixture.desktop.collectFrameDemand()
+        fixture.desktop.armFrames()
         #expect(display.clock.isIdle)
         // The window's first frames include first-use pipeline compiles,
         // which render-concurrency Phase 7 moves off the frame's path; the

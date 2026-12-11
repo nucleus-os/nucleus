@@ -56,7 +56,7 @@ package final class DisplayFrameDemand {
     /// Ask every output for a frame while the tree animates, and until each
     /// has presented the tree's latest values, so an animation that completes
     /// on one output's frame reaches the others.
-    func sync() {
+    func armAnimations() {
         guard server.outputAvailability == .available,
             store.hasActiveAnimations || store.presentDirty
         else { return }

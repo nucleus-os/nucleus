@@ -230,6 +230,12 @@ private final class TimingScene {
         return client.drainEvents()
     }
 
+    /// The loop's arming before it sleeps: every output is armed for the
+    /// latches queued content wants.
+    func armLatches() {
+        graph.host.runtime.compositor.armLatches()
+    }
+
     /// The next refresh after the clock on the outputs' grid.
     var nextRefresh: UInt64 { clock + Self.refreshNs }
 }
@@ -258,6 +264,7 @@ struct PresentationTimingTests {
         #expect(surface.contentQueue.count == 1)
         // The update waiting arms the output showing the surface, so the
         // latch that clears the barrier comes.
+        scene.armLatches()
         #expect(scene.server.layout.display(id: TimingScene.leftOutput)?.clock.hasDemand == true)
         #expect(scene.server.layout.display(id: TimingScene.rightOutput)?.clock.hasDemand == false)
 
@@ -373,6 +380,7 @@ struct PresentationTimingTests {
         #expect(surface.bufferScale == 1)
         // The output showing the surface wakes for the frame that aims at
         // the timestamp, not before it.
+        scene.armLatches()
         let clock = try #require(scene.server.layout.display(id: TimingScene.leftOutput)?.clock)
         let wake = try #require(clock.timerNs)
         let aimed = clock.target(composingNoEarlierThan: wake)

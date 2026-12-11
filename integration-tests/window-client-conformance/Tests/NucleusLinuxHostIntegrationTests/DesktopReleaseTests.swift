@@ -55,7 +55,7 @@ struct DesktopReleaseTests {
             window.pump(fixture)
 
             // Compose the client's frame and leave its flip pending.
-            fixture.desktop.collectFrameDemand()
+            fixture.desktop.armFrames()
             let deadline = try #require(fixture.desktop.nextTickNs())
             fixture.backend.advance(toNanoseconds: deadline)
             try #require(fixture.desktop.renderDueOutputs())
