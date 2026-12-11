@@ -1,6 +1,7 @@
 # Skia and CEF upstream convergence plan
 
-Status: active; Phase 1 is complete and Phase 2 is in progress.
+Status: complete. Its rules live in the
+[runtime architecture](nucleus-runtime-architecture.md#toolchains-and-artifacts).
 
 ## Invariant
 
@@ -169,8 +170,7 @@ verification passes.
 
 ## Phase 2 — CEF from its official builds
 
-Status: active. Implemented; protected-main verification and the first
-successful `collider build cef` remain.
+Status: complete.
 
 Nucleus builds no Chromium. `cef/distribution.json` pins CEF
 `158.0.7+g8900448+chromium-158.0.8127.108`: the CEF and Chromium commits its
@@ -180,9 +180,8 @@ component acquires each archive on the host by SHA-256 and checks that its
 README names both commits. It packages Linux in the Linux role's host bubblewrap
 sandbox: SwiftShader removed, `libcef.so` stripped of debug
 information and checked against the declared host libraries, and an external
-consumer linked for the target. `cef/distribution.json` still lists Linux
-arm64; this phase removes that entry, and the `cef/entrypoint.sh` container
-entrypoint goes with the native builder. On macOS the host removes SwiftShader from the
+consumer linked for the target. Linux arm64 and the `cef/entrypoint.sh`
+container entrypoint are gone. On macOS the host removes SwiftShader from the
 framework, then links and runs the consumer. Windows joins with the
 [Windows Vulkan app host](windows-vulkan-app-host-plan.md).
 
@@ -195,6 +194,7 @@ Chromium source materialization plan, and the six `nucleus-os` forks
 qualification, deferred until the engine adopts CEF, and states that web content
 is limited to open codecs.
 
-Gate: every target's distribution acquires, packages, and validates from the
-pinned digests; the external CEF consumer links on both targets; and
-protected-main verification passes.
+Gate evidence: `collider build cef.linux-x86_64` and
+`collider build cef.macos-arm64` acquire, package, and validate each
+distribution from its pinned digest. The external consumer links on Linux
+and links and runs on macOS. Protected-main CI passes.
