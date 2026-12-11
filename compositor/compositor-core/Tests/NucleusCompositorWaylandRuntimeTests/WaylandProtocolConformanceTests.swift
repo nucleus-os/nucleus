@@ -215,6 +215,7 @@ struct WaylandProtocolConformanceTests {
             "ext_data_control_manager_v1": 1,
             "ext_idle_notifier_v1": 2,
             "ext_session_lock_manager_v1": 1,
+            "ext_foreign_toplevel_list_v1": 1,
             "ext_workspace_manager_v1": 1,
             "org_kde_kwin_blur_manager": 1,
             "zwlr_foreign_toplevel_manager_v1": 3,

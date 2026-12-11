@@ -60,6 +60,9 @@ package final class WaylandRouterRuntime {
     let screencopy: ScreencopyManager
     /// Copies of outputs' frames, delivered with their presentations.
     let frameCopies: FrameCopyScheduler
+    /// The read-only window list, whose handles name toplevels to other
+    /// protocols.
+    let toplevelList: ExtForeignToplevelList
     /// Offers direct-scanout candidates their output's scanout tranche.
     let dmabuf: ZwpLinuxDmabuf
     private let gamma: ZwlrGammaControlManager
@@ -134,6 +137,7 @@ package final class WaylandRouterRuntime {
         // Taskbar / window-list projection of the Swift window model.
         let foreignToplevel = ZwlrForeignToplevelManager(
             compositor: compositor, server: server)
+        let toplevelList = ExtForeignToplevelList(server: server)
         // Workspace / virtual-desktop pager projection of the Spaces model.
         let extWorkspace = ExtWorkspaceManager(
             compositor: compositor, server: server)
@@ -349,6 +353,13 @@ package final class WaylandRouterRuntime {
                 },
                 installed: { _, projection, _ in projection.start() }))
         router.addGlobal(
+            ExtForeignToplevelListV1Server.global(
+                implementation: toplevelList,
+                owner: { list, handle in
+                    ExtForeignToplevelListClient(resource: handle, list: list)
+                },
+                installed: { _, projection, _ in projection.start() }))
+        router.addGlobal(
             ExtWorkspaceManagerV1Server.global(
                 implementation: extWorkspace,
                 owner: { manager, handle in
@@ -409,6 +420,7 @@ package final class WaylandRouterRuntime {
         self.tablet = tablet
         self.screencopy = screencopy
         self.frameCopies = frameCopies
+        self.toplevelList = toplevelList
         self.dmabuf = dmabuf
         self.gamma = gamma
         self.pointerConstraints = pointerConstraints

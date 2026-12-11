@@ -114,6 +114,19 @@ extension ZwlrForeignToplevelManager {
 }
 
 @MainActor
+extension ExtForeignToplevelList {
+    func register(in router: NucleusWaylandRouter) {
+        router.addGlobal(
+            ExtForeignToplevelListV1Server.global(
+                implementation: self,
+                owner: { list, handle in
+                    ExtForeignToplevelListClient(resource: handle, list: list)
+                },
+                installed: { _, projection, _ in projection.start() }))
+    }
+}
+
+@MainActor
 extension ScreencopyManager {
     func register(in router: NucleusWaylandRouter) {
         router.addGlobal(
