@@ -43,7 +43,7 @@ enum PresentationWalk {
             for rootId in entryRoots {
                 walk(
                     tree, rootId, .identity, 1.0, .none, nil, [], target, plan,
-                    &contextStack, lockContexts
+                    &contextStack, lockContexts, atRest: true
                 )
             }
             _ = contextStack.popLast()
@@ -63,15 +63,20 @@ enum PresentationWalk {
         _ target: RenderTarget,
         _ plan: FramePlan,
         _ contextStack: inout [ContextID],
-        _ lockContexts: Set<ContextID>?
+        _ lockContexts: Set<ContextID>?,
+        atRest parentAtRest: Bool
     ) {
         guard let layer = tree.get(layerId) else { return }
         let layerOpacity = layer.effectiveOpacity()
+        // A layer is at rest while neither it nor anything containing it is
+        // animating; only then does it align to the output's pixels.
+        let atRest = parentAtRest && layer.animations.isEmpty
         guard
             let input = lowerLayerInput(
                 layerId: layerId, layer: layer, parentMatrix: parentMatrix,
                 parentOpacity: parentOpacity, parentClip: parentClip,
-                parentFrame: parentFrame, layerOpacity: layerOpacity
+                parentFrame: parentFrame, layerOpacity: layerOpacity,
+                grid: PixelGrid(target), atRest: atRest
             )
         else { return }
         let frame = ParentFrame(model: layer.model.properties.bounds, presented: input.bounds)
@@ -80,7 +85,7 @@ enum PresentationWalk {
             expandRemoteHost(
                 tree, host: input, frame: frame, targetContextId: targetContextId,
                 vibrancyStack: vibrancyStack, target: target, plan: plan,
-                contextStack: &contextStack, lockContexts: lockContexts)
+                contextStack: &contextStack, lockContexts: lockContexts, atRest: atRest)
             return
         }
 
@@ -146,7 +151,7 @@ enum PresentationWalk {
         for childId in layer.children {
             walk(
                 tree, childId, childMatrix, input.combinedOpacity, input.clip, frame, childStack,
-                target, plan, &contextStack, lockContexts)
+                target, plan, &contextStack, lockContexts, atRest: atRest)
         }
     }
 
@@ -159,7 +164,8 @@ enum PresentationWalk {
         target: RenderTarget,
         plan: FramePlan,
         contextStack: inout [ContextID],
-        lockContexts: Set<ContextID>?
+        lockContexts: Set<ContextID>?,
+        atRest: Bool
     ) {
         guard targetContextId.raw != 0, !contextStack.contains(targetContextId) else { return }
         // Session-lock host gate: while locked, only follow hosts into allowed lock
@@ -175,7 +181,8 @@ enum PresentationWalk {
         for rootId in roots {
             walk(
                 tree, rootId, input.worldMatrix, input.combinedOpacity,
-                input.clip, frame, vibrancyStack, target, plan, &contextStack, lockContexts)
+                input.clip, frame, vibrancyStack, target, plan, &contextStack, lockContexts,
+                atRest: atRest)
         }
     }
 
@@ -331,16 +338,12 @@ enum PresentationWalk {
     ) {
         let regions = input.layer.presentation.backgroundEffectRegions
         var localRects: [(Float, Float, Float, Float)] = []
-        if regions.wholeSurface || regions.count == 0 {
+        if regions.wholeSurface || regions.rects.isEmpty {
             localRects.append((0, 0, input.bounds.w, input.bounds.h))
         } else {
-            let count = min(Int(regions.count), regions.rects.count)
-            localRects.reserveCapacity(count)
-            for index in 0..<count {
-                let rect = regions.rects[index]
-                if rect.w > 0 && rect.h > 0 {
-                    localRects.append((rect.x, rect.y, rect.w, rect.h))
-                }
+            localRects.reserveCapacity(regions.rects.count)
+            for rect in regions.rects where rect.w > 0 && rect.h > 0 {
+                localRects.append((rect.x, rect.y, rect.w, rect.h))
             }
         }
 

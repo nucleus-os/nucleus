@@ -18,12 +18,9 @@ enum ComposeHelpers {
     ) -> M44 {
         let ox = anchorPoint.x * width
         let oy = anchorPoint.y * height
-        let pivot = M44.translate(ox, oy, 0)
-        let unpivot = M44.translate(-ox, -oy, 0)
-        return M44.translate(position.x, position.y, 0)
-            .concat(pivot)
+        return M44.translate(position.x + ox, position.y + oy, 0)
             .concat(transform)
-            .concat(unpivot)
+            .concat(.translate(-ox, -oy, 0))
     }
 
     /// Fit a clip authored against a layer's model bounds to its presented

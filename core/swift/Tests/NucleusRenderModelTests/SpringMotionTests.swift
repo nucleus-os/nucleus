@@ -113,8 +113,8 @@ import Testing
         let reference = SpringAnimation(keyPath: .positionX, fromValue: 0, toValue: 100)
         let expectedAhead = Animation.spring(reference).value(atElapsed: 0.2)
         let expectedBehind = Animation.spring(reference).value(atElapsed: 0.2 - 0.0083)
-        #expect(abs(ahead - (expectedAhead.components.first ?? .nan)) < 1e-3)
-        #expect(abs(behind - (expectedBehind.components.first ?? .nan)) < 1e-3)
+        #expect(abs(ahead - expectedAhead.scalarOrZero) < 1e-3)
+        #expect(abs(behind - expectedBehind.scalarOrZero) < 1e-3)
         #expect(ahead != behind)
     }
 
@@ -142,7 +142,7 @@ import Testing
             let yActive = layer.animations.contains { $0.keyPath == .positionY }
             if !yActive, xActive { xMovingWhenYFinished = true }
             guard xActive else { break }
-            let expected = Animation.spring(x).value(atElapsed: elapsed).components[0]
+            let expected = Animation.spring(x).value(atElapsed: elapsed).scalarOrZero
             #expect(abs(layer.effectivePosition().x - expected) < 1e-2, "at \(elapsed)")
             elapsed += 0.004
         }
@@ -155,15 +155,15 @@ import Testing
         store.evaluateAnimations(atPresentationNs: ns(1.0))
         store.evaluateAnimations(atPresentationNs: ns(1.1))
         let original = store.snapshot().get(1)!.animations[0].animation
-        let valueBefore = original.evaluate(at: 1.15).value.components[0]
-        let velocityBefore = original.velocity(at: 1.15).components[0]
+        let valueBefore = original.evaluate(at: 1.15).value.scalarOrZero
+        let velocityBefore = original.velocity(at: 1.15).scalarOrZero
 
         // Retarget mid-flight; the replacement begins at the next target.
         store.addAnimation(layerId: 1, spring(id: 2, to: 40))
         store.evaluateAnimations(atPresentationNs: ns(1.15))
         #expect(abs(positionX(store) - valueBefore) < 1e-3)
         let replacement = store.snapshot().get(1)!.animations[0].animation
-        #expect(abs(replacement.velocity(at: 1.15).components[0] - velocityBefore) < 1e-2)
+        #expect(abs(replacement.velocity(at: 1.15).scalarOrZero - velocityBefore) < 1e-2)
 
         // And it settles at its own target.
         store.evaluateAnimations(atPresentationNs: ns(10))

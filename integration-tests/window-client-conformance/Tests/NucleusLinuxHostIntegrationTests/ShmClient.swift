@@ -43,6 +43,18 @@ enum ShmClientFailure: Error { case mapping }
         width: Int32, height: Int32, logicalWidth: Int32, logicalHeight: Int32,
         color: [UInt8], format: WlShmFormat = .xrgb8888
     ) throws {
+        try present(
+            width: width, height: height, logicalWidth: logicalWidth,
+            logicalHeight: logicalHeight, format: format, pixel: { _, _ in color })
+    }
+
+    /// Fill a `width` × `height` buffer with `pixel(x, y)` (BGRA bytes) per
+    /// buffer pixel, attach it at `logicalWidth` × `logicalHeight`, and
+    /// commit.
+    func present(
+        width: Int32, height: Int32, logicalWidth: Int32, logicalHeight: Int32,
+        format: WlShmFormat = .xrgb8888, pixel: (Int, Int) -> [UInt8]
+    ) throws {
         let shm = try #require(connection.shm)
         let stride = width * 4
         let size = Int(stride * height)
@@ -54,8 +66,12 @@ enum ShmClientFailure: Error { case mapping }
             unsafe mapping != MAP_FAILED
         else { throw ShmClientFailure.mapping }
         let bytes = unsafe mapping.bindMemory(to: UInt8.self, capacity: size)
-        for index in 0..<(size / 4) {
-            for channel in 0..<4 { unsafe bytes[index * 4 + channel] = color[channel] }
+        for y in 0..<Int(height) {
+            for x in 0..<Int(width) {
+                let color = pixel(x, y)
+                let index = y * Int(width) + x
+                for channel in 0..<4 { unsafe bytes[index * 4 + channel] = color[channel] }
+            }
         }
         unsafe munmap(mapping, size)
         let pool = try shm.createPool(

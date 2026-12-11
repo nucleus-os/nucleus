@@ -15,7 +15,7 @@ import Testing
 
         // M44 identity equality + a non-identity differs.
         var notId = M44.identity
-        notId.m[0] = 2
+        notId.c0.x = 2
         #expect(M44.identity == M44.identity && M44.identity != notId, "m44-identity-eq")
 
         // ModelState defaults + reset clears content.
@@ -32,9 +32,6 @@ import Testing
         #expect(
             ps0.override_ == nil && ps0.readiness == .noBacking && ps0.content == .none
                 && !ps0.backgroundEffect, "pres-state-default")
-        #expect(
-            BackgroundEffectRegions().rects.count == BackgroundEffectRegions.maxRects,
-            "bg-regions-fixed-size")
 
         // effective*: with no override, fall through to the model.
         var model = ModelProperties()

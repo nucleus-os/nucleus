@@ -300,6 +300,16 @@ final class WlCompositor {
         return shown
     }
 
+    /// Every subsurface and popup that leads to `root`.
+    func descendants(of root: WlSurface) -> [WlSurface] {
+        surfaces.compactMap { box in
+            guard let surface = box.surface, surface !== root,
+                rootSurface(of: surface) === root
+            else { return nil }
+            return surface
+        }
+    }
+
     /// The window surface `surface` belongs to: the surface its subsurface
     /// and popup parents lead to, or `surface` itself.
     func rootSurface(of surface: WlSurface) -> WlSurface {

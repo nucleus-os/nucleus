@@ -494,6 +494,35 @@ import WaylandServerDispatch
         }
         enteredOutputs = ids
         refreshPreferredScale()
+        // A window's subsurfaces and popups are drawn on its outputs, at its
+        // scale.
+        if compositor.rootSurface(of: self) === self {
+            for descendant in compositor.descendants(of: self) {
+                descendant.updateEnteredOutputs(ids)
+            }
+        }
+    }
+
+    /// Give the surface the scale it will be drawn at before it is shown, so
+    /// its first buffer is already at that scale: a subsurface or popup takes
+    /// its window's outputs, and a window not yet on any output takes the
+    /// scale of the output its placement will choose.
+    func adoptOutputsBeforeShown() {
+        guard let compositor else { return }
+        let root = compositor.rootSurface(of: self)
+        if root !== self {
+            if !root.enteredOutputs.isEmpty { updateEnteredOutputs(root.enteredOutputs) }
+            return
+        }
+        guard enteredOutputs.isEmpty,
+            let window = compositor.model.server.windows.window(bySurfaceObjectId: objectId),
+            let display = compositor.model.server.spaces.placementOutput(
+                for: window, layout: compositor.model.server.layout, fullscreen: false),
+            let output = compositor.output(id: display.id)
+        else { return }
+        advertisePreferredScale(
+            bufferScale: Int32(bitPattern: output.state.scale),
+            fractionalScale: output.state.fractionalScale)
     }
 
     func removeEnteredOutput(_ outputID: UInt64) {
@@ -510,7 +539,7 @@ import WaylandServerDispatch
     /// is invalid).
     func refreshPreferredScale() {
         colorFeedbacks.forEach { $0.refresh() }
-        guard let resourceHandle, let compositor else { return }
+        guard resourceHandle != nil, let compositor else { return }
         var maxScale: Int32 = 0
         var maxFractionalScale = 0.0
         for id in enteredOutputs {
@@ -520,13 +549,19 @@ import WaylandServerDispatch
             }
         }
         guard maxScale > 0 else { return }
+        advertisePreferredScale(bufferScale: maxScale, fractionalScale: maxFractionalScale)
+    }
+
+    /// Send the preferred buffer and fractional scale where they changed.
+    private func advertisePreferredScale(bufferScale: Int32, fractionalScale: Double) {
+        guard let resourceHandle else { return }
         if resourceHandle.supportsPreferredBufferScale,
-            maxScale != sentPreferredBufferScale
+            bufferScale != sentPreferredBufferScale
         {
-            resourceHandle.sendPreferredBufferScale(factor: maxScale)
-            sentPreferredBufferScale = maxScale
+            resourceHandle.sendPreferredBufferScale(factor: bufferScale)
+            sentPreferredBufferScale = bufferScale
         }
-        let frac120 = UInt32(max(1.0, (maxFractionalScale * 120.0).rounded()))
+        let frac120 = UInt32(max(1.0, (fractionalScale * 120.0).rounded()))
         if frac120 != preferredFractionalScale120 { setPreferredFractionalScale(frac120) }
     }
 
@@ -534,6 +569,7 @@ import WaylandServerDispatch
     /// latch is cached for the parent commit; otherwise it applies immediately.
     @discardableResult
     func commit() -> UInt64 {
+        adoptOutputsBeforeShown()
         let isInitial = !committed
         committed = true
         let commitID = nextCommitID

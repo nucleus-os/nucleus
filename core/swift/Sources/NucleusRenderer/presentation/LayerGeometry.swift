@@ -48,6 +48,46 @@ struct ParentFrame {
     var presented: Bounds
 }
 
+/// One output's pixel grid in logical coordinates: whole output pixels lie
+/// at the output's origin plus multiples of one over its scale.
+///
+/// A layer at rest whose world transform is a plain translation is aligned
+/// to its output's grid: its origin moves to the nearest pixel and its size
+/// to whole pixels, so a client buffer rendered at the output's scale is
+/// sampled one buffer pixel per output pixel and an edge is never a blend of
+/// two. Everything a layer contains aligns relative to it, so offsets inside
+/// a window round from the same whole-pixel origin and adjoining parts meet.
+/// A layer in motion keeps its exact geometry and lands aligned.
+struct PixelGrid {
+    var originX: Double
+    var originY: Double
+    var scale: Double
+
+    init(_ target: RenderTarget) {
+        originX = target.logicalRect.x
+        originY = target.logicalRect.y
+        scale = target.fractionalScale
+    }
+
+    /// The logical length of the whole pixels nearest `length`.
+    func alignedLength(_ length: Float) -> Float {
+        guard length > 0, scale > 0 else { return length }
+        return Float((Double(length) * scale).rounded() / scale)
+    }
+
+    /// The logical x of the pixel boundary nearest `x`.
+    func alignedX(_ x: Float) -> Float {
+        guard scale > 0 else { return x }
+        return Float(originX + ((Double(x) - originX) * scale).rounded() / scale)
+    }
+
+    /// The logical y of the pixel boundary nearest `y`.
+    func alignedY(_ y: Float) -> Float {
+        guard scale > 0 else { return y }
+        return Float(originY + ((Double(y) - originY) * scale).rounded() / scale)
+    }
+}
+
 /// A layer's geometry in one frame: its presented bounds and its local →
 /// parent matrix, with its resizing resolved against its parent's frame.
 struct ResolvedLayerGeometry {
@@ -58,13 +98,21 @@ struct ResolvedLayerGeometry {
 /// Resolve `layer`'s geometry for this frame. Its own presented values come
 /// through the `effective*` getters, so in-flight animations drive them; its
 /// resizing then follows `parent`'s presented bounds. A layer without a
-/// parent frame (a root) keeps its own geometry.
-func resolveLayerGeometry(_ layer: Layer, in parent: ParentFrame?) -> ResolvedLayerGeometry {
+/// parent frame (a root) keeps its own geometry. With a `grid`, the layer's
+/// size is whole pixels of it (see `PixelGrid`).
+func resolveLayerGeometry(
+    _ layer: Layer, in parent: ParentFrame?, grid: PixelGrid? = nil
+) -> ResolvedLayerGeometry {
     var bounds = layer.effectiveBounds()
     var position = layer.effectivePosition()
     let anchor = layer.effectiveAnchorPoint()
+    func aligned(_ bounds: Bounds) -> Bounds {
+        guard let grid else { return bounds }
+        return Bounds(w: grid.alignedLength(bounds.w), h: grid.alignedLength(bounds.h))
+    }
     switch (layer.model.properties.resizing, parent) {
     case (.scalesToFill, let parent?):
+        bounds = aligned(bounds)
         let sx = bounds.w > 0 ? parent.presented.w / bounds.w : 1
         let sy = bounds.h > 0 ? parent.presented.h / bounds.h : 1
         return ResolvedLayerGeometry(bounds: bounds, localMatrix: M44.scale(sx, sy, 1))
@@ -79,10 +127,10 @@ func resolveLayerGeometry(_ layer: Layer, in parent: ParentFrame?) -> ResolvedLa
             parentModel: parent.model.h, parentPresented: parent.presented.h,
             leading: mask.contains(.flexibleTopMargin), size: mask.contains(.flexibleHeight),
             trailing: mask.contains(.flexibleBottomMargin))
-        bounds = Bounds(w: x.length, h: y.length)
+        bounds = aligned(Bounds(w: x.length, h: y.length))
         position = Point2D(x: x.start + anchor.x * x.length, y: y.start + anchor.y * y.length)
     case (.none, _), (.scalesToFill, nil), (.autoresizing, nil):
-        break
+        bounds = aligned(bounds)
     }
     return ResolvedLayerGeometry(
         bounds: bounds,
@@ -102,16 +150,13 @@ private func autoresize(
     leading: Bool, size: Bool, trailing: Bool
 ) -> (start: Float, length: Float) {
     let delta = parentPresented - parentModel
-    let flexible = [leading, size, trailing]
-    let count = flexible.filter { $0 }.count
+    let flexible = SIMD3<Float>(leading ? 1 : 0, size ? 1 : 0, trailing ? 1 : 0)
+    let count = flexible.sum()
     guard delta != 0, count > 0 else { return (start, length) }
-    let parts = [start, length, parentModel - start - length]
-    let total = zip(flexible, parts).reduce(Float(0)) { $0 + ($1.0 ? $1.1 : 0) }
-    func share(_ index: Int) -> Float {
-        guard flexible[index] else { return 0 }
-        return total > 0 ? delta * parts[index] / total : delta / Float(count)
-    }
-    return (start + share(0), max(0, length + share(1)))
+    let parts = flexible * SIMD3(start, length, parentModel - start - length)
+    let total = parts.x + parts.y + parts.z
+    let share = total > 0 ? delta * parts / total : delta * flexible / count
+    return (start + share.x, max(0, length + share.y))
 }
 
 /// The matrix children compose against: the layer's own world matrix, shifted
@@ -167,7 +212,7 @@ func layerClipRect(_ layer: Layer, _ bounds: Bounds, _ worldMatrix: M44) -> Roun
             modelBounds: layer.model.properties.bounds,
             effectiveBounds: bounds)
     else { return nil }
-    let clipMatrix = worldMatrix.concat(M44.from3x3(clip.transform))
+    let clipMatrix = worldMatrix.concat(clip.transform)
     let mapped = clipMatrix.mapRect(clip.rect.0, clip.rect.1, clip.rect.2, clip.rect.3)
     return RoundedClip(
         rect: LogicalRect(

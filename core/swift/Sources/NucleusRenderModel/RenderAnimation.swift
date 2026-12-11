@@ -130,27 +130,73 @@ extension RenderAnimationKeyPath {
     }
 }
 
-extension AnimationValue {
-    /// The value's components: one scalar, a frame's four edges, or a
-    /// transform's sixteen entries.
-    var components: [Float] {
-        switch self {
-        case .scalar(let value): return [value]
-        case .frame(let frame): return [frame.left, frame.top, frame.right, frame.bottom]
-        case .transform(let transform): return transform.m
+/// An animatable value as the independent `Float` components its springs and
+/// rates run on, stored inline: one scalar, a frame's four edges, or a
+/// transform's sixteen entries.
+package protocol AnimationComponents: Equatable, Sendable {
+    static var zero: Self { get }
+    static var componentCount: Int { get }
+    subscript(component index: Int) -> Float { get set }
+}
+
+extension AnimationComponents {
+    init(components: (Int) -> Float) {
+        self = .zero
+        for index in 0..<Self.componentCount { self[component: index] = components(index) }
+    }
+}
+
+extension Float: AnimationComponents {
+    package static var componentCount: Int { 1 }
+    package subscript(component index: Int) -> Float {
+        get { self }
+        set { self = newValue }
+    }
+}
+
+extension Frame: AnimationComponents {
+    package static let zero = Frame(left: 0, top: 0, right: 0, bottom: 0)
+    package static var componentCount: Int { 4 }
+    package subscript(component index: Int) -> Float {
+        get {
+            switch index {
+            case 0: return left
+            case 1: return top
+            case 2: return right
+            default: return bottom
+            }
+        }
+        set {
+            switch index {
+            case 0: left = newValue
+            case 1: top = newValue
+            case 2: right = newValue
+            default: bottom = newValue
+            }
         }
     }
+}
 
-    /// A value of the same kind as `self` with `components`.
-    func withComponents(_ components: [Float]) -> AnimationValue {
-        switch self {
-        case .scalar: return .scalar(components[0])
-        case .frame:
-            return .frame(
-                Frame(
-                    left: components[0], top: components[1], right: components[2],
-                    bottom: components[3]))
-        case .transform: return .transform(M44(m: components))
+/// Entries in column-major order.
+extension M44: AnimationComponents {
+    package static let zero = M44(.zero, .zero, .zero, .zero)
+    package static var componentCount: Int { 16 }
+    package subscript(component index: Int) -> Float {
+        get {
+            switch index / 4 {
+            case 0: return c0[index % 4]
+            case 1: return c1[index % 4]
+            case 2: return c2[index % 4]
+            default: return c3[index % 4]
+            }
+        }
+        set {
+            switch index / 4 {
+            case 0: c0[index % 4] = newValue
+            case 1: c1[index % 4] = newValue
+            case 2: c2[index % 4] = newValue
+            default: c3[index % 4] = newValue
+            }
         }
     }
 }
@@ -288,17 +334,17 @@ package struct SpringMotion: Equatable, Sendable {
 
 /// A spring's per-component motion: each component moves independently with
 /// shared parameters, and the whole settles when the slowest component does.
-struct SpringCurve: Equatable, Sendable {
+struct SpringCurve<Value: AnimationComponents>: Equatable, Sendable {
     let motion: SpringMotion
-    private(set) var from: [Float]
-    let to: [Float]
-    private(set) var velocity: [Float]
+    private(set) var from: Value
+    let to: Value
+    private(set) var velocity: Value
     let threshold: Float
     /// Seconds from begin until every component rests.
     private(set) var settlingDuration: Double
 
     init(
-        from: [Float], to: [Float], velocity: [Float], mass: Float, stiffness: Float,
+        from: Value, to: Value, velocity: Value, mass: Float, stiffness: Float,
         damping: Float, threshold: Float
     ) {
         motion = SpringMotion(mass: mass, stiffness: stiffness, damping: damping)
@@ -312,8 +358,7 @@ struct SpringCurve: Equatable, Sendable {
 
     /// Restart from `from` with `velocity`, as when interrupting another
     /// animation.
-    mutating func restart(from: [Float], velocity: [Float]) {
-        guard from.count == to.count, velocity.count == to.count else { return }
+    mutating func restart(from: Value, velocity: Value) {
         self.from = from
         self.velocity = velocity
         settlingDuration = computeSettlingDuration()
@@ -321,34 +366,38 @@ struct SpringCurve: Equatable, Sendable {
 
     private func computeSettlingDuration() -> Double {
         var duration = 0.0
-        for index in to.indices {
+        for index in 0..<Value.componentCount {
             duration = max(
                 duration,
                 motion.settlingDuration(
-                    displacement: Double(from[index] - to[index]),
-                    velocity: Double(velocity[index]),
+                    displacement: displacement(index),
+                    velocity: Double(velocity[component: index]),
                     threshold: Double(threshold)))
         }
         return duration
     }
 
-    func value(atElapsed t: Double) -> [Float] {
+    private func displacement(_ index: Int) -> Double {
+        Double(from[component: index] - to[component: index])
+    }
+
+    func value(atElapsed t: Double) -> Value {
         guard t < settlingDuration else { return to }
-        return to.indices.map { index in
+        return Value { index in
             let state = motion.state(
-                displacement: Double(from[index] - to[index]),
-                velocity: Double(velocity[index]), at: t)
-            return to[index] + Float(state.displacement)
+                displacement: displacement(index),
+                velocity: Double(velocity[component: index]), at: t)
+            return to[component: index] + Float(state.displacement)
         }
     }
 
-    func velocity(atElapsed t: Double) -> [Float] {
-        guard t < settlingDuration else { return to.map { _ in 0 } }
-        return to.indices.map { index in
+    func velocity(atElapsed t: Double) -> Value {
+        guard t < settlingDuration else { return .zero }
+        return Value { index in
             Float(
                 motion.state(
-                    displacement: Double(from[index] - to[index]),
-                    velocity: Double(velocity[index]), at: t
+                    displacement: displacement(index),
+                    velocity: Double(velocity[component: index]), at: t
                 ).velocity)
         }
     }
@@ -394,11 +443,11 @@ package struct BasicAnimation: Equatable, Sendable {
 package struct SpringAnimation: Equatable, Sendable {
     package var keyPath: RenderAnimationKeyPath
     package var beginTime: Double = 0
-    var curve: SpringCurve
+    var curve: SpringCurve<Float>
 
-    package var fromValue: Float { curve.from[0] }
-    package var toValue: Float { curve.to[0] }
-    package var initialVelocity: Float { curve.velocity[0] }
+    package var fromValue: Float { curve.from }
+    package var toValue: Float { curve.to }
+    package var initialVelocity: Float { curve.velocity }
     package var settlingDuration: Double { curve.settlingDuration }
 
     package init(
@@ -409,7 +458,7 @@ package struct SpringAnimation: Equatable, Sendable {
         self.keyPath = keyPath
         self.beginTime = beginTime
         curve = SpringCurve(
-            from: [fromValue], to: [toValue], velocity: [initialVelocity], mass: mass,
+            from: fromValue, to: toValue, velocity: initialVelocity, mass: mass,
             stiffness: stiffness, damping: damping, threshold: keyPath.restThreshold)
     }
 }
@@ -484,7 +533,10 @@ package struct BasicTransformAnimation: Equatable, Sendable {
         let t: Float = duration > 0 ? Float(min(max(elapsed, 0) / duration, 1)) : 1
         let eased = timingFunction.evaluate(t)
         return M44(
-            m: zip(fromValue.m, toValue.m).map { start, end in start + (end - start) * eased })
+            fromValue.c0 + (toValue.c0 - fromValue.c0) * eased,
+            fromValue.c1 + (toValue.c1 - fromValue.c1) * eased,
+            fromValue.c2 + (toValue.c2 - fromValue.c2) * eased,
+            fromValue.c3 + (toValue.c3 - fromValue.c3) * eased)
     }
 }
 
@@ -494,10 +546,10 @@ package struct BasicTransformAnimation: Equatable, Sendable {
 package struct SpringTransformAnimation: Equatable, Sendable {
     package var keyPath: RenderAnimationKeyPath
     package var beginTime: Double = 0
-    var curve: SpringCurve
+    var curve: SpringCurve<M44>
 
-    package var fromValue: M44 { M44(m: curve.from) }
-    package var toValue: M44 { M44(m: curve.to) }
+    package var fromValue: M44 { curve.from }
+    package var toValue: M44 { curve.to }
 
     package init(
         keyPath: RenderAnimationKeyPath = .transform,
@@ -511,7 +563,7 @@ package struct SpringTransformAnimation: Equatable, Sendable {
         self.keyPath = keyPath
         self.beginTime = beginTime
         curve = SpringCurve(
-            from: fromValue.m, to: toValue.m, velocity: Array(repeating: 0, count: 16),
+            from: fromValue, to: toValue, velocity: .zero,
             mass: mass, stiffness: stiffness, damping: damping,
             threshold: keyPath.restThreshold)
     }
@@ -523,38 +575,23 @@ package struct SpringTransformAnimation: Equatable, Sendable {
 package struct SpringFrameAnimation: Equatable, Sendable {
     package var keyPath: RenderAnimationKeyPath
     package var beginTime: Double = 0
-    var curve: SpringCurve
+    var curve: SpringCurve<Frame>
 
-    package var fromValue: Frame {
-        AnimationValue.frame(.zero).withComponents(curve.from).frameValue
-    }
-    package var toValue: Frame { AnimationValue.frame(.zero).withComponents(curve.to).frameValue }
+    package var fromValue: Frame { curve.from }
+    package var toValue: Frame { curve.to }
 
     package init(
         keyPath: RenderAnimationKeyPath, fromValue: Frame, toValue: Frame,
         mass: Float = 1.0, stiffness: Float = 784.0, damping: Float = 56.0,
-        initialVelocity: Frame = Frame(left: 0, top: 0, right: 0, bottom: 0),
+        initialVelocity: Frame = .zero,
         beginTime: Double = 0
     ) {
         self.keyPath = keyPath
         self.beginTime = beginTime
         curve = SpringCurve(
-            from: AnimationValue.frame(fromValue).components,
-            to: AnimationValue.frame(toValue).components,
-            velocity: AnimationValue.frame(initialVelocity).components,
+            from: fromValue, to: toValue, velocity: initialVelocity,
             mass: mass, stiffness: stiffness, damping: damping,
             threshold: keyPath.restThreshold)
-    }
-}
-
-extension Frame {
-    static let zero = Frame(left: 0, top: 0, right: 0, bottom: 0)
-}
-
-extension AnimationValue {
-    fileprivate var frameValue: Frame {
-        if case .frame(let frame) = self { return frame }
-        return .zero
     }
 }
 
@@ -618,10 +655,9 @@ package enum Animation: Equatable, Sendable {
         case .basic(let a): return .scalar(a.value(atElapsed: elapsed))
         case .basicFrame(let a): return .frame(a.value(atElapsed: elapsed))
         case .basicTransform(let a): return .transform(a.value(atElapsed: elapsed))
-        case .spring(let a): return .scalar(a.curve.value(atElapsed: elapsed)[0])
-        case .springFrame(let a):
-            return initialValue.withComponents(a.curve.value(atElapsed: elapsed))
-        case .springTransform(let a): return .transform(M44(m: a.curve.value(atElapsed: elapsed)))
+        case .spring(let a): return .scalar(a.curve.value(atElapsed: elapsed))
+        case .springFrame(let a): return .frame(a.curve.value(atElapsed: elapsed))
+        case .springTransform(let a): return .transform(a.curve.value(atElapsed: elapsed))
         }
     }
 
@@ -630,22 +666,30 @@ package enum Animation: Equatable, Sendable {
     func velocity(at time: Double) -> AnimationValue {
         let elapsed = max(0, time - beginTime)
         switch self {
-        case .spring(let a): return .scalar(a.curve.velocity(atElapsed: elapsed)[0])
-        case .springFrame(let a):
-            return initialValue.withComponents(a.curve.velocity(atElapsed: elapsed))
-        case .springTransform(let a):
-            return .transform(M44(m: a.curve.velocity(atElapsed: elapsed)))
-        case .basic, .basicFrame, .basicTransform:
-            let step = 0.001
-            guard elapsed < activeDuration else {
-                return initialValue.withComponents(initialValue.components.map { _ in 0 })
-            }
-            let before = value(atElapsed: max(0, elapsed - step)).components
-            let after = value(atElapsed: min(activeDuration, elapsed + step)).components
-            let span = Float(min(activeDuration, elapsed + step) - max(0, elapsed - step))
-            return initialValue.withComponents(
-                zip(before, after).map { start, end in span > 0 ? (end - start) / span : 0 })
+        case .spring(let a): return .scalar(a.curve.velocity(atElapsed: elapsed))
+        case .springFrame(let a): return .frame(a.curve.velocity(atElapsed: elapsed))
+        case .springTransform(let a): return .transform(a.curve.velocity(atElapsed: elapsed))
+        case .basic(let a): return .scalar(timedRate(at: elapsed, of: a.value(atElapsed:)))
+        case .basicFrame(let a): return .frame(timedRate(at: elapsed, of: a.value(atElapsed:)))
+        case .basicTransform(let a):
+            return .transform(timedRate(at: elapsed, of: a.value(atElapsed:)))
         }
+    }
+
+    /// The rate of change of a timed curve `elapsed` seconds after begin, from
+    /// its values a millisecond either side.
+    private func timedRate<Value: AnimationComponents>(
+        at elapsed: Double, of value: (Double) -> Value
+    ) -> Value {
+        guard elapsed < activeDuration else { return .zero }
+        let step = 0.001
+        let start = max(0, elapsed - step)
+        let end = min(activeDuration, elapsed + step)
+        let span = Float(end - start)
+        guard span > 0 else { return .zero }
+        let before = value(start)
+        let after = value(end)
+        return Value { (after[component: $0] - before[component: $0]) / span }
     }
 
     package mutating func setBeginTime(_ beginTimeS: Double) {
@@ -675,28 +719,27 @@ package enum Animation: Equatable, Sendable {
     /// its value and, for a spring, its velocity. Values of another kind are
     /// ignored.
     mutating func continueFrom(value: AnimationValue, velocity: AnimationValue) {
-        let from = value.components
-        let rate = velocity.components
-        guard from.count == initialValue.components.count else { return }
-        switch self {
-        case .basic(var a):
-            a.fromValue = from[0]
+        switch (self, value, velocity) {
+        case (.basic(var a), .scalar(let from), _):
+            a.fromValue = from
             self = .basic(a)
-        case .basicFrame(var a):
-            a.fromValue = value.frameValue
+        case (.basicFrame(var a), .frame(let from), _):
+            a.fromValue = from
             self = .basicFrame(a)
-        case .basicTransform(var a):
-            a.fromValue = M44(m: from)
+        case (.basicTransform(var a), .transform(let from), _):
+            a.fromValue = from
             self = .basicTransform(a)
-        case .spring(var a):
+        case (.spring(var a), .scalar(let from), .scalar(let rate)):
             a.curve.restart(from: from, velocity: rate)
             self = .spring(a)
-        case .springFrame(var a):
+        case (.springFrame(var a), .frame(let from), .frame(let rate)):
             a.curve.restart(from: from, velocity: rate)
             self = .springFrame(a)
-        case .springTransform(var a):
+        case (.springTransform(var a), .transform(let from), .transform(let rate)):
             a.curve.restart(from: from, velocity: rate)
             self = .springTransform(a)
+        default:
+            break
         }
     }
 
@@ -873,7 +916,7 @@ extension Layer {
         if removedTransform {
             rebuildTransformOverride(
                 componentValues: animations.reduce(into: [:]) { values, record in
-                    values[record.keyPath] = record.animation.initialValue.components.first
+                    values[record.keyPath] = record.animation.initialValue.scalarOrZero
                 })
         } else {
             clearOverrideField(keyPath)
@@ -887,7 +930,7 @@ extension Layer {
         if record.keyPath.isTransformComponent {
             rebuildTransformOverride(
                 componentValues: animations.reduce(into: [:]) { values, record in
-                    values[record.keyPath] = record.animation.initialValue.components.first
+                    values[record.keyPath] = record.animation.initialValue.scalarOrZero
                 })
         } else {
             writeAnimatedField(record.keyPath, record.animation.initialValue)
@@ -932,7 +975,7 @@ extension Layer {
             } else {
                 if isTransform {
                     transformTouched = true
-                    componentValues[keyPath] = result.value.components.first
+                    componentValues[keyPath] = result.value.scalarOrZero
                 } else {
                     writeAnimatedField(keyPath, result.value)
                 }

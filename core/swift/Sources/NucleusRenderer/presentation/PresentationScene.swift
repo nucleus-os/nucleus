@@ -45,6 +45,9 @@ struct LayerInput {
     var layerRect: LogicalRect
     var visibleRect: LogicalRect?
     var combinedOpacity: Float
+    /// Whether the layer is aligned to its output's pixel grid this frame
+    /// (see `PixelGrid`).
+    var aligned: Bool = false
 }
 
 /// Resolve a layer's world matrix, accumulated clip, mapped rect, visible rect,
@@ -57,11 +60,23 @@ func lowerLayerInput(
     parentOpacity: Float,
     parentClip: ClipState,
     parentFrame: ParentFrame?,
-    layerOpacity: Float
+    layerOpacity: Float,
+    grid: PixelGrid? = nil,
+    atRest: Bool = false
 ) -> LayerInput? {
-    let geometry = resolveLayerGeometry(layer, in: parentFrame)
+    // Only a layer at rest, translated without scale or rotation, aligns.
+    let alignment =
+        atRest && parentMatrix.isTranslation && layer.composedTransform().isTranslation
+        ? grid : nil
+    let geometry = resolveLayerGeometry(layer, in: parentFrame, grid: alignment)
     let bounds = geometry.bounds
-    let worldMatrix = parentMatrix.concat(geometry.localMatrix)
+    var worldMatrix = parentMatrix.concat(geometry.localMatrix)
+    var aligned = false
+    if let alignment, worldMatrix.isTranslation {
+        worldMatrix.c3.x = alignment.alignedX(worldMatrix.c3.x)
+        worldMatrix.c3.y = alignment.alignedY(worldMatrix.c3.y)
+        aligned = true
+    }
     let clip = accumulateClip(parentClip, layer, bounds, worldMatrix)
     if case .empty = clip { return nil }
     let layerRect = mappedLogicalRect(worldMatrix, bounds)
@@ -69,7 +84,7 @@ func lowerLayerInput(
         layerId: layerId, layer: layer, bounds: bounds,
         parentMatrix: parentMatrix, worldMatrix: worldMatrix, clip: clip,
         layerRect: layerRect, visibleRect: clipLayerRect(clip, layerRect),
-        combinedOpacity: parentOpacity * layerOpacity)
+        combinedOpacity: parentOpacity * layerOpacity, aligned: aligned)
 }
 
 // MARK: - Remote-host resolution
@@ -331,7 +346,7 @@ func remoteHostSignature(_ hostContextId: ContextID, _ hostMatrix: M44, _ effect
 {
     var h = SceneHasher(seed: 0x25b0_f4d3_c17a_8d91)
     h.u64(UInt64(hostContextId.raw))
-    for value in hostMatrix.m { h.f32(value) }
+    for index in 0..<M44.componentCount { h.f32(hostMatrix[component: index]) }
     h.f32(effectiveOpacity)
     return h.final()
 }

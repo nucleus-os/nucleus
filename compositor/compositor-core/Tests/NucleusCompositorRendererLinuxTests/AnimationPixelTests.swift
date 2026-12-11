@@ -21,7 +21,7 @@ import Testing
         RenderClip(
             rect: (0, 0, width, height),
             radii: (clipRadius, clipRadius, clipRadius, clipRadius),
-            antiAlias: true, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            antiAlias: true, transform: .identity)
     }
 
     /// A container at (`x`, 40) sized `width` × 120 with a rounded clip, over a
@@ -57,6 +57,15 @@ import Testing
         let omega = 26.0
         let remaining = (1 + omega * elapsed) * exp(-omega * elapsed)
         return to + (from - to) * Float(remaining)
+    }
+
+    /// Mark a layer of a still tree as moving, so the renderer draws its
+    /// exact geometry as it draws an animated frame's, without aligning it to
+    /// the output's pixels.
+    private static func markInMotion(_ tree: inout LayerTree, layerID: UInt64) {
+        tree.layers[layerID]?.animations = [
+            springRecord(99, .positionX, from: 0, to: 0)
+        ]
     }
 
     private static func springRecord(
@@ -98,6 +107,9 @@ import Testing
         }
         // The motion is mid-flight: it has left the start and not reached the end.
         #expect(x > 10 && x < 130 && width > 90 && width < 190)
+        // The still scene's layer is in motion too, so neither frame aligns
+        // to the output's pixels: a moving layer draws its exact values.
+        Self.markInMotion(&still, layerID: 1)
 
         let target = RenderTarget(
             outputId: 1,
@@ -188,7 +200,7 @@ import Testing
         content.clip = RenderClip(
             rect: (0, 0, viewport.w, viewport.h),
             radii: (clipRadius, clipRadius, clipRadius, clipRadius),
-            antiAlias: true, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            antiAlias: true, transform: .identity)
         // The still scene draws the buffer at the viewport's size; the
         // animated one keeps the client's 300 × 200 and scales it.
         let buffer = resolved ? Bounds(w: viewport.w, h: viewport.h) : Bounds(w: 300, h: 200)
@@ -266,6 +278,7 @@ import Testing
             Issue.record("still window setup was rejected")
             return
         }
+        Self.markInMotion(&still, layerID: 1)
 
         let target = RenderTarget(
             outputId: 1,

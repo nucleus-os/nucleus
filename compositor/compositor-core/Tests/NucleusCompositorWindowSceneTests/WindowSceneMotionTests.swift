@@ -237,7 +237,7 @@ import Testing
     private func presentedScale(_ store: RetainedTreeStore, _ layer: UInt64) -> (Float, Float) {
         guard case .transform(let m) = store.presentationValue(layerID: layer, keyPath: .transform)
         else { return (.nan, .nan) }
-        return (m.m[0], m.m[5])
+        return (m.c0.x, m.c1.y)
     }
 
     @Test func aTileScalesTheNewBufferIntoTheFrameAndTheSnapshotFromItsCapture() throws {

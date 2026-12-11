@@ -112,7 +112,7 @@ extension Result where Success == Void {
         pu8.clip = .some(
             RenderClip(
                 rect: (0, 0, 200, 80), radii: (0, 0, 0, 0), antiAlias: true,
-                transform: [1, 0, 0, 0, 1, 0, 0, 0, 1]))
+                transform: .identity))
         pu8.bounds = Bounds(w: 300, h: 120)
         t8.propertyUpdates.append(pu8)
         let revBefore = tree.get(1)!.model.visualRevision

@@ -2,22 +2,29 @@
 
 // MARK: - Geometry
 
-/// 4×4 transform in Skia's `SkM44` column-major layout (`m[col*4 + row]`).
-/// Carried value only here; mapping/concatenation is renderer-side. Mirrors
-/// `m44.M44`.
+/// 4×4 transform, column-major as Skia's `SkM44`: column `c3` carries the
+/// translation. The columns are stored inline, so composing transforms
+/// allocates nothing.
 package struct M44: Equatable, Sendable {
-    /// 16 floats, column-major. Kept as an array (not a tuple) because Swift
-    /// only synthesizes tuple `==` up to arity 6.
-    package var m: [Float]
+    package var c0: SIMD4<Float>
+    package var c1: SIMD4<Float>
+    package var c2: SIMD4<Float>
+    package var c3: SIMD4<Float>
 
-    package init(m: [Float]) { self.m = m }
+    package init(
+        _ c0: SIMD4<Float>, _ c1: SIMD4<Float>, _ c2: SIMD4<Float>, _ c3: SIMD4<Float>
+    ) {
+        self.c0 = c0
+        self.c1 = c1
+        self.c2 = c2
+        self.c3 = c3
+    }
 
-    package static let identity = M44(m: [
-        1, 0, 0, 0,
-        0, 1, 0, 0,
-        0, 0, 1, 0,
-        0, 0, 0, 1,
-    ])
+    package static let identity = M44(
+        SIMD4(1, 0, 0, 0),
+        SIMD4(0, 1, 0, 0),
+        SIMD4(0, 0, 1, 0),
+        SIMD4(0, 0, 0, 1))
 }
 
 /// Layer logical size. Mirrors `Bounds`.
@@ -62,10 +69,9 @@ package struct RenderClip: Equatable, Sendable {
     package var rect: Float4
     package var radii: Float4
     package var antiAlias: Bool
-    /// Row-major 3×3 (`[9]f32`). Array, not a tuple, for `Equatable`.
-    package var transform: [Float]
+    package var transform: M44
 
-    package init(rect: Float4, radii: Float4, antiAlias: Bool, transform: [Float]) {
+    package init(rect: Float4, radii: Float4, antiAlias: Bool, transform: M44) {
         self.rect = rect
         self.radii = radii
         self.antiAlias = antiAlias
@@ -247,23 +253,16 @@ package struct BackgroundEffectRect: Equatable, Sendable {
     }
 }
 
-/// Up to `maxRects` background-effect regions published by the router scene
-/// feeder. Mirrors `BackgroundEffectRegions`.
+/// The background-effect regions of a layer: up to `maxRects`, or the whole
+/// surface when `wholeSurface` is set or there are none.
 package struct BackgroundEffectRegions: Equatable, Sendable {
     package static let maxRects = 8
 
-    package var rects: [BackgroundEffectRect] = Array(
-        repeating: BackgroundEffectRect(), count: maxRects)
-    package var count: UInt32 = 0
-    package var wholeSurface: Bool = false
+    package var rects: [BackgroundEffectRect]
+    package var wholeSurface: Bool
 
-    package init(
-        rects: [BackgroundEffectRect] = Array(repeating: BackgroundEffectRect(), count: maxRects),
-        count: UInt32 = 0,
-        wholeSurface: Bool = false
-    ) {
+    package init(rects: [BackgroundEffectRect] = [], wholeSurface: Bool = false) {
         self.rects = rects
-        self.count = count
         self.wholeSurface = wholeSurface
     }
 }

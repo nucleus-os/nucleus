@@ -35,6 +35,7 @@ extension WpFractionalScaleManager: WpFractionalScaleManagerV1Requests {
                 },
                 installed: { object in
                     surface.fractionalScaleSink = object
+                    surface.adoptOutputsBeforeShown()
                     object.sendPreferredScale(surface.preferredFractionalScale120)
                 }
             ) != nil

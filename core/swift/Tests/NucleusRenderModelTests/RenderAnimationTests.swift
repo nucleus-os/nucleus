@@ -131,12 +131,12 @@ import Testing
                             keyPath: .transformScaleX, fromValue: 1, toValue: 2, duration: 1.0,
                             timingFunction: .linear))))
             #expect(
-                approx(store.snapshot().get(1)?.composedTransform().m[0] ?? -1, 1),
+                approx(store.snapshot().get(1)?.composedTransform().c0.x ?? -1, 1),
                 "transform-seeded")
             store.evaluateAnimations(atPresentationNs: ns(0.5))
-            // Halfway: scaleX ~1.5 → matrix m[0] ~1.5 (column-major sx at index 0).
-            let m = store.snapshot().get(1)?.composedTransform().m
-            #expect(m != nil && approx(m![0], 1.5), "transform-mid-scale")
+            // Halfway: scaleX ~1.5.
+            let m = store.snapshot().get(1)?.composedTransform()
+            #expect(m != nil && approx(m!.c0.x, 1.5), "transform-mid-scale")
             store.evaluateAnimations(atPresentationNs: ns(1.0))
             #expect(!store.hasActiveAnimations, "transform-done")
             // Transform components never commit to the model; on completion the
@@ -192,15 +192,15 @@ import Testing
                             duration: 1.0, timingFunction: .linear))))
             store.evaluateAnimations(atPresentationNs: ns(0))
             #expect(
-                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 1),
+                approx(store.snapshot().get(1)?.composedTransform().c1.y ?? -1, 1),
                 "transform-starts-at-from")
             store.evaluateAnimations(atPresentationNs: ns(0.5))
             #expect(
-                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 0.75),
+                approx(store.snapshot().get(1)?.composedTransform().c1.y ?? -1, 0.75),
                 "transform-mid")
             store.evaluateAnimations(atPresentationNs: ns(1.0))
             #expect(
-                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 0.5),
+                approx(store.snapshot().get(1)?.composedTransform().c1.y ?? -1, 0.5),
                 "transform-lands-on-model")
         }
 
@@ -226,14 +226,14 @@ import Testing
             store.evaluateAnimations(atPresentationNs: ns(0))
             store.evaluateAnimations(atPresentationNs: ns(0.5))
             #expect(
-                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 2.5 * 0.5),
+                approx(store.snapshot().get(1)?.composedTransform().c1.y ?? -1, 2.5 * 0.5),
                 "component-composes")
             #expect(
-                approx(store.snapshot().get(1)?.effectiveTransform().m[5] ?? -1, 2.5),
+                approx(store.snapshot().get(1)?.effectiveTransform().c1.y ?? -1, 2.5),
                 "component-leaves-property")
             store.evaluateAnimations(atPresentationNs: ns(1.5))
             #expect(
-                approx(store.snapshot().get(1)?.composedTransform().m[5] ?? -1, 3.5),
+                approx(store.snapshot().get(1)?.composedTransform().c1.y ?? -1, 3.5),
                 "transform-survives-component-end")
         }
 

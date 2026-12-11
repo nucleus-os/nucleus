@@ -359,7 +359,7 @@ import Testing
         let regions = try #require(
             RenderTransactionLowering.lower(batch).propertyUpdates.first?.backgroundEffectRegions
         )
-        #expect(regions.count == 8)
+        #expect(regions.rects.count == 8)
         #expect(regions.rects[7].x == 7)
 
         var regionsOnly = NucleusLayers.LayerTransaction(context: context)
@@ -373,7 +373,7 @@ import Testing
         let regionsOnlyUpdate = try #require(
             RenderTransactionLowering.lower(regionsOnlyBatch).propertyUpdates.first)
         #expect(regionsOnlyUpdate.backgroundEffect == nil)
-        #expect(regionsOnlyUpdate.backgroundEffectRegions?.count == 1)
+        #expect(regionsOnlyUpdate.backgroundEffectRegions?.rects.count == 1)
         #expect(regionsOnlyUpdate.backgroundEffectRegions?.rects[0].x == 20)
     }
 

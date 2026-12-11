@@ -56,7 +56,7 @@ import Testing
         // A 2× bounds growth doubles the rect and keeps the radii in points.
         let clip = RenderClip(
             rect: (0, 0, 100, 50), radii: (8, 8, 8, 8), antiAlias: true,
-            transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            transform: .identity)
         let scaled = ComposeHelpers.scaledClipForBounds(
             clip: clip, modelBounds: Bounds(w: 100, h: 50), effectiveBounds: Bounds(w: 200, h: 100))!
         #expect(float4Equal(scaled.rect, (0, 0, 200, 100)), "clip-scale-rect")
@@ -69,7 +69,7 @@ import Testing
         layer.model.properties.bounds = Bounds(w: 100, h: 50)
         layer.model.properties.clip = RenderClip(
             rect: (10, 10, 30, 20), radii: (4, 4, 4, 4),
-            antiAlias: true, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            antiAlias: true, transform: .identity)
         let rc = layerClipRect(layer, layer.model.properties.bounds, M44.identity)!
         #expect(
             Self.approxD(rc.rect.x, 10) && Self.approxD(rc.rect.y, 10)
@@ -86,7 +86,7 @@ import Testing
         layer.model.properties.bounds = Bounds(w: 100, h: 100)
         layer.model.properties.clip = RenderClip(
             rect: (50, 50, 100, 100), radii: (0, 0, 0, 0),
-            antiAlias: false, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            antiAlias: false, transform: .identity)
         let acc = accumulateClip(parent, layer, layer.model.properties.bounds, M44.identity)
         let r = clipRect(acc)!
         #expect(
@@ -100,7 +100,7 @@ import Testing
         disjoint.model.properties.bounds = Bounds(w: 100, h: 100)
         disjoint.model.properties.clip = RenderClip(
             rect: (500, 500, 50, 50), radii: (0, 0, 0, 0),
-            antiAlias: false, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1])
+            antiAlias: false, transform: .identity)
         if case .empty = accumulateClip(
             parent, disjoint, disjoint.model.properties.bounds, M44.identity)
         {

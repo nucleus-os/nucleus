@@ -45,6 +45,15 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
+### Fractional scales
+
+Every surface is crisp at every scale an output can have, 1.25 and 1.5
+included, before anything else proceeds.
+
+1. Complete the [view pixel alignment plan](view-pixel-alignment-plan.md):
+   surfaces on whole output pixels, then views on their backing store's
+   pixels, with every other fractional-scale defect it records.
+
 ### macOS application host
 
 1. Complete Phase 6 of the
@@ -247,8 +256,7 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
-8. [View pixel alignment](view-pixel-alignment-plan.md)
-9. [Glyph weight](text-glyph-weight-plan.md)
+8. [Glyph weight](text-glyph-weight-plan.md)
 
 ### Qualification sequence
 

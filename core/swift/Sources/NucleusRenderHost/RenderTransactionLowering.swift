@@ -434,19 +434,12 @@ package enum RenderTransactionLowering {
     )
         -> NucleusRenderModel.BackgroundEffectRegions
     {
-        let maxRects = NucleusRenderModel.BackgroundEffectRegions.maxRects
-        let count = min(regions.rects.count, maxRects)
-        var rects = Array(repeating: NucleusRenderModel.BackgroundEffectRect(), count: maxRects)
-        for i in 0..<count {
-            let r = regions.rects[i]
-            rects[i] = NucleusRenderModel.BackgroundEffectRect(
-                x: r.x, y: r.y, w: r.width, h: r.height)
-        }
-        return NucleusRenderModel.BackgroundEffectRegions(
-            rects: rects,
-            count: UInt32(count),
-            wholeSurface: regions.wholeSurface
-        )
+        NucleusRenderModel.BackgroundEffectRegions(
+            rects: regions.rects.prefix(NucleusRenderModel.BackgroundEffectRegions.maxRects).map {
+                NucleusRenderModel.BackgroundEffectRect(
+                    x: $0.x, y: $0.y, w: $0.width, h: $0.height)
+            },
+            wholeSurface: regions.wholeSurface)
     }
 
     // MARK: - Shadow / visual style
@@ -628,12 +621,11 @@ package enum RenderTransactionLowering {
     private static func makeRenderTransform(
         _ t: NucleusLayers.GeometryTransform
     ) -> NucleusRenderModel.M44 {
-        NucleusRenderModel.M44(m: [
-            renderFloat(t.m00), renderFloat(t.m01), renderFloat(t.m02), renderFloat(t.m03),
-            renderFloat(t.m10), renderFloat(t.m11), renderFloat(t.m12), renderFloat(t.m13),
-            renderFloat(t.m20), renderFloat(t.m21), renderFloat(t.m22), renderFloat(t.m23),
-            renderFloat(t.m30), renderFloat(t.m31), renderFloat(t.m32), renderFloat(t.m33),
-        ])
+        NucleusRenderModel.M44(
+            SIMD4(renderFloat(t.m00), renderFloat(t.m01), renderFloat(t.m02), renderFloat(t.m03)),
+            SIMD4(renderFloat(t.m10), renderFloat(t.m11), renderFloat(t.m12), renderFloat(t.m13)),
+            SIMD4(renderFloat(t.m20), renderFloat(t.m21), renderFloat(t.m22), renderFloat(t.m23)),
+            SIMD4(renderFloat(t.m30), renderFloat(t.m31), renderFloat(t.m32), renderFloat(t.m33)))
     }
 
     /// A non-positive clip width or height lowers to no renderer clip.
@@ -645,7 +637,7 @@ package enum RenderTransactionLowering {
             rect: (value.rect.x, value.rect.y, value.rect.z, value.rect.w),
             radii: (value.radii.x, value.radii.y, value.radii.z, value.radii.w),
             antiAlias: value.antiAlias,
-            transform: value.transform
+            transform: .from3x3(value.transform)
         )
     }
 

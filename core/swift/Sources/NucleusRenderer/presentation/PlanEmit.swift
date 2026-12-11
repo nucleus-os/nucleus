@@ -45,8 +45,14 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
     let contentOverflows =
         content.logicalSize.w > targetSize.w || content.logicalSize.h > targetSize.h
     let fillRect = contentOverflows || layerIsScaled
-    let renderedW: Double = fillRect ? Double(targetSize.w) : Double(content.logicalSize.w)
-    let renderedH: Double = fillRect ? Double(targetSize.h) : Double(content.logicalSize.h)
+    // An aligned layer shows its content over whole output pixels: a buffer
+    // rendered at the output's scale for a logical size whose pixels are
+    // fractional is round(size × scale) pixels, which it then covers exactly.
+    let grid = input.aligned ? PixelGrid(target) : nil
+    let contentW = grid?.alignedLength(content.logicalSize.w) ?? content.logicalSize.w
+    let contentH = grid?.alignedLength(content.logicalSize.h) ?? content.logicalSize.h
+    let renderedW: Double = fillRect ? Double(targetSize.w) : Double(contentW)
+    let renderedH: Double = fillRect ? Double(targetSize.h) : Double(contentH)
     let rendered = LogicalRect(
         x: input.layerRect.x, y: input.layerRect.y, width: renderedW, height: renderedH)
     guard let visible = clipLayerRect(input.clip, rendered) else { return nil }
@@ -54,8 +60,8 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
     // For a scaled layer the buffer stretches across the rendered extent, so the
     // source-per-logical basis is the rendered size; otherwise the buffer's
     // native logical size.
-    let srcBasisW: Double = layerIsScaled ? renderedW : Double(content.logicalSize.w)
-    let srcBasisH: Double = layerIsScaled ? renderedH : Double(content.logicalSize.h)
+    let srcBasisW: Double = layerIsScaled ? renderedW : Double(contentW)
+    let srcBasisH: Double = layerIsScaled ? renderedH : Double(contentH)
     let srcPxPerLogicalX = srcBasisW > 0 ? content.srcWidth / srcBasisW : frac
     let srcPxPerLogicalY = srcBasisH > 0 ? content.srcHeight / srcBasisH : frac
     let srcOffsetX = visible.x - rendered.x
@@ -63,11 +69,20 @@ func lowerTextureQuad(_ target: RenderTarget, _ input: LayerInput, _ content: Te
 
     let contentMask = roundedClipMask(target, input.clip)
 
-    let dst = PlanRect(
+    var dst = PlanRect(
         x: Float(logicalToTargetPhysicalX(target, visible.x)),
         y: Float(logicalToTargetPhysicalY(target, visible.y)),
         w: Float(visible.width * frac),
         h: Float(visible.height * frac))
+    if input.aligned {
+        // Whole pixels, without the logical round trip's float error.
+        let right = (dst.x + dst.w).rounded()
+        let bottom = (dst.y + dst.h).rounded()
+        dst.x = dst.x.rounded()
+        dst.y = dst.y.rounded()
+        dst.w = right - dst.x
+        dst.h = bottom - dst.y
+    }
 
     let opaqueRect: PlanRect? =
         (contentMask == nil && content.opaqueFullSurface && input.combinedOpacity >= 0.999)
