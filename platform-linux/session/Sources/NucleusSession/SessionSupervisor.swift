@@ -670,6 +670,20 @@ package final class SessionSupervisor {
         } else {
             configurationPair = nil
         }
+        let leafDescriptor: Int32
+        do {
+            leafDescriptor = try cgroup.startDescriptor(SessionCgroup.Leaf(role))
+        } catch {
+            _ = close(pipeDescriptors.0)
+            _ = close(pipeDescriptors.1)
+            if let configurationPair {
+                _ = close(configurationPair.0)
+                _ = close(configurationPair.1)
+            }
+            inheritedDescriptors.forEach { _ = close($0.source) }
+            throw error
+        }
+        defer { _ = close(leafDescriptor) }
 
         var actions = unsafe posix_spawn_file_actions_t()
         var attributes = posix_spawnattr_t()
@@ -743,9 +757,7 @@ package final class SessionSupervisor {
             unsafe posix_spawnattr_setflags(
                 &attributes,
                 Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)) == 0,
-            let leaf = SessionCgroup.Leaf(role),
-            unsafe nucleus_session_spawnattr_setcgroup(
-                &attributes, cgroup.descriptor(leaf)) == 0
+            unsafe nucleus_session_spawnattr_setcgroup(&attributes, leafDescriptor) == 0
         else {
             _ = close(pipeDescriptors.0)
             _ = close(pipeDescriptors.1)
@@ -812,7 +824,7 @@ package final class SessionSupervisor {
                 _ = close(configurationPair.1)
                 _ = close(pipeDescriptors.0)
                 _ = close(exitDescriptor)
-                if let leaf = SessionCgroup.Leaf(role) { cgroup.kill(leaf) }
+                cgroup.kill(SessionCgroup.Leaf(role))
                 while waitpid(processID, nil, 0) < 0, errno == EINTR {}
                 throw error
             }
@@ -1055,7 +1067,7 @@ package final class SessionSupervisor {
         // it started ignored SIGTERM. Kill every child's leaf, not only the
         // children still running.
         for child in children {
-            if let leaf = SessionCgroup.Leaf(child.role) { cgroup.kill(leaf) }
+            cgroup.kill(SessionCgroup.Leaf(child.role))
         }
         for child in remaining {
             child.reapBlocking()

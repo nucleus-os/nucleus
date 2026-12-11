@@ -339,7 +339,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         for role in ["compositor", "shell"] {
             let membership = try String(
                 contentsOfFile: "/proc/\(try fixture.processID(role))/cgroup", encoding: .utf8)
-            #expect(membership == "0::\(cgroup)/\(role)\n", "\(role): \(membership)")
+            #expect(membership == "0::\(cgroup)/\(role)/1\n", "\(role): \(membership)")
         }
 
         let compositorConfiguration = try String(
@@ -832,6 +832,13 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(
             fixture.waitForFile(
                 "shell-policy-endpoint-\(replacementShellPID)"))
+        // The replacement starts into a fresh leaf: no child is ever started
+        // into a cgroup that was killed, which some kernels kill at birth.
+        let cgroup = try #require(fixture.status()?["cgroup"])
+        let membership = try String(
+            contentsOfFile: "/proc/\(replacementShellPID)/cgroup", encoding: .utf8)
+        #expect(membership == "0::\(cgroup)/shell/2\n", "\(membership)")
+        #expect(!FileManager.default.fileExists(atPath: "/sys/fs/cgroup\(cgroup)/shell/1"))
         #expect(process.isRunning)
         guard
             case .version = try ControlClient(

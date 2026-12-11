@@ -77,12 +77,14 @@ VT login, it starts itself as the delegated service
 `nucleus-session-<id>.service` in `session.slice`, waits for it, and exits
 with its status; the session's compositor reaches the login's logind session
 through the `XDG_SESSION_ID` the service inherits. In a delegated unit it
-creates `nucleus-session-<id>` under its own cgroup, with a leaf each for the
-supervisor, the session bus, the compositor, and the shell, records that
-cgroup's path in its status file, and owns:
+creates `nucleus-session-<id>` under its own cgroup, with the leaves
+`supervisor` and `bus` and a directory each for the compositor and the shell,
+records that cgroup's path in its status file, and owns:
 
-- starting every child in its role's leaf, and ending a role by killing the
-  leaf, which ends whatever the role started
+- starting every child in its role's cgroup, each start of the compositor or
+  the shell in a fresh leaf, `compositor/1`, `compositor/2`, and so on, and
+  ending a role by killing its cgroup, which ends whatever any start of the
+  role started, then removing its leaves
 - creating the private runtime directory
 - starting the private session bus, a `dbus-daemon` it supervises at
   `$NUCLEUS_SESSION_RUNTIME_DIR/bus`; the bus exiting ends the session

@@ -77,11 +77,14 @@ that only separates responsibilities is a module boundary instead.
   anywhere else, from a greeter, a VT login, or `collider run`, it launches
   itself as the delegated service `nucleus-session-<id>.service` and waits
   for it, and the compositor takes the login's seat through the
-  `XDG_SESSION_ID` the service inherits. Each role runs in its own leaf,
-  spawned straight into it and supervised through its pidfd; ending a role
-  kills its leaf, so a relaunch ends whatever the old process started, and
-  the session's end leaves no process and no cgroup. A user manager and the
-  cgroup v2 hierarchy are hard requirements.
+  `XDG_SESSION_ID` the service inherits. Each role runs in its own subtree,
+  spawned straight into a leaf of it and supervised through its pidfd;
+  ending a role kills its subtree, so a relaunch ends whatever the old
+  process started, and the session's end leaves no process and no cgroup.
+  Each start of the compositor or the shell gets a fresh leaf, so no child
+  is ever started into a cgroup that was killed: kernels without the fix for
+  spurious SIGKILL of `CLONE_INTO_CGROUP` children kill such a child at
+  birth. A user manager and the cgroup v2 hierarchy are hard requirements.
 - **Applications are units.** Each application the shell or `nucleus msg
   launch` starts runs as the transient service
   `app-nucleus-<name>@<random>.service` in `app-graphical.slice`, part of the

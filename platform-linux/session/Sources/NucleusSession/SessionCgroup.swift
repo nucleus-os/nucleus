@@ -3,13 +3,22 @@ import Glibc
 import NucleusSessionProtocol
 
 /// The session's cgroup, `nucleus-session-<id>` under the delegated cgroup
-/// the session started in, with a leaf for each role.
+/// the session started in, with a subtree for each role.
 ///
 /// cgroup v2 keeps processes only in leaves of a subtree with controllers, so
-/// the supervisor moves itself into `supervisor` and starts every child in its
-/// own leaf with `CLONE_INTO_CGROUP`. Ending a role kills its leaf with
-/// `cgroup.kill`, which reaches every process the role started however it
-/// detached, and waits for the leaf to empty.
+/// the supervisor moves itself into the `supervisor` leaf and starts every
+/// child into a leaf with `CLONE_INTO_CGROUP`. The session buses share the
+/// `bus` leaf. The compositor and the shell are relaunched, so each start of
+/// one gets a fresh leaf under its role's directory, `compositor/1`,
+/// `compositor/2`, and so on. Ending a role kills its directory with
+/// `cgroup.kill`, which reaches every process any start of the role launched
+/// however it detached, waits for it to empty, and removes its leaves.
+///
+/// No child is ever started into a cgroup that was killed. Kernels carrying
+/// the regression from "cgroup: fix race between fork and cgroup.kill",
+/// fixed upstream by "cgroup: fix spurious SIGKILL of CLONE_INTO_CGROUP
+/// children", kill at birth any child started into a cgroup whose kill count
+/// differs from its parent's.
 final class SessionCgroup {
     enum Leaf: String, CaseIterable {
         case supervisor
@@ -17,7 +26,7 @@ final class SessionCgroup {
         case compositor
         case shell
 
-        init?(_ role: SessionProcessRole) {
+        init(_ role: SessionProcessRole) {
             switch role {
             case .compositor: self = .compositor
             case .shell: self = .shell
@@ -35,8 +44,17 @@ final class SessionCgroup {
     /// `/proc/<pid>/cgroup` names it.
     let path: String
     private let parentPath: String
+    /// Descriptors of the leaves every start of a role shares: `supervisor`
+    /// and `bus`.
     private var leafDescriptors: [Leaf: Int32] = [:]
+    /// The last start's number in each relaunched role's directory.
+    private var starts: [Leaf: Int] = [:]
     private var removed = false
+
+    /// Whether every start of `leaf` gets a fresh leaf of its own.
+    private static func startsFresh(_ leaf: Leaf) -> Bool {
+        leaf == .compositor || leaf == .shell
+    }
 
     /// The cgroup v2 path of this process; it fails on a hybrid or v1
     /// hierarchy, which a session cannot own a subtree of.
@@ -67,6 +85,7 @@ final class SessionCgroup {
                 guard unsafe mkdir(directory, 0o755) == 0 else {
                     throw SessionCgroupFailure("creating \(directory) failed: errno \(errno)")
                 }
+                guard !Self.startsFresh(leaf) else { continue }
                 let descriptor = unsafe open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
                 guard descriptor >= 0 else {
                     throw SessionCgroupFailure("opening \(directory) failed: errno \(errno)")
@@ -84,13 +103,35 @@ final class SessionCgroup {
         for descriptor in leafDescriptors.values { _ = close(descriptor) }
     }
 
-    /// The directory descriptor a child of `leaf` is spawned into.
+    /// The directory descriptor of a leaf every start of `leaf` shares, which
+    /// stays open as long as the session's cgroup.
     func descriptor(_ leaf: Leaf) -> Int32 {
-        leafDescriptors[leaf] ?? -1
+        precondition(!Self.startsFresh(leaf), "\(leaf) starts into a fresh leaf")
+        return leafDescriptors[leaf] ?? -1
     }
 
-    /// Kill every process in `leaf` and wait for it to empty; whether it did
-    /// within the timeout.
+    /// Create a fresh leaf for one start of `leaf`, a relaunched role, and
+    /// open it; the caller spawns the child into it and closes the
+    /// descriptor.
+    func startDescriptor(_ leaf: Leaf) throws -> Int32 {
+        precondition(Self.startsFresh(leaf), "\(leaf) starts into its shared leaf")
+        let start = (starts[leaf] ?? 0) + 1
+        starts[leaf] = start
+        let directory = Self.mount + path + "/" + leaf.rawValue + "/" + String(start)
+        guard unsafe mkdir(directory, 0o755) == 0 else {
+            throw SessionCgroupFailure("creating \(directory) failed: errno \(errno)")
+        }
+        let descriptor = unsafe open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            throw SessionCgroupFailure("opening \(directory) failed: errno \(errno)")
+        }
+        return descriptor
+    }
+
+    /// Kill every process in `leaf`, every start's for a relaunched role, and
+    /// wait for it to empty; whether it did within the timeout. A relaunched
+    /// role's emptied leaves are removed, so its next start gets a leaf no
+    /// kill has touched.
     @discardableResult
     func kill(_ leaf: Leaf) -> Bool {
         let directory = Self.mount + path + "/" + leaf.rawValue
@@ -99,7 +140,13 @@ final class SessionCgroup {
         guard (try? Self.write("1", to: directory + "/cgroup.kill")) != nil else {
             return false
         }
-        return Self.awaitEmpty(directory)
+        guard Self.awaitEmpty(directory) else { return false }
+        if Self.startsFresh(leaf) {
+            for start in 1...max(starts[leaf] ?? 0, 1) {
+                _ = unsafe rmdir(directory + "/" + String(start))
+            }
+        }
+        return true
     }
 
     /// Kill every role, move this process back to the cgroup it started in,
@@ -113,6 +160,9 @@ final class SessionCgroup {
         }
         try? Self.write("0", to: Self.mount + parentPath + "/cgroup.procs")
         for leaf in Leaf.allCases {
+            for start in 1...max(starts[leaf] ?? 0, 1) where Self.startsFresh(leaf) {
+                _ = unsafe rmdir(root + "/" + leaf.rawValue + "/" + String(start))
+            }
             _ = unsafe rmdir(root + "/" + leaf.rawValue)
         }
         _ = unsafe rmdir(root)
