@@ -7,6 +7,7 @@
       "clang-21": "1:21.1.8-6ubuntu1",
       "cmake": "4.2.3",
       "dbus-daemon": "1.16.2",
+      "ffmpeg": "7:8.1.2",
       "kitty": "0.45.0",
       "libaudit-dev": "1:4.1.2",
       "libc6-dev": "2.43",

@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phases 1 through 6 are complete; Phase 7 is next.
+Status: active. Phases 1 through 7 are complete; Phase 8 is next.
 
 ## Invariant
 
@@ -406,27 +406,40 @@ frameworks plan's, and a fullscreen Nucleus application's scanout is the
 
 ## Phase 7: Motion judged frame by frame
 
-The motion suites sampled the screen every 20 ms or so, which a one-frame
-defect slips between: the flash of kitty's texture at its end position as a
-tile begins was seen on the seat and never failed a test. They now record each
-motion with the [screen capture plan](screen-recording-plan.md)'s recordings
-(its Phases 1 through 3) and judge every frame against the compositor's
-presented frame for the window in the recording's timeline:
+Complete. The motion suites sampled the screen every 20 ms or so, which a
+one-frame defect slips between: the flash of kitty's texture at its end
+position as a tile began was seen on the seat and never failed a test. Now
+each tile of `kittyTravelsWithItsFrameThroughMovesAndResizes`, on both tiers,
+is recorded with the [screen capture plan](screen-recording-plan.md)'s
+recordings from the frame before it until it settles, and `MotionJudge`
+judges every frame between the motion's start and settle presentations:
 
-- kitty's content is one filled rectangle matching the window's presented
-  frame, with the tab bar along its bottom edge;
-- the presented frames move from start to end without returning, every edge
-  at the same progress, and none at its end before the motion's progress
-  reaches it;
-- the presentation sequence has no gap from the tile command until the motion
-  settles.
+- each frame shows kitty's content, with its tab bar along the content's
+  bottom edge;
+- one spring drives the window's frame, so every edge that moves is at the
+  same progress from start to end, within a tenth or three pixels;
+- progress never falls back below the furthest it reached, nor below the end
+  once the spring overshot it, beyond a settle tolerance: a frame that shows
+  the content at its end before the slide gets there breaks this;
+- frame numbers run without a gap, so no frame of the motion went
+  unrecorded, and at least one frame shows the content between its start and
+  end.
 
-A failing session test keeps its recording beside the run's logs: the frames,
-`timeline.json`, an mp4 encoded with `ffmpeg` (which the Linux role
-installs), and a contact sheet of the frames around the failure.
+A failing tile keeps its recording under the temporary directory's
+`nucleus-session-recordings`: `frames.bgra`, `timeline.json` with each
+failing frame's problems beside it, `contact.ppm` of the frames around the
+first failure, and `recording.mp4` from `ffmpeg`, which the Linux role
+installs.
 
-Gate: the motion suites pass on the KMS and seat tiers and fail on a recording
-whose one frame shows kitty at its end position before its slide reaches it.
+Gate evidence: `MotionJudgeTests` passes a slide that eases in and settles
+with an overshoot, and fails one frame at its end before the slide reaches
+it, edges at different progress, a lost frame, and a frame without content.
+On the KMS tier and on the seat tier at 3840×2160 and 120 Hz, every frame of
+kitty's six tiles passes. Its recordings start with each tile, after the
+judging of the last let the GPU clock down; on the seat tier the first frames
+of each such tile take 30 to 50 ms of GPU time with the copy, so this test
+judges what frames show, and the recording gate and pacing tests, which tile
+back to back, judge pacing. Phase 8's traces explain that cost.
 
 ## Phase 8: System traces
 
@@ -440,6 +453,9 @@ the recording reads, as it grants the test seat. Tracy stays the tool for
 inside one process; a trace answers what crosses processes and the kernel:
 when a client committed, what the compositor's thread waited on, and when the
 flip landed.
+
+The trace also explains why a recording's first copies after the GPU sat
+idle take 30 to 50 ms of GPU time at 4K, against 0.7 ms once it is busy.
 
 Gate: a trace of kitty tiling at 4K names the cause of every missed frame in
 it, each fixed or recorded with its cause.

@@ -51,8 +51,8 @@ The desktop is tested as it ships, on kernel KMS and input devices, before
 the color work it will verify. Recordings take every frame an output
 presents, so the tests judge motion frame by frame.
 
-1. Phases 7 through 9 of the [native session testing plan](native-session-testing-plan.md):
-   motion judged frame by frame, system traces, and the recorded contract.
+1. Phases 8 and 9 of the [native session testing plan](native-session-testing-plan.md):
+   system traces and the recorded contract.
 
 ### Color
 

@@ -90,47 +90,85 @@ extension SessionTests {
             }
         }
 
-        @Test(.kmsTier) func kittyTravelsWithItsFrameThroughMovesAndResizes() async throws {
+        /// Both tiers: every frame of every tile, recorded and judged. A
+        /// failing tile keeps its recording under the temporary directory's
+        /// `nucleus-session-recordings`.
+        @Test func kittyTravelsWithItsFrameThroughMovesAndResizes() async throws {
             try await TestSession.run { session in
                 var window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
                 for direction in Self.tiles {
                     let label = "tile \(direction.rawValue)"
-                    let start = try contentRect(
-                        try session.capture(output, source: .composited), label: label)
-                    var captures: [TestCapture] = []
+                    let recorder = TestRecorder(session.client, output: output)
+                    try await recorder.awaitRecording()
+                    // The recording's first frame shows kitty before the tile.
+                    try await recorder.awaitFrame { _ in true }
+                    var motion: (started: UInt64, settled: UInt64, events: [ControlEvent])?
+                    // This test judges what each frame shows. Its recordings
+                    // start with each tile, after the judging of the last
+                    // let the GPU clock down, so their copies land on a cold
+                    // GPU: the recording gate and the pacing tests, which
+                    // tile back to back, judge pacing.
                     window = try await tile(
                         session, window: window, output: output, to: direction,
-                        judgesDeadlines: false
-                    ) {
-                        captures.append(try session.capture(output, source: .composited))
+                        judgesPacing: false, onMotion: { motion = ($0, $1, $2) }
+                    ) {}
+                    let (startedAt, settledAt, events) = try #require(motion)
+                    try await recorder.awaitFrame {
+                        ($0.presentation?.presentationNanoseconds ?? 0) >= settledAt
                     }
-                    let end = try contentRect(
-                        try session.capture(output, source: .composited), label: label)
-                    var intermediate = 0
-                    for (index, capture) in captures.enumerated() {
-                        let rect = try contentRect(capture, label: "\(label) capture \(index)")
-                        // The content lies between where it started and where it
-                        // ends, with room for the spring's overshoot.
-                        let slack = 24
-                        let inside =
-                            rect.minX >= min(start.minX, end.minX) - slack
-                            && rect.maxX <= max(start.maxX, end.maxX) + slack
-                            && rect.minY >= min(start.minY, end.minY) - slack
-                            && rect.maxY <= max(start.maxY, end.maxY) + slack
-                        #expect(
-                            inside,
-                            "\(label) capture \(index): content \(rect) outside \(start) to \(end)")
-                        if rect.differs(from: start, by: 4) && rect.differs(from: end, by: 4) {
-                            intermediate += 1
-                        }
-                    }
-                    #expect(
-                        intermediate > 0,
-                        "\(label): no capture of \(captures.count) showed kitty between \(start) and \(end)"
-                    )
+                    let frames = try recorder.stop()
+                    try await judge(
+                        frames, from: startedAt, to: settledAt, events: events, label: label)
                 }
             }
+        }
+
+        /// Judge the frames of one motion, presented from `startedAt` to
+        /// `settledAt`, against the content before and after it; keep the
+        /// recording when they fail.
+        private func judge(
+            _ recorded: [TestRecordedFrame], from startedAt: UInt64, to settledAt: UInt64,
+            events: [ControlEvent], label: String
+        ) async throws {
+            let first = try #require(recorded.first, "\(label): nothing recorded")
+            let start = try contentRect(first.capture, label: "\(label) start")
+            let during = recorded.enumerated().filter {
+                guard let presented = $0.element.presentation?.presentationNanoseconds else {
+                    return false
+                }
+                return presented >= startedAt && presented <= settledAt
+            }
+            let last = try #require(during.last, "\(label): no frame during the motion")
+            let end = try contentRect(last.element.capture, label: "\(label) end")
+            let frames = try during.map {
+                MotionJudge.Frame(
+                    number: $0.element.frame,
+                    content: try contentRectIfShown(
+                        $0.element.capture, label: "\(label) frame \($0.offset)"))
+            }
+            let judge = MotionJudge(start: start, end: end)
+            var problems = judge.judge(frames)
+            let between = frames.compactMap(judge.progress).filter { $0 > 0.1 && $0 < 0.9 }
+            if start.differs(from: end, by: 4) && between.isEmpty {
+                problems.append(
+                    MotionJudge.Problem(
+                        index: 0,
+                        message:
+                            "no frame of \(frames.count) showed kitty between \(start) and \(end)"
+                    ))
+            }
+            guard !problems.isEmpty else { return }
+            let offset = during.first?.offset ?? 0
+            var notes: [Int: String] = [:]
+            for problem in problems {
+                notes[offset + problem.index, default: ""] += problem.message + "; "
+            }
+            let kept = await TestRecordingArchive.keep(
+                recorded, events: events, named: label, notes: notes)
+            Issue.record(
+                "\(label): \(problems.count) problems over \(frames.count) frames, recording kept at \(kept): \(problems.prefix(6).map(\.description).joined(separator: "; "))"
+            )
         }
 
         @Test(.kmsTier) func minimizeAndRestorePresentAtEveryRefresh() async throws {
@@ -244,7 +282,11 @@ extension SessionTests {
         /// window at rest after it.
         private func tile(
             _ session: TestSession, window: ControlWindow, output: OutputID,
-            to direction: TileDirection, judgesDeadlines: Bool = true,
+            to direction: TileDirection, judgesPacing: Bool = true,
+            onMotion: (
+                (_ startedNs: UInt64, _ settledNs: UInt64, _ events: [ControlEvent]) -> Void
+            )? =
+                nil,
             during: () throws -> Void
         ) async throws -> ControlWindow {
             let label = "tile \(direction.rawValue)"
@@ -264,6 +306,7 @@ extension SessionTests {
                 started?.presentation?.presentationNanoseconds, "\(label): motion started")
             let settledAt = try #require(
                 settled?.presentation?.presentationNanoseconds, "\(label): motion settled")
+            onMotion?(startedAt, settledAt, events)
             let refresh = try #require(
                 try session.frames().first { $0.output == output }?.refreshNanoseconds)
             let presentationsDuringMotion = events.compactMap { event -> ControlPresentation? in
@@ -288,15 +331,11 @@ extension SessionTests {
             let gaps = zip(presented.dropFirst(), presented).map { $0 - $1 }
             let longest = gaps.max() ?? 0
             let skips = gaps.filter { $0 > refresh * 3 / 2 }.count
-            #expect(
-                longest <= refresh * 5 / 2 && skips <= 1,
-                "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; motion started at \(String(format: "%.1f", Double(startedAt) / 1e6)) ms; \(timeline)"
-            )
-            // A copy of every frame adds GPU work the clock's lead has not
-            // learned when the motion starts, so a test that captures each
-            // frame judges skipped refreshes only; the pacing tests judge
-            // deadlines without captures.
-            if judgesDeadlines {
+            if judgesPacing {
+                #expect(
+                    longest <= refresh * 5 / 2 && skips <= 1,
+                    "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; motion started at \(String(format: "%.1f", Double(startedAt) / 1e6)) ms; \(timeline)"
+                )
                 let missed = try session.missedDeadlines(output) - missedBefore
                 #expect(missed <= 1, "\(label): \(missed) missed deadlines; \(timeline)")
             }
