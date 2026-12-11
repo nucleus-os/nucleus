@@ -644,7 +644,8 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         }
         for arguments in [
             [], ["version"], ["config"], ["reload"], ["outputs"], ["binds"],
-            ["close-window"], ["workspace", "2"], ["workspace", "0"],
+            ["close-window"], ["minimize-window"], ["activate-window", "7"],
+            ["activate-window", "8"], ["workspace", "2"], ["workspace", "0"],
             ["move-to-workspace", "3"], ["tile", "left"], ["tile", "sideways"],
         ] {
             try record(arguments)
@@ -689,6 +690,21 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         status 0
         stdout:
         stderr:
+        $ nucleus msg minimize-window
+        status 0
+        stdout:
+        stderr:
+        $ nucleus msg activate-window 7
+        status 0
+        stdout:
+        stderr:
+        $ nucleus msg activate-window 8
+        status 64
+        stdout:
+        stderr:
+        Error: compositor [rejected]: no window 8
+        Usage: nucleus <subcommand>
+          See 'nucleus --help' for more information.
         $ nucleus msg workspace 2
         status 0
         stdout:

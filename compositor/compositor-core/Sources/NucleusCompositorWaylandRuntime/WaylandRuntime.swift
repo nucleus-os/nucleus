@@ -214,6 +214,17 @@ package final class WaylandRuntime {
         return runtime.router.display.processID(of: client)
     }
 
+    /// Bring the window with model id `windowID` to the front and give it
+    /// the keyboard, restoring it first when it is minimized. False when no
+    /// mapped window has the id.
+    package func activateWindow(_ windowID: UInt64) -> Bool {
+        let driver = host.runtime.windowDriver
+        guard let window = host.runtime.model.server.window(id: windowID), window.mapped
+        else { return false }
+        driver.foreignActivate(windowID: window.id)
+        return true
+    }
+
     package func executeDeferredAction(
         kind: UInt8,
         configurationIndex: UInt32 = .max,

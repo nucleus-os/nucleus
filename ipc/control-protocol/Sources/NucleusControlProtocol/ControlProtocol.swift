@@ -61,6 +61,9 @@ package enum ControlProtocolError: Error, Equatable, Sendable {
 package enum ControlRequest: Codable, Equatable, Sendable {
     case version
     case action(BindAction)
+    /// Bring a window to the front and give it the keyboard, restoring it
+    /// first when it is minimized.
+    case activateWindow(UInt64)
     case configuration
     case reloadConfiguration
     case validateConfiguration(String)
@@ -83,6 +86,7 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case source
         case watch
         case capture
+        case window
     }
 
     package init(from decoder: any Decoder) throws {
@@ -109,6 +113,8 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case "action":
             self = .action(
                 try container.decode(BindAction.self, forKey: .action))
+        case "activate-window":
+            self = .activateWindow(try container.decode(UInt64.self, forKey: .window))
         default:
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
@@ -151,6 +157,9 @@ package enum ControlRequest: Codable, Equatable, Sendable {
         case .action(let action):
             try container.encode("action", forKey: .request)
             try container.encode(action, forKey: .action)
+        case .activateWindow(let window):
+            try container.encode("activate-window", forKey: .request)
+            try container.encode(window, forKey: .window)
         }
     }
 }

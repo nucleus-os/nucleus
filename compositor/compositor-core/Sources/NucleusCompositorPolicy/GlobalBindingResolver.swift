@@ -31,6 +31,7 @@ package final class GlobalBindingResolver {
         case backdropChanged = 7
         case activateWorkspace = 8
         case moveWindowToWorkspace = 9
+        case minimizeFocused = 10
     }
 
     package enum Dispatch: Sendable {
@@ -164,6 +165,12 @@ package final class GlobalBindingResolver {
             return .deferred(
                 DeferredAction(
                     kind: .closeFocused,
+                    configurationIndex: configurationIndex,
+                    value: 0))
+        case .minimizeWindow:
+            return .deferred(
+                DeferredAction(
+                    kind: .minimizeFocused,
                     configurationIndex: configurationIndex,
                     value: 0))
         case .showWindowMenu:

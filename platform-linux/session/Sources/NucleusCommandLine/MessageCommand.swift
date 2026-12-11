@@ -25,7 +25,7 @@ struct Message: ParsableCommand {
         subcommands: [
             Version.self, Configuration.self, Reload.self, Outputs.self,
             Binds.self, Windows.self, Frames.self, Watch.self, Capture.self, CloseWindow.self,
-            Workspace.self,
+            MinimizeWindow.self, ActivateWindow.self, Workspace.self,
             MoveToWorkspace.self, Tile.self,
         ],
         defaultSubcommand: Version.self)
@@ -360,6 +360,25 @@ struct CloseWindow: ParsableCommand {
         abstract: "Close the focused window.")
 
     func run() throws { try perform(.action(.closeWindow)) }
+}
+
+struct MinimizeWindow: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "minimize-window",
+        abstract: "Minimize the focused window.")
+
+    func run() throws { try perform(.action(.minimizeWindow)) }
+}
+
+struct ActivateWindow: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "activate-window",
+        abstract: "Bring a window to the front and focus it, restoring it if minimized.")
+
+    @Argument(help: "The window's id, as `nucleus msg windows` lists it.")
+    var id: UInt64
+
+    func run() throws { try perform(.activateWindow(id)) }
 }
 
 struct Workspace: ParsableCommand {

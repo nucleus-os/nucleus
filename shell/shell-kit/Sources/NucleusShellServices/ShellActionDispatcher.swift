@@ -62,7 +62,7 @@ package final class ShellActionDispatcher {
                 return true
             case .showWindowMenu:
                 return false
-            case .closeWindow, .tile, .adjustBackdropIntensity,
+            case .closeWindow, .minimizeWindow, .tile, .adjustBackdropIntensity,
                 .activateWorkspace, .moveWindowToWorkspace:
                 // These are server mechanism and must never cross this seam.
                 return false

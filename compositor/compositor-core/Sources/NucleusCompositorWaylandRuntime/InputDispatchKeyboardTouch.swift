@@ -167,6 +167,15 @@ extension InputDispatch {
             activateWorkspace(index: value)
         case 9:  // move_window_to_workspace (value: 1-based index)
             moveFocusedWindowToWorkspace(index: value)
+        case 10:  // minimize_focused
+            let surface = keyboardFocusID()
+            if surface != 0,
+                let windowID = windowDriver?.windowId(
+                    forSurfaceId: UInt32(truncatingIfNeeded: surface)),
+                windowID != 0
+            {
+                windowDriver?.minimize(windowId: windowID)
+            }
         default:
             break
         }

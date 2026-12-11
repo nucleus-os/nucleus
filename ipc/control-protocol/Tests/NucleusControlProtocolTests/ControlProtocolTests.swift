@@ -29,6 +29,8 @@ import Testing
             .replaceConfiguration("{\"config_version\":1}"),
             .exportConfiguration,
             .action(.closeWindow),
+            .action(.minimizeWindow),
+            .activateWindow(42),
             .action(.activateWorkspace(3)),
             .action(.tile(.bottomRight)),
             .action(.launch(appIDs: ["kitty.desktop"], command: ["kitty"])),

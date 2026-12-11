@@ -73,6 +73,101 @@ extension SessionTests {
             }
         }
 
+        @Test func minimizeAndRestorePresentAtEveryRefresh() async throws {
+            try await TestSession.run { session in
+                let window = try await Self.openKitty(in: session)
+                let output = try #require(window.output)
+                let shown = try contentRect(
+                    try session.capture(output, source: .composited), label: "before minimize")
+
+                try await animation(session, output: output, label: "minimize") {
+                    try session.perform(.minimizeWindow)
+                }
+                let minimized = try await session.awaitWindow { $0.id == window.id }
+                #expect(minimized.minimized && !minimized.focused)
+                let hidden = try contentRectIfShown(
+                    try session.capture(output, source: .composited), label: "minimized")
+                #expect(hidden == nil, "kitty still shows at \(hidden.map { "\($0)" } ?? "")")
+
+                try await animation(session, output: output, label: "restore") {
+                    guard case .completed = try session.client.send(.activateWindow(window.id))
+                    else { throw TestSessionFailure("activating kitty was refused") }
+                }
+                let restored = try await session.awaitWindow { $0.id == window.id }
+                #expect(!restored.minimized && restored.focused)
+                let back = try contentRect(
+                    try session.capture(output, source: .composited), label: "restored")
+                #expect(
+                    !back.differs(from: shown, by: 1), "kitty came back at \(back), not \(shown)")
+            }
+        }
+
+        @Test func closingFadesAtEveryRefresh() async throws {
+            try await TestSession.run { session in
+                let window = try await Self.openKitty(in: session)
+                let output = try #require(window.output)
+                try await animation(session, output: output, label: "close") {
+                    try session.perform(.closeWindow)
+                }
+                #expect(try session.windows().allSatisfy { $0.id != window.id })
+                let gone = try contentRectIfShown(
+                    try session.capture(output, source: .composited), label: "closed")
+                #expect(gone == nil, "kitty still shows at \(gone.map { "\($0)" } ?? "")")
+            }
+        }
+
+        @Test func draggingMidSlideStopsTheSlideAndFollowsThePointer() async throws {
+            // The pointer moves one logical pixel per device unit.
+            let flatPointer = """
+                {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+                """
+            try await TestSession.run(configuration: flatPointer) { session in
+                var window = try await Self.openKitty(in: session)
+                let output = try #require(window.output)
+                window = try await tile(session, window: window, output: output, to: .top) {}
+                let start = window.frame
+                // Input hits a sliding window where it is going: its
+                // titlebar on the bottom half.
+                let grab = (x: start.x + start.width / 2, y: start.y + start.height + 14)
+                session.pointer.move(dx: -10_000, dy: -10_000)
+                session.pointer.move(dx: Int32(grab.x.rounded()), dy: Int32(grab.y.rounded()))
+                try await Task.sleep(for: .milliseconds(50))
+
+                let dx: Int32 = 60
+                try await animation(session, output: output, label: "drag mid-slide") {
+                    let recorder = TestEventRecorder(session.client)
+                    try await recorder.awaitWatching()
+                    try session.perform(.tile(.bottom))
+                    _ = try await recorder.awaitEvent {
+                        $0.kind == .motionStarted && $0.window?.id == window.id
+                    }
+                    _ = recorder.stop()
+                    try await Task.sleep(for: .milliseconds(40))
+                    session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                    for _ in 0..<6 {
+                        session.pointer.move(dx: dx / 6, dy: 0)
+                        try await Task.sleep(for: .milliseconds(16))
+                    }
+                    session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
+                }
+                let rested = try await session.awaitWindow { $0.id == window.id && !$0.animating }
+                // The slide stopped where the press found it, between the two
+                // halves, and the window followed the pointer from there.
+                #expect(
+                    rested.frame.y > start.y + 4 && rested.frame.y < start.y + start.height - 4,
+                    "the window rests at \(rested.frame), not between y \(start.y) and \(start.y + start.height)"
+                )
+                #expect(
+                    abs(rested.frame.x - (start.x + Double(dx))) <= 2,
+                    "the drag by \(dx) moved the window from x \(start.x) to \(rested.frame.x)")
+                let content = try contentRect(
+                    try session.capture(output, source: .composited), label: "dragged")
+                #expect(
+                    abs(Double(content.minX) - rested.frame.x) <= 2,
+                    "kitty shows at \(content), its frame is \(rested.frame)")
+            }
+        }
+
         /// kitty's window once it is open, focused, and at rest.
         private static func openKitty(in session: TestSession) async throws -> ControlWindow {
             _ = try Kitty.launch(in: session, title: title)
@@ -177,6 +272,56 @@ extension SessionTests {
             return try await session.awaitWindow { $0.id == window.id && !$0.animating }
         }
 
+        /// Run `trigger`, then check the animation it starts on `output`: from
+        /// the first frame after it until the output goes quiet, the output
+        /// presented at every refresh but at most one, missed at most one
+        /// deadline, and waited on no pipeline compile.
+        private func animation(
+            _ session: TestSession, output: OutputID, label: String,
+            trigger: () async throws -> Void
+        ) async throws {
+            let missedBefore = try missedDeadlines(session, output)
+            let refresh = try #require(
+                try session.frames().first { $0.output == output }?.refreshNanoseconds)
+            let recorder = TestEventRecorder(session.client)
+            try await recorder.awaitWatching()
+            try await trigger()
+            // Quiet: no frame for ten refreshes.
+            let quiet = Double(refresh) * 10 / 1e9
+            let deadline = Date().addingTimeInterval(5)
+            var lastCount = -1
+            var lastChange = Date()
+            while Date() < deadline {
+                let count = recorder.events.filter {
+                    $0.kind == .framePresented && $0.output == output
+                }.count
+                if count != lastCount {
+                    lastCount = count
+                    lastChange = Date()
+                } else if count > 0, Date().timeIntervalSince(lastChange) > quiet {
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let presentations = recorder.stop().compactMap { event -> ControlPresentation? in
+                guard event.kind == .framePresented, event.output == output else { return nil }
+                return event.presentation
+            }
+            let presented = presentations.map(\.presentationNanoseconds).sorted()
+            #expect(presented.count >= 6, "\(label): \(presented.count) frames")
+            let gaps = zip(presented.dropFirst(), presented).map { $0 - $1 }
+            let longest = gaps.max() ?? 0
+            let skips = gaps.filter { $0 > refresh * 3 / 2 }.count
+            #expect(
+                longest <= refresh * 5 / 2 && skips <= 1,
+                "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames"
+            )
+            let missed = try missedDeadlines(session, output) - missedBefore
+            #expect(missed <= 1, "\(label): \(missed) missed deadlines")
+            let compiled = presentations.reduce(0) { $0 + ($1.composition?.compiledPipelines ?? 0) }
+            #expect(compiled == 0, "\(label): frames waited on \(compiled) pipeline compiles")
+        }
+
         /// The window's first motion in `events`: its start, and the settle
         /// that follows it.
         private static func motion(
@@ -202,6 +347,19 @@ extension SessionTests {
         /// from its content before a resize draws. Outside a crossfade its
         /// tab bar runs along the content's whole bottom edge.
         private func contentRect(_ capture: TestCapture, label: String) throws -> PixelRect {
+            guard let rect = try contentRectIfShown(capture, label: label) else {
+                let kept = capture.keep(named: label)
+                throw TestSessionFailure(
+                    "\(label): no kitty content in the capture, kept at \(kept)")
+            }
+            return rect
+        }
+
+        /// Where kitty's content is in `capture`, as `contentRect` finds it,
+        /// or nil when no pixel is kitty's.
+        private func contentRectIfShown(
+            _ capture: TestCapture, label: String
+        ) throws -> PixelRect? {
             var minX = Int.max
             var minY = Int.max
             var maxX = -1
@@ -224,11 +382,7 @@ extension SessionTests {
                     }
                 }
             }
-            guard maxX >= 0 else {
-                let kept = capture.keep(named: label)
-                throw TestSessionFailure(
-                    "\(label): no kitty content in the capture, kept at \(kept)")
-            }
+            guard maxX >= 0 else { return nil }
             let rect = PixelRect(minX: minX, minY: minY, maxX: maxX, maxY: maxY)
             if blended < rect.width {
                 // The window's rounded corners cut the last rows short: the

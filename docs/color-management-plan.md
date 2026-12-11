@@ -395,6 +395,8 @@ Gate:
 - A `wlr-gamma-control` ramp and night light compose in the documented order.
 - On the RTX 4070 Ti, a DRM session capture shows ten-bit scanout with
   `max bpc` at ten or above, and the documented colors on the panel.
+- A `session-kms` suite shows a wide-gamut client buffer and the night-light
+  ramp in a writeback of the vkms connector.
 - `NucleusCompositor*` lanes and `gpu-drm`.
 
 ## Phase 6 — Wayland color management
@@ -471,7 +473,9 @@ missing a needed stage leaves the conversion in the shader.
 
 Gate: a DRM session capture proving the plane pipeline and the composited
 path produce the same values for each fixture, and direct scanout engaging
-for a P3 fullscreen client on a P3-capable pipeline. `gpu-drm`.
+for a P3 fullscreen client on a P3-capable pipeline. The `session-kms` color
+suite reads the same fixtures back through vkms's plane color pipeline.
+`gpu-drm`.
 
 ## Phase 9 — Durable documentation
 

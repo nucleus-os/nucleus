@@ -401,6 +401,15 @@ private func serveFixtureControl(
                 close(memory)
             case .action:
                 send(.response(id: id, .completed))
+            case .activateWindow(let requested):
+                send(
+                    .response(
+                        id: id,
+                        requested == window.id
+                            ? .completed
+                            : .error(
+                                ControlFailure(
+                                    code: .rejected, message: "no window \(requested)"))))
             default:
                 send(
                     .response(

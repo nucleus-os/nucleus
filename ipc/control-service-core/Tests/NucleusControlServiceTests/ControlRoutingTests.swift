@@ -47,7 +47,7 @@ import Testing
 
     @Test func observationRoutesToTheCompositorAndItsStream() {
         for request in [
-            ControlRequest.windows, .frames,
+            ControlRequest.windows, .frames, .activateWindow(7),
             .capture(ControlCaptureRequest(output: .init(rawValue: 1), source: .writeback)),
         ] {
             #expect(

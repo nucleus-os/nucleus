@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phases 1 through 4 are complete and Phase 5 is next.
+Status: active. Phases 1 through 5 are complete and Phase 6 is next.
 
 ## Invariant
 
@@ -286,38 +286,45 @@ idle output makes no commit.
 
 ## Phase 5: The first KMS suites
 
-Each suite asserts through `watch`, `frames`, and writeback captures:
+Complete. `NucleusSessionTests` asserts through `watch`, `frames`, and
+captures:
 
-- **Motion:** kitty tiles through the resizing and moving tiles. Captures
-  through the motion show kitty's tab bar along the eased frame's bottom
-  edge. The output presents at every refresh but at most one a motion, never
-  skipping two at once, and no frame waits on a pipeline compile. A vkms
-  writeback holds the display's commits for over 100 ms, so motion checks
-  read composited captures and frame stats; writeback checks a settled
-  frame. The one-skip allowance is the scheduler's honest limit: on the
-  4090 without a display, frame completion settles around 2 ms a few seconds
-  after start and spikes past 5 ms, and a frame whose CPU and GPU time both
-  exceed the last second's slowest misses its vblank. Minimize and restore,
-  close, and dragging mid-slide get the same checks.
-- **Input:** a uinput key chord tiles and focuses windows, and typed text
-  reaches the focused client. A pointer drag moves a window, and the hardware
-  cursor plane follows the pointer in the writeback.
-- **Outputs:** two vkms connectors at different refresh rates:
-  - each output paces to its own refresh;
-  - a window moving between them changes its preferred scale and its frame
+- **Motion:** kitty tiles through resizing and moving tiles, and each tile
+  presents at every refresh with at most one skip, no missed run of two, and
+  no pipeline compiled mid-motion. Composited captures through the motion
+  show kitty's tab bar along the eased frame's bottom edge; writeback checks
+  only settled frames, since a vkms writeback holds the display's commits for
+  over 100 ms. Minimize and restore (`nucleus msg minimize-window` and
+  `activate-window`), close, and a drag that catches a sliding window get the
+  same pacing checks; the drag stops the slide where it is shown and the
+  window follows the pointer from there.
+- **Input:** a uinput key chord tiles the focused window and a click focuses
+  another; typed text reaches the focused kitty; a titlebar drag moves the
+  window. An idle output presents nothing, and the hardware cursor plane
+  sits under the pointer in the writeback.
+- **Outputs:** two connectors, one at a custom 75 Hz mode and scale 2:
+  - each output runs its configured mode and paces to its refresh, and an
+    output with nothing new presents nothing;
+  - a window dragged across takes the second output's scale and its frame
     callbacks;
-  - removing a connector through configfs while the session runs moves its
-    windows to the remaining output.
-- **Supervision:** killing the shell relaunches it, and the windows stay. A
-  compositor that exits again within its window ends the session with the
-  typed reason.
-- **Color:** a wide-gamut client buffer and the night-light ramp, read back
-  through writeback and through the plane color pipeline. These land with the
-  [color management plan](color-management-plan.md)'s Phases 5 and 8 as
-  their gates.
+  - unplugging a connector moves its windows onto the remaining output's
+    work area.
+- **Supervision:** killing the shell relaunches it and kitty's window stays;
+  a compositor that exits again within its relaunch window ends the session
+  with the typed reason.
+- **Color** moves to the [color management plan](color-management-plan.md),
+  whose Phases 5 and 8 add its suites as their gates.
 
-Gate: the suites pass on this workstation, and each one fails when the defect
-it guards is put back. The two kitty escapes are re-introduced to prove it.
+Gate evidence: the whole lane passes on the RTX 4070 Ti workstation. With its
+defect put back, each suite fails: the resize-tile freeze (an armed frame
+held for a later timer) fails the motion pacing test with four tiles
+stalling; the texture snap (the model transform composed under the animated
+one) fails the travel test; a minimize that skips its animation fails with
+one frame presented and kitty still on screen; a cursor plane placed at the
+wrong height fails the input suite's writeback check; and a supervisor that
+does not relaunch the shell fails the supervision suite. The outputs suite
+landed with the idle-output skip and the unplug migration it guards, and
+fails without either.
 
 ## Phase 6: The seat tier
 

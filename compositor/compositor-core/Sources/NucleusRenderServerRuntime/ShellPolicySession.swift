@@ -170,7 +170,7 @@ extension CompositorRuntime {
             3
         case .showWindowMenu:
             4
-        case .closeWindow, .tile, .adjustBackdropIntensity,
+        case .closeWindow, .minimizeWindow, .tile, .adjustBackdropIntensity,
             .activateWorkspace, .moveWindowToWorkspace:
             nil
         }

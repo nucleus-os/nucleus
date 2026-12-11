@@ -81,6 +81,15 @@ extension CompositorRuntime {
         case .action(let action):
             performControlAction(action)
             respond(id, .completed)
+        case .activateWindow(let window):
+            if desktop.wayland.activateWindow(window) {
+                desktop.frameDemand.requestFrame()
+                respond(id, .completed)
+            } else {
+                respond(
+                    id,
+                    .error(ControlFailure(code: .rejected, message: "no window \(window)")))
+            }
         case .windows:
             respond(id, .windows(desktop.observation.controlWindows))
         case .frames:

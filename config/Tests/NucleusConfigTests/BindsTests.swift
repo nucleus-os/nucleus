@@ -180,6 +180,7 @@ import Testing
             #"""
             { "binds": [
                 { "keys": "Super+Q", "action": "close-window" },
+                { "keys": "Super+M", "action": "minimize-window" },
                 { "keys": "Super+Shift+M", "action": "show-window-menu" },
                 { "keys": "Super+Slash", "action": "toggle-hotkey-overlay" },
                 { "keys": "Escape", "action": "dismiss-hotkey-overlay" }
@@ -187,7 +188,7 @@ import Testing
             """#)
         #expect(
             table.map(\.action) == [
-                .closeWindow, .showWindowMenu,
+                .closeWindow, .minimizeWindow, .showWindowMenu,
                 .toggleHotkeyOverlay, .dismissHotkeyOverlay,
             ])
     }
