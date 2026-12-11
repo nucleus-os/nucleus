@@ -1,7 +1,7 @@
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
-internal import NucleusRenderer
+package import NucleusRenderer
 internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
@@ -21,6 +21,7 @@ extension DRMScanoutPresenter {
         planeId: UInt32, cursorPlaneId: UInt32,
         modeBlobId: UInt32, vrrCapable: Bool,
         adaptiveSync: Bool? = nil,
+        color: OutputColorState,
         ringDepth: Int = 2
     ) throws(OutputAttachFailure) {
         let generation = nextBindingGeneration
@@ -63,7 +64,8 @@ extension DRMScanoutPresenter {
                 copyDestination: scanoutAllocation.crossesDevices
                     ? FormatSet(
                         core.gpu.copyDestinationDmaBufFormats.map { ($0.format, $0.modifier) })
-                    : nil)
+                    : nil,
+                linkBitsPerComponent: drm.props.linkBitsPerComponent)
         } catch {
             rendererDrmLog.error("connector \(connectorId): \(error)")
             throw .noScanoutFormat
@@ -130,10 +132,15 @@ extension DRMScanoutPresenter {
             pixelWidth: pixelWidth,
             pixelHeight: pixelHeight,
             fractionalScale: fractionalScale)
+        core.setOutputColor(
+            outputID: outputId, color: color,
+            targetBits: drmBitsPerComponent(scanoutFormat.format))
         rendererDrmLog.info(
             "connector \(connectorId): attached \(pixelWidth)x\(pixelHeight) crtc=\(crtcId) "
                 + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
                 + "scanout=\(drmFourccName(scanoutFormat.format)) "
+                + "link_bpc=\(drm.props.linkBitsPerComponent) "
+                + "preserves_srgb=\(core.outputPreservesSRGB(outputId)) "
                 + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
                 + (scanoutFormat.copySourceModifiers.isEmpty
                     ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))"))
@@ -295,7 +302,8 @@ extension DRMScanoutPresenter {
         logicalWidth: Double,
         logicalHeight: Double,
         fractionalScale: Double,
-        adaptiveSync: Bool? = nil
+        adaptiveSync: Bool? = nil,
+        color: OutputColorState
     ) throws(OutputAttachFailure) {
         switch backendState {
         case .active, .resuming:
@@ -360,7 +368,7 @@ extension DRMScanoutPresenter {
                 assignment.cursorPlaneID?.rawValue ?? 0,
             modeBlobId: modeBlobID,
             vrrCapable: connector.vrrCapable,
-            adaptiveSync: adaptiveSync)
+            adaptiveSync: adaptiveSync, color: color)
     }
 
     /// Move or rescale an attached output, or change its variable-refresh
@@ -374,11 +382,14 @@ extension DRMScanoutPresenter {
         logicalWidth: Double,
         logicalHeight: Double,
         fractionalScale: Double,
-        adaptiveSync: Bool?
+        adaptiveSync: Bool?,
+        color: OutputColorState
     ) -> Bool {
         guard let binding = bindings[outputID], !staleBindings.contains(outputID) else {
             return false
         }
+        core.setOutputColor(
+            outputID: outputID, color: color, targetBits: binding.scanoutBitsPerComponent)
         binding.logicalRect = OutputRect(
             x: logicalX, y: logicalY, width: logicalWidth, height: logicalHeight)
         binding.fractionalScale = fractionalScale

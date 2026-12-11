@@ -175,6 +175,19 @@ import Darwin
                 unsafe surfaces.append(target)
             }
         }
+        // The final pass onto every scanout color type: one program, whose
+        // pipeline follows its target and the composition's format.
+        if let pass = unsafe FinalPass(recorder: recorder), let image = unsafe composited.first {
+            for (index, colorType) in [
+                nucleus.skia.ScanoutColorType.bgra8, .rgba8, .bgra1010102, .rgba1010102, .rgbaF16,
+            ].enumerated() {
+                let target = unsafe recorder.makeOffscreenSurface(64, 64, colorType)
+                _ = unsafe pass.draw(
+                    image, onto: target, outputID: UInt64(index),
+                    pipeline: OutputColorPipeline(color: .sRGBDefault, targetBits: 8))
+                unsafe surfaces.append(target)
+            }
+        }
         _ = unsafe recorder.snapRecording()
         unsafe withExtendedLifetime(surfaces) {}
     }

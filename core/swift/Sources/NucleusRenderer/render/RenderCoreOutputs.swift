@@ -116,10 +116,76 @@ extension RenderCore {
         outputsNeedingInitialFrame.insert(outputID)
     }
 
+    /// Convert `outputID`'s frames for a display showing `color`, into
+    /// buffers of `targetBits` per component, through its final pass. The
+    /// next frame is drawn whole.
+    package func setOutputColor(outputID: UInt64, color: OutputColorState, targetBits: Int) {
+        if let current = outputColors[outputID], current.color == color,
+            current.targetBits == targetBits
+        {
+            return
+        }
+        outputColors[outputID] = (color, targetBits)
+        outputsPreservingSRGB[outputID] = nil
+        outputsNeedingInitialFrame.insert(outputID)
+    }
+
+    /// Apply a gamma-control ramp as the last color stage of `outputID`'s
+    /// final pass; nil removes it.
+    package func setOutputGammaRamp(outputID: UInt64, _ ramp: OutputGammaRamp?) {
+        guard outputGammaRamps[outputID] != ramp else { return }
+        outputGammaRamps[outputID] = ramp
+        outputsPreservingSRGB[outputID] = nil
+        outputsNeedingInitialFrame.insert(outputID)
+    }
+
+    /// Apply a gamma-control ramp of `OutputGammaRamp.size` entries a
+    /// channel; false, changing nothing, for any other size.
+    package func applyGammaRamp(
+        outputID: UInt64, red: [UInt16], green: [UInt16], blue: [UInt16]
+    ) -> Bool {
+        let size = OutputGammaRamp.size
+        guard red.count == size, green.count == size, blue.count == size else { return false }
+        setOutputGammaRamp(outputID: outputID, OutputGammaRamp(red: red, green: green, blue: blue))
+        return true
+    }
+
+    /// Shift every output's white to `kelvin`; nil turns night light off.
+    /// Returns whether the shift changed.
+    @discardableResult
+    package func setNightLight(kelvin: Double?) -> Bool {
+        guard nightLightKelvin != kelvin else { return false }
+        nightLightKelvin = kelvin
+        outputsPreservingSRGB.removeAll()
+        outputsNeedingInitialFrame.formUnion(outputColors.keys)
+        return true
+    }
+
+    /// What `outputID`'s final pass converts with; nil when it has none.
+    package func colorPipeline(outputID: UInt64) -> OutputColorPipeline? {
+        guard let output = outputColors[outputID] else { return nil }
+        return OutputColorPipeline(
+            color: output.color, nightLightKelvin: nightLightKelvin,
+            gammaRamp: outputGammaRamps[outputID], targetBits: output.targetBits)
+    }
+
+    /// Whether `outputID` shows sRGB content as it is, but for dithering: the
+    /// condition for an sRGB client buffer to go to its screen without
+    /// composition. An output without a final pass shows it as it is.
+    package func outputPreservesSRGB(_ outputID: UInt64) -> Bool {
+        if let known = outputsPreservingSRGB[outputID] { return known }
+        let preserves = colorPipeline(outputID: outputID)?.preservesSRGB ?? true
+        outputsPreservingSRGB[outputID] = preserves
+        return preserves
+    }
+
     /// Drop an output's geometry (the backend detached it) and its persistent GPU
     /// accumulator, so a removed output leaks neither.
     package func detachOutputGeometry(outputID: UInt64) {
         outputTargets[outputID] = nil
+        outputColors[outputID] = nil
+        outputGammaRamps[outputID] = nil
+        outputsPreservingSRGB[outputID] = nil
         outputRootContexts[outputID] = nil
         outputRootLayerIDs[outputID] = nil
         outputsNeedingInitialFrame.remove(outputID)

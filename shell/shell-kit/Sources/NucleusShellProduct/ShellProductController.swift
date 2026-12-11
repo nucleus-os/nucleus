@@ -6,11 +6,11 @@ package final class ShellWallpaperProduct {
     package let imageView: ImageView
     package let sourcePath: String
 
-    init(sourcePath: String, sourceSize: Size) {
+    /// Covers the output with the image at `sourcePath`, laid out at the
+    /// image's own pixel size once it loads.
+    init(sourcePath: String) {
         self.sourcePath = sourcePath
-        imageView = ImageView(
-            source: .resource(sourcePath),
-            imageSize: sourceSize)
+        imageView = ImageView(source: .resource(sourcePath))
         imageView.contentMode = .cover
         imageView.backgroundColor = Color(0, 0, 0, 1)
         imageView.isHitTestingEnabled = false
@@ -64,8 +64,7 @@ package final class ShellProductController {
 
     package func makeWallpaper(
         forOutput outputID: UInt32,
-        sourcePath: String,
-        sourceSize: Size
+        sourcePath: String
     ) -> ShellWallpaperProduct {
         if let existing = wallpapersByOutput[outputID] {
             precondition(
@@ -73,9 +72,7 @@ package final class ShellProductController {
                 "an output's wallpaper source is immutable while hosted")
             return existing
         }
-        let wallpaper = ShellWallpaperProduct(
-            sourcePath: sourcePath,
-            sourceSize: sourceSize)
+        let wallpaper = ShellWallpaperProduct(sourcePath: sourcePath)
         wallpapersByOutput[outputID] = wallpaper
         return wallpaper
     }

@@ -41,7 +41,7 @@ import Testing
         try presenter.applyProposedOutput(
             output, mode: .listed(output.preferredMode), logicalX: 0, logicalY: 0,
             logicalWidth: Double(width),
-            logicalHeight: Double(height), fractionalScale: 1)
+            logicalHeight: Double(height), fractionalScale: 1, color: .sRGBDefault)
         presenter.commitProposedTopology(
             generation: proposal.generation, appliedOutputIDs: [output.id])
 

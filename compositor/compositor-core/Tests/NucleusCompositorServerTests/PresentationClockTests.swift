@@ -115,7 +115,7 @@ import Testing
         #expect(clock.compositionCostNs == 1_000_000)
     }
 
-    @Test func aCompositionThatOverrunsItsDeadlineMissesAndLeadsByUpToARefresh() {
+    @Test func aCompositionThatOverrunsItsDeadlineMissesAndLeadsByARefreshLessTheMargin() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh
         clock.request(.surfaceDamage, nowNs: vblank - 5_000_000)
@@ -127,7 +127,13 @@ import Testing
             atNs: vblank + 2 * Self.refresh, readyNs: latch + 30_000_000,
             nowNs: vblank + 2 * Self.refresh)
         #expect(clock.missedFrames == 1)
-        #expect(clock.leadNs == Self.refresh)
+        #expect(clock.leadNs == Self.refresh - Self.margin)
+        // The next frame still aims at the vblank after the one it follows,
+        // composed a margin after that flip.
+        let flipped = vblank + 2 * Self.refresh
+        clock.request(.surfaceDamage, nowNs: flipped)
+        #expect(clock.nextTickNs == flipped + Self.margin)
+        #expect(clock.tick(nowNs: flipped + Self.margin + 200_000) == flipped + Self.refresh)
     }
 
     @Test func aModeChangeRetunesThePeriodAndWaitsForTheNextFlipToPhaseIt() {

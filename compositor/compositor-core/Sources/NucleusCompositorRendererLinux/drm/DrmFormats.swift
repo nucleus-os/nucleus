@@ -26,6 +26,19 @@ let drmFormatXBGR8888 = fourcc(0x58, 0x42, 0x32, 0x34)  // 'X','B','2','4'
 let drmFormatARGB8888 = fourcc(0x41, 0x52, 0x32, 0x34)  // 'A','R','2','4' (cursor plane)
 let drmFormatABGR2101010 = fourcc(0x41, 0x42, 0x33, 0x30)  // 'A','B','3','0'
 
+/// The bits per color component of a format an output's buffers take.
+func drmBitsPerComponent(_ format: UInt32) -> Int {
+    switch format {
+    case drmFormatABGR2101010, fourcc(0x58, 0x42, 0x33, 0x30), fourcc(0x41, 0x52, 0x33, 0x30),
+        fourcc(0x58, 0x52, 0x33, 0x30):
+        10
+    case fourcc(0x41, 0x42, 0x34, 0x48), fourcc(0x58, 0x42, 0x34, 0x48):
+        16
+    default:
+        8
+    }
+}
+
 /// A fourcc's four characters, as DRM tools print it.
 func drmFourccName(_ format: UInt32) -> String {
     String(
@@ -115,9 +128,15 @@ struct ScanoutFormatUnavailable: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// The format preference order — 8-bit XRGB first (avoids HDMI/Nvidia color
-/// issues with 10-bit), 10-bit ABGR as fallback.
-let scanoutFormatPreference: [UInt32] = [drmFormatXRGB8888, drmFormatABGR2101010]
+/// The scanout formats in preference order for a link carrying
+/// `linkBitsPerComponent`: ten bits per channel first when the link carries
+/// them, so the final pass's dither works on a finer step; eight otherwise,
+/// since a deeper buffer than the link would only be truncated.
+func scanoutFormatPreference(linkBitsPerComponent: Int) -> [UInt32] {
+    linkBitsPerComponent >= 10
+        ? [drmFormatABGR2101010, drmFormatXRGB8888]
+        : [drmFormatXRGB8888, drmFormatABGR2101010]
+}
 
 /// Choose the first preferred format whose explicit modifiers the primary
 /// plane and the renderer share, keeping the plane's listing order.
@@ -130,9 +149,10 @@ let scanoutFormatPreference: [UInt32] = [drmFormatXRGB8888, drmFormatABGR2101010
 func selectScanoutFormat(
     plane: FormatSet,
     renderTarget: FormatSet,
-    copyDestination: FormatSet? = nil
+    copyDestination: FormatSet? = nil,
+    linkBitsPerComponent: Int = 8
 ) throws(ScanoutFormatUnavailable) -> ScanoutFormat {
-    for format in scanoutFormatPreference {
+    for format in scanoutFormatPreference(linkBitsPerComponent: linkBitsPerComponent) {
         guard let planeModifiers = plane.get(format),
             let renderModifiers = renderTarget.get(format),
             !renderModifiers.modifiers.isEmpty

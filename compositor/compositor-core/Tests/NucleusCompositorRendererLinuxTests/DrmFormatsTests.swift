@@ -86,6 +86,23 @@ import Testing
                 == ScanoutFormat(format: drmFormatABGR2101010, modifiers: [0x5]))
     }
 
+    @Test func aTenBitLinkScansOutTenBitsAndAnEightBitLinkEight() throws {
+        var plane = FormatSet()
+        plane.add(drmFormatXRGB8888, 0x5)
+        plane.add(drmFormatABGR2101010, 0x5)
+        let renderTarget = FormatSet([(drmFormatXRGB8888, 0x5), (drmFormatABGR2101010, 0x5)])
+        #expect(
+            try selectScanoutFormat(
+                plane: plane, renderTarget: renderTarget, linkBitsPerComponent: 12
+            ).format
+                == drmFormatABGR2101010)
+        #expect(
+            try selectScanoutFormat(
+                plane: plane, renderTarget: renderTarget, linkBitsPerComponent: 8
+            ).format
+                == drmFormatXRGB8888)
+    }
+
     @Test func aPlaneOnAnotherDeviceScansOutALinearCopyOfTheGPUsOwnImage() throws {
         var plane = FormatSet()
         plane.add(drmFormatXRGB8888, drmFormatModLinear)

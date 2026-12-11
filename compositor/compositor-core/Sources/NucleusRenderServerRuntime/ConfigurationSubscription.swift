@@ -60,6 +60,9 @@ extension CompositorRuntime {
         if projection.outputs != previous.outputs {
             desktop.outputs.adoptConfiguration(projection.outputs)
         }
+        if projection.nightLight != previous.nightLight {
+            refreshNightLight()
+        }
         logRuntime("config: adopted generation \(configurationGeneration.rawValue + 1)")
     }
 

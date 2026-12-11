@@ -103,6 +103,13 @@ extension SessionTests {
                 let output = try #require(try session.outputs().first(where: \.enabled)?.id)
                 let shell = try #require(session.processID(of: "NucleusShell"))
                 try await session.awaitQuiet(output, quiet: 1)
+                // The bar's clock redraws on each minute: the window starts
+                // with the next minute more than its length away.
+                let intoMinute = Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
+                if intoMinute > 55 {
+                    try await Task.sleep(for: .seconds(60.5 - intoMinute))
+                    try await session.awaitQuiet(output, quiet: 1)
+                }
 
                 let recorder = TestEventRecorder(session.client)
                 try await recorder.awaitWatching()

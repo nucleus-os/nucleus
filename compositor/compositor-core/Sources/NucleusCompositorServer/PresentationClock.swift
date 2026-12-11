@@ -125,9 +125,14 @@ package struct PresentationClock: Sendable {
     // MARK: Timing
 
     /// How far ahead of its vblank a frame is composed: the composition cost
-    /// plus the commit margin, at least the margin and at most one refresh.
+    /// plus the commit margin, at least the margin and at most a refresh less
+    /// the margin. The cap keeps the composition after the previous vblank,
+    /// so a timer that wakes a little late still aims at the next one; a
+    /// frame that costs more than the cap misses one vblank, where a lead of
+    /// a whole refresh would aim every frame two out for the whole window.
     package var leadNs: UInt64 {
-        min(max(compositionCostNs &+ Self.commitMarginNs, Self.commitMarginNs), refreshNs)
+        let most = refreshNs - min(Self.commitMarginNs, refreshNs / 2)
+        return min(max(compositionCostNs &+ Self.commitMarginNs, Self.commitMarginNs), most)
     }
 
     /// When the clock next composes a frame, nil when nothing is armed.

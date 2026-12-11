@@ -129,7 +129,7 @@ import Vulkan
         try requireTrue(
             presenter.attach(
                 outputID: 1, pixelWidth: 64, pixelHeight: 64, logicalX: 0, logicalY: 0,
-                logicalWidth: 64, logicalHeight: 64, fractionalScale: 1),
+                logicalWidth: 64, logicalHeight: 64, fractionalScale: 1, color: .sRGBDefault),
             "could not attach a render target")
         if stage == .attachedOutput { return built }
 

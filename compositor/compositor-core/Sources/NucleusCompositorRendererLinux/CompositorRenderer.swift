@@ -82,6 +82,12 @@ package struct ImportedClientBuffer {
     /// clients' acquire and release points.
     let device: DrmDeviceLifetime
     package weak var presenter: (any RendererPresenter)?
+
+    /// Shift every output's white to `kelvin`, or stop for nil; whether
+    /// anything changed.
+    package func setNightLight(kelvin: Double?) -> Bool {
+        core.setNightLight(kelvin: kelvin)
+    }
     /// Called once a client buffer the renderer held is no longer referenced.
     package var onSurfaceBufferRetired: (@MainActor (UInt64) -> Void)?
     /// Render-node `dev_t` advertised through linux-dmabuf feedback.

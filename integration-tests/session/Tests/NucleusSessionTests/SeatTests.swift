@@ -114,12 +114,19 @@ extension SessionTests {
                     #expect(
                         !modifiers.contains("0xffffffffffffff"), "an implicit modifier: \(line)")
                     #expect(fields["copied_from"] == nil, "a copy between devices: \(line)")
+                    // A link that carries ten bits scans out ten.
+                    if let bits = fields["link_bpc"].flatMap({ Int($0) }), bits >= 10 {
+                        #expect(
+                            fields["scanout"] == "AB30", "a ten-bit link scans out 8-bit: \(line)")
+                    }
                 }
             }
         }
 
         /// A fullscreen kitty allocates from its surface's scanout tranche, and
-        /// its output scans its buffers out without composing them.
+        /// its output scans its buffers out without composing them, when the
+        /// output shows sRGB as it is; on a display whose characterization
+        /// needs the final pass, the decision names the conversion instead.
         @Test func aFullscreenKittyScansOutDirectly() async throws {
             try await TestSession.run { session in
                 let kitty = try Kitty.launch(
@@ -133,6 +140,16 @@ extension SessionTests {
                     try session.frames().first { $0.output == output }?.directScanout == true
                 }
                 let frames = try session.frames().first { $0.output == output }
+                let attached = session.log.split(separator: "\n").first {
+                    $0.contains("[renderer-drm]") && $0.contains(": attached ")
+                }
+                if attached.map({ Self.fields(of: String($0))["preserves_srgb"] }) == "false" {
+                    #expect(!scanning, "\(output) scanned out sRGB on a display that converts it")
+                    #expect(
+                        session.log.contains("output:color conversion"),
+                        "no color-conversion block: \(Self.scanoutLines(session.log))")
+                    return
+                }
                 #expect(
                     scanning,
                     "\(output) composed kitty's frames instead of scanning them out: \(String(describing: frames))\n\(Self.scanoutLines(session.log))\nkitty's graphics libraries: \(Self.graphicsLibraries(of: kitty.processID))\n\(kitty.report)"

@@ -70,7 +70,7 @@ internal import VulkanC
     package func attach(
         outputID: UInt64, pixelWidth: UInt32, pixelHeight: UInt32,
         logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
-        fractionalScale: Double
+        fractionalScale: Double, color: OutputColorState
     ) -> Bool {
         detach(outputID)
         let format = drmFormatXRGB8888
@@ -92,6 +92,8 @@ internal import VulkanC
             logicalWidth: logicalWidth, logicalHeight: logicalHeight,
             pixelWidth: pixelWidth, pixelHeight: pixelHeight,
             fractionalScale: fractionalScale)
+        core.setOutputColor(
+            outputID: outputID, color: color, targetBits: drmBitsPerComponent(format))
         return true
     }
 
@@ -99,9 +101,12 @@ internal import VulkanC
     package func reconfigure(
         outputID: UInt64,
         logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
-        fractionalScale: Double
+        fractionalScale: Double, color: OutputColorState
     ) -> Bool {
-        guard targets[outputID] != nil else { return false }
+        guard let target = targets[outputID] else { return false }
+        core.setOutputColor(
+            outputID: outputID, color: color,
+            targetBits: drmBitsPerComponent(target.drmFormat))
         core.updateOutputGeometry(
             outputID: outputID,
             logicalX: logicalX, logicalY: logicalY,
@@ -200,13 +205,20 @@ extension OffscreenPresenter: RendererPresenter {
         outputID: UInt64
     ) -> (device: UInt64, formats: [DmaBufFormatModifier])? { nil }
 
-    package func gammaRampSize(outputID: UInt64) -> UInt32 { 0 }
+    package func gammaRampSize(outputID: UInt64) -> UInt32 {
+        targets[outputID] == nil ? 0 : UInt32(OutputGammaRamp.size)
+    }
 
     package func applyGamma(
         outputID: UInt64, red: [UInt16], green: [UInt16], blue: [UInt16]
-    ) -> Bool { false }
+    ) -> Bool {
+        guard targets[outputID] != nil else { return false }
+        return core.applyGammaRamp(outputID: outputID, red: red, green: green, blue: blue)
+    }
 
-    package func clearGamma(outputID: UInt64) {}
+    package func clearGamma(outputID: UInt64) {
+        core.setOutputGammaRamp(outputID: outputID, nil)
+    }
 
     package func forcePresent(outputID: UInt64) {
         if targets[outputID] != nil { forced.insert(outputID) }

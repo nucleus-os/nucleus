@@ -1,6 +1,6 @@
 # Color management plan
 
-Status: active. Phases 1 through 4 are complete and Phase 5 is next; it
+Status: active. Phases 1 through 5 are complete and Phase 6 is next; it
 builds on the output owner the
 [shell-agnostic compositor boundary](shell-agnostic-compositor-architecture.md#outputs) describes.
 
@@ -139,23 +139,27 @@ common.
 
 ### The final pass
 
-One shader per output, run over the damaged region after composition:
+One shader per output, run after composition over the frame the scanout
+buffer receives:
 
 1. Decode extended sRGB to linear, sign-preserving.
 2. Convert primaries with a 3×3 matrix to the output's primaries, with
    Bradford chromatic adaptation when the white points differ. Night light
    folds in here as an adaptation to a lower color temperature, applied in
    linear light, not as a gamma ramp.
-3. Map luminance: SDR outputs clip above one with a soft shoulder over the
-   last few percent; HDR outputs map one to reference white and tone-map
-   headroom beyond the display's maximum with the BT.2390 EETF.
+3. Map luminance: SDR outputs clip negatives to zero and divide a color
+   above one by its largest component, which keeps its hue and leaves every
+   color inside the display untouched, so an sRGB display's pass is an
+   identity; HDR outputs map one to reference white and tone-map headroom
+   beyond the display's maximum with the BT.2390 EETF.
 4. Encode with the output's transfer function: a parametric curve, or a 1D LUT
    from the ICC tone response curve. A LUT-based ICC profile instead bakes
    steps 2 to 4 into a 33³ 3D LUT, which the shader samples tetrahedrally.
 5. Apply any `wlr-gamma-control` ramp as a per-channel 1D LUT. The protocol
    gives clients the final ramp; it stays the last color stage.
 6. Dither with blue noise to the scanout depth, ten-bit included, and
-   quantize.
+   quantize. The noise is a 64 × 64 void-and-cluster pattern, offset per
+   channel so the channels' errors do not line up.
 
 The CRTC's legacy `DEGAMMA_LUT`, `CTM`, and `GAMMA_LUT` stay identity: one
 conversion in one place keeps capture, the composited path, and the scanout
@@ -164,9 +168,9 @@ the kernel offers one that can express it.
 
 ### Scanout depth
 
-The scanout format follows the output: `XRGB2101010` or `ABGR2101010` when the
-primary plane and renderer share it and the connector's `max bpc` range
-reaches ten, eight-bit otherwise. The compositor sets `max bpc` to the
+The scanout format follows the output: `ABGR2101010` when the primary plane
+and renderer share it and the connector's `max bpc` range reaches ten,
+eight-bit otherwise. The compositor sets `max bpc` to the
 connector's maximum and lets the driver lower the link depth when bandwidth
 requires it. Every depth is dithered. The fixed preference order and its
 HDMI and Nvidia caveat are replaced by evidence: a DRM session capture of
@@ -191,8 +195,10 @@ ten-bit scanout on the qualification GPU is part of Phase 5's gate.
 
 ### Capture
 
-Screen capture converts the working space into the capture buffer's space:
-sRGB for 8-bit formats, extended sRGB for `ABGR16161616F`. A capture is
+Screen capture reads the composition, before the final pass, and converts
+the working space into the capture buffer's space: sRGB for 8-bit formats,
+extended sRGB for `ABGR16161616F`. A capture of a directly scanned-out
+frame copies the client's buffer, which is sRGB until Phase 6. A capture is
 reproducible on another machine; capturing the output's encoded scanout
 values would make it depend on this monitor's profile.
 
@@ -364,42 +370,73 @@ Gate evidence:
 - `OutputColorProfileTests`, `ControlProtocolTests`, and every compositor and
   session lane pass.
 
-## Phase 5 — Composition in the working space and the final pass
+## Phase 5 — Composition in the working space and the final pass (complete)
 
-The compositor composes each output into an `RGBA16F` target tagged
-extended sRGB. Client buffers import with their declared color space, sRGB
-until Phase 6. The final pass converts that target into the scanout buffer as
-the design specifies, over the damaged region, from the output's color state.
+Every output with a color pipeline composes into an `RGBA16F` accumulator in
+extended sRGB, and one final pass per output writes the scanout buffer from
+it. The CRTC's legacy color properties stay identity.
 
-- Night light becomes a compositor setting, a color temperature with a
-  schedule, applied in the final pass. `wlr-gamma-control` ramps move from
-  the CRTC `GAMMA_LUT` into the final pass's last stage. The CRTC's legacy
-  color properties stay identity.
-- Scanout depth follows the output and `max bpc` is set, replacing
-  `scanoutFormatPreference`.
-- Direct scanout requires the buffer's color state to equal the output's
-  encoded state; otherwise it is blocked with a named reason, and the
-  scanout-layout feedback advertises the formats only to surfaces whose color
-  matches.
-- Screen capture converts as the design specifies.
-- `docs/drm-color-debugging.md` is rewritten around the final pass: where to
-  look when colors are wrong, and how to dump a frame's working target and
-  output transform.
+Achieved state:
 
-Gate:
-- On an sRGB output, the final pass is an identity within one 8-bit step,
-  and the captured composition matches Phase 1's fixtures.
-- On a characterized P3 output, an sRGB red lands on the panel's sRGB red
-  coordinates rather than its native primary, verified by reading back the
-  scanout buffer against the expected conversion.
-- A smooth gradient on an 8-bit output shows no run of equal values longer
-  than the dither pattern allows.
-- A `wlr-gamma-control` ramp and night light compose in the documented order.
-- On the RTX 4070 Ti, a DRM session capture shows ten-bit scanout with
-  `max bpc` at ten or above, and the documented colors on the panel.
-- A `session-kms` suite shows a wide-gamut client buffer and the night-light
-  ramp in a writeback of the vkms connector.
-- `NucleusCompositor*` lanes and `gpu-drm`.
+- `FinalPassParameters` reduces an output's `OutputColorState`, night light,
+  gamma ramp, and target depth to one SkSL shader's inputs: decode sRGB, one
+  3×3 matrix (sRGB to XYZ, the night-light shift, Bradford adaptation to the
+  display's white, XYZ to the display, normalized so white peaks at one),
+  clip negatives to zero and divide a color above one by its largest
+  component, encode (sRGB, a power law, PQ, HLG, measured tone curves, or a
+  33³ cube sampled tetrahedrally), the 1024-entry `wlr-gamma-control` ramp,
+  and a 64×64 void-and-cluster blue-noise dither to the target's depth. The
+  CPU evaluation is the shader's reference. An output whose parameters are
+  the identity on 8-bit sRGB skips the conversion and keeps direct scanout.
+- Night light is the `night_light` configuration section (`enabled`,
+  `temperature` from 1000 K to 6500 K, a `schedule` of `from` and `to`), with
+  a thirty-minute fade in mireds stepped every ten seconds; the compositor
+  re-evaluates it on that cadence and on reload.
+- The scanout format follows the link: `ABGR2101010` first when the link
+  carries ten bits or more, `XRGB8888` otherwise. A connector with `max bpc`
+  has it set to its top, and that is the link's depth. A connector without
+  it leaves the depth to its driver, which reduces a deeper buffer with its
+  own dithering, so ten bits are scanned out. The attach log names the link
+  depth and whether the output preserves sRGB.
+- Direct scanout is blocked as `color conversion` on an output whose final
+  pass converts, and the scanout tranche is offered only on outputs that
+  preserve sRGB. Variable refresh follows a client's window filling the
+  output, so a converted fullscreen client still sets the display's cadence.
+- Screen capture reads the composition, before the final pass; a writeback
+  capture reads what the display is sent. `docs/drm-color-debugging.md`
+  describes both.
+- The shell's wallpaper takes its image's own pixel size; a fixed 16:9 source
+  size had cropped and scaled every other aspect ratio.
+- The frame clock's lead is capped at a refresh less the commit margin, so a
+  frame that once cost more than the cap misses one vblank instead of aiming
+  every later frame two vblanks out.
+
+Gate evidence:
+
+- `FinalPassTests` on `gpu-headless`: an sRGB display is the identity within
+  one 8-bit step; the shader agrees with the CPU reference within 1.1 steps
+  (mean below 0.45) across a sweep of colors on a Display P3 display, where
+  sRGB red lands at (0.9175, 0.2003, 0.1386) in the panel's encoding; a
+  shallow gradient dithers to its value; a gamma ramp is the last stage; and
+  an unchanged frame through the final pass draws nothing new.
+- `ColorTests` in `session-kms`: night light at 3000 K leaves the composited
+  capture white while the vkms writeback of the same frame is red 250 or
+  above, green 160–200, and blue 85–130.
+- `DrmFormatsTests` and `DrmColorCursorTests`: a ten-bit link selects
+  `ABGR2101010` and an eight-bit one `XRGB8888`; legacy color properties are
+  identity with `max bpc` at the connector's top. `NightLightTests` and
+  `NightLightConfigTests` cover the schedule and its validation.
+- In `session-seat` on the RTX 4070 Ti and its Dell, whose EDID makes the
+  final pass convert: kitty tiles present at every 120 Hz refresh, plain and
+  blurred, through the final pass; fullscreen kitty is composed with
+  `color conversion` named as the block, and a fullscreen client drawing
+  below the display's rate is shown at its own cadence under variable
+  refresh. The connector has no `max bpc`, so the driver chooses the link,
+  and the attach line reads `scanout=AB30 link_bpc=10`.
+- Every Linux lane, and `apple-gpu` and `NucleusRendererTests` on the Mac.
+
+The wide-gamut client buffer this phase's gate also named moves to Phase 6,
+which tags client buffers.
 
 ## Phase 6 — Wayland color management
 
@@ -429,7 +466,8 @@ Gate: protocol conformance for every request, error, and event in both
 protocols; hostile-client coverage for malformed ICC data, out-of-range
 parametric values, and descriptions destroyed while in use; a P3-tagged
 client buffer and an sRGB one showing the same color land on the same panel
-values; and a Nucleus application under KWin's color management presenting
+values; a `session-kms` suite showing a wide-gamut client buffer, converted,
+in a writeback of the vkms connector; and a Nucleus application under KWin's color management presenting
 the same values as under Nucleus. `NucleusCompositorWaylandRuntimeTests`,
 `NucleusWindowClient*`, and `gpu-drm`.
 

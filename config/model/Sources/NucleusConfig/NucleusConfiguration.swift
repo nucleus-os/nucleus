@@ -26,21 +26,25 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
     /// Per-output overrides, keyed by connector name. Empty by default: an
     /// unnamed output takes the session defaults and automatic placement.
     public var outputs: [OutputConfig]
+    /// Night light, for every output.
+    public var nightLight: NightLightConfig
 
-    /// Creates a complete configuration. Omitted shell preferences take
-    /// `ShellPreferences.defaults`.
+    /// Creates a complete configuration. Omitted shell preferences and night
+    /// light take their defaults.
     public init(
         configVersion: Int,
         input: InputConfig,
         binds: [KeyBind],
         outputs: [OutputConfig],
-        shell: ShellPreferences = .defaults
+        shell: ShellPreferences = .defaults,
+        nightLight: NightLightConfig = .defaults
     ) {
         self.configVersion = configVersion
         self.input = input
         self.binds = binds
         self.outputs = outputs
         self.shell = shell
+        self.nightLight = nightLight
     }
 
     /// The configuration schema version this build reads and writes.
@@ -80,7 +84,10 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
                 adaptiveSync: true,
                 colorProfile: "")
         ],
-        shell: .defaults)
+        shell: .defaults,
+        nightLight: NightLightConfig(
+            enabled: false, temperature: 3400,
+            schedule: NightLightSchedule(from: "", to: "")))
 
     /// Returns this configuration with every field `part` sets replaced.
     /// `binds` and `outputs` replace whole arrays; nested sections merge field
@@ -92,7 +99,8 @@ public struct NucleusConfiguration: Codable, Equatable, Sendable {
             binds: part.binds ?? binds,
             outputs: part.outputs ?? outputs,
             shell: shell.applying(
-                part.shell ?? ShellPreferencesPart()))
+                part.shell ?? ShellPreferencesPart()),
+            nightLight: nightLight.applying(part.nightLight ?? NightLightConfigPart()))
     }
 }
 
@@ -109,6 +117,8 @@ public struct NucleusConfigurationPart: Decodable, Equatable, Sendable {
     public var outputs: [OutputConfig]?
     /// Shell preferences the file sets.
     public var shell: ShellPreferencesPart?
+    /// Night light settings the file sets.
+    public var nightLight: NightLightConfigPart?
 
     /// Creates a part that sets nothing.
     public init() {}

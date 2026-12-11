@@ -53,13 +53,8 @@ extension DRMScanoutPresenter {
         _ perOutput: [UInt64: ScanoutCandidate]
     ) {
         scanoutCandidates = perOutput
-        for (outputID, candidate) in perOutput {
-            guard
-                let formats =
-                    primaryPlaneFormats[outputID]
-            else { continue }
-            let eligibility = candidate.evaluate(
-                primaryPlaneFormats: formats)
+        for outputID in perOutput.keys {
+            guard let eligibility = evaluateScanout(outputID) else { continue }
             let reason = eligibility.reason
             if lastScanoutDecision[outputID] != reason {
                 lastScanoutDecision[outputID] = reason
@@ -86,6 +81,9 @@ extension DRMScanoutPresenter {
         guard let candidate = scanoutCandidates[outputID],
             let formats = primaryPlaneFormats[outputID]
         else { return nil }
+        // Client buffers are sRGB: only an output that shows sRGB as it is
+        // can scan one out.
+        guard core.outputPreservesSRGB(outputID) else { return .blockedOutput(.colorConversion) }
         return candidate.evaluate(
             primaryPlaneFormats: formats)
     }
@@ -126,41 +124,22 @@ extension DRMScanoutPresenter {
         }
     }
 
-    package func gammaRampSize(
-        outputID: UInt64
-    ) -> UInt32 {
-        guard let binding = bindings[outputID],
-            binding.drm.props.crtcGammaLut != 0
-        else { return 0 }
-        return binding.drm.props.crtcGammaLutSize
+    /// The final pass applies gamma-control ramps, of one size on every
+    /// output.
+    package func gammaRampSize(outputID: UInt64) -> UInt32 {
+        bindings[outputID] == nil ? 0 : UInt32(OutputGammaRamp.size)
     }
 
     @discardableResult
     package func applyGamma(
-        outputID: UInt64,
-        red: [UInt16],
-        green: [UInt16],
-        blue: [UInt16]
+        outputID: UInt64, red: [UInt16], green: [UInt16], blue: [UInt16]
     ) -> Bool {
-        guard let binding = bindings[outputID] else {
-            return false
-        }
-        let size = Int(
-            gammaRampSize(outputID: outputID))
-        guard size > 0,
-            red.count == size,
-            green.count == size,
-            blue.count == size
-        else { return false }
-        binding.drm.gamma.stage(
-            table: red + green + blue,
-            rampSize: size)
-        return true
+        guard bindings[outputID] != nil else { return false }
+        return core.applyGammaRamp(outputID: outputID, red: red, green: green, blue: blue)
     }
 
     package func clearGamma(outputID: UInt64) {
-        bindings[outputID]?.drm.gamma.stage(
-            table: nil, rampSize: 0)
+        core.setOutputGammaRamp(outputID: outputID, nil)
     }
 
     /// Whether `outputID` shows the cursor on its hardware plane.
@@ -367,11 +346,15 @@ extension DRMScanoutPresenter {
         let cursor = cursorCommitState(for: binding)
         let needsModeset = !binding.drm.active
         let writeback = writebackRequest(outputID)
+        // A converted fullscreen client composes through the final pass, and
+        // the display still follows its cadence.
+        let vrr = binding.drm.requestedVrr(
+            clientFillsOutput: scanoutCandidates[outputID]?.clientFillsOutput ?? false)
         var result = binding.drm.commitScanout(
             retaining: SubmittedCompositeScanout(
                 slot: slot, sync: sync),
             fbId: slot.fbId,
-            requestedVrr: false,
+            requestedVrr: vrr,
             modeset: needsModeset,
             inFenceFd: sync.syncFd,
             cursor: cursor,
@@ -381,7 +364,7 @@ extension DRMScanoutPresenter {
                 retaining: SubmittedCompositeScanout(
                     slot: slot, sync: sync),
                 fbId: slot.fbId,
-                requestedVrr: false,
+                requestedVrr: vrr,
                 modeset: needsModeset,
                 inFenceFd: sync.syncFd,
                 cursor: nil,
@@ -451,8 +434,7 @@ extension DRMScanoutPresenter {
                 clientScanoutBuffers[iosurfaceID]
         else { return nil }
 
-        let vrr = binding.drm.requestedVrr(
-            directScanoutEligible: true)
+        let vrr = binding.drm.requestedVrr(clientFillsOutput: true)
         let acquireFenceFD =
             clientBuffer.takeAcquireFenceFd()
         defer {

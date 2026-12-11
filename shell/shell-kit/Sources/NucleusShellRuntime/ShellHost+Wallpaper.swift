@@ -44,8 +44,7 @@ extension ShellHost {
                 .withSemanticContext {
                     let wallpaperProduct = productController.makeWallpaper(
                         forOutput: outputID,
-                        sourcePath: wallpaperPath,
-                        sourceSize: Size(width: 16, height: 9))
+                        sourcePath: wallpaperPath)
                     let window = Window(
                         title: "Nucleus Wallpaper",
                         role: .layer,

@@ -144,6 +144,14 @@ final class DiagnosticSyncFile {
     let drm: DrmOutput
     let slots: [ScanoutSlot]
     let format: VkFormat
+    /// The bits per component of its scanout buffers.
+    var scanoutBitsPerComponent: Int {
+        switch format {
+        case VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_A2R10G10B10_UNORM_PACK32: 10
+        case VK_FORMAT_R16G16B16A16_SFLOAT: 16
+        default: 8
+        }
+    }
     let queueFamily: UInt32
     let width: Int32
     let height: Int32

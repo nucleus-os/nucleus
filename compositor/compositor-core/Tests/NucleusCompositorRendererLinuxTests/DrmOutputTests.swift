@@ -111,8 +111,8 @@ import Testing
         #expect(
             vb.entries.contains { $0.label == "crtc.VRR_ENABLED" && $0.value == 1 },
             "assemble-vrr-enabled")
-        #expect(vrrOut.requestedVrr(directScanoutEligible: true), "vrr-requested-when-eligible")
-        #expect(!vrrOut.requestedVrr(directScanoutEligible: false), "vrr-not-requested-otherwise")
+        #expect(vrrOut.requestedVrr(clientFillsOutput: true), "vrr-requested-when-eligible")
+        #expect(!vrrOut.requestedVrr(clientFillsOutput: false), "vrr-not-requested-otherwise")
         let flags = vrrOut.commitFlags(requestedVrr: true, pageFlipEvent: true, modeset: false)
         #expect(flags & drmModeAtomicAllowModeset != 0, "flags-vrr-toggle-modeset")
         #expect(flags & UInt32(DRM_MODE_PAGE_FLIP_EVENT) != 0, "flags-page-flip-event")

@@ -66,6 +66,9 @@ final class CompositorRuntime {
     var readinessReporter: SessionReadinessReporter?
     let configuration: SessionConfiguration
     var liveConfiguration: RenderServerConfiguration
+    /// When night light is next evaluated, on the monotonic clock; nil until a
+    /// renderer exists to apply it.
+    var nightLightDeadlineNs: UInt64? = 0
     var configurationEpoch: ConfigurationServiceEpoch
     var configurationGeneration: ConfigurationGeneration
     let configurationChannel: ConfigurationClientChannel?
@@ -485,6 +488,9 @@ final class CompositorRuntime {
             recordIdleWakeupRate()
 
             desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
+            if let deadline = nightLightDeadlineNs, Self.monotonicNowNs() >= deadline {
+                refreshNightLight()
+            }
             desktop.wayland.serviceContentUpdates(nowNs: desktop.server.layout.now())
             if let renderService =
                 desktop.server.renderService
@@ -505,6 +511,24 @@ final class CompositorRuntime {
             // motion) reach observers on the turn that made them.
             desktop.server.drainChanges()
             publishControlEvents()
+        }
+    }
+
+    /// Apply night light as the configuration and the local time have it,
+    /// and arm the next evaluation. A wall-clock step, such as a time-zone
+    /// change, is noticed within five minutes.
+    func refreshNightLight() {
+        let now = Self.monotonicNowNs()
+        guard let renderService = desktop.server.renderService else {
+            nightLightDeadlineNs = now + 1_000_000_000
+            return
+        }
+        let state = liveConfiguration.nightLight.state(atSecondOfDay: localSecondOfDay())
+        if renderService.setNightLight(kelvin: state.kelvin) {
+            desktop.frameDemand.requestFrame(reason: .outputChange)
+        }
+        nightLightDeadlineNs = state.holdsForSeconds.map {
+            now + UInt64(min(max($0, 1), 300) * 1e9)
         }
     }
 
@@ -553,6 +577,9 @@ final class CompositorRuntime {
         }
         if let tick = desktop.nextTickNs() {
             earliest = min(earliest, tick)
+        }
+        if let nightLight = nightLightDeadlineNs {
+            earliest = min(earliest, nightLight)
         }
         guard earliest != .max else { return nil }
         if now >= earliest { return 0 }

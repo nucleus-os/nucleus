@@ -100,7 +100,7 @@ package final class DRMOutputBackend: OutputBackend {
             logicalX: attachment.logicalX, logicalY: attachment.logicalY,
             logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
             fractionalScale: attachment.fractionalScale,
-            adaptiveSync: attachment.adaptiveSync)
+            adaptiveSync: attachment.adaptiveSync, color: attachment.color)
     }
 
     package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {
@@ -109,7 +109,7 @@ package final class DRMOutputBackend: OutputBackend {
             logicalX: attachment.logicalX, logicalY: attachment.logicalY,
             logicalWidth: attachment.logicalWidth, logicalHeight: attachment.logicalHeight,
             fractionalScale: attachment.fractionalScale,
-            adaptiveSync: attachment.adaptiveSync) ?? false
+            adaptiveSync: attachment.adaptiveSync, color: attachment.color) ?? false
     }
 
     /// Whether an output is currently set to drive variable refresh.

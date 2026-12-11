@@ -9,15 +9,15 @@ import Testing
 @Suite struct VrrPreferenceTests {
     @Test func aCapableOutputDrivesVrrWhenNoPreferenceIsStated() {
         let state = VrrState(capable: true, adaptiveSync: nil)
-        #expect(state.policy == .fullscreenDirectScanoutOnly)
-        #expect(state.requestedFor(directScanoutEligible: true))
+        #expect(state.policy == .fullscreenClient)
+        #expect(state.requestedFor(clientFillsOutput: true))
     }
 
     @Test func anExplicitDisableTurnsItOffOnCapableHardware() {
         // The whole point of the setting.
         let state = VrrState(capable: true, adaptiveSync: false)
         #expect(state.policy == .disabled)
-        #expect(!state.requestedFor(directScanoutEligible: true))
+        #expect(!state.requestedFor(clientFillsOutput: true))
     }
 
     @Test func anExplicitEnableMatchesTheDefaultOnCapableHardware() {
@@ -32,7 +32,7 @@ import Testing
         for preference: Bool? in [nil, true, false] {
             let state = VrrState(capable: false, adaptiveSync: preference)
             #expect(state.policy == .disabled, "\(String(describing: preference))")
-            #expect(!state.requestedFor(directScanoutEligible: true))
+            #expect(!state.requestedFor(clientFillsOutput: true))
         }
     }
 
@@ -50,6 +50,6 @@ import Testing
         // Composited output cannot benefit, and engaging VRR for it would
         // change refresh behavior for no reason.
         let state = VrrState(capable: true, adaptiveSync: true)
-        #expect(!state.requestedFor(directScanoutEligible: false))
+        #expect(!state.requestedFor(clientFillsOutput: false))
     }
 }

@@ -346,6 +346,9 @@ package protocol CompositorRenderService: AnyObject {
     func applyGamma(_ ramp: RenderGammaRamp) -> Bool
     func clearGamma(outputID: UInt64)
     func forcePresent(outputID: UInt64)
+    /// Shift every output's white to `kelvin`, or stop shifting it for nil.
+    /// Returns whether anything changed; the caller then requests frames.
+    func setNightLight(kelvin: Double?) -> Bool
 
     /// Import a client's syncobj timeline; nil when `fd` is not one.
     func importSyncobjTimeline(fd: Int32) -> (any RenderSyncobjTimeline)?

@@ -10,16 +10,20 @@ public struct RenderServerConfiguration: Codable, Equatable, Sendable {
     public var binds: [KeyBind]
     /// Per-output overrides, keyed by connector name.
     public var outputs: [OutputConfig]
+    /// Night light, which the compositor applies in each output's final pass.
+    public var nightLight: NightLightConfig
 
     /// Creates a render-server projection from its parts.
     public init(
         input: InputConfig,
         binds: [KeyBind],
-        outputs: [OutputConfig]
+        outputs: [OutputConfig],
+        nightLight: NightLightConfig = .defaults
     ) {
         self.input = input
         self.binds = binds
         self.outputs = outputs
+        self.nightLight = nightLight
     }
 }
 
@@ -56,7 +60,8 @@ extension NucleusConfiguration {
         RenderServerConfiguration(
             input: input,
             binds: binds,
-            outputs: outputs)
+            outputs: outputs,
+            nightLight: nightLight)
     }
 
     /// The part of this configuration the shell receives.

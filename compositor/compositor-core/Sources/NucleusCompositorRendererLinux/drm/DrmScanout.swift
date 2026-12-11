@@ -44,6 +44,9 @@ enum ScanoutBlockReason: Sendable, Equatable {
     case toplevelAnimation
     case operationInFlight
     case remoteHost
+    /// The output's final pass converts sRGB content: its display's color,
+    /// night light, or a gamma ramp.
+    case colorConversion
 
     var name: String {
         switch self {
@@ -53,6 +56,7 @@ enum ScanoutBlockReason: Sendable, Equatable {
         case .toplevelAnimation: return "toplevel animation"
         case .operationInFlight: return "operation in flight"
         case .remoteHost: return "remote host"
+        case .colorConversion: return "color conversion"
         }
     }
 }
@@ -228,19 +232,8 @@ func evaluateDirectScanout(
     if surface.remapsBuffer { return .blocked(.bufferRemapped) }
     if surface.hasAlphaModifier { return .blocked(.alphaModifier) }
 
-    if !approxEqual(candidate.layoutX, candidate.outputLogicalX)
-        || !approxEqual(candidate.layoutY, candidate.outputLogicalY)
-        || !approxEqual(Double(candidate.layoutWidth), candidate.outputLogicalWidth)
-        || !approxEqual(Double(candidate.layoutHeight), candidate.outputLogicalHeight)
-    {
-        return .blocked(.layoutRectMismatch)
-    }
-
-    if !approxEqual(candidate.animatedX, candidate.outputLogicalX)
-        || !approxEqual(candidate.animatedY, candidate.outputLogicalY)
-    {
-        return .blocked(.surfaceOriginMismatch)
-    }
+    if !candidate.layoutFillsOutput { return .blocked(.layoutRectMismatch) }
+    if !candidate.restsAtOutputOrigin { return .blocked(.surfaceOriginMismatch) }
 
     if !approxEqual(Double(surface.currentWidth), candidate.outputLogicalWidth)
         || !approxEqual(Double(surface.currentHeight), candidate.outputLogicalHeight)
@@ -321,7 +314,30 @@ enum ScanoutEligibility: Sendable, Equatable {
     }
 }
 
+extension FullscreenCandidate {
+    /// Whether the window's laid-out frame is the output's.
+    var layoutFillsOutput: Bool {
+        approxEqual(layoutX, outputLogicalX)
+            && approxEqual(layoutY, outputLogicalY)
+            && approxEqual(Double(layoutWidth), outputLogicalWidth)
+            && approxEqual(Double(layoutHeight), outputLogicalHeight)
+    }
+
+    /// Whether the window is drawn where it is laid out, not mid-motion.
+    var restsAtOutputOrigin: Bool {
+        approxEqual(animatedX, outputLogicalX) && approxEqual(animatedY, outputLogicalY)
+    }
+}
+
 extension ScanoutCandidate {
+    /// Whether one client's window fills the output at rest with nothing
+    /// composed over it: what variable refresh follows, whether its buffer
+    /// scans out directly or through the output's final pass.
+    var clientFillsOutput: Bool {
+        scanoutBlockReason(inputs) == nil && candidate.layoutFillsOutput
+            && candidate.restsAtOutputOrigin
+    }
+
     /// Run the output gate then the per-surface eligibility check against the
     /// output's primary-plane format set.
     func evaluate(primaryPlaneFormats: FormatSet) -> ScanoutEligibility {

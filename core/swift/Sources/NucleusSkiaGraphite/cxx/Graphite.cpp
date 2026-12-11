@@ -722,6 +722,13 @@ struct RuntimeEffect::Impl {
     sk_sp<SkRuntimeEffect> effect;
 };
 
+struct RuntimeChildren::Impl {
+    std::vector<sk_sp<SkShader>> shaders;
+    // The images' owners, which keep their contexts alive while bound.
+    std::vector<std::shared_ptr<void>> owners;
+    bool valid = true;
+};
+
 struct Recording::Impl {
     // The recorder the recording was snapped from, which keeps the context and
     // the device alive. Declared first, so it is destroyed after the recording.
@@ -735,6 +742,7 @@ struct GraphiteInternalAccess final {
     static Shader::Impl *get(const Shader &value) { return value.impl_.get(); }
     static Path::Impl *get(const Path &value) { return value.impl_.get(); }
     static RuntimeEffect::Impl *get(const RuntimeEffect &value) { return value.impl_.get(); }
+    static RuntimeChildren::Impl *get(const RuntimeChildren &value) { return value.impl_.get(); }
     static Surface::Impl *get(const Surface &value) { return value.impl_.get(); }
     static Recording::Impl *get(const Recording &value) { return value.impl_.get(); }
     static Recorder::Impl *get(const Recorder &value) { return value.impl_.get(); }
@@ -1039,6 +1047,51 @@ Shader RuntimeEffect::makeShaderWithImage(
     });
 }
 
+RuntimeChildren::RuntimeChildren() noexcept : impl_(std::make_shared<Impl>()) {}
+
+void RuntimeChildren::addImage(const Image &image, bool linear, bool repeat) noexcept {
+    interopOr(0, [&] {
+        Image::Impl *source = GraphiteInternalAccess::get(image);
+        if (source == nullptr || source->image == nullptr) {
+            impl_->valid = false;
+            return 0;
+        }
+        const SkTileMode tile = repeat ? SkTileMode::kRepeat : SkTileMode::kClamp;
+        sk_sp<SkShader> shader = source->image->makeShader(
+            tile, tile,
+            SkSamplingOptions(linear ? SkFilterMode::kLinear : SkFilterMode::kNearest));
+        if (!shader) {
+            impl_->valid = false;
+            return 0;
+        }
+        impl_->shaders.push_back(std::move(shader));
+        impl_->owners.push_back(source->owner);
+        return 0;
+    });
+}
+
+Shader RuntimeEffect::makeShaderWithChildren(
+    std::span<const float> uniforms [[clang::noescape]],
+    const RuntimeChildren &children) const noexcept {
+    return interopOr(Shader(nullptr), [&] {
+        if (!isValid()) return Shader(nullptr);
+        RuntimeChildren::Impl *bound = GraphiteInternalAccess::get(children);
+        if (bound == nullptr || !bound->valid
+            || impl_->effect->children().size() != bound->shaders.size()) {
+            return Shader(nullptr);
+        }
+        sk_sp<SkData> data = uniformDataFor(*impl_->effect, uniforms);
+        if (!data) return Shader(nullptr);
+        std::vector<SkRuntimeEffect::ChildPtr> pointers;
+        pointers.reserve(bound->shaders.size());
+        for (const auto &shader : bound->shaders) pointers.emplace_back(shader);
+        auto impl = std::make_shared<Shader::Impl>();
+        impl->shader = impl_->effect->makeShader(std::move(data), SkSpan(pointers));
+        if (!impl->shader) return Shader(nullptr);
+        return Shader(std::move(impl));
+    });
+}
+
 // Retained for `Backdrop.swift`, which compiles and binds in one step because
 // it holds no handle. Expressed through the split so there is one code path.
 Shader makeRuntimeShader(
@@ -1106,6 +1159,24 @@ RasterImage makeRasterImageRGBA(
         SkImageInfo info = SkImageInfo::Make(
             width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
         if (pixels.size() < info.computeMinByteSize()) return RasterImage(nullptr);
+        SkPixmap pixmap(info, pixels.data(), info.minRowBytes());
+        auto impl = std::make_shared<RasterImage::Impl>();
+        impl->image = SkImages::RasterFromPixmapCopy(pixmap);
+        return RasterImage(std::move(impl));
+    });
+}
+
+RasterImage makeRasterImageRGBAHalf(
+    int32_t width, int32_t height,
+    std::span<const uint16_t> pixels [[clang::noescape]]) noexcept {
+    return interopOr(RasterImage(nullptr), [&] {
+        if (validateRasterDimensions(width, height) != RasterDecodeStatus::success
+            || pixels.empty()) {
+            return RasterImage(nullptr);
+        }
+        SkImageInfo info = SkImageInfo::Make(
+            width, height, kRGBA_F16_SkColorType, kOpaque_SkAlphaType, workingColorSpace());
+        if (pixels.size_bytes() < info.computeMinByteSize()) return RasterImage(nullptr);
         SkPixmap pixmap(info, pixels.data(), info.minRowBytes());
         auto impl = std::make_shared<RasterImage::Impl>();
         impl->image = SkImages::RasterFromPixmapCopy(pixmap);

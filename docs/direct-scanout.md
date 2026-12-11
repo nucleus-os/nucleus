@@ -155,14 +155,16 @@ the *only* cursor path — there is no software cursor):
   presentation — `present` retries once without the cursor and disables the hardware cursor for that
   output if the retry is needed.
 
-## VRR coupling (M3)
+## Variable refresh
 
-`tryDirectScanout` passes `binding.drm.requestedVrr(directScanoutEligible: true)` into
-`commitScanout`, so a fullscreen scanned-out client on a `vrr_capable` output drives an adaptive-sync
-flip. The `VrrState.flagsForCommit`/`applyAfterCommit` machinery handles the enable modeset on the
-transition frame; the composite path passes `requestedVrr: false`, disabling it symmetrically on
-fallback. VRR capability is read live from the connector's `vrr_capable` property (a persistent
-VRR-modeset failure degrades to composite fallback rather than wedging).
+Variable refresh follows the window, not the scanout path. While one client's window fills the
+output at rest with nothing composed over it (`ScanoutCandidate.clientFillsOutput`), every commit
+for that output requests `VRR_ENABLED` on a `vrr_capable` connector whose `adaptive_sync` setting
+allows it: a directly scanned-out buffer and a composed frame alike. An output whose final pass
+converts colors composes a fullscreen client and still presents at the client's cadence. Any other
+frame requests fixed refresh. `VrrState.flagsForCommit`/`applyAfterCommit` add the modeset on the
+frame that toggles it. VRR capability is read live from the connector's `vrr_capable` property (a
+persistent VRR-modeset failure degrades to fixed refresh rather than wedging).
 
 ## Fallback and transitions
 

@@ -322,7 +322,7 @@ package final class VirtualOutputBackend: OutputBackend {
                 logicalX: attachment.logicalX, logicalY: attachment.logicalY,
                 logicalWidth: attachment.logicalWidth,
                 logicalHeight: attachment.logicalHeight,
-                fractionalScale: attachment.fractionalScale)
+                fractionalScale: attachment.fractionalScale, color: attachment.color)
         {
             throw .scanoutAllocationFailed
         }
@@ -340,7 +340,7 @@ package final class VirtualOutputBackend: OutputBackend {
                 logicalX: attachment.logicalX, logicalY: attachment.logicalY,
                 logicalWidth: attachment.logicalWidth,
                 logicalHeight: attachment.logicalHeight,
-                fractionalScale: attachment.fractionalScale)
+                fractionalScale: attachment.fractionalScale, color: attachment.color)
         {
             return false
         }

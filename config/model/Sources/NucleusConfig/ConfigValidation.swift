@@ -11,6 +11,7 @@ extension NucleusConfiguration {
         var issues: [ConfigValidationIssue] = []
         input.validate(into: &issues)
         shell.validate(into: &issues)
+        nightLight.validate(into: &issues)
         for (index, output) in outputs.enumerated() {
             output.validate(at: ["outputs", "[\(index)]"], into: &issues)
         }
@@ -43,6 +44,25 @@ extension OutputConfig {
                     severity: .error,
                     message: "must be an absolute path to an ICC profile",
                     keyPath: path + ["color_profile"]))
+        }
+    }
+}
+
+extension NightLightConfig {
+    func validate(into issues: inout [ConfigValidationIssue]) {
+        if !(1_000...6_500).contains(temperature) {
+            issues.append(
+                ConfigValidationIssue(
+                    severity: .error, message: "must be between 1000 and 6500 kelvin",
+                    keyPath: ["night_light", "temperature"]))
+        }
+        guard let schedule else { return }
+        for (key, time) in [("from", schedule.from), ("to", schedule.to)]
+        where NightLightSchedule.minuteOfDay(time) == nil {
+            issues.append(
+                ConfigValidationIssue(
+                    severity: .error, message: "must be a 24-hour time, HH:MM",
+                    keyPath: ["night_light", "schedule", key]))
         }
     }
 }

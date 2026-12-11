@@ -1,27 +1,64 @@
-# Debugging DRM-Mode Color Issues
+# Debugging output color
 
-When DRM-mode colors look "washed out" or different from expected, **check for external gamma-control clients first** before suspecting a rendering bug.
+Every color the compositor shows goes through one place: each output's final
+pass. When an output's colors look wrong, find out which side of the final
+pass is wrong, the composition or the conversion, before changing either.
 
-## Why
+## Where colors change
 
-`wlsunset` and `gammastep` speak `wlr-gamma-control-unstable-v1` and program a `GAMMA_LUT` directly on the CRTC. The LUT persists across VT switches and across compositor restarts on the same session.
+1. **Composition.** Each output composes into its accumulator, an `RGBA16F`
+   image in extended sRGB: sRGB primaries and transfer, extended beyond
+   `0...1` for colors outside sRGB. Client buffers enter as sRGB. Nothing on
+   this side knows the display.
+2. **The final pass** (`core/swift/Sources/NucleusRenderer/render/FinalPass.swift`)
+   converts the accumulator into the scanout buffer, in this order:
+   1. decode sRGB to linear, sign-preserving;
+   2. one 3×3 matrix: sRGB to the display's primaries, Bradford adaptation to
+      the display's white, and night light's shift from 6500 K to its
+      temperature, normalized so white's brightest channel is one;
+   3. clip: negatives to zero, and a color above one divided by its largest
+      component, which keeps its hue;
+   4. encode with the display's transfer function: sRGB, a gamma, PQ, HLG,
+      an ICC profile's tone curves, or a LUT profile's 33³ cube, sampled
+      tetrahedrally;
+   5. a `wlr-gamma-control` ramp, the last color stage, as the protocol
+      requires;
+   6. blue-noise dither to the scanout depth.
+3. **KMS.** The CRTC's `DEGAMMA_LUT`, `CTM`, and `GAMMA_LUT` are held at
+   identity on every commit, `Broadcast RGB` at full, and `max bpc` at the
+   connector's maximum. A ramp another compositor or a tool such as
+   `wlsunset` left on the CRTC is cleared by the first commit.
 
-The 2026-04-13/14 "washed out colors in DRM mode" investigation traced what looked like a Skia/Graphite color-space bug to a stale `GAMMA_LUT` from `wlsunset`. With `wlsunset` killed, DRM and reference colors matched identically.
+`FinalPassParameters.evaluate` in
+`core/swift/Sources/NucleusRenderer/presentation/OutputColorPipeline.swift` is
+the same steps on the CPU, without the dither. `FinalPassTests` holds the
+shader to it on the GPU.
 
-## Debugging steps
+## Finding the wrong side
 
-1. `pkill wlsunset gammastep` first, retest. If colors are correct now, you've found it.
-2. Only chase rendering theories if the issue persists with no gamma clients running.
+- **Compare the two captures.** `nucleus msg capture <output> <file>
+  --source composited` reads the accumulator: what was composed, in sRGB,
+  before any display conversion. `--source writeback`, on a connector with
+  writeback, reads what the display controller sent. Screenshots and screen sharing read
+  the composited side, so they look the same on any machine.
+- **Composited is wrong:** the problem is in a client's buffer or in
+  composition. The display's characterization is irrelevant.
+- **Composited is right and the display is wrong:** check what the output's
+  final pass converts with. `nucleus msg outputs` reports each output's color
+  source (EDID, an ICC profile, or the sRGB default), its primaries and
+  transfer, and a configured profile that failed to load. An EDID that
+  misstates the panel is common; a calibrated ICC profile set as the output's
+  `color_profile` overrides it.
+- **Night light and gamma tools** both act in the final pass: turn night
+  light off in the configuration and stop any `wlr-gamma-control` client
+  before suspecting the conversion. Night light is applied after the
+  display's conversion and a gamma ramp after night light, so a gamma tool
+  sees its own ramp applied last.
 
-## Color-space facts to keep in mind
+## Direct scanout
 
-- Skia Graphite **does** apply software sRGB OETF in fragment shaders when `SkColorSpace` is sRGB. This is correct behavior, not a bug.
-- Hardware sRGB via `VK_FORMAT_B8G8R8A8_SRGB` works but changes the blending model — shaders authored in sRGB-blending space look different under linear blending. Don't switch silently.
-
-## Server-side gamma control
-
-`wlr-gamma-control-unstable-v1` is implemented in
-`compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/Gamma.swift`,
-with KMS state in `NucleusCompositorRendererLinux/drm/DrmColorCursor.swift`. The debugging guidance above still
-applies when an external gamma client is running against a different
-compositor at the same time on the same outputs (rare in practice).
+A fullscreen client buffer scans out without composition only while the
+output's final pass leaves sRGB as it is: an sRGB display, no night light, no
+gamma ramp. Otherwise the scanout decision names `color conversion`, and the
+surface's dmabuf feedback stops offering the planes' layouts. A client buffer
+that scans out directly is not dithered.

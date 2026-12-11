@@ -48,6 +48,21 @@ import Testing
         #expect(decision.reason == "eligible")
     }
 
+    @Test func aWindowFillingTheOutputDrivesVariableRefreshWhateverItsBuffer() {
+        // No dmabuf to scan out, as for a buffer the final pass must convert:
+        // the window still fills the output, so the display follows it.
+        #expect(Self.candidate(surface: nil).clientFillsOutput)
+        var overlaid = ScanoutInputs()
+        overlaid.layerShellActiveOnOutput = true
+        #expect(!Self.candidate(inputs: overlaid).clientFillsOutput)
+        var moving = Self.candidate()
+        moving.candidate.animatedX = 200
+        #expect(!moving.clientFillsOutput)
+        var tiled = Self.candidate()
+        tiled.candidate.layoutWidth = 960
+        #expect(!tiled.clientFillsOutput)
+    }
+
     @Test func outputGateWinsOverSurfaceCheck() {
         // Session locked AND no surface: the output gate must fire first, so the
         // reason is the output block, not the missing dmabuf.

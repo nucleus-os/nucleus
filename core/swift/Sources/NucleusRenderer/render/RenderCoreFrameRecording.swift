@@ -61,7 +61,8 @@ extension RenderCore {
                 frame: frame,
                 rootContexts: outputRootContexts[outputID] ?? [compositorContextId],
                 rootLayerIDs: outputRootLayerIDs[outputID],
-                lockContexts: lockContexts),
+                lockContexts: lockContexts,
+                colorPipeline: colorPipeline(outputID: outputID)),
             resolver: RenderCoreFrameResourceResolver(owner: self))
         return PlannedOutputFrame(
             outputID: outputID, frame: planned, frameSerial: frameSerial,

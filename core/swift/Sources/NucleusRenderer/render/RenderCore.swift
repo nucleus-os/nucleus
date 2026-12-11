@@ -52,6 +52,16 @@ import Tracy
     // walk is parameterized by), keyed by output id. The backend registers each
     // output's geometry via `attachOutputGeometry`; `recordFrame` looks it up.
     var outputTargets: [UInt64: RenderTarget] = [:]
+    /// Each output's display color and the depth of its buffers, which the
+    /// backend sets; with a gamma ramp and night light, what its final pass
+    /// converts its composition with. An output without one presents its
+    /// composition as it is.
+    var outputColors: [UInt64: (color: OutputColorState, targetBits: Int)] = [:]
+    var outputGammaRamps: [UInt64: OutputGammaRamp] = [:]
+    var nightLightKelvin: Double?
+    /// Whether each output's final pass leaves sRGB as it is, worked out when
+    /// first asked after its pipeline changed.
+    var outputsPreservingSRGB: [UInt64: Bool] = [:]
     var outputsNeedingInitialFrame: Set<UInt64> = []
     var outputPresentationLedger = OutputPresentationLedger()
     var frameSerial: UInt64 = 0

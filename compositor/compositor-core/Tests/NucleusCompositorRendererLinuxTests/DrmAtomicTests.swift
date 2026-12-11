@@ -54,6 +54,23 @@ import Testing
         #expect(noOptional.hasRequired, "has-required-true-without-optional")
     }
 
+    @Test func theLinkDepthIsMaxBpcsTopOrTenBitsWhereTheDriverChoosesIt() {
+        let crtc = [Self.e(20, "ACTIVE"), Self.e(21, "MODE_ID")]
+        let plane = [Self.e(30, "FB_ID"), Self.e(31, "CRTC_ID")]
+        var maxBpc = DrmPropertyEntry(id: 12, value: 8, name: "max bpc")
+        maxBpc.range = 6...8
+        let eightBit = AtomicPropsDiscovery.discover(
+            connector: [Self.e(10, "CRTC_ID"), maxBpc], crtc: crtc, plane: plane)
+        #expect(eightBit.connMaxBpc == 12)
+        #expect(eightBit.linkBitsPerComponent == 8)
+        // NVIDIA's driver has no `max bpc`: it picks the link's depth and
+        // dithers a deeper buffer down to it.
+        let driverChosen = AtomicPropsDiscovery.discover(
+            connector: [Self.e(10, "CRTC_ID")], crtc: crtc, plane: plane)
+        #expect(driverChosen.connMaxBpc == 0)
+        #expect(driverChosen.linkBitsPerComponent == 10)
+    }
+
     @Test func requestBuilder() {
         let connector = [Self.e(10, "CRTC_ID"), Self.e(11, "Broadcast RGB")]
         let crtc = [

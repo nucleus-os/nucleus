@@ -399,6 +399,22 @@ Path makePath(
     std::span<const uint8_t> verbs [[clang::noescape]],
     std::span<const float> points [[clang::noescape]], bool evenOdd) noexcept;
 
+/// The image children a runtime effect samples, in the order its source
+/// declares its `uniform shader`s. Each samples its image in pixel
+/// coordinates, linearly or at the nearest pixel, clamped at its edges or
+/// repeating.
+class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RuntimeChildren {
+public:
+    struct Impl;
+    RuntimeChildren() noexcept;
+    /// Append `image` as the next child.
+    void addImage(const Image &image, bool linear, bool repeat) noexcept;
+
+private:
+    friend struct GraphiteInternalAccess;
+    std::shared_ptr<Impl> impl_;
+};
+
 /// A compiled SkSL program. Compilation is the expensive half of building a
 /// runtime-effect shader and does not depend on uniform values, so it is split
 /// out and cached behind a handle: uniforms change every frame, the program
@@ -419,6 +435,12 @@ public:
     Shader makeShaderWithImage(
         std::span<const float> uniforms [[clang::noescape]],
         const Image &child) const noexcept;
+
+    /// As `makeShader`, binding `children` as the program's child shaders.
+    /// Invalid unless they match its declared children in number.
+    Shader makeShaderWithChildren(
+        std::span<const float> uniforms [[clang::noescape]],
+        const RuntimeChildren &children) const noexcept;
 
 private:
     friend struct GraphiteInternalAccess;
@@ -544,6 +566,13 @@ private:
 RasterImage makeRasterImageRGBA(
     int32_t width, int32_t height,
     std::span<const uint8_t> pixels [[clang::noescape]]) noexcept;
+
+/// Make a raster half-float RGBA image from CPU pixels: tightly packed IEEE
+/// binary16 bits, opaque, in the working space. Lookup tables and threshold
+/// maps take this form. Returned invalid on a size/argument error.
+RasterImage makeRasterImageRGBAHalf(
+    int32_t width, int32_t height,
+    std::span<const uint16_t> pixels [[clang::noescape]]) noexcept;
 
 /// Read intrinsic encoded-image metadata without allocating decoded pixels.
 EncodedImageMetadata probeEncodedImageFileDescriptor(int32_t fileDescriptor) noexcept;

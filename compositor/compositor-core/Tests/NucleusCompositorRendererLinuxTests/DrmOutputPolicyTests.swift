@@ -9,18 +9,18 @@ import Testing
     @Test func vrr() {
         #expect(VrrState(capable: false).policy == .disabled, "vrr-incapable-disabled")
         #expect(
-            VrrState(capable: true).policy == .fullscreenDirectScanoutOnly, "vrr-capable-default")
+            VrrState(capable: true).policy == .fullscreenClient, "vrr-capable-default")
 
         // Incapable hardware never requests VRR, even under fullscreen policy.
         var vrrIncapable = VrrState(capable: false)
-        vrrIncapable.policy = .fullscreen
+        vrrIncapable.policy = .fullscreenClient
         #expect(
-            !vrrIncapable.requestedFor(directScanoutEligible: true), "vrr-incapable-never-requests")
+            !vrrIncapable.requestedFor(clientFillsOutput: true), "vrr-incapable-never-requests")
 
-        // fullscreen_direct_scanout_only honors the per-frame eligibility.
+        // The fullscreen-client policy follows whether a client fills the output.
         var vrr = VrrState(capable: true)
-        #expect(vrr.requestedFor(directScanoutEligible: true), "vrr-eligible-true")
-        #expect(!vrr.requestedFor(directScanoutEligible: false), "vrr-eligible-false")
+        #expect(vrr.requestedFor(clientFillsOutput: true), "vrr-eligible-true")
+        #expect(!vrr.requestedFor(clientFillsOutput: false), "vrr-eligible-false")
 
         // ALLOW_MODESET forced only when toggling the committed state. flagsForCommit
         // mutates (latches), so it is hoisted out of #expect (which binds immutably).

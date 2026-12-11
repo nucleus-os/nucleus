@@ -4,62 +4,37 @@ import Testing
 @testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
 
-// + interleave + atomic-state population, and the cursor-plane placement math +
-// pixel packing, against the behavior of the Zig GammaState / cursor.zig. The
-// pure logic is hardware-independent; the fixture's best-effort real gamma blob
-// create + cursor-prop discovery on a KMS node (which asserted nothing) is
-// dropped.
+// Legacy color properties held at identity, and the cursor-plane placement
+// math + pixel packing. Hardware-independent.
 @Suite struct DrmColorCursorTests {
-    @Test func gammaStateMachine() {
-        var g = GammaState()
-        // Ramp of size 2: R=[1,2] G=[3,4] B=[5,6] → concatenated.
-        g.stage(table: [1, 2, 3, 4, 5, 6], rampSize: 2)
-        #expect(g.desiredRampSize == 2 && g.desiredTable?.count == 6, "gamma-stage")
-        // Interleave: entry i = (R[i], G[i], B[i]).
-        let lut = g.buildColorLut()
-        #expect(
-            lut?.count == 2 && lut?[0] == DrmColorLut(red: 1, green: 3, blue: 5)
-                && lut?[1] == DrmColorLut(red: 2, green: 4, blue: 6), "gamma-interleave")
-
-        // Snapshot / restore round-trips the staged state.
-        let snap = g.snapshot()
-        g.stage(table: nil, rampSize: 0)
-        #expect(g.desiredTable == nil && g.buildColorLut() == nil, "gamma-clear")
-        g.restorePrevious(snap)
-        #expect(g.desiredRampSize == 2, "gamma-restore")
-
-        // Session-resume staleness: cleared when no client, kept when alive.
-        var g2 = g
-        g2.clearOnSessionResumeIfStale(clientAlive: true)
-        #expect(g2.desiredRampSize == 2, "gamma-resume-keeps-live")
-        g2.clearOnSessionResumeIfStale(clientAlive: false)
-        #expect(g2.desiredTable == nil && g2.desiredRampSize == 0, "gamma-resume-clears-stale")
-    }
-
-    @Test func colorPipelineAtomicState() {
-        var g = GammaState()
-        // Color-pipeline atomic-state population (optional props skipped at id 0).
+    /// The legacy color properties go to identity on every commit, clearing
+    /// a ramp another compositor or a gamma tool left on the CRTC.
+    @Test func legacyColorPropertiesStayIdentity() {
         var builder = AtomicRequestBuilder()!
         let props = AtomicProps(
-            connBroadcastRgb: 50, crtcGammaLut: 51, crtcDegammaLut: 0, crtcCtm: 52,
-            planeColorRange: 53)
-        g.stage(table: [1, 2, 3, 4, 5, 6], rampSize: 2)
-        g.addToAtomicState(
+            connBroadcastRgb: 50, connMaxBpc: 54, linkBitsPerComponent: 12, crtcGammaLut: 51,
+            crtcDegammaLut: 0, crtcCtm: 52, planeColorRange: 53)
+        LegacyColorState.addIdentity(
             into: &builder, connectorId: 1, planeId: 2, crtcId: 3,
             props: props, includePlaneState: true)
-        // Broadcast RGB + COLOR_RANGE + GAMMA_LUT + CTM = 4 (DEGAMMA_LUT id 0 skipped).
-        #expect(builder.count == 4, "gamma-atomic-skips-zero-prop")
+        // Broadcast RGB + max bpc + COLOR_RANGE + GAMMA_LUT + CTM; DEGAMMA_LUT's
+        // id 0 is skipped.
+        #expect(builder.count == 5)
+        #expect(builder.entries.contains { $0.label == "connector.max bpc" && $0.value == 12 })
         #expect(
-            builder.entries.contains { $0.label == "plane.COLOR_RANGE" && $0.propertyId == 53 },
-            "gamma-atomic-plane-state")
-        // Without plane state, COLOR_RANGE is omitted.
-        var builder2 = AtomicRequestBuilder()!
-        g.addToAtomicState(
-            into: &builder2, connectorId: 1, planeId: 2, crtcId: 3,
+            builder.entries.contains { $0.label == "crtc.GAMMA_LUT" && $0.value == 0 }
+                && builder.entries.contains { $0.label == "crtc.CTM" && $0.value == 0 })
+        #expect(
+            builder.entries.contains {
+                $0.label == "connector.Broadcast RGB" && $0.value == 1
+            })
+        var withoutPlane = AtomicRequestBuilder()!
+        LegacyColorState.addIdentity(
+            into: &withoutPlane, connectorId: 1, planeId: 2, crtcId: 3,
             props: props, includePlaneState: false)
         #expect(
-            builder2.count == 3 && !builder2.entries.contains { $0.label == "plane.COLOR_RANGE" },
-            "gamma-atomic-no-plane-state")
+            withoutPlane.count == 4
+                && !withoutPlane.entries.contains { $0.label == "plane.COLOR_RANGE" })
     }
 
     @Test func cursorPlacement() {

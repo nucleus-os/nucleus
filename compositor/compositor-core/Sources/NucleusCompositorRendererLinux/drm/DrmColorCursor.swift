@@ -1,132 +1,24 @@
 // DRM color and cursor helpers over libdrm.
 //
-// Two pieces: the desired gamma-LUT state machine + the R/G/B→`drm_color_lut`
-// interleave + color-pipeline atomic state, and cursor-plane property discovery,
+// Two pieces: the legacy color properties, held at identity, and cursor-plane
+// property discovery,
 // placement math, and pixel packing. DrmOutput and DrmCursorPlane consume these
 // directly in the live atomic presentation path.
 
 import NucleusCompositorDrmC
 
-// MARK: - Gamma LUT
+// MARK: - Legacy color state
 
-/// One KMS gamma-ramp entry (`struct drm_color_lut`: red/green/blue/reserved).
-/// Laid out to match the C struct so an array feeds `drmModeCreatePropertyBlob`.
-struct DrmColorLut: Equatable {
-    var red: UInt16 = 0
-    var green: UInt16 = 0
-    var blue: UInt16 = 0
-    var reserved: UInt16 = 0
-}
-
-/// Per-output gamma LUT: the desired R/G/B ramp + its KMS property-blob id.
-/// State machine for the wlr-gamma-control consumer.
-struct GammaState {
-    /// The kernel's current GAMMA_LUT blob id (0 = none). INVARIANT: mutated only
-    /// through the fd-carrying `ensureBlob`/`destroyBlob`, never by the pure state
-    /// mutators — so a live kernel blob is always destroyed before it is dropped.
-    private(set) var desiredBlobId: UInt32 = 0
-    /// Concatenated R[N], G[N], B[N] u16 samples; count == rampSize * 3.
-    private(set) var desiredTable: [UInt16]?
-    private(set) var desiredRampSize: Int = 0
-    /// The desired ramp changed since the blob was last built; the next
-    /// `ensureBlob(fd:)` destroys the stale blob and rebuilds. Kept separate from
-    /// `desiredBlobId` so staging a new ramp never orphans the current kernel blob.
-    private var blobDirty = false
-
-    struct Snapshot {
-        var blobId: UInt32
-        var table: [UInt16]?
-        var rampSize: Int
-    }
-
-    func snapshot() -> Snapshot {
-        Snapshot(blobId: desiredBlobId, table: desiredTable, rampSize: desiredRampSize)
-    }
-
-    /// Stage a new ramp (copying the samples) or clear it (nil/0). Marks the blob
-    /// dirty so the next `ensureBlob(fd:)` rebuilds it; the current kernel blob is
-    /// left intact (and destroyed by that reconcile) rather than orphaned here.
-    /// Mirrors `stage`.
-    mutating func stage(table: [UInt16]?, rampSize: Int) {
-        if let table, rampSize != 0 {
-            desiredTable = Array(table.prefix(rampSize * 3))
-            desiredRampSize = rampSize
-        } else {
-            desiredTable = nil
-            desiredRampSize = 0
-        }
-        blobDirty = true
-    }
-
-    /// Roll the desired ramp back to a snapshot. Marks the blob dirty so the next
-    /// `ensureBlob(fd:)` destroys the current kernel blob and rebuilds for the
-    /// restored ramp. Deliberately does NOT adopt `prev.blobId`: a blob built after
-    /// the snapshot must not be leaked, and the snapshot's own id may already have
-    /// been destroyed.
-    mutating func restorePrevious(_ prev: Snapshot) {
-        desiredTable = prev.table
-        desiredRampSize = prev.rampSize
-        blobDirty = true
-    }
-
-    /// Identity-reset the LUT on session resume when no gamma-control client is
-    /// alive (so a stale ramp doesn't survive a VT switch). Marks dirty so the
-    /// next `ensureBlob(fd:)` destroys the kernel blob. Mirrors
-    /// `clearOnSessionResumeIfStale`.
-    mutating func clearOnSessionResumeIfStale(clientAlive: Bool) {
-        guard !clientAlive else { return }
-        desiredTable = nil
-        desiredRampSize = 0
-        blobDirty = true
-    }
-
-    var currentBlobId: UInt32 { desiredBlobId }
-
-    /// Interleave the concatenated R/G/B ramp into `drm_color_lut` entries. Pure;
-    /// nil when no ramp is staged. Mirrors `ensureBlob`'s LUT build.
-    func buildColorLut() -> [DrmColorLut]? {
-        guard let table = desiredTable, desiredRampSize != 0,
-            table.count >= desiredRampSize * 3
-        else { return nil }
-        let n = desiredRampSize
-        return (0..<n).map { i in
-            DrmColorLut(red: table[i], green: table[n + i], blue: table[2 * n + i])
-        }
-    }
-
-    /// Rebuild the KMS GAMMA_LUT blob from the staged ramp (real libdrm). A
-    /// missing prop / absent ramp is a valid identity state (destroys any blob).
-    /// Returns false only on a libdrm failure. Mirrors `ensureBlob`.
-    mutating func ensureBlob(fd: Int32, gammaLutProp: UInt32) -> Bool {
-        guard gammaLutProp != 0, let lut = buildColorLut() else {
-            destroyBlob(fd: fd)
-            blobDirty = false
-            return true
-        }
-        if !blobDirty && desiredBlobId != 0 { return true }
-        // Replace: destroy the stale blob (no-op if none) before building the new
-        // one, so a re-staged ramp never leaks the previous kernel blob.
-        destroyBlob(fd: fd)
-        var blobId: UInt32 = 0
-        let ok = lut.withUnsafeBytes { raw -> Bool in
-            unsafe drmModeCreatePropertyBlob(
-                fd, raw.baseAddress, raw.count, &blobId) == 0
-        }
-        guard ok else { return false }  // dirty stays set → retried next ensureBlob
-        desiredBlobId = blobId
-        blobDirty = false
-        return true
-    }
-
-    mutating func destroyBlob(fd: Int32) {
-        guard desiredBlobId != 0 else { return }
-        _ = drmModeDestroyPropertyBlob(fd, desiredBlobId)
-        desiredBlobId = 0
-    }
-
-    /// Add this output's gamma + color-pipeline KMS state to an atomic request.
-    /// Optional props (id 0) are skipped. Mirrors `addToAtomicState`.
-    func addToAtomicState(
+/// The CRTC's legacy color properties, which stay identity: every color
+/// conversion, gamma-control ramps included, happens once, in the output's
+/// final pass, so capture, composition, and scanout agree.
+enum LegacyColorState {
+    /// Add full-range RGB, the link's deepest `max bpc`, and identity
+    /// `DEGAMMA_LUT`, `CTM`, and `GAMMA_LUT` to an atomic request, clearing
+    /// whatever another compositor left. The driver lowers the link's depth
+    /// itself when the mode's bandwidth needs it. Optional props (id 0) are
+    /// skipped.
+    static func addIdentity(
         into builder: inout AtomicRequestBuilder,
         connectorId: UInt32,
         planeId: UInt32,
@@ -139,10 +31,12 @@ struct GammaState {
             builder.add(objectId: objectId, propertyId: propId, value: value, label: label)
         }
         addOptional(connectorId, props.connBroadcastRgb, 1, "connector.Broadcast RGB")
+        addOptional(
+            connectorId, props.connMaxBpc, UInt64(props.linkBitsPerComponent), "connector.max bpc")
         if includePlaneState {
             addOptional(planeId, props.planeColorRange, 1, "plane.COLOR_RANGE")
         }
-        addOptional(crtcId, props.crtcGammaLut, UInt64(desiredBlobId), "crtc.GAMMA_LUT")
+        addOptional(crtcId, props.crtcGammaLut, 0, "crtc.GAMMA_LUT")
         addOptional(crtcId, props.crtcDegammaLut, 0, "crtc.DEGAMMA_LUT")
         addOptional(crtcId, props.crtcCtm, 0, "crtc.CTM")
     }

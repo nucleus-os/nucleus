@@ -151,6 +151,9 @@ package protocol FrameResourceResolver: AnyObject {
     /// the expensive half and is uniform-independent, so it is cached here
     /// while uniforms are re-bound per draw.
     private var compiledEffects: [UInt64: nucleus.skia.RuntimeEffect] = [:]
+    /// Made at the first output frame with a color pipeline, and again after
+    /// a discarded recording took its uploads.
+    private var finalPass: FinalPass?
     private var recording = false
     private(set) var sawCallbackWhileRecording = false
 
@@ -198,6 +201,7 @@ package protocol FrameResourceResolver: AnyObject {
         imageResources.shutdown()
         registry.clear()
         compiledEffects.removeAll()
+        finalPass = nil
         accumulators.removeAll()
     }
 
@@ -205,6 +209,8 @@ package protocol FrameResourceResolver: AnyObject {
     /// targets to rebuild from accepted state on the next frame.
     func abandonSubmissionScope() {
         _ = unsafe recorder.snapRecording()
+        // Its tables were uploaded in the discarded recording.
+        finalPass = nil
         for accumulator in accumulators.values {
             accumulator.invalidate()
         }
@@ -325,6 +331,7 @@ package protocol FrameResourceResolver: AnyObject {
     /// output is removed. No-op for an unknown output.
     func dropAccumulator(output: UInt64) {
         accumulators[output] = nil
+        finalPass?.forget(output)
         previousLayerSnapshots[output] = nil
         submittedLayerSnapshots[output] = nil
     }
@@ -351,7 +358,7 @@ package protocol FrameResourceResolver: AnyObject {
         guard !planned.plan.frame.fullDamage,
             let accumulator = accumulators[output],
             accumulator.holds(
-                width: Int32(width), height: Int32(height), range: planned.contentRange)
+                width: Int32(width), height: Int32(height), range: planned.compositionRange)
         else { return false }
         let damage = Self.planFrameDamage(
             plan: planned.plan, previous: previousLayerSnapshots[output],
@@ -522,6 +529,9 @@ package protocol FrameResourceResolver: AnyObject {
         var rootContexts: [ContextID] = [compositorContextId]
         var rootLayerIDs: [UInt64]? = nil
         var lockContexts: Set<ContextID>? = nil
+        /// What the output's final pass converts with; nil presents the
+        /// composition as it is.
+        var colorPipeline: OutputColorPipeline? = nil
     }
 
     /// A frame planned before its target is acquired, so the presentation
@@ -532,7 +542,17 @@ package protocol FrameResourceResolver: AnyObject {
         /// The colors the frame draws: extended when anything in it lies
         /// beyond sRGB.
         let contentRange: ContentRange
+        /// What the output's final pass converts with; nil presents the
+        /// composition as it is.
+        var colorPipeline: OutputColorPipeline? = nil
         let planNs: UInt64
+
+        /// The range the output composes in: half-float extended sRGB for an
+        /// output its final pass converts, which carries every color and the
+        /// headroom its dither needs; otherwise the frame's own colors.
+        var compositionRange: ContentRange {
+            colorPipeline == nil ? contentRange : .extended
+        }
     }
 
     /// Plan one output's frame and find the range of colors it draws: a
@@ -565,6 +585,7 @@ package protocol FrameResourceResolver: AnyObject {
         return PlannedFrame(
             target: request.target, plan: plan,
             contentRange: extended ? .extended : .standard,
+            colorPipeline: request.colorPipeline,
             planNs: elapsedNanoseconds(started, clock.now))
     }
 
@@ -653,7 +674,7 @@ package protocol FrameResourceResolver: AnyObject {
                 output: target.outputId,
                 width: Int32(target.pixelSize.width),
                 height: Int32(target.pixelSize.height),
-                range: planned.contentRange)
+                range: planned.compositionRange)
         else {
             return nil
         }
@@ -700,9 +721,19 @@ package protocol FrameResourceResolver: AnyObject {
         if damage.bounds != nil, !damage.full { unsafe canvas.restore() }
         timings.compositeNs = elapsedNanoseconds(phaseStart, clock.now)
 
-        // Present the composited accumulator into the scanout surface.
+        // Present the composited accumulator into the scanout surface,
+        // through the output's final pass when it has one.
         phaseStart = clock.now
-        let presented = unsafe accumulator.present(onto: scanout)
+        let presented: Bool
+        if let colorPipeline = planned.colorPipeline {
+            if finalPass == nil { finalPass = unsafe FinalPass(recorder: recorder) }
+            presented =
+                unsafe finalPass?.draw(
+                    accumulator.snapshotImage(), onto: scanout, outputID: target.outputId,
+                    pipeline: colorPipeline) ?? false
+        } else {
+            presented = unsafe accumulator.present(onto: scanout)
+        }
         // Copies of the composed frame draw in the same recording, knowing
         // what the frame changed.
         if presented, let copying = unsafe copying {

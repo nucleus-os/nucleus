@@ -111,7 +111,6 @@ final class DrmOutput {
     var vrr: VrrState
     var recovery = RecoveryState()
     var telemetry = FrameTelemetry()
-    var gamma = GammaState()
 
     // A newly discovered pipeline has not yet committed this owner's MODE_ID and
     // framebuffer. The first scanout must be an ALLOW_MODESET commit even if the
@@ -171,10 +170,8 @@ final class DrmOutput {
     /// output's lifetime and freed when the aggregate is dropped — on binding
     /// teardown/shutdown and on re-enumerate overwrite. Sole owner, so no double-free.
     deinit {
-        // Destroy every kernel property blob this output owns: the GAMMA_LUT blob
-        // (if a ramp was staged) and the MODE_ID blob. Sole owner of each, so no
+        // Destroy the MODE_ID blob this output owns; sole owner, so no
         // double-free.
-        gamma.destroyBlob(fd: deviceFd)
         if modeBlobId != 0 { _ = drmModeDestroyPropertyBlob(deviceFd, modeBlobId) }
     }
 
@@ -345,10 +342,6 @@ final class DrmOutput {
                 propertyId: props.crtcCtm,
                 value: 0, label: "crtc.CTM")
         case .active(let active):
-            guard
-                gamma.ensureBlob(
-                    fd: deviceFd, gammaLutProp: props.crtcGammaLut)
-            else { return false }
             builder.add(
                 objectId: connectorId, propertyId: props.connCrtcId,
                 value: UInt64(crtcId), label: "connector.CRTC_ID")
@@ -377,7 +370,7 @@ final class DrmOutput {
                         value: request.outFencePointer, label: "writeback.WRITEBACK_OUT_FENCE_PTR")
                 }
             }
-            gamma.addToAtomicState(
+            LegacyColorState.addIdentity(
                 into: &builder,
                 connectorId: connectorId,
                 planeId: planeId,
@@ -421,9 +414,10 @@ final class DrmOutput {
         return flags
     }
 
-    /// Whether this frame requests VRR given per-frame direct-scanout eligibility.
-    func requestedVrr(directScanoutEligible: Bool) -> Bool {
-        vrr.requestedFor(directScanoutEligible: directScanoutEligible)
+    /// Whether this frame requests VRR, given whether one client's window
+    /// fills the output.
+    func requestedVrr(clientFillsOutput: Bool) -> Bool {
+        vrr.requestedFor(clientFillsOutput: clientFillsOutput)
     }
 
     /// Validate a scanout commit against the kernel without changing scanout

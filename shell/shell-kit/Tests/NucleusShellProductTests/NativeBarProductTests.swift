@@ -77,16 +77,13 @@ struct NativeBarProductTests {
         let product = ShellProductController()
         let first = product.makeWallpaper(
             forOutput: 1,
-            sourcePath: "/wallpapers/first.jpeg",
-            sourceSize: Size(width: 16, height: 9))
+            sourcePath: "/wallpapers/first.jpeg")
         let same = product.makeWallpaper(
             forOutput: 1,
-            sourcePath: "/wallpapers/first.jpeg",
-            sourceSize: Size(width: 16, height: 9))
+            sourcePath: "/wallpapers/first.jpeg")
         let second = product.makeWallpaper(
             forOutput: 2,
-            sourcePath: "/wallpapers/second.jpeg",
-            sourceSize: Size(width: 16, height: 9))
+            sourcePath: "/wallpapers/second.jpeg")
 
         #expect(first === same)
         #expect(first.imageView.source == .resource("/wallpapers/first.jpeg"))

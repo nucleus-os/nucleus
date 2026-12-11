@@ -477,7 +477,8 @@ package final class OutputTopology {
             mode: want.mode,
             logicalX: rect.x, logicalY: rect.y,
             logicalWidth: rect.width, logicalHeight: rect.height,
-            fractionalScale: state.fractionalScale, adaptiveSync: want.adaptiveSync)
+            fractionalScale: state.fractionalScale, adaptiveSync: want.adaptiveSync,
+            color: state.color)
     }
 
     /// Attach `output` with a modeset and show it, or record why it failed and

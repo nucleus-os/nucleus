@@ -1,0 +1,311 @@
+import NucleusRenderModel
+import NucleusSkiaGraphiteBridge
+import NucleusTypes
+import Testing
+
+@testable import NucleusRenderer
+
+/// The final pass converts an output's extended-sRGB composition into what
+/// its display is sent. The colorimetry is checked against published values;
+/// the shader is checked on the GPU against `FinalPassParameters.evaluate`,
+/// the same steps evaluated on the CPU.
+@Suite struct FinalPassTests {
+    private static let sRGB8 = OutputColorPipeline(color: .sRGBDefault, targetBits: 8)
+
+    private static func display(
+        _ primaries: DisplayPrimaries, _ transfer: OutputTransferFunction = .sRGB,
+        lut: OutputColorLUT? = nil
+    ) -> OutputColorState {
+        OutputColorState(
+            source: .edid, primaries: primaries, transfer: transfer,
+            luminance: .sRGBReference, lut: lut)
+    }
+
+    @Test func anSRGBDisplayIsTheIdentity() {
+        let parameters = FinalPassParameters(Self.sRGB8)
+        #expect(parameters.isIdentity)
+        for value: Float in [0, 0.02, 0.2, 0.5, 0.8, 1] {
+            let out = parameters.evaluate(SIMD3(repeating: value))
+            #expect(abs(out.x - value) < 1e-4 && abs(out.z - value) < 1e-4, "\(value) → \(out)")
+        }
+        #expect(Self.sRGB8.preservesSRGB)
+    }
+
+    /// sRGB red on a Display P3 display is P3's (0.9175, 0.2003, 0.1386),
+    /// the published conversion, not P3's own red.
+    @Test func sRGBRedOnADisplayP3DisplayLandsOnSRGBRed() {
+        let parameters = FinalPassParameters(
+            OutputColorPipeline(color: Self.display(.displayP3), targetBits: 8))
+        #expect(!parameters.isIdentity)
+        let red = parameters.evaluate(SIMD3(1, 0, 0))
+        #expect(abs(red.x - 0.9175) < 2e-3 && abs(red.y - 0.2003) < 2e-3, "\(red)")
+        #expect(abs(red.z - 0.1386) < 2e-3, "\(red)")
+        let white = parameters.evaluate(SIMD3(1, 1, 1))
+        #expect(abs(white.x - 1) < 1e-4 && abs(white.y - 1) < 1e-4 && abs(white.z - 1) < 1e-4)
+    }
+
+    /// A color beyond the display clips: negatives to zero, and a color above
+    /// one down along its own hue.
+    @Test func colorsBeyondTheDisplayClipKeepingTheirHue() {
+        let parameters = FinalPassParameters(Self.sRGB8)
+        let bright = parameters.evaluate(SIMD3(1.2, 0.6, -0.1))
+        #expect(abs(bright.x - 1) < 1e-4 && bright.z == 0)
+        let linearRatio = ColorMath.decodeSRGB(bright.y)
+        let expected = ColorMath.decodeSRGB(0.6) / ColorMath.decodeSRGB(1.2)
+        #expect(abs(linearRatio - expected) < 1e-3)
+    }
+
+    /// Night light at daylight changes nothing; lower, it keeps the
+    /// brightest channel at full and lowers blue most.
+    @Test func nightLightWarmsWhite() {
+        let daylight = FinalPassParameters(
+            OutputColorPipeline(color: .sRGBDefault, nightLightKelvin: 6500, targetBits: 8))
+        #expect(daylight.isIdentity)
+        let warm = FinalPassParameters(
+            OutputColorPipeline(color: .sRGBDefault, nightLightKelvin: 3400, targetBits: 8))
+        let white = warm.evaluate(SIMD3(1, 1, 1))
+        #expect(abs(white.x - 1) < 1e-4 && white.y < 0.95 && white.z < white.y, "\(white)")
+        #expect(
+            !OutputColorPipeline(color: .sRGBDefault, nightLightKelvin: 3400, targetBits: 8)
+                .preservesSRGB)
+    }
+
+    /// A gamma ramp is the last stage: an inverting ramp inverts what the
+    /// display would have been sent.
+    @Test func aGammaRampIsTheLastStage() {
+        let size = OutputGammaRamp.size
+        let inverse = (0..<size).map { UInt16(65535 - $0 * 65535 / (size - 1)) }
+        let parameters = FinalPassParameters(
+            OutputColorPipeline(
+                color: .sRGBDefault,
+                gammaRamp: OutputGammaRamp(red: inverse, green: inverse, blue: inverse),
+                targetBits: 8))
+        #expect(!parameters.isIdentity)
+        let out = parameters.evaluate(SIMD3(repeating: 0.25))
+        #expect(abs(out.x - 0.75) < 2e-3, "\(out)")
+    }
+
+    // MARK: On the GPU
+
+    /// What the final pass writes for `pixels` (RGB triples, `width` wide)
+    /// through `pipeline`, read back as 8-bit RGBA.
+    @MainActor
+    private static func run(
+        _ pipeline: OutputColorPipeline, width: Int, height: Int, pixels: [SIMD3<Float>]
+    ) throws -> [UInt8] {
+        var result: [UInt8] = []
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "FinalPassTests"
+        ) { _, context, recorder in
+            let pass = try requireValue(
+                unsafe FinalPass(recorder: recorder), "the final pass did not compile")
+            let halves = pixels.flatMap {
+                [Float16($0.x), Float16($0.y), Float16($0.z), 1].map(\.bitPattern)
+            }
+            let raster = nucleus.skia.makeRasterImageRGBAHalf(
+                Int32(width), Int32(height), halves.span)
+            let source = unsafe recorder.makeTextureImage(raster)
+            try requireTrue(unsafe source.isValid(), "the source did not upload")
+            let target = unsafe recorder.makeOffscreenSurface(
+                Int32(width), Int32(height), nucleus.skia.SurfaceRange.standard)
+            try requireTrue(
+                unsafe pass.draw(source, onto: target, outputID: 1, pipeline: pipeline),
+                "the final pass did not draw")
+            try requireTrue(
+                unsafe submitGraphiteAndWait(
+                    context: context, recording: recorder.snapRecording(), serial: 1),
+                "the frame did not complete")
+            result = try requireValue(
+                unsafe readGraphiteSurfaceRGBA(context: context, surface: target),
+                "readback failed")
+        }
+        return result
+    }
+
+    /// Each pixel's written values against the reference, before dithering:
+    /// within the dither's half step, the rounding's half step, and
+    /// half-float table precision, and on average within half a step.
+    private static func expectMatches(
+        _ written: [UInt8], _ pixels: [SIMD3<Float>], _ pipeline: OutputColorPipeline,
+        tolerance: Float = 1.1
+    ) {
+        let parameters = FinalPassParameters(pipeline)
+        var total: Float = 0
+        defer {
+            let mean = total / Float(pixels.count * 3)
+            #expect(mean < 0.45, "the mean error is \(mean) steps")
+        }
+        for (index, pixel) in pixels.enumerated() {
+            let expected = parameters.evaluate(pixel) * 255
+            let got = SIMD3(
+                Float(written[index * 4]), Float(written[index * 4 + 1]),
+                Float(written[index * 4 + 2]))
+            let difference: SIMD3<Float> = got - expected
+            let error = max(abs(difference.x), abs(difference.y), abs(difference.z))
+            total += abs(difference.x) + abs(difference.y) + abs(difference.z)
+            #expect(
+                error <= tolerance, "pixel \(index) \(pixel): wrote \(got), expected \(expected)")
+            if error > tolerance { return }
+        }
+    }
+
+    /// On an sRGB display every 8-bit code comes back within one step.
+    @Test @MainActor func gpuHeadless_anSRGBDisplaysFinalPassIsTheIdentity() throws {
+        var pixels: [SIMD3<Float>] = (0..<256).map { SIMD3(repeating: Float($0) / 255) }
+        pixels += (0..<256).map { SIMD3(Float($0) / 255, Float(255 - $0) / 255, 0.5) }
+        let written = try Self.run(Self.sRGB8, width: 256, height: 2, pixels: pixels)
+        for (index, pixel) in pixels.enumerated() {
+            let code: [Int] = [pixel.x, pixel.y, pixel.z].map { Int(($0 * 255).rounded()) }
+            for channel in 0..<3 {
+                let difference = abs(Int(written[index * 4 + channel]) - code[channel])
+                #expect(difference <= 1, "pixel \(index) channel \(channel)")
+                if difference > 1 { return }
+            }
+        }
+    }
+
+    /// The shader agrees with the reference on a Display P3 display, a
+    /// gamma 2.2 display with night light, and a LUT profile's cube.
+    @Test @MainActor func gpuHeadless_theShaderAgreesWithTheReference() throws {
+        var pixels: [SIMD3<Float>] = []
+        var seed: UInt32 = 12345
+        func next() -> Float {
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            return Float(seed >> 8) / Float(1 << 24)
+        }
+        for _ in 0..<512 { pixels.append(SIMD3(next(), next(), next()) * 1.2 - 0.1) }
+        // A cube that is no simple curve: each channel is a mix of the inputs.
+        let size = 17
+        var cube: [Float] = []
+        for b in 0..<size {
+            for g in 0..<size {
+                for r in 0..<size {
+                    let (x, y, z) = (
+                        Float(r) / Float(size - 1), Float(g) / Float(size - 1),
+                        Float(b) / Float(size - 1)
+                    )
+                    cube += [0.8 * x + 0.2 * y * y, y * (0.5 + 0.5 * z), z * z]
+                }
+            }
+        }
+        let pipelines = [
+            OutputColorPipeline(color: Self.display(.displayP3), targetBits: 8),
+            OutputColorPipeline(
+                color: Self.display(.sRGB, .gamma(2.2)), nightLightKelvin: 4000, targetBits: 8),
+            OutputColorPipeline(
+                color: Self.display(.sRGB, lut: OutputColorLUT(size: size, values: cube)),
+                targetBits: 8),
+        ]
+        for pipeline in pipelines {
+            let written = try Self.run(pipeline, width: 64, height: 8, pixels: pixels)
+            Self.expectMatches(written, pixels, pipeline)
+        }
+    }
+
+    /// A shallow gradient dithers: each 16 × 16 block averages to the
+    /// gradient's own value, well inside the half step that quantizing
+    /// without dither leaves.
+    @Test @MainActor func gpuHeadless_aShallowGradientDithersToItsValue() throws {
+        let (width, height) = (512, 64)
+        var pixels: [SIMD3<Float>] = []
+        for _ in 0..<height {
+            for x in 0..<width {
+                pixels.append(SIMD3(repeating: 0.2 + 0.03 * Float(x) / Float(width - 1)))
+            }
+        }
+        let written = try Self.run(Self.sRGB8, width: width, height: height, pixels: pixels)
+        var worst: Float = 0
+        for blockY in stride(from: 0, to: height, by: 16) {
+            for blockX in stride(from: 0, to: width, by: 16) {
+                var sum: Float = 0
+                var truth: Float = 0
+                for y in blockY..<blockY + 16 {
+                    for x in blockX..<blockX + 16 {
+                        sum += Float(written[(y * width + x) * 4])
+                        truth += pixels[y * width + x].x * 255
+                    }
+                }
+                worst = max(worst, abs(sum - truth) / 256)
+            }
+        }
+        #expect(worst < 0.2, "the worst block is \(worst) steps from its value")
+        // Without dither a block would sit up to half a step off; dithering
+        // spreads each row across neighboring codes.
+        let row = Array(stride(from: 0, to: width * 4, by: 4).map { written[$0] })
+        #expect(Set(row[0..<32]).count >= 2)
+    }
+
+    /// A gamma ramp reaches the GPU as the last stage.
+    @Test @MainActor func gpuHeadless_aGammaRampInvertsTheOutput() throws {
+        let size = OutputGammaRamp.size
+        let inverse = (0..<size).map { UInt16(65535 - $0 * 65535 / (size - 1)) }
+        let pipeline = OutputColorPipeline(
+            color: .sRGBDefault,
+            gammaRamp: OutputGammaRamp(red: inverse, green: inverse, blue: inverse),
+            targetBits: 8)
+        let pixels: [SIMD3<Float>] = (0..<64).map { SIMD3(repeating: Float($0) / 63) }
+        let written = try Self.run(pipeline, width: 64, height: 1, pixels: pixels)
+        Self.expectMatches(written, pixels, pipeline)
+    }
+
+    /// An output its final pass converts composes in half-float, and a frame
+    /// that changes nothing there is still nothing new: neither recorded nor
+    /// presented.
+    @Test @MainActor func gpuHeadless_anUnchangedFrameThroughTheFinalPassDrawsNothingNew() throws {
+        let target = RenderTarget(
+            outputId: 1,
+            logicalRect: LogicalRect(x: 0, y: 0, width: 64, height: 64),
+            pixelSize: PixelSize(width: 64, height: 64),
+            scale: 1, fractionalScale: 1, overlayUsableArea: UsableArea())
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [
+            LayerCreated(
+                nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
+                anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 64))
+        ]
+        transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+        var update = LayerPropertyUpdate(nodeId: 1)
+        update.backgroundColor = Color(0.9, 0.5, 0.1, 1)
+        transaction.propertyUpdates = [update]
+        var tree = LayerTree()
+        guard case .success = TransactionApplier.apply(transaction, to: &tree) else {
+            Issue.record("scene setup was rejected")
+            return
+        }
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "FinalPassTests"
+        ) { _, context, _ in
+            let driver = try requireValue(
+                unsafe FrameDriver(
+                    context: context, resourceHost: SwiftResourceHost(),
+                    wakeSink: RendererTestWakeSink()),
+                "could not create the frame driver")
+            defer { driver.shutdown() }
+            let resolver = TestFrameResourceResolver()
+            @MainActor func plan(_ serial: UInt64) -> FrameDriver.PlannedFrame {
+                driver.planFrame(
+                    FrameDriver.FramePlanRequest(
+                        tree: tree, target: target,
+                        frame: FrameInfo(outputId: 1, frameSerial: serial),
+                        colorPipeline: Self.sRGB8),
+                    resolver: resolver)
+            }
+            let first = plan(1)
+            #expect(first.contentRange == .standard && first.compositionRange == .extended)
+            let scanout = unsafe driver.recorder.makeOffscreenSurface(64, 64, .standard)
+            let result = try unsafe requireValue(
+                driver.renderFrame(first, scanout: scanout, resolver: resolver) { recording, _ in
+                    unsafe context.submitAsync(recording, 1)
+                },
+                "the first frame failed")
+            #expect(result.presented)
+            try requireTrue(
+                unsafe waitForGraphiteSerial(context: context, serial: 1),
+                "the first frame did not complete")
+            // The frame presented: the store clears the layers' damage.
+            driver.commitSubmittedSnapshot(output: 1)
+            for id in Array(tree.layers.keys) { tree.layers[id]?.damage = DamageState() }
+            #expect(driver.drawsNothingNew(plan(2)))
+        }
+    }
+}

@@ -117,6 +117,17 @@ struct PlaneAtomicProps: Sendable, Equatable {
 struct AtomicProps: Sendable, Equatable {
     var connCrtcId: UInt32 = 0
     var connBroadcastRgb: UInt32 = 0
+    var connMaxBpc: UInt32 = 0
+    /// The bits per component the scanout buffer is written for: the top of
+    /// `max bpc`'s range, which the compositor sets, or
+    /// `driverChosenLinkBits` on a connector without the property.
+    var linkBitsPerComponent: Int = 8
+
+    /// A connector without `max bpc`, as on NVIDIA's driver, leaves the
+    /// link's depth to its driver, which reduces a deeper buffer with its
+    /// own dithering: ten bits lose nothing on a narrower link and keep
+    /// every bit on one that carries them.
+    static let driverChosenLinkBits = 10
     var crtcActive: UInt32 = 0
     var crtcModeId: UInt32 = 0
     var crtcVrrEnabled: UInt32 = 0
@@ -171,9 +182,13 @@ enum AtomicPropsDiscovery {
             return narrowed
         }
         func findPlane(_ name: String) -> UInt32 { DrmProperties.findId(in: plane, name: name) }
+        let maxBpc = connector.first { $0.name == "max bpc" }
         return AtomicProps(
             connCrtcId: findConn("CRTC_ID"),
             connBroadcastRgb: findConn("Broadcast RGB"),
+            connMaxBpc: maxBpc?.id ?? 0,
+            linkBitsPerComponent: maxBpc?.range.map { Int(clamping: $0.upperBound) }
+                ?? AtomicProps.driverChosenLinkBits,
             crtcActive: findCrtc("ACTIVE"),
             crtcModeId: findCrtc("MODE_ID"),
             crtcVrrEnabled: findCrtc("VRR_ENABLED"),

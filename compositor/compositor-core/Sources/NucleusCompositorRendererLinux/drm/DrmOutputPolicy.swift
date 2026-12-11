@@ -17,14 +17,14 @@ let drmModeAtomicNonblock: UInt32 = 1 << 9
 /// hardware.
 enum VrrPolicy: Sendable, Equatable {
     case disabled
-    case fullscreenDirectScanoutOnly
-    case fullscreen
+    /// Variable refresh while one client's window fills the output, so the
+    /// display follows that client's cadence; fixed refresh otherwise.
+    case fullscreenClient
 
     var name: String {
         switch self {
         case .disabled: return "disabled"
-        case .fullscreenDirectScanoutOnly: return "fullscreen direct scanout only"
-        case .fullscreen: return "fullscreen"
+        case .fullscreenClient: return "fullscreen client"
         }
     }
 }
@@ -39,8 +39,8 @@ struct VrrState: Sendable, Equatable {
     var enabled: Bool
 
     /// `adaptiveSync` is the user's stated preference: nil means none was
-    /// stated, so a capable output keeps the default of driving VRR for
-    /// fullscreen direct scanout. An explicit `false` is what lets someone turn
+    /// stated, so a capable output keeps the default of driving VRR for a
+    /// fullscreen client. An explicit `false` is what lets someone turn
     /// it off on a panel that flickers or shifts brightness under it — which
     /// was impossible while the policy was fixed at construction.
     init(capable: Bool, adaptiveSync: Bool? = nil) {
@@ -55,17 +55,17 @@ struct VrrState: Sendable, Equatable {
     mutating func setAdaptiveSync(_ adaptiveSync: Bool?) {
         policy =
             capable && (adaptiveSync ?? true)
-            ? .fullscreenDirectScanoutOnly
+            ? .fullscreenClient
             : .disabled
     }
 
-    /// Whether this frame should request VRR, given the per-frame
-    /// direct-scanout-eligibility the commit builder computes elsewhere.
-    func requestedFor(directScanoutEligible: Bool) -> Bool {
+    /// Whether this frame should request VRR, given whether one client's
+    /// window fills the output.
+    func requestedFor(clientFillsOutput: Bool) -> Bool {
         guard capable else { return false }
         switch policy {
         case .disabled: return false
-        case .fullscreenDirectScanoutOnly, .fullscreen: return directScanoutEligible
+        case .fullscreenClient: return clientFillsOutput
         }
     }
 

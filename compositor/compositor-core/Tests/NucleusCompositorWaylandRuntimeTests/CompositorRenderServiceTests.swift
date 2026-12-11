@@ -97,6 +97,8 @@ final class RenderServiceSpy: CompositorRenderService {
         clearedOutputID = outputID
     }
 
+    func setNightLight(kelvin: Double?) -> Bool { false }
+
     func forcePresent(outputID: UInt64) {
         forcedOutputIDs.append(outputID)
     }

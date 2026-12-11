@@ -1,5 +1,6 @@
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
+package import NucleusRenderer
 
 /// Where an attached output sits in the desktop and how it is driven.
 package struct OutputAttachment: Sendable, Equatable {
@@ -12,12 +13,15 @@ package struct OutputAttachment: Sendable, Equatable {
     package var fractionalScale: Double
     /// The requested variable-refresh state; nil leaves the backend's default.
     package var adaptiveSync: Bool?
+    /// How the display shows color, which its final pass converts into.
+    package var color: OutputColorState
 
     package init(
         mode: OutputModeChoice,
         logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
-        fractionalScale: Double, adaptiveSync: Bool?
+        fractionalScale: Double, adaptiveSync: Bool?, color: OutputColorState
     ) {
+        self.color = color
         self.mode = mode
         self.logicalX = logicalX
         self.logicalY = logicalY
