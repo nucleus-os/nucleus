@@ -221,7 +221,7 @@ internal import VulkanC
             // already revoked device access. Preserve every scanout owner and
             // acknowledge the seat transition; after libseat restores access,
             // the enable path force-reattaches the topology transactionally.
-            logRendererDrm(
+            rendererDrmLog.warning(
                 "session pause could not disable outputs; preserving them for resume recovery")
             pendingTopology = nil
             backendState = .inactive
@@ -243,7 +243,7 @@ internal import VulkanC
         }
         backendState = .resuming
         guard DrmCapabilities.enableAtomicModesetting(fd: drmDeviceFd) else {
-            logRendererDrm(
+            rendererDrmLog.error(
                 "session resume could not restore required DRM client capabilities "
                     + "errno=\(rendererErrno())")
             backendState = .inactive
@@ -281,6 +281,6 @@ internal import VulkanC
     isolated deinit {
         renderer.waitForGpuIdle()
         for outputID in bindings.keys { core.detachOutputGeometry(outputID: outputID) }
-        logRendererDrm("released")
+        rendererDrmLog.info("released")
     }
 }

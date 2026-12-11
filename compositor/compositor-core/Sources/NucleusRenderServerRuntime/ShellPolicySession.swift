@@ -1,4 +1,5 @@
 internal import NucleusConfig
+import NucleusDiagnostics
 internal import NucleusSessionProtocol
 
 extension CompositorRuntime {
@@ -45,7 +46,9 @@ extension CompositorRuntime {
                     configurationGeneration: configurationGeneration))
             logRuntime("shell session: installed policy generation")
         } catch {
-            logRuntime("shell policy attachment failed: \(error)")
+            // The supervisor relaunches a shell whose attachment failed.
+            NucleusLogger(subsystem: "compositor-runtime").warning(
+                "shell policy attachment failed: \(error)")
             revokeShellSession()
         }
     }

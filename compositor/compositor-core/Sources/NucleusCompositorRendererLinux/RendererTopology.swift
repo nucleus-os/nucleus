@@ -65,7 +65,7 @@ extension DRMScanoutPresenter {
                         core.gpu.copyDestinationDmaBufFormats.map { ($0.format, $0.modifier) })
                     : nil)
         } catch {
-            logRendererDrm("connector \(connectorId): \(error)")
+            rendererDrmLog.error("connector \(connectorId): \(error)")
             throw .noScanoutFormat
         }
 
@@ -78,7 +78,7 @@ extension DRMScanoutPresenter {
                     height: pixelHeight,
                     format: scanoutFormat)
             else {
-                logRendererDrm(
+                rendererDrmLog.error(
                     "connector \(connectorId): scanout slot \(slotIndex) allocation failed")
                 throw .scanoutAllocationFailed
             }
@@ -130,7 +130,7 @@ extension DRMScanoutPresenter {
             pixelWidth: pixelWidth,
             pixelHeight: pixelHeight,
             fractionalScale: fractionalScale)
-        logRendererDrm(
+        rendererDrmLog.info(
             "connector \(connectorId): attached \(pixelWidth)x\(pixelHeight) crtc=\(crtcId) "
                 + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
                 + "scanout=\(drmFourccName(scanoutFormat.format)) "
@@ -151,11 +151,11 @@ extension DRMScanoutPresenter {
                     gbm: gbm, drmFormat: format.format, width: width, height: height,
                     modifiers: format.modifiers, usage: .scanout, device: core.gpu.device)
             else {
-                logRendererDrm("GBM scanout buffer/Vulkan DMA-BUF import failed")
+                rendererDrmLog.error("GBM scanout buffer/Vulkan DMA-BUF import failed")
                 return nil
             }
             guard let framebuffer = buffer.makeFramebuffer(device: drmDevice) else {
-                logRendererDrm(
+                rendererDrmLog.error(
                     "drmModeAddFB2WithModifiers failed errno=\(rendererErrno()) "
                         + "modifier=\(buffer.modifier)")
                 return nil
@@ -175,13 +175,13 @@ extension DRMScanoutPresenter {
                     use: .copyDestination, memory: .hostCached),
                 let copy = DmaBufImageCopy(device: core.gpu.device)
             else {
-                logRendererDrm(
+                rendererDrmLog.error(
                     "the frame's image or the buffer it is copied into could not be made")
                 return nil
             }
             guard let framebuffer = destination.makeFramebuffer(importingInto: gemHandleTable)
             else {
-                logRendererDrm(
+                rendererDrmLog.error(
                     "importing the copied frame's buffer into the display failed "
                         + "errno=\(rendererErrno())")
                 return nil
@@ -207,7 +207,7 @@ extension DRMScanoutPresenter {
             DrmCapabilities.enableAtomicModesetting(
                 fd: drmDeviceFd)
         else {
-            logRendererDrm(
+            rendererDrmLog.error(
                 "failed to enable universal planes/atomic modesetting errno=\(rendererErrno())")
             return nil
         }
@@ -220,14 +220,14 @@ extension DRMScanoutPresenter {
             let inventory = DrmTopologyDiscovery.scan(
                 fd: drmDeviceFd, generation: generation)
         else {
-            logRendererDrm(
+            rendererDrmLog.error(
                 "whole-device topology discovery failed errno=\(rendererErrno())")
             return nil
         }
         let plan = DrmTopologyPlanner.plan(
             inventory, preserving: appliedTopologySnapshot)
         for diagnostic in plan.diagnostics {
-            logRendererDrm(diagnostic)
+            rendererDrmLog.info(diagnostic)
         }
         pendingTopology = (inventory, plan)
 
@@ -240,7 +240,7 @@ extension DRMScanoutPresenter {
                         $0.connectorID == assignment.connectorID
                     })
             else { continue }
-            logRendererDrm(
+            rendererDrmLog.info(
                 "connector \(connectorID): proposed mode "
                     + "\(assignment.mode.hdisplay)x\(assignment.mode.vdisplay)@"
                     + "\(Double(assignment.mode.refreshMilliHz) / 1_000.0)Hz")
@@ -459,17 +459,17 @@ extension DRMScanoutPresenter {
         }
         switch result {
         case .draining:
-            logRendererDrm(
+            rendererDrmLog.debug(
                 "outputs \(retiring.map(\.outputId)): retirement draining"
                     + (commitErrno == EBUSY
                         ? " after kernel EBUSY"
                         : " pending page flip"))
             return .draining
         case .failed:
-            logRendererDrm(
+            rendererDrmLog.error(
                 "outputs \(retiring.map(\.outputId)): atomic retirement failed errno=\(commitErrno)"
             )
-            for line in diagnosticLines { logRendererDrm(line) }
+            for line in diagnosticLines { rendererDrmLog.error(line) }
             return .failed
         case .complete:
             break
@@ -517,7 +517,7 @@ extension DRMScanoutPresenter {
             backendState = .active(appliedTopologySnapshot)
         }
         self.pendingTopology = nil
-        logRendererDrm(
+        rendererDrmLog.info(
             "applied outputs=\(appliedOutputIDs.count)")
     }
 }

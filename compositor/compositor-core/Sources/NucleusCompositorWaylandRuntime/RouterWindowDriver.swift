@@ -161,10 +161,6 @@ final class RouterWindowDriver {
         server.windows.focusedWindow?.id == windowID
     }
 
-    private func diagnostic(_ message: String) {
-        NucleusLogger(subsystem: "xdg-window").warning(message)
-    }
-
     func configure(
         for toplevel: XdgToplevel,
         initial: Bool
@@ -344,7 +340,7 @@ final class RouterWindowDriver {
             window.setFrame(WindowRect(x: x, y: y, width: frameW, height: frameH))
             // A freshly-mapped toplevel takes keyboard focus.
             seatDriver.setKeyboardFocus(toSurfaceId: surfaceID)
-            diagnostic(
+            NucleusLogger(subsystem: "xdg-window").info(
                 "map surface=\(surfaceID) content=\(contentW)x\(contentH) "
                     + "surface=\(surfaceLogicalWidth)x\(surfaceLogicalHeight) "
                     + "frame=\(frameW)x\(frameH) "

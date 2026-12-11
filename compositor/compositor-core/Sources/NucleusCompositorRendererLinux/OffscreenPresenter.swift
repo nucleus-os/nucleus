@@ -55,7 +55,7 @@ internal import VulkanC
     /// is unavailable on its node.
     package static func create(renderer: CompositorRenderer) -> OffscreenPresenter? {
         guard let gbm = GbmDeviceLifetime(drm: renderer.device) else {
-            logRendererDrm("gbm_create_device failed errno=\(rendererErrno())")
+            rendererDrmLog.error("gbm_create_device failed errno=\(rendererErrno())")
             return nil
         }
         let presenter = OffscreenPresenter(renderer: renderer, gbm: gbm)
@@ -82,7 +82,7 @@ internal import VulkanC
                 height: pixelHeight, modifiers: modifiers, usage: .renderableOnly,
                 device: core.gpu.device)
         else {
-            logRendererDrm("virtual output \(outputID): render target allocation failed")
+            rendererDrmLog.error("virtual output \(outputID): render target allocation failed")
             return false
         }
         targets[outputID] = buffer

@@ -60,7 +60,7 @@ final class DrmCursorPlane {
     ) -> DrmCursorPlane? {
         guard planeId != 0, props.fbId != 0, width > 0, height > 0 else { return nil }
         guard cursorPlaneTakesLinearARGB8888(planeFormats) else {
-            logRendererDrm(
+            rendererDrmLog.info(
                 "cursor plane \(planeId) takes no linear ARGB8888 buffer: \(planeFormats)")
             return nil
         }
@@ -74,7 +74,7 @@ final class DrmCursorPlane {
                     GBM_BO_USE_CURSOR.rawValue | GBM_BO_USE_WRITE.rawValue
                 )
             else {
-                logRendererDrm(
+                rendererDrmLog.error(
                     "cursor plane \(planeId): linear BO allocation failed errno=\(rendererErrno())")
                 return nil
             }

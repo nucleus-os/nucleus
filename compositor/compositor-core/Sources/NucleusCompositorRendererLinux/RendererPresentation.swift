@@ -25,7 +25,7 @@ extension DRMScanoutPresenter {
         else { return }
         let cursorOnly = binding.drm.pendingCursorOnly
         guard binding.drm.notePageFlipComplete() else {
-            logRendererDrm(
+            rendererDrmLog.warning(
                 "output \(outputID) generation \(generation): ignored duplicate or late page flip")
             return
         }
@@ -70,7 +70,7 @@ extension DRMScanoutPresenter {
         scanoutSurfaces.flipCompleted(output: outputID)
 
         guard let normalizedEvent else {
-            logRendererDrm(
+            rendererDrmLog.warning(
                 "output \(outputID) generation \(generation): rejected page flip "
                     + "timestamp=\(event.timestampNs) sequence=\(event.sequence)")
             onOutputPresentationDiscarded?(

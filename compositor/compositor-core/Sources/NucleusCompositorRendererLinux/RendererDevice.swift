@@ -181,9 +181,9 @@ package struct CompositeFenceTelemetry:
     package init() {}
 }
 
-func logRendererDrm(_ message: String) {
-    NucleusLogger(subsystem: "renderer-drm").error(message)
-}
+/// The DRM renderer's log: bring-up and topology facts at info, per-frame
+/// steps at debug, recovered anomalies as warnings, failures as errors.
+let rendererDrmLog = NucleusLogger(subsystem: "renderer-drm")
 
 func rendererErrno() -> Int32 {
     unsafe __errno_location().pointee
@@ -271,7 +271,7 @@ extension DRMScanoutPresenter {
             allocation = .prime(render: render)
         }
         let caps = DrmCapabilities.discover(fd: display.fileDescriptor)
-        logRendererDrm(
+        rendererDrmLog.info(
             "display device ready scanout=\(allocation.name) "
                 + "kernel_timestamp_monotonic=\(caps.timestampMonotonic)")
         let presenter = DRMScanoutPresenter(

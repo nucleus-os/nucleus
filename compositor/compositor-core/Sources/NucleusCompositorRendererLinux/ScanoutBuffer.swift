@@ -135,7 +135,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
                     mods.baseAddress, modifierCount, usage.gbmFlags)
             }
         guard let created = unsafe created else {
-            logRendererDrm(
+            rendererDrmLog.error(
                 "GBM allocation failed errno=\(rendererErrno()) "
                     + "format=\(drmFourccName(drmFormat)) modifiers=\(modifiers.count)")
             return nil
@@ -146,7 +146,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         // b. Read the plane layout + modifier, then export the dmabuf fd.
         let planeCount = unsafe Int(gbm_bo_get_plane_count(bo))
         guard (1...3).contains(planeCount) else {
-            logRendererDrm("GBM BO reported unsupported plane count=\(planeCount)")
+            rendererDrmLog.error("GBM BO reported unsupported plane count=\(planeCount)")
             return nil
         }
         var planes: [GbmPlaneLayout] = []
@@ -164,7 +164,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         // Import the modifier GBM chose from the negotiated list.
         let importModifier = unsafe gbm_bo_get_modifier(bo)
         guard modifiers.contains(importModifier) else {
-            logRendererDrm(
+            rendererDrmLog.error(
                 "GBM chose modifier \(importModifier) outside the negotiated list")
             return nil
         }
@@ -172,7 +172,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         // Single-fd export covering the whole BO (single-plane XRGB assumption).
         let exportedFd = unsafe gbm_bo_get_fd(bo)
         guard exportedFd >= 0 else {
-            logRendererDrm("gbm_bo_get_fd failed errno=\(rendererErrno())")
+            rendererDrmLog.error("gbm_bo_get_fd failed errno=\(rendererErrno())")
             return nil
         }
 
@@ -181,7 +181,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         if keepDmaBufFdForKms {
             keptFd = dup(exportedFd)
             guard keptFd >= 0 else {
-                logRendererDrm("dup of GBM DMA-BUF failed errno=\(rendererErrno())")
+                rendererDrmLog.error("dup of GBM DMA-BUF failed errno=\(rendererErrno())")
                 close(exportedFd)
                 return nil
             }
@@ -207,7 +207,7 @@ package struct GbmPlaneLayout: Equatable, Sendable {
         guard
             let image = unsafe importDmaBufImage(device: device, descriptor: descriptor)
         else {
-            logRendererDrm(
+            rendererDrmLog.error(
                 "Vulkan DMA-BUF import failed modifier=\(importModifier) planes=\(planeCount)")
             // `exportedFd` is already closed by the importer's cleanup; only the KMS dup is ours.
             if keptFd >= 0 { close(keptFd) }

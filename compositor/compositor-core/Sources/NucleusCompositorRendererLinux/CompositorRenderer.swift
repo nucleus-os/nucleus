@@ -153,7 +153,7 @@ package struct ImportedClientBuffer {
         let deviceID = UInt64(deviceStat.st_rdev)
         let targetMajor = Int64(((deviceID >> 8) & 0xfff) | ((deviceID >> 32) & ~0xfff))
         let targetMinor = Int64((deviceID & 0xff) | ((deviceID >> 12) & ~0xff))
-        logRendererDrm(
+        rendererDrmLog.info(
             "selecting Vulkan device matching DRM node \(targetMajor):\(targetMinor) "
                 + "validation=\(enableValidation)")
         guard
@@ -161,7 +161,7 @@ package struct ImportedClientBuffer {
                 applicationName: "Nucleus Compositor", pipelineCache: .user(),
                 enableValidation: enableValidation)
         else {
-            logRendererDrm("Vulkan instance bootstrap failed validation=\(enableValidation)")
+            rendererDrmLog.error("Vulkan instance bootstrap failed validation=\(enableValidation)")
             return nil
         }
         guard
@@ -190,7 +190,7 @@ package struct ImportedClientBuffer {
                     let matches =
                         (hasPrimary && primary == (targetMajor, targetMinor))
                         || (hasRender && render == (targetMajor, targetMinor))
-                    logRendererDrm(
+                    rendererDrmLog.debug(
                         "Vulkan candidate primary="
                             + "\(hasPrimary ? "\(primary.0):\(primary.1)" : "none") "
                             + "render=\(hasRender ? "\(render.0):\(render.1)" : "none") "
@@ -201,7 +201,7 @@ package struct ImportedClientBuffer {
                 resourceHost: resourceHost,
                 asyncRenderWakeSink: asyncRenderWakeSink)
         else {
-            logRendererDrm("no Vulkan device matched the selected DRM node")
+            rendererDrmLog.error("no Vulkan device matched the selected DRM node")
             return nil
         }
         return CompositorRenderer(core: core, device: device)
