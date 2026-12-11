@@ -1,0 +1,209 @@
+// Package systrace records a system trace of a Nucleus session: Perfetto's
+// traced_probes reads the kernel's scheduling, DRM vblank, dma-fence, and
+// CPU events, and the atrace markers Nucleus writes to tracefs's
+// trace_marker when NUCLEUS_TRACE_MARKERS=1, which the swift-tracy bridge
+// turns its zones, plots, and messages into. Both land on the kernel's
+// clock in one file Perfetto's UI and trace processor read.
+package systrace
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// Variable turns on a Nucleus process's trace markers.
+const Variable = "NUCLEUS_TRACE_MARKERS=1"
+
+const (
+	perfetto      = "/usr/bin/perfetto"
+	consumer      = "/run/perfetto/traced-consumer.sock"
+	traceMarker   = "/sys/kernel/tracing/trace_marker"
+	installStamp  = "/usr/local/share/nucleus/system-tracing.sha256"
+	installAdvice = "; run sudo tools/system-tracing/install $USER"
+)
+
+// Ready reports why this machine cannot record a system trace: Perfetto
+// missing, its services not running, the consumer socket or trace_marker
+// not writable by this user, or an installation of tools/system-tracing
+// missing or older than the workspace's.
+func Ready(workspace string) error {
+	installed, err := os.ReadFile(installStamp)
+	if err != nil {
+		return fmt.Errorf("system tracing is not installed%s", installAdvice)
+	}
+	sources, err := Sums(filepath.Join(workspace, "tools", "system-tracing"))
+	if err != nil {
+		return err
+	}
+	if string(installed) != sources {
+		return fmt.Errorf("the system tracing installed on this machine is older than tools/system-tracing%s", installAdvice)
+	}
+	if _, err := os.Stat(perfetto); err != nil {
+		return fmt.Errorf("%s is missing%s", perfetto, installAdvice)
+	}
+	if err := unix.Access(consumer, unix.W_OK); err != nil {
+		return fmt.Errorf("traced's consumer socket %s is not writable by this user (is traced running?)%s", consumer, installAdvice)
+	}
+	if err := unix.Access(traceMarker, unix.W_OK); err != nil {
+		return fmt.Errorf("%s is not writable by this user%s", traceMarker, installAdvice)
+	}
+	return nil
+}
+
+// Sums is sha256sum's output for every regular file in directory, in byte
+// order of name, as the installers under tools/ record what they installed.
+func Sums(directory string) (string, error) {
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return "", err
+	}
+	var sums strings.Builder
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(directory, entry.Name()))
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(data), entry.Name())
+	}
+	return sums.String(), nil
+}
+
+// Config is the trace's Perfetto configuration: what a frame's life
+// crosses outside the compositor. Scheduling says what a thread waited
+// on; DRM vblank events say when a flip landed; dma-fence events say when
+// GPU work signaled; print carries Nucleus's markers; process stats name
+// the processes and threads.
+const Config = `buffers { size_kb: 262144 fill_policy: RING_BUFFER }
+buffers { size_kb: 4096 fill_policy: RING_BUFFER }
+data_sources {
+  config {
+    name: "linux.ftrace"
+    target_buffer: 0
+    ftrace_config {
+      ftrace_events: "sched/sched_switch"
+      ftrace_events: "sched/sched_waking"
+      ftrace_events: "sched/sched_wakeup_new"
+      ftrace_events: "sched/sched_process_exit"
+      ftrace_events: "sched/sched_process_free"
+      ftrace_events: "task/task_newtask"
+      ftrace_events: "task/task_rename"
+      ftrace_events: "power/cpu_frequency"
+      ftrace_events: "power/cpu_idle"
+      ftrace_events: "drm/drm_vblank_event"
+      ftrace_events: "drm/drm_vblank_event_queued"
+      ftrace_events: "drm/drm_vblank_event_delivered"
+      ftrace_events: "dma_fence/*"
+      ftrace_events: "ftrace/print"
+      compact_sched { enabled: true }
+      buffer_size_kb: 16384
+      drain_period_ms: 250
+    }
+  }
+}
+data_sources {
+  config {
+    name: "linux.process_stats"
+    target_buffer: 1
+    process_stats_config { scan_all_processes_on_start: true }
+  }
+}
+write_into_file: true
+file_write_period_ms: 1000
+flush_period_ms: 5000
+`
+
+// Recording is a system trace being written.
+type Recording struct {
+	Path    string
+	command *exec.Cmd
+	done    chan error
+}
+
+// Start records a system trace into path, beside the configuration it
+// records, and returns once every data source has started, so what runs
+// after it is in the trace.
+func Start(ctx context.Context, path string) (*Recording, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	config := filepath.Join(filepath.Dir(path), "config.pbtxt")
+	if err := os.WriteFile(config, []byte(Config), 0o644); err != nil {
+		return nil, err
+	}
+	started, notify, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer started.Close()
+	log, err := os.Create(strings.TrimSuffix(path, filepath.Ext(path)) + ".log")
+	if err != nil {
+		notify.Close()
+		return nil, err
+	}
+	defer log.Close()
+	// The recording outlives ctx's cancellation long enough to be stopped
+	// and finish its file.
+	command := exec.Command(perfetto, "--txt", "-c", config, "-o", path, "--notify-fd", "3")
+	command.ExtraFiles = []*os.File{notify}
+	command.Stdout, command.Stderr = log, log
+	if err := command.Start(); err != nil {
+		notify.Close()
+		return nil, fmt.Errorf("start perfetto: %w", err)
+	}
+	notify.Close()
+	recording := &Recording{Path: path, command: command, done: make(chan error, 1)}
+	go func() { recording.done <- command.Wait() }()
+	status := make(chan byte, 1)
+	go func() {
+		var buffer [1]byte
+		if n, _ := started.Read(buffer[:]); n == 1 {
+			status <- buffer[0]
+		} else {
+			status <- 0xff
+		}
+	}()
+	select {
+	case code := <-status:
+		if code != 0 {
+			recording.Stop()
+			return nil, fmt.Errorf("perfetto did not start tracing (status %d); its log is %s", code, log.Name())
+		}
+	case err := <-recording.done:
+		return nil, fmt.Errorf("perfetto ended before tracing started (%v); its log is %s", err, log.Name())
+	case <-ctx.Done():
+		recording.Stop()
+		return nil, ctx.Err()
+	case <-time.After(45 * time.Second):
+		recording.Stop()
+		return nil, fmt.Errorf("perfetto did not start tracing in 45 s; its log is %s", log.Name())
+	}
+	return recording, nil
+}
+
+// Stop ends the recording and waits for its file to be complete.
+func (recording *Recording) Stop() error {
+	if err := recording.command.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		return err
+	}
+	select {
+	case <-recording.done:
+		return nil
+	case <-time.After(60 * time.Second):
+		_ = recording.command.Process.Kill()
+		<-recording.done
+		return fmt.Errorf("perfetto did not finish %s in 60 s", recording.Path)
+	}
+}

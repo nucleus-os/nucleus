@@ -83,6 +83,9 @@ type Env struct {
 type TestSelection struct {
 	Filters []string `json:"filters,omitempty"`
 	Skips   []string `json:"skips,omitempty"`
+	// Trace is the directory a run records each lane's system trace in,
+	// named for the run so a traced run never reuses a passing record.
+	Trace string `json:"trace,omitempty"`
 }
 
 // Action is one step of a task's run: a command, or a Go function that writes

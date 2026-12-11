@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -42,7 +44,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	var repositoryName, trustedRoot, resultsPath, expectPath string
 	var shareWithRun bool
 	var outputs []string
-	var asJSON, debug, interruptDesktop bool
+	var asJSON, debug, interruptDesktop, trace bool
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
 	switch mode {
 	case modeBuild:
@@ -105,6 +107,9 @@ func resolveCommand(mode mode) *cobra.Command {
 			if err := json.Unmarshal(data, &options.Expect); err != nil {
 				return fmt.Errorf("read %s: %w", expectPath, err)
 			}
+		}
+		if trace {
+			options.Test.Trace = filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405.000Z"))
 		}
 		patterns := args
 		if mode == modeTest {
@@ -173,6 +178,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	if mode != modeBuild {
 		flags.StringArrayVar(&options.Test.Filters, "filter", nil, "Run only the tests matching this filter (repeatable)")
 		flags.StringArrayVar(&options.Test.Skips, "skip", nil, "Skip the tests matching this filter (repeatable)")
+		flags.BoolVar(&trace, "trace", false, "Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs")
 	}
 	return command
 }

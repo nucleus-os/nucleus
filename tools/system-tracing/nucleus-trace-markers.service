@@ -1,0 +1,15 @@
+[Unit]
+Description=Let the developer's group write Nucleus trace markers
+Documentation=file:///usr/share/doc/perfetto/README.Debian
+RequiresMountsFor=/sys/kernel/tracing
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Traverse only: the group reaches trace_marker and reads nothing else.
+ExecStart=/usr/bin/chgrp @GROUP@ /sys/kernel/tracing /sys/kernel/tracing/trace_marker
+ExecStart=/usr/bin/chmod 0710 /sys/kernel/tracing
+ExecStart=/usr/bin/chmod 0220 /sys/kernel/tracing/trace_marker
+
+[Install]
+WantedBy=multi-user.target

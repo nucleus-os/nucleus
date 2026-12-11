@@ -1,0 +1,160 @@
+#include "SystemTraceMarkers.h"
+
+#if defined(__linux__)
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <cinttypes>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <mutex>
+#include <unistd.h>
+
+namespace swift_tracy_markers {
+namespace {
+
+// The trace_marker descriptor, or -1 when markers are off.
+std::atomic<int> markerDescriptor{-1};
+std::once_flag opened;
+
+int descriptor()
+{
+  std::call_once(opened, [] {
+    const char *requested = std::getenv("NUCLEUS_TRACE_MARKERS");
+    if (requested == nullptr || std::strcmp(requested, "1") != 0) return;
+    int fd = open("/sys/kernel/tracing/trace_marker", O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+      // A trace without this process's markers says why once, in its log.
+      std::fprintf(
+          stderr,
+          "NUCLEUS_TRACE_MARKERS is set but /sys/kernel/tracing/trace_marker did not open (%s); "
+          "tools/system-tracing/install grants it\n",
+          std::strerror(errno));
+      return;
+    }
+    markerDescriptor.store(fd, std::memory_order_release);
+  });
+  return markerDescriptor.load(std::memory_order_acquire);
+}
+
+// Write one marker. The kernel records each write whole, as one event.
+__attribute__((format(printf, 2, 3))) void emit(int fd, const char *format, ...)
+{
+  char buffer[512];
+  va_list arguments;
+  va_start(arguments, format);
+  int length = std::vsnprintf(buffer, sizeof(buffer), format, arguments);
+  va_end(arguments);
+  if (length <= 0) return;
+  size_t size = std::min<size_t>(static_cast<size_t>(length), sizeof(buffer) - 1);
+  (void)!write(fd, buffer, size);
+}
+
+// A marker's fields are separated by '|' and it ends at a newline, so text
+// carries neither.
+size_t sanitized(const char *text, size_t length, char *out, size_t capacity)
+{
+  size_t count = std::min(length, capacity);
+  for (size_t index = 0; index < count; ++index) {
+    char character = text[index];
+    out[index] = (character == '|' || character == '\n' || character == '\0') ? ' ' : character;
+  }
+  return count;
+}
+
+// An async slice's cookie: one name, one track.
+uint64_t cookie(const char *name)
+{
+  uint64_t hash = 1469598103934665603ull;
+  for (const char *character = name; *character != '\0'; ++character) {
+    hash = (hash ^ static_cast<unsigned char>(*character)) * 1099511628211ull;
+  }
+  return hash & 0x7fffffffffffffffull;
+}
+
+} // namespace
+
+bool enabled() { return descriptor() >= 0; }
+
+void begin(const char *name, size_t nameLength)
+{
+  int fd = descriptor();
+  if (fd < 0) return;
+  char clean[256];
+  size_t length = sanitized(name, nameLength, clean, sizeof(clean));
+  emit(fd, "B|%d|%.*s", getpid(), static_cast<int>(length), clean);
+}
+
+void end()
+{
+  int fd = descriptor();
+  if (fd < 0) return;
+  emit(fd, "E|%d", getpid());
+}
+
+void counter(const char *name, double value)
+{
+  int fd = descriptor();
+  if (fd < 0) return;
+  char clean[256];
+  size_t length = sanitized(name, std::strlen(name), clean, sizeof(clean));
+  emit(fd, "C|%d|%.*s|%.6f", getpid(), static_cast<int>(length), clean, value);
+}
+
+void counter(const char *name, int64_t value)
+{
+  int fd = descriptor();
+  if (fd < 0) return;
+  char clean[256];
+  size_t length = sanitized(name, std::strlen(name), clean, sizeof(clean));
+  emit(fd, "C|%d|%.*s|%" PRId64, getpid(), static_cast<int>(length), clean, value);
+}
+
+void instant(const char *text, size_t textLength)
+{
+  int fd = descriptor();
+  if (fd < 0) return;
+  char clean[384];
+  size_t length = sanitized(text, textLength, clean, sizeof(clean));
+  emit(fd, "I|%d|%.*s", getpid(), static_cast<int>(length), clean);
+}
+
+void asyncBegin(const char *name)
+{
+  int fd = descriptor();
+  if (fd < 0) return;
+  char clean[256];
+  size_t length = sanitized(name, std::strlen(name), clean, sizeof(clean));
+  emit(fd, "S|%d|%.*s|%" PRIu64, getpid(), static_cast<int>(length), clean, cookie(name));
+}
+
+void asyncEnd(const char *name)
+{
+  int fd = descriptor();
+  if (fd < 0) return;
+  char clean[256];
+  size_t length = sanitized(name, std::strlen(name), clean, sizeof(clean));
+  emit(fd, "F|%d|%.*s|%" PRIu64, getpid(), static_cast<int>(length), clean, cookie(name));
+}
+
+} // namespace swift_tracy_markers
+
+#else
+
+// Other platforms record no system trace markers.
+namespace swift_tracy_markers {
+bool enabled() { return false; }
+void begin(const char *, size_t) {}
+void end() {}
+void counter(const char *, double) {}
+void counter(const char *, int64_t) {}
+void instant(const char *, size_t) {}
+void asyncBegin(const char *) {}
+void asyncEnd(const char *) {}
+} // namespace swift_tracy_markers
+
+#endif

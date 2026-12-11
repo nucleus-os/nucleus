@@ -27,6 +27,15 @@ collider run --tracy --seconds 20
 Collider enables the Tracy frameworks consistently for the complete
 runtime build, launch, capture, and export workflow.
 
+## System trace markers
+
+On Linux and Android, `NUCLEUS_TRACE_MARKERS=1` makes every build write the
+same zones, plots, messages, and frame ranges as atrace markers to tracefs's
+`trace_marker`, where a system trace (Perfetto's `traced_probes`, or
+`trace-cmd`) records them beside the kernel's own events. Without the
+variable each call returns after one atomic load. `collider run --trace` and
+`collider test LANE --trace` set it and record the trace.
+
 ## Layout
 
 - **`Sources/TracyBridge`** — the C++ shim: `TraceBridge.cpp` (the `swift_tracy::TraceBridge`

@@ -444,15 +444,29 @@ back to back, judge pacing. Phase 8's traces explain that cost.
 ## Phase 8: System traces
 
 The seat tier's frames whose composition took 3.6 to 5.6 ms of main-thread
-time against a 4 ms lead are not visible in frame reports alone. The
-compositor emits its frame events (latch, scene, commit, GPU completion,
-flip) as Perfetto track events beside its Tracy zones, and `collider run
---trace` records them with the kernel's scheduling, DRM vblank and flip, and
-dma-fence events through `traced`. Setup grants the user the tracefs events
-the recording reads, as it grants the test seat. Tracy stays the tool for
-inside one process; a trace answers what crosses processes and the kernel:
-when a client committed, what the compositor's thread waited on, and when the
-flip landed.
+time against a 4 ms lead are not visible in frame reports alone. A system
+trace answers what crosses processes and the kernel: when a client
+committed, what the compositor's thread waited on, when GPU work signaled,
+and when the flip landed. Tracy stays the tool for inside one process.
+
+Nucleus writes its trace points as atrace markers to tracefs's
+`trace_marker` when `NUCLEUS_TRACE_MARKERS=1`: the `Trace` facade's zones,
+plots, messages, and frame ranges become begin and end, counter, instant,
+and async markers, in every build, at one atomic load each when off.
+Perfetto's `traced_probes` records them as ftrace print events beside the
+kernel's scheduling, DRM vblank, dma-fence, and CPU events, on one clock,
+and its trace processor turns them into slices and counters on each
+thread. No Perfetto SDK, producer thread, or shared memory enters the
+compositor.
+
+`collider test LANE --trace` and `collider run --trace` record the trace
+under `.nucleus/traces`, set the variable for the session, and stop the
+recording when the run ends; a traced lane never reuses a passing record.
+`tools/system-tracing/install` sets the machine up once, as root: Perfetto's
+services running, traced's consumer socket in the developer's own group,
+and their group allowed to write `trace_marker` and traverse tracefs and
+nothing more. Collider refuses to trace on an installation older than
+those sources.
 
 The trace also explains why a recording's first copies after the GPU sat
 idle take 30 to 50 ms of GPU time at 4K, against 0.7 ms once it is busy.

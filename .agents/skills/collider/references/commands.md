@@ -164,6 +164,7 @@ Flags:
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
+- `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
 ## `collider run`
@@ -185,6 +186,7 @@ Flags:
 - `--scale` `<float64>`: Output scale (default `1`)
 - `--seat` `<string>`: udev seat whose display and input devices the session takes (default: seat0)
 - `--seconds` `<int>`: End the session after this many seconds, as a success
+- `--trace`: Record a system trace of the session with Perfetto: the kernel's scheduling, vblank, and fence events beside the session's trace markers, under .nucleus/traces
 - `--trace-diagnostics`: Trace the compositor's protocol and DRM demand
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--valgrind`: Run the compositor under Valgrind's memcheck
@@ -242,5 +244,6 @@ Flags:
 - `--results` `<string>`: Write each task's result, with its key's canonical inputs, as JSON
 - `--share-with-run`: Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
+- `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 - `--wait-for-ci` `<duration>`: When the protected CI run of this clean revision is still producing a missing product, wait up to this long for it instead of building it (default `0s`)

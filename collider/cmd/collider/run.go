@@ -20,6 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/systrace"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 )
 
@@ -29,7 +30,7 @@ func runCommand() *cobra.Command {
 	var selection devruntime.Selection
 	launch := devruntime.Launch{Scale: 1}
 	var seconds, profilePort int
-	var valgrind, profile bool
+	var valgrind, profile, trace bool
 	var profileName string
 	command := &cobra.Command{
 		Use:   "run [-- COMPOSITOR-ARGUMENTS...]",
@@ -117,6 +118,18 @@ func runCommand() *cobra.Command {
 				launch.Valgrind = valgrindLog
 				fmt.Fprintf(cmd.ErrOrStderr(), "valgrind log: %s\n", valgrindLog)
 			}
+			if trace {
+				if err := systrace.Ready(options.Workspace); err != nil {
+					return err
+				}
+				recording, err := systrace.Start(cmd.Context(), filepath.Join(options.Workspace, ".nucleus", "traces", time.Now().UTC().Format("20060102T150405Z"), "session.pftrace"))
+				if err != nil {
+					return err
+				}
+				fmt.Fprintf(cmd.ErrOrStderr(), "system trace: %s\n", recording.Path)
+				defer recording.Stop()
+				variables = append(variables, systrace.Variable)
+			}
 			if !profile {
 				path, arguments, err := launch.Command(prefix)
 				if err != nil {
@@ -159,6 +172,7 @@ func runCommand() *cobra.Command {
 	flags.BoolVar(&valgrind, "valgrind", false, "Run the compositor under Valgrind's memcheck")
 	flags.StringVar(&valgrindLog, "valgrind-log", "", "Valgrind log path (default: under .nucleus/profiles)")
 	flags.BoolVar(&profile, "profile", false, "Build with Tracy and record the session with Tracy's capture tool")
+	flags.BoolVar(&trace, "trace", false, "Record a system trace of the session with Perfetto: the kernel's scheduling, vblank, and fence events beside the session's trace markers, under .nucleus/traces")
 	flags.StringVar(&profileName, "profile-name", "", "Profile directory name under .nucleus/profiles (default: the start time)")
 	flags.IntVar(&profilePort, "profile-port", 8086, "First TCP port to try for the Tracy client")
 	flags.StringVar(&repositoryName, "repository", "ghcr.io/nucleus-os/products", "Product repository")

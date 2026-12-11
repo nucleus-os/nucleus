@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Install, as root, what recording a system trace of a Nucleus session needs
+# on a developer machine: Perfetto's traced and traced_probes services,
+# running; traced's consumer socket in USER's own group, so USER records
+# without a new login; and a boot unit that lets USER's group write
+# tracefs's trace_marker, where Nucleus writes its markers, and traverse
+# tracefs to reach it, without reading anything else there.
+set -euo pipefail
+
+user=${1:?usage: install USER}
+group=$(id -gn "$user")
+here=$(cd "$(dirname "$0")" && pwd)
+
+if ! dpkg-query -W -f='${Status}' perfetto 2>/dev/null | grep -q 'install ok installed'; then
+	apt-get install -y perfetto
+fi
+
+mkdir -p /etc/systemd/system/traced.service.d
+sed "s/@GROUP@/$group/g" "$here/traced-consumer-group.conf" \
+	> /etc/systemd/system/traced.service.d/nucleus-consumer-group.conf
+sed "s/@GROUP@/$group/g" "$here/nucleus-trace-markers.service" \
+	> /etc/systemd/system/nucleus-trace-markers.service
+systemctl daemon-reload
+systemctl enable --now nucleus-trace-markers.service
+systemctl enable traced.service traced-probes.service
+systemctl restart traced.service traced-probes.service
+
+# What was installed, so Collider can tell an installation older than these
+# sources: sha256sum's lines for every file here, in byte order of name.
+mkdir -p /usr/local/share/nucleus
+(cd "$here" && LC_ALL=C find . -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort | xargs sha256sum) \
+	> /usr/local/share/nucleus/system-tracing.sha256

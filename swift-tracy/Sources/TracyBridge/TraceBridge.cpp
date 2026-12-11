@@ -1,5 +1,7 @@
 #include <TracyBridge/TraceBridge.h>
 
+#include "SystemTraceMarkers.h"
+
 // Tracy's own switch (`-Xcc -DTRACY_ENABLE`) is the single toggle for the whole
 // tracing stack. When it is set, the Tracy client translation unit
 // compiles the instrumentation and defines the ___tracy_* symbols, so this
@@ -197,12 +199,13 @@ const char *internString(const char *bytes, size_t length)
 
 #endif
 
+// Tracing is on when Tracy is compiled in or system trace markers are on.
 extern "C" bool swift_tracy_enabled(void)
 {
 #if SWIFT_TRACY_ENABLED
   return true;
 #else
-  return false;
+  return swift_tracy_markers::enabled();
 #endif
 }
 
@@ -225,6 +228,7 @@ extern "C" SwiftTracyZoneContext swift_tracy_begin_zone(
     uint32_t line,
     uint32_t color)
 {
+  swift_tracy_markers::begin(name, nameLength);
 #if SWIFT_TRACY_ENABLED
   const auto *loc = sourceLocation(
       name,
@@ -255,6 +259,7 @@ extern "C" SwiftTracyZoneContext swift_tracy_begin_zone(
 
 extern "C" void swift_tracy_end_zone(SwiftTracyZoneContext zone)
 {
+  swift_tracy_markers::end();
 #if SWIFT_TRACY_ENABLED
   ___tracy_emit_zone_end(___tracy_c_zone_context{zone.id, zone.active});
 #else
@@ -299,6 +304,7 @@ extern "C" void swift_tracy_set_thread_name(const char *name, size_t nameLength)
 
 extern "C" void swift_tracy_message(const char *text, size_t textLength)
 {
+  swift_tracy_markers::instant(text, textLength);
 #if SWIFT_TRACY_ENABLED
   ___tracy_emit_logString(kTracySeverityInfo, 0, 0, textLength, text);
 #else
@@ -312,6 +318,7 @@ extern "C" void swift_tracy_message_color(
     size_t textLength,
     uint32_t color)
 {
+  swift_tracy_markers::instant(text, textLength);
 #if SWIFT_TRACY_ENABLED
   ___tracy_emit_logString(kTracySeverityInfo, static_cast<int32_t>(color), 0, textLength, text);
 #else
@@ -323,6 +330,7 @@ extern "C" void swift_tracy_message_color(
 
 extern "C" void swift_tracy_plot(const char *name, double value)
 {
+  swift_tracy_markers::counter(name, value);
 #if SWIFT_TRACY_ENABLED
   const auto *stableName = internString(name, std::strlen(name));
   if (stableName != nullptr) {
@@ -336,6 +344,7 @@ extern "C" void swift_tracy_plot(const char *name, double value)
 
 extern "C" void swift_tracy_plot_int(const char *name, int64_t value)
 {
+  swift_tracy_markers::counter(name, value);
 #if SWIFT_TRACY_ENABLED
   const auto *stableName = internString(name, std::strlen(name));
   if (stableName != nullptr) {
@@ -349,6 +358,7 @@ extern "C" void swift_tracy_plot_int(const char *name, int64_t value)
 
 extern "C" void swift_tracy_frame_mark_start(const char *name)
 {
+  swift_tracy_markers::asyncBegin(name);
 #if SWIFT_TRACY_ENABLED
   const auto *stableName = internString(name, std::strlen(name));
   if (stableName != nullptr) ___tracy_emit_frame_mark_start(stableName);
@@ -359,6 +369,7 @@ extern "C" void swift_tracy_frame_mark_start(const char *name)
 
 extern "C" void swift_tracy_frame_mark_end(const char *name)
 {
+  swift_tracy_markers::asyncEnd(name);
 #if SWIFT_TRACY_ENABLED
   const auto *stableName = internString(name, std::strlen(name));
   if (stableName != nullptr) ___tracy_emit_frame_mark_end(stableName);

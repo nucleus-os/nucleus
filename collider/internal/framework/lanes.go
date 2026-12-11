@@ -2,7 +2,6 @@ package framework
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/systrace"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -132,6 +132,7 @@ func (lane Lane) selection(env *task.Env) task.TestSelection {
 	return task.TestSelection{
 		Filters: filters,
 		Skips:   append(slices.Clone(lane.Selection.Skips), env.Test.Skips...),
+		Trace:   env.Test.Trace,
 	}
 }
 
@@ -260,6 +261,12 @@ func (lane Lane) Task() task.Task {
 				}
 			}
 			selection := lane.selection(env)
+			if selection.Trace != "" {
+				if err := systrace.Ready(env.Workspace); err != nil {
+					return nil, fmt.Errorf("%s: %w", lane.Name, err)
+				}
+				variables = append(variables, systrace.Variable)
+			}
 			results := filepath.Join(directory, "results")
 			var actions []task.Action
 			previous := []string{}
@@ -309,7 +316,20 @@ func (lane Lane) Task() task.Task {
 					}
 				}
 			}
-			if err := env.Execute(ctx, actions); err != nil {
+			if selection.Trace != "" {
+				recording, err := systrace.Start(ctx, filepath.Join(selection.Trace, lane.Name+".pftrace"))
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", lane.Name, err)
+				}
+				fmt.Fprintf(env.Log, "%s: recording a system trace in %s\n", lane.Name, recording.Path)
+				err = env.Execute(ctx, actions)
+				if stopErr := recording.Stop(); err == nil && stopErr != nil {
+					err = stopErr
+				}
+				if err != nil {
+					return nil, err
+				}
+			} else if err := env.Execute(ctx, actions); err != nil {
 				return nil, err
 			}
 			data, err := json.Marshal(Record{Runs: lane.Roots(), Selection: selection})
@@ -425,7 +445,7 @@ func TestSeatReady(workspace string) error {
 	if err != nil {
 		return fmt.Errorf("the test seat is not installed%s", install)
 	}
-	sources, err := testSeatSums(filepath.Join(workspace, "tools", "session-testing"))
+	sources, err := systrace.Sums(filepath.Join(workspace, "tools", "session-testing"))
 	if err != nil {
 		return err
 	}
@@ -438,27 +458,6 @@ func TestSeatReady(workspace string) error {
 		file.Close()
 	}
 	return nil
-}
-
-// testSeatSums is sha256sum's output for every file in directory, in byte
-// order of name, as the installer records it.
-func testSeatSums(directory string) (string, error) {
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return "", err
-	}
-	var sums strings.Builder
-	for _, entry := range entries {
-		if !entry.Type().IsRegular() {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(directory, entry.Name()))
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(data), entry.Name())
-	}
-	return sums.String(), nil
 }
 
 // virtualDisplay builds the vkms device nucleus-test-<connectors> through
