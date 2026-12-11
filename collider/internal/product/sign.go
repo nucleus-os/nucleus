@@ -82,6 +82,12 @@ func NewSigner(verifier *Verifier) (*Signer, error) {
 	}, nil
 }
 
+// signingRetries is how many times Fulcio and Rekor requests retry a server
+// error, with the clients' exponential backoff capped at 30 seconds: about two
+// minutes, which outlasts the transparency log's brief outages that a job
+// otherwise fails on.
+const signingRetries = 8
+
 // Prove signs the provenance of the product manifest subject, published in
 // repository under name, attaches it as the manifest's referrer, and
 // verifies the result.
@@ -100,13 +106,13 @@ func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, 
 	}
 	options := sign.BundleOptions{
 		Context:                    ctx,
-		CertificateProvider:        sign.NewFulcio(&sign.FulcioOptions{BaseURL: signer.fulcio.URL, Timeout: 30 * time.Second, Retries: 2}),
+		CertificateProvider:        sign.NewFulcio(&sign.FulcioOptions{BaseURL: signer.fulcio.URL, Timeout: 30 * time.Second, Retries: signingRetries}),
 		CertificateProviderOptions: &sign.CertificateProviderOptions{IDToken: token},
 		TrustedRoot:                signer.trusted,
 	}
 	for _, service := range signer.rekor {
 		options.TransparencyLogs = append(options.TransparencyLogs, sign.NewRekor(&sign.RekorOptions{
-			BaseURL: service.URL, Timeout: 90 * time.Second, Retries: 2, Version: service.MajorAPIVersion,
+			BaseURL: service.URL, Timeout: 90 * time.Second, Retries: signingRetries, Version: service.MajorAPIVersion,
 		}))
 	}
 	signed, err := sign.Bundle(&sign.DSSEData{Data: statement, PayloadType: "application/vnd.in-toto+json"}, keypair, options)
