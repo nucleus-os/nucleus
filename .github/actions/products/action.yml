@@ -44,6 +44,11 @@ runs:
         fi
         printf 'DEVELOPER_DIR=%s\n' "$developer" >> "$GITHUB_ENV"
         DEVELOPER_DIR="$developer" xcodebuild -version
+        # Xcode installs its Metal Toolchain on request, and runner images
+        # do not always carry it.
+        if ! DEVELOPER_DIR="$developer" xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+          DEVELOPER_DIR="$developer" xcodebuild -downloadComponent MetalToolchain
+        fi
     - name: Restore the Go toolchain, modules, and build cache
       id: go-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0

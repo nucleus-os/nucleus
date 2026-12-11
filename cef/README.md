@@ -12,11 +12,11 @@ collider build 'cef.*'   # acquire, package, and validate every target
 `collider build cef` publishes one directory per target under Collider's
 artifact root, `cef/<target>`:
 
-- **Linux arm64 and x86_64:** the minimal distribution with SwiftShader removed,
-  debug information stripped from `libcef.so`, and `Resources` linked beside
-  it. `entrypoint.sh` packages it in the native builder, checks that
-  `libcef.so` needs only `linuxHostLibraries` and the target's loader, and links
-  an external consumer for the target.
+- **Linux x86_64:** the minimal distribution with SwiftShader removed, debug
+  information stripped from `libcef.so`, and `Resources` linked beside it.
+  Collider packages it in the Linux role's sandbox, checks that `libcef.so`
+  needs only `linuxHostLibraries` and the target's loader, and links an
+  external consumer for the target.
 - **macOS arm64:** the minimal distribution with SwiftShader removed from the
   framework. The host links and runs an external consumer from an application
   bundle's layout, which the framework's install name assumes.

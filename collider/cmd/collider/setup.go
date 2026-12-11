@@ -29,7 +29,8 @@ func setupCommand() *cobra.Command {
 			"With --install, setup checks out the Android package's local packages that\n" +
 			"were never checked out, installs the collider command in ~/.local/bin, and\n" +
 			"on Linux installs the declared packages that are missing through apt and,\n" +
-			"with sudo, the test seat the GPU and session test lanes run on. Setup\n" +
+			"with sudo, the test seat the GPU and session test lanes run on; on macOS it\n" +
+			"downloads the selected Xcode's Metal Toolchain when it is missing. Setup\n" +
 			"installs no Swift toolchain: on macOS, select the declared Xcode with\n" +
 			"xcode-select or DEVELOPER_DIR; on Linux, put the declared Swift release\n" +
 			"first on PATH, for example with swiftly.",
@@ -57,7 +58,7 @@ func setupCommand() *cobra.Command {
 			table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 			fmt.Fprintln(table, "FACT\tDECLARED\tTHIS HOST\t")
 			var packages []string
-			swift, ndk := true, true
+			swift, ndk, metal := true, true, true
 			for _, fact := range facts {
 				observed, mark := fact.Observed, "differs"
 				if observed == "" {
@@ -73,6 +74,8 @@ func setupCommand() *cobra.Command {
 					swift = false
 				case fact.Name == role.AndroidNDKTool:
 					ndk = false
+				case fact.Name == plan.MetalToolchain:
+					metal = false
 				case fact.Name != "xcode" && fact.Observed == "":
 					// An installed package of another version is this
 					// host's own: apt installs only what is missing.
@@ -122,6 +125,11 @@ func setupCommand() *cobra.Command {
 			if host == role.MacOS {
 				if !facts[0].Matches {
 					fmt.Fprintf(out, "\nSelect %s with xcode-select or DEVELOPER_DIR to build under the declared keys.\n", facts[0].Declared)
+				}
+				if !metal && install {
+					return run(cmd, workspace, "xcodebuild", "-downloadComponent", "MetalToolchain")
+				} else if !metal {
+					fmt.Fprintln(out, "\nInstall the Metal Toolchain: xcodebuild -downloadComponent MetalToolchain\nOr run collider setup --install.")
 				}
 				return nil
 			}

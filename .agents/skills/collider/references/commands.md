@@ -212,7 +212,8 @@ differs builds under its own toolchains' keys and keeps those results local.
 With --install, setup checks out the Android package's local packages that
 were never checked out, installs the collider command in ~/.local/bin, and
 on Linux installs the declared packages that are missing through apt and,
-with sudo, the test seat the GPU and session test lanes run on. Setup
+with sudo, the test seat the GPU and session test lanes run on; on macOS it
+downloads the selected Xcode's Metal Toolchain when it is missing. Setup
 installs no Swift toolchain: on macOS, select the declared Xcode with
 xcode-select or DEVELOPER_DIR; on Linux, put the declared Swift release
 first on PATH, for example with swiftly.

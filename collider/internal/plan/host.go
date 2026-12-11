@@ -81,6 +81,21 @@ func observedXcode(ctx context.Context) (string, error) {
 	return fmt.Sprintf("%s (%s)", lines[0], strings.TrimPrefix(lines[1], "Build version ")), nil
 }
 
+// MetalToolchain names the selected Xcode's Metal Toolchain component, which
+// Xcode installs on request rather than with itself.
+const MetalToolchain = "metal toolchain"
+
+// observedMetalToolchain reports the Metal compiler's version, empty when the
+// selected Xcode lacks the component.
+func observedMetalToolchain(ctx context.Context) string {
+	output, err := exec.CommandContext(ctx, "xcrun", "-sdk", "macosx", "metal", "--version").Output()
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
+	return first
+}
+
 // installedPackage returns the installed version of a Debian package. A
 // package installed for several architectures, as 32-bit graphics drivers
 // are, reports each architecture's version; one version they share is the
@@ -134,7 +149,11 @@ func Survey(ctx context.Context, baseline role.Baseline, host string) ([]Fact, e
 		if err != nil {
 			return nil, err
 		}
-		return []Fact{{"xcode", baseline.MacOS.Xcode, xcode, xcode == baseline.MacOS.Xcode}}, nil
+		metal := observedMetalToolchain(ctx)
+		return []Fact{
+			{"xcode", baseline.MacOS.Xcode, xcode, xcode == baseline.MacOS.Xcode},
+			{MetalToolchain, "installed", metal, metal != ""},
+		}, nil
 	}
 	var facts []Fact
 	declaredSwift, err := baseline.Swift(role.Linux)
