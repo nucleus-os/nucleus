@@ -12,6 +12,8 @@ private let dbusTypeInt16 = CChar(UInt8(ascii: "n"))
 private let dbusTypeInt32 = CChar(UInt8(ascii: "i"))
 private let dbusTypeObjectPath = CChar(UInt8(ascii: "o"))
 private let dbusTypeString = CChar(UInt8(ascii: "s"))
+private let dbusTypeUInt64 = CChar(UInt8(ascii: "t"))
+private let dbusTypeUnixFD = CChar(UInt8(ascii: "h"))
 private let dbusTypeStruct = CChar(UInt8(ascii: "r"))
 private let dbusTypeUInt32 = CChar(UInt8(ascii: "u"))
 private let dbusTypeVariant = CChar(UInt8(ascii: "v"))
@@ -178,6 +180,22 @@ private func dbusPendingCallHandler(
         return value
     }
 
+    package func readVariantString() -> String? {
+        guard enterContainer(type: dbusTypeVariant, signature: "s") else {
+            return nil
+        }
+        guard let value = readString(), exitContainer() else { return nil }
+        return value
+    }
+
+    package func readVariantInt32() -> Int32? {
+        guard enterContainer(type: dbusTypeVariant, signature: "i") else {
+            return nil
+        }
+        guard let value = readInt32(), exitContainer() else { return nil }
+        return value
+    }
+
     package func readVariantDouble() -> Double? {
         guard enterContainer(type: dbusTypeVariant, signature: "d") else {
             return nil
@@ -296,6 +314,27 @@ private func dbusPendingCallHandler(
         var value: Int32 = value ? 1 : 0
         result = withUnsafePointer(to: &value) {
             unsafe sd_bus_message_append_basic(raw, dbusTypeBoolean, $0)
+        }
+        return result
+    }
+
+    @discardableResult
+    package mutating func uint64(_ value: UInt64) -> Int32 {
+        guard result >= 0 else { return result }
+        var value = value
+        result = withUnsafePointer(to: &value) {
+            unsafe sd_bus_message_append_basic(raw, dbusTypeUInt64, $0)
+        }
+        return result
+    }
+
+    /// Append a file descriptor, which sd-bus duplicates into the message.
+    @discardableResult
+    package mutating func fileDescriptor(_ value: Int32) -> Int32 {
+        guard result >= 0 else { return result }
+        var value = value
+        result = withUnsafePointer(to: &value) {
+            unsafe sd_bus_message_append_basic(raw, dbusTypeUnixFD, $0)
         }
         return result
     }
@@ -544,7 +583,9 @@ struct SDBusEventLoopOperations {
         unsafe bus = handle
     }
 
-    package init(address: String) throws(DBusError) {
+    /// Connect to `address`. A bus client says hello to a message bus; a
+    /// peer-to-peer connection, such as systemd's private socket, does not.
+    package init(address: String, busClient: Bool = true) throws(DBusError) {
         var handle: OpaquePointer?
         var result = unsafe sd_bus_new(&handle)
         guard result >= 0, let handle = unsafe handle else {
@@ -558,7 +599,7 @@ struct SDBusEventLoopOperations {
             close()
             throw DBusError(errno: result, while: "setting the D-Bus address")
         }
-        result = unsafe sd_bus_set_bus_client(handle, 1)
+        result = unsafe sd_bus_set_bus_client(handle, busClient ? 1 : 0)
         guard result >= 0 else {
             close()
             throw DBusError(errno: result, while: "configuring a D-Bus client")
@@ -696,6 +737,57 @@ struct SDBusEventLoopOperations {
         registration.owner = self
         registrations[ObjectIdentifier(registration)] = registration
         return registration
+    }
+
+    /// Call a method and wait for its reply, which `decode` reads; a reply
+    /// `decode` cannot read throws.
+    package func call<Value>(
+        service: String,
+        path: String,
+        interface: String,
+        member: String,
+        encode: (inout SDBusMessageWriter) -> Int32 = { _ in 0 },
+        decode: (borrowing SDBusMessage) -> Value?
+    ) throws(DBusError) -> Value {
+        guard let bus = unsafe bus else { throw DBusError.closed }
+        var rawMessage: OpaquePointer?
+        let created = unsafe sd_bus_message_new_method_call(
+            bus, &rawMessage, service, path, interface, member)
+        guard created >= 0, let rawMessage = unsafe rawMessage else {
+            throw DBusError(
+                errno: created, while: "building \(interface).\(member)")
+        }
+        defer { unsafe sd_bus_message_unref(rawMessage) }
+        var writer = unsafe SDBusMessageWriter(rawMessage)
+        let encoded = encode(&writer)
+        guard encoded >= 0 else {
+            throw DBusError(
+                errno: encoded, while: "encoding \(interface).\(member)")
+        }
+        var error = unsafe sd_bus_error()
+        unsafe nucleus_dbus_error_init(&error)
+        defer { unsafe sd_bus_error_free(&error) }
+        var rawReply: OpaquePointer?
+        let result = unsafe sd_bus_call(bus, rawMessage, 0, &error, &rawReply)
+        guard result >= 0, let rawReply = unsafe rawReply else {
+            if unsafe nucleus_dbus_error_is_set(&error) != 0 {
+                throw DBusError(
+                    name: unsafe String(
+                        cString: nucleus_dbus_error_name(&error)),
+                    message: unsafe String(
+                        cString: nucleus_dbus_error_message(&error)))
+            }
+            throw DBusError(
+                errno: result < 0 ? result : -EIO,
+                while: "calling \(interface).\(member)")
+        }
+        defer { unsafe sd_bus_message_unref(rawReply) }
+        guard let value = decode(unsafe SDBusMessage(rawReply)) else {
+            throw DBusError(
+                name: "org.nucleus.DBus.Error.InvalidReply",
+                message: "\(interface).\(member) replied with an unexpected body")
+        }
+        return value
     }
 
     @discardableResult

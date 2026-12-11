@@ -33,6 +33,38 @@ extension SessionTests {
             }
         }
 
+        /// Every process the session starts lives in the session's cgroup, a
+        /// helper that detached into a session of its own included, and ends
+        /// with the session.
+        @Test func aDetachedHelperStaysInTheSessionsCgroupAndEndsWithIt() async throws {
+            let duration = "3600.\(UInt32.random(in: 100_000...999_999))"
+            var helper: pid_t?
+            try await TestSession.run { session in
+                let cgroup = try #require(session.cgroup, "the status file names the cgroup")
+                try session.perform(
+                    .launch(
+                        appIDs: [],
+                        command: [
+                            "sh", "-c", "setsid sleep \(duration) < /dev/null > /dev/null 2>&1 &",
+                        ]))
+                let deadline = Date().addingTimeInterval(20)
+                while helper == nil, Date() < deadline {
+                    helper = Self.process(withArguments: ["sleep", duration])
+                    if helper == nil { try await Task.sleep(for: .milliseconds(50)) }
+                }
+                let found = try #require(helper, "the helper started")
+                let membership = try String(
+                    contentsOfFile: "/proc/\(found)/cgroup", encoding: .utf8)
+                #expect(
+                    membership.hasPrefix("0::\(cgroup)/"),
+                    "the helper's cgroup: \(membership), the session's: \(cgroup)")
+            }
+            if let helper {
+                #expect(
+                    kill(helper, 0) == -1 && errno == ESRCH, "the helper ended with the session")
+            }
+        }
+
         /// A program the session launches finds the environment the session
         /// contract requires: `nucleus session --validate` passes in it.
         @Test func aLaunchedProgramValidatesTheSessionContract() async throws {
@@ -163,6 +195,19 @@ extension SessionTests {
                 else { return nil }
                 return (pid, name(of: pid))
             }
+        }
+
+        /// The process whose command line is `arguments`.
+        private static func process(withArguments arguments: [String]) -> pid_t? {
+            let wanted = Array(arguments.joined(separator: "\0").utf8) + [0]
+            let entries = (try? FileManager.default.contentsOfDirectory(atPath: "/proc")) ?? []
+            return entries.lazy.compactMap { entry -> pid_t? in
+                guard let pid = pid_t(entry),
+                    let line = FileManager.default.contents(atPath: "/proc/\(entry)/cmdline"),
+                    Array(line) == wanted
+                else { return nil }
+                return pid
+            }.first
         }
 
         private static func name(of pid: pid_t) -> String {

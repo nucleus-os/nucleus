@@ -62,6 +62,13 @@ public enum SessionFailureReason:
     /// The session's private D-Bus daemon exited, which ends the session:
     /// every child depends on its bus.
     case sessionBusExited = 12
+    /// The user's systemd manager could not be reached. A session runs in a
+    /// cgroup the manager delegates to it, so it needs one.
+    case userManagerUnavailable = 13
+    /// The session found itself in a unit the user's systemd manager did not
+    /// delegate to it, or on a hierarchy other than a unified cgroup v2 one,
+    /// so it cannot own its processes' cgroups.
+    case cgroupNotDelegated = 14
 
     public var description: String {
         switch self {
@@ -83,6 +90,8 @@ public enum SessionFailureReason:
         case .shellExitedRepeatedly:
             "shell exited again within its relaunch window"
         case .sessionBusExited: "the session bus exited"
+        case .userManagerUnavailable: "the user's systemd manager is unavailable"
+        case .cgroupNotDelegated: "the session's cgroup is not delegated to it"
         }
     }
 }

@@ -24,6 +24,13 @@ type Command struct {
 	// network namespace of its own. Inside bwrap's user namespace udev's
 	// events never arrive: their sender's credentials do not map.
 	DeviceEvents bool
+	// Delegated runs the command as a transient service of the user's
+	// systemd manager, with the service's cgroup delegated to it: what a
+	// Nucleus session needs to own its processes. The service runs the
+	// command in its sandbox with exactly its environment, directory, and
+	// standard streams, and systemd-run reports its exit status and stops
+	// it when stopped itself.
+	Delegated bool
 	// Succeeds lists exit statuses besides zero that mean the command
 	// succeeded.
 	Succeeds []int
@@ -40,7 +47,30 @@ func (command Command) Exec() *exec.Cmd {
 	}
 	cmd.Dir = command.Dir
 	cmd.Env = slices.Clone(command.Env)
+	if command.Delegated {
+		cmd = delegated(cmd)
+	}
 	return cmd
+}
+
+// delegated wraps cmd in a delegated transient service of the user's
+// systemd manager. The service starts from the manager's environment, which
+// carries the developer's desktop, so env -i gives the command exactly its
+// own; systemd-run itself reaches the manager through Collider's.
+func delegated(cmd *exec.Cmd) *exec.Cmd {
+	args := []string{"--user", "--quiet", "--collect", "--wait", "--pipe",
+		"--expand-environment=no", "--property=Delegate=yes"}
+	if cmd.Dir != "" {
+		args = append(args, "--working-directory="+cmd.Dir)
+	}
+	args = append(args, "--", "env", "-i")
+	args = append(args, cmd.Env...)
+	args = append(args, cmd.Args...)
+	wrapped := exec.Command("systemd-run", args...)
+	wrapped.Args[len(wrapped.Args)-len(cmd.Args)] = cmd.Path
+	wrapped.Dir = cmd.Dir
+	wrapped.Env = os.Environ()
+	return wrapped
 }
 
 // isolation runs a command in a new network namespace with the host's

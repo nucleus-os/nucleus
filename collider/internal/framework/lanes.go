@@ -296,7 +296,8 @@ func (lane Lane) Task() task.Task {
 					Name: lane.Name + "." + root, After: previous,
 					Command: process.Command{
 						Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
-						Env: variables, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "", Succeeds: succeeds,
+						Env: variables, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "",
+						Delegated: build.Graph.Module(root).StartsSessions, Succeeds: succeeds,
 					},
 				})
 				previous = []string{lane.Name + "." + root}

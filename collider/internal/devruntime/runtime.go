@@ -35,7 +35,6 @@ var executables = []executable{
 
 // sessionFiles are copied from the session package into the prefix.
 var sessionFiles = []struct{ source, path string }{
-	{"nucleus@.service", "share/nucleus/host-integration/systemd/nucleus@.service.in"},
 	{"nucleus-wayland.desktop", "share/nucleus/host-integration/wayland/nucleus.desktop.in"},
 	{"nucleus.pam.in", "share/nucleus/host-integration/pam/nucleus.pam.in"},
 }

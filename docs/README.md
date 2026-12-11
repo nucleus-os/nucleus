@@ -54,8 +54,8 @@ window's motion is one frame before the tests judge motion frame by frame.
 1. Phase 6 of the [native session testing plan](native-session-testing-plan.md):
    the opt-in tier on the machine's own seat.
 2. The [session process ownership plan](session-process-ownership-plan.md):
-   the session's delegated cgroup scope, applications in their own leaves,
-   and tests that own sessions by cgroup in their own PID namespace.
+   sessions in delegated cgroups that a launcher obtains from the user
+   manager, applications as units, and tests in their own PID namespace.
 3. The [window frame motion plan](window-frame-motion-plan.md): layers that
    follow their parent's presented bounds, the answering commit applied with
    its frame, frame demand from state, and the window scene rebuilt on one

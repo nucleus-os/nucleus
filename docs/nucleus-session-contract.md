@@ -51,8 +51,7 @@ Explicitly set session-control paths are validated as supplied. An empty
 
 When `NUCLEUS_SESSION_RUNTIME_DIR` is set, `nucleus session` treats that
 directory as externally owned. It must already exist, and the session leaves
-it in place.
-This is the systemd `RuntimeDirectory=` path. If `NUCLEUS_SESSION_ID` is also
+it in place. If `NUCLEUS_SESSION_ID` is also
 set, it must match the runtime basename after the `nucleus-` prefix. If only
 `NUCLEUS_SESSION_RUNTIME_DIR` is set, the session derives `NUCLEUS_SESSION_ID`
 from that basename. When it is not set, the session
@@ -71,9 +70,18 @@ must be real directories, not symlinks.
 
 ## Ownership Boundary
 
-`nucleus session`, with the systemd unit's runtime directory when it runs
-under one, owns:
+`nucleus session` runs in a cgroup the user's systemd manager delegates to
+it. Run where its process is not in a delegated unit, as from a greeter or a
+VT login, it starts itself as the delegated service
+`nucleus-session-<id>.service` in `session.slice`, waits for it, and exits
+with its status; the session's compositor reaches the login's logind session
+through the `XDG_SESSION_ID` the service inherits. In a delegated unit it
+creates `nucleus-session-<id>` under its own cgroup, with a leaf each for the
+supervisor, the session bus, the compositor, and the shell, records that
+cgroup's path in its status file, and owns:
 
+- starting every child in its role's leaf, and ending a role by killing the
+  leaf, which ends whatever the role started
 - creating the private runtime directory
 - starting the private session bus, a `dbus-daemon` it supervises at
   `$NUCLEUS_SESSION_RUNTIME_DIR/bus`; the bus exiting ends the session

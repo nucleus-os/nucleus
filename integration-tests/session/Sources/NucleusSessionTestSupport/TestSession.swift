@@ -303,16 +303,14 @@ package final class TestSession {
         case .unit(let own):
             problems += await own.stop()
         }
-        // The sandbox shares the machine's process namespace, so a process
-        // carrying the session's ID is killed only when it descends from this
-        // test; any other is reported and left alone.
-        let survivors = Self.processes(ofSession: sessionID)
-        if !survivors.isEmpty {
+        // The session removes its cgroup as it ends. One that remains is
+        // reported, and whatever it holds is killed through it.
+        if let cgroup, Self.cgroupExists(cgroup) {
+            let survivors = Self.processes(inCgroup: cgroup)
             problems.append(
-                "session processes outlived it: \(survivors.map(Self.describe))")
-            for survivor in survivors where Self.descendsFromThisProcess(survivor) {
-                kill(survivor, SIGKILL)
-            }
+                "the session left its cgroup \(cgroup) behind, holding "
+                    + "\(survivors.map(Self.describe))")
+            Self.removeCgroup(cgroup)
         }
         if case .child = supervisor {
             do {
@@ -338,29 +336,48 @@ package final class TestSession {
         }
     }
 
-    /// Processes whose environment names `sessionID`: the supervisor's
-    /// children, and anything they started.
-    package static func processes(ofSession sessionID: String) -> [pid_t] {
-        let marker = Array("NUCLEUS_SESSION_ID=\(sessionID)".utf8)
-        let entries = (try? FileManager.default.contentsOfDirectory(atPath: "/proc")) ?? []
-        return entries.compactMap { entry -> pid_t? in
-            guard let pid = pid_t(entry), pid != getpid(),
-                let environment = FileManager.default.contents(atPath: "/proc/\(entry)/environ")
-            else { return nil }
-            let found = environment.split(separator: 0).contains { Array($0) == marker }
-            return found ? pid : nil
+    private static let cgroupMount = "/sys/fs/cgroup"
+
+    /// Every process in the cgroup `path` and the cgroups under it.
+    package static func processes(inCgroup path: String) -> [pid_t] {
+        let directory = cgroupMount + path
+        var found =
+            ((try? String(contentsOfFile: directory + "/cgroup.procs", encoding: .utf8)) ?? "")
+            .split(separator: "\n").compactMap { pid_t($0) }
+        for child in Self.childCgroups(of: path) {
+            found += processes(inCgroup: child)
         }
+        return found
     }
 
-    /// Whether `processID` is a descendant of this test process.
-    static func descendsFromThisProcess(_ processID: pid_t) -> Bool {
-        var current = processID
-        for _ in 0..<64 {
-            guard current > 1, let parent = parentProcessID(of: current) else { return false }
-            if parent == getpid() { return true }
-            current = parent
+    private static func childCgroups(of path: String) -> [String] {
+        let directory = cgroupMount + path
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+        return entries.filter {
+            var isDirectory: ObjCBool = false
+            return unsafe FileManager.default.fileExists(
+                atPath: directory + "/" + $0, isDirectory: &isDirectory) && isDirectory.boolValue
+        }.map { path + "/" + $0 }
+    }
+
+    private static func cgroupExists(_ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: cgroupMount + path)
+    }
+
+    /// Kill everything in the cgroup `path`, wait for it to empty, and remove
+    /// it with the cgroups under it.
+    private static func removeCgroup(_ path: String) {
+        try? Data("1".utf8).write(
+            to: URL(fileURLWithPath: cgroupMount + path + "/cgroup.kill"))
+        let deadline = Date().addingTimeInterval(5)
+        while !processes(inCgroup: path).isEmpty, Date() < deadline {
+            usleep(10_000)
         }
-        return false
+        func remove(_ path: String) {
+            for child in childCgroups(of: path) { remove(child) }
+            _ = unsafe rmdir(cgroupMount + path)
+        }
+        remove(path)
     }
 
     /// The parent of `processID`, from `/proc/<pid>/stat`.
@@ -481,14 +498,32 @@ package final class TestSession {
         }
     }
 
-    /// Every process carrying the session's ID: the supervisor, its
-    /// children, and what they started.
-    package var sessionProcesses: [pid_t] { Self.processes(ofSession: sessionID) }
+    /// The session's cgroup, which its status file records.
+    package var cgroup: String? {
+        guard
+            let status = try? String(
+                contentsOf: directory.appendingPathComponent("status"), encoding: .utf8)
+        else { return nil }
+        return status.split(separator: "\n").first { $0.hasPrefix("cgroup=") }
+            .map { String($0.dropFirst("cgroup=".count)) }
+    }
+
+    /// Every process in the session's cgroup: the supervisor, the session
+    /// bus, the compositor, the shell, and whatever they started.
+    package var sessionProcesses: [pid_t] {
+        cgroup.map { Self.processes(inCgroup: $0) } ?? []
+    }
+
+    /// Every process in the leaf of the session's cgroup for `role`:
+    /// `supervisor`, `bus`, `compositor`, or `shell`.
+    package func processes(inLeaf role: String) -> [pid_t] {
+        cgroup.map { Self.processes(inCgroup: $0 + "/" + role) } ?? []
+    }
 
     /// The process ID of the session's `role` (`NucleusCompositor`,
-    /// `NucleusShell`), from the processes carrying its session ID.
+    /// `NucleusShell`), from the processes in the session's cgroup.
     package func processID(of executable: String) -> pid_t? {
-        Self.processes(ofSession: sessionID).first {
+        sessionProcesses.first {
             (try? String(contentsOfFile: "/proc/\($0)/comm", encoding: .utf8))?
                 .hasPrefix(String(executable.prefix(15))) == true
         }

@@ -1,17 +1,21 @@
 # Session process ownership plan
 
-Status: active. Phase 1 is next.
+Status: active. Phase 1 is in progress: the launcher, the delegated cgroup
+and its leaves, Collider's delegated test units, and the harness's ownership
+by cgroup have landed; its gate's seat-tier check, a session started through
+the launcher taking its seat through `XDG_SESSION_ID`, remains.
 
 ## Invariant
 
-A session owns its processes through cgroups. `nucleus session` runs in a
-systemd scope delegated to it, and every process it starts lives in a leaf of
-that scope named for its role: the session bus, the compositor and what the
-compositor starts, the shell, and one leaf per application. Ending a role or
-the session kills its cgroup with `cgroup.kill` and waits for the cgroup to
-empty. Nothing finds a session's processes by searching for them: no process
-groups, no `/proc` scans, no environment markers. A test owns the session it
-starts the same way, through the cgroup the session reports.
+A session owns its processes through cgroups, under the user's systemd
+manager and its desktop conventions. The supervisor runs in a cgroup delegated
+to it and gives every role a leaf of its own: the session bus, the compositor
+and what the compositor starts, and the shell. Applications run as units of
+their own in the user manager's `app-graphical.slice`, bound to the session.
+Ending a role or the session kills its cgroup with `cgroup.kill` and waits for
+the cgroup to empty. Nothing finds a session's processes by searching for
+them: no process groups, no `/proc` scans, no environment markers. A test owns
+the session it starts the same way, through the cgroup the session reports.
 
 ## State today
 
@@ -34,68 +38,96 @@ starts the same way, through the cgroup the session reports.
   harness now kills only its own descendants and reports any other match;
   that guard is the stopgap this plan replaces.
 
-## Phase 1: The session's delegated scope
+## Phase 1: Sessions in delegated cgroups
 
-- At startup `nucleus session` asks the user's systemd manager, over the
-  user bus with sd-bus, for a transient scope
-  `nucleus-session-<id>.scope` with `Delegate=yes`, passing its own process
-  as `PIDFDs` so the request is exact across PID namespaces, and waits for the
-  job to finish. Without a user manager or a cgroup v2 hierarchy the session
-  fails at startup with a typed reason; both are hard requirements.
-- Inside the scope the supervisor creates the leaves `supervisor`, `bus`,
-  `compositor`, and `shell`, and moves itself into `supervisor` (cgroup v2
-  allows processes only in leaves).
+- The user manager can only adopt a process that already runs under
+  `user@.service`. A greeter's or a VT login's process lives in logind's
+  session scope, which root owns, so the session cannot ask for a scope around
+  itself. At startup `nucleus session` asks the user manager, over the user
+  bus with sd-bus, for the unit that contains it (`GetUnitByPID`) and whether
+  that unit is delegated.
+- **Delegated: it supervises in place.** It creates `nucleus-session-<id>`
+  under its own cgroup with the leaves `supervisor`, `bus`, `compositor`, and
+  `shell`, and moves itself into `supervisor`. Its own unit and a test's unit
+  both reach this path.
+- **Not delegated: it launches the session.** It asks the user manager to
+  start the transient service `nucleus-session-<id>.service` in
+  `session.slice` with `Delegate=yes`, `KillMode=mixed`, and `AddRef=yes`,
+  carrying its environment, standard output, and standard error, and running
+  `nucleus session` again. It waits for the unit to finish, stops the unit
+  when it is signalled, and exits with the unit's status. A greeter, a VT
+  login, the seat tier's test unit, and `collider run` all take this path. The
+  compositor reaches the login's logind session through `XDG_SESSION_ID`,
+  which libseat honors, so `TakeControl` works from the unit. A supervisor in
+  a `nucleus-session-*` unit that is not delegated fails with a typed reason
+  instead of launching again. `nucleus@.service` is deleted: the launcher's
+  transient unit replaces it.
+- Without a user manager or a cgroup v2 hierarchy the session fails at
+  startup with a typed reason; both are hard requirements.
 - The supervisor starts each child with `pidfd_spawnp` and
   `posix_spawnattr_setcgroup_np` (`CLONE_INTO_CGROUP`), straight into its
   leaf, and supervises it through the pidfd the spawn returns. Process groups
   leave the supervisor; `SessionBus` spawns the bus the same way.
-- Ending a role writes `1` to its leaf's `cgroup.kill` and waits for
-  `cgroup.events` to report `populated 0`, so a compositor relaunch also ends
-  the Xwayland and helpers the old compositor started. Ending the session
-  kills every leaf, removes them, and exits; systemd collects the scope.
-- The supervisor's status file records the scope's cgroup path.
+- Ending a role signals its process through the pidfd, waits out its grace
+  period, writes `1` to its leaf's `cgroup.kill`, and waits for
+  `cgroup.events` to report `populated 0`. A compositor relaunch therefore
+  also ends the Xwayland and helpers the old compositor started. Ending the
+  session kills and removes every leaf, then removes its own cgroup as it
+  exits.
+- The status file records the session's cgroup path.
+- Collider runs the test actions of suites whose tests start sessions in a
+  delegated user unit: `systemd-run --user --wait --pipe` with
+  `Delegate=yes` around the sandboxed command, which keeps the sandbox and
+  its exit status. Those sessions supervise in place, inside the test's
+  sandbox. The session suites declare this. Hosted CI enables lingering for
+  its runner's user, so a user manager runs there.
+- `TestSession` reads the session's cgroup from the status file and owns the
+  session through it. A cgroup that outlives its supervisor is killed with
+  `cgroup.kill` and fails the test. The `/proc` environment scan,
+  `processes(ofSession:)`, and the descendant guard are deleted.
 
 Gate: session tests show every process of a running session, including a
-double-forked helper the compositor starts, inside the session's scope; a
-compositor relaunch leaves no process from the old compositor's leaf; and a
-session that ends leaves no process and no cgroup.
+double-forked helper the compositor starts, inside the session's cgroup; a
+compositor relaunch leaves no process in the old compositor's leaf; a session
+that ends leaves no process and no cgroup; and a seat-tier session starts
+through the launcher and takes its seat through `XDG_SESSION_ID`.
 
-## Phase 2: Applications in their own leaves
+## Phase 2: Applications as units
 
-- The session launches applications. The shell asks over its session
-  channel, and the control socket gains a `launch` request (executable,
-  arguments, environment additions, and an optional log file), which
-  `nucleus msg launch` exposes. Each application starts in its own leaf,
-  `apps/<app-id>-<serial>`, with the session's application environment, and
-  the reply carries its process ID and leaf.
+- The session launches applications as transient services
+  `app-nucleus-<app-id>@<random>.service` in `app-graphical.slice`, the name
+  systemd's desktop conventions define and the desktop portals read an
+  application's identity from. The user manager starts them, so no
+  application runs before it is in its unit, and each is `PartOf=` and
+  `After=` the unit that contains the session, which ends them with it.
+- The shell asks over its session channel, and the control socket gains a
+  `launch` request (executable, arguments, environment additions, and an
+  optional log file), which `nucleus msg launch` exposes. The reply carries
+  the unit's name and its process ID.
 - `DesktopProcessLauncher` stops spawning: a shell relaunch leaves every
-  application running, and ending the session ends them with it.
-- The `windows` observation reports the leaf of each window's client where
-  the client's credentials name a process in the session's scope.
+  application running.
+- The `windows` observation reports the unit of each window's client.
 
 Gate: an application launched through the shell and one launched through
-`nucleus msg launch` each run in their own leaf; killing the shell leaves both
+`nucleus msg launch` each run in their own unit; killing the shell leaves both
 running and their windows mapped; ending the session ends both.
 
-## Phase 3: Tests own sessions by cgroup
+## Phase 3: Tests in their own process namespace
 
-- `TestSession` reads the scope from the status file, launches clients such
-  as kitty through `launch`, and stops the session by signalling the
-  supervisor and waiting for the scope to disappear. A scope that outlives
-  its supervisor is killed with `cgroup.kill` and fails the test. The `/proc`
-  environment scan, `processes(ofSession:)`, and the descendant guard are
-  deleted; `processID(of:)` reads the role's leaf.
 - Collider runs test actions in their own PID namespace (`--unshare-pid`
-  with a fresh `/proc`), so a test cannot signal a process it did not start.
-  The session's scope request passes a pidfd, which is valid across the
-  namespace.
+  with a fresh `/proc`), so a test cannot see or signal a process it did not
+  start.
+- `TestSession` launches clients such as kitty through `launch`, and reads a
+  role's process from its leaf.
 
-Gate: the KMS and seat lanes pass with no process lookup outside the session's
-scope; a test that signals a process outside its namespace gets `ESRCH`.
+Gate: the KMS and seat lanes pass with no process lookup outside the
+session's cgroup and units; a test that signals a process outside its
+namespace gets `ESRCH`.
 
 ## Phase 4: Record the contract
 
-The scope, its leaves, and the kill-by-cgroup rule move into the session
+The launcher, the delegated cgroup, its leaves, the application units, and
+the kill-by-cgroup rule move into the session
 section of [the runtime architecture](nucleus-runtime-architecture.md), and
 the harness's ownership rule into the native session testing plan's contract
 record. This plan is then complete.

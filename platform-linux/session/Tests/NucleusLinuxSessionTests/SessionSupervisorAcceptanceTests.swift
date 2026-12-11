@@ -145,12 +145,17 @@ private final class SupervisorFixture {
     /// when it does not within `iterations` polls: the supervisor writes it
     /// after it handles a child's message, which can trail the child's own
     /// side effects.
+    /// Wait for the status file to hold `expected`'s fields; the fields it
+    /// holds then.
     func waitForStatus(
         _ expected: [String: String], iterations: Int = 500
     ) -> [String: String]? {
+        func matches(_ current: [String: String]?) -> Bool {
+            expected.allSatisfy { current?[$0.key] == $0.value }
+        }
         for _ in 0..<iterations {
             let current = status()
-            if current == expected || supervisorProcess?.isRunning == false { return current }
+            if matches(current) || supervisorProcess?.isRunning == false { return current }
             usleep(10_000)
         }
         return status()
@@ -301,9 +306,16 @@ private func processIsGone(_ processID: pid_t) -> Bool {
                 atPath: fixture.path("shell-pid").path))
         try fixture.release("compositor")
         #expect(fixture.waitForFile("shell-ready"))
-        #expect(
-            fixture.waitForStatus(["milestone": "shellReady", "role": "shell"])
-                == ["milestone": "shellReady", "role": "shell"])
+        let status = fixture.waitForStatus(["milestone": "shellReady", "role": "shell"])
+        #expect(status?["milestone"] == "shellReady" && status?["role"] == "shell")
+        // Each role runs in its own leaf of the session's cgroup.
+        let cgroup = try #require(status?["cgroup"])
+        #expect(cgroup.hasSuffix("/nucleus-session-\(fixture.sessionID)"))
+        for role in ["compositor", "shell"] {
+            let membership = try String(
+                contentsOfFile: "/proc/\(try fixture.processID(role))/cgroup", encoding: .utf8)
+            #expect(membership == "0::\(cgroup)/\(role)\n", "\(role): \(membership)")
+        }
 
         let compositorConfiguration = try String(
             contentsOf: fixture.path("compositor-configuration"),

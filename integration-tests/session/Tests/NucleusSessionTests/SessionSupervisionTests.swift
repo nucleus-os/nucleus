@@ -36,6 +36,8 @@ extension SessionTests {
         @Test func aCompositorExitingAgainWithinItsWindowEndsTheSession() async throws {
             try await TestSession.run { session in
                 let first = try #require(session.processID(of: "NucleusCompositor"))
+                let firstGeneration = session.processes(inLeaf: "compositor")
+                #expect(firstGeneration.contains(first))
                 kill(first, SIGKILL)
                 let deadline = Date().addingTimeInterval(30)
                 var second: pid_t?
@@ -47,6 +49,10 @@ extension SessionTests {
                     }
                 }
                 let relaunched = try #require(second, "the supervisor relaunched the compositor")
+                // Nothing the first compositor started outlives it.
+                let remaining = Set(session.processes(inLeaf: "compositor"))
+                    .intersection(firstGeneration)
+                #expect(remaining.isEmpty, "the first compositor's processes remain: \(remaining)")
                 // The new compositor owns the display: it presents.
                 var presenting = false
                 let presented = Date().addingTimeInterval(30)

@@ -5,9 +5,8 @@ import NucleusLinuxSessionC
 /// its children and stops after them.
 ///
 /// It listens on `bus` in the session's runtime directory, and every child
-/// inherits that address. The daemon runs in its own process group, so a
-/// terminal's interrupt reaches the session's signal handling rather than the
-/// bus, which must outlive the children it serves.
+/// inherits that address. The daemon runs in the session cgroup's `bus` leaf,
+/// and the supervisor ends it after the children it serves.
 final class SessionBus {
     /// How long the daemon may take to start listening.
     private static let startupTimeoutMilliseconds: Int32 = 5_000
@@ -20,8 +19,9 @@ final class SessionBus {
     let address: String
     private var exited = false
 
-    /// Start the daemon with the session configuration, or with `configFile`.
-    init(runtimeDirectory: String, configFile: String?) throws {
+    /// Start the daemon in `cgroup`, a cgroup directory descriptor, with the
+    /// session configuration, or with `configFile`.
+    init(runtimeDirectory: String, cgroup: Int32, configFile: String?) throws {
         let address = "unix:path=\(runtimeDirectory)/bus"
         var addressPipe: [Int32] = [-1, -1]
         guard unsafe pipe(&addressPipe) == 0,
@@ -50,10 +50,12 @@ final class SessionBus {
         }
         unsafe posix_spawnattr_setsigdefault(&attributes, &defaultSignals)
         unsafe posix_spawnattr_setsigmask(&attributes, &emptyMask)
-        unsafe posix_spawnattr_setpgroup(&attributes, 0)
         unsafe posix_spawnattr_setflags(
-            &attributes,
-            Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETPGROUP))
+            &attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        guard unsafe nucleus_session_spawnattr_setcgroup(&attributes, cgroup) == 0 else {
+            _ = close(addressPipe[1])
+            throw SessionBusFailure("placing dbus-daemon in its cgroup failed")
+        }
 
         let arguments = [
             "dbus-daemon", configFile.map { "--config-file=\($0)" } ?? "--session",
@@ -63,23 +65,17 @@ final class SessionBus {
         let storage: [UnsafeMutablePointer<CChar>?] =
             unsafe arguments.map { unsafe strdup($0) } + [nil]
         defer { unsafe storage.forEach { unsafe free($0) } }
-        var processID = pid_t()
+        var exitDescriptor: Int32 = -1
         let spawned = storage.withUnsafeBufferPointer { buffer in
-            unsafe posix_spawnp(
-                &processID, buffer[0]!, &actions, &attributes,
+            unsafe nucleus_session_pidfd_spawnp(
+                &exitDescriptor, buffer[0]!, &actions, &attributes,
                 UnsafeMutablePointer(mutating: buffer.baseAddress!), environ)
         }
         _ = close(addressPipe[1])
         guard spawned == 0 else {
             throw SessionBusFailure("starting dbus-daemon failed: errno \(spawned)")
         }
-        let exitDescriptor = nucleus_session_pidfd_open(processID)
-        guard exitDescriptor >= 0 else {
-            let error = errno
-            Self.kill(processID)
-            throw SessionBusFailure("watching dbus-daemon failed: errno \(error)")
-        }
-        self.processID = processID
+        self.processID = nucleus_session_pidfd_getpid(exitDescriptor)
         self.exitDescriptor = exitDescriptor
         self.address = address
 
@@ -108,21 +104,16 @@ final class SessionBus {
         return exited
     }
 
-    /// Stop the daemon: terminate its process group, wait up to a second,
-    /// then kill it.
+    /// Stop the daemon: terminate it, wait up to a second, then kill it.
     func terminate() {
         guard !reap() else { return }
-        _ = Glibc.kill(-processID, SIGTERM)
+        _ = nucleus_session_pidfd_send_signal(exitDescriptor, SIGTERM)
         var poll = pollfd(fd: exitDescriptor, events: Int16(POLLIN), revents: 0)
         _ = unsafe Glibc.poll(&poll, 1, 1_000)
         guard !reap() else { return }
-        Self.kill(processID)
-        exited = true
-    }
-
-    private static func kill(_ processID: pid_t) {
-        _ = Glibc.kill(-processID, SIGKILL)
+        _ = nucleus_session_pidfd_send_signal(exitDescriptor, SIGKILL)
         while waitpid(processID, nil, 0) < 0, errno == EINTR {}
+        exited = true
     }
 }
 

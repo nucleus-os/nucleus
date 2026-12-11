@@ -156,12 +156,16 @@ private struct UnexpectedSessionExit {
     let status: Int32
 }
 
-private struct SessionStatusPublisher {
+/// Writes the session's latest milestone to its status file, with the
+/// session's cgroup once it has one.
+struct SessionStatusPublisher {
     let path: String?
+    var cgroup: String?
 
     func publish(_ message: SessionReadinessMessage) throws {
         guard let path else { return }
         var text = "milestone=\(message.milestone)\nrole=\(message.role)\n"
+        if let cgroup { text += "cgroup=\(cgroup)\n" }
         if message.milestone == .failed {
             let reason =
                 SessionFailureReason(rawValue: message.detail).map {
@@ -213,6 +217,8 @@ package final class SessionSupervisor {
 
     private let arguments: SessionOptions
     private let environment: SessionEnvironment
+    /// The session's cgroup, whose leaves hold the session's roles.
+    private let cgroup: SessionCgroup
     private var bus: SessionBus?
     private let statusPublisher: SessionStatusPublisher
     private let signalDescriptor: Int32
@@ -227,10 +233,15 @@ package final class SessionSupervisor {
 
     /// Blocks the session's signals and opens the descriptor that reads them.
     /// Call before any thread starts, so every thread inherits the mask.
-    package init(options arguments: SessionOptions, environment: SessionEnvironment) throws {
+    init(
+        options arguments: SessionOptions, environment: SessionEnvironment,
+        cgroup: SessionCgroup
+    ) throws {
         self.arguments = arguments
         self.environment = environment
-        statusPublisher = SessionStatusPublisher(path: arguments.statusFile)
+        self.cgroup = cgroup
+        statusPublisher = SessionStatusPublisher(
+            path: arguments.statusFile, cgroup: cgroup.path)
 
         let descriptor = nucleus_session_create_signal_fd()
         guard descriptor >= 0 else {
@@ -250,6 +261,7 @@ package final class SessionSupervisor {
     /// Run the session until it ends; its exit status.
     package func run() async -> Int32 {
         let status = await supervise()
+        cgroup.remove()
         await reactor.shutdown()
         environment.removeRuntimeDirectory()
         return status
@@ -260,6 +272,7 @@ package final class SessionSupervisor {
         do {
             let bus = try SessionBus(
                 runtimeDirectory: environment.runtimeDirectory,
+                cgroup: cgroup.descriptor(.bus),
                 configFile: ProcessInfo.processInfo.environment["NUCLEUS_DBUS_SESSION_CONFIG"])
             self.bus = bus
             guard unsafe setenv("DBUS_SESSION_BUS_ADDRESS", bus.address, 1) == 0 else {
@@ -340,6 +353,9 @@ package final class SessionSupervisor {
                     case .compositor:
                         try noteRelaunch(of: .compositor)
                         log("render server exited; replacing owner")
+                        // What the old compositor started, Xwayland and its
+                        // helpers among them, ends with it.
+                        cgroup.kill(.compositor)
                         // Replace the shell generation so its policy and
                         // configuration channels belong to the new render-server
                         // generation. Its Wayland connection is ordinary.
@@ -406,6 +422,7 @@ package final class SessionSupervisor {
                     case .shell:
                         try noteRelaunch(of: .shell)
                         log("shell exited; replacing shell process")
+                        cgroup.kill(.shell)
                         let configPair = try SessionChannel.socketPair()
                         configurationHost.attach(.shellSubscriber, descriptor: configPair.0)
                         let capability = dup(elevatedAuthority)
@@ -711,11 +728,10 @@ package final class SessionSupervisor {
             unsafe posix_spawnattr_setsigmask(&attributes, &emptyMask) == 0,
             unsafe posix_spawnattr_setflags(
                 &attributes,
-                Int16(
-                    POSIX_SPAWN_SETSIGDEF
-                        | POSIX_SPAWN_SETSIGMASK
-                        | POSIX_SPAWN_SETPGROUP)) == 0,
-            unsafe posix_spawnattr_setpgroup(&attributes, 0) == 0
+                Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK)) == 0,
+            let leaf = SessionCgroup.Leaf(role),
+            unsafe nucleus_session_spawnattr_setcgroup(
+                &attributes, cgroup.descriptor(leaf)) == 0
         else {
             _ = close(pipeDescriptors.0)
             _ = close(pipeDescriptors.1)
@@ -752,10 +768,10 @@ package final class SessionSupervisor {
         let storage: [UnsafeMutablePointer<CChar>?] =
             unsafe childArguments.map { unsafe strdup($0) } + [nil]
         defer { unsafe storage.forEach { unsafe free($0) } }
-        var processID = pid_t()
+        var exitDescriptor: Int32 = -1
         let result = storage.withUnsafeBufferPointer { buffer in
-            unsafe posix_spawnp(
-                &processID,
+            unsafe nucleus_session_pidfd_spawnp(
+                &exitDescriptor,
                 buffer[0]!,
                 &actions,
                 &attributes,
@@ -772,6 +788,7 @@ package final class SessionSupervisor {
                 "launching \(command[0])",
                 Int32(result))
         }
+        let processID = nucleus_session_pidfd_getpid(exitDescriptor)
         if let configurationPair {
             do {
                 try SessionChannel.send(
@@ -780,19 +797,12 @@ package final class SessionSupervisor {
             } catch {
                 _ = close(configurationPair.1)
                 _ = close(pipeDescriptors.0)
-                _ = kill(-processID, SIGKILL)
+                _ = close(exitDescriptor)
+                if let leaf = SessionCgroup.Leaf(role) { cgroup.kill(leaf) }
                 while waitpid(processID, nil, 0) < 0, errno == EINTR {}
                 throw error
             }
             _ = close(configurationPair.1)
-        }
-        let exitDescriptor = nucleus_session_pidfd_open(processID)
-        guard exitDescriptor >= 0 else {
-            let error = errno
-            _ = close(readDescriptor)
-            _ = kill(-processID, SIGKILL)
-            while waitpid(processID, nil, 0) < 0, errno == EINTR {}
-            throw SupervisorFailure.system("pidfd_open", error)
         }
         log("spawned \(role) pid=\(processID)")
         return SupervisedChild(
@@ -1000,13 +1010,14 @@ package final class SessionSupervisor {
         return values
     }
 
-    /// Ask every child's process group to terminate, wait up to a second for
-    /// the roots to exit, then kill every group and reap what remains.
+    /// Ask every child to terminate, wait up to a second for them to exit,
+    /// then kill each child's leaf, with whatever the child started, and reap
+    /// what remains.
     private func terminate(
         _ children: [SupervisedChild]
     ) async {
         for child in children where child.reap() == nil {
-            _ = kill(-child.processID, SIGTERM)
+            _ = nucleus_session_pidfd_send_signal(child.exitDescriptor, SIGTERM)
         }
         let deadline = Self.monotonicNanoseconds() + 1_000_000_000
         var remaining = children.filter { $0.reap() == nil }
@@ -1017,11 +1028,11 @@ package final class SessionSupervisor {
             else { break }
             remaining = remaining.filter { $0.reap() == nil }
         }
-        // A root may have exited during the grace period while a descendant
-        // ignored SIGTERM. Kill every original process group, not only roots
-        // still running.
+        // A child may have exited during the grace period while something
+        // it started ignored SIGTERM. Kill every child's leaf, not only the
+        // children still running.
         for child in children {
-            _ = kill(-child.processID, SIGKILL)
+            if let leaf = SessionCgroup.Leaf(child.role) { cgroup.kill(leaf) }
         }
         for child in remaining {
             child.reapBlocking()

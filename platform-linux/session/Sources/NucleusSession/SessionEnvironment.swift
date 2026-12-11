@@ -21,6 +21,8 @@ package struct SessionEnvironment {
     /// The session's private runtime directory, which is also its
     /// `XDG_RUNTIME_DIR`.
     package let runtimeDirectory: String
+    /// The session's ID, which names its runtime directory and its cgroup.
+    package let sessionID: String
     /// Whether the session created the runtime directory and removes it when
     /// the session ends. A runtime directory the caller supplied, as the
     /// systemd unit does, belongs to the caller.
@@ -144,7 +146,7 @@ package struct SessionEnvironment {
             ownsRuntime = true
         }
         let session = SessionEnvironment(
-            runtimeDirectory: runtime, ownsRuntimeDirectory: ownsRuntime)
+            runtimeDirectory: runtime, sessionID: sessionID, ownsRuntimeDirectory: ownsRuntime)
         do {
             guard unsafe chmod(runtime, 0o700) == 0 else {
                 throw SessionEnvironmentFailure(

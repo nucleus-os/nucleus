@@ -92,6 +92,10 @@ type Module struct {
 	// Package is the third-party package the module comes from; Path is
 	// relative to its pinned checkout. Nucleus's own modules have none.
 	Package string
+	// StartsSessions marks a test suite whose tests start Nucleus sessions.
+	// A session owns its processes through a cgroup its user's systemd
+	// manager delegates to it, so the suite runs in a delegated unit.
+	StartsSessions bool
 }
 
 // Import is a module another imports, on every platform or on Platforms.

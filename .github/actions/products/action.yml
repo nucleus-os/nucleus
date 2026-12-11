@@ -95,6 +95,19 @@ runs:
         tools/install-linux-role-packages.sh collider/roles.json
         # Gradle runs on the Java the Android project pins.
         printf 'JAVA_HOME=%s\n' "$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+    - name: Run the runner user's systemd manager
+      if: runner.os == 'Linux' && steps.resolve.outputs.hit != 'true'
+      shell: bash
+      run: |
+        # Session tests run in units the user's manager delegates to them.
+        sudo loginctl enable-linger "$(id -un)"
+        runtime=/run/user/$(id -u)
+        for _ in $(seq 1 100); do
+          [[ -S $runtime/systemd/private ]] && break
+          sleep 0.1
+        done
+        [[ -S $runtime/systemd/private ]] || { echo "the user manager did not start" >&2; exit 1; }
+        printf 'XDG_RUNTIME_DIR=%s\n' "$runtime" >> "$GITHUB_ENV"
     - name: Rebuild and compare the products
       id: reproduce
       if: inputs.mode == 'reproduce'

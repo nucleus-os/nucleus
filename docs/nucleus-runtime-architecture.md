@@ -407,7 +407,7 @@ owner of every direct dependency, and the installed host requirements derive
 from the same source as staging.
 
 The runtime layout is the relocatable generation-based tree. Host integration
-is a separate payload beside it: immutable systemd user-unit, Wayland-session, and PAM templates, and machine-readable
+is a separate payload beside it: immutable Wayland-session and PAM templates, and machine-readable
 host requirements. PAM authentication requires the dedicated `nucleus`
 service with no fallback to `login`. Distribution adapters (Debian/Ubuntu,
 RPM-family, Arch-family) render those templates and declare only runtime
