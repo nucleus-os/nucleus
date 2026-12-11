@@ -311,7 +311,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     }
 
     private func diagnostic(_ message: String) {
-        NucleusLogger(subsystem: "layer-shell").warning(message)
+        NucleusLogger(subsystem: "layer-shell").info(message)
     }
 
     /// The pinned output disappeared. Close the role and release its shell-policy

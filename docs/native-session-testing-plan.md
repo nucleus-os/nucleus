@@ -1,6 +1,6 @@
 # Native session testing plan
 
-Status: active. Phases 1 through 5 are complete and Phase 6 is in progress; Phase 7 is next.
+Status: active. Phases 1 through 5 are complete and Phase 6 is in progress.
 
 ## Invariant
 
@@ -393,49 +393,29 @@ logging in at a VT would.
 Gate: the seat suites pass from this workstation's VT, and the developer
 machine checks document is removed with its remaining items covered.
 
-## Phase 7: Frame copies, and recordings tests judge frame by frame
+## Phase 7: Motion judged frame by frame
 
-A capture is part of a frame. The seat tier's first runs found captures that
-held the compositor 40 to 100 ms at 4K: the renderer read the output's last
-composed image back through Skia, and the main thread then copied the pixels
-into the memfd it hands over. A motion test sampled the screen that way every
-20 ms or so, which a one-frame defect slips between: the flash of kitty's
-texture at its end position as a tile begins was seen on the seat and never
-failed a test.
+The motion suites sampled the screen every 20 ms or so, which a one-frame
+defect slips between: the flash of kitty's texture at its end position as a
+tile begins was seen on the seat and never failed a test. They now record each
+motion with the [screen capture plan](screen-recording-plan.md)'s recordings
+(its Phases 1 through 3) and judge every frame against the compositor's
+presented frame for the window in the recording's timeline:
 
-- **Frame copies:** the renderer takes a list of copies for an output's next
-  presented frame. Each names a destination (a client's dma-buf, or shared
-  memory imported into the GPU as host memory), a source region, and the
-  size to scale to. The frame's own submission records each copy after
-  composing, from the composed image, or from the client buffer when the
-  frame scans one out directly, and the frame's fence completes it. A copy
-  then costs one GPU blit and no main-thread work, and reports the
-  presentation of the frame it copied.
-- **One path:** the control socket's `capture`, `wlr-screencopy`, and a new
-  `ext-image-copy-capture-v1` with `ext-output-image-capture-source-v1` all
-  issue frame copies. `ext-image-copy-capture-v1` is the protocol screen
-  sharing and screenshot tools use: a session states its buffer constraints
-  (shared-memory formats, the dma-buf device and its formats, the size), and
-  each frame reports its damage and presentation time. `wlr-screencopy`
-  stays for the tools that still speak it, as a front on the same copies.
-- **Recordings:** the control socket's `record` copies every frame an output
-  presents, scaled on the GPU (to 960 pixels wide by default), into a ring of
-  shared-memory buffers the client reads, until it stops. Each frame carries
-  the presentation it showed, so frames line up with the event stream
-  exactly. `nucleus msg record` writes one to a directory.
-- **Frame-by-frame judgment:** the motion suites record each motion and
-  judge every frame instead of samples: kitty's content is one filled
-  rectangle in every frame, it moves from start to end without returning,
-  and no frame shows it at its end before the motion reaches it.
-- **Artifacts:** a failing session test keeps its recording beside the
-  run's logs: the frames, a `timeline.json` tying each frame to the events
-  around it, an mp4 encoded with `ffmpeg`, which the Linux role installs,
-  and a contact sheet of the frames around the failure.
+- kitty's content is one filled rectangle matching the window's presented
+  frame, with the tab bar along its bottom edge;
+- the presented frames move from start to end without returning, every edge
+  at the same progress, and none at its end before the motion's progress
+  reaches it;
+- the presentation sequence has no gap from the tile command until the motion
+  settles.
 
-Gate: a 4K composited capture holds the compositor's frame for no more than
-one refresh; a recording of kitty tiling at 4K and 120 Hz presents every
-refresh; and the motion suites fail on a frame that shows kitty at its end
-position before its slide reaches it.
+A failing session test keeps its recording beside the run's logs: the frames,
+`timeline.json`, an mp4 encoded with `ffmpeg` (which the Linux role
+installs), and a contact sheet of the frames around the failure.
+
+Gate: the motion suites pass on the KMS and seat tiers and fail on a recording
+whose one frame shows kitty at its end position before its slide reaches it.
 
 ## Phase 8: System traces
 

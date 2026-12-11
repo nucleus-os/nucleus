@@ -48,12 +48,23 @@ verification below.
 ### Session testing
 
 The desktop is tested as it ships, on kernel KMS and input devices, before
-the color work it will verify.
+the color work it will verify. The session owns its processes and the
+window's motion is one frame before the tests judge motion frame by frame.
 
-1. The [native session testing plan](native-session-testing-plan.md): the
-   session executables on vkms with uinput devices on a test seat, observed
-   through the control socket and writeback, plus an opt-in tier on the
-   machine's own seat.
+1. Phase 6 of the [native session testing plan](native-session-testing-plan.md):
+   the opt-in tier on the machine's own seat.
+2. The [session process ownership plan](session-process-ownership-plan.md):
+   the session's delegated cgroup scope, applications in their own leaves,
+   and tests that own sessions by cgroup in their own PID namespace.
+3. The [window frame motion plan](window-frame-motion-plan.md): layers that
+   follow their parent's presented bounds, the answering commit applied with
+   its frame, frame demand from state, and the window scene rebuilt on one
+   animated frame.
+4. Phases 1 through 3 of the [screen capture plan](screen-recording-plan.md):
+   frame copies recorded in the frame's own submission,
+   `ext-image-copy-capture-v1`, and recordings of every presented frame.
+5. Phases 7 through 9 of the native session testing plan: motion judged frame
+   by frame, system traces, and the recorded contract.
 
 ### Color
 
@@ -263,7 +274,7 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
-8. [Screen capture and recording](screen-recording-plan.md)
+8. Phases 4 through 6 of [screen capture and recording](screen-recording-plan.md)
 9. [View pixel alignment](view-pixel-alignment-plan.md)
 10. [Glyph dilation](text-glyph-dilation-plan.md)
 11. Complete the [sanitizer lanes](sanitizer-lanes-plan.md): sanitizer

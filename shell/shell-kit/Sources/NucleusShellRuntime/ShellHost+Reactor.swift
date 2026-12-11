@@ -169,7 +169,7 @@ extension ShellHost {
             readable: displayResult.isReadable)
         if displayDispatch < 0 {
             client.markCompositorDisconnected()
-            writeErr("nucleus-shell: Wayland dispatch failed")
+            Self.log.error("nucleus-shell: Wayland dispatch failed")
             outcome.shouldStop = true
         } else if displayDispatch > 0 || displayResult.isReadable {
             outcome.hadHostEvent = true
@@ -177,7 +177,7 @@ extension ShellHost {
         }
         if displayResult.isTerminal {
             client.markCompositorDisconnected()
-            writeErr("nucleus-shell: Wayland compositor disconnected")
+            Self.log.error("nucleus-shell: Wayland compositor disconnected")
             outcome.shouldStop = true
         } else if displayResult.isWritable {
             outcome.hadHostEvent = true
@@ -203,7 +203,7 @@ extension ShellHost {
                 }
             case .renderWake:
                 if result.isTerminal {
-                    writeErr("nucleus-shell: renderer wake source failed")
+                    Self.log.error("nucleus-shell: renderer wake source failed")
                     outcome.shouldStop = true
                 } else if result.isReadable, renderWake.drain() {
                     outcome.hadHostEvent = true
@@ -271,7 +271,7 @@ extension ShellHost {
                 outcome.hadHostEvent = true
             case .configService:
                 if result.isTerminal {
-                    writeErr(
+                    Self.log.error(
                         "nucleus-shell: configuration service disconnected")
                     outcome.shouldStop = true
                 } else if result.isReadable {
@@ -280,7 +280,7 @@ extension ShellHost {
                 }
             case .shellPolicy:
                 if result.isTerminal {
-                    writeErr(
+                    Self.log.error(
                         "nucleus-shell: shell policy channel disconnected")
                     outcome.shouldStop = true
                 } else if result.isReadable {
@@ -307,7 +307,7 @@ extension ShellHost {
                 requestRender()
             }
         } catch {
-            writeErr(
+            Self.log.error(
                 "nucleus-shell: invalid shell policy publication: \(error)")
             running = false
         }
@@ -352,7 +352,7 @@ extension ShellHost {
     }
 
     func closeSystemBusIntegration(reason: String) {
-        writeErr("nucleus-shell: \(reason)")
+        Self.log.warning("nucleus-shell: \(reason)")
         upower = nil
         systemBus = nil
     }

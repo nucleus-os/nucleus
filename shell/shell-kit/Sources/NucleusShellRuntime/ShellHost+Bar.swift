@@ -25,7 +25,7 @@ extension ShellHost {
 
     func setupProduct() {
         guard let nativePublicationContext else {
-            writeErr("shell: native product requires a publication context")
+            Self.log.error("shell: native product requires a publication context")
             return
         }
         let product = nativePublicationContext.withSemanticContext {
@@ -46,7 +46,7 @@ extension ShellHost {
 
     func setupServices() {
         guard let bus = try? DBusConnection(.system) else {
-            writeErr("shell: no system bus; running without system services")
+            Self.log.warning("shell: no system bus; running without system services")
             return
         }
         systemBus = bus
@@ -64,7 +64,7 @@ extension ShellHost {
         do {
             try upower.start()
         } catch {
-            writeErr("shell: UPower unavailable: \(error)")
+            Self.log.warning("shell: UPower unavailable: \(error)")
         }
         self.upower = upower
     }
@@ -108,7 +108,7 @@ extension ShellHost {
                     output: output)
             else {
                 productController.removeBar(forOutput: outputID)
-                writeErr("shell: failed to create bar for output \(outputID)")
+                Self.log.error("shell: failed to create bar for output \(outputID)")
                 continue
             }
             let surfaceID = surfaceRegistry.register(
@@ -122,7 +122,7 @@ extension ShellHost {
                 product: barProduct)
             barSurfaces[outputID] = record
             layerSurface.onConfigure = { [weak self] width, height in
-                self?.writeErr(
+                Self.log.info(
                     "shell: bar configure received output=\(outputID) "
                         + "size=\(width)x\(height)")
                 self?.configureBarSurface(
@@ -164,9 +164,9 @@ extension ShellHost {
             logicalHeight: logicalHeight,
             scale: scale)
         if !configured {
-            writeErr("shell: failed to configure native bar on output \(outputID)")
+            Self.log.error("shell: failed to configure native bar on output \(outputID)")
         } else {
-            writeErr("shell: native bar ready on output \(outputID)")
+            Self.log.info("shell: native bar ready on output \(outputID)")
         }
     }
 

@@ -15,7 +15,7 @@ extension ShellHost {
                 publication.projectionKind == .shell,
                 let projection = publication.shellConfiguration
             else {
-                writeErr(
+                Self.log.warning(
                     "nucleus-shell: unexpected configuration publication")
                 return
             }
@@ -36,7 +36,7 @@ extension ShellHost {
             reportConfigurationDiagnostics(publication.diagnostics)
             try configurationChannel.acknowledge(publication)
         } catch {
-            writeErr(
+            Self.log.error(
                 "nucleus-shell: configuration subscription failed: \(error)")
         }
     }
@@ -50,7 +50,7 @@ extension ShellHost {
                         kind: .setCursorTheme,
                         cursorTheme: liveConfiguration.cursorTheme))
             } catch {
-                writeErr(
+                Self.log.error(
                     "nucleus-shell: cursor preference publication failed: \(error)")
                 running = false
             }
@@ -96,7 +96,7 @@ extension ShellHost {
                 diagnostic.keyPath.isEmpty
                 ? ""
                 : diagnostic.keyPath.joined(separator: ".") + ": "
-            writeErr(
+            Self.log.warning(
                 "nucleus-shell: config: \(path)\(diagnostic.message)")
         }
     }

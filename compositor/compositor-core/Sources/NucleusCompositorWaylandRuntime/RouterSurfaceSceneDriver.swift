@@ -48,7 +48,7 @@ final class RouterSurfaceSceneDriver {
     }
 
     private func diagnostic(_ message: String) {
-        NucleusLogger(subsystem: "surface-scene").warning(message)
+        NucleusLogger(subsystem: "surface-scene").info(message)
     }
 
     /// Resolve a surface's model window via the O(1) surface-object-id index (never the

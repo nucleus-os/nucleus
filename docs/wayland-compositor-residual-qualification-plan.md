@@ -42,27 +42,20 @@ Gate: the new regression tests and the complete compositor test graph pass.
 
 Status: deferred until Phase 2 is complete.
 
-This phase is the single owner of physical DRM and session qualification.
-Other plans that need a hardware session check (the daily-driver shell, screen
-recording, and Linux package qualification) add their scenarios here rather
-than restating the procedure.
-
-Hosted CI runs every portion that needs no physical GPU: the gpu-drm lane
-exercises KMS against vkms and the gpu-headless lane renders on lavapipe, so
-hotplug, final-output removal, pause/resume, client disconnect storms, and
-teardown are per-revision gates there. The physical portion runs by hand on the
-developer's Linux machine, on the RTX 4070 Ti that drives its desktop; the RTX
-4090 is reserved for AI work and no build, test, or qualification opens it.
-By hand, exercise startup, output hotplug, final-output removal, VT
-pause/resume, suspend/resume, direct-scanout transitions, mixed modifiers,
-cursor planes, client disconnect storms, and clean session shutdown, plus the
-scenarios other plans register here. The record names the revision, driver,
-kernel, and seat provider.
+The seat tier of the [native session testing plan](native-session-testing-plan.md)
+owns physical DRM and session qualification, and the KMS tier owns what vkms
+models. Other plans that need a hardware session check (the daily-driver
+shell, screen recording, and Linux package qualification) add their scenarios
+there as tests. This phase adds the scenarios residual hardening needs and no
+test covers yet: final-output removal, VT pause and resume, suspend and resume,
+mixed modifiers, cursor planes, client disconnect storms, and clean session
+shutdown, each as a KMS-tier test where vkms models it and a seat-tier test
+otherwise. The RTX 4090 is reserved for AI work; no build, test, or
+qualification opens it.
 
 Gate: the compositor remains responsive, reports exact presentation state, and
-releases all DRM, DMA-BUF, fence, Wayland, input, and renderer resources, in
-hosted CI for the vkms and lavapipe portions and in the hand record for the
-physical portion.
+releases all DRM, DMA-BUF, fence, Wayland, input, and renderer resources in
+those tests.
 
 ## Phase 4 — Close the hardening record
 

@@ -29,12 +29,12 @@ extension ShellHost {
             surfaceRegistry != nil,
             productController != nil
         else {
-            writeErr("nucleus-shell: native runtime bring-up failed")
+            Self.log.error("nucleus-shell: native runtime bring-up failed")
             endScene()
             return
         }
 
-        writeErr(
+        Self.log.info(
             "nucleus-shell: entering reactor loop outputs=\(client.outputs.count)")
         self.readinessReporter = readinessReporter
         running = true
@@ -50,7 +50,7 @@ extension ShellHost {
         do {
             try inputScene?.disconnect()
         } catch {
-            writeErr("nucleus-shell: native scene teardown failed: \(error)")
+            Self.log.error("nucleus-shell: native scene teardown failed: \(error)")
         }
     }
 }

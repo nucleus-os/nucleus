@@ -34,7 +34,7 @@ extension ShellHost {
 
         while running {
             guard let preparation = client.prepareRead() else {
-                writeErr("nucleus-shell: Wayland read preparation failed")
+                Self.log.error("nucleus-shell: Wayland read preparation failed")
                 break
             }
             guard flushDisplay(needsWrite: &displayNeedsWrite) else {
@@ -53,7 +53,7 @@ extension ShellHost {
                     timeoutNanoseconds: waitPlan.timeoutNanoseconds)
             } catch {
                 preparation.read.cancel()
-                writeErr("nucleus-shell: host reactor failed: \(error)")
+                Self.log.error("nucleus-shell: host reactor failed: \(error)")
                 break
             }
             counters.record(batch)
@@ -87,7 +87,7 @@ extension ShellHost {
             return true
         case .disconnected(let error):
             client.markCompositorDisconnected()
-            writeErr(
+            Self.log.error(
                 "nucleus-shell: Wayland flush failed: "
                     + (unsafe String(cString: strerror(error))))
             return false
@@ -142,13 +142,13 @@ extension ShellHost {
                 }
                 _ = accessibilityBridge?.publish()
                 if startupFrameDiagnosticsRemaining > 0 {
-                    writeErr(
+                    Self.log.info(
                         "nucleus-shell: scene published windows="
                             + "\(inputScene.windows.count) "
                             + "roots=\(frame.published.visualContent.count)")
                 }
             } catch {
-                writeErr(
+                Self.log.error(
                     "nucleus-shell: native scene publication failed: \(error)")
             }
         }
@@ -161,7 +161,7 @@ extension ShellHost {
         let postedOutputIDs = engine.renderDueSurfaces(
             ticking: renderWorkDue ? [engine.surfaceIDs] : [])
         if engine.deviceLost {
-            writeErr(
+            Self.log.error(
                 "nucleus-shell: renderer device lost; terminating client")
             running = false
             return
@@ -169,7 +169,7 @@ extension ShellHost {
         noteStartupPresentations(postedOutputIDs)
         if startupFrameDiagnosticsRemaining > 0 {
             startupFrameDiagnosticsRemaining -= 1
-            writeErr(
+            Self.log.info(
                 "nucleus-shell: render turn posted_outputs="
                     + "\(postedOutputIDs.sorted())")
         }
@@ -215,18 +215,17 @@ extension ShellHost {
         do {
             try reporter.report(.shellReady)
             readinessReporter = nil
-            writeErr(
+            Self.log.info(
                 "nucleus-shell: rendered shell ready outputs="
                     + "\(liveOutputIDs.count)")
         } catch {
-            writeErr(
+            Self.log.error(
                 "nucleus-shell: session supervisor readiness failed: \(error)")
             readinessReporter = nil
             running = false
         }
     }
 
-    func writeErr(_ message: String) {
-        NucleusLogger(subsystem: "shell").error(message)
-    }
+    /// The shell's log.
+    static let log = NucleusLogger(subsystem: "shell")
 }

@@ -37,8 +37,8 @@ extension ShellHost {
                 imageSourceResolver:
                     iconSourceResolver.imageSourceResolver,
                 externalImages: engine.externalImages,
-                diagnosticSink: { [weak self] diagnostic in
-                    self?.writeErr("shell UI service failure: \(diagnostic)")
+                diagnosticSink: { diagnostic in
+                    Self.log.error("shell UI service failure: \(diagnostic)")
                 })
             let nativePublicationContext = try WindowScenePublicationContext(
                 commitSink: commitSink,
@@ -47,7 +47,7 @@ extension ShellHost {
             )
             self.nativePublicationContext = nativePublicationContext
         } catch {
-            writeErr("shell: failed to build render context: \(error)")
+            Self.log.error("shell: failed to build render context: \(error)")
         }
     }
 
@@ -68,7 +68,7 @@ extension ShellHost {
 
     func setupInput() {
         guard let nativePublicationContext else {
-            writeErr("shell: native scene publication context is unavailable")
+            Self.log.warning("shell: native scene publication context is unavailable")
             return
         }
         let scene = nativePublicationContext.makeWindowScene(windows: [])
@@ -77,7 +77,7 @@ extension ShellHost {
         if seat == nil {
             // A seatless session (no input devices) is legitimate; the shell
             // still renders.
-            writeErr("shell: no wl_seat available; running without input")
+            Self.log.warning("shell: no wl_seat available; running without input")
         }
         inputScene = scene
         scene.setFrameRequestHandler { [weak self] in
@@ -183,16 +183,16 @@ extension ShellHost {
                     location: location)
             },
             pollSetDidChange: { [weak reactor] in reactor?.wake() },
-            diagnosticHandler: { [weak self] operation, message in
-                self?.writeErr(
+            diagnosticHandler: { operation, message in
+                Self.log.error(
                     "shell: drag \(operation) failed: \(message)")
             })
     }
 
     func setupAccessibility(scene: WindowScene) {
         let adapter = AtSPIService(applicationName: "Nucleus Shell")
-        adapter.diagnosticHandler = { [weak self] failure, generation in
-            self?.writeErr(
+        adapter.diagnosticHandler = { failure, generation in
+            Self.log.error(
                 "shell: AT-SPI generation \(generation) "
                     + "\(failure.operation) failed (\(failure.code))")
         }

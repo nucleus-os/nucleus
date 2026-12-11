@@ -23,7 +23,7 @@ extension ShellHost {
         guard FileManager.default.isReadableFile(atPath: wallpaperPath) else {
             if !wallpaperFailureReported {
                 wallpaperFailureReported = true
-                writeErr("shell: wallpaper is not readable: \(wallpaperPath)")
+                Self.log.error("shell: wallpaper is not readable: \(wallpaperPath)")
             }
             destroyAllWallpaperSurfaces()
             return
@@ -63,7 +63,7 @@ extension ShellHost {
                     output: output)
             else {
                 productController.removeWallpaper(forOutput: outputID)
-                writeErr(
+                Self.log.error(
                     "shell: failed to create wallpaper for output \(outputID)")
                 continue
             }
@@ -78,7 +78,7 @@ extension ShellHost {
                 product: wallpaperProduct)
             wallpaperSurfaces[outputID] = record
             layerSurface.onConfigure = { [weak self] width, height in
-                self?.writeErr(
+                Self.log.info(
                     "shell: wallpaper configure received output=\(outputID) "
                         + "size=\(width)x\(height)")
                 self?.configureWallpaperSurface(
@@ -89,7 +89,7 @@ extension ShellHost {
             layerSurface.onClosed = { [weak self] in
                 self?.destroyWallpaperSurface(outputID: outputID)
             }
-            writeErr(
+            Self.log.info(
                 "shell: wallpaper output=\(outputID) source=\(wallpaperPath)")
         }
         updateSceneDisplayBounds()
@@ -123,10 +123,10 @@ extension ShellHost {
             logicalHeight: logicalHeight,
             scale: Double(max(1, output.scale)))
         if !configured {
-            writeErr(
+            Self.log.error(
                 "shell: failed to configure wallpaper on output \(outputID)")
         } else {
-            writeErr("shell: native wallpaper ready on output \(outputID)")
+            Self.log.info("shell: native wallpaper ready on output \(outputID)")
         }
     }
 
