@@ -1,7 +1,9 @@
 # GPU clock responsiveness plan
 
-Status: active. Phases 1 and 2 are complete, Phase 2 but for its traced
-check on a driver that implements fence deadlines; Phase 3 is next.
+Status: complete. Its rules live in the
+[runtime architecture](nucleus-runtime-architecture.md#gpu-clocks); Phase 2's
+traced check on a driver that implements fence deadlines moved to Phase 3 of
+the [residual qualification plan](wayland-compositor-residual-qualification-plan.md).
 
 ## Invariant
 
@@ -83,9 +85,8 @@ seat tier's kitty motion test, whose tiles each start after the GPU idled:
 The floor for the RTX 40 series is therefore 900 MHz graphics over 5001 MHz
 memory. The compositor takes its lease on the first input event after quiet,
 which for a keyboard action is the modifier's press, ahead of the key that
-starts the motion, and holds it until input and every output have been
-quiet for 5 s, so a run of actions keeps it and a desktop left alone returns
-to P8 seconds later.
+starts the motion, and holds it until input has been quiet for 5 s, so a run
+of actions keeps it and a desktop left alone returns to P8 seconds later.
 
 ## Phase 2: Fence deadlines on every driver
 
@@ -101,8 +102,10 @@ driver that implements deadlines (a hosted or developer machine with Intel
 graphics) a traced run shows the first composite after idle meeting its
 deadline.
 
-Complete but for that traced check, which needs a machine with such a
-driver. A commit's readiness asks its DMA-BUF's implicit fences, through the
+Complete; the traced check, which needs a machine with such a driver, moved
+to Phase 3 of the
+[residual qualification plan](wayland-compositor-residual-qualification-plan.md).
+A commit's readiness asks its DMA-BUF's implicit fences, through the
 sync_file it exports, or its syncobj acquire point, through a wait that times
 out at once with `DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE`, to signal by the
 earliest next latch of the outputs its surface is on, or the primary
@@ -116,30 +119,52 @@ RTX 4070 Ti, whose driver ignores the hint.
 ## Phase 3: A performance lease where the driver needs one
 
 Where the driver offers only a privileged clock control (NVIDIA today), the
-Linux package installs `nucleus-gpu-performance`, a socket-activated system
-service. It holds a clock floor on a GPU while any client holds a lease on
-it:
+Linux package installs `nucleus-gpu-performance`, a root system service
+started on its socket, `/run/nucleus/gpu-performance.sock`. It holds a clock
+floor on a GPU while any client holds a lease on it:
 
 - **Who may hold one.** A process of a user whose logind session is active
-  on the seat that owns the GPU, checked from the socket's peer credentials
-  on every lease. The lease names the GPU by its render node; the service
-  maps it to the device and refuses any other.
+  on the seat udev assigned the GPU's card, checked from the socket's peer
+  credentials on every lease. The client sends the GPU's render node name,
+  such as `renderD129`, and nothing else; the service answers `1` and holds
+  the floor, or `0` and closes the connection.
 - **Lifetime.** A lease is the connection. Closing it, or the process dying,
   releases it, so a crashed compositor never leaves the floor held. The
-  floor clears when the last lease is released, and the service exits when
-  idle.
+  floor clears when the last lease on the GPU closes. The service records
+  each floor it holds under its runtime directory, and its unit clears the
+  recorded floors when it stops for any reason. Once started it stays
+  resident with NVML initialized: a lease taken at a chord's first key has
+  to raise the clocks before the key that starts the motion, which a fresh
+  start does not.
 - **What the compositor holds.** Following the input boost that phone
-  platforms apply on touch, the compositor takes its lease on the first input
-  event, client commit, or animation after the outputs went quiet, and
-  releases it once every output has been idle for the hold time Phase 1
-  chose. Typing, pointing, and motion keep the clocks up; a desktop nobody
-  uses idles at the driver's own level.
+  platforms apply on touch, the compositor takes its lease on input and
+  releases it once input has been quiet for 5 s. Every motion the
+  compositor animates follows input, and the lease arrives about 70 ms
+  after the first event of it, before the chord's final key. Clients' own
+  redraws, such as a blinking cursor, take no lease: the driver raises its
+  clocks for sustained work by itself. A machine without the service, or a
+  GPU the service refuses, stops the compositor asking for the session.
 - **Which floor.** Phase 1's floor, per GPU generation, from a table the
-  service carries; a GPU it does not know gets none.
+  service carries, keyed by CUDA compute capability; a GPU it does not know
+  gets none.
+- **Trusted computing base.** The service and every library it loads live
+  in a root-owned directory, which the loader searches before the build's
+  own search path; its unit hides home directories and the network from it.
+  It sets only the floor from its table and logs each change.
 
-The service is part of the session's trusted computing base, so it stays
-small: it takes no arguments from the client beyond the render node, sets
-only the floor from its table, and logs each change.
+`tools/gpu-performance/install` installs it on a developer machine from a
+runtime tree, as distribution packaging does.
+
+Complete. On the RTX 4070 Ti at 3840×2160 and 120 Hz, the seat tier's
+`aKeyChordTileAfterIdlePresentsAtEveryRefresh` tiles kitty by key chord
+twice, each after 10 s of idle. The trace shows the GPU at 210 MHz before
+each chord, at the 900 MHz floor from the chord until 5 s after it, and back
+at 210 MHz and the driver's own 12.3 W after. Both tiles present at every
+refresh. With the compositor's lease removed, the same tiles each skip
+refreshes five times, with gaps of 50 and 67 ms, and miss six deadlines.
+`aKilledHolderReleasesTheFloor` kills a lease holder and finds the floor
+cleared, and the service's tests run against a blocking listener, as systemd
+passes it.
 
 Gate: a traced seat run in which every tile, including the first after a
 quiet stretch longer than the driver's idle timeout, presents at every
@@ -148,6 +173,9 @@ and a fixture test that a killed lease holder releases the floor.
 
 ## Phase 4: Durable documentation
 
-Move the deadline rule, the lease's contract, and its authorization into the
-[runtime architecture](nucleus-runtime-architecture.md), and the service into
-the Linux package's contents. This plan is then complete.
+Complete. The deadline rule, the lease's contract, its authorization, and
+the compositor's holding rule live in the runtime architecture's
+[GPU clocks](nucleus-runtime-architecture.md#gpu-clocks) section, the service
+in the `nucleus-session` package's contents in the
+[Linux package plan](linux-package-distribution-and-update-plan.md), and the
+Intel traced check in the residual qualification plan's Phase 3.

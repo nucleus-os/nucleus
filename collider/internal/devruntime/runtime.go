@@ -31,12 +31,15 @@ var executables = []executable{
 	{"NucleusShell", "bin/NucleusShell"},
 	{"NucleusCommandLine", "bin/nucleus"},
 	{"NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
+	{"NucleusGPUPerformanceService", "libexec/nucleus-gpu-performance"},
 }
 
 // sessionFiles are copied from the session package into the prefix.
 var sessionFiles = []struct{ source, path string }{
 	{"nucleus-wayland.desktop", "share/nucleus/host-integration/wayland/nucleus.desktop.in"},
 	{"nucleus.pam.in", "share/nucleus/host-integration/pam/nucleus.pam.in"},
+	{"nucleus-gpu-performance.socket", "share/nucleus/host-integration/systemd/nucleus-gpu-performance.socket"},
+	{"nucleus-gpu-performance.service.in", "share/nucleus/host-integration/systemd/nucleus-gpu-performance.service.in"},
 }
 
 // Selection is how a runtime is built.

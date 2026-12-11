@@ -108,6 +108,8 @@ extension CompositorRuntime {
             logRuntime("render runtime: bring-up failed: \(error)")
             return false
         }
+        performanceLease = GPUPerformanceLease(
+            renderNode: String(drmDevice.renderPath.split(separator: "/").last ?? ""))
         desktop.backend.installSurfaceRetirement { [weak wayland] in
             wayland?.noteSurfaceBufferRetired($0)
         }

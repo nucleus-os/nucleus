@@ -1,0 +1,122 @@
+import Foundation
+import Glibc
+import NucleusRenderServerRuntime
+import Testing
+
+/// A stand-in for the GPU performance service: a socket the test accepts
+/// leases on.
+private final class Service {
+    let path: String
+    let listener: Int32
+
+    init() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nucleus-lease-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(
+            atPath: directory, withIntermediateDirectories: true)
+        path = directory + "/gpu-performance.sock"
+        let descriptor = socket(
+            AF_UNIX, Int32(SOCK_STREAM.rawValue | SOCK_NONBLOCK.rawValue | SOCK_CLOEXEC.rawValue),
+            0)
+        listener = descriptor
+        try #require(descriptor >= 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        withUnsafeMutableBytes(of: &address.sun_path) { sunPath in
+            for (index, byte) in bytes.enumerated() { unsafe sunPath[index] = byte }
+        }
+        let bound = withUnsafePointer(to: &address) {
+            unsafe $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                unsafe bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        try #require(bound == 0)
+        try #require(listen(descriptor, 4) == 0)
+    }
+
+    deinit { close(listener) }
+
+    /// The next lease's connection, or -1 when none is waiting.
+    func accept() -> Int32 {
+        Glibc.accept(listener, nil, nil)
+    }
+
+    /// Everything readable on `connection` now, and whether it ended.
+    func read(_ connection: Int32) -> (text: String, ended: Bool) {
+        var buffer = [UInt8](repeating: 0, count: 64)
+        let count = buffer.withUnsafeMutableBytes {
+            unsafe recv(connection, $0.baseAddress, $0.count, Int32(MSG_DONTWAIT))
+        }
+        return (count > 0 ? String(decoding: buffer[..<count], as: UTF8.self) : "", count == 0)
+    }
+
+    func answer(_ connection: Int32, granted: Bool) {
+        var reply: [UInt8] = [granted ? UInt8(ascii: "1") : UInt8(ascii: "0"), 10]
+        _ = reply.withUnsafeMutableBytes { unsafe send(connection, $0.baseAddress, $0.count, 0) }
+    }
+}
+
+@Suite struct GPUPerformanceLeaseTests {
+    private static let second: UInt64 = 1_000_000_000
+
+    @Test func inputHoldsTheLeaseUntilItHasBeenQuietForTheHoldTime() throws {
+        let service = try Service()
+        let lease = GPUPerformanceLease(
+            renderNode: "renderD128", socketPath: service.path, holdNs: 5 * Self.second)
+        #expect(!lease.isHeld)
+
+        lease.noteInput(nowNs: 10 * Self.second)
+        let connection = service.accept()
+        try #require(connection >= 0)
+        defer { close(connection) }
+        #expect(service.read(connection).text == "renderD128\n")
+        service.answer(connection, granted: true)
+        #expect(lease.releaseDeadlineNs == 15 * Self.second)
+
+        // More input keeps the same lease and moves its end.
+        lease.update(nowNs: 12 * Self.second)
+        lease.noteInput(nowNs: 13 * Self.second)
+        #expect(service.accept() < 0)
+        lease.update(nowNs: 17 * Self.second)
+        #expect(lease.isHeld)
+        #expect(!service.read(connection).ended)
+
+        lease.update(nowNs: 18 * Self.second)
+        #expect(!lease.isHeld)
+        #expect(service.read(connection).ended)
+
+        // The next input after quiet takes a new lease.
+        lease.noteInput(nowNs: 30 * Self.second)
+        let renewed = service.accept()
+        #expect(renewed >= 0)
+        close(renewed)
+    }
+
+    @Test func aRefusedLeaseIsNotAskedForAgain() throws {
+        let service = try Service()
+        let lease = GPUPerformanceLease(
+            renderNode: "renderD128", socketPath: service.path, holdNs: 5 * Self.second)
+        lease.noteInput(nowNs: Self.second)
+        let connection = service.accept()
+        try #require(connection >= 0)
+        service.answer(connection, granted: false)
+        close(connection)
+        lease.update(nowNs: 2 * Self.second)
+        #expect(!lease.isHeld)
+
+        lease.noteInput(nowNs: 3 * Self.second)
+        #expect(service.accept() < 0)
+        #expect(!lease.isHeld)
+    }
+
+    @Test func aMachineWithoutTheServiceIsLeftAlone() {
+        let lease = GPUPerformanceLease(
+            renderNode: "renderD128",
+            socketPath: FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-no-service-\(UUID().uuidString).sock").path)
+        lease.noteInput(nowNs: Self.second)
+        #expect(!lease.isHeld)
+        #expect(lease.releaseDeadlineNs == nil)
+    }
+}

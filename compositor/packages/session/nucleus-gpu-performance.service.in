@@ -1,0 +1,22 @@
+# Distribution packaging installs this as nucleus-gpu-performance.service
+# after replacing @prefix@ with the root-owned directory holding the service
+# and the libraries it loads.
+[Unit]
+Description=Nucleus GPU performance leases
+Requires=nucleus-gpu-performance.socket
+
+[Service]
+ExecStart=@prefix@/nucleus-gpu-performance
+# Clear any floor the service held, however it stopped.
+ExecStopPost=@prefix@/nucleus-gpu-performance --reset
+# The loader searches here before the executable's own search path.
+Environment=LD_LIBRARY_PATH=@prefix@
+RuntimeDirectory=nucleus-gpu-performance
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+PrivateNetwork=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

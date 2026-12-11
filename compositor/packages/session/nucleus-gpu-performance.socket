@@ -1,0 +1,12 @@
+# Leases on the GPU performance service. Any local process may connect; the
+# service grants a lease only to a user whose login session is active on
+# the seat of the GPU it names.
+[Unit]
+Description=Nucleus GPU performance leases
+
+[Socket]
+ListenStream=/run/nucleus/gpu-performance.sock
+SocketMode=0666
+
+[Install]
+WantedBy=sockets.target

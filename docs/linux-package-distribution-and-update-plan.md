@@ -97,7 +97,8 @@ One release publishes a version-matched package cohort:
 
 - `nucleus-runtime` contains the architecture-specific immutable runtime;
 - `nucleus-session` contains systemd, PAM, Wayland-session, and host-integration
-  policy;
+  policy, including the `nucleus-gpu-performance` socket and service and the
+  root-owned directory that holds the service and the libraries it loads;
 - `nucleus-development-host` contains only the host capability dependencies
   needed to run user-owned development generations;
 - `nucleus` is the complete-installation meta-package; and

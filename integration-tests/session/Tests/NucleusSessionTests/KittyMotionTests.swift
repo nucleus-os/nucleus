@@ -50,6 +50,41 @@ extension SessionTests {
             }
         }
 
+        /// Seat tier: a tile by key chord after the session sat idle long
+        /// enough for the GPU to fall to its idle clocks presents at every
+        /// refresh, as the compositor's performance lease raises them from
+        /// the chord's first key, held a moment before the arrow as a hand
+        /// holds it, at the display's own resolution and refresh.
+        @Test(.seatTier) func aKeyChordTileAfterIdlePresentsAtEveryRefresh() async throws {
+            try await TestSession.run { session in
+                var window = try await Self.openKitty(in: session)
+                let output = try #require(window.output)
+                for direction in [TileDirection.left, .right] {
+                    // Longer than the lease's hold and the driver's decay.
+                    try await Task.sleep(for: .seconds(10))
+                    window = try await tile(
+                        session, window: window, output: output, to: direction,
+                        trigger: {
+                            session.keyboard.press(Key.leftControl)
+                            session.keyboard.press(Key.leftAlt)
+                            try await Task.sleep(for: .milliseconds(150))
+                            session.keyboard.strike(direction == .left ? Key.left : Key.right)
+                            session.keyboard.release(Key.leftAlt)
+                            session.keyboard.release(Key.leftControl)
+                        }
+                    ) {}
+                }
+            }
+        }
+
+        /// Linux evdev key codes of the tile chords.
+        private enum Key {
+            static let leftControl: UInt16 = 29
+            static let leftAlt: UInt16 = 56
+            static let left: UInt16 = 105
+            static let right: UInt16 = 106
+        }
+
         /// Both tiers: a recording of the output holds every frame it shows
         /// while kitty tiles, and costs the output no refresh: at 4K and
         /// 120 Hz on the seat tier.
@@ -283,6 +318,7 @@ extension SessionTests {
         private func tile(
             _ session: TestSession, window: ControlWindow, output: OutputID,
             to direction: TileDirection, judgesPacing: Bool = true,
+            trigger: (() async throws -> Void)? = nil,
             onMotion: (
                 (_ startedNs: UInt64, _ settledNs: UInt64, _ events: [ControlEvent]) -> Void
             )? =
@@ -293,7 +329,11 @@ extension SessionTests {
             let missedBefore = try session.missedDeadlines(output)
             let recorder = TestEventRecorder(session.client)
             try await recorder.awaitWatching()
-            try session.perform(.tile(direction))
+            if let trigger {
+                try await trigger()
+            } else {
+                try session.perform(.tile(direction))
+            }
             let deadline = Date().addingTimeInterval(5)
             while Date() < deadline {
                 try during()

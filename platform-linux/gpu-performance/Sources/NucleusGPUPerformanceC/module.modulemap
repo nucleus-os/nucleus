@@ -1,0 +1,5 @@
+module NucleusGPUPerformanceC [system] {
+    header "NucleusGPUPerformanceC.h"
+    link "systemd"
+    export *
+}

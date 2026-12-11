@@ -70,6 +70,8 @@ final class CompositorRuntime {
     /// When night light is next evaluated, on the monotonic clock; nil until a
     /// renderer exists to apply it.
     var nightLightDeadlineNs: UInt64? = 0
+    /// The GPU performance lease input holds, once the renderer is up.
+    var performanceLease: GPUPerformanceLease?
     var configurationEpoch: ConfigurationServiceEpoch
     var configurationGeneration: ConfigurationGeneration
     let configurationChannel: ConfigurationClientChannel?
@@ -494,6 +496,7 @@ final class CompositorRuntime {
             recordIdleWakeupRate()
 
             desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
+            performanceLease?.update(nowNs: Self.monotonicNowNs())
             if let deadline = nightLightDeadlineNs, Self.monotonicNowNs() >= deadline {
                 refreshNightLight()
             }
@@ -585,6 +588,9 @@ final class CompositorRuntime {
         if let nightLight = nightLightDeadlineNs {
             earliest = min(earliest, nightLight)
         }
+        if let lapse = performanceLease?.releaseDeadlineNs {
+            earliest = min(earliest, lapse)
+        }
         guard earliest != .max else { return nil }
         if now >= earliest { return 0 }
         return earliest - now
@@ -633,6 +639,7 @@ final class CompositorRuntime {
             }
         case .input:
             if result.isReadable {
+                performanceLease?.noteInput(nowNs: Self.monotonicNowNs())
                 desktop.wayland.drainLibinput()
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)

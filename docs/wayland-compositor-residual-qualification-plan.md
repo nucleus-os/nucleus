@@ -50,7 +50,10 @@ there as tests. This phase adds the scenarios residual hardening needs and no
 test covers yet: final-output removal, VT pause and resume, suspend and resume,
 mixed modifiers, cursor planes, client disconnect storms, and clean session
 shutdown, each as a KMS-tier test where vkms models it and a seat-tier test
-otherwise. The RTX 4090 is reserved for AI work; no build, test, or
+otherwise. On a machine whose driver implements fence deadlines (Intel
+graphics), a traced seat run shows the first composite after idle meeting
+its deadline through the
+[fence deadlines](nucleus-runtime-architecture.md#gpu-clocks) alone. The RTX 4090 is reserved for AI work; no build, test, or
 qualification opens it.
 
 Gate: the compositor remains responsive, reports exact presentation state, and

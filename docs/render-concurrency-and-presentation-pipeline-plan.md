@@ -217,12 +217,11 @@ block preparation and submission for another ready output. Queue ordering,
 client acquire synchronization, resource retirement, and presentation
 acknowledgement remain device-authoritative.
 
-A deadline also needs the GPU's clocks, which the
-[GPU clock responsiveness plan](gpu-clock-responsiveness-plan.md) raises
-ahead of deadline-bound work: fence deadlines on every driver, and a
-performance lease where the driver offers only a privileged control. This
-phase's scheduler tells it when that work begins and when the outputs go
-quiet.
+A deadline also needs the GPU's clocks, which the compositor raises ahead of
+deadline-bound work as the runtime architecture's
+[GPU clocks](nucleus-runtime-architecture.md#gpu-clocks) section defines:
+fence deadlines on every driver, and a performance lease for input where the
+driver offers only a privileged control. This phase's scheduler keeps both.
 
 Gate this phase with deterministic scheduler tests for fixed refresh, variable
 refresh, flip-pending outputs, deadline misses, bursty commits, continuous

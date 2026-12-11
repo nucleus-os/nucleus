@@ -45,14 +45,6 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### GPU clock responsiveness
-
-1. The [GPU clock responsiveness plan](gpu-clock-responsiveness-plan.md):
-   the first frame of motion after idle meets its deadline, through fence
-   deadlines on every driver and a performance lease where the driver offers
-   only a privileged clock control, while an unused desktop idles at the
-   driver's own power.
-
 ### Color
 
 Apple-tier color on desktop monitors builds on the compositor's output
@@ -282,6 +274,9 @@ deferred Linux product delivery:
 - The [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md)
   is complete; its rules live in the
   [runtime architecture](nucleus-runtime-architecture.md#toolchains-and-artifacts).
+- The [GPU clock responsiveness plan](gpu-clock-responsiveness-plan.md) is
+  complete; its rules live in the
+  [runtime architecture](nucleus-runtime-architecture.md#gpu-clocks).
 - The [native session testing plan](native-session-testing-plan.md) is
   complete; its rules live in the
   [runtime architecture](nucleus-runtime-architecture.md#session-testing) and

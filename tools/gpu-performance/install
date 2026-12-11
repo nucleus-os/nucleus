@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Install, as root, the GPU performance service from a Nucleus runtime on a
+# developer machine, as distribution packaging installs it, and enable its
+# socket. Run it again after the service changes.
+#
+# Nothing the user can write runs as root: the executable and every library
+# it loads from the runtime are copied root-owned into
+# /usr/local/lib/nucleus/gpu-performance, and the unit points the loader
+# there ahead of the build's own search path, which names the user's
+# toolchain. ProtectHome keeps the home directory unreadable to it besides.
+set -euo pipefail
+
+runtime=${1:?usage: install RUNTIME_PREFIX}
+prefix=/usr/local/lib/nucleus/gpu-performance
+units=$runtime/share/nucleus/host-integration/systemd
+executable=$runtime/libexec/nucleus-gpu-performance
+
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
+install -m 0755 "$executable" "$staging/nucleus-gpu-performance"
+# The runtime's libraries the executable loads, resolved against the
+# runtime alone.
+env -i LD_LIBRARY_PATH="$runtime/lib" ldd "$executable" |
+	awk -v lib="$runtime/lib/" 'index($3, lib) == 1 { print $3 }' |
+	while read -r library; do
+		install -m 0644 "$library" "$staging/$(basename "$library")"
+	done
+
+rm -rf "$prefix"
+install -d -m 0755 -o root -g root "$(dirname "$prefix")"
+cp -r "$staging" "$prefix"
+chown -R root:root "$prefix"
+chmod 0755 "$prefix"
+
+install -m 0644 "$units/nucleus-gpu-performance.socket" \
+	/etc/systemd/system/nucleus-gpu-performance.socket
+sed "s|@prefix@|$prefix|g" "$units/nucleus-gpu-performance.service.in" \
+	> /etc/systemd/system/nucleus-gpu-performance.service
+systemctl daemon-reload
+systemctl stop nucleus-gpu-performance.service 2>/dev/null || true
+systemctl enable --now nucleus-gpu-performance.socket
