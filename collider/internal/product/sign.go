@@ -25,13 +25,18 @@ import (
 // a product is never visible without its proof for longer than the signing
 // takes. A proof is an in-toto statement naming the product, with the job's
 // SLSA build provenance, signed with an ephemeral key certified by Fulcio for
-// the job's GitHub OIDC identity and logged in Rekor: what Verifier accepts.
+// the job's GitHub OIDC identity, logged in Rekor, and timestamped by the
+// signing configuration's timestamp authorities: what Verifier accepts.
+// Sigstore's signing configuration chooses the services, so signing follows
+// it from Rekor v1 to v2, whose entries carry no time of their own and rely
+// on the authority's timestamp.
 type Signer struct {
-	fulcio  root.Service
-	rekor   []root.Service
-	trusted root.TrustedMaterial
-	job     job
-	verify  *Verifier
+	fulcio     root.Service
+	rekor      []root.Service
+	timestamps []root.Service
+	trusted    root.TrustedMaterial
+	job        job
+	verify     *Verifier
 	// propagation bounds how long an attached proof may take to become
 	// visible, polled every poll.
 	propagation, poll time.Duration
@@ -71,18 +76,21 @@ func NewSigner(verifier *Verifier) (*Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The verifier reads Rekor v1 entries.
-	rekor, err := root.SelectServices(config.RekorLogURLs(), config.RekorLogURLsConfig(), []uint32{1}, now)
+	rekor, err := root.SelectServices(config.RekorLogURLs(), config.RekorLogURLsConfig(), sign.RekorAPIVersions, now)
+	if err != nil {
+		return nil, err
+	}
+	timestamps, err := root.SelectServices(config.TimestampAuthorityURLs(), config.TimestampAuthorityURLsConfig(), sign.TimestampAuthorityAPIVersions, now)
 	if err != nil {
 		return nil, err
 	}
 	return &Signer{
-		fulcio: fulcio, rekor: rekor, trusted: trusted, job: current, verify: verifier,
+		fulcio: fulcio, rekor: rekor, timestamps: timestamps, trusted: trusted, job: current, verify: verifier,
 		propagation: 3 * time.Minute, poll: 5 * time.Second,
 	}, nil
 }
 
-// signingRetries is how many times Fulcio and Rekor requests retry a server
+// signingRetries is how many times Fulcio, Rekor, and timestamp requests retry a server
 // error, with the clients' exponential backoff capped at 30 seconds: about two
 // minutes, which outlasts the transparency log's brief outages that a job
 // otherwise fails on. signingTimeout bounds each request with its retries, so
@@ -113,6 +121,11 @@ func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, 
 		CertificateProvider:        sign.NewFulcio(&sign.FulcioOptions{BaseURL: signer.fulcio.URL, Timeout: signingTimeout, Retries: signingRetries}),
 		CertificateProviderOptions: &sign.CertificateProviderOptions{IDToken: token},
 		TrustedRoot:                signer.trusted,
+	}
+	for _, service := range signer.timestamps {
+		options.TimestampAuthorities = append(options.TimestampAuthorities, sign.NewTimestampAuthority(&sign.TimestampAuthorityOptions{
+			URL: service.URL, Timeout: signingTimeout, Retries: signingRetries,
+		}))
 	}
 	for _, service := range signer.rekor {
 		options.TransparencyLogs = append(options.TransparencyLogs, sign.NewRekor(&sign.RekorOptions{

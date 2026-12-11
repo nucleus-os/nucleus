@@ -129,6 +129,13 @@ GHCR has no referrers API, so proofs are found through the referrers tag
 fallback. Every reader verifies the proof against the public-good Sigstore
 trust root and the protected workflow's identity before using a product.
 
+Sigstore's published signing configuration chooses the services a proof
+uses: a Fulcio certificate, an entry in the newest Rekor log version it
+offers, and a timestamp from each timestamp authority it lists. A proof
+needs one observed time, the Rekor v1 entry's own or an authority's
+timestamp, so signing moves to Rekor v2, whose entries carry no time, when
+Sigstore's configuration does, with no change to readers.
+
 ## Local storage
 
 The account cache is shared by every checkout of the user: on macOS under
