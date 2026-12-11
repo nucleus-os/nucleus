@@ -1,0 +1,248 @@
+import Foundation
+import NucleusControlProtocol
+import NucleusFoundation
+import NucleusSessionTestSupport
+import Testing
+
+extension SessionTests {
+    /// What only the machine's own seat shows: a VT switch, the scanout the
+    /// display controller was given, direct scanout and variable refresh of a
+    /// fullscreen client, and a physical connector's hotplug.
+    @MainActor
+    @Suite(.enabled(if: TestSession.tier == .seat, "runs on the machine's own seat"))
+    struct SeatTests {
+        /// Linux evdev key codes.
+        private enum Key {
+            static let enter: UInt16 = 28
+            /// The letters of "nucleus".
+            static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
+        }
+
+        /// Away, the session presents nothing; back, it presents again, the
+        /// key window is still key, and typing reaches it.
+        @Test func aVTSwitchAwayAndBackKeepsTheKeyWindow() async throws {
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-vt-typed-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try await TestSession.run { session in
+                _ = try Kitty.launch(
+                    in: session, title: "seat-vt", command: ["sh", "-c", "cat > \(file.path)"])
+                let window = try await session.awaitWindow {
+                    $0.title == "seat-vt" && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+
+                try await session.switchAway()
+                // A frame already in flight may still land.
+                try await Task.sleep(for: .milliseconds(500))
+                let settled = recorder.events.count
+                try await Task.sleep(for: .seconds(2))
+                let presentedAway = recorder.events[settled...].filter {
+                    $0.kind == .framePresented
+                }
+                #expect(presentedAway.isEmpty, "presented \(presentedAway.count) frames while away")
+
+                try await session.switchBack()
+                _ = try await recorder.awaitEvent(timeoutSeconds: 3) {
+                    $0.kind == .framePresented && $0.output == output
+                }
+                _ = recorder.stop()
+                #expect(try session.windows().first { $0.id == window.id }?.focused == true)
+
+                for key in Key.word { session.keyboard.strike(key) }
+                session.keyboard.strike(Key.enter)
+                let deadline = Date().addingTimeInterval(10)
+                var typed = ""
+                while Date() < deadline {
+                    typed = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                    if typed == "nucleus\n" { break }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                #expect(typed == "nucleus\n", "kitty's shell read \(typed.debugDescription)")
+            }
+        }
+
+        /// Each output attaches with a scanout format and a modifier for each
+        /// slot, rendered on the display's own GPU with no copy between them.
+        @Test func eachOutputAttachesWithAScanoutFormatAndModifiers() async throws {
+            try await TestSession.run { session in
+                let outputs = try session.outputs().filter(\.enabled)
+                try #require(!outputs.isEmpty)
+                let attached = session.log.split(separator: "\n").filter {
+                    $0.contains("[renderer-drm]") && $0.contains(": attached ")
+                }
+                #expect(
+                    attached.count >= outputs.count,
+                    "\(outputs.count) outputs, attach lines: \(attached)")
+                for line in attached {
+                    let fields = Self.fields(of: String(line))
+                    #expect(
+                        fields["scanout"].map { !$0.isEmpty } == true, "no scanout format: \(line)")
+                    let modifiers = fields["modifiers"] ?? ""
+                    #expect(modifiers.hasPrefix("[\"0x"), "no slot modifiers: \(line)")
+                    // DRM_FORMAT_MOD_INVALID would mean the driver chose.
+                    #expect(
+                        !modifiers.contains("0xffffffffffffff"), "an implicit modifier: \(line)")
+                    #expect(fields["copied_from"] == nil, "a copy between devices: \(line)")
+                }
+            }
+        }
+
+        /// A fullscreen kitty allocates from its surface's scanout tranche, and
+        /// its output scans its buffers out without composing them.
+        @Test func aFullscreenKittyScansOutDirectly() async throws {
+            try await TestSession.run { session in
+                let kitty = try Kitty.launch(
+                    in: session, title: "seat-scanout", command: Self.busyShell(every: 0.02),
+                    options: Self.everyFrame, startAs: "fullscreen", debugRendering: true)
+                let window = try await session.awaitWindow {
+                    $0.title == "seat-scanout" && $0.fullscreen && !$0.animating
+                }
+                let output = try #require(window.output)
+                let scanning = try await Self.await(seconds: 5) {
+                    try session.frames().first { $0.output == output }?.directScanout == true
+                }
+                let frames = try session.frames().first { $0.output == output }
+                #expect(
+                    scanning,
+                    "\(output) composed kitty's frames instead of scanning them out: \(String(describing: frames))\n\(Self.scanoutLines(session.log))\nkitty's graphics libraries: \(Self.graphicsLibraries(of: kitty.processID))\n\(kitty.report)"
+                )
+            }
+        }
+
+        /// On a connector that can vary its refresh, a fullscreen client
+        /// drawing below the display's fastest rate is shown at its own
+        /// cadence rather than at the display's fixed refreshes.
+        @Test func aSlowFullscreenClientIsShownAtItsOwnCadence() async throws {
+            try await TestSession.run { session in
+                let capable = try session.outputs().filter { $0.enabled && $0.adaptiveSyncCapable }
+                guard let target = capable.first else {
+                    try Test.cancel("no connected output can vary its refresh rate")
+                }
+                _ = try Kitty.launch(
+                    in: session, title: "seat-vrr", command: Self.busyShell(every: 0.02),
+                    options: Self.everyFrame, startAs: "fullscreen")
+                let window = try await session.awaitWindow {
+                    $0.title == "seat-vrr" && $0.fullscreen && !$0.animating
+                }
+                let output = try #require(window.output)
+                try #require(
+                    output == target.id, "kitty went fullscreen on \(output), not \(target.name)")
+                _ = try await Self.await(seconds: 5) {
+                    try session.frames().first { $0.output == output }?.variableRefresh == true
+                }
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+                try await Task.sleep(for: .seconds(2))
+                let presented = recorder.stop().compactMap { event -> ControlPresentation? in
+                    guard event.kind == .framePresented, event.output == output else { return nil }
+                    return event.presentation
+                }
+                let times = presented.map(\.presentationNanoseconds).sorted()
+                let gaps = zip(times.dropFirst(), times).map { Double($0 - $1) / 1e6 }.sorted()
+                try #require(gaps.count >= 20, "\(gaps.count + 1) frames in 2 s")
+                let median = gaps[gaps.count / 2]
+                let fastest = 1e6 / Double(max(1, target.mode.refreshMillihertz))
+                // A fixed refresh shows a 50 Hz client at whole refreshes; a
+                // variable one at the client's own interval between them.
+                let nearestWhole = (median / fastest).rounded() * fastest
+                let variable = try session.frames().first { $0.output == output }?.variableRefresh
+                #expect(
+                    abs(median - nearestWhole) > 1.5,
+                    "median interval \(median) ms sits on the \(fastest) ms refresh grid; variable refresh \(variable ?? false)"
+                )
+            }
+        }
+
+        /// A physical connector unplugged and plugged back while the session
+        /// runs: the session survives with no output, and its window returns
+        /// to the connector, which presents again. Needs the user at the
+        /// machine, who reads the request in kitty.
+        @Test(.enabled(if: TestSession.attended, "needs the user at the machine"))
+        func aPhysicalConnectorUnpluggedAndPluggedBack() async throws {
+            try await TestSession.run { session in
+                let connector = try #require(try session.outputs().first(where: \.enabled))
+                _ = try Kitty.launch(
+                    in: session, title: "seat-hotplug",
+                    command: [
+                        "sh", "-c",
+                        "printf 'Unplug %s, wait for its picture to go, then plug it back in.\\n' \(connector.name); sleep 600",
+                    ])
+                let window = try await session.awaitWindow { $0.title == "seat-hotplug" }
+                let gone = try await Self.await(seconds: 180) {
+                    try !session.outputs().contains { $0.name == connector.name && $0.enabled }
+                }
+                try #require(gone, "\(connector.name) stayed connected for 3 minutes")
+                #expect(session.isRunning)
+                let back = try await Self.await(seconds: 180) {
+                    try session.outputs().contains { $0.name == connector.name && $0.enabled }
+                }
+                try #require(back, "\(connector.name) did not come back in 3 minutes")
+                let returned = try #require(
+                    try session.outputs().first { $0.name == connector.name })
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+                session.pointer.move(dx: 10, dy: 10)
+                _ = try await recorder.awaitEvent(timeoutSeconds: 3) {
+                    $0.kind == .framePresented && $0.output == returned.id
+                }
+                _ = recorder.stop()
+                let after = try #require(try session.windows().first { $0.id == window.id })
+                #expect(after.output == returned.id)
+            }
+        }
+
+        /// kitty options that draw every frame its shell asks for at once.
+        private static let everyFrame = ["repaint_delay=0", "input_delay=0", "sync_to_monitor=no"]
+
+        /// A shell printing a character every `seconds`, so kitty draws at
+        /// that rate.
+        private static func busyShell(every seconds: Double) -> [String] {
+            ["sh", "-c", "while :; do printf x; sleep \(seconds); done"]
+        }
+
+        /// The `key=value` fields of an attach line.
+        private static func fields(of line: String) -> [String: String] {
+            var fields: [String: String] = [:]
+            for field in line.split(separator: " ") {
+                guard let equals = field.firstIndex(of: "=") else { continue }
+                fields[String(field[..<equals])] = String(field[field.index(after: equals)...])
+            }
+            return fields
+        }
+
+        /// The OpenGL, EGL, and GBM libraries `pid` has mapped: which driver
+        /// it renders with.
+        private static func graphicsLibraries(of pid: pid_t) -> [String] {
+            let maps = (try? String(contentsOfFile: "/proc/\(pid)/maps", encoding: .utf8)) ?? ""
+            let paths = maps.split(separator: "\n").compactMap { line -> String? in
+                guard let slash = line.firstIndex(of: "/") else { return nil }
+                let path = String(line[slash...])
+                let name = path.split(separator: "/").last.map(String.init) ?? path
+                let graphics = ["EGL", "GL", "gbm", "swrast", "llvmpipe", "dri", "nvidia"]
+                return graphics.contains { name.contains($0) } ? path : nil
+            }
+            return Array(Set(paths)).sorted()
+        }
+
+        /// The log's scanout decisions, for a failure's report.
+        private static func scanoutLines(_ log: String) -> String {
+            log.split(separator: "\n").filter { $0.lowercased().contains("scanout") }.suffix(20)
+                .joined(separator: "\n")
+        }
+
+        /// Poll `condition` until it holds or `seconds` pass; whether it held.
+        private static func await(
+            seconds: Double, _ condition: () throws -> Bool
+        ) async throws -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while Date() < deadline {
+                if try condition() { return true }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return try condition()
+        }
+    }
+}

@@ -125,8 +125,11 @@ final class InputHost {
         cancelTabletSequences()
         dispatch.resetSessionState()
         graph.seatDriver.sessionActivated()
+        // Resuming re-adds every device into libinput's queue. Nothing makes
+        // its descriptor readable for events already queued, so drain them
+        // now; otherwise the devices arrive with the next input event.
         libinput?.resume()
-        libinput?.dispatch()
+        drainLibinput()
     }
 
     private func handleSeatDisable() -> Bool {

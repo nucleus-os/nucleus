@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Run the Nucleus test session the harness wrote for VT $1: the executable
+# tty$1 in /tmp/nucleus-seat-test-UID, a directory this user owns and only
+# this user can write, so nothing another user wrote runs as this one.
+set -euo pipefail
+
+vt=${1:?usage: nucleus-test-session VT}
+directory=/tmp/nucleus-seat-test-$(id -u)
+if [[ ! -d $directory || -L $directory || $(stat -c '%u %a' "$directory") != "$(id -u) 700" ]]; then
+	echo "nucleus-test-session: $directory must be a directory of $(id -un) with mode 700" >&2
+	exit 1
+fi
+# The login PAM stack may grant ambient capabilities a desktop session does
+# not hold; drop them, so the session's processes are what a login's are and
+# their owner can inspect them.
+exec setpriv --inh-caps=-all --ambient-caps=-all -- "$directory/tty$vt"

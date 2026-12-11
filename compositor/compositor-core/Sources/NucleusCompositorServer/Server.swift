@@ -683,6 +683,15 @@ extension NucleusCompositorServer {
     /// otherwise call `isOccludedByFullscreen` — each an O(n) owner rescan — per
     /// window. Empty when no output has a fullscreen owner.
     package func fullscreenOccludedWindowIDs() -> Set<WindowID> {
+        fullscreenOcclusion().reduce(into: []) { $0.formUnion($1.occluded) }
+    }
+
+    /// Each output's fullscreen owner, the output, and the windows the owner
+    /// fully occludes there. One pass over the model; empty when no output has
+    /// a fullscreen owner.
+    package func fullscreenOcclusion() -> [(
+        owner: Window, output: DisplayID, occluded: Set<WindowID>
+    )] {
         // Front-most fullscreen owner per output, in one front-to-back pass (the
         // first qualifying window for an output is its front-most = its owner).
         var owners: [DisplayID: Window] = [:]
@@ -698,15 +707,18 @@ extension NucleusCompositorServer {
             if owners[output] == nil { owners[output] = window }
         }
         guard !owners.isEmpty else { return [] }
-        var occluded: Set<WindowID> = []
+        var occluded: [DisplayID: Set<WindowID>] = [:]
         for window in windows.windows {
             guard
                 let output = spaces.policyOutputID(
                     for: window,
-                    layout: layout)
+                    layout: layout),
+                isOccludedByFullscreen(window, owner: owners[output])
             else { continue }
-            if isOccludedByFullscreen(window, owner: owners[output]) { occluded.insert(window.id) }
+            occluded[output, default: []].insert(window.id)
         }
-        return occluded
+        return owners.sorted { $0.key < $1.key }.map {
+            (owner: $0.value, output: $0.key, occluded: occluded[$0.key] ?? [])
+        }
     }
 }

@@ -151,6 +151,13 @@ var appleGPUTests = []string{"EngineGPUMetalTests", "NucleusRendererMetalTests"}
 // session-kms lane opens.
 var sessionTests = []string{"NucleusSessionTests"}
 
+// seatOnlyTests are the session suites only the machine's own seat runs;
+// ownSeatTests are every suite the session-seat lane runs.
+const (
+	seatOnlyTests = "SeatTests"
+	ownSeatTests  = "KittyMotionTests|InputTests|SessionSupervisionTests|SessionEnvironmentTests|WindowStateTests|" + seatOnlyTests
+)
+
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.
 func EditorBuild(name string) (framework.Build, error) {
@@ -229,9 +236,22 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		framework.Lane{
 			Name: "test.session-kms." + role.Linux, Build: linux(test),
 			Suites: sessionTests, RenderNode: true,
-			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
-			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
-			Tools:    []string{"mesa-vulkan-drivers", "kitty"},
+			Selection: task.TestSelection{Skips: []string{seatOnlyTests}},
+			Runtime:   devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
+			Hardware:  "a GPU's DRM render node and the test seat's virtual displays",
+			Tools:     []string{"mesa-vulkan-drivers", "kitty", "dbus-daemon"},
+		},
+		// The same session on this machine's own GPU, connectors, and seat0,
+		// from a VT with a logind session: the suites that make sense on real
+		// hardware, and the checks vkms cannot model. It takes over the
+		// display, so it runs only when named and confirmed.
+		framework.Lane{
+			Name: "test.session-seat." + role.Linux, Build: linux(test),
+			Suites: sessionTests, RenderNode: true, OwnSeat: true,
+			Selection: task.TestSelection{Filters: []string{ownSeatTests}},
+			Runtime:   devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
+			Hardware:  "this machine's own GPU, connectors, and seat",
+			Tools:     []string{"kitty", "dbus-daemon"},
 		},
 		// The Wayland loopback suites again against the newest libwayland, so
 		// the messages newer than the distribution's run rather than compile.

@@ -155,6 +155,37 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         }
     }
 
+    /// The scene's back-to-front order of `windows`. A fullscreen window
+    /// stacks above everything it covers on its output, shell panels below
+    /// the overlay layer included; once it fills its output, what it covers
+    /// leaves the scene, as macOS gives a fullscreen window a space of its own.
+    private func sceneOrder(_ windows: [Window]) -> [Window] {
+        var order = windows
+        for (owner, output, occluded) in server.fullscreenOcclusion() where !occluded.isEmpty {
+            guard let ownerIndex = order.firstIndex(where: { $0 === owner }) else { continue }
+            // Covered windows in front of the owner (panels, by layer) move
+            // just behind it; everything else keeps its place.
+            let covered = order[(ownerIndex + 1)...].filter { occluded.contains($0.id) }
+            if !covered.isEmpty {
+                order.removeAll { window in covered.contains { $0 === window } }
+                let at = order.firstIndex(where: { $0 === owner }) ?? order.endIndex
+                order.insert(contentsOf: covered, at: at)
+            }
+            if let rect = server.layout.display(id: output)?.logicalRect,
+                !isAnimating(owner), Self.covers(presentedFrame(of: owner), rect)
+            {
+                order.removeAll { occluded.contains($0.id) }
+            }
+        }
+        return order
+    }
+
+    private static func covers(_ frame: WindowRect, _ rect: LogicalRect) -> Bool {
+        frame.x <= rect.x && frame.y <= rect.y
+            && frame.x + Double(frame.width) >= rect.x + rect.width
+            && frame.y + Double(frame.height) >= rect.y + rect.height
+    }
+
     /// The window surfaces a frame of `outputID` shows: each scene-visible
     /// window that covers the output and that no fullscreen window above it
     /// covers.
@@ -405,7 +436,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             }
             wereMinimized = minimized
             let windows = sceneWindows()
-            publishOrder(windows.map { UInt64($0.surfaceObjectId) })
+            publishOrder(sceneOrder(windows).map { UInt64($0.surfaceObjectId) })
             for window in windows where window.visibleInScene() {
                 updateSurfaceMembership(window: window, extent: extent(of: window))
             }

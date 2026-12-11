@@ -191,7 +191,7 @@ package func layerShellLevel(_ layer: UInt32) -> Int32 {
     case 0: return -1000
     case 1: return -100
     case 2: return 100
-    case 3: return 200
+    case 3: return Window.layerShellOverlayLevel
     default: return 0
     }
 }

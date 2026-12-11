@@ -75,7 +75,11 @@ type Options struct {
 	Expect map[string]string
 	// Test narrows the selected test tasks.
 	Test task.TestSelection
-	Log  io.Writer
+	// Confirm asks the user before a run executes a task that interrupts
+	// them, naming it; it answers whether the user is at the machine, or
+	// an error when the task must not run. Nil refuses every such task.
+	Confirm func(task.Task) (attended bool, err error)
+	Log     io.Writer
 }
 
 // Result records how one task was satisfied.
@@ -232,9 +236,21 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		}
 	}
 	session := &Session{planner: p}
+	selected, err := p.selectTasks(catalog, patterns)
+	if err != nil {
+		return session, err
+	}
+	err = p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected))
+	return session, err
+}
+
+// selectTasks registers catalog and selects the tasks patterns name, with
+// their dependencies. A task that interrupts the user is selected only by
+// its exact name, and only once Confirm agrees.
+func (p *planner) selectTasks(catalog []task.Task, patterns []string) (map[string]bool, error) {
 	for _, t := range catalog {
 		if _, exists := p.tasks[t.Name]; exists {
-			return session, fmt.Errorf("the catalog declares %s twice", t.Name)
+			return nil, fmt.Errorf("the catalog declares %s twice", t.Name)
 		}
 		p.tasks[t.Name] = t
 	}
@@ -261,22 +277,38 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 		for _, t := range catalog {
 			ok, err := path.Match(pattern, t.Name)
 			if err != nil {
-				return session, fmt.Errorf("task pattern %q: %w", pattern, err)
+				return nil, fmt.Errorf("task pattern %q: %w", pattern, err)
+			}
+			// A task that interrupts the user runs only when named.
+			if ok && t.Interrupts != "" && pattern != t.Name {
+				continue
 			}
 			if ok {
 				matched = true
 				p.named[t.Name] = true
 				if err := visit(t.Name); err != nil {
-					return session, err
+					return nil, err
 				}
 			}
 		}
 		if !matched {
-			return session, fmt.Errorf("no task matches %q", pattern)
+			return nil, fmt.Errorf("no task matches %q", pattern)
 		}
 	}
-	err = p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected))
-	return session, err
+	for _, t := range catalog {
+		if !selected[t.Name] || t.Interrupts == "" || p.DryRun {
+			continue
+		}
+		if p.Confirm == nil {
+			return nil, fmt.Errorf("%s takes over %s, and nothing confirmed it", t.Name, t.Interrupts)
+		}
+		attended, err := p.Confirm(t)
+		if err != nil {
+			return nil, err
+		}
+		p.env.Attended = p.env.Attended || attended
+	}
+	return selected, nil
 }
 
 // conclude ends a resolution that returned err: it records the run's

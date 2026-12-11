@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,12 +9,14 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/runstore"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
 // A mode is one of the commands that resolve tasks.
@@ -39,7 +42,7 @@ func resolveCommand(mode mode) *cobra.Command {
 	var repositoryName, trustedRoot, resultsPath, expectPath string
 	var shareWithRun bool
 	var outputs []string
-	var asJSON, debug bool
+	var asJSON, debug, interruptDesktop bool
 	command := &cobra.Command{Args: cobra.MinimumNArgs(1)}
 	switch mode {
 	case modeBuild:
@@ -111,6 +114,9 @@ func resolveCommand(mode mode) *cobra.Command {
 				patterns[i] = "test." + pattern
 			}
 		}
+		options.Confirm = func(t task.Task) (bool, error) {
+			return confirmInterruption(cmd, t, interruptDesktop)
+		}
 		session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(configuration(debug)), patterns)
 		if session == nil {
 			return runErr
@@ -161,6 +167,7 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.DurationVar(&options.WaitForCI, "wait-for-ci", 0, "When the protected CI run of this clean revision is still producing a missing product, wait up to this long for it instead of building it")
 		flags.BoolVar(&shareWithRun, "share-with-run", false, "Exchange unpublished results and failures with the other jobs of this GitHub Actions run, through its artifacts")
 		flags.DurationVar(&options.Await, "await", 0, "Execute only the named tasks of this role, and wait up to this long for every other task's product, published or shared with the run by the job that names it")
+		flags.BoolVar(&interruptDesktop, "interrupt-desktop", false, "Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part")
 		command.MarkFlagsMutuallyExclusive("fetch-only", "reproduce", "publish", "share-with-run")
 	}
 	if mode != modeBuild {
@@ -168,6 +175,28 @@ func resolveCommand(mode mode) *cobra.Command {
 		flags.StringArrayVar(&options.Test.Skips, "skip", nil, "Skip the tests matching this filter (repeatable)")
 	}
 	return command
+}
+
+// confirmInterruption asks at the terminal before t takes over what of the
+// user's it interrupts. It answers whether the user is at the machine: a
+// confirmation at the terminal says so, and --interrupt-desktop does not.
+func confirmInterruption(cmd *cobra.Command, t task.Task, given bool) (bool, error) {
+	if given {
+		return false, nil
+	}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return false, fmt.Errorf("%s takes over %s; run it from a terminal to confirm, or pass --interrupt-desktop", t.Name, t.Interrupts)
+	}
+	fmt.Fprintf(cmd.ErrOrStderr(), "%s takes over %s while it runs. Continue? [y/N] ", t.Name, t.Interrupts)
+	answer, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && answer == "" {
+		return false, fmt.Errorf("%s: no confirmation: %w", t.Name, err)
+	}
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes":
+		return true, nil
+	}
+	return false, fmt.Errorf("%s: not confirmed", t.Name)
 }
 
 // report prints a plan's results.

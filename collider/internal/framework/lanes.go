@@ -45,7 +45,14 @@ type Lane struct {
 	// which they build their own virtual displays. Their sessions hear
 	// udev's device events, as a session on a seat does, so they stay off
 	// the network through a socket filter rather than a network namespace.
-	Runtime  string
+	Runtime string
+	// OwnSeat runs the Runtime's sessions on this machine's own GPU,
+	// connectors, and seat0, each from a VT with a logind session through
+	// tools/session-testing's nucleus-test-session@ unit, instead of on the
+	// test seat. The lane takes over the user's display while it runs, so it
+	// runs only when named and confirmed, and it brings the session that was
+	// in front back afterwards.
+	OwnSeat  bool
 	Hardware string
 	// Tools are what the runs need beyond the build.
 	Tools []string
@@ -152,13 +159,17 @@ func (lane Lane) Task() task.Task {
 	}
 	// Lanes on the test seat share its virtual displays and input devices,
 	// so they take turns.
-	holds := ""
+	holds, interrupts := "", ""
 	if lane.VirtualDisplay > 0 || lane.Runtime != "" {
 		holds = testSeat
 	}
+	if lane.OwnSeat {
+		holds, interrupts = ownSeat, "the display and input of this machine's own seat"
+	}
 	return task.Task{
 		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware,
-		Holds: holds, Needs: needs, Recipe: recipe, Outputs: outputs, Tools: append(build.tools(), lane.Tools...),
+		Holds: holds, Interrupts: interrupts, Needs: needs, Recipe: recipe, Outputs: outputs,
+		Tools: append(build.tools(), lane.Tools...),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
@@ -185,6 +196,10 @@ func (lane Lane) Task() task.Task {
 			}
 			selection, err := json.Marshal(lane.selection(env))
 			arguments := []string{string(selection), fmt.Sprintf("measure=%t render-node=%t virtual-display=%d", lane.Measure, lane.RenderNode, lane.VirtualDisplay)}
+			if lane.OwnSeat {
+				// An attended run also runs the checks that ask the user to act.
+				arguments = append(arguments, fmt.Sprintf("own-seat attended=%t", env.Attended))
+			}
 			return identity.Inputs{Arguments: arguments, Sources: sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -210,8 +225,21 @@ func (lane Lane) Task() task.Task {
 				if err := archive.Extract(archived, prefix); err != nil {
 					return nil, err
 				}
-				variables = append(variables, "NUCLEUS_TEST_SESSION_RUNTIME="+prefix,
-					"NUCLEUS_TEST_SEAT="+testSeat, "LIBSEAT_BACKEND=noop")
+				variables = append(variables, "NUCLEUS_TEST_SESSION_RUNTIME="+prefix)
+				if lane.OwnSeat {
+					restore, err := holdOwnSeat(ctx)
+					if err != nil {
+						return nil, fmt.Errorf("%s: %w", lane.Name, err)
+					}
+					defer restore()
+					variables = append(variables, "NUCLEUS_TEST_SESSION_TIER=seat")
+					if env.Attended {
+						variables = append(variables, "NUCLEUS_TEST_ATTENDED=1")
+					}
+				} else {
+					variables = append(variables, "NUCLEUS_TEST_SESSION_TIER=kms",
+						"NUCLEUS_TEST_SEAT="+testSeat, "LIBSEAT_BACKEND=noop")
+				}
 			}
 			if lane.VirtualDisplay > 0 {
 				card, remove, err := virtualDisplay(ctx, lane.VirtualDisplay)
@@ -356,6 +384,29 @@ func (lane Lane) variables(ctx context.Context, env *task.Env, chain toolchain) 
 // testSeat is the seat tools/session-testing assigns virtual displays and
 // test input devices to.
 const testSeat = "seat-nucleus-test"
+
+// ownSeat is what an OwnSeat lane holds: the machine's own seat.
+const ownSeat = "seat0"
+
+// holdOwnSeat records seat0's active session before an OwnSeat lane runs.
+// The returned function stops every test session unit still running and
+// activates that session again, so a lane whose test died mid-session
+// still hands the display back.
+func holdOwnSeat(ctx context.Context) (func(), error) {
+	output, err := exec.CommandContext(ctx, "loginctl", "show-seat", ownSeat, "--property=ActiveSession", "--value").Output()
+	if err != nil {
+		return nil, fmt.Errorf("read %s's active session: %w", ownSeat, err)
+	}
+	previous := strings.TrimSpace(string(output))
+	return func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(ctx, "systemctl", "--no-ask-password", "stop", "nucleus-test-session@*.service").Run()
+		if previous != "" {
+			_ = exec.CommandContext(ctx, "loginctl", "activate", previous).Run()
+		}
+	}, nil
+}
 
 // testSeatStamp is where tools/session-testing/install records the
 // sha256sum lines of the sources it installed.

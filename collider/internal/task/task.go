@@ -47,6 +47,11 @@ type Task struct {
 	// same resource take turns. It is scheduling, not identity, so it
 	// enters no key.
 	Holds string
+	// Interrupts names what of the user's the task takes over while it runs,
+	// such as the display and input of the machine's own seat. A pattern
+	// never selects it, only its exact name, and it runs only once the user
+	// confirms.
+	Interrupts string
 }
 
 // Env is what the planner gives a task while it resolves and runs.
@@ -67,6 +72,10 @@ type Env struct {
 	// Test narrows what test tasks run. Only test tasks read it, so it
 	// enters only their keys.
 	Test TestSelection
+	// Attended says the user confirmed an interrupting task at the terminal,
+	// so is at the machine to act on a test's request. Only interrupting
+	// tasks read it.
+	Attended bool
 }
 
 // TestSelection is the filter a test run applies, in the test tool's own

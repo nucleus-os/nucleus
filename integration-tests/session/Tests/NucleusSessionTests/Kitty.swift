@@ -29,30 +29,33 @@ enum Kitty {
     }
 
     /// Start kitty in `session` with window title `title`, running `command`
-    /// (a shell that waits, by default), with kitty's `options` added.
+    /// (a shell that waits, by default), with kitty's `options` added, in
+    /// kitty's `startAs` state (`fullscreen`, `maximized`) when given.
     static func launch(
         in session: TestSession, title: String, command: [String] = ["sh", "-c", "sleep 600"],
-        options: [String] = []
+        options: [String] = [], startAs: String? = nil, debugRendering: Bool = false
     ) throws -> TestClient {
         try #require(
             FileManager.default.isExecutableFile(atPath: executable), "the role installs kitty")
         let color = body.description
         let bar = tabBar.description
-        return try session.launch(
-            executable,
-            arguments: [
-                "--title", title, "--class", title,
-                "-o", "linux_display_server=wayland",
-                "-o", "background=\(color)", "-o", "foreground=\(color)",
-                "-o", "cursor=\(color)", "-o", "cursor_text_color=\(color)",
-                "-o", "window_padding_width=0", "-o", "confirm_os_window_close=0",
-                "-o", "update_check_interval=0", "-o", "allow_remote_control=no",
-                "-o", "tab_bar_edge=bottom", "-o", "tab_bar_min_tabs=1",
-                "-o", "tab_bar_margin_height=0 0", "-o", "tab_bar_background=\(bar)",
-                "-o", "tab_bar_margin_color=\(bar)",
-                "-o", "active_tab_background=\(bar)", "-o", "active_tab_foreground=\(bar)",
-                "-o", "inactive_tab_background=\(bar)", "-o", "inactive_tab_foreground=\(bar)",
-                "-o", "background_opacity=1",
-            ] + options.flatMap { ["-o", $0] } + ["--"] + command)
+        var arguments: [String] = [
+            "--title", title, "--class", title,
+            "-o", "linux_display_server=wayland",
+            "-o", "background=\(color)", "-o", "foreground=\(color)",
+            "-o", "cursor=\(color)", "-o", "cursor_text_color=\(color)",
+            "-o", "window_padding_width=0", "-o", "confirm_os_window_close=0",
+            "-o", "update_check_interval=0", "-o", "allow_remote_control=no",
+            "-o", "tab_bar_edge=bottom", "-o", "tab_bar_min_tabs=1",
+            "-o", "tab_bar_margin_height=0 0", "-o", "tab_bar_background=\(bar)",
+            "-o", "tab_bar_margin_color=\(bar)",
+            "-o", "active_tab_background=\(bar)", "-o", "active_tab_foreground=\(bar)",
+            "-o", "inactive_tab_background=\(bar)", "-o", "inactive_tab_foreground=\(bar)",
+            "-o", "background_opacity=1",
+        ]
+        arguments += options.flatMap { ["-o", $0] }
+        if let startAs { arguments += ["--start-as", startAs] }
+        if debugRendering { arguments.append("--debug-rendering") }
+        return try session.launch(executable, arguments: arguments + ["--"] + command)
     }
 }

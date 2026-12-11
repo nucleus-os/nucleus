@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Install, as root, what Nucleus session tests need on a developer machine:
 # vkms loaded with no default device, the test seat's udev rule, the vkms
-# device helper and its unit templates, and the polkit rule that lets USER
-# start and stop those templates.
+# device helper and its unit templates, the seat-tier session unit template
+# and its launcher, and the polkit rule that lets USER start and stop those
+# templates.
 set -euo pipefail
 
 user=${1:?usage: install USER}
@@ -20,6 +21,8 @@ udevadm control --reload
 install -D -m 755 "$here/nucleus-vkms-device" /usr/local/libexec/nucleus-vkms-device
 install -m 644 "$here/nucleus-vkms@.service" /etc/systemd/system/nucleus-vkms@.service
 install -m 644 "$here/nucleus-vkms-unplug@.service" /etc/systemd/system/nucleus-vkms-unplug@.service
+install -m 755 "$here/nucleus-test-session" /usr/local/libexec/nucleus-test-session
+sed "s/@USER@/$user/g" "$here/nucleus-test-session@.service" > /etc/systemd/system/nucleus-test-session@.service
 systemctl daemon-reload
 
 mkdir -p /etc/polkit-1/rules.d

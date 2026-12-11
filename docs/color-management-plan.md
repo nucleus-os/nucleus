@@ -452,8 +452,9 @@ setting:
 
 Gate: an HDR10 EDID fixture enables HDR; reference white and peak values land
 on the expected PQ code values in a readback; SDR content at reference white
-matches its SDR-mode appearance through the documented mapping; and a DRM
-session capture on HDR hardware shows the infoframe and the panel in HDR.
+matches its SDR-mode appearance through the documented mapping; and the
+`session-seat` suite, on an HDR10 panel, reads the connector's HDR output
+metadata and colorspace back from the kernel and shows the panel in HDR.
 `NucleusCompositor*` lanes and `gpu-drm`.
 
 ## Phase 8 — Per-plane KMS color pipeline

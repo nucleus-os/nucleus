@@ -24,6 +24,17 @@ private enum SupervisorFailure: Error, CustomStringConvertible {
     case busExited
     case interrupted(Int32)
 
+    /// Whether the shell failed while starting: it exited, or closed or
+    /// garbled its readiness channel.
+    var isShellStartFailure: Bool {
+        switch self {
+        case .childExited(.shell, _), .readinessClosed(.shell), .invalidReadiness(.shell):
+            true
+        default:
+            false
+        }
+    }
+
     var description: String {
         switch self {
         case .usage(let message): message
@@ -115,6 +126,15 @@ private final class SupervisedChild {
         return exitStatus
     }
 
+    /// The child's exit status once it exits within `milliseconds`, or nil
+    /// while it still runs.
+    func awaitExit(withinMilliseconds milliseconds: Int32) -> Int32? {
+        if let status = reap() { return status }
+        var poll = pollfd(fd: exitDescriptor, events: Int16(POLLIN), revents: 0)
+        _ = unsafe Glibc.poll(&poll, 1, milliseconds)
+        return reap()
+    }
+
     /// Block until the child exits, after it was killed.
     func reapBlocking() {
         guard exitStatus == nil else { return }
@@ -172,6 +192,10 @@ package final class SessionSupervisor {
     /// A shell or compositor that exits again within this long of its last
     /// relaunch ends the session rather than relaunching in a loop.
     private static let relaunchWindowNanoseconds: UInt64 = 10_000_000_000
+    /// How long a shell's failure waits for the compositor's exit it may be a
+    /// consequence of: the compositor closes the shell's connections as it
+    /// exits, a moment before the kernel reports the exit.
+    private static let consequenceGraceMilliseconds: Int32 = 250
     /// How long a shell that lost its compositor waits on the compositor's
     /// exit before the supervisor treats the shell's exit as its own.
     private static let compositorLostGraceNanoseconds: UInt64 = 5_000_000_000
@@ -409,6 +433,20 @@ package final class SessionSupervisor {
                     }
                     children = [compositor, shell]
                     exit = try await waitForSessionExit(children)
+                } catch let failure as SupervisorFailure where failure.isShellStartFailure {
+                    // A shell starting against a compositor that exits fails
+                    // because of it, often before the supervisor hears of the
+                    // compositor's exit: that exit is the one the relaunch
+                    // policy judges.
+                    if let status = compositor.awaitExit(
+                        withinMilliseconds: Self.consequenceGraceMilliseconds)
+                    {
+                        exit = UnexpectedSessionExit(role: .compositor, status: status)
+                    } else if case .childExited(_, let status) = failure {
+                        exit = UnexpectedSessionExit(role: .shell, status: status)
+                    } else {
+                        throw failure
+                    }
                 } catch SupervisorFailure.childExited(let role, let status)
                     where role == .compositor || role == .shell
                 {

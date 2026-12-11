@@ -328,26 +328,49 @@ fails without either.
 
 ## Phase 6: The seat tier
 
-`collider test session-seat.linux-x86_64` runs the KMS suites that make sense
-on real hardware against the machine's own connectors and `seat0`. It also
-runs the checks vkms cannot model:
-- direct scanout of a fullscreen client;
-- VRR pacing;
-- an HDR link's metadata;
-- a VT switch away and back;
-- hotplug of a physical connector, where the user unplugs one on request.
+`collider test session-seat.linux-x86_64` runs a session on the machine's
+own GPU, connectors, and `seat0`, from a VT with a logind session, as a user
+logging in at a VT would.
 
-- **Starting:** a session needs a VT and a logind session. Setup installs a
-  `nucleus-test-session@.service` system unit with `PAMName=login` and
-  `TTYPath=/dev/tty%i`, and a polkit rule letting the user start and stop
-  that template only. The lane starts it on a free VT, switches to it, runs,
-  stops it, and switches back.
-- **Opt-in:** the lane takes over the display while it runs, so it never runs
-  as part of a sweep. Collider runs it only when named, and only after
-  confirming the user's desktop can be interrupted.
-- **What it replaces:** it takes over the seat-only items of
-  [Ubuntu developer machine checks](ubuntu-developer-machine-checks.md),
-  which then retire.
+- **Starting:** setup installs a `nucleus-test-session@.service` system
+  template with `PAMName=login` and `TTYPath=/dev/tty%i`, running as the
+  user. Its launcher runs the session the harness wrote for that VT, from a
+  directory the user owns and only the user can write. The polkit rule lets
+  the user start and stop that template only. The harness picks a VT no
+  session holds, starts the unit, activates its logind session, creates the
+  input devices once the session is active, and on the way out removes them,
+  stops the unit, and activates the session that was active before. Collider
+  does the last two again after the lane, so a test that dies leaves the
+  user's desktop in front.
+- **Input:** uinput devices named `nucleus-seat-test-*`, which the test
+  seat's rule leaves on `seat0`. They exist only while the test session is
+  active, so the desktop's libinput, suspended while its session is
+  inactive, never reads them.
+- **Opt-in:** the lane takes over the display while it runs. Collider never
+  matches it with a pattern, only by its exact name, and runs it only after
+  the user confirms at the terminal or passes `--interrupt-desktop`. A run
+  confirmed at the terminal is attended, which the hotplug check needs.
+- **Suites:** the motion, input, and supervision suites run on real
+  hardware, each check that needs a writeback skipped where the GPU has no
+  writeback connector. The seat suite adds what vkms cannot model:
+  - a VT switch away and back: the session stops presenting while away,
+    presents again on return, and the key window keeps its focus;
+  - each output's attach line names its scanout format and each slot's
+    modifier, chosen from the primary plane and the render-target table;
+  - a fullscreen kitty allocates from its surface's scanout tranche and
+    scans out directly, and its output reports it;
+  - on a VRR-capable connector, a fullscreen client presenting below the
+    panel's maximum rate is presented at its own cadence;
+  - attended only: hotplug of a physical connector the user unplugs and
+    plugs back in on request, shown as a notification in the session.
+- **Into the KMS tier:** the developer machine checks that need no real
+  display move to the KMS suites: the session's process tree under the
+  supervisor, `nucleus session --validate` launched by the session, the
+  isolated session bus against a parent-bus singleton, and the shell's
+  surfaces idle once settled and responsive on one output while another
+  switches workspaces.
+- **HDR:** an HDR link's metadata joins the seat suite with the
+  [color management plan](color-management-plan.md)'s Phase 7, as its gate.
 
 Gate: the seat suites pass from this workstation's VT, and the developer
 machine checks document is removed with its remaining items covered.

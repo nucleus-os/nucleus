@@ -213,7 +213,8 @@ final class RouterXwaylandDriver {
         // The same layout transaction as a Wayland window's: it is ready at the
         // X client's first commit at the new size.
         if window.mapped {
-            let content = window.contentRect(forFrameRect: plan.targetRect)
+            let content = window.contentRect(
+                forFrameRect: plan.targetRect, fullscreen: plan.activeFullscreen)
             windowDriver.recordTransaction(
                 window: window, target: plan.targetRect,
                 animated: plan.shouldPresent && plan.animates,

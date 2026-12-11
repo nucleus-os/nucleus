@@ -180,6 +180,7 @@ private func describe(_ output: ControlOutput) -> String {
         line += "\n\tmodes: " + output.modes.map(describe).joined(separator: ", ")
     }
     if let error = output.modeError { line += "\n\tmode error: \(error)" }
+    if output.adaptiveSyncCapable { line += "\n\tadaptive sync: capable" }
     if !output.color.isEmpty { line += "\n\tcolor: \(output.color)" }
     if let error = output.colorProfileError { line += "\n\tcolor profile error: \(error)" }
     return line

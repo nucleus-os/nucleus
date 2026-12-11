@@ -150,6 +150,8 @@ extension SessionTests {
         private static func expectCursor(
             in session: TestSession, output: OutputID, at point: (x: Double, y: Double)
         ) throws {
+            // Only vkms gives the display's own writeback of what it scanned.
+            guard TestSession.tier == .kms else { return }
             let composited = try session.capture(output, source: .composited)
             let scanned = try session.capture(output, source: .writeback)
             var minX = Int.max

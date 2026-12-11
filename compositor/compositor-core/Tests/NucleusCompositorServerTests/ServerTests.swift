@@ -540,6 +540,19 @@ final class RecordingSelectionObserver: DataSelectionObserver {
     back.level = -10
     #expect(server.isOccludedByFullscreen(back))
 
+    // Shell panels on the output are covered in every layer below the
+    // overlay, though they stack above application windows; the overlay
+    // stays above the fullscreen window.
+    let panelID = try server.windowCreate(source: .layerShell)
+    server.windowSetMapped(id: panelID, mapped: true)
+    server.windowNoteSurfaceOutput(id: panelID, outputID: 1)
+    let panel = server.window(id: panelID)!
+    panel.level = 100
+    #expect(server.isOccludedByFullscreen(panel))
+    #expect(server.fullscreenOccludedWindowIDs().contains(panelID))
+    panel.level = Window.layerShellOverlayLevel
+    #expect(!server.isOccludedByFullscreen(panel))
+
     // A minimized fullscreen window is not an owner; nothing is occluded.
     owner.minimized = true
     #expect(server.fullscreenOwner(onOutput: 1) == nil)

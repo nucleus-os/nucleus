@@ -80,7 +80,7 @@ extension SessionTests {
                 let shown = try contentRect(
                     try session.capture(output, source: .composited), label: "before minimize")
 
-                try await animation(session, output: output, label: "minimize") {
+                try await session.expectPacing(output: output, label: "minimize") {
                     try session.perform(.minimizeWindow)
                 }
                 let minimized = try await session.awaitWindow { $0.id == window.id }
@@ -89,7 +89,7 @@ extension SessionTests {
                     try session.capture(output, source: .composited), label: "minimized")
                 #expect(hidden == nil, "kitty still shows at \(hidden.map { "\($0)" } ?? "")")
 
-                try await animation(session, output: output, label: "restore") {
+                try await session.expectPacing(output: output, label: "restore") {
                     guard case .completed = try session.client.send(.activateWindow(window.id))
                     else { throw TestSessionFailure("activating kitty was refused") }
                 }
@@ -106,7 +106,7 @@ extension SessionTests {
             try await TestSession.run { session in
                 let window = try await Self.openKitty(in: session)
                 let output = try #require(window.output)
-                try await animation(session, output: output, label: "close") {
+                try await session.expectPacing(output: output, label: "close") {
                     try session.perform(.closeWindow)
                 }
                 #expect(try session.windows().allSatisfy { $0.id != window.id })
@@ -134,7 +134,7 @@ extension SessionTests {
                 try await Task.sleep(for: .milliseconds(50))
 
                 let dx: Int32 = 60
-                try await animation(session, output: output, label: "drag mid-slide") {
+                try await session.expectPacing(output: output, label: "drag mid-slide") {
                     let recorder = TestEventRecorder(session.client)
                     try await recorder.awaitWatching()
                     try session.perform(.tile(.bottom))
@@ -185,7 +185,7 @@ extension SessionTests {
             to direction: TileDirection, during: () throws -> Void
         ) async throws -> ControlWindow {
             let label = "tile \(direction.rawValue)"
-            let missedBefore = try missedDeadlines(session, output)
+            let missedBefore = try session.missedDeadlines(output)
             let recorder = TestEventRecorder(session.client)
             try await recorder.awaitWatching()
             try session.perform(.tile(direction))
@@ -212,39 +212,7 @@ extension SessionTests {
                 return presentation
             }
             let presented = presentationsDuringMotion.map(\.presentationNanoseconds).sorted()
-            // Each event at its presentation, from the motion's first frame;
-            // a frame also with its deadline on the same scale, how late its
-            // composition started after it, and how long it took, in
-            // milliseconds.
-            let timeline = events.map { event -> String in
-                guard let presentation = event.presentation else {
-                    return "\(event.kind.rawValue)@-"
-                }
-                let ms = { (from: UInt64, to: UInt64) in
-                    String(format: "%.1f", (Double(to) - Double(from)) / 1e6)
-                }
-                var text =
-                    "\(event.kind.rawValue)@\(ms(startedAt, presentation.presentationNanoseconds))"
-                if let composition = presentation.composition {
-                    text += "[due \(ms(startedAt, composition.scheduledNanoseconds))"
-                    text +=
-                        " late \(ms(composition.scheduledNanoseconds, composition.startNanoseconds))"
-                    if composition.compiledPipelines > 0 {
-                        text += " compiled \(composition.compiledPipelines)"
-                    }
-                    if let scene = composition.sceneNanoseconds {
-                        text += " scene \(ms(composition.startNanoseconds, scene))"
-                        if let commit = composition.commitNanoseconds {
-                            text += " render \(ms(scene, commit))"
-                            if let ready = composition.readyNanoseconds, ready > commit {
-                                text += " gpu \(ms(commit, ready))"
-                            }
-                        }
-                    }
-                    text += "]"
-                }
-                return text
-            }.joined(separator: " ")
+            let timeline = SessionTests.timeline(events, from: startedAt)
             #expect(
                 presented.count >= 2,
                 "\(label): frames during the motion: \(presented.count); \(timeline)")
@@ -261,7 +229,7 @@ extension SessionTests {
                 longest <= refresh * 5 / 2 && skips <= 1,
                 "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames; \(timeline)"
             )
-            let missed = try missedDeadlines(session, output) - missedBefore
+            let missed = try session.missedDeadlines(output) - missedBefore
             #expect(missed <= 1, "\(label): \(missed) missed deadlines; \(timeline)")
             let compiled = presentationsDuringMotion.reduce(0) {
                 $0 + ($1.composition?.compiledPipelines ?? 0)
@@ -270,56 +238,6 @@ extension SessionTests {
                 compiled == 0,
                 "\(label): frames waited on \(compiled) pipeline compiles; \(timeline)")
             return try await session.awaitWindow { $0.id == window.id && !$0.animating }
-        }
-
-        /// Run `trigger`, then check the animation it starts on `output`: from
-        /// the first frame after it until the output goes quiet, the output
-        /// presented at every refresh but at most one, missed at most one
-        /// deadline, and waited on no pipeline compile.
-        private func animation(
-            _ session: TestSession, output: OutputID, label: String,
-            trigger: () async throws -> Void
-        ) async throws {
-            let missedBefore = try missedDeadlines(session, output)
-            let refresh = try #require(
-                try session.frames().first { $0.output == output }?.refreshNanoseconds)
-            let recorder = TestEventRecorder(session.client)
-            try await recorder.awaitWatching()
-            try await trigger()
-            // Quiet: no frame for ten refreshes.
-            let quiet = Double(refresh) * 10 / 1e9
-            let deadline = Date().addingTimeInterval(5)
-            var lastCount = -1
-            var lastChange = Date()
-            while Date() < deadline {
-                let count = recorder.events.filter {
-                    $0.kind == .framePresented && $0.output == output
-                }.count
-                if count != lastCount {
-                    lastCount = count
-                    lastChange = Date()
-                } else if count > 0, Date().timeIntervalSince(lastChange) > quiet {
-                    break
-                }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-            let presentations = recorder.stop().compactMap { event -> ControlPresentation? in
-                guard event.kind == .framePresented, event.output == output else { return nil }
-                return event.presentation
-            }
-            let presented = presentations.map(\.presentationNanoseconds).sorted()
-            #expect(presented.count >= 6, "\(label): \(presented.count) frames")
-            let gaps = zip(presented.dropFirst(), presented).map { $0 - $1 }
-            let longest = gaps.max() ?? 0
-            let skips = gaps.filter { $0 > refresh * 3 / 2 }.count
-            #expect(
-                longest <= refresh * 5 / 2 && skips <= 1,
-                "\(label): the output skipped refreshes \(skips) times, longest gap \(longest / 1_000) µs at a \(refresh / 1_000) µs refresh over \(presented.count) frames"
-            )
-            let missed = try missedDeadlines(session, output) - missedBefore
-            #expect(missed <= 1, "\(label): \(missed) missed deadlines")
-            let compiled = presentations.reduce(0) { $0 + ($1.composition?.compiledPipelines ?? 0) }
-            #expect(compiled == 0, "\(label): frames waited on \(compiled) pipeline compiles")
         }
 
         /// The window's first motion in `events`: its start, and the settle
@@ -336,10 +254,6 @@ extension SessionTests {
                 $0.kind == .motionSettled && $0.window?.id == window.id
             }
             return (events[start], settled)
-        }
-
-        private func missedDeadlines(_ session: TestSession, _ output: OutputID) throws -> UInt64 {
-            try #require(try session.frames().first { $0.output == output }?.missedDeadlines)
         }
 
         /// Where kitty's content is in `capture`: every pixel that is its body

@@ -221,7 +221,8 @@ extension CompositorRuntime {
                 mode: ControlOutputMode(state.mode),
                 customMode: state.customMode,
                 modes: state.modes.map(ControlOutputMode.init),
-                modeError: desktop.outputs.modeFailure(of: state.id)?.description)
+                modeError: desktop.outputs.modeFailure(of: state.id)?.description,
+                adaptiveSyncCapable: state.adaptiveSyncCapable)
         }
     }
 

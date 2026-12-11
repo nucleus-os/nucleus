@@ -14,35 +14,71 @@ package struct TestSessionFailure: Error, CustomStringConvertible {
     }
 }
 
-/// A Nucleus session as it ships, on the test seat: `nucleus session` from
-/// the runtime `collider run` assembles, displaying on a vkms device built for
-/// it, rendering on the GPU's render node, and reading a uinput keyboard and
-/// pointer, all assigned to the test seat so the desktop on `seat0` never sees
-/// them. A test drives it through those devices and observes it through its
-/// control socket.
+/// Where a test session runs, as the lane names it in
+/// `NUCLEUS_TEST_SESSION_TIER`.
+package enum TestSessionTier: String, Sendable {
+    /// vkms displays and uinput devices on the test seat, which the desktop
+    /// on `seat0` never sees.
+    case kms
+    /// This machine's own GPU, connectors, and `seat0`, from a VT with a
+    /// logind session, while the user's desktop waits on its own VT.
+    case seat
+}
+
+/// A Nucleus session as it ships: `nucleus session` from the runtime
+/// `collider run` assembles, rendering on the GPU's render node and reading a
+/// uinput keyboard and pointer. A test drives it through those devices and
+/// observes it through its control socket.
+///
+/// In the KMS tier it displays on a vkms device built for it, and it and its
+/// devices belong to the test seat. In the seat tier it runs from a free VT
+/// through `nucleus-test-session@.service`, with a logind session on `seat0`,
+/// displaying on the machine's own connectors; its devices exist only while
+/// it is the seat's active session.
 ///
 /// ``run(connectors:_:)`` starts one, runs the test's body, and stops it,
 /// whether the body returned or threw; a failure prints the session's log.
 @MainActor
 package final class TestSession {
-    /// The seat the session and its devices belong to.
-    package static let seat = "seat-nucleus-test"
+    /// The test seat, which the KMS tier's session and devices belong to.
+    nonisolated package static let seat = "seat-nucleus-test"
+
+    /// The tier the lane runs.
+    nonisolated package static var tier: TestSessionTier {
+        TestSessionTier(
+            rawValue: ProcessInfo.processInfo.environment["NUCLEUS_TEST_SESSION_TIER"] ?? "")
+            ?? .kms
+    }
+
+    /// Whether the user confirmed the run at the machine and can act on a
+    /// test's request, such as unplugging a display.
+    nonisolated package static var attended: Bool {
+        ProcessInfo.processInfo.environment["NUCLEUS_TEST_ATTENDED"] == "1"
+    }
 
     /// The session's keyboard and pointer.
-    package let keyboard: TestSeatInputDevice
-    package let pointer: TestSeatInputDevice
+    package private(set) var keyboard: TestSeatInputDevice
+    package private(set) var pointer: TestSeatInputDevice
     /// The session's control socket.
     package let client: ControlClient
-    /// The vkms device's primary node, which the session displays on.
-    package let displayNode: String
+    /// The vkms device's primary node, which a KMS-tier session displays on.
+    package let displayNode: String?
 
     private let runtime: String
     private let connectors: Int
     private let directory: URL
     private let sessionID: String
-    private let process: TestProcess
+    private let supervisor: Supervisor
     private var stopped = false
     private(set) var clients: [TestClient] = []
+
+    /// How the harness runs the session's supervisor.
+    private enum Supervisor {
+        /// A child of the test process.
+        case child(TestProcess)
+        /// The main process of a test session unit on a VT.
+        case unit(OwnSeatSession)
+    }
 
     /// Start a session on a vkms device with `connectors` connectors (1 to
     /// 4), run `body` with it, and stop it. The device and the input devices
@@ -63,9 +99,9 @@ package final class TestSession {
         } catch {
             print(session.log)
             for client in session.clients { print(client.report) }
-            print(
-                "--- holders of \(session.displayNode): \(Self.holders(of: session.displayNode)) ---"
-            )
+            if let node = session.displayNode {
+                print("--- holders of \(node): \(Self.holders(of: node)) ---")
+            }
             print(
                 "--- frames at the failure ---\n\((try? session.client.send(.frames)).map { "\($0)" } ?? "<unanswered>")"
             )
@@ -86,21 +122,14 @@ package final class TestSession {
         else {
             throw TestSessionFailure(
                 "NUCLEUS_TEST_SESSION_RUNTIME and NUCLEUS_TEST_DRM_RENDER_NODE are not set; "
-                    + "session tests run in Collider's session-kms lane")
+                    + "session tests run in Collider's session-kms and session-seat lanes")
+        }
+        let tier = Self.tier
+        if tier == .seat, connectors != 1 {
+            throw TestSessionFailure("the seat tier runs on the machine's own connectors")
         }
         self.runtime = runtime
         self.connectors = connectors
-        // The session finds the keyboard and pointer when it starts, as it
-        // finds devices present at login.
-        displayNode = try await Self.startVirtualDisplay(connectors: connectors)
-        guard let keyboard = TestSeatInputDevice.keyboard(keys: Array(1...248)),
-            let pointer = TestSeatInputDevice.pointer()
-        else {
-            try? await Self.stopVirtualDisplay(connectors: connectors)
-            throw TestSessionFailure("uinput made no keyboard or pointer")
-        }
-        self.keyboard = keyboard
-        self.pointer = pointer
 
         sessionID = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
         directory = FileManager.default.temporaryDirectory
@@ -123,33 +152,95 @@ package final class TestSession {
         // reaches the session and captures have a known background.
         let wallpaper = directory.appendingPathComponent("wallpaper.bmp")
         try Self.solidBitmap(Self.wallpaperColor).write(to: wallpaper)
-        let arguments = [
+        var arguments = [
             "session", "--status-file", directory.appendingPathComponent("status").path,
             "--wallpaper", wallpaper.path,
-            "--display-device", displayNode, "--render-device", renderNode, "--seat", Self.seat,
-            "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
         ]
         var variables = environment
         variables["XDG_RUNTIME_DIR"] = directory.path
         variables["HOME"] = directory.appendingPathComponent("home").path
         variables["NUCLEUS_SESSION_STATE_ROOT"] = directory.appendingPathComponent("state").path
         variables["NUCLEUS_SESSION_ID"] = sessionID
-        variables["LIBSEAT_BACKEND"] = "noop"
         for name in [
             "WAYLAND_DISPLAY", "DISPLAY", "NUCLEUS_SESSION_RUNTIME_DIR", "NUCLEUS_CONTROL_SOCKET",
         ] {
             variables[name] = nil
         }
-        process = try TestProcess(
-            executable: runtime + "/bin/nucleus", arguments: arguments, environment: variables,
-            log: directory.appendingPathComponent("session.log"))
+
+        switch tier {
+        case .kms:
+            // The session finds the keyboard and pointer when it starts, as it
+            // finds devices present at login: a sandboxed lane hears no udev
+            // announcement of a device added later.
+            let displayNode = try await Self.startVirtualDisplay(connectors: connectors)
+            guard let keyboard = TestSeatInputDevice.keyboard(),
+                let pointer = TestSeatInputDevice.pointer()
+            else {
+                try? await Self.stopVirtualDisplay(connectors: connectors)
+                throw TestSessionFailure("uinput made no keyboard or pointer")
+            }
+            self.displayNode = displayNode
+            self.keyboard = keyboard
+            self.pointer = pointer
+            // vkms renders nothing: the lane's GPU renders for it.
+            arguments += [
+                "--display-device", displayNode, "--render-device", renderNode, "--seat", Self.seat,
+            ]
+            variables["LIBSEAT_BACKEND"] = "noop"
+            arguments += [
+                "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
+            ]
+            supervisor = .child(
+                try TestProcess(
+                    executable: runtime + "/bin/nucleus", arguments: arguments,
+                    environment: variables,
+                    log: directory.appendingPathComponent("session.log")))
+        case .seat:
+            arguments += [
+                "--startup-timeout-seconds", "60", "--", runtime + "/bin/NucleusCompositor",
+            ]
+            let own = try await OwnSeatSession.start(
+                executable: runtime + "/bin/nucleus", arguments: arguments,
+                environment: variables, log: directory.appendingPathComponent("session.log"))
+            // The devices exist only while the session is the seat's active
+            // one, so the desktop waiting on its VT never reads them.
+            guard
+                let keyboard = TestSeatInputDevice.keyboard(onOwnSeat: true),
+                let pointer = TestSeatInputDevice.pointer(onOwnSeat: true)
+            else {
+                _ = await own.stop()
+                throw TestSessionFailure("uinput made no keyboard or pointer")
+            }
+            displayNode = nil
+            self.keyboard = keyboard
+            self.pointer = pointer
+            supervisor = .unit(own)
+        }
         do {
             try await awaitMilestone("shellReady", timeoutSeconds: 90, failingOnExit: true)
+            if case .unit = supervisor { try await awaitInputDevices() }
         } catch {
             print(self.log)
             try? await stop()
             throw error
         }
+    }
+
+    /// Wait until the compositor added the session's keyboard and pointer,
+    /// which it hears of from udev in the seat tier.
+    private func awaitInputDevices() async throws {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            let text =
+                (try? String(
+                    contentsOf: directory.appendingPathComponent("session.log"), encoding: .utf8))
+                ?? ""
+            if text.contains("added \(keyboard.name) "), text.contains("added \(pointer.name) ") {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw TestSessionFailure("the compositor did not add \(keyboard.name) and \(pointer.name)")
     }
 
     /// The session's log so far: the supervisor's, the compositor's, and the
@@ -178,7 +269,7 @@ package final class TestSession {
         let deadline = Date().addingTimeInterval(timeoutSeconds)
         while Date() < deadline {
             if milestone == wanted { return }
-            if failingOnExit, milestone == "failed" || !process.isRunning {
+            if failingOnExit, milestone == "failed" || !isRunning {
                 throw TestSessionFailure(
                     "the session stopped before \(wanted): milestone \(milestone ?? "none")")
             }
@@ -188,27 +279,37 @@ package final class TestSession {
     }
 
     /// Stop the session and remove its devices, then check that nothing of
-    /// it remains: no process, no vkms device, no uinput device.
+    /// it remains: no process, no vkms device, no uinput device. A seat-tier
+    /// session hands the seat back to the session that was active before.
     package func stop() async throws {
         guard !stopped else { return }
         stopped = true
         for client in clients { await client.terminate() }
         clients.removeAll()
         var problems: [String] = []
-        process.send(SIGTERM)
-        if !(await process.wait(seconds: 20)) {
-            problems.append("the supervisor ignored SIGTERM for 20 s")
-            await process.stop(grace: 0)
+        keyboard.remove()
+        pointer.remove()
+        switch supervisor {
+        case .child(let process):
+            process.send(SIGTERM)
+            if !(await process.wait(seconds: 20)) {
+                problems.append("the supervisor ignored SIGTERM for 20 s")
+                await process.stop(grace: 0)
+            }
+        case .unit(let own):
+            problems += await own.stop()
         }
         let survivors = Self.processes(ofSession: sessionID)
         if !survivors.isEmpty {
             problems.append("session processes outlived it: \(survivors)")
             for survivor in survivors { kill(survivor, SIGKILL) }
         }
-        do {
-            try await Self.stopVirtualDisplay(connectors: connectors)
-        } catch {
-            problems.append("\(error)")
+        if case .child = supervisor {
+            do {
+                try await Self.stopVirtualDisplay(connectors: connectors)
+            } catch {
+                problems.append("\(error)")
+            }
         }
         // The session's log outlives it, for a test that failed after the
         // session itself stopped cleanly.
@@ -242,6 +343,9 @@ package final class TestSession {
     }
 
     // MARK: Clients and observation
+
+    /// The runtime the session runs from, whose `bin` holds `nucleus`.
+    package var runtimePrefix: String { runtime }
 
     /// The session's runtime directory, where its Wayland socket is.
     package var runtimeDirectory: String {
@@ -330,6 +434,10 @@ package final class TestSession {
         }
     }
 
+    /// Every process carrying the session's ID: the supervisor, its
+    /// children, and what they started.
+    package var sessionProcesses: [pid_t] { Self.processes(ofSession: sessionID) }
+
     /// The process ID of the session's `role` (`NucleusCompositor`,
     /// `NucleusShell`), from the processes carrying its session ID.
     package func processID(of executable: String) -> pid_t? {
@@ -355,7 +463,67 @@ package final class TestSession {
     }
 
     /// Whether the supervisor is still running.
-    package var isRunning: Bool { process.isRunning }
+    package var isRunning: Bool {
+        switch supervisor {
+        case .child(let process): process.isRunning
+        case .unit(let own): own.isRunning
+        }
+    }
+
+    // MARK: The machine's own seat
+
+    /// Hand the seat back to the session that was active before this one, as
+    /// switching VTs away does, after removing the session's input devices.
+    /// Seat tier only.
+    package func switchAway() async throws {
+        guard case .unit(let own) = supervisor else {
+            throw TestSessionFailure("only a seat-tier session switches VTs")
+        }
+        keyboard.remove()
+        pointer.remove()
+        try await OwnSeatSession.activate(own.previousSession)
+    }
+
+    /// Make the session the seat's active one again, as switching back to its
+    /// VT does, and give it a new keyboard and pointer. Seat tier only.
+    package func switchBack() async throws {
+        guard case .unit(let own) = supervisor else {
+            throw TestSessionFailure("only a seat-tier session switches VTs")
+        }
+        let log = directory.appendingPathComponent("session.log")
+        let logged = { (try? String(contentsOf: log, encoding: .utf8)) ?? "" }
+        let start = Date()
+        let offset = logged().utf8.count
+        try await OwnSeatSession.activate(own.logindSession)
+        let activated = Date().timeIntervalSince(start)
+        guard let keyboard = TestSeatInputDevice.keyboard(onOwnSeat: true),
+            let pointer = TestSeatInputDevice.pointer(onOwnSeat: true)
+        else { throw TestSessionFailure("uinput made no keyboard or pointer") }
+        self.keyboard = keyboard
+        self.pointer = pointer
+        // When the session answered the switch back, for a failure's report.
+        var marks: [(String, TimeInterval)] = [("activated", activated)]
+        let watched = [
+            ("logged", ""), ("outputs applied", "applied outputs="),
+            ("keyboard added", "added \(keyboard.name) "),
+        ]
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            let added = String(logged().utf8.dropFirst(offset)) ?? ""
+            for (mark, text) in watched where !marks.contains(where: { $0.0 == mark }) {
+                if text.isEmpty ? !added.isEmpty : added.contains(text) {
+                    marks.append((mark, Date().timeIntervalSince(start)))
+                }
+            }
+            if added.contains("added \(keyboard.name) ") { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let timeline = marks.map { "\($0.0) at \(Int($0.1 * 1000)) ms" }.joined(separator: ", ")
+        let lines = (String(logged().utf8.dropFirst(offset)) ?? "").split(separator: "\n")
+        throw TestSessionFailure(
+            "the compositor did not add the new keyboard after switching back: \(timeline); "
+                + "logged since: \(lines.suffix(30).joined(separator: "\n"))")
+    }
 
     /// The processes holding `node` open, as `pid comm`.
     package static func holders(of node: String) -> [String] {

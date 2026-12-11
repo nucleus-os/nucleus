@@ -201,6 +201,8 @@ package struct ControlOutput: Codable, Equatable, Sendable {
     package var modes: [ControlOutputMode]
     /// Why the output does not run the mode the configuration names.
     package var modeError: String?
+    /// Whether the connector and its display can vary their refresh rate.
+    package var adaptiveSyncCapable: Bool
 
     package init(
         id: OutputID,
@@ -217,7 +219,8 @@ package struct ControlOutput: Codable, Equatable, Sendable {
         mode: ControlOutputMode,
         customMode: Bool = false,
         modes: [ControlOutputMode] = [],
-        modeError: String? = nil
+        modeError: String? = nil,
+        adaptiveSyncCapable: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -234,6 +237,7 @@ package struct ControlOutput: Codable, Equatable, Sendable {
         self.customMode = customMode
         self.modes = modes
         self.modeError = modeError
+        self.adaptiveSyncCapable = adaptiveSyncCapable
     }
 }
 

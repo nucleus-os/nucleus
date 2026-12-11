@@ -180,7 +180,8 @@ final class RouterWindowDriver {
                 width: 0, height: 0, states: wireStates(rectangularStateMask(window)))
         }
         if let plan = toplevelState[toplevel.id]?.pendingPlan {
-            let content = window.contentRect(forFrameRect: plan.targetRect)
+            let content = window.contentRect(
+                forFrameRect: plan.targetRect, fullscreen: plan.activeFullscreen)
             var mask = plan.stateMask
             mask.formUnion(rectangularStateMask(window))
             return XdgToplevelConfigure(
@@ -197,8 +198,10 @@ final class RouterWindowDriver {
         }
         toplevelState[toplevel.id]?.pendingPlan = plan
         // The client owns only its content: configure to the content rect (the frame
-        // minus the chrome insets); the compositor draws the chrome band.
-        let content = window.contentRect(forFrameRect: plan.targetRect)
+        // minus the chrome insets of the state it configures); the compositor
+        // draws the chrome band.
+        let content = window.contentRect(
+            forFrameRect: plan.targetRect, fullscreen: plan.activeFullscreen)
         var mask = plan.stateMask
         mask.formUnion(rectangularStateMask(window))
         return XdgToplevelConfigure(

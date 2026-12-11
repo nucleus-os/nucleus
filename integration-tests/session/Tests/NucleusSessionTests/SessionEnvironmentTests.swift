@@ -1,0 +1,191 @@
+import Foundation
+import Glibc
+import NucleusConfig
+import NucleusControlProtocol
+import NucleusFoundation
+import NucleusSessionTestSupport
+import Testing
+
+extension SessionTests {
+    /// What a session is made of and what it gives the programs it launches:
+    /// its process tree, the environment the session contract requires, and
+    /// a shell that idles once settled and animates at the display's rate.
+    @MainActor
+    @Suite
+    struct SessionEnvironmentTests {
+        /// Before anything is launched, the supervisor's children are the
+        /// session bus, the compositor, and the shell, and no other Nucleus
+        /// program runs; the session bus starts the services asked of it.
+        @Test func theSupervisorRunsTheBusTheCompositorAndTheShell() async throws {
+            try await TestSession.run { session in
+                let supervisor = try #require(session.processID(of: "nucleus"))
+                // The seat tier's unit logs in through PAM, whose session
+                // keeper systemd forks beside the program it runs.
+                let children = Self.children(of: supervisor).filter { $0.name != "(sd-pam)" }
+                #expect(
+                    Set(children.map(\.name)) == ["dbus-daemon", "NucleusComposit", "NucleusShell"]
+                        && children.count == 3,
+                    "the supervisor's children: \(children)")
+                let others = session.sessionProcesses.filter {
+                    $0 != supervisor && !children.map(\.pid).contains($0)
+                }.map(Self.name(of:)).filter { $0.lowercased().hasPrefix("nucleus") }
+                #expect(others.isEmpty, "more Nucleus programs: \(others)")
+            }
+        }
+
+        /// A program the session launches finds the environment the session
+        /// contract requires: `nucleus session --validate` passes in it.
+        @Test func aLaunchedProgramValidatesTheSessionContract() async throws {
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-validate-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try await TestSession.run { session in
+                let nucleus = session.runtimePrefix + "/bin/nucleus"
+                try session.perform(
+                    .launch(
+                        appIDs: [],
+                        command: [
+                            "sh", "-c",
+                            "'\(nucleus)' session --validate > '\(file.path).part' 2>&1; echo \"exit $?\" >> '\(file.path).part'; mv '\(file.path).part' '\(file.path)'",
+                        ]))
+                let deadline = Date().addingTimeInterval(20)
+                var report = ""
+                while Date() < deadline {
+                    if let text = try? String(contentsOf: file, encoding: .utf8) {
+                        report = text
+                        break
+                    }
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(report.hasSuffix("exit 0\n"), "nucleus session --validate: \(report)")
+            }
+        }
+
+        /// Settled, the shell uses no CPU and the output presents nothing; the
+        /// hotkey overlay it is asked for is on screen within 100 ms, which
+        /// reads as at once.
+        @Test func theShellIdlesOnceSettledAndAnswersAtOnce() async throws {
+            try await TestSession.run { session in
+                let output = try #require(try session.outputs().first(where: \.enabled)?.id)
+                let shell = try #require(session.processID(of: "NucleusShell"))
+                try await Self.awaitQuiet(session, output: output)
+
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+                let before = Self.cpuTicks(of: shell)
+                try await Task.sleep(for: .seconds(3))
+                let used = Self.cpuTicks(of: shell) - before
+                let presented = recorder.stop().filter { $0.kind == .framePresented }
+                #expect(
+                    presented.isEmpty,
+                    "a settled session presented \(presented.count) frames in 3 s")
+                #expect(used <= 2, "the settled shell used \(used * 10) ms of CPU in 3 s")
+
+                let overlay = TestEventRecorder(session.client)
+                try await overlay.awaitWatching()
+                let asked = Date()
+                try session.perform(.toggleHotkeyOverlay)
+                _ = try await overlay.awaitEvent(timeoutSeconds: 1) {
+                    $0.kind == .framePresented && $0.output == output
+                        && $0.presentation?.composition != nil
+                }
+                let answered = Date().timeIntervalSince(asked)
+                _ = overlay.stop()
+                // The overlay maps a new surface: the shell asks for it, the
+                // compositor configures it, the shell draws its first frame,
+                // and the compositor's next frame shows it, three refreshes
+                // at 60 Hz. 100 ms is the bound under which a response reads
+                // as instantaneous.
+                #expect(
+                    answered <= 0.1,
+                    "the hotkey overlay took \(Int(answered * 1000)) ms to show")
+                try session.perform(.dismissHotkeyOverlay)
+            }
+        }
+
+        /// Switching one output's workspace redraws that output only: the
+        /// other presents nothing new, and its window stays.
+        @Test(.enabled(if: TestSession.tier == .kms, "needs two virtual connectors"))
+        func aWorkspaceSwitchOnOneOutputLeavesTheOther() async throws {
+            try await TestSession.run(connectors: 2) { session in
+                let outputs = try session.outputs().filter(\.enabled)
+                try #require(outputs.count == 2)
+                _ = try Kitty.launch(in: session, title: "workspace-switch")
+                let window = try await session.awaitWindow {
+                    $0.title == "workspace-switch" && $0.focused && !$0.animating
+                }
+                let switched = try #require(window.output)
+                let other = try #require(outputs.first { $0.id != switched }?.id)
+                try await Self.awaitQuiet(session, output: other)
+
+                let recorder = TestEventRecorder(session.client)
+                try await recorder.awaitWatching()
+                try session.perform(.activateWorkspace(2))
+                _ = try await recorder.awaitEvent(timeoutSeconds: 2) {
+                    $0.kind == .framePresented && $0.output == switched
+                }
+                try await Task.sleep(for: .milliseconds(500))
+                let composedOnOther = recorder.stop().filter {
+                    $0.kind == .framePresented && $0.output == other
+                        && $0.presentation?.composition != nil
+                }
+                #expect(
+                    composedOnOther.isEmpty,
+                    "the other output composed \(composedOnOther.count) frames for the switch")
+                try session.perform(.activateWorkspace(1))
+                _ = try await session.awaitWindow { $0.id == window.id && $0.output == switched }
+            }
+        }
+
+        /// Wait until `output` has presented nothing for a second.
+        private static func awaitQuiet(_ session: TestSession, output: OutputID) async throws {
+            let deadline = Date().addingTimeInterval(10)
+            var last = try session.frames().first { $0.output == output }?.presentedFrames
+            var since = Date()
+            while Date() < deadline {
+                try await Task.sleep(for: .milliseconds(100))
+                let now = try session.frames().first { $0.output == output }?.presentedFrames
+                if now != last {
+                    last = now
+                    since = Date()
+                } else if Date().timeIntervalSince(since) >= 1 {
+                    return
+                }
+            }
+        }
+
+        /// The processes whose parent is `parent`, with their 15-character
+        /// names.
+        private static func children(of parent: pid_t) -> [(pid: pid_t, name: String)] {
+            let entries = (try? FileManager.default.contentsOfDirectory(atPath: "/proc")) ?? []
+            return entries.compactMap { entry in
+                guard let pid = pid_t(entry), let fields = statFields(pid), fields.count > 1,
+                    pid_t(fields[1]) == parent
+                else { return nil }
+                return (pid, name(of: pid))
+            }
+        }
+
+        private static func name(of pid: pid_t) -> String {
+            ((try? String(contentsOfFile: "/proc/\(pid)/comm", encoding: .utf8)) ?? "?")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        /// The fields of `/proc/PID/stat` after the command name: state,
+        /// parent, and on.
+        private static func statFields(_ pid: pid_t) -> [Substring]? {
+            guard let text = try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8),
+                let close = text.lastIndex(of: ")")
+            else { return nil }
+            return text[text.index(after: close)...].split(separator: " ")
+        }
+
+        /// The CPU time `pid` has used, in clock ticks of 10 ms.
+        private static func cpuTicks(of pid: pid_t) -> Int {
+            // utime and stime are stat's 14th and 15th fields: the 12th and
+            // 13th after the command name.
+            guard let fields = statFields(pid), fields.count > 12 else { return 0 }
+            return (Int(fields[11]) ?? 0) + (Int(fields[12]) ?? 0)
+        }
+    }
+}

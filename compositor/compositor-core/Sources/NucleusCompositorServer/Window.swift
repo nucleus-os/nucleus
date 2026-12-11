@@ -268,6 +268,9 @@ package final class Window {
     package var level: Int32 = 0 {
         didSet { if level != oldValue { onLevelChange?(self) } }
     }
+    /// The stacking level of layer-shell's overlay layer: the one shell
+    /// layer a fullscreen window does not cover.
+    nonisolated package static let layerShellOverlayLevel: Int32 = 200
     /// Set by `WindowList.add` to restack this window when its `level` changes; nil
     /// before the window is added (add() does the initial band-correct placement).
     package var onLevelChange: ((Window) -> Void)?
@@ -312,7 +315,15 @@ package final class Window {
     /// The content rect for a given frame rect, removing the chrome insets.
     /// Mirrors `NSWindow.contentRect(forFrameRect:)`.
     package func contentRect(forFrameRect frame: WindowRect) -> WindowRect {
-        let insets = chromeInsets
+        contentRect(forFrameRect: frame, fullscreen: activeFullscreen)
+    }
+
+    /// The content rect for a given frame rect in the fullscreen state the
+    /// frame is for, which a configure moving the window into or out of
+    /// fullscreen names before the window is in it. Mirrors
+    /// `NSWindow.contentRect(forFrameRect:styleMask:)`.
+    package func contentRect(forFrameRect frame: WindowRect, fullscreen: Bool) -> WindowRect {
+        let insets = WindowFrameView(styleMask: styleMask, fullscreen: fullscreen).contentInsets
         return WindowRect(
             x: frame.x + insets.left,
             y: frame.y + insets.top,
@@ -358,10 +369,15 @@ package final class Window {
     package func isManagedAppWindow() -> Bool { managedAppWindow }
 
     /// Cross-level fullscreen-occlusion decision against `owner`: `false` if this
-    /// window sits above the owner's level, `true` if below, `nil` if same level
-    /// (the caller breaks the tie by back-to-front z-order).
+    /// window sits above the owner's level, `true` if below or a shell panel
+    /// below the overlay layer, `nil` if same level (the caller breaks the tie
+    /// by back-to-front z-order).
     package func occludedByFullscreen(at owner: Window) -> Bool? {
         if owner === self { return false }
+        // A fullscreen window covers its output's shell panels in every layer
+        // below the overlay, as macOS hides the menu bar and Dock; the
+        // overlay (lock screen, notifications) stays above it.
+        if source == .layerShell { return level < Self.layerShellOverlayLevel }
         if level > owner.level { return false }
         if level < owner.level { return true }
         return nil

@@ -1,0 +1,30 @@
+# A Nucleus session test on tty%i: the developer's session as a login at that
+# VT makes it, with a logind session on seat0. The launcher runs the session
+# the test harness wrote for the VT; stopping the unit ends it.
+[Unit]
+Description=Nucleus seat-tier test session on tty%i
+After=systemd-user-sessions.service getty@tty%i.service
+Conflicts=getty@tty%i.service
+# The harness starts one session per test; a run of fast failures must not
+# trip systemd's start limit and fail every test after them.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+PAMName=login
+TTYPath=/dev/tty%i
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty%i
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user
+ExecStart=/usr/local/libexec/nucleus-test-session %i
+# The supervisor stops its children in order; the rest of the unit is killed
+# only if it outlives that.
+KillMode=mixed
+TimeoutStopSec=30

@@ -1,10 +1,18 @@
 // Let the developer who runs Nucleus session tests start and stop the vkms
-// test device units and their connectors' unplug units, and nothing else.
+// test device units, their connectors' unplug units, and the seat-tier test
+// session units on VTs 8 to 63, and switch VTs, which the seat tier does to
+// hand the seat back from a test session; nothing else.
 polkit.addRule(function (action, subject) {
+    if (subject.user != "@USER@") {
+        return polkit.Result.NOT_HANDLED;
+    }
     if (action.id == "org.freedesktop.systemd1.manage-units" &&
-        subject.user == "@USER@" &&
-        /^nucleus-vkms(@[1-4]|-unplug@[1-4]-[0-3])\.service$/.test(action.lookup("unit") || "") &&
+        /^(nucleus-vkms(@[1-4]|-unplug@[1-4]-[0-3])|nucleus-test-session@([89]|[1-5][0-9]|6[0-3]))\.service$/.test(action.lookup("unit") || "") &&
         ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0) {
         return polkit.Result.YES;
     }
+    if (action.id == "org.freedesktop.login1.chvt") {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
 });

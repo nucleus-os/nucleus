@@ -8,12 +8,24 @@ import Glibc
 @safe package final class TestSeatInputDevice {
     /// The prefix of every name the test seat's udev rule matches.
     package static let namePrefix = "nucleus-test-"
+    /// The prefix of a device for a session on the machine's own seat,
+    /// which the test seat's rule leaves on `seat0`.
+    package static let ownSeatNamePrefix = "nucleus-seat-test-"
 
     /// Linux evdev codes from linux/input-event-codes.h.
     package enum Code {
         package static let buttonLeft: UInt16 = 0x110  // BTN_LEFT
         package static let buttonRight: UInt16 = 0x111  // BTN_RIGHT
         package static let buttonMiddle: UInt16 = 0x112  // BTN_MIDDLE
+
+        /// Keys the machine acts on outside any session: SysRq, power,
+        /// sleep, wake-up, screen lock, and suspend. A keyboard that can
+        /// send them is a power button to logind and a SysRq keyboard to the
+        /// kernel, whatever seat it is on.
+        package static let systemKeys: Set<UInt16> = [99, 116, 142, 143, 152, 205]
+        /// The keyboard keys a test types: every key code from Escape to
+        /// 248, less `systemKeys`.
+        package static let typingKeys: [UInt16] = (1...248).filter { !systemKeys.contains($0) }
     }
 
     private let descriptor: Int32
@@ -38,18 +50,27 @@ import Glibc
     private static let relativeWheel: UInt16 = 8  // REL_WHEEL
     private static let busVirtual: UInt16 = 0x06  // BUS_VIRTUAL
 
-    /// A keyboard with `keys`, Linux evdev key codes. Nil without
-    /// `/dev/uinput` or when the kernel refuses the device.
-    package static func keyboard(keys: [UInt16]) -> TestSeatInputDevice? {
-        TestSeatInputDevice(name: namePrefix + "keyboard", product: 1, keys: keys, relative: false)
+    /// A keyboard with `keys`, Linux evdev key codes, none of them
+    /// `Code.systemKeys`. Nil without `/dev/uinput`, when the kernel refuses
+    /// the device, or when udev puts it on a seat other than the one it is
+    /// for.
+    package static func keyboard(
+        keys: [UInt16] = Code.typingKeys, onOwnSeat: Bool = false
+    ) -> TestSeatInputDevice? {
+        precondition(
+            keys.allSatisfy { !Code.systemKeys.contains($0) },
+            "a test keyboard never carries a key the machine acts on")
+        return TestSeatInputDevice(
+            name: (onOwnSeat ? ownSeatNamePrefix : namePrefix) + "keyboard", product: 1, keys: keys,
+            relative: false)
     }
 
     /// A mouse: relative motion, a wheel, and left, right, and middle
     /// buttons. libinput treats a pointer without a middle button or wheel
     /// as another kind of device, holding a left press back.
-    package static func pointer() -> TestSeatInputDevice? {
+    package static func pointer(onOwnSeat: Bool = false) -> TestSeatInputDevice? {
         TestSeatInputDevice(
-            name: namePrefix + "pointer", product: 2,
+            name: (onOwnSeat ? ownSeatNamePrefix : namePrefix) + "pointer", product: 2,
             keys: [Code.buttonLeft, Code.buttonRight, Code.buttonMiddle], relative: true)
     }
 
@@ -95,7 +116,12 @@ import Glibc
             return nil
         }
         let inputName = String(decoding: systemName.prefix { $0 != 0 }, as: UTF8.self)
-        guard let event = Self.eventNode(ofInput: inputName), Self.awaitUdev(event) else {
+        // A device for the test seat that udev left anywhere else would type
+        // into the desktop: it is removed before it sends anything.
+        let seat = name.hasPrefix(Self.ownSeatNamePrefix) ? "seat0" : TestSession.seat
+        guard let event = Self.eventNode(ofInput: inputName),
+            Self.awaitUdev(event, seat: seat)
+        else {
             _ = ioctl(descriptor, Self.deviceDestroy)
             close(descriptor)
             return nil
@@ -114,13 +140,24 @@ import Glibc
                 let name = try? String(contentsOfFile: "\(classes)/\(entry)/name", encoding: .utf8)
             else { return nil }
             let trimmed = name.trimmingSuffix("\n")
-            return trimmed.hasPrefix(namePrefix) ? trimmed : nil
+            return trimmed.hasPrefix(namePrefix) || trimmed.hasPrefix(ownSeatNamePrefix)
+                ? trimmed : nil
         }
     }
 
-    deinit {
+    private var removed = false
+
+    /// Remove the device from the kernel. Idempotent; the device sends
+    /// nothing afterwards.
+    package func remove() {
+        guard !removed else { return }
+        removed = true
         _ = ioctl(descriptor, Self.deviceDestroy)
         close(descriptor)
+    }
+
+    deinit {
+        remove()
     }
 
     /// Press and release `key`, an evdev key code, as one key stroke.
@@ -151,6 +188,7 @@ import Glibc
     /// Write one `struct input_event`: a 16-byte time the kernel fills in,
     /// then type, code, and value.
     private func emit(type: UInt16, code: UInt16, value: Int32) {
+        guard !removed else { return }
         var event = [UInt8](repeating: 0, count: 24)
         event.withUnsafeMutableBytes { bytes in
             unsafe bytes.storeBytes(of: type, toByteOffset: 16, as: UInt16.self)
@@ -165,9 +203,11 @@ import Glibc
     /// libinput does when it starts, then finds the device; one in a network
     /// namespace of its own, as a sandboxed test lane is, hears no udev
     /// announcements of devices added later.
-    private static func awaitUdev(_ node: String) -> Bool {
+    /// Whether udev recorded the device at `node` on `seat` within five
+    /// seconds.
+    private static func awaitUdev(_ node: String, seat: String) -> Bool {
         for _ in 0..<500 {
-            if udevSeat(ofDeviceNode: node) != nil { return true }
+            if let recorded = udevSeat(ofDeviceNode: node) { return recorded == seat }
             usleep(10_000)
         }
         return false

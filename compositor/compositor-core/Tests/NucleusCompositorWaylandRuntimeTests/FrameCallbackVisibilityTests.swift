@@ -284,6 +284,34 @@ struct FrameCallbackVisibilityTests {
         #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), callback))
     }
 
+    /// A fullscreen window covers the shell's panels on its output, as macOS
+    /// hides the menu bar; the overlay layer stays above it.
+    @Test func aShellPanelUnderAFullscreenWindowHoldsCallbacksButTheOverlayDoesNot() throws {
+        let scene = try FrameCallbackScene()
+        let (panelWire, panelSurface) = try scene.makeSurface()
+        let panel = scene.mapWindow(
+            panelSurface, source: .layerShell, at: WindowRect(x: 0, y: 0, width: 640, height: 28))
+        panel.level = 100
+        let (overlayWire, overlaySurface) = try scene.makeSurface()
+        let overlay = scene.mapWindow(
+            overlaySurface, source: .layerShell,
+            at: WindowRect(x: 400, y: 40, width: 200, height: 80))
+        overlay.level = Window.layerShellOverlayLevel
+        let (_, fullscreenSurface) = try scene.makeSurface()
+        let fullscreen = scene.mapWindow(
+            fullscreenSurface, at: WindowRect(x: 0, y: 0, width: 640, height: 480))
+        fullscreen.specialOutputID = FrameCallbackScene.leftOutput
+        fullscreen.activeFullscreen = true
+
+        let panelCallback = scene.requestFrame(panelWire)
+        let overlayCallback = scene.requestFrame(overlayWire)
+        let covered = scene.presentFrame(on: FrameCallbackScene.leftOutput)
+        #expect(!done(covered, panelCallback))
+        #expect(done(covered, overlayCallback))
+        fullscreen.activeFullscreen = false
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), panelCallback))
+    }
+
     @Test func whileLockedOnlyLockSurfacesCompleteCallbacks() throws {
         let scene = try FrameCallbackScene()
         let (wire, surface) = try scene.makeSurface()

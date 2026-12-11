@@ -39,6 +39,7 @@ Flags:
 - `--debug`: Build the tests and the runtime without optimization, to step through them in a debugger; nothing published serves them
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--fetch-only`: Fail instead of executing a miss
+- `--interrupt-desktop`: Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
 - `--publish`: Publish executed results with the registry credentials
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
@@ -233,6 +234,7 @@ Flags:
 - `--expect-keys` `<string>`: Require this host to derive the keys a JSON object maps task names to, as collider ci jobs wrote them
 - `--fetch-only`: Fail instead of executing a miss
 - `--filter` `<stringArray>`: Run only the tests matching this filter (repeatable)
+- `--interrupt-desktop`: Run a task that takes over this machine's display without asking; a task that needs the user at the machine skips that part
 - `--output` `<stringArray>`: Copy a resolved output to a path (TASK:SLOT=PATH)
 - `--publish`: Publish executed results with the registry credentials
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
