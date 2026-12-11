@@ -77,15 +77,26 @@ package enum VulkanPresentationQualification {
 package final class VulkanBootstrap {
     let contract: VkRequirements.Contract
     let instance: VulkanInstanceLifetime
+    /// Where the device's Graphite contexts keep their pipeline cache across
+    /// runs; nil keeps none.
+    let pipelineCache: VulkanPipelineCache?
     var finalized = false
 
-    private init(contract: VkRequirements.Contract, instance: VulkanInstanceLifetime) {
+    private init(
+        contract: VkRequirements.Contract, instance: VulkanInstanceLifetime,
+        pipelineCache: VulkanPipelineCache?
+    ) {
         self.contract = contract
         self.instance = instance
+        self.pipelineCache = pipelineCache
     }
 
+    /// Create the Vulkan instance. `pipelineCache` is where the renderer
+    /// keeps compiled pipelines between runs; nil keeps them only for the
+    /// process's lifetime.
     package static func create(
         applicationName: String,
+        pipelineCache: VulkanPipelineCache?,
         presentation: VkRequirements.PresentationMode = .platformDefault,
         enableValidation: Bool = false
     ) -> VulkanBootstrap? {
@@ -96,7 +107,7 @@ package final class VulkanBootstrap {
                 contract: contract, enableValidation: enableValidation
             )
         else { return nil }
-        return VulkanBootstrap(contract: contract, instance: instance)
+        return VulkanBootstrap(contract: contract, instance: instance, pipelineCache: pipelineCache)
     }
 
     /// Create a platform `VkSurfaceKHR` over the native surface `nativeOwner`

@@ -537,7 +537,8 @@ package final class AndroidHostCore {
                 surface_generation: surface.generation,
                 density: platform.density,
                 sdk_int: platform.sdk_int,
-                queued_events: events.queuedCount()
+                queued_events: events.queuedCount(),
+                cache_dir: platform.cache_dir
             ))
         if !attached {
             last_error = .runtime_not_attached

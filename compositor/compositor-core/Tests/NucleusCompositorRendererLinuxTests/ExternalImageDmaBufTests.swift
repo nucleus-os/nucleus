@@ -51,7 +51,8 @@ private final class ReleaseLog {
         let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
 
         let bootstrap = try requireValue(
-            VulkanBootstrap.create(applicationName: "ExternalImageDmaBufTests"),
+            VulkanBootstrap.create(
+                applicationName: "ExternalImageDmaBufTests", pipelineCache: nil),
             "Vulkan bootstrap failed")
         let resourceHost = SwiftResourceHost()
         let core = try requireValue(

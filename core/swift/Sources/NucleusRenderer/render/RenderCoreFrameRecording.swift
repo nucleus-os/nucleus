@@ -97,7 +97,7 @@ extension RenderCore {
         // A warm-up still compiling (just after the context came up, before
         // anything is on screen) finishes first, so the frame finds its
         // pipelines rather than compiling them one by one.
-        pipelineWarmup?.wait()
+        finishPipelineWarmup()
         let pipelinesBefore = unsafe driver.context.onDemandPipelineCount()
         let treeSnapshotNs = planned.treeSnapshotNs
         let submissionSerial = frameSerial

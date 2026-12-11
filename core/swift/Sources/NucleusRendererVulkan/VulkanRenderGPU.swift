@@ -84,13 +84,18 @@ import Android
     private var retiredClientAcquireSemaphores:
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
 
+    /// The file the Graphite context's pipeline cache loads from and syncs
+    /// to; nil keeps none across runs.
+    private let pipelineCachePath: String?
+
     private init(
         device: VulkanDeviceLifetime, deviceIdentity: VulkanDeviceIdentity,
-        presentsAtAbsoluteTime: Bool,
+        presentsAtAbsoluteTime: Bool, pipelineCachePath: String?,
         context: nucleus.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
     ) {
         self.device = device
         self.deviceIdentity = deviceIdentity
+        self.pipelineCachePath = pipelineCachePath
         self.presentsAtAbsoluteTime = presentsAtAbsoluteTime
         self.vulkanContract = vulkanContract
         unsafe self.graphiteContext = unsafe context
@@ -144,18 +149,25 @@ import Android
             let device = unsafe VulkanDeviceLifetime.create(
                 selection: selection, instance: instance, contract: contract)
         else { return nil }
-        let context = unsafe device.makeGraphiteContext(contract: contract)
+        let pipelineCachePath = bootstrap.pipelineCache?.path(for: selection.identity)
+        let context = unsafe device.makeGraphiteContext(
+            contract: contract, pipelineCachePath: pipelineCachePath)
         guard unsafe context.isValid() else { return nil }
         NucleusLogger(subsystem: "vulkan-device").info(
-            "selected \(selection.identity)")
+            "selected \(selection.identity); pipeline cache "
+                + (pipelineCachePath.map {
+                    "\($0), \(unsafe context.loadedPipelineCacheBytes()) bytes loaded"
+                } ?? "none"))
         return unsafe VulkanRenderGPU(
             device: device, deviceIdentity: selection.identity,
             presentsAtAbsoluteTime: !selection.presentTimingExtensions.isEmpty,
+            pipelineCachePath: pipelineCachePath,
             context: context, vulkanContract: contract)
     }
 
     package func recreateGraphiteContext() -> Bool {
-        unsafe graphiteContext = unsafe device.makeGraphiteContext(contract: vulkanContract)
+        unsafe graphiteContext = unsafe device.makeGraphiteContext(
+            contract: vulkanContract, pipelineCachePath: pipelineCachePath)
         return unsafe graphiteContext.isValid()
     }
 
@@ -531,11 +543,13 @@ import Android
 
 extension VulkanDeviceLifetime {
     /// Build a Graphite context over the device, which the context retains for
-    /// as long as any of its objects lives. The device-extension pointer is
-    /// needed only for the make call, so the context is created inside the
-    /// C-string scope and its value copied out.
+    /// as long as any of its objects lives, with its pipeline cache loaded
+    /// from and synced to `pipelineCachePath` when one is given. The
+    /// device-extension pointer and the path are needed only for the make
+    /// call, so the context is created inside their scopes and its value
+    /// copied out.
     package func makeGraphiteContext(
-        contract: VkRequirements.Contract
+        contract: VkRequirements.Contract, pipelineCachePath: String?
     ) -> nucleus.skia.GraphiteContext {
         unsafe withCStringArray(contract.deviceExtensions) { extPtr, extCount in
             var descriptor = unsafe nucleus.skia.VulkanContextDescriptor()
@@ -552,7 +566,13 @@ extension VulkanDeviceLifetime {
             unsafe descriptor.maxApiVersion = contract.minimumApiVersion.raw
             unsafe descriptor.deviceExtensions = extPtr
             unsafe descriptor.deviceExtensionCount = extCount
-            return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+            guard let pipelineCachePath else {
+                return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+            }
+            return pipelineCachePath.withCString { path in
+                unsafe descriptor.pipelineCachePath = path
+                return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+            }
         }
     }
 }

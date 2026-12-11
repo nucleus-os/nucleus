@@ -70,6 +70,12 @@ struct VulkanContextDescriptor {
     uint32_t deviceExtensionCount = 0;
     const char *const * NUCLEUS_COUNTED_BY_OR_NULL(deviceExtensionCount)
         deviceExtensions = nullptr;
+    /// The file the context's pipeline cache loads from when it is created
+    /// and `GraphiteContext::syncPipelineData` stores to, so later contexts
+    /// on the same device skip the compiles this one made. Its directory
+    /// must exist. Null keeps nothing across contexts. Read during the make
+    /// call only.
+    const char *pipelineCachePath = nullptr;
 };
 #endif
 
@@ -730,6 +736,14 @@ public:
     /// The labels of the pipelines `onDemandPipelineCount` counted since the
     /// last call, at most 256 of them.
     std::vector<std::string> takeOnDemandPipelineLabels() const noexcept;
+    /// Bytes of pipeline cache the context loaded from its pipeline cache
+    /// file when it was created; 0 when it has none or the file was empty.
+    uint64_t loadedPipelineCacheBytes() const noexcept;
+    /// Store the pipeline cache to the context's pipeline cache file when it
+    /// changed since the last store. Does nothing for a context without one,
+    /// or on a backend that keeps no pipeline cache data. On the context's
+    /// thread.
+    void syncPipelineData() const noexcept;
 #if !defined(__APPLE__)
     /// Insert exactly one recording, signal the borrowed Vulkan binary
     /// semaphore, and submit without waiting on the CPU. The Linux DRM backend

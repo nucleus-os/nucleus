@@ -38,6 +38,7 @@ final class AndroidRenderEngine {
     /// unavailable.
     init?(
         window: UnsafeMutableRawPointer,
+        pipelineCache: VulkanPipelineCache?,
         store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
@@ -49,7 +50,9 @@ final class AndroidRenderEngine {
         else {
             return nil
         }
-        guard let bootstrap = VulkanBootstrap.create(applicationName: "Nucleus Android"),
+        guard
+            let bootstrap = VulkanBootstrap.create(
+                applicationName: "Nucleus Android", pipelineCache: pipelineCache),
             let surface = bootstrap.createSurface(
                 over: unsafe AndroidNativeWindowReference(acquiring: window),
                 { context in

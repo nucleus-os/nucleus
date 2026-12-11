@@ -160,7 +160,7 @@ package struct ImportedClientBuffer {
                 + "validation=\(enableValidation)")
         guard
             let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus Compositor",
+                applicationName: "Nucleus Compositor", pipelineCache: .user(),
                 enableValidation: enableValidation)
         else {
             logRendererDrm("Vulkan instance bootstrap failed validation=\(enableValidation)")

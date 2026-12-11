@@ -148,7 +148,7 @@ func withRequiredVulkanGraphite<Result>(
         else {
             throw VulkanLaneTestFailure.logicalDevice(presentation)
         }
-        let context = unsafe device.makeGraphiteContext(contract: contract)
+        let context = unsafe device.makeGraphiteContext(contract: contract, pipelineCachePath: nil)
         guard unsafe context.isValid() else {
             throw VulkanLaneTestFailure.graphiteContext
         }

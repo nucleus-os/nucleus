@@ -17,26 +17,6 @@ import Android
 
 @MainActor
 extension RenderCore where GPU == VulkanRenderGPU {
-    /// Bring up the render core over a fresh Vulkan instance and the first
-    /// device its contract admits. No platform fd — the presentation backend owns
-    /// the display device. Returns nil when the GPU stack is unavailable.
-    package static func create(
-        applicationName: String,
-        presentation: VkRequirements.PresentationMode = .platformDefault,
-        store: RetainedTreeStore,
-        resourceHost: SwiftResourceHost,
-        asyncRenderWakeSink: any AsyncRenderWakeSink
-    ) -> RenderCore? {
-        guard
-            let bootstrap = VulkanBootstrap.create(
-                applicationName: applicationName, presentation: presentation)
-        else { return nil }
-        return create(
-            bootstrap: bootstrap, qualification: .none,
-            store: store, resourceHost: resourceHost,
-            asyncRenderWakeSink: asyncRenderWakeSink)
-    }
-
     /// Bring up the render core over `bootstrap`'s instance and the device
     /// `qualification` admits, then finalize the bootstrap.
     package static func create(

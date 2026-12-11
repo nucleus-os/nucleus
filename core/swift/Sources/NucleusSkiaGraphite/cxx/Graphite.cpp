@@ -11,7 +11,10 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <string>
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -76,6 +79,7 @@
 #include "include/private/SkTPin.h"
 #include "include/gpu/graphite/Context.h"
 #include "include/gpu/graphite/ContextOptions.h"
+#include "include/gpu/graphite/PersistentPipelineStorage.h"
 #include "include/gpu/graphite/Recorder.h"
 #include "include/gpu/graphite/Recording.h"
 #include "include/gpu/graphite/Surface.h"
@@ -549,6 +553,65 @@ bool setPaintStrokeJoin(Paint &paint, int32_t raw) noexcept {
 
 // MARK: - Impl definitions
 
+namespace {
+
+/// A pipeline cache kept in one file. A store writes a sibling file and
+/// renames it over the cache, so a reader, another process included, sees
+/// the old cache or the new one whole. The driver validates what loads, so a
+/// cache from another driver version is discarded rather than trusted.
+class FilePipelineStorage final : public skgpu::graphite::PersistentPipelineStorage {
+public:
+    explicit FilePipelineStorage(std::string path) : path_(std::move(path)) {}
+
+    sk_sp<SkData> load() override {
+        int fd = ::open(path_.c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) return nullptr;
+        struct stat info {};
+        sk_sp<SkData> data;
+        // A cache past this is not one Graphite wrote.
+        constexpr off_t limit = 256 << 20;
+        if (::fstat(fd, &info) == 0 && info.st_size > 0 && info.st_size <= limit) {
+            auto size = static_cast<size_t>(info.st_size);
+            sk_sp<SkData> read = SkData::MakeUninitialized(size);
+            size_t done = 0;
+            while (done < size) {
+                ssize_t n = ::read(fd, static_cast<char *>(read->writable_data()) + done,
+                                   size - done);
+                if (n <= 0) break;
+                done += static_cast<size_t>(n);
+            }
+            if (done == size) data = std::move(read);
+        }
+        ::close(fd);
+        loaded = data ? data->size() : 0;
+        return data;
+    }
+
+    void store(const SkData &data) override {
+        std::string temporary = path_ + "." + std::to_string(::getpid()) + ".tmp";
+        int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        if (fd < 0) return;
+        size_t done = 0;
+        while (done < data.size()) {
+            ssize_t n = ::write(fd, data.bytes() + done, data.size() - done);
+            if (n <= 0) break;
+            done += static_cast<size_t>(n);
+        }
+        bool written = done == data.size() && ::fsync(fd) == 0;
+        ::close(fd);
+        if (!written || ::rename(temporary.c_str(), path_.c_str()) != 0) {
+            ::unlink(temporary.c_str());
+        }
+    }
+
+    size_t loaded = 0;
+
+private:
+    std::string path_;
+};
+
+}  // namespace
+
 struct GraphiteContext::Impl {
 #if !defined(__APPLE__)
     // Declared first, so it is destroyed last: the device outlives the
@@ -566,6 +629,8 @@ struct GraphiteContext::Impl {
         std::mutex lock;
         std::vector<std::string> labels;
     } onDemandPipelines;
+    // Declared before the context, which reads and writes it while it lives.
+    std::unique_ptr<FilePipelineStorage> pipelineStorage;
     std::unique_ptr<skgpu::graphite::Context> context;
     std::shared_ptr<SubmissionCompletionState> submissionCompletion =
         std::make_shared<SubmissionCompletionState>();
@@ -2209,6 +2274,18 @@ uint64_t GraphiteContext::warmedPipelineCount() const noexcept {
     return impl_ ? impl_->onDemandPipelines.warmed.load(std::memory_order_relaxed) : 0;
 }
 
+uint64_t GraphiteContext::loadedPipelineCacheBytes() const noexcept {
+    return impl_ && impl_->pipelineStorage ? impl_->pipelineStorage->loaded : 0;
+}
+
+void GraphiteContext::syncPipelineData() const noexcept {
+    if (!impl_ || !impl_->context || !impl_->pipelineStorage) return;
+    interopOr(0, [&] {
+        impl_->context->syncPipelineData();
+        return 0;
+    });
+}
+
 std::vector<std::string> GraphiteContext::takeOnDemandPipelineLabels() const noexcept {
     if (!impl_) return {};
     return interopOr(std::vector<std::string>{}, [&] {
@@ -2772,6 +2849,11 @@ GraphiteContext makeGraphiteVulkanContext(
 
     skgpu::graphite::ContextOptions options;
     countOnDemandPipelines(options, *impl);
+    if (descriptor.pipelineCachePath != nullptr) {
+        impl->pipelineStorage =
+            std::make_unique<FilePipelineStorage>(descriptor.pipelineCachePath);
+        options.fPersistentPipelineStorage = impl->pipelineStorage.get();
+    }
     impl->context = skgpu::graphite::ContextFactory::MakeVulkan(backend, options);
     if (!impl->context) {
         return GraphiteContext(nullptr);

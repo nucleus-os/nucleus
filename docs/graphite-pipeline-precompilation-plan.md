@@ -1,6 +1,7 @@
 # Graphite pipeline precompilation plan
 
-Status: active. Phase 3 is next.
+Status: complete. Its rules live in the
+[runtime architecture](nucleus-runtime-architecture.md#gpu-pipelines).
 
 ## Invariant
 
@@ -57,12 +58,14 @@ attributes those to the frame whose recording compiled them and logs each
 pipeline's label; the compositor's presentation record carries the count to
 `nucleus msg frames`.
 
-**Persisted.** The context's `PersistentPipelineStorage` reads and writes the
-Vulkan pipeline cache at
-`$XDG_CACHE_HOME/nucleus/graphite/<renderer>-vulkan-pipelines`, replaced
-atomically. Skia validates the cache header against the device's pipeline
-cache UUID and discards a stale one. The renderer syncs the cache once the
-warm-up finishes, capped at 32 MiB.
+**Persisted.** A Vulkan context's `PersistentPipelineStorage` is a file
+the renderer names: `nucleus/pipelines/<program>-<vendor>-<device>.vkpipelines`
+under the user's cache directory, or the app's cache directory on Android.
+It loads when the context is created and stores once the warm-up finishes and
+when the render core is released, writing a sibling file and renaming it over
+the cache. The driver validates the header against the device's pipeline
+cache UUID and discards a cache another driver wrote, so the name carries only
+what selects the GPU.
 
 ## Phase 1: count on-demand compiles (complete)
 
@@ -88,17 +91,20 @@ and shell compile no pipeline from the first frame through every tile. The
 renderer test renders a bordered, rounded, translucent layer after the
 warm-up with no compile, and holds the warm set to at most 256 pipelines.
 
-## Phase 3: persist the Vulkan pipeline cache
+## Phase 3: persist the Vulkan pipeline cache (complete)
 
-- The bridge implements `PersistentPipelineStorage` over a file the renderer
-  names, and the renderer syncs it once the warm-up finishes.
+The bridge implements `PersistentPipelineStorage` over the file the renderer
+names; hosts choose the directory (the compositor and window client the
+user's cache, Android the app's cache directory, tests none). The render core
+stores the cache once its warm-up finishes and when it is released, and logs
+the bytes a new context loaded.
 
-Gate: a second context created over the same storage loads a non-empty cache,
-and its warm-up finishes faster than the first's.
+Gate evidence: on the RTX 4090, a render core stored 2,019,869 bytes after its
+warm-up, and a second core on the same device and directory loaded all of
+them; its warm-up took 0.15 s against the first's 0.34 s.
 
-## Phase 4: record the contract
+## Phase 4: record the contract (complete)
 
-- The runtime architecture document states the invariant and the coverage
-  rule: a new draw the renderer makes gets its warm-up catalog entry in the
-  same change.
-- This plan leaves the execution order.
+The [runtime architecture](nucleus-runtime-architecture.md#gpu-pipelines)
+states the invariant and the coverage rule, and this plan left the execution
+order.

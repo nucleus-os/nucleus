@@ -125,7 +125,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         }
         guard
             let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus Window Client",
+                applicationName: "Nucleus Window Client", pipelineCache: .user(),
                 presentation: .platformDefault,
                 enableValidation: enableValidation),
             let core = RenderCore<VulkanRenderGPU>.create(

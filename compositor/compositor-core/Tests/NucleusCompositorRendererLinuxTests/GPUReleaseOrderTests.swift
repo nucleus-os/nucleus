@@ -71,8 +71,8 @@ import VulkanC
         try withExclusiveVulkan {
             let bootstrap = try requireValue(
                 VulkanBootstrap.create(
-                    applicationName: "GPUReleaseOrderTests", presentation: .headless,
-                    enableValidation: true),
+                    applicationName: "GPUReleaseOrderTests", pipelineCache: nil,
+                    presentation: .headless, enableValidation: true),
                 "could not create a Vulkan instance with the validation layer")
             let instance = bootstrap.instance
             let validation = try requireValue(
@@ -123,7 +123,7 @@ import VulkanC
     ) throws -> [AnyObject?] {
         let bootstrap = try requireValue(
             VulkanBootstrap.create(
-                applicationName: "GPUReleaseOrderTests",
+                applicationName: "GPUReleaseOrderTests", pipelineCache: nil,
                 // The compositor's contract imports and exports sync_files.
                 presentation: syncFiles ? .platformDefault : .headless,
                 enableValidation: true),

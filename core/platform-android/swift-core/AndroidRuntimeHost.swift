@@ -15,6 +15,9 @@ internal import NucleusAppHostProtocols
     var density: Float = 1.0
     var sdk_int: Int32 = 0
     var queued_events: UInt32 = 0
+    /// The app's cache directory, where the renderer keeps its pipeline
+    /// cache between runs.
+    var cache_dir: String? = nil
 }
 
 struct AndroidRuntimeHost {
@@ -42,7 +45,8 @@ struct AndroidRuntimeHost {
                 format: snapshot.surface_format,
                 generation: snapshot.surface_generation
             ),
-            snapshot.asset_provider_available
+            snapshot.asset_provider_available,
+            snapshot.cache_dir
         )
         attached = true
         started = false

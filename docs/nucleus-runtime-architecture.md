@@ -186,6 +186,32 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
 
 Android application hosting uses an Android Vulkan swapchain. The Android desktop runtime exports broker-owned buffers to the compositor with explicit acquire/release synchronization. No supported path copies a full framebuffer through CPU memory each frame.
 
+### GPU pipelines
+
+No frame waits on a GPU pipeline compile:
+
+- **Warmed by recording.** Whenever a render core creates or recreates its
+  Graphite context, in the compositor, the shell, and every app, it records
+  `PipelineWarmup`'s catalog of the frame path's draws on a worker recorder
+  and snaps it unsubmitted, which compiles their pipelines into the
+  context's cache. A frame that finds the warm-up running waits for it.
+- **Coverage.** A change that adds a draw to the frame path (a paint, blend,
+  shader, mask, or effect shape) adds its catalog entry in the same change.
+  The renderer's warmed-frame test and the session tier's kitty pacing test
+  fail on any compile a frame waited on.
+- **Single-sampled composition.** Borders are one analytic shader draw, so
+  the composite pass never turns MSAA.
+- **Persisted.** A Vulkan renderer keeps its pipeline cache in
+  `nucleus/pipelines/<program>-<vendor>-<device>.vkpipelines` under the
+  user's cache directory (`$XDG_CACHE_HOME`, or the app's cache directory on
+  Android). It stores the cache once its warm-up finishes and when it is
+  released, writing a sibling file and renaming it over the cache, so
+  concurrent processes each read a whole cache. The driver discards a cache
+  another driver wrote. Metal keeps none.
+- **Counted.** The context counts each compile a frame waited on and the
+  renderer logs its label; the compositor reports the count with each
+  presentation in `nucleus msg frames`.
+
 ### Presentation clocks
 
 Every frame Nucleus produces aims at a presentation the platform names, and

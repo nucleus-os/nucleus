@@ -4,6 +4,17 @@ import Tracy
 
 @MainActor
 extension RenderCore {
+    // MARK: - Pipeline warm-up
+
+    /// Let a running warm-up finish, then store the pipeline cache it
+    /// filled, so the next run's warm-up loads rather than compiles.
+    func finishPipelineWarmup() {
+        guard let warmup = pipelineWarmup else { return }
+        warmup.wait()
+        pipelineWarmup = nil
+        unsafe frameDriver?.context.syncPipelineData()
+    }
+
     // MARK: - Teardown
 
     /// Drop the render resources (snapshots, frame driver accumulators and
@@ -22,6 +33,9 @@ extension RenderCore {
         snapshots.releaseAll { _ in }
         Trace.plot("swift.nucleus.renderer.live_snapshots", UInt64(0))
         pipelineWarmup = nil
+        // What this run compiled, warm-up and frames alike, is there for the
+        // next run.
+        unsafe frameDriver?.context.syncPipelineData()
         frameDriver?.shutdown()
         pendingShmUploads.removeAll()
         stagedShmUploads.removeAll()

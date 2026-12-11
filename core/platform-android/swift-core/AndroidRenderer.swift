@@ -3,6 +3,7 @@ internal import NucleusAndroidC
 internal import NucleusAppHostProtocols
 internal import NucleusRenderModel
 internal import NucleusRenderer
+internal import NucleusRendererVulkan
 internal import NucleusSynchronization
 
 // The Android renderer: lifecycle bookkeeping over the shared render stack. Each
@@ -72,6 +73,9 @@ struct AndroidRenderer {
     var started: Bool = false
     var surface_available_at_attach: Bool = false
     var asset_provider_available_at_attach: Bool = false
+    /// Where the renderer keeps its pipeline cache between runs: the app's
+    /// cache directory.
+    private var pipelineCache: VulkanPipelineCache? = nil
     var surface: SurfaceBinding = SurfaceBinding()
     var attach_count: UInt64 = 0
     var start_count: UInt64 = 0
@@ -105,8 +109,13 @@ struct AndroidRenderer {
     private let asyncRenderWake = AndroidRenderWakeSink()
 
     @discardableResult
-    mutating func attach(_ surface: SurfaceBinding, _ assetProviderAvailable: Bool) -> Bool {
+    mutating func attach(
+        _ surface: SurfaceBinding, _ assetProviderAvailable: Bool, _ cacheDirectory: String?
+    ) -> Bool {
         self.surface = surface
+        self.pipelineCache = cacheDirectory.map {
+            VulkanPipelineCache(directory: $0 + "/nucleus/pipelines")
+        }
         self.surface_available_at_attach = unsafe surface.window != nil
         self.asset_provider_available_at_attach = assetProviderAvailable
         self.attached = true
@@ -227,6 +236,7 @@ struct AndroidRenderer {
         var localResourceHost = resourceHost
         var localRetainedStore = retainedStore
         let wakeSink = asyncRenderWake
+        let pipelineCache = self.pipelineCache
         let previousGeneration = engineSurfaceGeneration
         let result: (status: RenderStatus, width: Int32, height: Int32) =
             MainActor.assumeIsolated {
@@ -248,6 +258,7 @@ struct AndroidRenderer {
                     localRetainedStore = store
                     localEngine = unsafe AndroidRenderEngine(
                         window: window,
+                        pipelineCache: pipelineCache,
                         store: store,
                         resourceHost: host,
                         asyncRenderWakeSink: wakeSink)
