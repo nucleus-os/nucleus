@@ -33,8 +33,7 @@ extension SessionTests {
                     "units: \(units)")
                 processes = [window.processId, fromShell.processId].compactMap { $0 }
                 #expect(processes.count == 2)
-                let shell = try #require(session.processID(of: "NucleusShell"))
-                kill(shell, SIGKILL)
+                let shell = try session.signal("NucleusShell", SIGKILL)
 
                 let deadline = Date().addingTimeInterval(30)
                 var relaunched: pid_t?
@@ -59,10 +58,9 @@ extension SessionTests {
 
         @Test func aCompositorExitingAgainWithinItsWindowEndsTheSession() async throws {
             try await TestSession.run { session in
-                let first = try #require(session.processID(of: "NucleusCompositor"))
                 let firstGeneration = session.processes(inLeaf: "compositor")
+                let first = try session.signal("NucleusCompositor", SIGKILL)
                 #expect(firstGeneration.contains(first))
-                kill(first, SIGKILL)
                 let deadline = Date().addingTimeInterval(30)
                 var second: pid_t?
                 while Date() < deadline, second == nil {
@@ -90,7 +88,7 @@ extension SessionTests {
                     }
                 }
                 #expect(presenting, "the relaunched compositor presents on the display")
-                kill(relaunched, SIGKILL)
+                #expect(try session.signal("NucleusCompositor", SIGKILL) == relaunched)
                 try await session.awaitMilestone("failed")
                 #expect(
                     session.failureReason == "compositor exited again within its relaunch window")

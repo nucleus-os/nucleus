@@ -1,9 +1,10 @@
 # Session process ownership plan
 
-Status: active. Phases 1 and 2 have landed except for one gate check each on
-the seat tier, which needs the developer's display: a session started through
-the launcher taking its seat through `XDG_SESSION_ID`, and the application
-gate on real hardware. Phase 3 is next.
+Status: active. Phases 1 to 3 have landed except for one gate check each of
+Phases 1 and 2 on the seat tier, which needs the developer's display: a
+session started through the launcher taking its seat through
+`XDG_SESSION_ID`, and the application gate on real hardware. Phase 4 follows
+them.
 
 ## Invariant
 
@@ -142,16 +143,25 @@ Gate: an application launched through the shell and one launched through
 `nucleus msg launch` each run in their own unit; killing the shell leaves both
 running and their windows mapped; ending the session ends both.
 
-## Phase 3: Tests in their own process namespace
+## Phase 3: Tests signal only what they own
 
-- Collider runs test actions in their own PID namespace (`--unshare-pid`
-  with a fresh `/proc`), so a test cannot see or signal a process it did not
-  start.
-- `TestSession` reads a role's process from its leaf.
+A PID namespace around a test would hide every application from it: the
+session launches applications as units of the user's manager, outside any
+namespace a test creates, so a compositor inside one would see each client's
+peer process as 0 and report no process or unit for its windows, unlike a
+real session. Tests instead signal only through identities they verified:
 
-Gate: the KMS and seat lanes pass with no process lookup outside the
-session's cgroup and units; a test that signals a process outside its
-namespace gets `ESRCH`.
+- `TestSession.signal(_:_:)` opens a pidfd for the session's process, checks
+  after opening it that the process runs in the session's cgroup, and signals
+  through the pidfd. A process ID that went stale, or names someone else's
+  process, fails the test without a signal.
+- Session tests end the compositor and the shell through it; a test sends no
+  signal by process ID.
+- The harness's own supervisor child is signalled only while unreaped, so its
+  ID cannot be reused.
+
+Gate: the KMS lane's supervision tests end the shell and the compositor
+through `signal`, and pass.
 
 ## Phase 4: Record the contract
 

@@ -1,5 +1,6 @@
 import Foundation
 import Glibc
+import NucleusLinuxSessionC
 package import NucleusConfig
 package import NucleusControlClient
 package import NucleusControlProtocol
@@ -528,6 +529,33 @@ package final class TestSession {
             (try? String(contentsOfFile: "/proc/\($0)/comm", encoding: .utf8))?
                 .hasPrefix(String(executable.prefix(15))) == true
         }
+    }
+
+    /// Send `signal` to the session's `executable` (`NucleusCompositor`,
+    /// `NucleusShell`) and return its process ID. The harness signals only
+    /// through a pidfd whose process it verified, after opening it, runs in
+    /// the session's cgroup, so a stale or mistaken process ID can never
+    /// reach a process the session does not own.
+    @discardableResult
+    package func signal(_ executable: String, _ signal: Int32) throws -> pid_t {
+        guard let cgroup, let processID = processID(of: executable) else {
+            throw TestSessionFailure("the session runs no \(executable)")
+        }
+        let descriptor = nucleus_session_pidfd_open(processID)
+        guard descriptor >= 0 else {
+            throw TestSessionFailure("opening \(executable)'s pidfd failed: errno \(errno)")
+        }
+        defer { _ = close(descriptor) }
+        let membership =
+            (try? String(contentsOfFile: "/proc/\(processID)/cgroup", encoding: .utf8)) ?? ""
+        guard membership.hasPrefix("0::\(cgroup)/") else {
+            throw TestSessionFailure(
+                "process \(processID) is not the session's: its cgroup is \(membership)")
+        }
+        guard nucleus_session_pidfd_send_signal(descriptor, signal) == 0 else {
+            throw TestSessionFailure("signalling \(executable) failed: errno \(errno)")
+        }
+        return processID
     }
 
     /// Wait for the status file to record `milestone`.
