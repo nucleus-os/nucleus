@@ -34,6 +34,8 @@ final class AccessibilityBus {
     private var isEnabled = false
     private var screenReaderEnabled = false
     private var daemonExited = false
+    /// Whether the session bus connection failed and is no longer polled.
+    private var connectionLost = false
 
     /// Start the accessibility bus in `cgroup`, export its address to the
     /// session, and take `org.a11y.Bus` on `sessionBus`.
@@ -92,11 +94,13 @@ final class AccessibilityBus {
     /// queued processed first, and the daemon's exit while it runs.
     func interests() -> [LinuxReactorInterest] {
         drain()
-        var interests = [
-            LinuxReactorInterest(
-                token: Self.token, fileDescriptor: connection.fileDescriptor,
-                events: connection.pollEvents)
-        ]
+        var interests: [LinuxReactorInterest] = []
+        if !connectionLost {
+            interests.append(
+                LinuxReactorInterest(
+                    token: Self.token, fileDescriptor: connection.fileDescriptor,
+                    events: connection.pollEvents))
+        }
         if !daemonExited {
             interests.append(
                 LinuxReactorInterest(
@@ -108,7 +112,7 @@ final class AccessibilityBus {
 
     /// When the connection's next timeout falls.
     var wakeAfterNanoseconds: UInt64? {
-        connection.timeoutMicroseconds().map { $0 * 1_000 }
+        connectionLost ? nil : connection.timeoutMicroseconds().map { $0 * 1_000 }
     }
 
     /// Process what the session bus sent; whether `event` was the
@@ -132,9 +136,15 @@ final class AccessibilityBus {
 
     /// Process everything queued on the connection.
     func drain() {
+        guard !connectionLost else { return }
         do {
             while try connection.process() {}
         } catch {
+            // The session bus went away, which ends the session on its own;
+            // the connection is no longer polled.
+            connectionLost = true
+            registration = nil
+            connection.close(flush: false)
             NucleusLogger(subsystem: "session").warning(
                 "the accessibility bus's session connection failed: \(error)")
         }

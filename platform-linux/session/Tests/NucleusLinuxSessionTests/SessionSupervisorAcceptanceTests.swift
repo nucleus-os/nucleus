@@ -1108,7 +1108,9 @@ private func processIsGone(_ processID: pid_t) -> Bool {
 
         try #require(waitForExit(process, iterations: 1_000), "the session ended")
         #expect(process.terminationStatus == 1)
-        #expect(fixture.status()?["reason"] == "the session bus exited")
+        #expect(
+            fixture.status()?["reason"] == "the session bus exited",
+            "\((try? String(contentsOf: fixture.path("supervisor.log"), encoding: .utf8)) ?? "")")
         #expect(!FileManager.default.fileExists(atPath: runtime.path))
     }
 
