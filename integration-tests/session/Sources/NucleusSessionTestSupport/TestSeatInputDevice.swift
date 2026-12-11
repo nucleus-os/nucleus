@@ -13,6 +13,7 @@ import Glibc
     package enum Code {
         package static let buttonLeft: UInt16 = 0x110  // BTN_LEFT
         package static let buttonRight: UInt16 = 0x111  // BTN_RIGHT
+        package static let buttonMiddle: UInt16 = 0x112  // BTN_MIDDLE
     }
 
     private let descriptor: Int32
@@ -34,6 +35,7 @@ import Glibc
     private static let eventRelative: UInt16 = 2  // EV_REL
     private static let relativeX: UInt16 = 0  // REL_X
     private static let relativeY: UInt16 = 1  // REL_Y
+    private static let relativeWheel: UInt16 = 8  // REL_WHEEL
     private static let busVirtual: UInt16 = 0x06  // BUS_VIRTUAL
 
     /// A keyboard with `keys`, Linux evdev key codes. Nil without
@@ -42,11 +44,13 @@ import Glibc
         TestSeatInputDevice(name: namePrefix + "keyboard", product: 1, keys: keys, relative: false)
     }
 
-    /// A relative pointer with left and right buttons.
+    /// A mouse: relative motion, a wheel, and left, right, and middle
+    /// buttons. libinput treats a pointer without a middle button or wheel
+    /// as another kind of device, holding a left press back.
     package static func pointer() -> TestSeatInputDevice? {
         TestSeatInputDevice(
             name: namePrefix + "pointer", product: 2,
-            keys: [Code.buttonLeft, Code.buttonRight], relative: true)
+            keys: [Code.buttonLeft, Code.buttonRight, Code.buttonMiddle], relative: true)
     }
 
     private init?(name: String, product: UInt16, keys: [UInt16], relative: Bool) {
@@ -72,6 +76,7 @@ import Glibc
                 && ioctl(descriptor, Self.setEventBit, Int32(Self.eventRelative)) == 0
                 && ioctl(descriptor, Self.setRelativeBit, Int32(Self.relativeX)) == 0
                 && ioctl(descriptor, Self.setRelativeBit, Int32(Self.relativeY)) == 0
+                && ioctl(descriptor, Self.setRelativeBit, Int32(Self.relativeWheel)) == 0
         }
         created =
             created
