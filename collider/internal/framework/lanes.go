@@ -362,15 +362,16 @@ func (lane Lane) Task() task.Task {
 					args = []string{"--output", filepath.Join(results, product), "--iterations", "3"}
 				}
 				// Runs share the machine's GPU and session services, so they
-				// run one after another. Lanes run at once, so each run has
-				// its own /tmp: a test that starts an X server claims a
-				// display there, and expects the name back when it ends.
+				// run one after another. Lanes run at once, so each test run
+				// has its own /tmp: a test that starts an X server claims a
+				// display there, and expects the name back when it ends. A
+				// measurement runs as its references were taken.
 				actions = append(actions, task.Action{
 					Name: lane.Name + "." + root, After: previous, Class: task.Test,
 					Command: process.Command{
 						Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
 						Env: variables, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "",
-						OwnTemporary: true, Delegated: run.StartsSessions, Succeeds: succeeds,
+						OwnTemporary: !lane.Measure, Delegated: run.StartsSessions, Succeeds: succeeds,
 					},
 				})
 				previous = []string{lane.Name + "." + root}
