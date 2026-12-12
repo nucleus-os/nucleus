@@ -240,10 +240,108 @@ private final class DeliveryClient {
     }
 }
 
+/// Leave work outstanding while the foreground client handles input, presents
+/// and captures. Reap each batch before issuing the next one.
+@MainActor
+private final class DeliveryPressure {
+    private let path: String
+    private let writer: WaylandSocketPeer
+    private var blocked: WaylandSocketPeer
+    private var nextID: UInt32 = 2
+    private var delayed: WaylandSocketPeer?
+    private let storage: OwnedTestFD
+    private var burst = WireBuilder()
+    private(set) var blockedReplacements = 0
+
+    init(_ session: TestSession) throws {
+        path = session.runtimeDirectory + "/wayland-0"
+        writer = try WaylandSocketPeer(path: path)
+        blocked = try WaylandSocketPeer(path: path)
+        let fd = unsafe nucleus_ipc_memfd("nucleus-delayed-pool")
+        guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
+        storage = OwnedTestFD(fd)
+        guard ftruncate(fd, 4096) == 0 else {
+            throw WaylandWireError.systemCall("ftruncate", errno)
+        }
+        for id in 2..<1026 {
+            burst.message(object: 1, opcode: 0) { $0.newId(UInt32(id)) }
+        }
+    }
+
+    func begin() throws {
+        let client = try WaylandSocketPeer(path: path)
+        delayed = client
+        var start = WireBuilder()
+        start.message(object: 1, opcode: 1) { $0.newId(2) }
+        start.message(object: 1, opcode: 0) { $0.newId(3) }
+        // Queue the right a full presentation cycle before create_pool.
+        try client.send(start, fds: storage)
+        var requests = WireBuilder()
+        for _ in 0..<1024 {
+            requests.message(object: 1, opcode: 0) { $0.newId(nextID) }
+            nextID += 1
+        }
+        if !blocked.send(requests) {
+            try #require(blocked.serverClosedConnection())
+            blockedReplacements += 1
+            blocked = try WaylandSocketPeer(path: path)
+            nextID = 2
+        }
+        try #require(writer.send(burst))
+    }
+
+    private func throughDelete(_ id: UInt32, on client: WaylandSocketPeer) throws -> [WireMessage] {
+        var events: [WireMessage] = []
+        for _ in 0..<128 {
+            try client.waitReadable(milliseconds: 1000)
+            let batch = try client.readAvailable()
+            guard !batch.messages.isEmpty else {
+                throw TestSessionFailure("pressure peer disconnected")
+            }
+            events += batch.messages
+            if batch.messages.contains(where: {
+                $0.objectId == 1 && $0.opcode == 1 && $0.u32(0) == id
+            }) {
+                return events
+            }
+        }
+        throw TestSessionFailure("pressure peer missing delete_id")
+    }
+
+    func finish() throws {
+        let replies = try throughDelete(1025, on: writer)
+        try #require(replies.count == 2048)
+        let client = try #require(delayed)
+        let registry = try throughDelete(3, on: client)
+        let shm = try #require(
+            registry.filter { $0.objectId == 2 }.compactMap { $0.registryGlobal() }.first {
+                $0.interface == "wl_shm"
+            })
+        var end = WireBuilder()
+        end.message(object: 2, opcode: 0) {
+            $0.uint(shm.name)
+            $0.string("wl_shm")
+            $0.uint(1)
+            $0.newId(3)
+        }
+        end.message(object: 3, opcode: 0) {
+            $0.newId(4)
+            $0.int(4096)
+        }
+        end.message(object: 4, opcode: 1) { _ in }
+        end.message(object: 1, opcode: 0) { $0.newId(5) }
+        try #require(client.send(end))
+        let results = try throughDelete(5, on: client)
+        try #require(results.contains { $0.objectId == 1 && $0.opcode == 1 && $0.u32(0) == 4 })
+        delayed = nil
+    }
+}
+
 extension SessionTests {
     @MainActor @Suite(.kmsTier)
     struct WaylandDeliveryTests {
-        @Test func inputPresentationAndCapture() async throws {
+        @Test(arguments: [false, true])
+        func inputPresentationAndCapture(loaded: Bool) async throws {
             try await TestSession.run { session in
                 let client = try DeliveryClient(session)
                 let window = try await session.awaitWindow {
@@ -251,10 +349,14 @@ extension SessionTests {
                 }
                 let output = try #require(window.output)
                 try await session.awaitQuiet(output)
+                let pressure = loaded ? try DeliveryPressure(session) : nil
+                let label = loaded ? "pressure" : "delivery"
                 for _ in 0..<3 {
+                    try pressure?.begin()
                     _ = try client.input(session)
                     _ = try client.present()
                     _ = try client.captureCenter(window.frame)
+                    try pressure?.finish()
                 }
                 let before = try #require(try session.frames().first { $0.output == output })
                 let pairs = 10
@@ -263,19 +365,25 @@ extension SessionTests {
                     for side in 0..<2 {
                         var samples = [[UInt64]]()
                         for _ in 0..<perSide {
+                            try pressure?.begin()
                             let key = try client.input(session)
                             let present = try client.present()
                             let capture = try client.captureCenter(window.frame)
+                            try pressure?.finish()
                             samples.append([key, present, capture])
                         }
-                        print("Wayland delivery pair=\(pair) side=\(side) ns=\(samples)")
+                        print("Wayland \(label) pair=\(pair) side=\(side) ns=\(samples)")
                     }
+                }
+                if let pressure {
+                    print("Wayland blocked reader replacements=\(pressure.blockedReplacements)")
+                    #expect(pressure.blockedReplacements > 0)
                 }
                 let after = try #require(try session.frames().first { $0.output == output })
                 #expect(
                     after.presentedFrames >= before.presentedFrames + UInt64(pairs * 2 * perSide))
                 print(
-                    "Wayland delivery refresh_ns=\(after.refreshNanoseconds) presented=\(after.presentedFrames - before.presentedFrames) missed=\(after.missedDeadlines - before.missedDeadlines)"
+                    "Wayland \(label) refresh_ns=\(after.refreshNanoseconds) presented=\(after.presentedFrames - before.presentedFrames) missed=\(after.missedDeadlines - before.missedDeadlines)"
                 )
             }
         }

@@ -89,7 +89,9 @@ pump. Compare variable serials and timestamps by their relationships.
 3. Each new connection receives a process-unique monotonic identity.
    Sandbox cleanup follows resource teardown. Keep automatic acceptance,
    PID lookup, managed clients, Xwayland and client-keyed caches in the
-   lifetime audit.
+   lifetime audit. Popup stacks now retain the connection identity through
+   teardown. Both XDG and layer parents lost that identity on abrupt
+   disconnect and leaked an empty stack per client.
 4. The 32 KiB queue carries the tested 24 KiB burst and isolates a permanently
    blocked peer. The libwayland message ceiling remains 4,096 bytes.
 5. Output withdrawal preserves existing resources and permits inert late
@@ -101,14 +103,49 @@ pump. Compare variable serials and timestamps by their relationships.
    requires feedback on every commit and checks alternating colors through
    screencopy. The offscreen client checks the presentation clock at 1.5×.
 
-Before changing dispatch, capture optimized Linux baselines for a sync
-round trip, create/destroy churn, mixed input and events, descriptor traffic,
-registry bursts, SHM import and screencopy. Include the session workloads
-from Phase 7. Record backing types, formats, bytes, connection counts, peak
-live resources and queue depths. Use those observations to set finite
-defaults for the following phases. Run the baseline pairs and freeze the
-noise allowances defined in Phase 7 now. Retain the reference executable
-as a benchmark artifact with its inputs. Keep the benchmark driver unchanged.
+The [protocol reference](render-benchmarking.md#protocol-reference) fixes
+the seven optimized workloads and their paired allowances. The executable,
+64 dependency trees and inputs are retained on the measurement host. The
+[session reference](render-benchmarking.md#wayland-session-delivery) uses
+a separate foreground peer. Preserve the workload and timing boundaries.
+
+### Initial budgets for qualification
+
+Apply these starting limits in Phases 4 and 5. A client must satisfy both
+columns. Charge allocated capacity, including retired resources. Revisit
+with the client matrix and stress results before cutover.
+
+| Account | One connection | Display |
+| --- | ---: | ---: |
+| Connections | — | 256 |
+| Security listeners | 8 | 64 |
+| Buffered wire bytes per direction | 32 KiB | 4 MiB |
+| Received and queued rights combined | 64 | 512 |
+| Object slots, including tombstones | 16,384 | 262,144 |
+| Registries | 64 | 1,024 |
+| Retained registry and global pairs | 4,096 | 65,536 |
+| Pending callbacks | 2,048 | 32,768 |
+| Logical pool bytes | 512 MiB | 2 GiB |
+| Snapshot bytes, including pending transfers | 256 MiB | 1 GiB |
+| SHM operations from admission through completion delivery | 8 | 64 |
+
+The 24 KiB reply burst needs the 32 KiB queue. Sixteen simultaneous
+registries and 32 live regions are measured lower bounds. The connection,
+slot and listener ceilings leave room for desktop applications beyond the
+test clients. The pool and snapshot budgets accommodate three 7680 × 4320
+four-byte images in one pool and two concurrent snapshots. Eight outstanding
+operations match the existing per-client capture ceiling. Count descriptors
+held in pools, jobs, listeners and other protocol resources against a separate
+process-wide descriptor budget. Reserve at least 256 slots below the soft
+file limit for non-Wayland work and track actual process usage. Reduce
+admission when the available descriptor budget is smaller.
+
+Start each turn with at most 128 requests, 16 KiB in each direction and
+32 rights. Yield after 500 µs even if credit remains. Check time between
+requests and fan-out batches. Bound accepts to 16 across all listeners per
+round. This admits the 65-request region workload in one unloaded turn and
+splits a 1,024-request burst across at least eight turns. Exercise the
+boundary on both sides of every cap with reduced budgets in tests.
 
 **Gate.** Each defect has a failing reproduction and a passing regression.
 The independent peer runs in Collider. Every known difference has an expected

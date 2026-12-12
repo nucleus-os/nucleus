@@ -64,6 +64,38 @@ of the ten relative regressions. For throughput use `1 − second / first` and
 for durations use `second / first − 1`. Keep all samples, including stalls,
 in the result archive. Review unstable distributions before accepting limits.
 
+### Protocol reference
+
+The [reference distribution](../compositor/compositor-core/Benchmarks/Reference/wayland-protocol.json)
+covers 860,160 measured exchanges on logical CPU 2 of an i9-13900KF.
+The retained Linux release archive in `.nucleus/wayland-reference/6`
+includes 64 library trees verified against the Collider input manifest.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Executable tree | `0fbe3ee6860e6f85d35494c7be2a1be029deb5ba7b355520fe90cd5aa27e4d51` |
+| Input manifest | `cf9ad077728c0c43cd644614a7f9ba42b2308183ff7057e8bb1aca852488298a` |
+| Raw results | `c0a9fa7729d996c32a959f4460c9c89e2978017c63be06320487ef6bee1e2574` |
+
+| Exchange | Request bytes | Peak reply bytes | Median process CPU ns per batch |
+| --- | ---: | ---: | ---: |
+| Sync | 12 | 24 | 2,536 |
+| Churn | 652 | 408 | 40,186 |
+| Input | 32 | 28 | 4,333 |
+| Descriptors | 36 | 36 | 4,543 |
+| Registries | 192 | 3,776 | 30,181 |
+| SHM import | 28 | 8 | 27,319 |
+| Screencopy | 40 | 96 | 25,667 |
+
+The largest live set in this driver is ten persistent objects plus 32
+regions. The single outstanding batch bounds the reply bytes a peer must
+drain. Process RSS reached 53,840 KiB before the first JSON export and
+223,032 KiB across iterations including the prior exports. Measure server
+memory separately during sustained connection churn. Throughput allowances
+range from 0.5% to 1.7%. Short exchanges have more variable tails. Inspect
+the paired raw observations for descriptors and input even when the p99
+comparison passes.
+
 ## Wayland session delivery
 
 Run the [external peer](../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)
@@ -92,3 +124,20 @@ three sessions at the same pair index. Use the same relative regression
 rule as the protocol measurements. The distribution also reports the
 nearest-rank p99 across all 1,500 cycles and the presentation and missed
 deadline counts for each session.
+
+The second case repeats the same measurement with three additional peers.
+Before each input, one sends 1,024 syncs and validates the 2,048 replies
+after capture. Another offers the same burst without reading and is
+replaced on disconnection. A fresh connection sends a memfd with its
+registry request, waits through the foreground cycle, creates and destroys
+a 4 KiB SHM pool with that descriptor, synchronizes and disconnects.
+This measures delayed protocol delivery. Phase 5 separately needs storage
+worker delays after a complete request.
+
+The [loaded samples](../integration-tests/session/Reference/wayland-pressure.csv)
+and [paired distribution](../integration-tests/session/Reference/wayland-pressure.json)
+record 1,500 presentations with zero missed deadlines. Each loaded session
+replaced 50 blocked peers including warmup. Median keyboard latency rose
+from 0.173 ms at idle to 0.601 ms under load. Compare each condition with
+its own distribution. Keep deadline counts separate from latency because
+the input interval changes where the next commit falls within the refresh.
