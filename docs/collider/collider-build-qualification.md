@@ -132,6 +132,32 @@ validation for changed headers. Changing cache roots also changed the
 recorded module paths. Changing checkout roots exposed a separate
 incremental LLVM hash even when the remaining sections agreed.
 
+On the frozen Wayland Phase 5 selection, two Linux builds at one checkout
+path used separate account caches and fresh compiler module caches. Each
+reused the same Skia and pinned libwayland products and executed 339
+tasks. All 341 keys and 711 output digests agreed, including all 146
+framework object sets (79 release and 67 address), eight program object
+sets and 112 editor location archives. The warm repeat executed no tasks.
+The checkout retained extracted dependency trees between runs. This
+comparison establishes reproduction across cache roots at that checkout.
+The smaller compiler fixture covers checkout relocation and work slots.
+
+To repeat the selection, pass these lane names to `collider build`:
+
+```sh
+collider build \
+  test.WaylandWireTests.linux-x86_64 \
+  test.WaylandLoopbackTests.linux-x86_64 \
+  test.WaylandServerTests.linux-x86_64 \
+  test.NucleusRenderServerRuntimeTests.linux-x86_64 \
+  test.NucleusCompositorWaylandRuntimeTests.linux-x86_64 \
+  test.libwayland-current.linux-x86_64 \
+  sanitize.address.wayland-wire.linux-x86_64 \
+  sanitize.address.wayland-resource-failure.linux-x86_64 \
+  sanitize.address.compositor-wayland-release.linux-x86_64 \
+  sanitize.address.compositor-wayland-lifetime.linux-x86_64
+```
+
 ## Work removed in Phases 1–4
 
 The first isolated trials exposed work that answered no question the build
