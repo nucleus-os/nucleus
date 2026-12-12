@@ -3,10 +3,9 @@
 Status: active. Phases 1–5 passed. The production server still uses
 libwayland-server. [Collider build performance](../../collider/collider-build-performance-plan.md)
 Phases 1–4 are complete on the frozen Phase 5 inputs: the revised recipes
-build the same code and pass the same checks. Resume Phase 6 with the
-[SHM performance work](#shm-performance-before-cutover); the
-[handoff's](#handoff) workloads were not repeated on the revised build and
-remain its first step. [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
+build the same code and pass the same checks. Phase 6 has started with
+the [handoff replay](#handoff). Continue with [SHM stall attribution](#shm-performance-before-cutover).
+[System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
 
@@ -334,6 +333,13 @@ compositor runtime, render server runtime and pinned library suites.
 Keep the original Phase 1 references. Repeat both full-output sessions
 and the region workload on matched builds. Reestablish the provisional 4K
 distribution before using it to judge a change.
+
+On `d162a623` all ten release and AddressSanitizer lanes passed.
+The [storage replay](../../graphics/render-benchmarking.md#post-collider-replay)
+reproduced the first-iteration stalls. The [virtual KMS replay](../../graphics/render-benchmarking.md#virtual-kms-replay-after-collider)
+preserved zero misses on both region workloads and 800 × 600. The
+library server again missed frequently at 4K, mostly after submission.
+Keep that comparison provisional.
 
 ## Phase 6 — Switch the compositor and remove the C server
 

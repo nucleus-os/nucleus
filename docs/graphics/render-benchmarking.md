@@ -260,6 +260,25 @@ The Phase 5 archive at `.nucleus/wayland-reference/workers-9` includes
 | Input manifest | `2655f9bb2cd843498bb17384cdcbe9a5e7744a93dc9ac7df04158af1cd492e94` |
 | Raw results | `7a571d8b62116eeb461ccbdc7e7503747803b9b5f7a013d69967e3e6cad25254` |
 
+#### Post-Collider replay
+
+The frozen workload on `d162a623` reproduced the alternating stalls.
+In the first iteration the even and odd medians were 4.87 and 10.33 ms,
+p99 was 10.62 ms and mean CPU was 7.60 ms per import. Exactly 2,560
+imports exceeded 8⅓ ms. The next two iterations had no such samples,
+p99s of 4.21 and 4.24 ms and mean CPU of 3.94 and 3.95 ms.
+Keep the first iteration when comparing allocation and placement.
+
+The local archive at `.nucleus/wayland-reference/post-collider-1`
+includes all 66 library trees verified against the input manifest.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Executable tree | `23e20b599d8d732dba5f4f9971a2d66ff8163bbb79c6fba65ed07866efbbd430` |
+| Input manifest | `00ef58522e137813d661794b27a74632003e51a95d1ea52014179044e7b00551` |
+| Raw results | `cd80ea5fb3460c59d69d959dc7f4d793eeb16ff2b8d42e8cea23ef73475203f6` |
+| Virtual KMS log, plan and results | `f85f2afa1e76d89f1da36d0935618320419f4fcbba2115b9f76b1aff8c6e09bf` |
+
 ## Wayland session delivery
 
 Run the [external peer](../../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)
@@ -333,6 +352,22 @@ count every miss on both sides. Investigate the 4K tail independently of
 the median and keep the original zero-miss region workload as a separate
 gate. The 800 × 600 keyboard pairs varied by up to 36.9%. Review the raw
 input observations alongside the paired limit before accepting a change.
+
+### Virtual KMS replay after Collider
+
+On the [replay build](#post-collider-replay), idle region, loaded region
+and 800 × 600 each had zero misses in 1,500 presentations. At 3840 × 2160
+the three 500-frame sessions missed 235, 207 and 238 deadlines. Pooled
+presentation median and nearest-rank p99 were 30.79 and 47.67 ms.
+Capture took 12.79 and 30.47 ms. The higher miss count recurs even with
+the library server. Keep the original reference provisional.
+
+The delivery filter also matched the timing suite in the same source
+file. Analyze its three separate sessions independently. Among 1,500
+matched compositions, 259, 275 and 241 missed in successive sessions.
+All 775 misses committed before target and 753 became ready after it.
+None compiled pipelines. This reproduces the post-submission variation
+independently of the Swift server's isolated import stalls.
 
 ### Diagnosing full-output misses
 

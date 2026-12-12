@@ -239,9 +239,9 @@ of three cold builds, and the macOS test lanes pass with the split link.
 The original and revised builds of the Wayland benchmark product have
 byte-identical code and data in the executable and its 66 libraries, as
 the [qualification](collider-build-qualification.md#equivalence-of-the-split-build)
-records. The paired desktop workloads were not repeated; the Wayland
-handoff repeats them on the builds it compares. The original references
-remain checked in beside the benchmarks and the session tests.
+records. The [Wayland handoff](../desktop/wayland/swift-native-wayland-server-plan.md#handoff)
+replayed the workloads on the revised build. Keep the original references
+beside the benchmarks and session tests for the paired cutover comparison.
 
 ## Phase 5 — Verify dependency scope and schedule the critical path
 
@@ -257,6 +257,10 @@ generation, Gradle work, packaging and proof delivery. Check warm Android
 assembly for regenerated inputs, path sensitivity and missed task reuse.
 
 Measure product-ready to consumer-start delay against current polling.
+Replay the [hosted publication burst](collider-build-qualification.md#hosted-publication-burst)
+and measure build slot contention separately from registry throttling.
+Require the publishers together to stay within the registry request
+budget under broad invalidation. Count retries and terminal failures.
 Prioritize ready producers by downstream critical path within bounded
 role capacity. Compare co-location of serial chains against independent
 publication and concurrency. Use bounded adaptive waits with jitter,

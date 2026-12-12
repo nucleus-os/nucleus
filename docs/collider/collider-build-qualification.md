@@ -200,6 +200,51 @@ asked. Each is gone, with the change that removed it.
   left its work directory in `.nucleus`. The next resolution to claim a
   directory empties it.
 
+## Hosted publication burst
+
+The [broad rebuild](https://github.com/nucleus-os/nucleus/actions/runs/48947307745/attempts/1)
+changed shared command execution. Its first attempt took 35m36s from
+workflow creation to completion. Joining the ten role traces with
+`collider report` gives 34m03s wall time, 1,261 absent tasks and 394 hits.
+The 33m13s critical path included 17m17s executing Linux Skia and 8m10s
+executing the Wayland benchmark. Within Skia, Ninja waited 5m50s for a
+slot while the Wayland generator ran and then ran for 10m59s.
+
+Across concurrent publications the traces counted 9,336 throttle retries
+and 1,102 transfer restarts. The registry reported 2,000 requests per
+minute. Publishing the ThreadSanitizer BinaryParsing outputs failed
+after 159s with 25 throttle retries and 11 restarts across the outputs.
+Sixteen tasks were blocked. The separate AddressSanitizer failure read
+a Wayland peer's reply before it arrived. Both jobs passed on retry.
+Recheck aggregate request pressure on the next broad rebuild and compare
+the slot wait with the generator's execution interval.
+
+## Hosted job selection
+
+The [warm test edit](https://github.com/nucleus-os/nucleus/actions/runs/48950878630)
+took 3m51s. The Linux tests and AddressSanitizer jobs executed nine
+tasks and reused 714 results across their two traces. Each of the
+session release, Wayland release and Wayland address builds compiled
+test objects, linked and ran its suite. No publication retries occurred.
+Six more role jobs started and found no work. The planning runner had
+substituted its installed tool versions before checking products.
+
+With declared toolchains the same warm revision resolved all 1,281
+keys and selected no jobs. The complete JSON occupied 158,443 bytes.
+Its gzip and base64 representation occupied 73,000 bytes, within the
+Linux environment entry limit. Repeat with `collider ci jobs` on a
+host missing declared tools. Compare job selection and key coverage
+against the hosted plan. A local `collider plan` still accounts for
+the host's installed tools.
+
+The [Wayland test change](https://github.com/nucleus-os/nucleus/actions/runs/48951321663)
+selected only the predicted Linux tests and AddressSanitizer jobs.
+Their traces show 717 hits and six executions, the test compile, link
+and run in each configuration. The workflow took 4m15s with the
+macOS Collider check finishing last. The reduction in scheduled jobs
+establishes a saving in redundant work. These runs do not establish
+a reduction in elapsed time.
+
 ## Open
 
 - **Editor locations.** Swift records absolute paths in the separate
@@ -211,5 +256,5 @@ asked. Each is gone, with the change that removed it.
   framework comparison holds that prebuilt input fixed. Qualify its
   relocation separately. The Linux ELF fixture does not establish
   reproducible Apple debug bundles or Android packages.
-- **Measurements.** No build timings are recorded here. Phases 5–7 of the
-  plan take their own with the procedure above, on the graph they change.
+- **Measurements.** These hosted observations are individual runs.
+  Phases 5–7 take repeated measurements on the graph they change.
