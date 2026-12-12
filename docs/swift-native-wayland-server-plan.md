@@ -119,11 +119,18 @@ with the client matrix and stress results before cutover.
 | Connections | — | 256 |
 | Security listeners | 8 | 64 |
 | Buffered wire bytes per direction | 32 KiB | 4 MiB |
+| Reserved terminal error bytes | 256 | 65,536 |
 | Received and queued rights combined | 64 | 512 |
 | Object slots, including tombstones | 16,384 | 262,144 |
 | Registries | 64 | 1,024 |
 | Retained registry and global pairs | 4,096 | 65,536 |
 | Pending callbacks | 2,048 | 32,768 |
+| Presentation feedback | 2,048 | 32,768 |
+| Configure records | 1,024 | 16,384 |
+| Region fragments | 16,384 | 262,144 |
+| Retained commits | 256 | 4,096 |
+| Selection transfers | 64 | 512 |
+| Shared protocol payload bytes | 16 MiB | 256 MiB |
 | Logical pool bytes | 512 MiB | 2 GiB |
 | Snapshot bytes, including pending transfers | 256 MiB | 1 GiB |
 | SHM operations from admission through completion delivery | 8 | 64 |
@@ -221,11 +228,28 @@ continues through libwayland until Phase 6.
 
 ## Phase 4 — Prove bounded transport, scheduling and registry behavior
 
-Implement the production connection and resource machinery against socketpair
-and deterministic reactor tests before attaching it to the compositor.
-Keep the existing display as the only desktop entry point until Phase 6.
-Drive the new tables and scheduler with typed test handlers. Require the
-Phase 3 lifecycle suite against these tables before generating all handlers.
+The Swift display core serves typed socketpair fixtures. The desktop keeps
+its existing display until Phase 6. The core handles sync, registries and
+`wl_fixes` v2 independently of the host library's version. Release and
+AddressSanitizer tests cover competing listeners, peer credentials, partial
+reads and writes, control truncation, delayed binds across multiple registries,
+a stalled reader, aggregate exhaustion and a healthy peer making progress.
+One epoll descriptor covers socket readiness and eventfd continuation.
+A round starts with a 2 ms budget. Each source gets at most one turn.
+Initial announcements advance in groups of 16. Teardown invalidates handles
+immediately and visits up to 32 slots per connection for up to four retiring
+connections per round. Capacity stays charged until cleanup finishes.
+
+The desktop suites also exercise configure acknowledgements across serial
+wrap, layer remap and exact region coverage up to 256 fragments per region.
+The limit is provisional. A rejected edit preserves the old region. The
+render-model suite compares 300 edits against independent pixel coverage.
+
+**Remaining gate.** Complete retained-state and cross-client presentation
+tests, descriptor reuse and exhaustion, revocable security listeners,
+bounded live fan-out and Tracy observations. Qualify the provisional limits
+against real workloads before the switch. Verify every requirement below
+against the integrated implementation again in Phase 6.
 
 ### Admission and scheduling
 
