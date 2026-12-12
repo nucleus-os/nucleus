@@ -1,0 +1,108 @@
+import Dispatch
+import Glibc
+import Testing
+@testable import WaylandServer
+
+extension WaylandResourceOwnershipTests {
+    @Test func shmRowsAndShortTransfers() throws {
+        let layout = try ShmLayout(format: 1, offset: 2, width: 1, height: 2, stride: 6, extent: 14)
+        var positions: [Int] = []
+        let complete = layout.transfer { _, count, offset in
+            positions.append(offset)
+            if positions.count == 1 { errno = EINTR; return -1 }
+            return min(count, 3)
+        }
+        #expect(complete)
+        #expect(positions == [2, 2, 5, 8, 11])
+        for stop in 0..<8 {
+            var transferred = 0
+            let result = layout.transfer { _, _, _ in
+                if transferred == stop { return 0 }
+                transferred += 1
+                return 1
+            }
+            #expect(!result)
+        }
+        #expect(throws: ShmFailure.geometry) {
+            _ = try ShmLayout(
+                format: 1, offset: .max, width: .max, height: .max, stride: .max, extent: .max)
+        }
+        #expect(throws: ShmFailure.format) {
+            _ = try ShmLayout(format: 2, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
+        }
+    }
+
+    @Test func shmPositionalCaptureAndSnapshot() throws {
+        let fd = unsafe memfd_create("shm-rows", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        let file = ShmFile(WaylandOwnedFileDescriptor(fd))
+        let layout = try ShmLayout(format: 0, offset: 2, width: 1, height: 2, stride: 6, extent: 14)
+        let seed = [UInt8](repeating: 99, count: 16)
+        let written = seed.withUnsafeBytes { unsafe write(fd, $0.baseAddress, 16) }
+        try #require(written == 16)
+        try file.capture(layout, pixels: Array(1...12))
+        #expect(lseek(fd, 0, SEEK_CUR) == 16)
+        let whole = try ShmLayout(format: 0, offset: 0, width: 4, height: 1, stride: 16, extent: 16)
+        let bytes = try file.snapshot(whole)
+        #expect(bytes == [99, 99, 1, 2, 3, 4, 99, 99, 7, 8, 9, 10, 99, 99, 99, 99])
+        let snapshot = try file.snapshot(layout)
+        #expect(snapshot == [1, 2, 3, 4, 0, 0, 7, 8, 9, 10, 0, 0])
+        try #require(fcntl(fd, F_SETFL, O_APPEND) == 0)
+        #expect(throws: ShmFailure.backing) { try file.capture(layout, pixels: snapshot) }
+        #expect(fcntl(fd, F_GETFL) & O_APPEND != 0)
+        try #require(ftruncate(fd, 8) == 0)
+        #expect(throws: ShmFailure.backing) { _ = try file.snapshot(layout) }
+        _ = file
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test func stalledShmWorkerDoesNotHoldAnotherClient() throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(ShmWorkers(scheduler: scheduler))
+        let display = WaylandAccounts()
+        let slow = WaylandAccounts(parent: display, limits: [.operations: 1])
+        let fast = WaylandAccounts(parent: display)
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        var delivered: [Int] = []
+        let ticket = workers.submit(
+            accounts: slow, bytes: 16,
+            work: {
+                _ = gate.wait(timeout: .now() + 5)
+                return .success([UInt8](repeating: 1, count: 16))
+            }, finish: { _ in delivered.append(1) })
+        let pending = try #require(ticket)
+        pending.cancel()
+        let overflow = workers.submit(
+            accounts: slow, bytes: 4, work: { .failure(.backing) },
+            finish: { _ in delivered.append(2) })
+        #expect(overflow == nil)
+        var held: ShmWorkers.Image?
+        let peer = workers.submit(
+            accounts: fast, bytes: 4, work: { .success([2, 3, 4, 5]) },
+            finish: {
+                held = try? $0.get()
+                delivered.append(3)
+            })
+        try #require(peer != nil)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while delivered.isEmpty && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            usleep(100)
+        }
+        #expect(delivered == [3])
+        #expect(held?.pixels == [2, 3, 4, 5])
+        #expect(display.used[.snapshots] == 20)
+        held = nil
+        #expect(display.used[.snapshots] == 16)
+        gate.signal()
+        while display.used[.operations] != 0 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            usleep(100)
+        }
+        #expect(display.used[.operations] == 0)
+        #expect(display.used[.snapshots] == 0)
+        #expect(delivered == [3])
+    }
+}

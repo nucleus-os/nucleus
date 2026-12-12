@@ -1,0 +1,112 @@
+import Dispatch
+import Glibc
+import NucleusSynchronization
+import WaylandSocketC
+
+/// Completion ownership stays with the scheduler. Workers never wait for
+/// actor progress and never look up protocol objects.
+@MainActor
+final class ShmWorkers: WaylandScheduler.Source {
+    @MainActor final class Ticket {
+        fileprivate var cancelled = false
+        func cancel() { cancelled = true }
+    }
+
+    struct Image: Sendable {
+        let pixels: [UInt8]
+        fileprivate let charge: WaylandCharge
+    }
+
+    private struct Completion: Sendable {
+        let client: ObjectIdentifier
+        let deliver: @MainActor @Sendable () -> Void
+    }
+
+    private final class Mailbox: Sendable {
+        let fd = eventfd(0, Int32(EFD_CLOEXEC | EFD_NONBLOCK))
+        let ready = Lock<[Completion]>([])
+        deinit { if fd >= 0 { _ = close(fd) } }
+
+        func post(_ result: Completion) {
+            ready.withLock { $0.append(result) }
+            while eventfd_write(fd, 1) != 0 && errno == EINTR {}
+        }
+    }
+
+    private struct Job {
+        let client: ObjectIdentifier
+        let ticket: Ticket
+        let run: @Sendable () -> Completion
+    }
+
+    private let mailbox = Mailbox()
+    private var active: Set<ObjectIdentifier> = []
+    private var pending: [Job] = []
+    private var stopped = false
+    var descriptor: Int32 { mailbox.fd }
+    var wantsWrite: Bool { false }
+
+    init?(scheduler: WaylandScheduler) {
+        guard descriptor >= 0, scheduler.add(self) != nil else { return nil }
+    }
+
+    func submit(
+        accounts: WaylandAccounts, bytes: Int,
+        work: @escaping @Sendable () -> Result<[UInt8], ShmFailure>,
+        finish: @escaping @MainActor @Sendable (Result<Image, ShmFailure>) -> Void
+    ) -> Ticket? {
+        guard !stopped, bytes >= 0, let operation = WaylandCharge(accounts, .operations),
+            let storage = WaylandCharge(accounts, .snapshots, bytes)
+        else { return nil }
+        let client = ObjectIdentifier(accounts)
+        let ticket = Ticket()
+        pending.append(
+            Job(client: client, ticket: ticket) {
+                let result = work().map { Image(pixels: $0, charge: storage) }
+                return Completion(client: client) {
+                    defer { withExtendedLifetime((operation, storage)) {} }
+                    if !ticket.cancelled { finish(result) }
+                }
+            })
+        pump()
+        return ticket
+    }
+
+    /// One active job per connection preserves read/write order on a
+    /// shared pool. Skip blocked clients while retaining global FIFO order.
+    private func pump() {
+        pending.removeAll { $0.ticket.cancelled }
+        while active.count < 4,
+            let index = pending.firstIndex(where: { !active.contains($0.client) })
+        {
+            let job = pending.remove(at: index)
+            active.insert(job.client)
+            DispatchQueue.global(qos: .userInitiated).async { [mailbox, run = job.run] in
+                mailbox.post(run())
+            }
+        }
+    }
+
+    func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn)
+        -> WaylandScheduler.Wait
+    {
+        var count: eventfd_t = 0
+        while unsafe eventfd_read(descriptor, &count) != 0 && errno == EINTR {}
+        while !turn.expired {
+            guard let next = mailbox.ready.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) else {
+                return .input
+            }
+            turn.operations -= 1
+            active.remove(next.client)
+            next.deliver()
+            if stopped { return .closed }
+            pump()
+        }
+        return .runnable
+    }
+
+    func removed() {
+        stopped = true
+        pending.removeAll()
+    }
+}
