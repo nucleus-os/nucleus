@@ -1,7 +1,8 @@
 # Contributor CI Plan
 
-Status: active. Phase 1 runs every check on every pull request; its fork
-gate remains. Phase 3's product chain is in `ci.yml`, and Phases 2 through 4
+Status: active. Phase 1's fork gate remains. [Collider performance Phase 5](collider-build-performance-plan.md#select-collider-and-hygiene-checks-by-input)
+owns selective execution of Collider and hygiene checks.
+Phase 3's product chain is in `ci.yml`, and Phases 2 through 4
 follow the [Collider Go rebuild](collider-go-rebuild-plan.md)'s cutover.
 
 ## Invariant
@@ -61,24 +62,27 @@ Residual risks are accepted and stated:
 
 ## Current State
 
-`.github/workflows/ci.yml` runs every job on every pull request: the
-`collider` and `hygiene` checks, and the jobs `collider ci jobs` plans, with
-read-only permissions. The planned jobs start at once and exchange the
-products a pull request changes, and its failures, as artifacts of the run.
+On each triggered pull request, `.github/workflows/ci.yml` runs both
+`collider` checks, whole-tree hygiene and the product jobs selected by
+`collider ci jobs` with read-only permissions. The planned jobs start at
+once and exchange changed products and failures as artifacts of the run.
 No fork has exercised the gate yet.
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
-`ci.yml`'s `collider` job runs on every pull request, on `ubuntu-26.04` and
-`xcode-27`: Collider's tests under the race detector and `collider setup`
-against each role. The `hygiene` job runs every hygiene section over the
-whole tree, as the pre-push hook does over a push.
+Keep both roles' race and launcher checks and whole-tree hygiene on
+every triggered run until the [hosted check matrix](collider-build-qualification.md#hosted-check-selection)
+passes. Then apply the same selection policy as protected main to the
+tested pull request revision. Keep all required checks on standard
+runners with read-only permissions. A pull request cannot supply its
+own baseline or waive a check on protected main.
 
 GitHub's approval for first-time contributors is enabled.
 
-Gate: a pull request from a fork runs every job after first-time approval. A
-fork pull request that rewrites any workflow to target a larger-runner group
-starts no job there.
+**Gate.** After first-time approval, a fork change to check selection
+exercises the full check set. A leaf edit exercises every affected check
+and reports the evidence for each omission. A fork pull request that
+rewrites any workflow to target a larger-runner group starts no job there.
 
 ## Phase 2: Fit the Role Jobs to Standard Runners
 

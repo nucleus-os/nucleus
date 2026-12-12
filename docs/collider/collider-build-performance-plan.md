@@ -251,6 +251,40 @@ conservative inputs only with clean-build and mutation evidence. Compare
 the post-cutover system Phase 1 baseline after each change. Replay the
 frozen Phase 5 fixture separately to isolate build-tool effects.
 
+### Select Collider and hygiene checks by input
+
+Extend hosted planning to cover the [checks outside the product matrix](ci-architecture.md#jobs)
+on protected pushes and pull requests. Keep planning on every triggered
+revision. Select the Go race suite, launcher and setup checks per role,
+and Swift, Go, skill, shell and documentation hygiene per section.
+Decide before allocating runners or installing tools. Preserve independent
+job starts where waiting for the full product plan would cost more.
+
+Derive each check's inputs from what it exercises. Include tests, fixtures,
+module files, recipes, launcher and setup scripts, role and toolchain pins,
+workflow and checker policy. Audit [real catalog tests](../../collider/internal/catalog/keys_test.go)
+that read the checkout. Separate those checks from isolated Go tests
+when necessary to preserve coverage on a Swift-only edit. Validate the
+actual runner whenever a job uses it. A previous setup report cannot
+describe a new runner.
+
+Omit work only with verified successful coverage of the same inputs,
+role and policy from a trusted baseline. Account for every change since
+that baseline, including cancelled pushes and changes to the pull
+request's base. Never accept a cache hit, an empty product matrix or a
+contributor's result as proof. Run the affected checks in full on changed
+inputs. Run the complete set when coverage or scope is uncertain or the
+selection policy changes. Keep existing event filters and trust boundaries.
+
+Report each decision, its reason and the supporting revision in the run
+summary. Prove selection against full runs with the
+[hosted check matrix](collider-build-qualification.md#hosted-check-selection)
+before enabling skips. Require equivalent failure detection and measured
+savings on warm revisions without delaying broad rebuilds. Update the
+workflow, CI contract and contributor gates together when this lands.
+
+### Schedule product work
+
 Identify the Android host cost
 by separating manifest generation, Swift and native compilation, JNI
 generation, Gradle work, packaging and proof delivery. Check warm Android

@@ -245,6 +245,32 @@ macOS Collider check finishing last. The reduction in scheduled jobs
 establishes a saving in redundant work. These runs do not establish
 a reduction in elapsed time.
 
+### Hosted check selection
+
+The [Linguist and documentation push](https://github.com/nucleus-os/nucleus/actions/runs/49005857499)
+finished in 3m34s. The product matrix was empty. Planning, hygiene and
+both Collider jobs ran. Use this and the warm Wayland edit above as
+controls for [Phase 5](collider-build-performance-plan.md#select-collider-and-hygiene-checks-by-input).
+Neither observation establishes the time a selective run would save.
+
+| Trial | Required outcome |
+| --- | --- |
+| Unchanged inputs or a verified Linguist-only edit | Plan products and omit redundant checks with matching evidence. A checkout-affecting attribute change invalidates every affected check. |
+| Swift leaf edit, source removal or rename | Run affected hygiene, catalog checks and product lanes. Preserve independent Go and launcher results. Check documentation links to removed targets. |
+| Go source, test fixture, module or launcher change | Run affected race and launcher checks on both roles and every affected hygiene section, even with no product work. |
+| Role pin, setup script or formatter configuration change | Exercise every affected role or section in full. Verify unrelated checks remain reusable. |
+| Workflow or selection rule change, unknown scope or missing baseline | Run the full check set on both roles and whole-tree hygiene. |
+| Failed or cancelled push followed by an unrelated edit, or a changed pull request base | Recover outstanding checks against the last verified inputs. Reject evidence supplied by the pull request. |
+
+Run selection alongside the full checks first. Seed a failure for each
+check and verify the selected run would expose it. Include a cold run,
+a warm push and a pull request with a changing base. Repeat on an approved
+fork in [contributor CI Phase 1](contributor-ci-plan.md#phase-1-check-every-pull-request-on-hosted-runners).
+Compare role starts,
+queue and setup time, runner minutes, planner overhead and end-to-end
+duration on matched repetitions. Retain selection reasons, missed work
+and unnecessary work separately. Repeat the matrix in Phase 7.
+
 ## Open
 
 - **Editor locations.** Swift records absolute paths in the separate

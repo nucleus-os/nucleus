@@ -284,10 +284,10 @@ One planning job runs `collider ci jobs`, which derives every key without
 building and divides the tasks that are not hits among jobs by role and build
 group (`internal/cijobs`). Every task falls in exactly one job; a portable
 task joins the job of its first need with a role, or the Linux role's main
-job. Only jobs with work run, so an unchanged push ends after planning. Each
-job must derive the keys the planning job derived, so roles that disagree on
-a task's inputs fail at that task. [CI architecture](ci-architecture.md)
-defines the workflow.
+job. An empty matrix starts no product jobs. Collider's own checks and
+hygiene run independently. Each product job must derive the same keys
+as the planner. A disagreement fails at the affected task.
+[CI architecture](ci-architecture.md) defines the workflow.
 
 ## Generated sources
 
