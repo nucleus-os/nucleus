@@ -2,7 +2,10 @@
 
 Status: active. Start after the [Wayland server](swift-native-wayland-server-plan.md).
 The [execution order](README.md#compositor-responsiveness-and-display-correctness)
-interleaves this plan with client isolation and rendering.
+interleaves this plan with client isolation and rendering. Complete
+[desktop memory safety](desktop-memory-safety-plan.md) Phases 1, 2 and 3
+with Phases 1, 2 and 6 here, respectively. Each intervening migration
+updates its safety contract and regression coverage before use.
 
 ## Invariant
 

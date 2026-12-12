@@ -118,6 +118,20 @@ cannot accept another flip until eligible. An unfinished GPU use retains
 its buffer. Show the newest complete authorized state when service resumes
 and account for every skipped frame.
 
+## Memory safety at every boundary
+
+A client can send an invalid request, change shared storage or disappear
+while the GPU still uses its last frame. The desktop keeps running. Other
+applications keep their data and input. Reject invalid work at the boundary
+and retire every affected resource exactly once, after its last use.
+
+Keep client-controlled data in checked Swift representations. Confine raw
+memory access and foreign calls to small adapters with explicit bounds,
+ownership and synchronization rules. Require [memory safety qualification](desktop-memory-safety-plan.md)
+whenever those rules change. Report what the compiler checks, what tests
+exercise and what remains trusted. Language choice alone cannot establish
+a safety advantage over another desktop.
+
 ## Reliability, privacy and control
 
 Contain work at its source. Bound memory, descriptors, queued requests
@@ -155,9 +169,9 @@ and thermal cost.
 
 1. State the user-visible problem and the workload that reproduces it.
    Identify the owner, affected applications and supported hardware.
-2. Preserve security, accessibility, protocol semantics and correct
-   resource retirement. Reject an optimization that needs an exception
-   to any of them.
+2. Preserve memory safety, security, accessibility, protocol semantics
+   and correct resource retirement. Reject any optimization that violates
+   one of these requirements.
 3. Compare the simplest viable designs at equivalent output quality. Check
    the slowest interactions, missed presentations, energy and recovery as
    well as typical throughput. Include the cost paid by other applications.

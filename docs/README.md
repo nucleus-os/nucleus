@@ -60,7 +60,8 @@ verification below.
    limits and desktop workloads.
 2. Start [desktop concurrency and scheduling](desktop-concurrency-plan.md).
    Phases 1 and 2 establish the responsiveness baseline, ownership and
-   bounded handoff rules.
+   bounded handoff rules. Complete the matching phases of
+   [desktop memory safety](desktop-memory-safety-plan.md) with them.
 3. Complete [compositor client isolation](compositor-client-isolation-plan.md).
    Bound file work, protocol completions and Xwayland replies.
 4. Complete desktop concurrency Phase 3. Establish service classes, CPU
@@ -75,6 +76,7 @@ verification below.
    benefit of sampling eligible interaction state near submission.
 8. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
    revocation and [responsiveness under contention](render-benchmarking.md#desktop-responsiveness).
+   Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
 9. Resume [view pixel alignment](view-pixel-alignment-plan.md) at Phase 5.
    Complete painted layers, Xwayland, cursors, capture and view alignment.
 10. Complete [Wayland compositor residual qualification](wayland-compositor-residual-qualification-plan.md).
