@@ -138,13 +138,21 @@ the actual revision and hardware before making product claims.
   libinput dispatch delay in the preceding 38 hours and nine delays of
   22–62 ms in the first eight minutes after the move. Warnings began five
   seconds after hotplug and recurred after the [vkms runs](../../graphics/native-render-qualification.md#moving-the-physical-output)
-  ended. Logging was rate limited. These warnings measure late event
-  processing, not input-to-display latency.
-  Both GPUs showed Niri activity. Moving a full four-byte image each
-  refresh would carry 3.98 GB/s in one direction. Actual traffic depends
-  on damage, buffer placement and scanout. Transfers and synchronization
-  could delay dispatch. Repeat with rendering on the 4090 and the cable
-  unchanged to test that explanation. Native Nucleus results remain open.
+  ended. Logging was rate limited. These warnings measure how late the
+  compositor processed input. End-to-end latency requires a display trace.
+
+  With the cable still on the 4090, a fresh Niri session rendered on the
+  4090 at the same mode and scale. The user reported normal responsiveness
+  and the first 30 seconds showed no dispatch warnings. This supports
+  testing GPU placement as a cause. Restarting the session also reset
+  client and compositor state.
+
+  Both GPUs showed Niri activity during the slowdown. Transferring every
+  pixel at four bytes per pixel each refresh would carry 3.98 GB/s in one
+  direction. Actual traffic depends on damage, buffer placement and
+  scanout. The cost of transfers and synchronization remains unmeasured.
+  Run the [placement comparison](#gpu-placement) on Nucleus before
+  applying this observation to its display policy.
 - The ten-case seat run on an RTX 4070 Ti with a 4K 120 Hz VRR display
   covered VT return, formats and modifiers, fullscreen kitty scanout,
   slow-client VRR, delegated session ownership, supervision and plain
