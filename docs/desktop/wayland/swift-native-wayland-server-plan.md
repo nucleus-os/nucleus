@@ -433,8 +433,10 @@ and the separate actor CPU measurement visible.
 
 Hold the isolated reader fixed and
 [compare full-image uploads](../../graphics/native-render-qualification.md#uploading-from-owned-shm-snapshots).
-First check whether the worker can safely fill Vulkan staging storage
-directly. Then evaluate Vulkan host-memory import of the owned snapshot.
+[Worker-filled staging](../../graphics/native-render-qualification.md#worker-filled-vulkan-staging-feasibility)
+passed isolated image checks on both NVIDIA devices. Switching mappings
+cost about 5 ms extra per packed 4K frame. Keep Graphite staging while
+evaluating Vulkan host-memory import of the owned snapshot next.
 Compare each viable candidate with Graphite staging under realistic
 buffer turnover. Preserve worker isolation, immutable snapshots and early
 client release. Decide on the integrated results before measuring

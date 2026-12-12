@@ -632,6 +632,80 @@ need and byte-exact results under explicit synchronization.
    qualifies. Revisit a recorder limitation with
    [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
 
+#### Worker-filled Vulkan staging feasibility
+
+A dedicated Vulkan allocation can hold the snapshot on the RTX 4070 Ti
+and RTX 4090 with NVIDIA 620.73.04. Keep Graphite staging in production.
+The isolated copy is competitive with a memfd only while the copier
+retains its mapping. Test host-memory import next.
+
+The probe queried an exportable transfer source, dedicated the entire
+allocation to one buffer and exported it through
+[VK_EXT_external_memory_dma_buf](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_external_memory_dma_buf.html).
+This exports compositor storage without `udmabuf`. Require an exact
+extent for this experiment. The device-local host-visible type exported
+33,554,432 bytes for 33,177,600 bytes of pixels and was excluded at 4K.
+Use host-visible, coherent, cached memory. The uncached system memory
+type took about 42 ms even for a packed 4K copy.
+
+The parent sent the unsealed source and one destination FD over the
+[existing channel](../../swift-wayland/Sources/WaylandSocketC/ShmProcess.c).
+It bracketed the worker write and its own reads separately with
+[DMA_BUF_IOCTL_SYNC](https://docs.kernel.org/driver-api/dma-buf.html),
+retrying interrupted or temporarily unavailable operations. End the
+write after acknowledgement or after reaping the failed worker. Cache
+synchronization alone cannot exclude GPU access. The probe waited on a
+test fence after every readback. Integration must use the renderer's
+existing completion and retain the slot through its last CPU and GPU use.
+
+With Vulkan validation enabled, alternate two independent buffers for
+72 frames per size and device. Use random 64 KiB and 3840 × 2160 BGRA
+data, packed rows and rows with 16 bytes of zeroed padding. Modify the
+source after acknowledgement. Compare the read-only mapping, Vulkan
+mapping and optimal BGRA8 image copied back to the CPU. Check the previous
+slot after every switch. All 288 frames matched byte for byte. Four
+truncated inputs went unacknowledged and were discarded before submission.
+A fresh copier recovered each time. The only CPU copy on the path to the
+image was the worker write. Reference copies and readback belong to the test.
+
+Median 4K request through acknowledgement in ms, excluding DMA-BUF
+synchronization, GPU work and verification. Discard the first four of
+each 36 frames, leaving 16 per layout. A separate helper filled the
+memfd first. These timings measure storage cost, without Graphite.
+
+| Destination policy | 4070 Ti packed / padded | 4090 packed / padded |
+| --- | ---: | ---: |
+| Reused memfd during two-worker rotation | 1.86 / 3.04 | 1.83 / 2.92 |
+| Two Vulkan slots, one copier assigned to each | 1.85 / 2.97 | 1.73 / 2.98 |
+| One copier dropping the previous slot on switch | 6.98 / 9.82 | 6.89 / 9.73 |
+| Separate probe unmapping before every acknowledgement | 6.89 / 9.86 | 6.93 / 9.94 |
+
+The [copier](../../swift-wayland/Sources/WaylandShmWorker/Worker.swift)
+normally caches two writable destinations. Simply alternating tokens
+left both mapped. With exclusive assignment or an ordered drop on each
+switch, checks of the copier's descriptors and mappings after each fill
+found one writable shared mapping matching the assigned allocation, no
+extra descriptors above the channel and no GPU device or Vulkan mappings.
+The separate unmap probe left zero writable shared mappings at inspection.
+These checks cover what the parent grants. They do not sandbox a process
+against opening devices itself. A retained mapping remains writable after
+acknowledgement. Never dispatch another write until all readers retire.
+Reopen integration only with bounded worker and slot counts, safe
+reassignment and enough reuse under contention to preserve the saving.
+
+Record PCIe generation, width and power state with device timestamps.
+In a repeat with two copiers, then one, then two again, the 4070 Ti
+upload and readback medians rose from 4.99 and 4.91 ms at Gen 4 ×4 to
+39.65 and 38.89 ms at Gen 1 ×4. The slow round trip persisted after
+restoring two copiers. The 4090 also changed link states. Match link
+conditions before attributing transfer changes to the worker. The
+blocking diagnostic did not exercise shader sampling, recorder ordering,
+concurrent GPU readers or presentation.
+
+Local probe sources, results and clock samples are in
+`.nucleus/wayland-reference/worker-stage-1/evidence.tar.gz`
+(SHA-256 `0bb5fbe5a1c3a801c51a6916dba43a916351215aed855561e1b7e34e503ae085`).
+
 ## Adoption record
 
 Keep a decision per operation and backend with artifact identities, tested
