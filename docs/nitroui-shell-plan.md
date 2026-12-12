@@ -1,0 +1,115 @@
+# NitroUI desktop shell qualification
+
+Status: active. Start after [native shell](native-shell-completion-plan.md)
+Phase 6, [NitroUI platform](nitro-ui-platform-plan.md) Phase 9 and
+[NitroUI SDK](nitro-ui-sdk-plan.md) Phase 4. This is an independent
+consumer of those milestones. Compositor, SDK and engine work never
+waits for the result.
+
+## Invariant
+
+The first-party shell is a replaceable Wayland client. Aim to author its
+ordinary product views in React and TypeScript through the same NitroUI,
+Hermes and NucleusUI stack available to applications. Preserve Swift
+ownership of native resources, service integration and trusted operations.
+Keep the compositor independently installable and usable with another
+shell. Never require a JavaScript runtime, private shell protocol or
+first-party shell process to manage windows or present client frames.
+
+Use [shell architecture](shell-architecture.md) for the current Swift
+implementation and the [compositor boundary](shell-agnostic-compositor-architecture.md)
+for authority. The decision concerns first-party product views only.
+Keep one installed implementation. Evaluate candidates in isolated
+qualification builds without runtime selection or fallback.
+
+## Phase 1 — Establish independent baselines
+
+Reproduce the native shell's daily workflows with the intended release
+toolchain. Save the revision, workload, data set, loaded libraries, hardware,
+display configuration and power policy. Capture cold start to first
+interactive panel, input to visible response, missed frames, idle wakeups,
+CPU, energy, peak and steady proportional memory, retained resources after
+repeated surface churn and time to recover after failure. Include the
+whole session and each process so splitting a process cannot hide cost.
+
+Use [desktop responsiveness](render-benchmarking.md#desktop-responsiveness)
+and the [comparison protocol](desktop-competitive-benchmarking-plan.md).
+Before candidate runs, record numeric acceptance bounds for each workload
+from existing budgets and repeated baseline variation. Define tail metrics,
+sample sizes and the acceptable difference for each measurement. Keep the
+same output quality, caches, accessibility settings and display modes.
+Inconclusive measurements require more evidence.
+
+Exercise independent clients with no shell, then a conformant third-party
+shell and then the installed shell. Verify focus, workspace actions,
+presentation and capture policy without importing shell code into the
+compositor. Record the capabilities each shell actually implements.
+
+Gate on repeatable baselines, a frozen comparison protocol and independent
+compositor progress through shell exit and replacement.
+
+## Phase 2 — Keep authority outside the UI runtime
+
+Keep the Swift surface registry, Wayland roles, buffers, input translation,
+accessibility bridge and service projections. Expose bounded typed state
+and validated intents through Nitro. Coalesce replaceable state, preserve
+ordered actions, reject stale surface generations and release outstanding
+leases on teardown. Rebuild from authoritative state after reconnection.
+Keep handles, credentials, unrestricted IPC and privileged clients outside
+JavaScript. Validate authority at the receiving service or compositor.
+
+React commits on the shell main actor. A blocked callback can stall that
+entire process. Keep lock acquisition, secure input, authentication UI,
+session recovery and revocation operable in trusted native owners outside
+that failure domain. The compositor owns lock enforcement. Preserve secure
+coverage on every output during runtime loss, restart and hotplug. Never
+require a JavaScript callback to complete unlock or authorize capture.
+Isolate ordinary shell views from credential memory and trusted surfaces.
+
+Gate on deliberately stalled and terminated UI processes during lock,
+authentication, sharing, hotplug and shutdown. Verify unrelated client
+progress, bounded resource use, no exposure or stale grants, successful
+native recovery and no dependency on the stalled actor. Repeat the
+[memory safety qualification](desktop-memory-safety-plan.md) for new
+callbacks, object lifetimes and teardown paths.
+
+## Phase 3 — Exercise the shared application stack
+
+Build a representative panel, launcher and settings interaction in an
+isolated candidate using the SDK bundler and release runtime. Use React
+for composition and state transitions. Keep frame-critical animation,
+drawing and input mechanisms native. Measure long callbacks, collection
+pauses, event backlog and presentation separately. Never require a React
+commit for each animation frame. Include bursty notifications, search,
+keyboard navigation, assistive technology and fractional scaling.
+
+Use public framework APIs for reusable capabilities. Prove each addition
+with an independent application. Keep desktop authority in shell-specific
+adapters. Package only the reviewed first-party bundle. Exclude development
+servers, remote code loading, arbitrary extensions and production inspector
+access. No browser is required.
+
+Gate on equivalent semantics and the Phase 1 bounds. If the slice passes,
+extend the candidate to all ordinary product views, including notifications,
+quick settings, workspace presentation and output-specific surfaces.
+Repeat every supported native workflow against the complete candidate.
+
+## Phase 4 — Decide and converge
+
+Publish matched results for every workload and configuration, including
+regressions, uncertainty and the operational cost of the runtime. Require
+feature and accessibility parity, all security and recovery checks, all
+predeclared performance bounds and demonstrated reuse in an independent
+application. A gain in one workload cannot excuse a failed requirement.
+
+On success, replace the ordinary Swift product views and their build
+dependencies together. Retain trusted native UI, native controls and host
+mechanisms. Remove the qualification-only assembly. On failure, retain
+the Swift shell, remove the candidate and record the failed requirement
+and evidence needed to reopen it. Keep reusable behavioral tests.
+
+Gate on a single installed first-party shell, a clean compositor-only
+dependency closure, independent shell replacement and a repeat of installed
+session qualification. Update the runtime, shell, session, packaging and
+SDK documents with the actual decision. Engine and application consumers
+remain independent of the shell either way.

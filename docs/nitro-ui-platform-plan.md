@@ -13,6 +13,11 @@ This plan superseded the React Native platform and its plans, which were
 deleted with its code. The [NitroUI SDK plan](nitro-ui-sdk-plan.md) publishes
 what it builds.
 
+The [desktop shell evaluation](nitroui-shell-plan.md) consumes these
+capabilities after release compilation and SDK bundling qualify. Keep
+shell roles and service privileges out of the shared application runtime.
+The compositor has no dependency on NitroUI or Hermes.
+
 ## Invariant
 
 Nucleus is a [NitroUI](https://github.com/margelo/nitro-ui) platform. A

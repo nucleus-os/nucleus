@@ -95,7 +95,12 @@ relying on those preliminary measurements.
 
 One release publishes a version-matched package cohort:
 
-- `nucleus-runtime` contains the architecture-specific immutable runtime;
+- `nucleus-runtime` contains the immutable compositor and shared runtime.
+  Its dependency closure excludes the first-party shell, NitroUI and Hermes.
+- A separately installable, version-matched shell package owns its UI
+  payload and any shell-only runtime dependencies. The complete installation
+  selects it by default. Keep trusted session recovery and lock enforcement
+  available independently of that package.
 - `nucleus-session` contains systemd, PAM, Wayland-session, and host-integration
   policy, including the `nucleus-gpu-performance` socket and service and the
   root-owned directory that holds the service and the libraries it loads;
@@ -108,6 +113,13 @@ One release publishes a version-matched package cohort:
 Packages whose runtime contracts cannot drift require the exact matching Nucleus
 release. Architecture-neutral integration and enrollment packages are `all` or
 `noarch`; runtime payloads are published for x86_64.
+
+Verify the installed file and dependency closures on each distribution.
+Exercise an independent session with a compatible alternative shell, then
+install the complete desktop and verify the default. Test upgrades and
+removal of the first-party shell without removing the compositor or
+breaking recovery. Use the [qualified shell](nitroui-shell-plan.md)
+implementation current at packaging time. No migration is required.
 
 ## Version Contract
 

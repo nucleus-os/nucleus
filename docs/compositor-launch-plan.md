@@ -13,6 +13,20 @@ plans. The [product strategy](nucleus-product-strategy.md) explains the
 audience and the [brand architecture](nucleus-brand-architecture.md)
 distinguishes proposed names from installed identifiers.
 
+## Scope of a recommendation
+
+Evaluate the compositor independently and the complete desktop separately.
+For the compositor, verify installation without the first-party shell,
+operation with a named compatible shell, ordinary client progress during
+shell loss and the supported security and recovery path. For the complete
+desktop, also require the installed default shell's workflows. Identify
+the shell and session components providing each capability. Withhold a
+claim when its provider is absent. Never waive lock or privacy requirements
+for a supported configuration.
+
+The [shell technology decision](nitroui-shell-plan.md) adds no launch
+prerequisite. Requalify the integrated desktop if the shell changes.
+
 ## Release record
 
 Maintain one record per candidate. Identify the artifacts, revision,

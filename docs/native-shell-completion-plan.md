@@ -9,8 +9,8 @@ Use the shared host assembly and typed service projections established in
 feature must handle service loss without making views own protocol objects.
 Exercise permission failures and recovery through the product surface.
 
-`nucleus-shell` is the sole desktop shell: native Swift/NucleusUI, out of
-process, and shell-policy only. The compositor remains shell-agnostic. Typed
+`nucleus-shell` is the installed first-party shell. It runs Swift and
+NucleusUI out of process and owns shell policy only. The compositor remains shell-agnostic. Typed
 service projections own system integration; views never own D-Bus, process, or
 privileged clients. There is no Noctalia runtime, fallback, launcher, asset, or
 compatibility path.
@@ -19,6 +19,10 @@ The native bar framework, per-output surfaces, taskbar, clock, battery widget
 and panel, notification surfaces, launcher service, application index, UPower,
 lock screen, configuration subscription, accessibility bridge, and
 demand-driven rendering are implemented.
+
+Retain the completed Swift workflows, traces and fixture inputs as the
+baseline for the later [NitroUI decision](nitroui-shell-plan.md). This
+plan requires no JavaScript tooling or second shell implementation.
 
 ## Phase 1 — Night light from sunset to sunrise, with shell controls
 

@@ -5,7 +5,8 @@
 `nucleus-shell` is an out-of-process native Swift Wayland shell. Product code
 imports public `NucleusUI`; the runtime owns Wayland roles, platform services,
 input translation, scene publication, Vulkan presentation, and lifecycle. The
-shell contains no JavaScript execution path.
+shell contains no JavaScript execution path. The [NitroUI evaluation](nitroui-shell-plan.md)
+describes a proposed change to ordinary product views.
 
 ## Ownership graph
 

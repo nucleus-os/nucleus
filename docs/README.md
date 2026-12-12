@@ -189,6 +189,13 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
     positional audio, and pointer events from NitroUI's gestures.
 11. Complete the NitroUI SDK plan with Phase 8: `nitro-mmkv` on Nucleus.
 
+### First-party shell qualification
+
+After NitroUI SDK Phase 4 and platform Phase 9, use the completed Swift
+shell as the baseline for the [NitroUI shell decision](nitroui-shell-plan.md).
+This consumer track adds no gate to the remaining SDK phases, the engine
+sequence or compositor qualification. Preserve a single installed shell.
+
 ### Engine
 
 Detailed engine and tool plans live in the private engine repository.

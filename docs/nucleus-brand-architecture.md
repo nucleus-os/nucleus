@@ -9,7 +9,8 @@ implementation identifiers and the engineering sequence.
 | Name | Intended meaning | Status |
 | --- | --- | --- |
 | Nucleus | Native application and graphics platform | Existing platform name |
-| NuComp | Linux Wayland compositor, presented with its desktop shell and session | Working name only |
+| NuComp | Standalone Linux Wayland compositor | Working name only |
+| Nucleus Shell | Replaceable first-party desktop UI and default companion to the compositor | Descriptive name for the existing shell |
 | Nucleus SDK | Supported developer interfaces, tools and documentation | Existing SDK identity |
 | Nucleus Engine | Real-time engine for games and applications | Longer-term commercial product direction |
 

@@ -10,8 +10,9 @@ or add a prerequisite to the [engineering roadmap](README.md#active-execution-pl
 
 ## First flagship
 
-Introduce Nucleus to a broad audience through its Linux Wayland compositor
-and the desktop experience around it. A person should want to use the
+Introduce the Linux Wayland compositor as the first independent flagship
+of Nucleus. Offer the first-party shell with it as the
+default desktop experience. A person should want to use the
 desktop for its own merits even if they never build software with Nucleus.
 The [desktop vision](nucleus-desktop-vision.md) defines that experience.
 
@@ -22,6 +23,22 @@ a game alongside other applications, a video call with screen sharing and
 recovery after a display change. Publish limitations with the results.
 Use the [launch plan](compositor-launch-plan.md) to decide when a preview
 or stable recommendation is warranted.
+
+## Two independent desktop products
+
+The compositor demonstrates window management, display correctness and
+responsiveness. Users can pair it with another compatible shell. The
+first-party shell demonstrates how applications use the platform for
+everyday interactions. Qualify both the independent compositor and the
+integrated desktop. A stable compositor can be recommended before a shell
+UI migration. Describe the shell actually tested in every demonstration.
+
+The [NitroUI shell plan](nitroui-shell-plan.md) evaluates React and
+TypeScript over the same native controls and rendering used by applications.
+Keep the existing Swift shell until the candidate proves equivalent
+behavior, security, recovery and performance. Feed reusable improvements
+back into the SDK through independent examples. A downstream engine can
+use those improvements without acquiring desktop dependencies.
 
 ## Platform and engine
 

@@ -217,6 +217,14 @@ supervision. Each service validates authority at receipt. Never confer
 privilege through access to a Swift module. Preserve the existing session
 and shell contracts and recovery behavior.
 
+Separate the compositor and first-party shell install closures. Keep
+session supervision, shell selection and readiness independent of a
+particular UI implementation. Exercise an explicitly selected alternative
+without starting the default shell. Preserve trusted native recovery when
+the selected shell is absent. Document the resulting session contract.
+Do this with the current Swift shell. The [NitroUI evaluation](nitroui-shell-plan.md)
+consumes the boundary later.
+
 Gate on a working compositor without the shell, shell restart without
 client loss, service disconnect and reconnection, rejected unauthorized
 operations, and lock and capture revocation. Exercise the same host
