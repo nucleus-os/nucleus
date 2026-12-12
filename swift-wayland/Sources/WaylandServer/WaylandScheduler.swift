@@ -97,11 +97,13 @@ final class WaylandScheduler {
         }
     }
 
-    func add(_ source: any Source) -> UInt64? {
+    func add(_ source: any Source, hangupOnly: Bool = false) -> UInt64? {
         guard last < UInt64.max else { return nil }
         last += 1
         let entry = Entry(source)
-        guard poller.watch(entry.descriptor, token: last) else { return nil }
+        guard poller.watch(entry.descriptor, token: last, hangupOnly: hangupOnly) else {
+            return nil
+        }
         entries[last] = entry
         return last
     }

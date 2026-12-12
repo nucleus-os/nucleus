@@ -137,6 +137,7 @@ final class WaylandListener: WaylandScheduler.Source {
     private var socket: WaylandOwnedFileDescriptor?
     private var path: WaylandSocketPath?
     private let admit: Admit
+    private var revocation: Revocation?
     private weak var scheduler: WaylandScheduler?
     private var token: UInt64?
     private let accounts: WaylandAccounts?
@@ -184,6 +185,51 @@ final class WaylandListener: WaylandScheduler.Source {
         self.token = token
     }
 
+    /// The protocol signals hangup, not a readable byte. Watch only
+    /// terminal events so buffered data neither spins nor masks shutdown.
+    @MainActor
+    private final class Revocation: WaylandScheduler.Source {
+        weak var listener: WaylandListener?
+        private var socket: WaylandOwnedFileDescriptor?
+        var token: UInt64?
+        var descriptor: Int32 { socket?.rawValue ?? -1 }
+        var wantsWrite: Bool { false }
+
+        init(_ socket: consuming WaylandOwnedFileDescriptor, listener: WaylandListener) {
+            self.socket = consume socket
+            self.listener = listener
+        }
+
+        var revoked: Bool {
+            var interest = pollfd(fd: descriptor, events: 0, revents: 0)
+            return unsafe poll(&interest, 1, 0) != 0
+        }
+
+        func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn)
+            -> WaylandScheduler.Wait
+        {
+            listener?.stop()
+            return .closed
+        }
+
+        func removed() {
+            socket = nil
+            token = nil
+        }
+    }
+
+    func revokeOnHangup(_ fd: consuming WaylandOwnedFileDescriptor) -> Bool {
+        guard let scheduler, token != nil, revocation == nil else { return false }
+        let source = Revocation(fd, listener: self)
+        guard let token = scheduler.add(source, hangupOnly: true) else {
+            stop()
+            return false
+        }
+        source.token = token
+        revocation = source
+        return true
+    }
+
     func stop() {
         if let token { scheduler?.remove(token) }
     }
@@ -192,6 +238,8 @@ final class WaylandListener: WaylandScheduler.Source {
         token = nil
         socket = nil
         path = nil
+        if let token = revocation?.token { scheduler?.remove(token) }
+        revocation = nil
         accounts?.release(.listeners)
     }
 
@@ -202,11 +250,14 @@ final class WaylandListener: WaylandScheduler.Source {
         guard turn.accepts > 0 else { return .runnable }
         while turn.accepts > 0 && !turn.expired {
             turn.operations -= 1
+            // The hangup and listen events may be in either epoll order.
+            if revocation?.revoked == true { return .closed }
             let result = wayland_socket_accept(descriptor)
             switch result {
             case 0...:
                 turn.accepts -= 1
                 let socket = WaylandOwnedFileDescriptor(result)
+                if revocation?.revoked == true { return .closed }
                 guard let scheduler else { return .closed }
                 // The accepted socket is already counted by the kernel.
                 scheduler.descriptors.refresh()

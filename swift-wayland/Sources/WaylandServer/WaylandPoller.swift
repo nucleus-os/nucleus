@@ -26,9 +26,12 @@ import WaylandSocketC
         else { return nil }
     }
 
-    func watch(_ fd: Int32, token: UInt64, modifying: Bool = false, write: Bool = false) -> Bool {
+    func watch(
+        _ fd: Int32, token: UInt64, modifying: Bool = false, write: Bool = false,
+        hangupOnly: Bool = false
+    ) -> Bool {
         var event = unsafe epoll_event()
-        unsafe event.events = EPOLLIN.rawValue | (write ? EPOLLOUT.rawValue : 0)
+        unsafe event.events = hangupOnly ? 0 : EPOLLIN.rawValue | (write ? EPOLLOUT.rawValue : 0)
         unsafe event.data.u64 = token
         let operation = modifying ? EPOLL_CTL_MOD : EPOLL_CTL_ADD
         return unsafe epoll_ctl(descriptor, operation, fd, &event) == 0

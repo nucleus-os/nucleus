@@ -123,3 +123,83 @@ extension WaylandResourceOwnershipTests {
         #expect(display.used[.connections] == 0)
     }
 }
+
+extension WaylandResourceOwnershipTests {
+    @Test func hangupWinsOverNewConnectionsAndPreservesAcceptedPeers() throws {
+        let path = try temporaryRuntime()
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var limits = WaylandScheduler.Limits()
+        limits.turn = .seconds(1)
+        let scheduler = try #require(WaylandScheduler(limits: limits))
+        let accounts = WaylandAccounts()
+        let slots = WaylandObjectBudget(limit: 64)
+        var clients: [WaylandServerConnection] = []
+        let created = WaylandListener.named("restricted", runtime: path, scheduler: scheduler) {
+            [weak scheduler] (socket: consuming WaylandOwnedFileDescriptor) in
+            guard let scheduler,
+                let client = WaylandServerConnection(
+                    socket: socket, scheduler: scheduler, display: accounts, slots: slots)
+            else { return }
+            clients.append(client)
+        }
+        let listener = try #require(created)
+        var pipe: [Int32] = [-1, -1]
+        try #require(unsafe pipe2(&pipe, O_CLOEXEC | O_NONBLOCK) == 0)
+        let registered = listener.revokeOnHangup(WaylandOwnedFileDescriptor(pipe[0]))
+        try #require(registered)
+        let existing = try endpoint(path + "/restricted")
+        try scheduler.dispatch()
+        try #require(clients.count == 1)
+        var byte: UInt8 = 1
+        #expect(unsafe Glibc.write(pipe[1], &byte, 1) == 1)
+        var poller = pollfd(fd: scheduler.descriptor, events: Int16(POLLIN), revents: 0)
+        #expect(unsafe poll(&poller, 1, 0) == 0)
+        let pending = try endpoint(path + "/restricted")
+        _ = close(pipe[1])
+        try scheduler.dispatch()
+        #expect(listener.descriptor == -1)
+        #expect(clients.count == 1)
+        #expect(clients[0].descriptor >= 0)
+        #expect(pending.rawValue >= 0)
+        #expect(unsafe poll(&poller, 1, 0) == 0)
+        #expect(shutdown(existing.rawValue, Int32(SHUT_RDWR)) == 0)
+        try scheduler.dispatch()
+        #expect(accounts.used[.connections] == 0)
+    }
+
+    @MainActor private final class Probe: WaylandScheduler.Source {
+        let descriptor: Int32
+        var calls = 0
+        var wantsWrite: Bool { false }
+        init(_ fd: Int32) { descriptor = fd }
+        func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn)
+            -> WaylandScheduler.Wait
+        {
+            calls += 1
+            return .input
+        }
+        func removed() {}
+    }
+
+    @Test func delayedWakeCannotReachAReplacementOnTheSameDescriptor() throws {
+        let scheduler = try #require(WaylandScheduler())
+        var ends: [Int32] = [-1, -1]
+        try #require(unsafe pipe2(&ends, O_CLOEXEC | O_NONBLOCK) == 0)
+        defer { for fd in ends { _ = close(fd) } }
+        let source = Probe(ends[0])
+        let old = try #require(scheduler.add(source))
+        try scheduler.schedule(old)
+        scheduler.remove(old)
+        let replacement = Probe(ends[0])
+        let next = try #require(scheduler.add(replacement))
+        #expect(old != next)
+        try scheduler.schedule(old)
+        try scheduler.dispatch()
+        #expect(source.calls == 0)
+        #expect(replacement.calls == 0)
+        try scheduler.schedule(next)
+        try scheduler.dispatch()
+        #expect(replacement.calls == 1)
+        scheduler.remove(next)
+    }
+}
