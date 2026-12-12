@@ -127,7 +127,7 @@
         make: (WaylandObjectIdentity) -> WaylandDispatchBox<I>?
     ) throws(Failure) -> WaylandObjectIdentity {
         guard !closed else { throw .closed }
-        guard version > 0 && version <= I.maximumVersion else { throw .invalidVersion }
+        guard version > 0 && version <= I.protocolVersion else { throw .invalidVersion }
         let isDisplay = I.descriptor.wireName == "wl_display"
         guard isDisplay == (requested == 1), isDisplay || identity(1) != nil else {
             throw .invalidID

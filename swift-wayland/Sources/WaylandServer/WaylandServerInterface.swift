@@ -45,6 +45,7 @@ package protocol WaylandServerInterface {
     associatedtype Requests
 
     static var descriptor: WaylandServerInterfaceDescriptor { get }
+    static var protocolVersion: Int32 { get }
     static var maximumVersion: Int32 { get }
 }
 

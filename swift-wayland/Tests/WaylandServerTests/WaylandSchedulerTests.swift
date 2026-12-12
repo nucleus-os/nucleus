@@ -39,7 +39,7 @@ extension WaylandResourceOwnershipTests {
 
         init(
             _ scheduler: WaylandScheduler, display: WaylandAccounts,
-            limits: [WaylandAccounts.Item: Int] = [:]
+            limits: [WaylandAccounts.Item: Int] = [:], core: Core? = nil
         ) throws {
             var pair: [Int32] = [-1, -1]
             try #require(
@@ -53,6 +53,7 @@ extension WaylandResourceOwnershipTests {
             connection = try #require(adopted)
             let owner = Handler()
             handler = owner
+            if let core { try core.install(connection); return }
             _ = try connection.objects.create(id: 1, interface: WlDisplayServer.self, version: 1) {
                 _ in
                 WaylandDispatchBox(
@@ -250,5 +251,170 @@ extension WaylandResourceOwnershipTests {
         #expect(healthy.handler.received == [0])
         #expect(accounts.used[.connections] == 1)
         #expect(!ready(scheduler.descriptor))
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    private typealias Core = WaylandCore<
+        WlDisplayServer, WlRegistryServer, WlCallbackServer, WlFixesServer
+    >
+
+    private func frame(
+        _ sender: UInt32, _ opcode: UInt16, _ kinds: [WireKind], _ values: [WireValue]
+    ) throws -> [UInt8] {
+        try WireCodec.encode(
+            sender: sender, opcode: opcode, signature: kinds, values: values,
+            byteCredit: 4096, descriptorCredit: 0
+        ).bytes
+    }
+
+    private func bind(
+        _ registry: UInt32, _ name: UInt32, _ interface: String, _ version: UInt32, _ id: UInt32
+    ) throws -> [UInt8] {
+        try frame(
+            registry, 0, [.uint, .string(nullable: false), .uint, .newID],
+            [.uint(name), .string(interface), .uint(version), .newID(id)])
+    }
+
+    private func registry(_ connection: WaylandConnection, _ id: UInt32) throws -> WaylandRegistry {
+        let key = try #require(connection.objects.identity(id))
+        return try #require(
+            connection.objects.owner(
+                key, interface: WlRegistryServer.self, since: 1, as: WaylandRegistry.self))
+    }
+
+    @Test func twoRegistriesRetireIndependentlyAcrossRacingBinds() throws {
+        let scheduler = try scheduler()
+        let core = Core(serial: UInt32.max)
+        #expect(core.nextSerial() == 0)
+        let accounts = WaylandAccounts()
+        let peer = try Client(scheduler, display: accounts, core: core)
+        let directory = core.directory
+        var liveBinds = 0
+        var inertBinds = 0
+        let inert = WaylandGlobalBinding(WlOutputServer.self, version: 4) {
+            connection, id, version in
+            inertBinds += 1
+            _ = try connection.objects.create(
+                id: id, interface: WlOutputServer.self, version: version
+            ) { key in
+                WaylandDispatchBox(owner: key, handler: nil)
+            }
+        }
+        let live = WaylandGlobalBinding(WlOutputServer.self, version: 4) { _, _, _ in liveBinds += 1
+        }
+        for name: UInt32 in 2...4 { #expect(directory.publish(live, retired: inert) == name) }
+        try peer.send(frame(1, 1, [.newID], [.newID(2)]) + frame(1, 1, [.newID], [.newID(3)]))
+        try scheduler.dispatch()
+        let first = try registry(peer.connection, 2)
+        let second = try registry(peer.connection, 3)
+        #expect(accounts.used[.advertisements] == 8)
+        _ = peer.receive()
+        for name: UInt32 in [2, 4, 3, 3] { directory.withdraw(name) }
+        try scheduler.dispatch()
+        var expected: [UInt32: [UInt32]] = [:]
+        var removals = peer.receive()[...]
+        while !removals.isEmpty {
+            let header = try #require(try WireHeader.parse(removals.span))
+            let payload = Array(removals.prefix(header.size))
+            let values = try WireCodec.decode(
+                payload.span, signature: [.uint], availableRights: 0)
+            if case .uint(let name) = values.first {
+                expected[header.sender, default: []].append(name)
+            }
+            removals = removals.dropFirst(header.size)
+        }
+        #expect(expected == [2: [2, 4, 3], 3: [2, 4, 3]])
+        #expect(first.rangeCount == 1)
+        #expect(second.rangeCount == 1)
+        let ack = try frame(4, 2, [.object(nullable: false), .uint], [.object(2), .uint(3)])
+        try peer.send(bind(2, 1, "wl_fixes", 2, 4) + ack)
+        try scheduler.dispatch()
+        #expect(first.rangeCount == 2)
+        #expect(second.rangeCount == 1)
+        #expect(accounts.used[.advertisements] == 7)
+        try peer.send(
+            bind(3, 3, "wl_output", 3, 5) + frame(4, 1, [.object(nullable: false)], [.object(3)]))
+        try scheduler.dispatch()
+        #expect(inertBinds == 1)
+        #expect(liveBinds == 0)
+        #expect(accounts.used[.advertisements] == 3)
+        #expect(accounts.used[.registries] == 1)
+        let deleted = try frame(1, 1, [.uint], [.uint(3)])
+        #expect(peer.receive() == deleted)
+        try peer.send(ack)
+        try scheduler.dispatch()
+        #expect(peer.connection.end == .protocolError)
+        let error = try frame(
+            1, 0, [.object(nullable: false), .uint, .string(nullable: false)],
+            [.object(4), .uint(0), .string("Invalid removal acknowledgement")])
+        #expect(peer.receive() == error)
+        #expect(accounts.used.values.allSatisfy { $0 == 0 })
+    }
+
+    @Test(arguments: [UInt32(0), 3, .max])
+    func invalidGlobalVersionsFailBeforeConstruction(version: UInt32) throws {
+        let scheduler = try scheduler()
+        let peer = try Client(scheduler, display: WaylandAccounts(), core: Core())
+        try peer.send(frame(1, 1, [.newID], [.newID(2)]) + bind(2, 1, "wl_fixes", version, 3))
+        try scheduler.dispatch()
+        #expect(peer.connection.end == .protocolError)
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test func hiddenAndRevokedGlobalsCannotBindEvenWithGuessedNames() throws {
+        let scheduler = try scheduler()
+        let core = Core()
+        let accounts = WaylandAccounts()
+        let hidden = try Client(scheduler, display: accounts, core: core)
+        let revoked = try Client(scheduler, display: accounts, core: core)
+        let id = hidden.connection.client
+        core.directory.visible = { client, _ in client != id }
+        let request = try frame(1, 1, [.newID], [.newID(2)])
+        try hidden.send(request)
+        try revoked.send(request)
+        try scheduler.dispatch()
+        #expect(hidden.receive().isEmpty)
+        #expect(!revoked.receive().isEmpty)
+        core.directory.visible = { client, _ in client == id }
+        let binding = try bind(2, 1, "wl_fixes", 2, 3)
+        try hidden.send(binding)
+        try revoked.send(binding)
+        try scheduler.dispatch()
+        #expect(hidden.connection.end == .protocolError)
+        #expect(revoked.connection.end == .protocolError)
+        #expect(accounts.used.values.allSatisfy { $0 == 0 })
+    }
+
+    @Test func legacyRegistryCannotRetainUnboundedHistory() throws {
+        let scheduler = try scheduler()
+        let core = Core()
+        let accounts = WaylandAccounts()
+        let legacy = try Client(
+            scheduler, display: accounts, limits: [.advertisements: 4], core: core)
+        let healthy = try Client(scheduler, display: accounts, core: core)
+        try legacy.send(frame(1, 1, [.newID], [.newID(2)]))
+        try scheduler.dispatch()
+        _ = legacy.receive()
+        let inert = WaylandGlobalBinding(WlOutputServer.self, version: 4) { _, _, _ in }
+        for _ in 0..<3 {
+            let name = try #require(core.directory.publish(inert, retired: inert))
+            core.directory.withdraw(name)
+            try scheduler.dispatch()
+            _ = legacy.receive()
+        }
+        #expect(legacy.connection.end == nil)
+        #expect(accounts.used[.advertisements] == 4)
+        let retained = try registry(legacy.connection, 2)
+        #expect(retained.rangeCount == 1)
+        _ = core.directory.publish(inert, retired: inert)
+        try healthy.send(frame(1, 0, [.newID], [.newID(2)]))
+        try scheduler.dispatch()
+        #expect(legacy.connection.end == .capacity)
+        #expect(accounts.used[.advertisements] == 0)
+        #expect(retained.rangeCount == 0)
+        let reply = try frame(2, 0, [.uint], [.uint(0)]) + frame(1, 1, [.uint], [.uint(2)])
+        #expect(healthy.receive() == reply)
     }
 }
