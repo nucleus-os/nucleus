@@ -6,7 +6,9 @@ import WaylandWire
 
 @MainActor
 extension WaylandResourceOwnershipTests {
-    @MainActor private final class Handler {
+    @MainActor private final class Handler: WaylandResourceOwnerLifetime {
+        var configures: WaylandConfigures<UInt32>?
+        func willDestroyResourceOwner() { configures?.reset() }
         var received: [UInt32] = []
         var reply = false
         var stop = false
@@ -20,6 +22,13 @@ extension WaylandResourceOwnershipTests {
                 return
             }
             received.append(sequence)
+            if let configures {
+                let issued = configures.issue(serial: sequence, make: { sequence }) { value in
+                    connection.send(
+                        sender: key.id, opcode: 1, signature: [.uint], values: [.uint(value)])
+                }
+                if !issued { connection.fail(.capacity) }
+            }
             if reply {
                 connection.send(
                     sender: key.id, opcode: 1, signature: [.uint], values: [.uint(sequence)])
@@ -453,5 +462,91 @@ extension WaylandResourceOwnershipTests {
         #expect(output == expected)
         #expect(accounts.used[.advertisements] == 40)
         #expect(!ready(scheduler.descriptor))
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test(arguments: [true, false])
+    func readingEveryConfigureWithoutAcknowledgingReachesFiniteCredit(aggregate: Bool) throws {
+        let scheduler = try scheduler()
+        let display = WaylandAccounts(limits: [.configures: aggregate ? 3 : 12])
+        let peer = try Client(
+            scheduler, display: display, limits: [.configures: aggregate ? 10 : 3])
+        let healthy = try Client(scheduler, display: display)
+        peer.handler.configures = WaylandConfigures(accounts: peer.connection.accounts)
+        for serial: UInt32 in [.max, 0, 1] {
+            try peer.send(frame(1, 0, [.uint], [.uint(serial)]))
+            try scheduler.dispatch()
+            let reply = try frame(1, 1, [.uint], [.uint(serial)])
+            #expect(peer.receive() == reply)
+            #expect(display.used[.output] == 0)
+        }
+        #expect(display.used[.configures] == 3)
+        try peer.send(frame(1, 0, [.uint], [.uint(2)]))
+        try healthy.send(messages(1))
+        try scheduler.dispatch()
+        #expect(peer.connection.end == .capacity)
+        #expect(peer.receive().isEmpty)
+        #expect(display.used[.configures] == 0)
+        #expect(healthy.handler.received == [0])
+        #expect(display.peak[.configures] == 3)
+    }
+
+    @Test func acknowledgedStateStaysChargedUntilItsCommitIsReleased() throws {
+        let display = WaylandAccounts(limits: [.configures: 4])
+        let accounts = WaylandAccounts(parent: display)
+        let queue = WaylandConfigures<UInt32>(accounts: accounts)
+        var emitted: [UInt32] = []
+        for serial: UInt32 in [.max - 1, .max, 0, 1] {
+            let sent = queue.issue(serial: serial, make: { serial }) { emitted.append($0) }
+            #expect(sent)
+        }
+        #expect(emitted == [.max - 1, .max, 0, 1])
+        let rejected = queue.issue(
+            serial: 2,
+            make: {
+                Issue.record("Allocated before admission"); return 2
+            }
+        ) { _ in Issue.record("Sent beyond limit") }
+        #expect(!rejected)
+        var held = queue.acknowledge(.max - 1)
+        let oldest: UInt32 = try #require(held?.state)
+        #expect(oldest == UInt32.max - 1)
+        #expect(queue.acknowledge(.max - 1) == nil)
+        #expect(display.used[.configures] == 4)
+        do {
+            let newest = queue.acknowledge(0)
+            #expect(newest?.state == 0)
+            #expect(queue.acknowledge(.max) == nil)
+        }
+        #expect(display.used[.configures] == 2)
+        queue.reset()
+        #expect(display.used[.configures] == 1)
+        held = nil
+        #expect(display.used[.configures] == 0)
+    }
+
+    @Test(arguments: WaylandAccounts.Item.allCases)
+    func sharedChargesSurviveOwnershipTransferAndRestoreBothLimits(item: WaylandAccounts.Item)
+        throws
+    {
+        let aggregate = WaylandAccounts(limits: [item: 5])
+        let a = WaylandAccounts(parent: aggregate, limits: [item: 3])
+        let b = WaylandAccounts(parent: aggregate, limits: [item: 4])
+        var first = WaylandCharge(a, item, 3)
+        var shared = first
+        first = nil
+        #expect(shared != nil)
+        #expect(WaylandCharge(a, item) == nil)
+        var second = WaylandCharge(b, item, 2)
+        #expect(second != nil)
+        #expect(WaylandCharge(b, item) == nil)
+        #expect(aggregate.credit(item) == 0)
+        shared = nil
+        #expect(aggregate.credit(item) == 3)
+        #expect(b.credit(item) == 2)
+        second = nil
+        #expect(aggregate.credit(item) == 5)
+        #expect(aggregate.peak[item] == 5)
     }
 }

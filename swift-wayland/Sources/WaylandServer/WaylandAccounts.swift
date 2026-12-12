@@ -5,6 +5,7 @@ final class WaylandAccounts {
     enum Item: CaseIterable {
         case connections, input, output, rights, listeners, registries, advertisements
         case callbacks, pools, snapshots, operations
+        case configures, fragments, feedback, commits, transfers, payloadBytes
 
         var limits: (client: Int, display: Int) {
             switch self {
@@ -18,6 +19,12 @@ final class WaylandAccounts {
             case .pools: (512 << 20, 2 << 30)
             case .snapshots: (256 << 20, 1 << 30)
             case .operations: (8, 64)
+            case .configures: (1024, 16384)
+            case .fragments: (16384, 262144)
+            case .feedback: (2048, 32768)
+            case .commits: (256, 4096)
+            case .transfers: (64, 512)
+            case .payloadBytes: (16 << 20, 256 << 20)
             }
         }
     }
