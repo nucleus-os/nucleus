@@ -6,6 +6,12 @@ read the document that owns it; [docs/README.md](docs/README.md) lists them all,
 and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 [Collider's architecture](docs/collider-architecture.md) are the starting points.
 
+Before desktop architecture work, read the
+[Nucleus desktop vision](docs/nucleus-desktop-vision.md) and the architecture
+that owns the change. Use the vision to identify the user-visible outcome
+and the evidence needed to judge it. Check current behavior against the
+implementation and qualification records.
+
 ## Repository map
 
 - `core/`: the render and UI core (`Nucleus`, NucleusUI) and the app hosts.

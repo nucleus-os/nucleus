@@ -12,6 +12,12 @@ Collider reuses a recorded result for identical inputs. A cached result
 counts as the same observation. For a system trace including KMS submission
 and page flips, use `collider run --trace`.
 
+The [desktop vision](nucleus-desktop-vision.md) defines the experiences
+these measurements should explain. For comparisons between desktops, use
+the [competitive benchmarking plan](desktop-competitive-benchmarking-plan.md).
+A same-build regression allowance establishes repeatability for one stack.
+It cannot establish a lead over another desktop.
+
 ## Wayland protocol measurements
 
 Keep the reference executable, task inputs and raw measurements together.

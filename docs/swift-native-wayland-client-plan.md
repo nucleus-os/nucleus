@@ -1,6 +1,6 @@
 # Swift-native Wayland client plan
 
-Status: active. Phase 1 follows [daily-driver shell qualification](native-shell-completion-plan.md). Phase 2 requires the Phase 1 decision below.
+Status: active. Phase 1 follows [desktop competitive benchmarking](desktop-competitive-benchmarking-plan.md). Phase 2 requires the Phase 1 decision below.
 
 ## Invariant
 
@@ -76,6 +76,12 @@ outcome and owning phase. Record finite queue limits and turn budgets from
 normal bursts and stress measurements before enforcing them.
 
 ### Replacement decision
+
+Use the competitive results to select workloads for investigation.
+Reproduce the affected workload on the same compositor with both Nucleus
+and an independent control client. Hold application work, presentation
+mode and GPU load constant. Isolate the binding cost in the Nucleus
+client before attributing a difference to its implementation.
 
 Compare against the qualified libwayland client with the same reactor
 ownership, frame scheduling and application code. Name a measured failure

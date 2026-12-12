@@ -4,6 +4,14 @@
 
 Architecture and contract documents describe the current system. An implementation plan begins with one lifecycle status: `active`, `deferred`, `complete`, or `superseded by <document>`. Deferred plans are valid future work but do not participate in the current execution sequence. Completed migration diaries are deleted once their durable invariants have moved into an architecture or contract document.
 
+## Product direction
+
+The [Nucleus desktop vision](nucleus-desktop-vision.md) defines the intended
+experience, the trade-offs that guide desktop architecture and the evidence
+required for quality claims. Start there for desktop design decisions.
+Use the contracts below for current behavior and the execution order for
+pending work.
+
 ## Current architecture and contracts
 
 - [Runtime architecture](nucleus-runtime-architecture.md)
@@ -104,7 +112,11 @@ use.
    and samples checks.
 5. Complete Phases 2 through 6 of [native shell completion](native-shell-completion-plan.md).
    Qualify everyday workflows, service failure, accessibility and lock recovery.
-6. Run Phase 1 of the [Swift-native Wayland client plan](swift-native-wayland-client-plan.md).
+6. Complete [desktop competitive benchmarking](desktop-competitive-benchmarking-plan.md).
+   Compare independent workloads across Linux sessions and record macOS
+   and Windows experience observations. Preserve the measurements and
+   turn reproducible deficits into regression cases.
+7. Run Phase 1 of the [Swift-native Wayland client plan](swift-native-wayland-client-plan.md).
    Proceed through Phase 6 when the measured replacement case passes.
    Otherwise retain the qualified client and record the reopening condition.
 
