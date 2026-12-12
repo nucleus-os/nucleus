@@ -21,8 +21,28 @@ internal import NucleusCompositorWindowManager
 import NucleusDiagnostics
 internal import NucleusLayers
 import NucleusRenderModel
+import NucleusRenderer
 import NucleusTypes
 import WaylandServer
+
+private extension WaylandShmMetadata {
+    var renderFormat: UInt32? {
+        switch format {
+        case 0, DrmFourcc.argb8888: DrmFourcc.argb8888
+        case 1, DrmFourcc.xrgb8888: DrmFourcc.xrgb8888
+        default: nil
+        }
+    }
+}
+
+extension WaylandShmSnapshot: ClientShmStorage {
+    var renderImage: ClientShmImage? {
+        guard let format = metadata.renderFormat else { return nil }
+        return ClientShmImage(
+            width: metadata.width, height: metadata.height,
+            stride: metadata.stride, drmFormat: format, retaining: self)
+    }
+}
 
 @MainActor
 final class RouterSurfaceSceneDriver {
@@ -118,24 +138,17 @@ final class RouterSurfaceSceneDriver {
             let newId: UInt32 =
                 (try? buffer.withShmBytes {
                     metadata, bytes -> UInt32 in
-                    guard let renderService = server.renderService
+                    guard let renderService = server.renderService,
+                        let format = metadata.renderFormat,
+                        let rows = bytes.copiedRows(
+                            rowBytes: metadata.width * 4,
+                            rowCount: metadata.height, sourceStride: metadata.stride),
+                        let image = ClientShmImage(
+                            width: metadata.width, height: metadata.height,
+                            drmFormat: format, copiedRows: rows)
                     else { return UInt32(0) }
-                    return unsafe bytes.withUnsafeBytes { rawBytes in
-                        guard let data = rawBytes.baseAddress
-                        else { return UInt32(0) }
-                        let pixels = unsafe Span<UInt8>(
-                            _unsafeStart:
-                                data.assumingMemoryBound(to: UInt8.self),
-                            count: rawBytes.count)
-                        return renderService.importShm(
-                            previousIOSurfaceID: surface.renderIosurfaceId,
-                            width: UInt32(metadata.width),
-                            height: UInt32(metadata.height),
-                            drmFormat: Self.drmFormat(
-                                fromShm: metadata.format),
-                            stride: UInt32(metadata.stride),
-                            pixels: pixels)
-                    }
+                    return renderService.importShm(
+                        previousIOSurfaceID: surface.renderIosurfaceId, image: image)
                 }) ?? 0
             guard newId != 0 else {
                 importFailed(surface)
@@ -144,8 +157,7 @@ final class RouterSurfaceSceneDriver {
             surface.renderIosurfaceId = newId
             surface.didImportContent(generation: commit.bufferGeneration)
             applyColorSpace(surface, commit: commit)
-            // SHM pixels are copied by uploadShm; neither Vulkan nor KMS retains the
-            // client allocation after this call.
+            // The render service owns the copy. No client mapping escapes.
             surface.releaseCurrentBufferImmediately()
             if reportedImports.insert(surfaceId).inserted,
                 let metadata = buffer.shmMetadata
@@ -595,13 +607,4 @@ final class RouterSurfaceSceneDriver {
         return region.region.contains(RegionRect(x: 0, y: 0, width: coverW, height: coverH))
     }
 
-    /// wl_shm format → DRM fourcc. Only the two special values differ; every other
-    /// wl_shm format value already is its DRM fourcc.
-    private static func drmFormat(fromShm wlFormat: UInt32) -> UInt32 {
-        switch wlFormat {
-        case 0: return 0x3432_5241  // WL_SHM_FORMAT_ARGB8888 → DRM_FORMAT_ARGB8888
-        case 1: return 0x3432_5258  // WL_SHM_FORMAT_XRGB8888 → DRM_FORMAT_XRGB8888
-        default: return wlFormat
-        }
-    }
 }

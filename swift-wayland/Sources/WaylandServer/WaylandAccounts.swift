@@ -33,6 +33,7 @@ final class WaylandAccounts {
     }
 
     private let parent: WaylandAccounts?
+    var disconnected = false
     private let limits: [Item: Int]
     private(set) var used: [Item: Int] = [:]
     private(set) var peak: [Item: Int] = [:]
@@ -43,8 +44,12 @@ final class WaylandAccounts {
     }
 
     func credit(_ item: Item) -> Int {
+        min(localCredit(item), parent?.credit(item) ?? .max)
+    }
+
+    func localCredit(_ item: Item) -> Int {
         let limit = limits[item] ?? (parent == nil ? item.limits.display : item.limits.client)
-        return min(limit - used[item, default: 0], parent?.credit(item) ?? .max)
+        return limit - used[item, default: 0]
     }
 
     func reserve(_ item: Item, _ amount: Int = 1) -> Bool {

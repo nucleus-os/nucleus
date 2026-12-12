@@ -267,21 +267,8 @@ package struct ImportedClientBuffer {
     }
 
     @discardableResult
-    package func registerSurfaceShm(
-        iosurfaceID: UInt64,
-        pixels: Span<UInt8>,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        stride: UInt32
-    ) -> Bool {
-        let registered = core.registerSurfaceShm(
-            iosurfaceID: iosurfaceID,
-            pixels: pixels,
-            width: width,
-            height: height,
-            drmFormat: drmFormat,
-            stride: stride)
+    package func registerSurfaceShm(iosurfaceID: UInt64, image: ClientShmImage) -> Bool {
+        let registered = core.registerSurfaceShm(iosurfaceID: iosurfaceID, image: image)
         if registered {
             pendingClientAcquireFenceDiagnostics[iosurfaceID] = nil
         }

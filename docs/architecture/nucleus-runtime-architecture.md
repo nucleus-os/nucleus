@@ -161,6 +161,11 @@ from any state it can reach, including a failed bring-up and a thrown error.
     request-created proxy retains its creator and object arguments, so its
     destructor request always precedes theirs;
   - a `RenderSnapshot` retains the render service that releases it.
+  - a pending or staged [client SHM image](../../core/swift/Sources/NucleusRenderer/render/ClientShmImage.swift)
+    retains immutable pixels through submission or rollback. The libwayland
+    adapter copies active rows during mapped access. The Swift adapter
+    retains the charged snapshot directly. Graphite stages native BGRA
+    rows and forces opaque sampling for XRGB.
 
   A Swift owner declares the members a C++ or Skia object depends on first,
   so they are destroyed last.

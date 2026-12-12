@@ -285,6 +285,7 @@ package final class DRMOutputBackend: OutputBackend {
         Trace.plot(
             "swift.renderer.client_upload.bytes_copied",
             uploadStats.bytesCopied)
+        Trace.plot("swift.renderer.client_upload.staged_bytes", uploadStats.stagedBytes)
     }
 
     private func publishPresentedFrame(_ presented: PresentedCompositeFrame) {

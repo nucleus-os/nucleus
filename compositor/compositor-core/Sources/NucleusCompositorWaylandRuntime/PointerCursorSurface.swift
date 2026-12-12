@@ -133,17 +133,23 @@ final class PointerCursorSurface {
                 metadata.stride >= metadata.width * 4
             else { return nil }
             guard
-                let pixels = bytes.copiedRows(
+                var pixels = bytes.copiedRows(
                     rowBytes: metadata.width * 4,
                     rowCount: metadata.height,
                     sourceStride: metadata.stride)
             else { return nil }
+            if metadata.format == 1 { forceOpaque(&pixels) }
             return (
                 pixels,
                 UInt32(metadata.width),
                 UInt32(metadata.height)
             )
         }) ?? nil
+    }
+
+    /// The cursor plane samples ARGB directly, including XRGB's unused byte.
+    nonisolated static func forceOpaque(_ pixels: inout [UInt8]) {
+        for index in stride(from: 3, to: pixels.count, by: 4) { pixels[index] = 255 }
     }
 
     /// Whether a wl_shm format is a 32-bit ARGB/XRGB variant readable as ARGB8888 (the

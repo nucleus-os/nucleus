@@ -321,16 +321,8 @@ package final class RenderSnapshot {
 /// capture work between reactor waits.
 @MainActor
 package protocol CompositorRenderService: AnyObject {
-    /// Copies the borrowed SHM pixels before returning. The span makes the
-    /// readable extent part of the call and cannot escape into service state.
-    func importShm(
-        previousIOSurfaceID: UInt32,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        stride: UInt32,
-        pixels: Span<UInt8>
-    ) -> UInt32
+    /// The renderer retains the image through coalescing and submission.
+    func importShm(previousIOSurfaceID: UInt32, image: ClientShmImage) -> UInt32
     func importDmabuf(_ request: RenderDmabufImport) -> UInt32
     func releaseIOSurface(_ id: UInt32)
     /// Read `id`'s buffers in `space`, from the one it shows now on; nil

@@ -398,6 +398,56 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         }
     }
 
+    @MainActor private final class PaddedPixels: ClientShmStorage {
+        let bytes: [UInt8] = [24, 16, 8, 128, 251, 252, 253, 254, 0, 0, 0, 0, 11, 22, 33, 44]
+
+        func withPixels<T>(_ body: (borrowing Span<UInt8>) -> T) -> T {
+            let value = bytes
+            return body(value.span)
+        }
+    }
+
+    @Test @MainActor
+    func gpuHeadless_paddedShmSwitchesAlphaWithoutSwappingChannels() throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless, applicationName: "SHM layout"
+        ) { _, context, _ in
+            let driver = try requireValue(
+                unsafe FrameDriver(
+                    context: context, resourceHost: SwiftResourceHost(),
+                    wakeSink: RendererTestWakeSink()), "frame driver")
+            defer { driver.shutdown() }
+            var texture: nucleus.skia.UploadTexture?
+            for (i, opaque) in [false, true, false].enumerated() {
+                let source = try #require(
+                    ClientShmImage(
+                        width: 1, height: 2, stride: 8,
+                        drmFormat: opaque ? DrmFourcc.xrgb8888 : DrmFourcc.argb8888,
+                        retaining: PaddedPixels()))
+                let next = try unsafe requireValue(
+                    unsafe driver.stageClientUpload(replacing: texture, image: source), "stage")
+                unsafe texture = next
+                let target = unsafe driver.recorder.makeOffscreenSurface(1, 2, .standard)
+                let canvas = unsafe target.getCanvas()
+                var clear = nucleus.skia.Color()
+                clear.a = 0
+                unsafe canvas.clear(clear)
+                var rect = nucleus.skia.RectF()
+                rect.width = 1
+                rect.height = 2
+                unsafe canvas.drawImage(next.image(), rect, 1)
+                let submitted = unsafe submitGraphiteAndWait(
+                    context: context,
+                    recording: driver.recorder.snapRecording(), serial: UInt64(i + 1))
+                try requireTrue(submitted, "SHM submission")
+                let pixels = try requireValue(
+                    unsafe readGraphiteSurfaceRGBA(context: context, surface: target),
+                    "SHM readback")
+                #expect(pixels == [8, 16, 24, opaque ? 255 : 128, 0, 0, 0, opaque ? 255 : 0])
+            }
+        }
+    }
+
     @Test @MainActor
     func gpuHeadless_abandonedUploadPreservesResidentPixels() throws {
         try unsafe withRequiredVulkanGraphite(
@@ -421,9 +471,8 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             let texture = try unsafe requireValue(
                 unsafe driver.stageClientUpload(
                     replacing: nil,
-                    pixels: green,
-                    width: 2,
-                    height: 2),
+                    image: ClientShmImage(
+                        width: 2, height: 2, drmFormat: DrmFourcc.argb8888, copiedRows: green)!),
                 "initial upload failed")
             let image = unsafe texture.image()
             let initialTarget = unsafe driver.recorder.makeOffscreenSurface(2, 2, .standard)
@@ -442,15 +491,14 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
 
             var red = [UInt8](repeating: 0, count: 16)
             for index in stride(from: 0, to: red.count, by: 4) {
-                red[index] = 255
+                red[index + 2] = 255
                 red[index + 3] = 255
             }
             _ = try unsafe requireValue(
                 unsafe driver.stageClientUpload(
                     replacing: texture,
-                    pixels: red,
-                    width: 2,
-                    height: 2),
+                    image: ClientShmImage(
+                        width: 2, height: 2, drmFormat: DrmFourcc.argb8888, copiedRows: red)!),
                 "replacement upload failed")
             driver.abandonSubmissionScope()
 

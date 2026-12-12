@@ -8,6 +8,12 @@ import Testing
 // testable. The failure mode these guard against is an over-read of a padded/short
 // client buffer.
 @Suite struct CursorShmRepackTests {
+    @Test func xrgbCursorIgnoresUnusedByte() {
+        var pixels: [UInt8] = [1, 2, 3, 0, 4, 5, 6, 73]
+        PointerCursorSurface.forceOpaque(&pixels)
+        #expect(pixels == [1, 2, 3, 255, 4, 5, 6, 255])
+    }
+
     @Test func acceptsArgbAndXrgbFormatsOnly() {
         #expect(PointerCursorSurface.isReadableCursorShmFormat(0))  // WL_SHM_FORMAT_ARGB8888
         #expect(PointerCursorSurface.isReadableCursorShmFormat(1))  // WL_SHM_FORMAT_XRGB8888

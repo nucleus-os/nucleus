@@ -67,34 +67,24 @@ extension RenderCore {
     /// The content generation for a fresh client upload.
     package func freshContentGeneration() -> UInt64 { nextGeneration() }
 
-    /// Copy and coalesce a client SHM update. GPU allocation/upload is deliberately
+    /// Retain and coalesce a client SHM update. GPU allocation/upload is deliberately
     /// deferred to `renderReady`, outside Wayland dispatch.
     @discardableResult
     package func registerSurfaceShm(
-        iosurfaceID: UInt64, pixels: Span<UInt8>,
-        width: UInt32, height: UInt32, drmFormat: UInt32, stride: UInt32
+        iosurfaceID: UInt64, image: ClientShmImage
     ) -> Bool {
         let commitInstant = telemetryClock.now
         guard iosurfaceID != 0, frameDriver != nil else { return false }
-        guard
-            let conversion = convertClientShmToRGBAWithMetrics(
-                pixels: pixels, width: width, height: height, drmFormat: drmFormat, stride: stride)
-        else { return false }
-        let pending = PendingShmUpload(
-            pixels: conversion.pixels,
-            width: Int32(width),
-            height: Int32(height),
-            generation: nextGeneration())
+        let pending = PendingShmUpload(image: image, generation: nextGeneration())
         if pendingShmUploads.enqueue(pending, for: iosurfaceID) {
             clientUploadStats.coalesced &+= 1
         }
         clientUploadStats.enqueued &+= 1
-        clientUploadStats.fullSizeOwnedAllocations &+=
-            conversion.metrics.fullSizeOwnedAllocations
-        clientUploadStats.ownedAllocationBytes &+=
-            conversion.metrics.ownedAllocationBytes
-        clientUploadStats.bytesCopied &+=
-            conversion.metrics.bytesCopied
+        if image.copiedBytes > 0 {
+            clientUploadStats.fullSizeOwnedAllocations &+= 1
+            clientUploadStats.ownedAllocationBytes &+= UInt64(image.copiedBytes)
+            clientUploadStats.bytesCopied &+= UInt64(image.copiedBytes)
+        }
         clientUploadStats.pendingBytes = pendingShmUploads.byteCount
         clientCommitInstants[iosurfaceID] = commitInstant
         return true
@@ -134,13 +124,13 @@ extension RenderCore {
         guard
             let texture = unsafe driver.stageClientUpload(
                 replacing: clientUploadTextures[iosurfaceID],
-                pixels: pending.pixels,
-                width: pending.width,
-                height: pending.height)
+                image: pending.image)
         else {
             clientUploadStats.failed &+= 1
             return
         }
+        clientUploadStats.stagedBytes &+=
+            UInt64(pending.image.width) * UInt64(pending.image.height) * 4
         let image = unsafe texture.image()
         guard unsafe image.isValid() else {
             clientUploadStats.failed &+= 1
@@ -171,8 +161,8 @@ extension RenderCore {
             unsafe frameDriver?.registry.register(
                 key: .clientSurface(iosurfaceID),
                 image: shown.image,
-                width: staged.pending.width,
-                height: staged.pending.height,
+                width: staged.pending.image.width,
+                height: staged.pending.image.height,
                 contentRevision: staged.pending.generation,
                 extendedRange: shown.extendedRange)
             clientUploadStats.uploaded &+= 1

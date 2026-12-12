@@ -5,8 +5,7 @@ import VulkanC
 @testable import NucleusRenderer
 @testable import NucleusRendererVulkan
 
-// The mailbox ring, the
-// SHM→RGBA conversion, and the DMA-BUF import VkImageCreateInfo chain
+// The mailbox ring and the DMA-BUF import VkImageCreateInfo chain
 // (external-memory + explicit DRM modifier plane layouts), walked via pNext. All
 // hardware-independent — the live cross-device import binds in the renderer where
 // a matched GBM/Vulkan device exists.

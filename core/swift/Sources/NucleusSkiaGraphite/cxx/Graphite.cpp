@@ -711,6 +711,7 @@ struct ColorSpace::Impl {
 };
 
 struct UploadTexture::Impl {
+    bool opaque = false;
     std::shared_ptr<GraphiteContext::Impl> context;
     std::shared_ptr<Recorder::Impl> recorder;
     skgpu::graphite::BackendTexture texture;
@@ -912,17 +913,23 @@ bool UploadTexture::isValid() const noexcept {
 int32_t UploadTexture::width() const noexcept { return isValid() ? impl_->width : 0; }
 int32_t UploadTexture::height() const noexcept { return isValid() ? impl_->height : 0; }
 
-bool UploadTexture::updateRGBA(
-    std::span<const uint8_t> pixels [[clang::noescape]]) const noexcept {
+bool UploadTexture::isOpaque() const noexcept {
+    return isValid() && impl_->opaque;
+}
+
+bool UploadTexture::updateBGRA(
+    std::span<const uint8_t> pixels [[clang::noescape]], size_t rowBytes) const noexcept {
     return interopOr(false, [&] {
         if (!isValid() || pixels.empty() || !impl_->recorder || !impl_->recorder->recorder) {
             return false;
         }
         const SkImageInfo info = SkImageInfo::Make(
-            impl_->width, impl_->height, kRGBA_8888_SkColorType, kPremul_SkAlphaType,
+            impl_->width, impl_->height, kBGRA_8888_SkColorType, kPremul_SkAlphaType,
             workingColorSpace());
-        if (pixels.size() < info.computeMinByteSize()) return false;
-        const SkPixmap pixmap(info, pixels.data(), info.minRowBytes());
+        if (rowBytes < info.minRowBytes() || pixels.size() / rowBytes < size_t(impl_->height)) {
+            return false;
+        }
+        const SkPixmap pixmap(info, pixels.data(), rowBytes);
         return impl_->recorder->recorder->updateBackendTexture(impl_->texture, &pixmap, 1);
     });
 }
@@ -2267,22 +2274,22 @@ Image Recorder::makeTextureImage(const RasterImage &image) const noexcept {
     });
 }
 
-UploadTexture Recorder::makeUploadTextureRGBA(
-    int32_t width, int32_t height) const noexcept {
+UploadTexture Recorder::makeUploadTextureBGRA(
+    int32_t width, int32_t height, bool opaque) const noexcept {
     return interopOr(UploadTexture(nullptr), [&] {
     if (!isValid() || width <= 0 || height <= 0) return UploadTexture(nullptr);
 #if defined(__APPLE__)
-    // The backend's own sampled RGBA8 description: a Metal texture descriptor
+    // The backend's own sampled BGRA8 description: a Metal texture descriptor
     // is Objective-C, and the caps already choose the usage an update needs.
     const skgpu::graphite::TextureInfo textureInfo =
         impl_->recorder->priv().caps()->getDefaultSampledTextureInfo(
-            kRGBA_8888_SkColorType, skgpu::Mipmapped::kNo, skgpu::Protected::kNo,
+            kBGRA_8888_SkColorType, skgpu::Mipmapped::kNo, skgpu::Protected::kNo,
             skgpu::Renderable::kNo);
 #else
     skgpu::graphite::VulkanTextureInfo info;
     info.fSampleCount = skgpu::graphite::SampleCount::k1;
     info.fMipmapped = skgpu::Mipmapped::kNo;
-    info.fFormat = VK_FORMAT_R8G8B8A8_UNORM;
+    info.fFormat = VK_FORMAT_B8G8R8A8_UNORM;
     info.fImageTiling = VK_IMAGE_TILING_OPTIMAL;
     info.fImageUsageFlags = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     info.fSharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -2293,13 +2300,17 @@ UploadTexture Recorder::makeUploadTextureRGBA(
     auto texture = impl_->recorder->createBackendTexture(
         SkISize::Make(width, height), textureInfo);
     if (!texture.isValid()) return UploadTexture(nullptr);
+    // Graphite forces RGB1 when alpha is unknown. kOpaque would assume
+    // the X byte already contains 255, which XRGB clients need not write.
     sk_sp<SkImage> image = SkImages::WrapTexture(
-        impl_->recorder.get(), texture, kPremul_SkAlphaType, workingColorSpace());
+        impl_->recorder.get(), texture, opaque ? kUnknown_SkAlphaType : kPremul_SkAlphaType,
+        workingColorSpace());
     if (!image) {
         impl_->recorder->deleteBackendTexture(texture);
         return UploadTexture(nullptr);
     }
     auto upload = std::make_shared<UploadTexture::Impl>();
+    upload->opaque = opaque;
     upload->context = impl_->context;
     upload->recorder = impl_;
     upload->texture = texture;

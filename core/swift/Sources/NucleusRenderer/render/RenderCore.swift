@@ -232,6 +232,8 @@ package struct RenderCoreClientUploadStats: Sendable, Equatable {
     package var fullSizeOwnedAllocations: UInt64 = 0
     package var ownedAllocationBytes: UInt64 = 0
     package var bytesCopied: UInt64 = 0
+    /// Visible bytes handed to Graphite, including restaging after rollback.
+    package var stagedBytes: UInt64 = 0
 }
 
 /// Pixels read back from a client texture.

@@ -1,12 +1,11 @@
-struct PendingShmUpload: Equatable {
-    var pixels: [UInt8]
-    var width: Int32
-    var height: Int32
-    var generation: UInt64
+struct PendingShmUpload {
+    let image: ClientShmImage
+    let generation: UInt64
 }
 
 /// Last-writer-wins queue keyed by stable client texture id. At most one owned
-/// converted buffer exists per surface while the renderer is busy.
+/// snapshot waits per surface while the renderer is busy.
+@MainActor
 struct PendingShmUploadQueue {
     private var entries: [UInt64: PendingShmUpload] = [:]
     private(set) var byteCount: UInt64 = 0
@@ -16,10 +15,10 @@ struct PendingShmUploadQueue {
     mutating func enqueue(_ upload: PendingShmUpload, for id: UInt64) -> Bool {
         let replaced = entries[id] != nil
         if let old = entries[id] {
-            byteCount &-= UInt64(old.pixels.count)
+            byteCount &-= UInt64(old.image.byteCount)
         }
         entries[id] = upload
-        byteCount &+= UInt64(upload.pixels.count)
+        byteCount &+= UInt64(upload.image.byteCount)
         return replaced
     }
 
@@ -32,7 +31,7 @@ struct PendingShmUploadQueue {
 
     mutating func remove(_ id: UInt64) -> PendingShmUpload? {
         guard let removed = entries.removeValue(forKey: id) else { return nil }
-        byteCount &-= UInt64(removed.pixels.count)
+        byteCount &-= UInt64(removed.image.byteCount)
         return removed
     }
 

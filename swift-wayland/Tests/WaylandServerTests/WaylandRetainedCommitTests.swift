@@ -400,6 +400,8 @@ extension WaylandResourceOwnershipTests {
         #expect(root.presented == [2, 3, 3])
         let expected = try answer(2, callback: 4) + answer(3, callback: 5) + answer(3, callback: 6)
         #expect(client.receive() == expected)
+        #expect(workers.snapshots.idleBytes(for: accounts) == 4)
+        workers.cancelAll(accounts)
         #expect(accounts.used[.snapshots] == 0)
     }
 }

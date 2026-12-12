@@ -385,6 +385,62 @@ The samples cover the storage memfd's 4K lifetime.
 | probe-frozen/results.tar | `9cf6c632b80c3aae39ad4c10dcf2aff9cc7a9dca0d2612f2c63ca857ed993392` |
 | probe-frozen/samples.gz | `0ecc7ffcb5fe315cbbbceb7c9fcab5b08189ca4b5fded7da3af6bd5eb7ab5208` |
 
+### Snapshot reuse and native upload
+
+Repeat the [storage replay](#post-collider-replay) with the previous
+image held until its successor arrives. Count the idle destinations
+against both budgets. The first storage-only change kept the workload
+and full pixel checks. Each iteration measured 5,120 imports at 4K.
+
+| Storage | Round trip p99 ms by iteration | Process CPU ms per image | Reads above 8⅓ ms |
+| --- | --- | --- | --- |
+| Frozen replay | 10.620, 4.209, 4.235 | 7.604, 3.942, 3.946 | 2,560, 0, 0 |
+| Reused destinations | 4.250, 4.234, 4.199 | 3.877, 3.866, 3.858 | 0, 0, 0 |
+
+First-iteration even and odd medians went from 4.868 and 10.326 ms to
+3.876 ms each. A separate release test ran three fresh worker groups
+in one process. Each read a populated memfd 102 times through the
+scheduler, retaining the previous snapshot. Peak charge was 66,355,200
+bytes each time. Time the last release and disconnect together and
+verify zero charge. These costs depend on allocator state.
+
+| Group | First / second read ms | Next 100 median / p99 ms | Release and disconnect ms |
+| --- | --- | --- | --- |
+| 1 | 13.368 / 11.194 | 4.198 / 4.503 | 3.189 |
+| 2 | 15.611 / 12.366 | 3.995 / 4.388 | 0.002 |
+| 3 | 5.765 / 4.170 | 3.937 / 4.316 | 0.002 |
+
+Compare upload formats separately on the headless Vulkan renderer.
+Alternate order over 44 pairs and discard four warmup pairs. Each
+sample reads a 3840 × 2160 XRGB memfd into reusable worker storage,
+stages a matching texture, draws to the same offscreen target, submits
+and waits for completion. Check readback with zero in X. The RGBA
+control swaps channels and sets alpha in place before publication.
+Both paths use one 33,177,600-byte CPU image and stage the same number
+of visible bytes. The [bridge](../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
+borrows a strided pixmap. Graphite consumes the rows during the update.
+Count this payload separately from the adapter's owned row copy.
+
+| Path | Read ms | Convert ms | Stage ms | Draw through wait ms | Total median / p95 ms | Process CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native BGRA | 4.322 | 0 | 1.672 | 5.257 | 11.379 / 12.394 | 11.397 |
+| In-place RGBA | 4.339 | 1.761 | 1.613 | 5.298 | 13.127 / 13.770 | 13.151 |
+
+Columns use independent medians unless marked. CPU includes polling.
+This serial comparison selects native BGRA. It measures neither GPU-only
+time nor desktop presentation. Recheck after a change in Graphite's
+staging, alpha handling or backend format. Local archives under
+`.nucleus/wayland-reference/snapshot-reuse-1` include the experimental
+controls and logs separately from the storage replay.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| executable.tar | `4d955717b8a862207d6e9ff92aa9443342053565fc6b3eb43101c235c4080230` |
+| inputs.json | `347a88da3384ebbb195a4033ceed41779da7ece068f09018a95dd1455dec3bc0` |
+| results.tar | `91f052135d7a65e98f02e9f29a4890e1e4e7e2fc1544a931b16d9ba38207d085` |
+| boundary.tar.gz | `665fdcd12f59691f30dfea0ad220679a426c4ab38e4cd9bb9b0475d07a0af42a` |
+| upload-comparison.tar.gz | `ae0d05299aa531634cd9414e257230edbabe856ad5b2d2052f873f88a6aed378` |
+
 ## Wayland session delivery
 
 Run the [external peer](../../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)

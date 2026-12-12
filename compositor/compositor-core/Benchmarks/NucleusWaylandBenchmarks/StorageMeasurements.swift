@@ -7,7 +7,10 @@ import NucleusBenchmarkSupport
 @MainActor
 final class StorageMeasurement: MeasurementEndpoint {
     static let label = "storage"
-    var drained: Bool { accounts.used[.snapshots] == 0 && accounts.used[.operations] == 0 }
+    var drained: Bool {
+        accounts.used[.snapshots] == workers.snapshots.idleBytes(for: accounts)
+            && accounts.used[.operations] == 0
+    }
 
     let scheduler: WaylandScheduler
     let workers: ShmWorkers
@@ -15,7 +18,7 @@ final class StorageMeasurement: MeasurementEndpoint {
     let buffer: ShmBuffer
     let fd: Int32
     let pattern: [UInt8]
-    var image: ShmWorkers.Image?
+    var image: WaylandShmSnapshot?
     var completed = false
     var succeeded = false
 
@@ -91,7 +94,12 @@ final class StorageMeasurement: MeasurementEndpoint {
         for _ in 0..<count { samples.append(try exchange(workload)) }
         let cpu = now(CLOCK_PROCESS_CPUTIME_ID) - start
         if workload == .shmImport {
-            guard image?.pixels == pattern else {
+            guard
+                image?.withPixels({ bytes in
+                    bytes.count == pattern.count
+                        && pattern.indices.allSatisfy { bytes[$0] == pattern[$0] }
+                }) == true
+            else {
                 throw BenchmarkFailure.semantic("SHM snapshot pixels")
             }
             image = nil

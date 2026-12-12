@@ -358,7 +358,7 @@ private:
     std::shared_ptr<Impl> impl_;
 };
 
-/// A Graphite-owned, sampleable RGBA8 backend texture whose pixels can be
+/// A Graphite-owned, sampleable BGRA8 backend texture whose pixels can be
 /// replaced through a dedicated recorder. Copyable facade values share the
 /// texture; its backend allocation is deleted when the last value/image drops.
 class UploadTexture {
@@ -368,7 +368,10 @@ public:
     bool isValid() const noexcept;
     int32_t width() const noexcept;
     int32_t height() const noexcept;
-    bool updateRGBA(std::span<const uint8_t> pixels [[clang::noescape]]) const noexcept;
+    bool isOpaque() const noexcept;
+    /// Graphite consumes the visible bytes of each row before returning.
+    bool updateBGRA(
+        std::span<const uint8_t> pixels [[clang::noescape]], size_t rowBytes) const noexcept;
     Image image() const noexcept;
 
 private:
@@ -774,9 +777,8 @@ public:
     /// recorder. The upload is ordered before later draws in the same recording.
     /// Returned invalid when `image` is invalid or the texture cannot be made.
     Image makeTextureImage(const RasterImage &image) const noexcept;
-    /// Allocate a non-renderable sampled RGBA8 texture. `updateRGBA` records its
-    /// transfer into this recorder; callers must snap and submit before sampling.
-    UploadTexture makeUploadTextureRGBA(int32_t width, int32_t height) const noexcept;
+    /// The sampled image ignores X for opaque BGRX and preserves premultiplied BGRA otherwise.
+    UploadTexture makeUploadTextureBGRA(int32_t width, int32_t height, bool opaque) const noexcept;
 #if defined(__APPLE__)
     /// Wrap a borrowed Metal texture as a sampleable `Image`. Invalid on an
     /// unusable descriptor.

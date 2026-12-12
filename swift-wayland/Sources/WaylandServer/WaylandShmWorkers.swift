@@ -144,6 +144,7 @@ final class ShmWorkers: WaylandScheduler.Source {
     }
 
     private let mailbox = Mailbox()
+    let snapshots = ShmSnapshotCache()
     private var idle: [ShmThread] = []
     private var active: [ObjectIdentifier: (job: Job, worker: ShmThread)] = [:]
     private var pending: [Job] = []
@@ -172,9 +173,11 @@ final class ShmWorkers: WaylandScheduler.Source {
         work: @escaping @Sendable () -> Result<[UInt8], ShmFailure>,
         finish: @escaping @MainActor @Sendable (Result<Image, ShmFailure>) -> Void
     ) -> Ticket? {
-        guard !stopped, bytes >= 0, let operation = WaylandCharge(accounts, .operations),
-            let storage = WaylandCharge(accounts, .snapshots, bytes)
+        guard !stopped, !accounts.disconnected, bytes >= 0,
+            let operation = WaylandCharge(accounts, .operations)
         else { return nil }
+        snapshots.reclaim(for: accounts, bytes: bytes)
+        guard let storage = WaylandCharge(accounts, .snapshots, bytes) else { return nil }
         let client = ObjectIdentifier(accounts)
         let ticket = Ticket()
         ticket.workers = self
@@ -191,6 +194,7 @@ final class ShmWorkers: WaylandScheduler.Source {
     /// The socket is gone. Invalidate its deliveries before incremental
     /// object cleanup can leave a live protocol owner visible to a worker.
     func cancelAll(_ accounts: WaylandAccounts) {
+        snapshots.disconnect(accounts)
         let client = ObjectIdentifier(accounts)
         active[client]?.job.ticket.cancel()
         let tickets = pending.filter { $0.client == client }.map(\.ticket)
@@ -244,6 +248,7 @@ final class ShmWorkers: WaylandScheduler.Source {
 
     func removed() {
         stopped = true
+        snapshots.stop()
         let queued = pending
         pending.removeAll()
         for worker in idle { worker.stop() }

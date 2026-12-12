@@ -172,7 +172,7 @@ import VulkanC
         unsafe surface.getCanvas().clear(nucleus.skia.Color(r: 0, g: 0.5, b: 1, a: 1))
         let image = unsafe surface.snapshotImage()
         try requireTrue(unsafe image.isValid(), "could not snapshot the surface")
-        let uploadTexture = unsafe recorder.makeUploadTextureRGBA(16, 16)
+        let uploadTexture = unsafe recorder.makeUploadTextureBGRA(16, 16, false)
         try requireTrue(unsafe uploadTexture.isValid(), "could not create an upload texture")
         let recording = unsafe recorder.snapRecording()
         let result = unsafe gpu.submitOffscreen(

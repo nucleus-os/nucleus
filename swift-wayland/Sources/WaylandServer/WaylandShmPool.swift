@@ -62,16 +62,22 @@ struct ShmBuffer {
 
     func snapshot(
         on workers: ShmWorkers, retire: @escaping @MainActor () -> Void = {},
-        finish: @escaping @MainActor @Sendable (Result<ShmWorkers.Image, ShmFailure>) -> Void
+        finish: @escaping @MainActor @Sendable (Result<WaylandShmSnapshot, ShmFailure>) -> Void
     ) -> ShmWorkers.Ticket? {
-        workers.submit(
-            accounts: pool.accounts, bytes: layout.metadata.byteCount, pool: pool, retire: retire,
-            work: { [file = pool.file, layout] in
-                do throws(ShmFailure) { return .success(try file.snapshot(layout)) } catch {
-                    return .failure(error)
-                }
+        guard let image = workers.snapshots.acquire(pool.accounts, layout: layout) else {
+            return nil
+        }
+        return workers.submit(
+            accounts: pool.accounts, bytes: 0, pool: pool,
+            // The mailbox holds the reservation across scheduler shutdown.
+            retire: { withExtendedLifetime(image) { retire() } },
+            work: { [file = pool.file, layout, destination = image.destination] in
+                do throws(ShmFailure) {
+                    try file.snapshot(layout, into: destination)
+                    return .success([])
+                } catch { return .failure(error) }
             },
-            finish: finish)
+            finish: { result in finish(result.map { _ in image }) })
     }
 
     func capture(
@@ -99,7 +105,7 @@ struct ShmBuffer {
 package final class WaylandShmRead {
     package let metadata: WaylandShmMetadata
     private var ticket: ShmWorkers.Ticket?
-    private var image: ShmWorkers.Image?
+    package private(set) var image: WaylandShmSnapshot?
     package var isReady: Bool { image != nil }
 
     init?(
@@ -123,7 +129,7 @@ package final class WaylandShmRead {
     /// extend the image allocation beyond the charge.
     package func withPixels<T>(_ body: (borrowing Span<UInt8>) -> T) -> T? {
         guard let image else { return nil }
-        return body(image.pixels.span)
+        return image.withPixels(body)
     }
 
     package func discard() {

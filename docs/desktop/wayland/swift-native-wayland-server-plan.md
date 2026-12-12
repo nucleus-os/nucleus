@@ -4,8 +4,9 @@ Status: active. Phases 1–5 passed. The production server still uses
 libwayland-server. [Collider build performance](../../collider/collider-build-performance-plan.md)
 Phases 1–4 are complete on the frozen Phase 5 inputs: the revised recipes
 build the same code and pass the same checks. Phase 6 has completed the
-[handoff replay](#handoff) and [SHM stall attribution](../../graphics/render-benchmarking.md#4k-destination-page-faults).
-Continue with [bounded storage and pixel conversion](#shm-performance-before-cutover).
+[handoff replay](#handoff), [SHM stall attribution](../../graphics/render-benchmarking.md#4k-destination-page-faults)
+and [bounded snapshot reuse and native upload](../../graphics/render-benchmarking.md#snapshot-reuse-and-native-upload).
+Continue with [overlapping SHM work](#shm-performance-before-cutover).
 [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
@@ -367,36 +368,23 @@ extra CPU to that loop. Reusing two destinations preserved overlap and
 removed steady read faults. Keep `benchmark.shm.linux-x86_64` separate
 from acceptance runs. The library server's 4K misses remain independent.
 
-**2. Bound storage and remove redundant passes.** A tight 3840 × 2160
-image occupies 33,177,600 bytes. Give each
-writable allocation an exclusive owner. Return it only after the final
-scene, cursor, pending upload or worker consumer retires. Reuse within
-one connection under both snapshot budgets. Charge actual retained
-capacity, including idle slots. Reclaim idle capacity before rejecting
-work, on disconnect and under display pressure. Never expose previous
-pixels or padding. Test resize, cancellation during I/O, reuse after a
-short read, simultaneous cursors and surfaces, and slow renderer retirement.
-Reject a pool that only moves allocation cost into startup or teardown.
+**2. Bound storage and remove redundant passes.** Complete. The
+[snapshot cache](swift-wayland-architecture.md#shm-snapshot-ownership)
+keeps the final reader and idle capacity charged. [Reuse tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmReuseTests.swift)
+cover resize, pressure, overlapping readers, short reads, padding,
+cancellation, disconnect and shutdown. A [render service test](../../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/CompositorRenderServiceTests.swift)
+retains real snapshot pixels and credit past disconnect.
 
-The socket [pixel fixture](../../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/PixelTransfer.swift)
-copies bytes. The desktop [registration path](../../../core/swift/Sources/NucleusRenderer/render/RenderCoreClientResources.swift)
-first [converts](../../../core/swift/Sources/NucleusRenderer/render/ClientShmConversion.swift)
-the entire BGRA image into a new tight RGBA array and only then coalesces
-pending uploads. [FrameDriver](../../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
-already reuses matching GPU textures. Feeding a snapshot through the
-current conversion would add a second full CPU image before GPU staging.
-
-Carry one owned pixel allocation with checked layout, alpha semantics
-and a lifetime charge through the render service. Keep Wayland types out
-of the portable renderer. Compare native BGRA staging with in-place worker
-conversion before publication. Select one path from measured total CPU,
-GPU staging, memory and frame latency. Preserve premultiplied ARGB, force
-opaque XRGB even with arbitrary high bytes, and verify channel order,
-color space, padded rows and cursor pixels. Count copies inside the
-[Graphite bridge](../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
-as well as Swift allocations. Gate on no second full-size CPU conversion
-allocation and no full-frame conversion on the actor. Coalescing must
-preserve transition captures, release order and per-commit callbacks.
+The [measurements](../../graphics/render-benchmarking.md#snapshot-reuse-and-native-upload)
+showed no alternating 4K stalls after warmup. Keep the first two reads
+and disconnect visible in latency reports. Native BGRA staging beat
+in-place conversion in the offscreen comparison. The [renderer](../../../core/swift/Sources/NucleusRenderer/render/RenderCoreClientResources.swift)
+coalesces owned images before staging. The Swift adapter retains the
+snapshot. Production still copies borrowed libwayland rows once. Neither
+path converts a full frame on the actor. [GPU readback](../../../compositor/compositor-core/Tests/NucleusCompositorRendererLinuxTests/FrameDriverTests.swift)
+checks padded rows, premultiplied channels and ignored X across format
+changes. Preserve transition captures, color space, release ordering and
+per-commit callbacks when moving submission earlier.
 
 **3. Overlap useful work.** Start a snapshot once its committed use is
 validated. Let unrelated ready surfaces and outputs proceed. Keep the

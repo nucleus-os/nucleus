@@ -27,6 +27,21 @@ decoder checks the reply. Distinct memfd contents verify descriptor order.
 The AddressSanitizer lane also exercises arbitrary fragments and mutations.
 The desktop still dispatches through libwayland during the migration.
 
+## SHM snapshot ownership
+
+The Swift server candidate reads checked rows into a fixed-size
+[destination](../../../swift-wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
+One worker writes it, zeroes padding and publishes only a complete image.
+The actor lends read-only pixels. Client buffer release can precede the
+last reader of the snapshot. The worker reservation and every scene,
+cursor or renderer holding the snapshot keep its charge alive.
+
+The worker group caches at most two idle destinations per connection.
+Each stays charged to the client and display at full capacity. Reuse
+requires the same connection and byte count. Admission reclaims idle
+slots under pressure. Disconnect and scheduler shutdown drop idle slots
+and prevent later returns from repopulating the cache.
+
 ## Generated Surface
 
 `SwiftWaylandGen`, the standalone package in `swift-wayland/generator`,

@@ -4,6 +4,7 @@ import NucleusRenderer
 import Testing
 
 @testable import NucleusCompositorWaylandRuntime
+@testable import WaylandServer
 
 @MainActor
 final class SpyTimeline: RenderSyncobjTimeline {}
@@ -20,6 +21,7 @@ final class RenderServiceSpy: CompositorRenderService {
     }
 
     var shmSnapshot: ShmSnapshot?
+    var heldShm: ClientShmImage?
     var dmabufImport: RenderDmabufImport?
     var dmabufProbe: RenderDmabufProbe?
     var gammaRamp: RenderGammaRamp?
@@ -39,26 +41,15 @@ final class RenderServiceSpy: CompositorRenderService {
     var dmabufMainDevice: UInt64 = 9
     var liveSnapshotCount: Int = 0
 
-    func importShm(
-        previousIOSurfaceID: UInt32,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        stride: UInt32,
-        pixels: Span<UInt8>
-    ) -> UInt32 {
-        var ownedPixels: [UInt8] = []
-        ownedPixels.reserveCapacity(pixels.count)
-        for index in 0..<pixels.count {
-            ownedPixels.append(pixels[index])
-        }
+    func importShm(previousIOSurfaceID: UInt32, image: ClientShmImage) -> UInt32 {
+        heldShm = image
         shmSnapshot = ShmSnapshot(
             previousIOSurfaceID: previousIOSurfaceID,
-            width: width,
-            height: height,
-            drmFormat: drmFormat,
-            stride: stride,
-            pixels: ownedPixels)
+            width: UInt32(image.width),
+            height: UInt32(image.height),
+            drmFormat: image.opaque ? DrmFourcc.xrgb8888 : DrmFourcc.argb8888,
+            stride: UInt32(image.stride),
+            pixels: image.withPixels { bytes in bytes.indices.map { bytes[$0] } })
         return 41
     }
 
@@ -196,6 +187,39 @@ final class RenderServiceSpy: CompositorRenderService {
 }
 
 @MainActor
+@Test func renderServiceRetainsSnapshotCreditAcrossDisconnect() throws {
+    let scheduler = try #require(WaylandScheduler())
+    let workers = try #require(scheduler.shmWorkers())
+    let display = WaylandAccounts()
+    let client = WaylandAccounts(parent: display)
+    let fd = unsafe memfd_create("render-snapshot", UInt32(MFD_CLOEXEC))
+    try #require(fd >= 0)
+    let pool = try ShmPool(accounts: client, descriptor: WaylandOwnedFileDescriptor(fd), size: 16)
+    try #require(ftruncate(fd, 16) == 0)
+    let buffer = try ShmBuffer(pool: pool, format: 1, offset: 0, width: 1, height: 2, stride: 8)
+    try pool.file.capture(buffer.layout, pixels: Array(1...16))
+    let spy = RenderServiceSpy()
+    let ticket = buffer.snapshot(on: workers) { result in
+        guard case .success(let snapshot) = result, let image = snapshot.renderImage else {
+            Issue.record("snapshot import failed")
+            return
+        }
+        _ = spy.importShm(previousIOSurfaceID: 0, image: image)
+    }
+    try #require(ticket != nil)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while spy.heldShm == nil && ContinuousClock.now < deadline { try scheduler.dispatch() }
+    workers.cancelAll(client)
+    #expect(display.used[.snapshots] == 16)
+    #expect(spy.heldShm?.opaque == true)
+    #expect(spy.heldShm?.stride == 8)
+    let pixels = spy.heldShm?.withPixels { bytes in bytes.indices.map { bytes[$0] } }
+    #expect(pixels == [1, 2, 3, 4, 0, 0, 0, 0, 9, 10, 11, 12, 0, 0, 0, 0])
+    spy.heldShm = nil
+    #expect(display.used[.snapshots] == 0)
+}
+
+@MainActor
 @Test func typedRenderServicePreservesValuesAndBorrowedOwnership() {
     let graph = WaylandTestGraph()
     let server = graph.server
@@ -238,11 +262,8 @@ final class RenderServiceSpy: CompositorRenderService {
     var shmPixels: [UInt8] = [10, 20, 30, 40, 50, 60, 70, 80]
     let shmID = spy.importShm(
         previousIOSurfaceID: 37,
-        width: 2,
-        height: 1,
-        drmFormat: 0x3432_5241,
-        stride: 8,
-        pixels: shmPixels.span)
+        image: ClientShmImage(
+            width: 2, height: 1, drmFormat: DrmFourcc.argb8888, copiedRows: shmPixels)!)
     shmPixels[0] = 0
     #expect(shmID == 41)
     #expect(

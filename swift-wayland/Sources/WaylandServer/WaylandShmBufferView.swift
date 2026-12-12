@@ -104,19 +104,20 @@ package enum WaylandShmAccessError: Error, Equatable, Sendable {
             else { return nil }
         }
 
-        var output = [UInt8](repeating: 0, count: outputCount)
-        output.withUnsafeMutableBytes { destination in
-            guard let sourceBase = unsafe bytes.baseAddress,
-                let destinationBase = destination.baseAddress
-            else { return }
+        if outputCount == 0 { return [] }
+        // Checked above. Each row initializes its whole disjoint slice.
+        return unsafe [UInt8](unsafeUninitializedCapacity: outputCount) {
+            destination, initialized in
+            let sourceBase = unsafe bytes.baseAddress!
+            let destinationBase = destination.baseAddress!
             for row in 0..<rowCount {
-                unsafe destinationBase.advanced(by: row * rowBytes)
+                unsafe UnsafeMutableRawPointer(destinationBase).advanced(by: row * rowBytes)
                     .copyMemory(
                         from: sourceBase.advanced(by: row * sourceStride),
                         byteCount: rowBytes)
             }
+            initialized = outputCount
         }
-        return output
     }
 
     @unsafe

@@ -1,0 +1,133 @@
+import Dispatch
+import Glibc
+import Testing
+@testable import WaylandServer
+
+extension WaylandResourceOwnershipTests {
+    @Test func stoppedWorkersReleaseIdleAndLateReturns() throws {
+        let client = WaylandAccounts()
+        let cache = ShmSnapshotCache()
+        let layout = try ShmLayout(format: 0, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
+        var held = cache.acquire(client, layout: layout)
+        #expect(held != nil)
+        #expect(cache.acquire(client, layout: layout) != nil)
+        #expect(cache.idleBytes(for: client) == 4)
+        cache.stop()
+        #expect(client.used[.snapshots] == 4)
+        #expect(cache.acquire(client, layout: layout) == nil)
+        held = nil
+        #expect(client.used[.snapshots] == 0)
+    }
+
+    @Test func snapshotsStayExclusiveThroughLastReaderAndPressure() throws {
+        let display = WaylandAccounts(limits: [.snapshots: 32])
+        let client = WaylandAccounts(parent: display, limits: [.snapshots: 24])
+        let peer = WaylandAccounts(parent: display)
+        let cache = ShmSnapshotCache()
+        func take(_ owner: WaylandAccounts, _ width: Int32) throws -> WaylandShmSnapshot? {
+            let layout = try ShmLayout(
+                format: 0, offset: 0, width: width, height: 1, stride: width * 4, extent: 32)
+            return cache.acquire(owner, layout: layout)
+        }
+        var scene = try take(client, 3)
+        var pendingUpload = scene
+        #expect(pendingUpload != nil)
+        let first = try #require(scene.map { ObjectIdentifier($0.destination) })
+        scene = nil
+        var cursor = try take(client, 3)
+        #expect(cursor != nil)
+        #expect(cursor.map { ObjectIdentifier($0.destination) } != first)
+        #expect(try take(client, 1) == nil)
+        #expect(display.used[.snapshots] == 24)
+        pendingUpload = nil
+        #expect(cache.idleBytes(for: client) == 12)
+        var next = try take(client, 3)
+        #expect(next.map { ObjectIdentifier($0.destination) } == first)
+        next = nil
+        // A resize can reclaim the idle slot, while the cursor remains live.
+        var resized = try take(client, 2)
+        #expect(resized != nil)
+        #expect(client.used[.snapshots] == 20)
+        resized = nil
+        let limited = WaylandAccounts(parent: display, limits: [.snapshots: 4])
+        #expect(try take(limited, 2) == nil)
+        #expect(cache.idleBytes(for: client) == 8)
+        var other = try take(peer, 5)
+        #expect(other != nil)
+        #expect(client.used[.snapshots] == 12)
+        #expect(display.used[.snapshots] == 32)
+        cache.disconnect(client)
+        #expect(try take(client, 1) == nil)
+        cursor = nil
+        #expect(client.used[.snapshots] == 0)
+        other = nil
+        #expect(cache.idleBytes(for: peer) == 20)
+        cache.disconnect(peer)
+        #expect(display.used[.snapshots] == 0)
+    }
+
+    @Test func shortReadThenReusedRowsExposeOnlyNewPixels() throws {
+        let fd = unsafe memfd_create("snapshot-reuse", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        let file = ShmFile(WaylandOwnedFileDescriptor(fd))
+        let destination = ShmDestination(capacity: 16)
+        let tight = try ShmLayout(format: 1, offset: 0, width: 2, height: 2, stride: 8, extent: 16)
+        let padded = try ShmLayout(format: 0, offset: 0, width: 1, height: 2, stride: 8, extent: 16)
+        try #require(ftruncate(fd, 16) == 0)
+        try file.capture(tight, pixels: [UInt8](repeating: 99, count: 16))
+        try file.snapshot(tight, into: destination)
+        try file.validate(extent: 16, writing: false)
+        try #require(ftruncate(fd, 10) == 0)
+        #expect(throws: ShmFailure.interruptedTransfer) { try destination.fill(padded, fd: fd) }
+        try #require(ftruncate(fd, 16) == 0)
+        try file.capture(tight, pixels: Array(1...16))
+        try file.snapshot(padded, into: destination)
+        let result = destination.withPixels { bytes in bytes.indices.map { bytes[$0] } }
+        #expect(result == [1, 2, 3, 4, 0, 0, 0, 0, 9, 10, 11, 12, 0, 0, 0, 0])
+    }
+
+    @Test func cancelledSnapshotRetainsCreditUntilWorkerRetires() throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(scheduler.shmWorkers())
+        let display = WaylandAccounts()
+        let client = WaylandAccounts(parent: display)
+        let fd = unsafe memfd_create("snapshot-cancel", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        let pool = try ShmPool(
+            accounts: client, descriptor: WaylandOwnedFileDescriptor(fd), size: 4)
+        try #require(ftruncate(fd, 4) == 0)
+        let buffer = try ShmBuffer(pool: pool, format: 1, offset: 0, width: 1, height: 1, stride: 4)
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        var retired = 0
+        let blocker = workers.submit(
+            accounts: client, bytes: 0,
+            work: {
+                _ = gate.wait(timeout: .now() + 5)
+                return .success([])
+            }, finish: { _ in })
+        try #require(blocker != nil)
+        let queued = buffer.snapshot(on: workers, retire: { retired += 1 }) { _ in
+            Issue.record("delivered cancelled snapshot")
+        }
+        try #require(queued != nil)
+        queued?.cancel()
+        #expect(retired == 1)
+        #expect(workers.snapshots.idleBytes(for: client) == 4)
+        gate.signal()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while client.used[.operations] != 0 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+        }
+        try #require(client.used[.operations] == 0)
+        let active = buffer.snapshot(on: workers, retire: { retired += 1 }) { _ in
+            Issue.record("delivered disconnected snapshot")
+        }
+        try #require(active != nil)
+        workers.cancelAll(client)
+        #expect(display.used[.snapshots] == 4)
+        while retired < 2 && ContinuousClock.now < deadline { try scheduler.dispatch() }
+        #expect(retired == 2)
+        #expect(display.used[.snapshots] == 0)
+    }
+}

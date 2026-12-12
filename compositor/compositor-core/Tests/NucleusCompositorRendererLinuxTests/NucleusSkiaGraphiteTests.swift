@@ -198,13 +198,13 @@ import VulkanC
 
             // Upload and draw share one recorder and become one insertion for
             // each generation.
-            let texture = unsafe recorder.makeUploadTextureRGBA(2, 2)
+            let texture = unsafe recorder.makeUploadTextureBGRA(2, 2, false)
             let textureIsValid = unsafe texture.isValid()
             #expect(textureIsValid, "upload-texture-created")
             var uploadPixels = srcPixels
             for generation in 1...2 {
                 if generation == 2 { uploadPixels[0] = 32 }
-                let updated = unsafe texture.updateRGBA(uploadPixels.span)
+                let updated = unsafe texture.updateBGRA(uploadPixels.span, 8)
                 #expect(updated, "upload-texture-updated-\(generation)")
                 let target = unsafe recorder.makeOffscreenSurface(8, 8, .standard)
                 let image = unsafe texture.image()

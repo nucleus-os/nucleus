@@ -35,26 +35,9 @@ extension CompositorRenderer: CompositorRenderService {
         return holdsRelease(DrmSyncPoint(timeline: timeline, point: release.point))
     }
 
-    package func importShm(
-        previousIOSurfaceID: UInt32,
-        width: UInt32,
-        height: UInt32,
-        drmFormat: UInt32,
-        stride: UInt32,
-        pixels: Span<UInt8>
-    ) -> UInt32 {
-        let id =
-            previousIOSurfaceID != 0
-            ? previousIOSurfaceID
-            : allocSurfaceId()
-        return registerSurfaceShm(
-            iosurfaceID: UInt64(id),
-            pixels: pixels,
-            width: width,
-            height: height,
-            drmFormat: drmFormat,
-            stride: stride
-        ) ? id : 0
+    package func importShm(previousIOSurfaceID: UInt32, image: ClientShmImage) -> UInt32 {
+        let id = previousIOSurfaceID != 0 ? previousIOSurfaceID : allocSurfaceId()
+        return registerSurfaceShm(iosurfaceID: UInt64(id), image: image) ? id : 0
     }
 
     package func importDmabuf(_ request: RenderDmabufImport) -> UInt32 {

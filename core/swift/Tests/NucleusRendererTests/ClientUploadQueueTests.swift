@@ -2,11 +2,13 @@ import Testing
 
 @testable import NucleusRenderer
 
-@Suite struct PendingShmUploadTests {
+@MainActor @Suite struct PendingShmUploadTests {
     private func upload(_ byte: UInt8, generation: UInt64, bytes: Int = 16) -> PendingShmUpload {
         PendingShmUpload(
-            pixels: [UInt8](repeating: byte, count: bytes),
-            width: 2, height: Int32(max(1, bytes / 8)), generation: generation)
+            image: ClientShmImage(
+                width: 1, height: bytes / 4, drmFormat: DrmFourcc.argb8888,
+                copiedRows: [UInt8](repeating: byte, count: bytes))!,
+            generation: generation)
     }
 
     @Test func coalescesToNewestGenerationPerSurface() {
@@ -22,7 +24,7 @@ import Testing
 
         let drained = queue.drain()
         #expect(drained[7]?.generation == 3)
-        #expect(drained[7]?.pixels.first == 3)
+        #expect(drained[7]?.image.withPixels { $0[0] } == 3)
         #expect(queue.isEmpty)
         #expect(queue.byteCount == 0)
     }

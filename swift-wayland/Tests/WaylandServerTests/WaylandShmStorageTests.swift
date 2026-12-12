@@ -3,6 +3,14 @@ import Glibc
 import Testing
 @testable import WaylandServer
 
+private extension ShmFile {
+    func snapshot(_ layout: ShmLayout) throws -> [UInt8] {
+        let destination = ShmDestination(capacity: layout.metadata.byteCount)
+        try snapshot(layout, into: destination)
+        return destination.withPixels { bytes in bytes.indices.map { bytes[$0] } }
+    }
+}
+
 extension WaylandResourceOwnershipTests {
     @Test func shmRowsAndShortTransfers() throws {
         let layout = try ShmLayout(format: 1, offset: 2, width: 1, height: 2, stride: 6, extent: 14)
@@ -125,7 +133,7 @@ extension WaylandResourceOwnershipTests {
         let workers = try #require(scheduler.shmWorkers())
         let accounts = WaylandAccounts(parent: WaylandAccounts(), limits: [.pools: 16])
         var order: [Int] = []
-        var image: ShmWorkers.Image?
+        var image: WaylandShmSnapshot?
         let fd = unsafe memfd_create("shm-pool", UInt32(MFD_CLOEXEC))
         try #require(fd >= 0)
         do {
@@ -161,11 +169,13 @@ extension WaylandResourceOwnershipTests {
             usleep(100)
         }
         #expect(order == [1, 2, 3])
-        #expect(image?.pixels == Array(1...8))
+        #expect(image?.withPixels { bytes in bytes.indices.map { bytes[$0] } } == Array(1...8))
         #expect(accounts.used[.pools] == 0)
         #expect(accounts.used[.rights] == 0)
         #expect(accounts.used[.snapshots] == 8)
         image = nil
+        #expect(workers.snapshots.idleBytes(for: accounts) == 8)
+        workers.cancelAll(accounts)
         #expect(accounts.used[.snapshots] == 0)
     }
 }
