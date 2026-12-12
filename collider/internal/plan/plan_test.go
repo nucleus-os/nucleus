@@ -48,7 +48,7 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 	}
 	key := func() string {
 		t.Helper()
-		inputs, err := p.inputs(context.Background(), recipe)
+		inputs, err := p.inputs(context.Background(), recipe, p.env)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +72,7 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 	}
 
 	recipe.Tools = []string{"clang-22"}
-	if _, err := p.inputs(context.Background(), recipe); err == nil {
+	if _, err := p.inputs(context.Background(), recipe, p.env); err == nil {
 		t.Fatal("an undeclared tool was accepted")
 	}
 }

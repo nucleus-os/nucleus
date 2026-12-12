@@ -1,0 +1,293 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/execution"
+	"github.com/nucleus-os/nucleus/collider/internal/explain"
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/trace"
+)
+
+// explainCommand says why keys changed between two resolutions.
+func explainCommand() *cobra.Command {
+	var from, to, trustedRoot string
+	var asJSON bool
+	command := &cobra.Command{
+		Use:   "explain [PATTERN...]",
+		Short: "Show which inputs changed a task's key, down to the first change on each path",
+		Long: "Compare two resolutions of the tasks whose names match and show, for each " +
+			"key that differs, the inputs that changed: sources, recipe files, " +
+			"arguments, tools, and consumed producer outputs, each consumed output " +
+			"followed by what changed in its producer. By default the earlier " +
+			"resolution is what this checkout last accepted for each task and the " +
+			"later one is a plan of the patterns now. --from and --to name recorded " +
+			"resolutions instead: a run from collider runs, a run directory such as a " +
+			"job's downloaded run records, or a --results file. Without patterns, " +
+			"which needs both, summarize every task: how many keys changed, the first " +
+			"changed inputs with the tasks each reaches, and the tasks whose key is " +
+			"the same but which were retrieved differently.",
+		RunE: func(cmd *cobra.Command, patterns []string) error {
+			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			var before, after explain.Set
+			var err error
+			if from == "" {
+				before, err = explain.Remembered(workspace)
+			} else {
+				before, err = explain.Load(recorded(workspace, from))
+			}
+			if err != nil {
+				return err
+			}
+			if to != "" {
+				if after, err = explain.Load(recorded(workspace, to)); err != nil {
+					return err
+				}
+			} else {
+				if len(patterns) == 0 {
+					return errors.New("name the tasks to plan, or both --from and --to")
+				}
+				options := plan.Options{Workspace: workspace, Log: cmd.ErrOrStderr(), DryRun: true}
+				if options.Repository, err = productRepository("ghcr.io/nucleus-os/products", false); err != nil {
+					return err
+				}
+				if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
+					return err
+				}
+				session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(framework.Release), patterns)
+				if session == nil {
+					return runErr
+				}
+				defer session.Close()
+				if runErr != nil {
+					return runErr
+				}
+				data, err := json.Marshal(session.Results())
+				if err != nil {
+					return err
+				}
+				var records []explain.Record
+				if err := json.Unmarshal(data, &records); err != nil {
+					return err
+				}
+				after = explain.NewSet(records)
+			}
+			if len(patterns) == 0 {
+				return summarizeChanges(cmd, before, after, asJSON)
+			}
+			var names []string
+			for _, name := range union(before, after) {
+				for _, pattern := range patterns {
+					matched, err := path.Match(pattern, name)
+					if err != nil {
+						return fmt.Errorf("task pattern %q: %w", pattern, err)
+					}
+					if matched {
+						names = append(names, name)
+						break
+					}
+				}
+			}
+			if len(names) == 0 {
+				return fmt.Errorf("neither resolution has a task matching %s", strings.Join(patterns, ", "))
+			}
+			explanations := make([]explain.Explanation, 0, len(names))
+			for _, name := range names {
+				explanations = append(explanations, explain.Compare(name, before, after))
+			}
+			if asJSON {
+				encoder := json.NewEncoder(cmd.OutOrStdout())
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(explanations)
+			}
+			for _, explanation := range explanations {
+				if err := explanation.Write(cmd.OutOrStdout()); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
+	flags := command.Flags()
+	flags.StringVar(&from, "from", "", "The earlier resolution: a run ID, a run directory, or a --results file (default: what this checkout last accepted)")
+	flags.StringVar(&to, "to", "", "The later resolution: a run ID, a run directory, or a --results file (default: a plan of the patterns now)")
+	flags.BoolVar(&asJSON, "json", false, "Print the explanations as JSON")
+	flags.StringVar(&trustedRoot, "trusted-root", "", "Local Sigstore trusted root JSON (default: public-good TUF root)")
+	return command
+}
+
+// recorded is the path of a recorded resolution: name itself when it is a
+// path, or the checkout's run of that ID.
+func recorded(workspace, name string) string {
+	if _, err := os.Stat(name); err == nil {
+		return name
+	}
+	return filepath.Join(workspace, ".nucleus", "runs", name)
+}
+
+func union(before, after explain.Set) []string {
+	var names []string
+	for name := range before {
+		names = append(names, name)
+	}
+	for name := range after {
+		if _, ok := before[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// changeSummary is every task of two resolutions compared.
+type changeSummary struct {
+	Unchanged int `json:"unchanged"`
+	Changed   int `json:"changed"`
+	Added     int `json:"added"`
+	Removed   int `json:"removed"`
+	// First are the first changed inputs, each with the tasks it reaches.
+	First []firstChange `json:"first"`
+	// Outcomes are the tasks whose key is the same and whose retrieval
+	// differs.
+	Outcomes []explain.Explanation `json:"outcomes,omitempty"`
+}
+
+type firstChange struct {
+	Change string   `json:"change"`
+	Tasks  []string `json:"tasks"`
+}
+
+func summarizeChanges(cmd *cobra.Command, before, after explain.Set, asJSON bool) error {
+	var summary changeSummary
+	reached := map[string][]string{}
+	for _, name := range union(before, after) {
+		explanation := explain.Compare(name, before, after)
+		switch explanation.Verdict {
+		case "unchanged":
+			summary.Unchanged++
+			if explanation.Outcome != "" {
+				summary.Outcomes = append(summary.Outcomes, explanation)
+			}
+		case "added":
+			summary.Added++
+		case "removed":
+			summary.Removed++
+		case "changed":
+			summary.Changed++
+			seen := map[string]bool{}
+			for _, leaf := range explain.Leaves(explanation.Changes) {
+				if text := leaf.Describe(); !seen[text] {
+					seen[text] = true
+					reached[text] = append(reached[text], name)
+				}
+			}
+		}
+	}
+	for change, tasks := range reached {
+		summary.First = append(summary.First, firstChange{Change: change, Tasks: tasks})
+	}
+	slices.SortFunc(summary.First, func(a, b firstChange) int {
+		if len(a.Tasks) != len(b.Tasks) {
+			return len(b.Tasks) - len(a.Tasks)
+		}
+		return strings.Compare(a.Change, b.Change)
+	})
+	if asJSON {
+		encoder := json.NewEncoder(cmd.OutOrStdout())
+		encoder.SetIndent("", "  ")
+		return encoder.Encode(summary)
+	}
+	output := cmd.OutOrStdout()
+	fmt.Fprintf(output, "%d keys unchanged, %d changed, %d added, %d removed\n", summary.Unchanged, summary.Changed, summary.Added, summary.Removed)
+	for _, first := range summary.First {
+		example := first.Tasks[0]
+		if len(first.Tasks) > 1 {
+			example += fmt.Sprintf(" and %d more", len(first.Tasks)-1)
+		}
+		fmt.Fprintf(output, "  %s\n    reaches %s\n", first.Change, example)
+	}
+	for _, explanation := range summary.Outcomes {
+		fmt.Fprintf(output, "  %s: %s\n", explanation.Task, explanation.Outcome)
+	}
+	return nil
+}
+
+// reportCommand accounts for the time of recorded runs.
+func reportCommand() *cobra.Command {
+	var asJSON bool
+	command := &cobra.Command{
+		Use:   "report [RUN...]",
+		Short: "Account for a run's time: its work by kind, its critical path, and what it left unknown",
+		Long: "Read the traces of the named runs, by default this checkout's newest, " +
+			"and report the wall time, the time of each kind of work summed over the " +
+			"tasks that resolved at once, the actions by class with their processor " +
+			"time, and the critical path: the chain of waits and work that decided " +
+			"when the last task settled. Executed time is divided into reusable, " +
+			"duplicate, failed, cancelled, and abandoned. An interrupted run reports " +
+			"the spans it never ended as unknown. Several runs are joined as the jobs " +
+			"of one attempt, by the keys they exchanged: the path crosses from a job " +
+			"that awaited a product into the job that produced it. A RUN is an ID from " +
+			"collider runs, a run directory, or a directory of run directories such as " +
+			"a job's downloaded run records.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			workspace := os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			if len(args) == 0 {
+				history, err := execution.History(workspace)
+				if err != nil {
+					return err
+				}
+				if len(history) == 0 {
+					return errors.New("this checkout has no recorded run")
+				}
+				args = []string{history[0].ID}
+			}
+			var runs []trace.Run
+			for _, name := range args {
+				directory := recorded(workspace, name)
+				if _, err := os.Stat(filepath.Join(directory, trace.File)); err == nil {
+					run, err := trace.Load(directory)
+					if err != nil {
+						return err
+					}
+					runs = append(runs, run)
+					continue
+				}
+				entries, err := os.ReadDir(directory)
+				if err != nil {
+					return fmt.Errorf("no run %s: %w", name, err)
+				}
+				found := false
+				for _, entry := range entries {
+					if run, err := trace.Load(filepath.Join(directory, entry.Name())); err == nil {
+						runs = append(runs, run)
+						found = true
+					}
+				}
+				if !found {
+					return fmt.Errorf("%s holds no run trace", directory)
+				}
+			}
+			summary := trace.Summarize(runs)
+			if asJSON {
+				encoder := json.NewEncoder(cmd.OutOrStdout())
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(summary)
+			}
+			return summary.Write(cmd.OutOrStdout())
+		},
+	}
+	command.Flags().BoolVar(&asJSON, "json", false, "Print the report as JSON")
+	return command
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
 // Runs that hold one machine resource take turns, and a run that holds
@@ -149,8 +150,11 @@ func TestCheckoutsHoldingOneResourceTakeTurns(t *testing.T) {
 // the command that has the checkout can still take the resource and finish.
 func TestACommandWaitingForItsCheckoutHoldsNothing(t *testing.T) {
 	root, baseline := planWorkspace(t)
-	checkout, err := execution.Open(context.Background(), root, nil)
+	checkout, err := execution.Open(context.Background(), root, nil, trace.Header{})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkout.Admit(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

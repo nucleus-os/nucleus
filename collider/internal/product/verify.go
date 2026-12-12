@@ -61,6 +61,15 @@ func NewVerifier(trustedRootPath string) (*Verifier, error) {
 // Resolve finds a tag once and verifies an attached provenance bundle for that
 // exact manifest digest before making its descriptor available to the caller.
 func (verifier *Verifier) Resolve(ctx context.Context, repository *remote.Repository, reference string) (oci.Descriptor, error) {
+	subject, err := verifier.find(ctx, repository, reference)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	return subject, verifier.prove(ctx, repository, subject)
+}
+
+// find resolves reference to its manifest, which is not yet trusted.
+func (verifier *Verifier) find(ctx context.Context, repository *remote.Repository, reference string) (oci.Descriptor, error) {
 	subject, err := repository.Resolve(ctx, reference)
 	if errors.Is(err, errdef.ErrNotFound) {
 		return oci.Descriptor{}, fmt.Errorf("resolve product %s: %w", reference, ErrMissing)
@@ -71,9 +80,15 @@ func (verifier *Verifier) Resolve(ctx context.Context, repository *remote.Reposi
 	if subject.MediaType != oci.MediaTypeImageManifest || subject.Digest.Algorithm() != "sha256" {
 		return oci.Descriptor{}, fmt.Errorf("unexpected product manifest %s (%s)", subject.Digest, subject.MediaType)
 	}
+	return subject, nil
+}
+
+// prove requires an attached provenance bundle that verifies for exactly
+// subject's digest.
+func (verifier *Verifier) prove(ctx context.Context, repository *remote.Repository, subject oci.Descriptor) error {
 	referrers, err := registry.Referrers(ctx, repository, subject, "")
 	if err != nil {
-		return oci.Descriptor{}, fmt.Errorf("discover proofs for %s: %w", subject.Digest, err)
+		return fmt.Errorf("discover proofs for %s: %w", subject.Digest, err)
 	}
 
 	var rejected []error
@@ -82,9 +97,9 @@ func (verifier *Verifier) Resolve(ctx context.Context, repository *remote.Reposi
 			rejected = append(rejected, fmt.Errorf("proof %s: %w", referrer.Digest, err))
 			continue
 		}
-		return subject, nil
+		return nil
 	}
-	return oci.Descriptor{}, errors.Join(append([]error{fmt.Errorf("%w: no verified provenance for %s", ErrUnproven, subject.Digest)}, rejected...)...)
+	return errors.Join(append([]error{fmt.Errorf("%w: no verified provenance for %s", ErrUnproven, subject.Digest)}, rejected...)...)
 }
 
 func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote.Repository, subject, referrer oci.Descriptor) error {

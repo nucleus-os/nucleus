@@ -15,15 +15,16 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
 func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
-	session, err := Open(context.Background(), t.TempDir(), nil)
+	session, err := Open(context.Background(), t.TempDir(), nil, trace.Header{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	runErr := session.Run(context.Background(), []Action{
-		{Task: graph.Task{Name: "compile"}, Command: process.Command{Path: "/usr/bin/false"}},
+	runErr := session.Run(context.Background(), "product", []Action{
+		{Task: graph.Task{Name: "compile"}, Class: "compile", Command: process.Command{Path: "/usr/bin/false"}},
 		{Task: graph.Task{Name: "link", Dependencies: []string{"compile"}}},
 		{Task: graph.Task{Name: "check"}, Command: process.Command{Path: "/usr/bin/printf", Args: []string{"checked"}}},
 	})
@@ -34,9 +35,12 @@ func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, expected := range map[string][]string{
-		"plan.json":     {"task-0003.log", "compile"},
-		"events.jsonl":  {`"state":"failed"`, `"state":"blocked"`, `"state":"passed"`},
-		"summary.json":  {`"state": "failed"`},
+		"plan.json": {"task-0003.log", "compile"},
+		"trace.jsonl": {
+			`"kind":"run"`, `"task":"product","span":"action"`, `"action":"compile","class":"compile"`,
+			`"outcome":"failed"`, `"action":"check"`, `"usage":{`, `"kind":"finish"`, `"state":"failed"`,
+		},
+		"summary.json":  {`"state": "failed"`, `"state": "blocked"`, `"state": "passed"`},
 		"task-0003.log": {"checked"},
 	} {
 		data, err := os.ReadFile(filepath.Join(session.Dir(), name))
@@ -53,15 +57,26 @@ func TestRunRecordsFailuresAndIndependentOutput(t *testing.T) {
 
 func TestASecondSessionWaitsForTheCheckout(t *testing.T) {
 	workspace := t.TempDir()
-	first, err := Open(context.Background(), workspace, nil)
+	first, err := Open(context.Background(), workspace, nil, trace.Header{})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Admit(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	var output strings.Builder
 	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
 	defer cancel()
-	if _, err := Open(ctx, workspace, NewReport(&output, false)); !errors.Is(err, context.DeadlineExceeded) {
+	// A second run records at once and waits only to execute.
+	blocked, err := Open(ctx, workspace, NewReport(&output, false), trace.Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := blocked.Admit(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a second session was admitted while the first held the checkout: %v", err)
+	}
+	if err := blocked.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if !strings.Contains(output.String(), "waiting for another Collider command") {
 		t.Fatalf("the waiting session said nothing: %q", output.String())
@@ -69,9 +84,13 @@ func TestASecondSessionWaitsForTheCheckout(t *testing.T) {
 
 	admitted := make(chan *Session)
 	go func() {
-		second, err := Open(context.Background(), workspace, NewReport(io.Discard, false))
+		second, err := Open(context.Background(), workspace, NewReport(io.Discard, false), trace.Header{})
+		if err == nil {
+			err = second.Admit(context.Background())
+		}
 		if err != nil {
 			t.Error(err)
+			second = nil
 		}
 		admitted <- second
 	}()
@@ -94,7 +113,7 @@ func TestGroupsShareSlotsAndRunOneExclusiveActionAtATime(t *testing.T) {
 	if runtime.GOMAXPROCS(0) < 2 {
 		t.Skip("needs two slots")
 	}
-	session, err := Open(context.Background(), t.TempDir(), nil)
+	session, err := Open(context.Background(), t.TempDir(), nil, trace.Header{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +147,7 @@ func TestGroupsShareSlotsAndRunOneExclusiveActionAtATime(t *testing.T) {
 	var wait sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range 2 {
-		wait.Go(func() { errs[i] = session.Run(context.Background(), group(i)) })
+		wait.Go(func() { errs[i] = session.Run(context.Background(), "group", group(i)) })
 	}
 	wait.Wait()
 	for _, err := range errs {

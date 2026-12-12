@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
@@ -33,6 +34,11 @@ type Metadata struct {
 type VerifiedProduct struct {
 	Manifest oci.Descriptor `json:"manifest"`
 	Metadata
+	// Resolved is how long finding the key's tag took, and Verified how long
+	// verifying its proof and reading its metadata took. A lookup that fails
+	// reports the time it spent before failing.
+	Resolved time.Duration `json:"-"`
+	Verified time.Duration `json:"-"`
 }
 
 type Output struct {
@@ -175,15 +181,24 @@ func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Reposit
 	if err != nil {
 		return VerifiedProduct{}, err
 	}
-	descriptor, err := verifier.Resolve(ctx, repository, tag)
+	started := time.Now()
+	subject, err := verifier.find(ctx, repository, tag)
+	found := VerifiedProduct{Resolved: time.Since(started)}
 	if err != nil {
-		return VerifiedProduct{}, err
+		return found, err
 	}
-	metadata, err := readMetadata(ctx, repository, descriptor, key)
+	started = time.Now()
+	err = verifier.prove(ctx, repository, subject)
+	var metadata Metadata
+	if err == nil {
+		metadata, err = readMetadata(ctx, repository, subject, key)
+	}
+	found.Verified = time.Since(started)
 	if err != nil {
-		return VerifiedProduct{}, err
+		return found, err
 	}
-	return VerifiedProduct{Manifest: descriptor, Metadata: metadata}, nil
+	found.Manifest, found.Metadata = subject, metadata
+	return found, nil
 }
 
 func readMetadata(ctx context.Context, source content.Fetcher, descriptor oci.Descriptor, key string) (Metadata, error) {

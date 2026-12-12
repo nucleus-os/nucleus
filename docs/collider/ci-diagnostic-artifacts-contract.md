@@ -5,15 +5,112 @@
 Every build job uploads its Collider run records to its GitHub Actions run,
 whatever its outcome, cancellation included. A hosted runner is discarded
 after its job, so those records and the job's own log are the run's whole
-evidence.
+evidence. A record explains the run without the machine that wrote it: what
+each task's key was made of, how each task was satisfied, and where the time
+went. Diagnostics never enter a product's identity: no key hashes a
+duration, a job name, or a trace.
 
 ## Contents
 
 The job's `.nucleus/runs` directory uploads as `collider-runs-<job>`, where
 `<job>` is the name `collider ci jobs` gave it, and GitHub keeps it for
-fourteen days under the repository's Actions access controls. Each run record
-holds the run's plan, its result summary, and every task's log. A run that
-was interrupted has no summary, and `collider runs` reports it interrupted.
+fourteen days under the repository's Actions access controls. Every
+command that resolves tasks writes one run record, including one that
+reuses everything. A checkout keeps its twenty newest records and its
+newest failed or interrupted one.
+
+Each run record holds:
+
+- `plan.json` and `logs/`: the actions the run executed and each one's
+  output.
+- `trace.jsonl`: the run's events, one JSON object per line, appended as
+  they happen.
+- `results.jsonl.gz`: each task's result as it settled, with its key and
+  the canonical inputs the key hashes.
+- `summary.json`: the run's state and every task's outcome, written when
+  the run concludes.
+
+A run that was killed has no summary and no `finish` event, and
+`collider runs` reports it interrupted. Everything it wrote before stays
+readable: a final line cut short is dropped, and every whole event and
+result before it counts.
+
+### Trace
+
+The first event describes the run: its ID, its start by the wall clock, its
+host role, the source revision (`+changes` when the checkout differs from
+it), the Actions run and attempt, the job name from `COLLIDER_JOB`, and
+the modes the command ran in. Every later event carries `at`, nanoseconds
+since that start on the monotonic clock, so durations never follow a
+wall-clock adjustment.
+
+Work is recorded as spans, each a `begin` and an `end` event naming its
+task. An `end` repeats its span's start, so a span is whole in one line. A
+task's spans are:
+
+| Span | Work |
+| --- | --- |
+| `prerequisites` | waiting for the tasks it needs |
+| `identity` | deriving its key from its inputs |
+| `host` | comparing this host's toolchains with the declared ones |
+| `lookup.remote` | resolving the key on the product store |
+| `verify` | verifying the product's proof and reading its metadata |
+| `await` | waiting for another job to publish or hand off the product |
+| `lookup.local` | reading this account's local result |
+| `hold` | waiting for the checkout or a machine resource |
+| `execute` | running the recipe |
+| `slot` | an action waiting for a free execution slot |
+| `action` | one action, with its class, outcome, and processor time |
+| `transfer` | downloading a consumed output, with bytes and retries |
+| `extract` | extracting a consumed tree |
+| `store` | storing the outputs in the account cache, with bytes |
+| `publish`, `sign` | pushing the product and its proof |
+| `share` | handing the product to the run's other jobs |
+
+An action's class is `compile`, `link`, `compile-link`, `package`, `test`,
+`generate`, `acquire`, or `other`. Retries are counted by class: throttled,
+transient, and restarted. An `execute` span records how many tasks were
+executing when it began.
+
+A `task` event settles a task: its key, role, configuration, state, the
+tasks it needed, each producer output its inputs read with that output's
+digest, and, for a task that reused nothing, the cause. The causes are
+`absent` (no result exists for the key), `changed` (the checkout last
+accepted the task under another key), `evicted` (this account held the
+result and the cache reclaimed it), `untrusted` (the store names a product
+without a valid proof), `unavailable` (the store could not be asked), and
+`reproducing`. A cancelled task is `cancelled`, never `failed`.
+
+A `pressure` event samples the machine every thirty seconds: load,
+available memory, the kernel's processor, memory, and I/O stall shares, and
+free space under the checkout and the account cache. The `finish` event
+closes the trace with the run's state.
+
+### Reports
+
+`collider report RUN...` reads traces. For one run it reports wall time,
+each kind of work, actions by class, executed time divided into reusable,
+duplicate, failed, cancelled, and abandoned, and the critical path: the
+chain of waits and work that decided when the last task settled. Spans a
+killed run never ended are reported as unknown past the trace's last
+event, with the share of the run's span time that is known.
+
+Given the records of several jobs it joins them by the keys they
+exchanged. A job that awaited a product continues its critical path in the
+job that executed that key, with the handoff delay between them. Each
+job's offsets are placed by its own start; a consumer that received a
+product before its producer's clock says it existed bounds the two clocks'
+disagreement, which the report states instead of a negative delay. A key
+two jobs both executed is duplicate work. Runner time is the sum of the
+jobs' wall times.
+
+`collider explain` compares two resolutions: this checkout's last accepted
+identities under `.nucleus/identity`, a plan, a run record, or a
+`--results` file. For each changed key it names the changed sources, recipe
+files, arguments, and tools, and follows each changed consumed output into
+its producer until it reaches the inputs that changed first. Two
+resolutions of one key that retrieved differently are reported with both
+outcomes. Both commands print JSON with `--json`.
 
 Crashes are recorded in the logs that already exist:
 
@@ -28,6 +125,13 @@ errors become annotations on the changed files.
 ## Boundaries
 
 Credentials reach Collider only through its environment and are never written
-into commands or logs, so run records need no scrubbing. A runner that is
-terminated before the upload step runs leaves only GitHub's own job log; the
-absence of a record is never evidence that a task passed.
+into commands or logs. Free-form text in a trace or a result, such as an
+error, passes through the report's redaction first: registered secrets are
+removed, the checkout's path becomes `.`, and the user's home becomes `~`,
+so a record names no host-specific path. Task logs are the tools' own
+output and are not rewritten. A runner that is terminated before the upload
+step runs leaves only GitHub's own job log; the absence of a record is
+never evidence that a task passed.
+
+Recording costs about two microseconds a span and a few dozen spans a
+task, which is below the resolution of any figure a report prints.

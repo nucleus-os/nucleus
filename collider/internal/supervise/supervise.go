@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"slices"
 	"sync"
 	"syscall"
@@ -25,7 +26,34 @@ type Runner struct {
 	Grace    time.Duration
 }
 
-func (runner Runner) Run(ctx context.Context, command process.Command, output io.Writer) (runErr error) {
+// Usage is the processor time and peak memory of a command's processes that
+// the command waited for. A delegated command runs in a service, which
+// reports none of its own.
+type Usage struct {
+	User, System time.Duration
+	// MaxResidentKB is the largest resident set of any one process.
+	MaxResidentKB int64
+}
+
+// Run runs command to its end and returns what it used.
+func (runner Runner) Run(ctx context.Context, command process.Command, output io.Writer) (Usage, error) {
+	cmd := command.Exec()
+	err := runner.run(ctx, command, cmd, output)
+	var usage Usage
+	if state := cmd.ProcessState; state != nil {
+		usage.User, usage.System = state.UserTime(), state.SystemTime()
+		if resources, ok := state.SysUsage().(*syscall.Rusage); ok {
+			usage.MaxResidentKB = int64(resources.Maxrss)
+			if runtime.GOOS == "darwin" {
+				// Darwin counts bytes where Linux counts kilobytes.
+				usage.MaxResidentKB /= 1024
+			}
+		}
+	}
+	return usage, err
+}
+
+func (runner Runner) run(ctx context.Context, command process.Command, cmd *exec.Cmd, output io.Writer) (runErr error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -36,7 +64,6 @@ func (runner Runner) Run(ctx context.Context, command process.Command, output io
 		runner.Grace = 5 * time.Second
 	}
 
-	cmd := command.Exec()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stream := &activityWriter{output: output, last: time.Now()}
 	cmd.Stdout = stream

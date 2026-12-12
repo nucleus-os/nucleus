@@ -6,12 +6,14 @@
 package plan
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -29,11 +31,13 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/execution"
+	"github.com/nucleus-os/nucleus/collider/internal/explain"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/trace"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
@@ -71,6 +75,8 @@ type Options struct {
 	// the work. A job that cannot produce a task it names records the
 	// failure for the attempt, and a job awaiting that product stops.
 	Attempt string
+	// Job names this run among the attempt's jobs, in its record.
+	Job string
 	// Expect holds each task's key as another host derived it, which this
 	// host must derive too: every role computes every key alike.
 	Expect map[string]string
@@ -85,11 +91,18 @@ type Options struct {
 
 // Result records how one task was satisfied.
 type Result struct {
-	Task    string   `json:"task"`
-	Role    string   `json:"role"`
-	Key     string   `json:"key"`
-	State   string   `json:"state"`
-	Miss    string   `json:"miss,omitempty"`
+	Task  string `json:"task"`
+	Role  string `json:"role"`
+	Key   string `json:"key"`
+	State string `json:"state"`
+	// Miss is why the product store had no product for the key: missing, or
+	// unproven when its tag names a manifest without a valid proof.
+	Miss string `json:"miss,omitempty"`
+	// Cause is why a task that executes, or would, reuses nothing: one of
+	// the Cause constants. Changed lists the first inputs that differ from
+	// the identity this checkout last accepted for the task.
+	Cause   string   `json:"cause,omitempty"`
+	Changed []string `json:"changed,omitempty"`
 	Blocked []string `json:"blocked,omitempty"`
 	// Error says why a failed task failed.
 	Error   string            `json:"error,omitempty"`
@@ -102,21 +115,66 @@ type Result struct {
 	Differences []string `json:"differences,omitempty"`
 	// Awaited marks a task another job produces for this run.
 	Awaited bool `json:"awaited,omitempty"`
-	// Inputs are the canonical inputs the key hashes.
+	// Inputs are the canonical inputs the key hashes, and Reads the producer
+	// outputs whose digests they consumed.
 	Inputs json.RawMessage `json:"inputs,omitempty"`
+	Reads  []trace.Read    `json:"reads,omitempty"`
 	Timing Timing          `json:"timing"`
 }
 
-// Timing separates lookup, execution, publication, and fetch costs.
+// Timing separates what a task's resolution spent its time on. The run's
+// trace holds the same spans with when each began and ended.
 type Timing struct {
-	LookupSeconds  float64 `json:"lookupSeconds"`
-	ExecuteSeconds float64 `json:"executeSeconds,omitempty"`
-	PublishSeconds float64 `json:"publishSeconds,omitempty"`
-	FetchSeconds   float64 `json:"fetchSeconds,omitempty"`
-	FetchedBytes   int64   `json:"fetchedBytes,omitempty"`
+	// PrerequisiteSeconds is the wait for the task's needs to settle.
+	PrerequisiteSeconds float64 `json:"prerequisiteSeconds,omitempty"`
+	// IdentitySeconds derived the inputs and the key.
+	IdentitySeconds float64 `json:"identitySeconds,omitempty"`
+	// HostSeconds compared this host's toolchains with the declared ones.
+	HostSeconds float64 `json:"hostSeconds,omitempty"`
+	// LookupSeconds resolved the key on the product store, VerifySeconds
+	// verified its proof and metadata, and LocalLookupSeconds looked it up
+	// among this account's results.
+	LookupSeconds      float64 `json:"lookupSeconds"`
+	VerifySeconds      float64 `json:"verifySeconds,omitempty"`
+	LocalLookupSeconds float64 `json:"localLookupSeconds,omitempty"`
 	// AwaitSeconds is how long the task waited for another job's product.
 	AwaitSeconds float64 `json:"awaitSeconds,omitempty"`
+	// HoldSeconds waited for the checkout or a machine resource.
+	HoldSeconds    float64 `json:"holdSeconds,omitempty"`
+	ExecuteSeconds float64 `json:"executeSeconds,omitempty"`
+	// StoreSeconds digested the outputs and admitted them to the account
+	// cache.
+	StoreSeconds float64 `json:"storeSeconds,omitempty"`
+	// PublishSeconds pushed and proved the product, SignSeconds of it
+	// proving; ShareSeconds handed the result to the run's other jobs.
+	PublishSeconds float64 `json:"publishSeconds,omitempty"`
+	SignSeconds    float64 `json:"signSeconds,omitempty"`
+	ShareSeconds   float64 `json:"shareSeconds,omitempty"`
+	// FetchSeconds and FetchedBytes are the transfers of the task's outputs
+	// from the product store, and ExtractSeconds the extraction of its tree.
+	FetchSeconds   float64 `json:"fetchSeconds,omitempty"`
+	FetchedBytes   int64   `json:"fetchedBytes,omitempty"`
+	ExtractSeconds float64 `json:"extractSeconds,omitempty"`
 }
+
+// Why a task that executes reuses nothing.
+const (
+	// CauseAbsent: nothing here or on the store ever held the key, and the
+	// checkout remembers no earlier identity of the task.
+	CauseAbsent = "absent"
+	// CauseChanged: the key differs from the one this checkout last accepted.
+	CauseChanged = "changed"
+	// CauseEvicted: this account held the key's result and the cache
+	// reclaimed it.
+	CauseEvicted = "evicted"
+	// CauseUntrusted: the store names a product for the key that has no
+	// valid proof.
+	CauseUntrusted = "untrusted"
+	// CauseUnavailable: the store could not be asked.
+	CauseUnavailable = "unavailable"
+	// CauseReproducing: the run re-executes to compare with the store.
+	CauseReproducing = "reproducing"
+)
 
 const (
 	StateHit        = "hit"
@@ -132,13 +190,14 @@ const (
 
 type planner struct {
 	Options
-	env    *task.Env
-	host   string
-	work   string
-	tasks  map[string]task.Task
-	order  []string
-	named  map[string]bool
-	report *execution.Report
+	env      *task.Env
+	baseline role.Baseline
+	host     string
+	work     string
+	tasks    map[string]task.Task
+	order    []string
+	named    map[string]bool
+	report   *execution.Report
 	// handoff holds what the run's other jobs shared, with Run.
 	handoff *product.Handoff
 
@@ -153,6 +212,8 @@ type planner struct {
 	fetching map[string]*sync.Mutex
 	trees    map[string]*sync.Mutex
 	session  *execution.Session
+	// record streams each settled result into the run's directory.
+	record *resultStream
 	// poll is how often an awaited product is looked up again.
 	poll time.Duration
 	// producing finds the protected CI run still producing the checkout's
@@ -239,8 +300,91 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	if err != nil {
 		return session, err
 	}
+	if !options.DryRun {
+		// A run that executes nothing still leaves its record.
+		if _, err := p.open(ctx); err != nil {
+			return session, err
+		}
+		stop := p.samplePressure()
+		defer stop()
+		// The checkout remembers identities only for tasks that exist.
+		declared := make(map[string]bool, len(catalog))
+		for _, t := range catalog {
+			declared[t.Name] = true
+		}
+		if err := explain.Forget(p.Workspace, func(name string) bool { return !declared[name] }); err != nil {
+			return session, err
+		}
+	}
 	err = p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected))
 	return session, err
+}
+
+// samplePressure records the machine's pressure now and every half minute
+// until the returned function, which records it once more.
+func (p *planner) samplePressure() func() {
+	account, _ := cache.Root()
+	sample := func() {
+		pressure := trace.Sample(p.Workspace, account)
+		p.trace().Emit(trace.Event{Kind: trace.KindPressure, Pressure: &pressure, Executing: p.activity.running()})
+	}
+	sample()
+	done := make(chan struct{})
+	var wait sync.WaitGroup
+	wait.Go(func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				sample()
+			case <-done:
+				sample()
+				return
+			}
+		}
+	})
+	return func() {
+		close(done)
+		wait.Wait()
+	}
+}
+
+// trace is the run's trace, or nil while the run keeps no record.
+func (p *planner) trace() *trace.Recorder {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.session == nil {
+		return nil
+	}
+	return p.session.Trace()
+}
+
+// header describes this run for its trace.
+func (p *planner) header(ctx context.Context) trace.Header {
+	header := trace.Header{Host: p.host, Attempt: p.Attempt, Job: p.Job}
+	git := func(args ...string) (string, error) {
+		output, err := exec.CommandContext(ctx, "git", append([]string{"-C", p.Workspace}, args...)...).Output()
+		return strings.TrimSpace(string(output)), err
+	}
+	if revision, err := git("rev-parse", "HEAD"); err == nil {
+		header.Revision = revision
+		if _, err := git("diff", "--quiet", "HEAD", "--"); err != nil {
+			header.Revision += "+changes"
+		}
+	}
+	for _, mode := range []struct {
+		name string
+		on   bool
+	}{
+		{"publish", p.Publish}, {"share", p.Run != nil}, {"fetch-only", p.FetchOnly},
+		{"reproduce", p.Reproduce}, {"await", p.Await > 0},
+	} {
+		if mode.on {
+			header.Mode = append(header.Mode, mode.name)
+		}
+	}
+	return header
 }
 
 // selectTasks registers catalog and selects the tasks patterns name, with
@@ -323,7 +467,7 @@ func (p *planner) conclude(ctx context.Context, catalog []task.Task, selected ma
 	run := ""
 	if p.session != nil {
 		p.session.Conclude(outcomes)
-		closed = p.session.Close()
+		closed = errors.Join(p.record.close(), p.session.Close())
 		fmt.Fprintln(p.Log, "Run:", p.session.Dir())
 		run = filepath.Base(p.session.Dir())
 	}
@@ -558,7 +702,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 	report.Workspace = options.Workspace
 	options.Log = report.Notes()
 	p := &planner{
-		Options: options, host: host, work: work, report: report,
+		Options: options, host: host, baseline: baseline, work: work, report: report,
 		tasks:    make(map[string]task.Task),
 		named:    make(map[string]bool),
 		results:  make(map[string]*Result),
@@ -579,18 +723,51 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 	p.observe = func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error) {
 		return observe(ctx, baseline, t, declared)
 	}
-	p.env = &task.Env{
-		Workspace: options.Workspace, Baseline: baseline, Log: options.Log,
-		Digest: p.digest, Fetch: p.fetch, Tree: p.tree, Execute: p.execute, Test: options.Test,
-	}
+	p.env = p.environment("", nil)
 	return p
 }
 
-// tree extracts a producer's "tree" output once per digest at a stable path
-// in the checkout. Tasks resolving at once that read one tree extract it
-// once, and each extraction stages apart, so neither another command nor a
-// killed one leaves a partial tree in place.
-func (p *planner) tree(ctx context.Context, producer string) (string, error) {
+// environment is what the planner gives the task consumer while it
+// resolves and runs: the outputs it fetches, the trees it extracts, and the
+// actions it executes are recorded as its work, and the digests it reads
+// are kept in reads, when given, as what its key consumed. The environment
+// of no task serves the command itself.
+func (p *planner) environment(consumer string, reads *[]trace.Read) *task.Env {
+	env := &task.Env{
+		Workspace: p.Workspace, Baseline: p.baseline, Log: p.Log, Test: p.Test,
+		Digest: func(producer, slot string) (string, error) {
+			digest, err := p.digest(producer, slot)
+			if err == nil && reads != nil {
+				p.mu.Lock()
+				read := trace.Read{Producer: producer, Slot: slot, Digest: digest}
+				if !slices.Contains(*reads, read) {
+					*reads = append(*reads, read)
+				}
+				p.mu.Unlock()
+			}
+			return digest, err
+		},
+		Fetch: func(ctx context.Context, producer, slot string) (string, error) {
+			return p.fetchFor(ctx, consumer, producer, slot)
+		},
+		Tree: func(ctx context.Context, producer string) (string, error) {
+			return p.treeFor(ctx, consumer, producer)
+		},
+		Execute: func(ctx context.Context, actions []task.Action) error {
+			return p.execute(ctx, consumer, actions)
+		},
+	}
+	if p.env != nil {
+		env.Attended = p.env.Attended
+	}
+	return env
+}
+
+// treeFor extracts a producer's "tree" output once per digest at a stable
+// path in the checkout, as consumer's work. Tasks resolving at once that
+// read one tree extract it once, and each extraction stages apart, so
+// neither another command nor a killed one leaves a partial tree in place.
+func (p *planner) treeFor(ctx context.Context, consumer, producer string) (string, error) {
 	digest, err := p.digest(producer, "tree")
 	if err != nil {
 		return "", err
@@ -608,7 +785,7 @@ func (p *planner) tree(ctx context.Context, producer string) (string, error) {
 	if _, err := os.Stat(directory); err == nil {
 		return directory, nil
 	}
-	tree, err := p.fetch(ctx, producer, "tree")
+	tree, err := p.fetchFor(ctx, consumer, producer, "tree")
 	if err != nil {
 		return "", err
 	}
@@ -621,7 +798,15 @@ func (p *planner) tree(ctx context.Context, producer string) (string, error) {
 	}
 	defer os.RemoveAll(staging)
 	extracted := filepath.Join(staging, "tree")
-	if err := archive.Extract(tree, extracted); err != nil {
+	extracting := p.begin(producer, trace.SpanExtract, trace.Event{For: consumer})
+	err = archive.Extract(tree, extracted)
+	elapsed := extracting.end(ctx, err, trace.Event{})
+	p.mu.Lock()
+	if result := p.results[producer]; result != nil {
+		result.Timing.ExtractSeconds += elapsed
+	}
+	p.mu.Unlock()
+	if err != nil {
 		return "", err
 	}
 	if err := os.Rename(extracted, directory); err != nil {
@@ -660,10 +845,14 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 	for _, t := range order {
 		wait.Go(func() {
 			defer close(done[t.Name])
+			waiting := p.begin(t.Name, trace.SpanPrerequisites, trace.Event{})
 			for _, need := range t.Needs {
 				<-done[need]
 			}
-			if err := p.resolveReady(ctx, t); err != nil {
+			waited := waiting.end(ctx, nil, trace.Event{})
+			err := p.resolveReady(ctx, t)
+			p.settle(ctx, t, waited)
+			if err != nil {
 				failuresMu.Lock()
 				failures = append(failures, fmt.Errorf("%s: %w", t.Name, err))
 				failuresMu.Unlock()
@@ -673,6 +862,116 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 	wait.Wait()
 	slices.SortFunc(failures, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
 	return errors.Join(failures...)
+}
+
+// timed is a span of a task's resolution, traced and clocked.
+type timed struct {
+	span    *trace.Span
+	started time.Time
+}
+
+// begin opens a span of task's resolution.
+func (p *planner) begin(task, name string, detail trace.Event) timed {
+	return timed{span: p.trace().Begin(task, name, detail), started: time.Now()}
+}
+
+// end closes the span with result and returns how long it lasted. A span
+// that ends in err failed, or was cancelled when the run was interrupted,
+// unless result already says how it ended.
+func (span timed) end(ctx context.Context, err error, result trace.Event) float64 {
+	if err != nil && result.Outcome == "" {
+		if ctx.Err() != nil {
+			result.Outcome = "cancelled"
+		} else {
+			result.Outcome, result.Error = "failed", err.Error()
+		}
+	}
+	span.span.End(result)
+	return time.Since(span.started).Seconds()
+}
+
+// settle records a task's final result: in the run's trace and its results,
+// and, for a task whose key the run accepted, as the identity the checkout
+// remembers, which the next miss is explained against.
+func (p *planner) settle(ctx context.Context, t task.Task, waited float64) {
+	p.mu.Lock()
+	result := p.results[t.Name]
+	if result == nil {
+		p.mu.Unlock()
+		return
+	}
+	result.Timing.PrerequisiteSeconds = waited
+	settled := *result
+	settled.Outputs = maps.Clone(result.Outputs)
+	p.mu.Unlock()
+	state := settled.State
+	if state == StateFailed && ctx.Err() != nil {
+		// An interrupted run stopped the task; it did not fail it.
+		state = "cancelled"
+	}
+	p.trace().Emit(trace.Event{Kind: trace.KindTask, Task: t.Name, Result: &trace.Task{
+		Key: settled.Key, Role: t.Role, Group: t.Group, Configuration: t.Configuration, Target: t.Target,
+		State: state, Miss: settled.Miss, Cause: settled.Cause, Local: settled.Local, Awaited: settled.Awaited,
+		Needs: t.Needs, Reads: settled.Reads, Outputs: settled.Outputs, Error: settled.Error,
+	}})
+	if err := p.record.add(settled); err != nil {
+		fmt.Fprintf(p.Log, "%s: record the result: %v\n", t.Name, err)
+	}
+	if p.DryRun || settled.Key == "" {
+		return
+	}
+	switch settled.State {
+	case StateHit, StateCached, StateHanded, StateExecuted, StateReproduced:
+		record := explain.Record{Task: t.Name, Key: settled.Key, Inputs: settled.Inputs, Reads: settled.Reads}
+		if err := explain.Remember(p.Workspace, record); err != nil {
+			fmt.Fprintf(p.Log, "%s: remember its identity: %v\n", t.Name, err)
+		}
+	}
+}
+
+// resultStream appends each settled result to the run's directory as it
+// settles, one JSON result a line, compressed, so an interrupted run keeps
+// the identities it resolved.
+type resultStream struct {
+	mu      sync.Mutex
+	file    *os.File
+	zip     *gzip.Writer
+	encoder *json.Encoder
+}
+
+func newResultStream(directory string) (*resultStream, error) {
+	file, err := os.OpenFile(filepath.Join(directory, explain.ResultsFile), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return nil, err
+	}
+	zip := gzip.NewWriter(file)
+	return &resultStream{file: file, zip: zip, encoder: json.NewEncoder(zip)}, nil
+}
+
+func (stream *resultStream) add(result Result) error {
+	if stream == nil {
+		return nil
+	}
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	if stream.file == nil {
+		return nil
+	}
+	return errors.Join(stream.encoder.Encode(result), stream.zip.Flush())
+}
+
+func (stream *resultStream) close() error {
+	if stream == nil {
+		return nil
+	}
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	if stream.file == nil {
+		return nil
+	}
+	err := errors.Join(stream.zip.Close(), stream.file.Close())
+	stream.file = nil
+	return err
 }
 
 // resolveReady resolves a task whose needs have all resolved.
@@ -760,10 +1059,18 @@ func (p *planner) runsHere(role string) bool { return role == "" || role == p.ho
 // await looks a key up until its product appears, for at most Await.
 // When watch is set, the protected CI run producing this revision must still
 // be running.
-func (p *planner) await(ctx context.Context, t task.Task, key string, limit time.Duration, watch bool) (product.VerifiedProduct, error) {
+func (p *planner) await(ctx context.Context, t task.Task, key string, limit time.Duration, watch bool) (product.VerifiedProduct, int, error) {
+	polls := 0
+	verified, err := p.pollProduct(ctx, t, key, limit, watch, &polls)
+	return verified, polls, err
+}
+
+// pollProduct is await, counting its lookups in polls.
+func (p *planner) pollProduct(ctx context.Context, t task.Task, key string, limit time.Duration, watch bool, polls *int) (product.VerifiedProduct, error) {
 	deadline := time.Now().Add(limit)
 	fmt.Fprintf(p.Log, "%-30s %s  awaiting its product\n", t.Name, key[:12])
 	for {
+		*polls++
 		verified, err := p.lookup(ctx, key)
 		if err == nil || !(errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)) {
 			return verified, err
@@ -814,11 +1121,11 @@ func (p *planner) await(ctx context.Context, t task.Task, key string, limit time
 
 // inputs completes a task's own inputs with its recipe identity and the
 // declarations of every tool it reads.
-func (p *planner) inputs(ctx context.Context, t task.Task) (identity.Inputs, error) {
+func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (identity.Inputs, error) {
 	var inputs identity.Inputs
 	if t.Inputs != nil {
 		var err error
-		if inputs, err = t.Inputs(ctx, p.env); err != nil {
+		if inputs, err = t.Inputs(ctx, env); err != nil {
 			return inputs, err
 		}
 	}
@@ -872,47 +1179,113 @@ func (p *planner) inputs(ctx context.Context, t task.Task) (identity.Inputs, err
 	return inputs, nil
 }
 
-func (p *planner) execute(ctx context.Context, actions []task.Action) error {
+// execute runs actions as the work of the task owner.
+func (p *planner) execute(ctx context.Context, owner string, actions []task.Action) error {
 	converted := make([]execution.Action, 0, len(actions))
 	for _, action := range actions {
 		converted = append(converted, execution.Action{
 			Task:    graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive},
+			Class:   action.Class,
 			Command: action.Command,
 			Func:    action.Func,
 		})
 	}
-	session, err := p.admit(ctx)
+	session, err := p.open(ctx)
 	if err != nil {
 		return err
 	}
-	return session.Run(ctx, converted)
+	return session.Run(ctx, owner, converted)
 }
 
-// admit returns the command's session, which the first call opens, admitting
-// the command to the checkout; resolving alone never takes it.
-func (p *planner) admit(ctx context.Context) (*execution.Session, error) {
+// open returns the command's run, which the first call starts with its
+// record; it takes the checkout only once something executes.
+func (p *planner) open(ctx context.Context) (*execution.Session, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.session == nil {
-		session, err := execution.Open(ctx, p.Workspace, p.report)
+		session, err := execution.Open(ctx, p.Workspace, p.report, p.header(ctx))
 		if err != nil {
 			return nil, err
+		}
+		if p.record, err = newResultStream(session.Dir()); err != nil {
+			return nil, errors.Join(err, session.Close())
 		}
 		p.session = session
 	}
 	return p.session, nil
 }
 
-func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
-	inputs, err := p.inputs(ctx, t)
+// admit admits the command to the checkout.
+func (p *planner) admit(ctx context.Context) error {
+	session, err := p.open(ctx)
 	if err != nil {
+		return err
+	}
+	return session.Admit(ctx)
+}
+
+// observed reads this host's tool facts for t, as a span of its resolution.
+func (p *planner) observed(ctx context.Context, t task.Task, declared map[string]string, timing *Timing) (map[string]string, []string, error) {
+	observing := p.begin(t.Name, trace.SpanHost, trace.Event{})
+	observed, differences, err := p.observe(ctx, t, declared)
+	timing.HostSeconds += observing.end(ctx, err, trace.Event{})
+	return observed, differences, err
+}
+
+// lookupOutcome is how a lookup on the product store ended, for the trace.
+func lookupOutcome(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, product.ErrMissing):
+		return "missing"
+	case errors.Is(err, product.ErrUnproven):
+		return "unproven"
+	}
+	return "unavailable"
+}
+
+// find looks key up on the product store as t's work: a span for resolving
+// its tag and, when the store names a manifest, one for verifying it.
+func (p *planner) find(ctx context.Context, t task.Task, key string, timing *Timing) (product.VerifiedProduct, error) {
+	recorder := p.trace()
+	began := recorder.Now()
+	resolving := p.begin(t.Name, trace.SpanRemoteLookup, trace.Event{})
+	counted, retries := product.CountRetries(ctx)
+	verified, err := p.lookup(counted, key)
+	if verified.Verified == 0 {
+		timing.LookupSeconds += resolving.end(ctx, nil, trace.Event{Outcome: lookupOutcome(err), Retries: retries.Counts()})
+		return verified, err
+	}
+	resolved := began + int64(verified.Resolved)
+	resolving.span.EndAt(resolved, trace.Event{Retries: retries.Counts()})
+	recorder.Complete(t.Name, trace.SpanVerify, resolved, resolved+int64(verified.Verified), trace.Event{Outcome: lookupOutcome(err)})
+	timing.LookupSeconds += verified.Resolved.Seconds()
+	timing.VerifySeconds += verified.Verified.Seconds()
+	return verified, err
+}
+
+func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
+	var reads []trace.Read
+	env := p.environment(t.Name, &reads)
+	deriving := p.begin(t.Name, trace.SpanIdentity, trace.Event{})
+	inputs, err := p.inputs(ctx, t, env)
+	if err != nil {
+		deriving.end(ctx, err, trace.Event{})
 		return nil, fmt.Errorf("derive inputs: %w", err)
 	}
 	key, encoded, err := inputs.Key()
+	derived := deriving.end(ctx, err, trace.Event{})
 	if err != nil {
 		return nil, err
 	}
-	result := &Result{Task: t.Name, Role: t.Role, Key: key, Outputs: make(map[string]string), Inputs: encoded, Awaited: p.awaited(t)}
+	p.mu.Lock()
+	consumed := slices.Clone(reads)
+	p.mu.Unlock()
+	result := &Result{
+		Task: t.Name, Role: t.Role, Key: key, Outputs: make(map[string]string), Inputs: encoded, Reads: consumed,
+		Awaited: p.awaited(t), Timing: Timing{IdentitySeconds: derived},
+	}
 	p.mu.Lock()
 	p.results[t.Name] = result
 	p.mu.Unlock()
@@ -928,7 +1301,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	// keys instead: it installs the declared toolchains before it executes
 	// anything, and plans before installing them.
 	if p.runsHere(t.Role) && !p.awaited(t) && !p.Publish && !p.Reproduce && p.Expect == nil {
-		observed, differences, err := p.observe(ctx, t, inputs.Tools)
+		observed, differences, err := p.observed(ctx, t, inputs.Tools, &result.Timing)
 		if err != nil {
 			return result, err
 		}
@@ -941,12 +1314,11 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 				return result, err
 			}
 			result.Key, result.Local, result.Differences, result.Inputs = key, true, differences, encoded
-			return p.produce(ctx, t, inputs, result, nil)
+			return p.produce(ctx, t, env, inputs, result, nil)
 		}
 	}
 
-	started := time.Now()
-	verified, err := p.lookup(ctx, key)
+	verified, err := p.find(ctx, t, key, &result.Timing)
 	missing := errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)
 	if missing {
 		if _, handed := p.handoffResult(key); !handed {
@@ -955,15 +1327,19 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 				limit, watch = p.ciProducing(ctx, t)
 			}
 			if limit > 0 && !p.DryRun {
-				waited := time.Now()
+				awaiting := p.begin(t.Name, trace.SpanAwait, trace.Event{})
 				p.activity.change(0, 1)
-				verified, err = p.await(ctx, t, key, limit, watch)
+				var polls int
+				verified, polls, err = p.await(ctx, t, key, limit, watch)
 				p.activity.change(0, -1)
-				result.Timing.AwaitSeconds = time.Since(waited).Seconds()
+				var failure error
+				if _, handed := p.handoffResult(key); err != nil && !handed {
+					failure = err
+				}
+				result.Timing.AwaitSeconds = awaiting.end(ctx, failure, trace.Event{Retries: map[string]int{"polls": polls}})
 			}
 		}
 	}
-	result.Timing.LookupSeconds = time.Since(started).Seconds() - result.Timing.AwaitSeconds
 	var expected map[string]string
 	switch {
 	case err == nil:
@@ -984,6 +1360,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	case errors.Is(err, product.ErrUnproven):
 		result.Miss = "unproven"
 	default:
+		result.Cause = CauseUnavailable
 		return result, fmt.Errorf("look up %s: %w", key, err)
 	}
 	if expected == nil {
@@ -1010,6 +1387,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if !p.runsHere(t.Role) || p.awaited(t) {
 		if p.DryRun {
 			result.State = StatePending
+			p.explainMiss(result, product.Absent, false)
 			result.Miss += " here; " + t.Role + " produces it"
 			p.log(result)
 			return result, nil
@@ -1019,7 +1397,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		}
 		return result, fmt.Errorf("product %s is %s; its producer runs on %s", key, result.Miss, t.Role)
 	}
-	_, differences, err := p.observe(ctx, t, inputs.Tools)
+	_, differences, err := p.observed(ctx, t, inputs.Tools, &result.Timing)
 	if err != nil {
 		return result, err
 	}
@@ -1029,19 +1407,58 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 	if len(differences) > 0 && (p.Publish || expected != nil) {
 		return result, fmt.Errorf("this host differs from collider/roles.json, so its results cannot be published or compared:\n  %s", strings.Join(differences, "\n  "))
 	}
-	return p.produce(ctx, t, inputs, result, expected)
+	return p.produce(ctx, t, env, inputs, result, expected)
+}
+
+// explainMiss records why a task that executes, or would, reuses nothing,
+// and, when its key differs from the identity this checkout last accepted,
+// the first inputs that changed.
+func (p *planner) explainMiss(result *Result, local product.Presence, reproducing bool) {
+	previous, remembered := explain.Recall(p.Workspace, result.Task)
+	switch {
+	case reproducing:
+		result.Cause = CauseReproducing
+	case local == product.Evicted:
+		result.Cause = CauseEvicted
+	case result.Miss == "unproven":
+		result.Cause = CauseUntrusted
+	case remembered && previous.Key != result.Key:
+		result.Cause = CauseChanged
+		const shown = 6
+		changes := explain.First(previous, explain.Record{Task: result.Task, Key: result.Key, Inputs: result.Inputs, Reads: result.Reads})
+		for i, change := range changes {
+			if i == shown {
+				result.Changed = append(result.Changed, fmt.Sprintf("and %d more", len(changes)-shown))
+				break
+			}
+			result.Changed = append(result.Changed, change.Describe())
+		}
+	case remembered:
+		// The checkout accepted this key before, and nothing holds it now.
+		result.Cause = CauseEvicted
+	default:
+		result.Cause = CauseAbsent
+	}
 }
 
 // produce reuses this account's result for a task's key, or executes it.
 // expected holds the stored outputs a reproduction compares against.
-func (p *planner) produce(ctx context.Context, t task.Task, inputs identity.Inputs, result *Result, expected map[string]string) (*Result, error) {
+func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, inputs identity.Inputs, result *Result, expected map[string]string) (*Result, error) {
 	key := result.Key
+	presence := product.Absent
 	if !p.Publish && expected == nil {
+		looking := p.begin(t.Name, trace.SpanLocalLookup, trace.Event{})
 		saved, found, err := product.LoadLocal(ctx, key)
+		outcome := ""
+		if found != product.Present {
+			outcome = "missing"
+		}
+		result.Timing.LocalLookupSeconds = looking.end(ctx, err, trace.Event{Outcome: outcome})
 		if err != nil {
 			return result, err
 		}
-		if found {
+		presence = found
+		if found == product.Present {
 			for slot, descriptor := range saved {
 				result.Outputs[slot] = descriptor.Digest.String()
 			}
@@ -1053,6 +1470,7 @@ func (p *planner) produce(ctx context.Context, t task.Task, inputs identity.Inpu
 			return result, nil
 		}
 	}
+	p.explainMiss(result, presence, expected != nil)
 	if p.DryRun {
 		result.State = StatePending
 		p.log(result)
@@ -1062,34 +1480,37 @@ func (p *planner) produce(ctx context.Context, t task.Task, inputs identity.Inpu
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return result, err
 	}
-	reason := result.Miss
-	switch {
-	case expected != nil:
-		reason = "reproducing"
-	case result.Local:
-		reason = "this host's toolchains"
+	reason := result.Cause
+	if result.Local {
+		reason += ", this host's toolchains"
 	}
 	if t.Holds != "" {
 		// The checkout comes before the resource: a run that held the
 		// resource while it waited for the checkout would deadlock with the
 		// checkout's command waiting for the resource.
-		if _, err := p.admit(ctx); err != nil {
-			return result, err
+		holding := p.begin(t.Name, trace.SpanHold, trace.Event{})
+		err := p.admit(ctx)
+		var release func()
+		if err == nil {
+			release, err = cache.Hold(ctx, t.Holds, func() {
+				fmt.Fprintf(p.Log, "%-30s %s  waiting for %s, which another run holds\n", t.Name, key[:12], t.Holds)
+			})
 		}
-		release, err := cache.Hold(ctx, t.Holds, func() {
-			fmt.Fprintf(p.Log, "%-30s %s  waiting for %s, which another run holds\n", t.Name, key[:12], t.Holds)
-		})
+		result.Timing.HoldSeconds = holding.end(ctx, err, trace.Event{})
 		if err != nil {
 			return result, err
 		}
 		defer release()
 	}
 	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
-	started := time.Now()
+	for _, change := range result.Changed {
+		fmt.Fprintf(p.Log, "%-30s   %s\n", "", change)
+	}
 	p.activity.change(1, 0)
-	outputs, err := t.Run(ctx, p.env, directory)
+	executing := p.begin(t.Name, trace.SpanExecute, trace.Event{Executing: p.activity.running()})
+	outputs, err := t.Run(ctx, env, directory)
+	result.Timing.ExecuteSeconds = executing.end(ctx, err, trace.Event{})
 	p.activity.change(-1, 0)
-	result.Timing.ExecuteSeconds = time.Since(started).Seconds()
 	if err != nil {
 		return result, err
 	}
@@ -1104,10 +1525,16 @@ func (p *planner) produce(ctx context.Context, t task.Task, inputs identity.Inpu
 		return result, fmt.Errorf("produced outputs %v, declared %v", declared, inputs.Outputs)
 	}
 	published := make(map[string]product.Output, len(outputs))
+	storing := p.begin(t.Name, trace.SpanStore, trace.Event{})
+	var stored int64
 	for slot, path := range outputs {
 		sum, err := fileDigest(path)
 		if err != nil {
+			storing.end(ctx, err, trace.Event{})
 			return result, err
+		}
+		if info, err := os.Stat(path); err == nil {
+			stored += info.Size()
 		}
 		result.Outputs[slot] = sum.String()
 		published[slot] = product.Output{Path: path, MediaType: "application/octet-stream"}
@@ -1124,39 +1551,49 @@ func (p *planner) produce(ctx context.Context, t task.Task, inputs identity.Inpu
 		}
 		if len(differing) > 0 {
 			slices.Sort(differing)
-			return result, fmt.Errorf("rebuilt outputs differ from the stored product:\n  %s", strings.Join(differing, "\n  "))
+			err := fmt.Errorf("rebuilt outputs differ from the stored product:\n  %s", strings.Join(differing, "\n  "))
+			storing.end(ctx, err, trace.Event{Bytes: stored})
+			return result, err
 		}
+		result.Timing.StoreSeconds = storing.end(ctx, nil, trace.Event{Bytes: stored})
 		result.State = StateReproduced
 		p.log(result)
 		return result, nil
 	}
 	result.State = StateExecuted
-	if _, err := product.SaveLocal(ctx, key, outputs); err != nil {
+	_, err = product.SaveLocal(ctx, key, outputs)
+	result.Timing.StoreSeconds = storing.end(ctx, err, trace.Event{Bytes: stored})
+	if err != nil {
 		return result, fmt.Errorf("keep the result: %w", err)
 	}
 	if p.Publish {
-		started = time.Now()
+		publishing := p.begin(t.Name, trace.SpanPublish, trace.Event{})
+		counted, retries := product.CountRetries(ctx)
 		reference := p.Repository.Reference
 		name := reference.Registry + "/" + reference.Repository + ":sha256-" + key
-		descriptor, err := product.Publish(ctx, p.Repository, key, published,
+		descriptor, err := product.Publish(counted, p.Repository, key, published,
 			func(manifest oci.Descriptor) (bool, error) {
-				return p.Signer.Proven(ctx, p.Repository, manifest.Digest)
+				return p.Signer.Proven(counted, p.Repository, manifest.Digest)
 			},
 			func(manifest oci.Descriptor) error {
-				return p.Signer.Prove(ctx, p.Repository, name, manifest.Digest)
+				signing := p.begin(t.Name, trace.SpanSign, trace.Event{})
+				err := p.Signer.Prove(counted, p.Repository, name, manifest.Digest)
+				result.Timing.SignSeconds += signing.end(ctx, err, trace.Event{})
+				return err
 			})
+		result.Timing.PublishSeconds = publishing.end(ctx, err, trace.Event{Bytes: stored, Retries: retries.Counts()})
 		if err != nil {
 			return result, fmt.Errorf("publish: %w", err)
 		}
-		result.Timing.PublishSeconds = time.Since(started).Seconds()
 		result.Subject = descriptor.Digest.String()
 	}
 	if p.Run != nil && !result.Local {
-		started = time.Now()
-		if err := p.share(ctx, t, key, outputs); err != nil {
+		sharing := p.begin(t.Name, trace.SpanShare, trace.Event{})
+		err := p.share(ctx, t, key, outputs)
+		result.Timing.ShareSeconds = sharing.end(ctx, err, trace.Event{Bytes: stored})
+		if err != nil {
 			return result, fmt.Errorf("share with the run: %w", err)
 		}
-		result.Timing.PublishSeconds = time.Since(started).Seconds()
 	}
 	p.log(result)
 	return result, nil
@@ -1191,7 +1628,14 @@ func (p *planner) digest(task, slot string) (string, error) {
 	return sum, nil
 }
 
+// fetch stages a task output for the command itself.
 func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) {
+	return p.fetchFor(ctx, "", task, slot)
+}
+
+// fetchFor returns a local copy of a task output, staging it once, as
+// consumer's work.
+func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (string, error) {
 	p.mu.Lock()
 	lock := p.fetching[task]
 	if lock == nil {
@@ -1214,11 +1658,15 @@ func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) 
 	}
 	directory := filepath.Join(p.work, task)
 	path = filepath.Join(directory, slot)
-	stage := func(materialize func() error) (string, error) {
+	stage := func(descriptor oci.Descriptor, materialize func(context.Context) error) (string, error) {
 		if err := os.MkdirAll(directory, 0700); err != nil {
 			return "", err
 		}
-		if err := materialize(); err != nil {
+		transferring := p.begin(task, trace.SpanTransfer, trace.Event{For: consumer})
+		counted, retries := product.CountRetries(ctx)
+		err := materialize(counted)
+		transferring.end(ctx, err, trace.Event{Bytes: descriptor.Size, Retries: retries.Counts()})
+		if err != nil {
 			return "", err
 		}
 		p.mu.Lock()
@@ -1235,7 +1683,7 @@ func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) 
 		if !ok {
 			return "", fmt.Errorf("%s has no output %q", task, slot)
 		}
-		return stage(func() error {
+		return stage(descriptor, func(ctx context.Context) error {
 			if err := product.MaterializeLocal(ctx, descriptor, path); err != nil {
 				return fmt.Errorf("stage %s output %s: %w", task, slot, err)
 			}
@@ -1246,7 +1694,7 @@ func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) 
 		if !ok {
 			return "", fmt.Errorf("%s has no output %q", task, slot)
 		}
-		return stage(func() error {
+		return stage(descriptor, func(ctx context.Context) error {
 			if err := p.handoff.Materialize(ctx, descriptor, path); err != nil {
 				return fmt.Errorf("stage handed-off %s output %s: %w", task, slot, err)
 			}
@@ -1257,7 +1705,7 @@ func (p *planner) fetch(ctx context.Context, task, slot string) (string, error) 
 		if !ok {
 			return "", fmt.Errorf("%s has no output %q", task, slot)
 		}
-		return stage(func() error {
+		return stage(descriptor, func(ctx context.Context) error {
 			started := time.Now()
 			if err := product.MaterializeCached(ctx, p.Repository, descriptor, path); err != nil {
 				return fmt.Errorf("fetch %s output %s: %w", task, slot, err)
@@ -1358,6 +1806,13 @@ func (a *activity) change(executing, awaiting int) {
 	a.executing += executing
 	a.awaiting += awaiting
 	a.since = now
+}
+
+// running is how many tasks are executing now.
+func (a *activity) running() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.executing
 }
 
 func (a *activity) idle() time.Duration {

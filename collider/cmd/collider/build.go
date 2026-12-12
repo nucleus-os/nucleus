@@ -99,6 +99,7 @@ func resolveCommand(mode mode) *cobra.Command {
 		if options.Await > 0 && os.Getenv("GITHUB_RUN_ID") != "" {
 			options.Attempt = os.Getenv("GITHUB_RUN_ID") + "-" + os.Getenv("GITHUB_RUN_ATTEMPT")
 		}
+		options.Job = os.Getenv("COLLIDER_JOB")
 		if expectPath != "" {
 			data, err := os.ReadFile(expectPath)
 			if err != nil {
@@ -231,6 +232,10 @@ func report(cmd *cobra.Command, results []plan.Result, asJSON bool) error {
 		if result.Miss != "" {
 			why = append(why, result.Miss)
 		}
+		if result.Cause != "" {
+			why = append(why, result.Cause)
+		}
+		why = append(why, result.Changed...)
 		if len(result.Blocked) > 0 {
 			why = append(why, "needs "+strings.Join(result.Blocked, ", "))
 		}

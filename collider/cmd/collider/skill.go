@@ -34,8 +34,9 @@ Read the repository ` + "`AGENTS.md`" + ` before changing code or running a work
 5. Select the narrowest tasks that answer the question. Task names match by prefix, as ` + "`collider test test.core`" + ` does.
 6. Build actions run offline: Linux actions run in a sandbox without network access. Acquisition owns downloads; never enable networking for a build.
 7. Read failures from ` + "`collider runs`" + ` and ` + "`collider logs`" + `, starting with the log a failure names.
-8. Protected-main CI is the full sweep. Scope local verification to the change, push, and read the CI result; say which tests the local run covered.
-9. Iterate on Collider itself with ` + "`collider --go-tool test ./...`" + ` from ` + "`collider/`" + `, which runs Collider's Go tests with the pinned Go toolchain.
+8. Ask why before guessing. ` + "`collider plan`" + ` names why each miss reuses nothing (absent, changed, evicted, untrusted) and the first inputs that changed; ` + "`collider explain PATTERN`" + ` follows a changed key through its producers to the sources, recipe files, arguments, and tools that changed first, and ` + "`--from`" + ` and ` + "`--to`" + ` compare two recorded runs or ` + "`--results`" + ` files. ` + "`collider report`" + ` accounts for a run's time: each kind of work, the actions by class, the critical path, and what an interrupted run left unknown; given several jobs' run records it joins them by the products they exchanged.
+9. Protected-main CI is the full sweep. Scope local verification to the change, push, and read the CI result; say which tests the local run covered.
+10. Iterate on Collider itself with ` + "`collider --go-tool test ./...`" + ` from ` + "`collider/`" + `, which runs Collider's Go tests with the pinned Go toolchain.
 
 Read [references/commands.md](references/commands.md) for exact command, argument, and flag syntax. It is rendered from Collider's command tree.
 

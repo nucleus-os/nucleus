@@ -178,15 +178,18 @@ Each checkout keeps its own build trees under `.nucleus/`: SwiftPM scratch
 trees in `.nucleus/swiftpm` for the packages SwiftPM builds (the Android host
 and the Wayland generator), extracted product trees in `.nucleus/trees` at
 paths fixed by their digests, so incremental builds that read them stay
-valid, and run records in `.nucleus/runs`. Build trees are never inputs: a
+valid, run records in `.nucleus/runs`, and under `.nucleus/identity` the
+key and canonical inputs each declared task was last satisfied under, which
+is what a later miss is explained against. Build trees are never inputs: a
 task's key decides whether it is current, and deleting them only costs time.
 
 ## Execution
 
 A command resolves its selection in dependency order. Each task's result is a
 hit, a reuse, an await, or an execution; independent tasks resolve
-concurrently. One command at a time holds a checkout, and commands in separate
-checkouts, such as two worktrees, run at once. A task that holds a machine
+concurrently. One command at a time holds a checkout, from the first task it
+has to execute; a command that reuses everything never waits for it.
+Commands in separate checkouts, such as two worktrees, run at once. A task that holds a machine
 resource takes its checkout first and then the resource's lock in the account
 cache, so commands that wait for each other never deadlock. A task's actions
 run in owned process groups (`internal/supervise`) that bound silence and total
@@ -245,6 +248,19 @@ crashing test's backtrace into its log, from any thread: Dispatch's and Swift
 concurrency's threads block SIGABRT, which the runtime's fatal errors raise
 through abort(), so the lane's runner supplies its own abort that unblocks it
 before raising. Linux code keeps frame pointers, which the backtracer unwinds.
+
+Every run also records why and how long. A task that reuses nothing states
+its cause: absent, changed, evicted, untrusted, or unavailable. `collider
+plan` shows the cause with the first inputs that differ from the identity
+the checkout last accepted, and `collider explain` follows a changed key
+through its producers to the sources, recipe files, arguments, and tools
+that changed first. The run's trace times each kind of work a task's
+resolution does, from waiting for prerequisites to publication, and each
+action by class; `collider report` totals it, reconstructs the critical
+path, and joins several jobs' records by the products they exchanged. The
+[diagnostic contract](ci-diagnostic-artifacts-contract.md) defines the
+record. None of it enters a key: a task's `Configuration`, an action's
+`Class`, and the job's name describe work and identify nothing.
 
 ## Engineering rules
 

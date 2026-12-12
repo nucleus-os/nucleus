@@ -180,7 +180,7 @@ func (lane Lane) Task() task.Task {
 		holds, interrupts = ownSeat, "the display and input of this machine's own seat"
 	}
 	return task.Task{
-		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware,
+		Name: lane.Name, Role: build.Role, Group: lane.group(), Hardware: lane.Hardware, Configuration: build.Configuration.Name,
 		Holds: holds, Interrupts: interrupts, Needs: needs, Recipe: recipe, Outputs: outputs,
 		Tools: append(build.tools(), lane.Tools...),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
@@ -313,7 +313,7 @@ func (lane Lane) Task() task.Task {
 				// Runs share the machine's GPU and session services, so they
 				// run one after another.
 				actions = append(actions, task.Action{
-					Name: lane.Name + "." + root, After: previous,
+					Name: lane.Name + "." + root, After: previous, Class: task.Test,
 					Command: process.Command{
 						Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
 						Env: variables, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "",

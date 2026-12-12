@@ -12,10 +12,12 @@ Subcommands:
 - `build`: Fetch, reuse, or build the tasks whose names match
 - `cache`: Inspect and reclaim the account cache
 - `ci`: Product and SDK plumbing for hosted CI
+- `explain`: Show which inputs changed a task's key, down to the first change on each path
 - `generate`: Write generated sources into the checkout
 - `logs`: Print a recorded task log
 - `lsp`: Run this host's SourceKit-LSP over standard input and output
 - `plan`: Show what build would fetch, reuse, and execute, and why
+- `report`: Account for a run's time: its work by kind, its critical path, and what it left unknown
 - `run`: Build the development runtime and run a Nucleus session on this seat
 - `runs`: List recent Collider runs, with each run's failed and blocked tasks
 - `setup`: Compare this host with its declared role, and install what is missing
@@ -126,6 +128,19 @@ Flags:
 
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
 
+## `collider explain`
+
+Compare two resolutions of the tasks whose names match and show, for each key that differs, the inputs that changed: sources, recipe files, arguments, tools, and consumed producer outputs, each consumed output followed by what changed in its producer. By default the earlier resolution is what this checkout last accepted for each task and the later one is a plan of the patterns now. --from and --to name recorded resolutions instead: a run from collider runs, a run directory such as a job's downloaded run records, or a --results file. Without patterns, which needs both, summarize every task: how many keys changed, the first changed inputs with the tasks each reaches, and the tasks whose key is the same but which were retrieved differently.
+
+Usage: `collider explain [PATTERN...] [flags]`
+
+Flags:
+
+- `--from` `<string>`: The earlier resolution: a run ID, a run directory, or a --results file (default: what this checkout last accepted)
+- `--json`: Print the explanations as JSON
+- `--to` `<string>`: The later resolution: a run ID, a run directory, or a --results file (default: a plan of the patterns now)
+- `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
 ## `collider generate`
 
 Resolve each named generator's task as build does, then make the committed files under its roots exactly what it generates: changed files are rewritten, files it no longer generates are removed, and untracked files are left alone. Its generated-source check then accepts the checkout. Generators: vulkan, wayland, swift-cxx-interop, collider-skill.
@@ -167,6 +182,16 @@ Flags:
 - `--skip` `<stringArray>`: Skip the tests matching this filter (repeatable)
 - `--trace`: Record a system trace of each lane with Perfetto, the kernel's events beside the session's trace markers, under .nucleus/traces; a traced lane always runs
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider report`
+
+Read the traces of the named runs, by default this checkout's newest, and report the wall time, the time of each kind of work summed over the tasks that resolved at once, the actions by class with their processor time, and the critical path: the chain of waits and work that decided when the last task settled. Executed time is divided into reusable, duplicate, failed, cancelled, and abandoned. An interrupted run reports the spans it never ended as unknown. Several runs are joined as the jobs of one attempt, by the keys they exchanged: the path crosses from a job that awaited a product into the job that produced it. A RUN is an ID from collider runs, a run directory, or a directory of run directories such as a job's downloaded run records.
+
+Usage: `collider report [RUN...] [flags]`
+
+Flags:
+
+- `--json`: Print the report as JSON
 
 ## `collider run`
 

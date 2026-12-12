@@ -71,7 +71,10 @@ runs:
         TASKS: ${{ inputs.tasks }}
         MODE: ${{ inputs.mode }}
         KEYS: ${{ inputs.keys }}
+        NAME: ${{ inputs.name }}
       run: |
+        # Every run record names the job that wrote it.
+        printf 'COLLIDER_JOB=%s\n' "$NAME" >> "$GITHUB_ENV"
         # The SDK source closure reads Tracy's public headers, and the Android
         # host's package reads its local swift-java packages.
         git submodule update --init -- swift-tracy/third-party/tracy \

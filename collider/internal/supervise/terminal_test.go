@@ -78,7 +78,7 @@ func TestInteractiveCommandRestoresForeground(t *testing.T) {
 func runTerminalTestChild(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := (Runner{}).Run(ctx, process.Command{
+	_, err := (Runner{}).Run(ctx, process.Command{
 		Path: "/bin/sh",
 		Args: []string{"-c", `
 			printf 'ready for input\n'

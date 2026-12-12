@@ -85,6 +85,20 @@ func (report *Report) scrub(value string) string {
 	return value
 }
 
+// Redact prepares a string for a record that leaves the machine: it removes
+// secrets, names the checkout "." and the user's home "~", so a record holds
+// no credential and no host-specific path.
+func (report *Report) Redact(value string) string {
+	value = report.scrub(value)
+	if report.Workspace != "" {
+		value = strings.ReplaceAll(value, report.Workspace, ".")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
+		value = strings.ReplaceAll(value, home, "~")
+	}
+	return value
+}
+
 func (report *Report) start(task string, foreground bool) error {
 	report.mu.Lock()
 	defer report.mu.Unlock()

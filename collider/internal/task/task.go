@@ -52,6 +52,12 @@ type Task struct {
 	// never selects it, only its exact name, and it runs only once the user
 	// confirms.
 	Interrupts string
+	// Configuration and Target describe a task that builds or runs code for
+	// run records: how it compiles (release, debug, a sanitizer) and what it
+	// compiles for, when that is not its role's own machine. They describe
+	// the task and enter no key.
+	Configuration string
+	Target        string
 }
 
 // Env is what the planner gives a task while it resolves and runs.
@@ -93,12 +99,28 @@ type TestSelection struct {
 	Trace string `json:"trace,omitempty"`
 }
 
+// The classes of action. CompileLink is one compiler invocation that both
+// compiles and links, whose parts no record can separate.
+const (
+	Compile     = "compile"
+	Link        = "link"
+	CompileLink = "compile-link"
+	Package     = "package"
+	Test        = "test"
+	Generate    = "generate"
+	Acquire     = "acquire"
+)
+
 // Action is one step of a task's run: a command, or a Go function that writes
 // its diagnostics to log.
 type Action struct {
 	Name      string
 	After     []string
 	Exclusive bool
-	Command   process.Command
-	Func      func(ctx context.Context, log io.Writer) error
+	// Class is the kind of work the action does, one of the classes below,
+	// which a run's record totals by. It describes the action and enters no
+	// key.
+	Class   string
+	Command process.Command
+	Func    func(ctx context.Context, log io.Writer) error
 }

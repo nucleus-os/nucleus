@@ -446,7 +446,7 @@ func (build Build) compile(module Module) task.Task {
 		Library: {"interface", "module", "objects"}, CLibrary: {"interface", "objects"}, SystemLibrary: {"interface"},
 	}[module.Kind]
 	return task.Task{
-		Name: name, Role: build.Role, Group: build.Configuration.Group,
+		Name: name, Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
 		Needs: build.needs(module, dependencies, skia), Recipe: recipe, Outputs: outputs, Tools: build.tools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.inputs(ctx, env, module, build.interfaceSlots(dependencies), skia)
@@ -560,7 +560,7 @@ func (build Build) compileSwift(ctx context.Context, env *task.Env, chain toolch
 	}
 	args = append(args, files...)
 	if err := env.Execute(ctx, []task.Action{{
-		Name:    build.CompileTask(module.Name) + ".compile",
+		Name: build.CompileTask(module.Name) + ".compile", Class: task.Compile,
 		Command: process.Command{Path: chain.swiftc, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
 	}}); err != nil {
 		return nil, err
@@ -643,7 +643,7 @@ func (build Build) compileC(ctx context.Context, env *task.Env, chain toolchain,
 			args = append([]string{"-x", "c++", "-std=c++20"}, args...)
 		}
 		actions = append(actions, task.Action{
-			Name:    build.CompileTask(module.Name) + "." + strings.TrimPrefix(file, root+"/"),
+			Name: build.CompileTask(module.Name) + "." + strings.TrimPrefix(file, root+"/"), Class: task.Compile,
 			Command: process.Command{Path: chain.clang, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
 		})
 	}
@@ -767,8 +767,8 @@ func (build Build) link(unit string) task.Task {
 	}
 	swift := build.Graph.Module(members[0]).Kind == Library
 	return task.Task{
-		Name: name, Role: build.Role, Group: build.Configuration.Group, Needs: needs, Recipe: recipe,
-		Outputs: []string{"tree"}, Tools: build.tools(),
+		Name: name, Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
+		Needs: needs, Recipe: recipe, Outputs: []string{"tree"}, Tools: build.tools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
 			var err error
@@ -888,7 +888,7 @@ func (build Build) link(unit string) task.Task {
 			args = append(args, objects...)
 			args = append(args, linked...)
 			if err := env.Execute(ctx, []task.Action{{
-				Name:    name + ".link",
+				Name: name + ".link", Class: task.Link,
 				Command: process.Command{Path: compiler, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
 			}}); err != nil {
 				return nil, err
@@ -987,8 +987,8 @@ func (build Build) product(module Module) task.Task {
 		return slots
 	}
 	return task.Task{
-		Name: name, Role: build.Role, Group: build.Configuration.Group, Needs: needs, Recipe: recipe,
-		Outputs: []string{"tree"}, Tools: build.tools(),
+		Name: name, Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
+		Needs: needs, Recipe: recipe, Outputs: []string{"tree"}, Tools: build.tools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.inputs(ctx, env, module, slots(), skia)
 		},
@@ -1085,7 +1085,7 @@ func (build Build) product(module Module) task.Task {
 			args = append(args, linked...)
 			args = append(args, files...)
 			if err := env.Execute(ctx, []task.Action{{
-				Name:    name + ".link",
+				Name: name + ".link", Class: task.CompileLink,
 				Command: process.Command{Path: compiler, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
 			}}); err != nil {
 				return nil, err
@@ -1149,7 +1149,7 @@ func (build Build) resources(ctx context.Context, env *task.Env, chain toolchain
 		output := filepath.Join(objects, strings.TrimSuffix(filepath.Base(shader), ".metal")+".air")
 		air = append(air, output)
 		actions = append(actions, task.Action{
-			Name: build.CompileTask(module.Name) + "." + filepath.Base(shader),
+			Name: build.CompileTask(module.Name) + "." + filepath.Base(shader), Class: task.Compile,
 			Command: process.Command{
 				Path: "/usr/bin/xcrun", Args: []string{"-sdk", "macosx", "metal", "-c", shader, "-o", output},
 				Dir: root, Env: chain.variables,
@@ -1162,7 +1162,7 @@ func (build Build) resources(ctx context.Context, env *task.Env, chain toolchain
 		after = append(after, action.Name)
 	}
 	actions = append(actions, task.Action{
-		Name: library, After: after,
+		Name: library, After: after, Class: task.Package,
 		Command: process.Command{
 			Path: "/usr/bin/xcrun", Args: append([]string{"-sdk", "macosx", "metallib", "-o", filepath.Join(resources, "default.metallib")}, air...),
 			Dir: root, Env: chain.variables,

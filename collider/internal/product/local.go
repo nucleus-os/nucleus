@@ -40,12 +40,24 @@ func SaveLocal(ctx context.Context, key string, outputs map[string]string) (Loca
 	return saveLocal(ctx, payloads, results, key, outputs)
 }
 
+// Presence says whether the account holds a key's local result.
+type Presence int
+
+const (
+	// Absent: this account never recorded a result for the key.
+	Absent Presence = iota
+	// Evicted: it recorded one, and the cache has since reclaimed a payload.
+	Evicted
+	// Present: the result and every payload it names are cached.
+	Present
+)
+
 // LoadLocal returns key's local result when every payload it names is still
-// cached.
-func LoadLocal(ctx context.Context, key string) (LocalResult, bool, error) {
+// cached, and otherwise whether the account ever held one.
+func LoadLocal(ctx context.Context, key string) (LocalResult, Presence, error) {
 	payloads, results, err := localRoots()
 	if err != nil {
-		return nil, false, err
+		return nil, Absent, err
 	}
 	return loadLocal(ctx, payloads, results, key)
 }
@@ -117,28 +129,28 @@ func admit(ctx context.Context, payloads, path string, descriptor oci.Descriptor
 	return materializeCached(ctx, cachedBlob(path), descriptor, filepath.Join(stage, "payload"), payloads)
 }
 
-func loadLocal(ctx context.Context, payloads, results, key string) (LocalResult, bool, error) {
+func loadLocal(ctx context.Context, payloads, results, key string) (LocalResult, Presence, error) {
 	data, err := os.ReadFile(filepath.Join(results, key+".json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
+		return nil, Absent, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, Absent, err
 	}
 	var result LocalResult
 	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, false, fmt.Errorf("local result %s: %w", key, err)
+		return nil, Absent, fmt.Errorf("local result %s: %w", key, err)
 	}
 	for _, descriptor := range result {
 		if err := descriptor.Digest.Validate(); err != nil {
-			return nil, false, fmt.Errorf("local result %s: %w", key, err)
+			return nil, Absent, fmt.Errorf("local result %s: %w", key, err)
 		}
 		// A reclaimed payload makes the result a miss.
 		if _, err := os.Stat(filepath.Join(payloads, descriptor.Digest.Encoded())); err != nil {
-			return nil, false, nil
+			return nil, Evicted, nil
 		}
 	}
-	return result, true, ctx.Err()
+	return result, Present, ctx.Err()
 }
 
 // evicted is the source of a payload that is only ever local: once the

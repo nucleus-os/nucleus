@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"oras.land/oras-go/v2/registry/remote"
@@ -64,12 +66,62 @@ var registryPolicy = &retry.GenericPolicy{
 var exponential = retry.ExponentialBackoff(500*time.Millisecond, 2, 0.2)
 
 func registryBackoff(attempt int, response *http.Response) time.Duration {
+	if response != nil && response.Request != nil {
+		class := RetryTransient
+		if response.StatusCode == http.StatusTooManyRequests {
+			class = RetryThrottled
+		}
+		countRetry(response.Request.Context(), class)
+	}
 	if response != nil && response.StatusCode == http.StatusTooManyRequests {
 		if wait, ok := retryAfter(response.Header.Get("Retry-After")); ok {
 			return wait
 		}
 	}
 	return exponential(attempt, response)
+}
+
+// The classes of retry a registry operation counts: a request the registry
+// throttled, a request it failed on its own side, and a transfer that
+// started over after its stream broke.
+const (
+	RetryThrottled = "throttled"
+	RetryTransient = "transient"
+	RetryRestarted = "restarted"
+)
+
+// Retries counts, by class, the retries of the registry operations run
+// under a context CountRetries returned.
+type Retries struct {
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+type retriesKey struct{}
+
+// CountRetries returns a context whose registry operations count their
+// retries, and the counter.
+func CountRetries(ctx context.Context) (context.Context, *Retries) {
+	retries := &Retries{counts: map[string]int{}}
+	return context.WithValue(ctx, retriesKey{}, retries), retries
+}
+
+// Counts returns the retries counted so far by class, or nil when none.
+func (retries *Retries) Counts() map[string]int {
+	retries.mu.Lock()
+	defer retries.mu.Unlock()
+	if len(retries.counts) == 0 {
+		return nil
+	}
+	return maps.Clone(retries.counts)
+}
+
+func countRetry(ctx context.Context, class string) {
+	if retries, ok := ctx.Value(retriesKey{}).(*Retries); ok {
+		retries.mu.Lock()
+		retries.counts[class]++
+		retries.mu.Unlock()
+	}
 }
 
 // retryAfter reads a Retry-After value: whole or fractional seconds, or a Go
@@ -136,6 +188,7 @@ func whileTransient(ctx context.Context, transfer func() error) error {
 		if !transient(err) || ctx.Err() != nil || attempt == registryPolicy.MaxRetry {
 			return err
 		}
+		countRetry(ctx, RetryRestarted)
 		timer := time.NewTimer(min(exponential(attempt, nil), registryPolicy.MaxWait))
 		select {
 		case <-ctx.Done():

@@ -29,9 +29,10 @@ func TestCancellationEscalatesForTermIgnoringGroup(t *testing.T) {
 	runner := Runner{Escalate: escalate, Grace: time.Minute}
 	done := make(chan error, 1)
 	go func() {
-		done <- runner.Run(ctx, process.Command{Path: "/bin/sh", Args: []string{
+		_, err := runner.Run(ctx, process.Command{Path: "/bin/sh", Args: []string{
 			"-c", "trap '' TERM; /bin/sleep 60 & printf ready; wait",
 		}}, output)
+		done <- err
 	}()
 	select {
 	case <-output:
@@ -53,7 +54,7 @@ func TestCancellationEscalatesForTermIgnoringGroup(t *testing.T) {
 
 func TestSilentCommandStops(t *testing.T) {
 	runner := Runner{Silence: 50 * time.Millisecond}
-	err := runner.Run(context.Background(), process.Command{Path: "/bin/sleep", Args: []string{"30"}}, io.Discard)
+	_, err := runner.Run(context.Background(), process.Command{Path: "/bin/sleep", Args: []string{"30"}}, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "command silent") {
 		t.Fatalf("expected silence timeout, got %v", err)
 	}
@@ -63,9 +64,10 @@ func TestSilentCommandStops(t *testing.T) {
 // status still fails.
 func TestNamedExitStatusesSucceed(t *testing.T) {
 	exit := func(status string, succeeds []int) error {
-		return Runner{}.Run(context.Background(), process.Command{
+		_, err := Runner{}.Run(context.Background(), process.Command{
 			Path: "/bin/sh", Args: []string{"-c", "exit " + status}, Succeeds: succeeds,
 		}, io.Discard)
+		return err
 	}
 	if err := exit("69", []int{69}); err != nil {
 		t.Fatalf("a named status failed: %v", err)

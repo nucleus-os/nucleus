@@ -14,7 +14,7 @@ func TestLocalResultsRoundTripUntilReclaimed(t *testing.T) {
 	if err := os.WriteFile(output, []byte("tree bytes"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := loadLocal(ctx, payloads, results, "key"); err != nil || found {
+	if _, found, err := loadLocal(ctx, payloads, results, "key"); err != nil || found != Absent {
 		t.Fatalf("an unsaved key loaded: %v, %v", found, err)
 	}
 	saved, err := saveLocal(ctx, payloads, results, "key", map[string]string{"tree": output})
@@ -25,7 +25,7 @@ func TestLocalResultsRoundTripUntilReclaimed(t *testing.T) {
 		t.Fatalf("saving consumed the output: %v", err)
 	}
 	loaded, found, err := loadLocal(ctx, payloads, results, "key")
-	if err != nil || !found || loaded["tree"].Digest != saved["tree"].Digest {
+	if err != nil || found != Present || loaded["tree"].Digest != saved["tree"].Digest {
 		t.Fatalf("loaded %v, %v, %v; want %v", loaded, found, err, saved)
 	}
 	staged := filepath.Join(work, "staged")
@@ -38,7 +38,7 @@ func TestLocalResultsRoundTripUntilReclaimed(t *testing.T) {
 	if err := os.Remove(filepath.Join(payloads, saved["tree"].Digest.Encoded())); err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := loadLocal(ctx, payloads, results, "key"); err != nil || found {
-		t.Fatalf("a result whose payload was reclaimed loaded: %v, %v", found, err)
+	if _, found, err := loadLocal(ctx, payloads, results, "key"); err != nil || found != Evicted {
+		t.Fatalf("a result whose payload was reclaimed is not evicted: %v, %v", found, err)
 	}
 }

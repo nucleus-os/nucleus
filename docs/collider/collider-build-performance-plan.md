@@ -1,11 +1,11 @@
 # Collider build performance and reuse
 
-Status: active. Phases 1–4 are next. Use the frozen
+Status: active. Phase 1 is complete; Phases 2–4 are next. Use the frozen
 [Wayland Phase 5 inputs](../desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use).
 Return to Wayland for Phases 6–7. Complete Collider Phases 5–7
 after [module enforcement](../architecture/module-dependency-plan.md) in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
-before the first domain moves. Implementation has yet to start.
+before the first domain moves.
 
 ## Invariant
 
@@ -62,6 +62,36 @@ Gate on a local edit, a cross-job wait, a remote hit, a failed producer
 and an interrupted attempt. Reconcile totals against traces, show unknown
 coverage and explain a miss from both human and machine reports. Update
 the generated skill and diagnostic contract with shipped changes.
+
+Complete. Every resolving command writes a run record whose trace times
+each kind of work a task's resolution does and each action by class, whose
+results keep every settled task's key with its canonical inputs, and which
+survives a killed run. A miss states its cause, `collider plan` shows the
+first inputs that changed, `collider explain` follows a changed key through
+its producers, and `collider report` totals a run, reconstructs its
+critical path and joins jobs by the keys they exchanged. The
+[diagnostic contract](ci-diagnostic-artifacts-contract.md) defines the
+record and the [architecture](collider-architecture.md#observation) the
+behavior.
+
+Gate evidence: Collider's planner tests run each gate case through the
+planner and read the result back from the run record. A local edit is
+explained to its source from the plan, the human report and the JSON
+report, and its critical path ends when the last task settled. A
+cross-job wait joins two jobs' traces at the handoff. A remote hit shows
+lookup and verification without execution. A failed producer is traced in
+both jobs apart from cancellation. A killed attempt keeps its completed
+work and reports its open spans unknown. On the Phase 5 Wayland release
+and AddressSanitizer selection, 333 tasks, the report's critical path
+equals the wall time (2m54.7s), and five paired fully reused runs took a
+median 14.5s with the original Collider and 14.4s with tracing, so the
+overhead is within run-to-run variation; recording costs about two
+microseconds a span.
+
+That run exposed excess work for Phase 2 to record and bound: comparing
+the host's toolchains with the declared ones repeats for every task, which
+is nearly all of a fully reused run, and the test product on the critical
+path spends 57s compiling and linking in one action.
 
 ## Phase 2 — Establish the baseline and invalidation fixtures
 

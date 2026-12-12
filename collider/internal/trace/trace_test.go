@@ -1,0 +1,87 @@
+package trace
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A trace survives its writer: a final line cut short is dropped, every
+// whole event before it is kept, and free-form text is redacted on the way
+// in.
+func TestATraceKeepsEveryWholeEvent(t *testing.T) {
+	directory := t.TempDir()
+	recorder, err := Create(directory, Header{ID: "run", Host: "linux-x86_64"}, func(value string) string {
+		return strings.ReplaceAll(value, "/home/someone", "~")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	span := recorder.Begin("task", SpanExecute, Event{Executing: 1})
+	recorder.Begin("task", SpanAction, Event{Action: "task.compile", Class: "compile"})
+	span.Fail(os.ErrNotExist, false)
+	recorder.Emit(Event{Kind: KindTask, Task: "task", Result: &Task{State: "failed", Error: "/home/someone/file is missing"}})
+	file, err := os.OpenFile(filepath.Join(directory, File), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteString(`{"kind":"end","task":"ta`); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+
+	run, err := Load(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Finished || len(run.Events) != 4 || run.Header.Host != "linux-x86_64" {
+		t.Fatalf("loaded %+v", run)
+	}
+	if got := run.Events[3].Result.Error; got != "~/file is missing" {
+		t.Fatalf("the error was not redacted: %q", got)
+	}
+	summary := Summarize([]Run{run})
+	if len(summary.Unknown) != 1 || summary.Unknown[0].Action != "task.compile" || summary.FailedSeconds <= 0 {
+		t.Fatalf("summary %+v", summary)
+	}
+	if summary.Runs[0].State != "interrupted" || summary.Runs[0].PeakExecuting != 1 {
+		t.Fatalf("run %+v", summary.Runs[0])
+	}
+}
+
+// A consumer that saw a product before its producer's clock says it
+// existed bounds the two clocks' disagreement, and the handoff is clamped
+// rather than negative.
+func TestJoinedClocksBoundTheirDisagreement(t *testing.T) {
+	producer := Run{Header: Header{ID: "producer"}, Finished: true, End: 2e9, Events: []Event{
+		{Kind: KindEnd, Task: "product", Span: SpanExecute, Start: 1, At: 2e9},
+		{Kind: KindTask, Task: "product", At: 2e9, Result: &Task{Key: "k", State: "executed"}},
+	}}
+	consumer := Run{Header: Header{ID: "consumer"}, Finished: true, End: 3e9, Events: []Event{
+		{Kind: KindEnd, Task: "product", Span: SpanAwait, Start: 1, At: 1e9},
+		{Kind: KindTask, Task: "product", At: 1e9, Result: &Task{Key: "k", State: "hit", Awaited: true}},
+		{Kind: KindEnd, Task: "consumer", Span: SpanExecute, Start: 1e9, At: 3e9},
+		{Kind: KindTask, Task: "consumer", At: 3e9, Result: &Task{Key: "c", State: "executed", Needs: []string{"product"}}},
+	}}
+	// Both clocks claim the same start, so the consumer saw the product a
+	// second before the producer settled it.
+	summary := Summarize([]Run{producer, consumer})
+	if summary.ClockUncertaintySeconds != 1 || len(summary.Handoffs) != 1 || summary.Handoffs[0].Seconds != 0 {
+		t.Fatalf("clock uncertainty %v, handoffs %+v", summary.ClockUncertaintySeconds, summary.Handoffs)
+	}
+	if summary.RunnerSeconds != 5 || summary.WallSeconds != 3 {
+		t.Fatalf("runner %v, wall %v", summary.RunnerSeconds, summary.WallSeconds)
+	}
+}
+
+// Recording is cheap beside the work it records.
+func BenchmarkSpan(b *testing.B) {
+	recorder, err := Create(b.TempDir(), Header{}, nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		recorder.Begin("framework.NucleusUI.release.linux-x86_64", SpanAction, Event{Action: "compile", Class: "compile"}).End(Event{})
+	}
+}
