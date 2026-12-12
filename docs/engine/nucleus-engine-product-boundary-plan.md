@@ -21,12 +21,21 @@ public consumer. Keep product-specific acceptance tests with the product.
 
 ## Phase 1 — Relicense the open tree
 
-The root `LICENSE` becomes the Apache License 2.0, with a `NOTICE`, both naming
-Noesis Reality LLC.
+Before changing the license of either repository, review the provenance of
+all first-party contributions to `nucleus-os/nucleus` and `nucleus-os/samples`.
+Record the basis for Noesis Reality LLC's right to release each contribution
+under Apache 2.0, including any necessary permissions from rights holders.
+Use the inventory below to verify that each distribution satisfies the
+applicable third-party license and notice obligations. Preserve third-party
+licenses. Resolve any gaps in rights or compliance before relicensing.
+
+Once the review passes, use the unmodified Apache License 2.0 as the root
+`LICENSE` and name Noesis Reality LLC in `NOTICE`.
 
 - `core/LICENSE-APACHE` and `core/LICENSE-MIT` are deleted.
 - The root README's license line and the `license` field of every
-  `@nucleus-os` package say `Apache-2.0`.
+  `@nucleus-os` package say `Apache-2.0`. Keep the README's prominent
+  warranty disclaimer linked to the root license.
 - `nucleus-os/samples` gains the same license.
 
 The license inventory records every third-party library and vendored file in
@@ -42,8 +51,21 @@ third-party file is missing from the inventory. The SDK release carries
 inventory for every library its binary targets contain; Linux packages carry
 the same for what they install.
 
+Display a prominent warranty disclaimer in SDK release documentation,
+Linux package descriptions, download pages and installation instructions.
+Show it before the download link or the first installation command.
+State that users assume the risks of use and that Nucleus comes without
+warranty to the extent permitted by law. Point to the full license for
+the warranty and liability terms. Identify experimental builds and warn
+users about system instability, data loss and service interruptions.
+
 Gate:
 
+- The rights review covers both repositories and records no unresolved
+  permissions or third-party obligations.
+- Inspect the SDK export and Linux packages for the license and notices.
+  Verify that the disclaimer is visible in each distribution channel
+  and that its license reference resolves to the terms for that release.
 - A local SDK export carries the Apache license, the notice, and notices
   naming every library merged into `NucleusSkia`.
 - Removing an inventory entry fails the hygiene check.

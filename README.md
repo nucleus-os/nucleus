@@ -5,6 +5,12 @@ and real-time graphics. This repository includes the application frameworks,
 the Wayland compositor and shell, the first layers of the 3D engine and
 Collider, the Go tool that builds and tests them.
 
+> **Use at your own risk.** Nucleus is experimental software provided
+> without warranty to the fullest extent permitted by applicable law.
+> Use may cause system instability, data loss or service interruptions.
+> Keep independent backups and evaluate whether Nucleus is suitable for
+> your use before deployment. See [LICENSE](LICENSE) for the full terms.
+
 ## What runs today
 
 - Applications use NucleusUI and the Swift application model. The macOS
