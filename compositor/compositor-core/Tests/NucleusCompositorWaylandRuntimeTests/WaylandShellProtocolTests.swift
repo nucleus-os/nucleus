@@ -197,6 +197,10 @@ extension WaylandProtocolConformanceTests {
             probe.top?.sendClose()
         }
         #expect(WireMessage.first(client.drainEvents(), object: 8, opcode: 1) != nil)
+        #expect(shell.popupClientCount == 1)
+        // An abrupt disconnect has no xdg_popup.destroy request.
+        client.destroy()
+        #expect(shell.popupClientCount == 0)
     }
 
     private final class ShellAuxProbe: CursorShapeDelegate, XdgActivationDelegate,

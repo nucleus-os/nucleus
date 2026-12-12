@@ -63,3 +63,32 @@ The one-sided noise allowance is the nonnegative nearest-rank 95th percentile
 of the ten relative regressions. For throughput use `1 − second / first` and
 for durations use `second / first − 1`. Keep all samples, including stalls,
 in the result archive. Review unstable distributions before accepting limits.
+
+## Wayland session delivery
+
+Run the [external peer](../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)
+against the shipped session on the virtual KMS seat. Keep unrelated builds
+and other benchmarks idle.
+
+```sh
+collider test 'session-kms.*' --filter WaylandDeliveryTests --repeat 3
+```
+
+Each session runs three warmup cycles, then ten pairs of 25 cycles per side.
+One cycle measures an evdev key strike to receipt of the corresponding
+`wl_keyboard.key` press, a populated 640 × 360 XRGB8888 memfd commit to the
+monotonic timestamp in its presentation feedback, and a 64 × 64 output-region
+capture from request to receipt of `ready`. Verify the center pixel after
+each capture. Wait for buffer release before writing the next image. A
+screencopy request follows each presentation, so the two intervals share
+the same refresh cadence.
+
+The [reference samples](../integration-tests/session/Reference/wayland-delivery.csv)
+and [distribution](../integration-tests/session/Reference/wayland-delivery.json)
+use the Linux x86_64 release build with Swift 6.4.3, libwayland 1.26.0,
+kernel 7.3.0-15-generic and one vkms output at 16,665,556 ns per refresh.
+For each side take the median over its 25 cycles, then the median over
+three sessions at the same pair index. Use the same relative regression
+rule as the protocol measurements. The distribution also reports the
+nearest-rank p99 across all 1,500 cycles and the presentation and missed
+deadline counts for each session.

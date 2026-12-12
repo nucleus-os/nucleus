@@ -14,6 +14,8 @@ import WaylandServerDispatch
     weak var xdgSurface: XdgSurface?
     weak var parent: XdgSurface?
     private weak var layerParent: WlSurface?
+    /// Resource destruction clears the handle before the owner can leave its stack.
+    let clientID: WaylandClientID
     private let resource: WaylandResourceHandle<XdgPopupServer>
     /// The resolved parent-local placement (the last configure's geometry).
     private(set) var placement = WlRect(x: 0, y: 0, width: 1, height: 1)
@@ -22,18 +24,20 @@ import WaylandServerDispatch
 
     init(
         resource: WaylandResourceHandle<XdgPopupServer>,
+        clientID: WaylandClientID,
         shell: XdgShell,
         xdgSurface: XdgSurface,
         parent: XdgSurface?
     ) {
         self.resource = resource
+        self.clientID = clientID
         self.shell = shell
         self.xdgSurface = xdgSurface
         self.parent = parent
     }
 
     package func installed() {
-        shell?.registerPopup(self, clientID: resource.clientID)
+        shell?.registerPopup(self)
     }
 
     var grabOriginSurface: WlSurface? {
@@ -125,24 +129,20 @@ import WaylandServerDispatch
     }
 
     isolated deinit {
-        shell?.unregisterPopup(self, clientID: resource.clientID)
+        shell?.unregisterPopup(self)
         xdgSurface?.roleObjectDestroyed(self)
     }
 }
 
 extension XdgPopup: XdgPopupRequests {
     func destroy(_ request: WaylandRequest<XdgPopupServer>) {
-        guard
-            shell?.canDestroyPopup(
-                self,
-                clientID: request.clientID) != false
-        else {
+        guard shell?.canDestroyPopup(self) != false else {
             xdgSurface?.postWmError(
                 .notTheTopmostPopup,
                 "popup destruction must proceed topmost-first")
             return
         }
-        shell?.unregisterPopup(self, clientID: request.clientID)
+        shell?.unregisterPopup(self)
         xdgSurface?.roleObjectDestroyed(self)
         request.destroy()
     }

@@ -115,6 +115,7 @@ protocol XdgShellDelegate: AnyObject {
     weak var delegate: (any XdgShellDelegate)?
     private let display: WaylandDisplay
     private var popupStacks: [WaylandClientID: WeakObjectList<XdgPopup>] = [:]
+    var popupClientCount: Int { popupStacks.count }
     private var toplevels = WeakObjectList<XdgToplevel>()
     private var nextToplevelRawID: UInt64 = 1
 
@@ -135,27 +136,16 @@ protocol XdgShellDelegate: AnyObject {
         return id
     }
 
-    func registerPopup(
-        _ popup: XdgPopup,
-        clientID: WaylandClientID?
-    ) {
-        guard let key = clientID else { return }
-        popupStacks[key, default: WeakObjectList()].append(popup)
+    func registerPopup(_ popup: XdgPopup) {
+        popupStacks[popup.clientID, default: WeakObjectList()].append(popup)
     }
 
-    func canDestroyPopup(
-        _ popup: XdgPopup,
-        clientID: WaylandClientID?
-    ) -> Bool {
-        guard let key = clientID else { return false }
-        return popupStacks[key]?.last === popup
+    func canDestroyPopup(_ popup: XdgPopup) -> Bool {
+        popupStacks[popup.clientID]?.last === popup
     }
 
-    func unregisterPopup(
-        _ popup: XdgPopup,
-        clientID: WaylandClientID?
-    ) {
-        guard let key = clientID else { return }
+    func unregisterPopup(_ popup: XdgPopup) {
+        let key = popup.clientID
         popupStacks[key]?.remove(popup)
         if popupStacks[key]?.isEmpty == true { popupStacks[key] = nil }
     }

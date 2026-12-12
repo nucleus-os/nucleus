@@ -291,6 +291,7 @@ extension XdgSurface: XdgSurfaceRequests {
                 self.roleAssigned = true
                 return XdgPopup(
                     resource: handle,
+                    clientID: id.clientID,
                     shell: self.shell,
                     xdgSurface: self,
                     parent: parent)
