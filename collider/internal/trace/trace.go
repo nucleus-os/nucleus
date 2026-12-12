@@ -127,12 +127,12 @@ type Read struct {
 
 // Task is a task's settled result.
 type Task struct {
-	Key           string            `json:"key,omitempty"`
-	Role          string            `json:"role,omitempty"`
-	Group         string            `json:"group,omitempty"`
-	Configuration string            `json:"configuration,omitempty"`
-	Target        string            `json:"target,omitempty"`
-	State         string            `json:"state"`
+	Key           string `json:"key,omitempty"`
+	Role          string `json:"role,omitempty"`
+	Group         string `json:"group,omitempty"`
+	Configuration string `json:"configuration,omitempty"`
+	Target        string `json:"target,omitempty"`
+	State         string `json:"state"`
 	// Miss is why the store had no product, and Cause why nothing was reused.
 	Miss    string            `json:"miss,omitempty"`
 	Cause   string            `json:"cause,omitempty"`
