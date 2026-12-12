@@ -51,7 +51,19 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
 
 - The user edits concurrently. Never revert changes you did not make.
 - Commit and push on the current branch, `main` included; branch only when
-  asked. Rebase unpublished commits onto an advanced upstream.
+  asked or for a parallel track. Rebase unpublished commits onto an advanced
+  upstream.
+- Parallel tracks each take a Git worktree on their own branch, since `main` is
+  checked out once. Run `collider setup --install` in a new worktree for its
+  submodules. Land a track by rebasing it onto `origin/main`, rerunning the
+  checks the rebase affects, and pushing `HEAD:main`; then remove the worktree
+  and its branch.
+- Worktrees share the machine. Collider shares built results between them and
+  makes lanes that hold a seat take turns, but nothing else is arbitrated: run
+  benchmarks only while no other track builds, and change
+  `tools/session-testing` in one track at a time, because its installation is
+  machine-wide and the other tracks' seat lanes refuse one that differs from
+  their sources.
 - Language servers serve the repository to editors and agents: `collider lsp`
   runs SourceKit-LSP against Collider's frameworks, and `collider --gopls`
   runs gopls for Collider.
@@ -64,9 +76,10 @@ and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
   Android) and fetches the other role's tasks from CI's attested product
   store; [CI architecture](docs/ci-architecture.md) defines both.
 - Hosted CI plans each pushed revision and runs only the role jobs with work.
-  Check the hosted result for each pushed source revision. A Markdown-only
-  push starts no run. SDK publication is paused until Phase 7 of the
-  [Nucleus frameworks plan](docs/nucleus-frameworks-plan.md).
+  Check the hosted result for each pushed source revision; a newer push to
+  `main` cancels the run in progress, and its run then covers both. A
+  Markdown-only push starts no run. SDK publication is paused until Phase 7 of
+  the [Nucleus frameworks plan](docs/nucleus-frameworks-plan.md).
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI's
   hygiene job runs the same checks over the whole tree (Swift formatting; no

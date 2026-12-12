@@ -26,6 +26,7 @@ import (
 	"oras.land/oras-go/v2/registry/remote"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/execution"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
@@ -151,9 +152,7 @@ type planner struct {
 	// fetching serializes the fetches of one task's outputs.
 	fetching map[string]*sync.Mutex
 	trees    map[string]*sync.Mutex
-	// holding serializes the runs that hold one machine resource.
-	holding map[string]*sync.Mutex
-	session *execution.Session
+	session  *execution.Session
 	// poll is how often an awaited product is looked up again.
 	poll time.Duration
 	// producing finds the protected CI run still producing the checkout's
@@ -569,7 +568,6 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 		local:    make(map[string]map[string]string),
 		fetching: make(map[string]*sync.Mutex),
 		trees:    make(map[string]*sync.Mutex),
-		holding:  make(map[string]*sync.Mutex),
 		poll:     20 * time.Second,
 	}
 	if options.Run != nil {
@@ -883,20 +881,26 @@ func (p *planner) execute(ctx context.Context, actions []task.Action) error {
 			Func:    action.Func,
 		})
 	}
-	// The first execution admits this command to the checkout; resolving
-	// alone never takes it.
+	session, err := p.admit(ctx)
+	if err != nil {
+		return err
+	}
+	return session.Run(ctx, converted)
+}
+
+// admit returns the command's session, which the first call opens, admitting
+// the command to the checkout; resolving alone never takes it.
+func (p *planner) admit(ctx context.Context) (*execution.Session, error) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.session == nil {
 		session, err := execution.Open(ctx, p.Workspace, p.report)
 		if err != nil {
-			p.mu.Unlock()
-			return err
+			return nil, err
 		}
 		p.session = session
 	}
-	session := p.session
-	p.mu.Unlock()
-	return session.Run(ctx, converted)
+	return p.session, nil
 }
 
 func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
@@ -1066,15 +1070,19 @@ func (p *planner) produce(ctx context.Context, t task.Task, inputs identity.Inpu
 		reason = "this host's toolchains"
 	}
 	if t.Holds != "" {
-		p.mu.Lock()
-		lock := p.holding[t.Holds]
-		if lock == nil {
-			lock = new(sync.Mutex)
-			p.holding[t.Holds] = lock
+		// The checkout comes before the resource: a run that held the
+		// resource while it waited for the checkout would deadlock with the
+		// checkout's command waiting for the resource.
+		if _, err := p.admit(ctx); err != nil {
+			return result, err
 		}
-		p.mu.Unlock()
-		lock.Lock()
-		defer lock.Unlock()
+		release, err := cache.Hold(ctx, t.Holds, func() {
+			fmt.Fprintf(p.Log, "%-30s %s  waiting for %s, which another run holds\n", t.Name, key[:12], t.Holds)
+		})
+		if err != nil {
+			return result, err
+		}
+		defer release()
 	}
 	fmt.Fprintf(p.Log, "%-30s %s  executing (%s)\n", t.Name, key[:12], reason)
 	started := time.Now()

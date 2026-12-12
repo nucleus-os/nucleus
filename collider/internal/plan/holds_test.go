@@ -1,13 +1,19 @@
 package plan
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/execution"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -68,4 +74,131 @@ func TestRunsHoldingOneResourceTakeTurns(t *testing.T) {
 	if !overlapped.Load() {
 		t.Error("the run holding nothing waited for the seat")
 	}
+}
+
+// Commands in separate checkouts of one account, such as two worktrees, take
+// turns at a machine resource, and the one that waits says so.
+func TestCheckoutsHoldingOneResourceTakeTurns(t *testing.T) {
+	// planWorkspace names a new account each time; both checkouts share
+	// the second's.
+	first, _ := planWorkspace(t)
+	second, baseline := planWorkspace(t)
+	entered, leave := make(chan struct{}), make(chan struct{})
+	var held atomic.Bool
+	seat := func(name string, run func() error) task.Task {
+		return task.Task{
+			Name: name, Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+			Outputs: []string{"out"}, Holds: "seat",
+			Inputs: func(context.Context, *task.Env) (identity.Inputs, error) {
+				return identity.Inputs{Task: name}, nil
+			},
+			Run: func(_ context.Context, _ *task.Env, directory string) (map[string]string, error) {
+				if err := run(); err != nil {
+					return nil, err
+				}
+				output := filepath.Join(directory, "out")
+				return map[string]string{"out": output}, os.WriteFile(output, []byte(name), 0644)
+			},
+		}
+	}
+	start := func(root string, log io.Writer, run task.Task) chan error {
+		p := testPlanner(t, root, baseline, role.Linux, Options{})
+		p.Log = log
+		done := make(chan error, 1)
+		go func() {
+			ctx := context.Background()
+			catalog, selected := []task.Task{run}, map[string]bool{run.Name: true}
+			done <- p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected))
+		}()
+		return done
+	}
+	holder := start(first, io.Discard, seat("holder", func() error {
+		held.Store(true)
+		close(entered)
+		<-leave
+		held.Store(false)
+		return nil
+	}))
+	select {
+	case <-entered:
+	case err := <-holder:
+		t.Fatalf("the holder ended before holding the seat: %v", err)
+	}
+	waiting := &waitingLog{said: make(chan struct{})}
+	waiter := start(second, waiting, seat("waiter", func() error {
+		if held.Load() {
+			return errors.New("two checkouts held the seat at once")
+		}
+		return nil
+	}))
+	select {
+	case <-waiting.said:
+	case err := <-waiter:
+		t.Errorf("the second checkout did not wait for the seat: %v", err)
+		waiter <- err
+	case <-time.After(10 * time.Second):
+		t.Error("the second checkout never reported waiting for the seat")
+	}
+	close(leave)
+	if err := errors.Join(<-holder, <-waiter); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A command waiting for its checkout holds no machine resource meanwhile, so
+// the command that has the checkout can still take the resource and finish.
+func TestACommandWaitingForItsCheckoutHoldsNothing(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	checkout, err := execution.Open(context.Background(), root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	waiting := &waitingLog{said: make(chan struct{})}
+	p.report = execution.NewReport(waiting, false)
+	seat := task.Task{
+		Name: "seat", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+		Outputs: []string{"out"}, Holds: "seat",
+		Run: func(context.Context, *task.Env, string) (map[string]string, error) {
+			return nil, errors.New("ran without its checkout")
+		},
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.resolve(ctx, seat)
+		done <- err
+	}()
+	select {
+	case <-waiting.said:
+	case err := <-done:
+		t.Fatalf("the command did not wait for its checkout: %v", err)
+	}
+	release, err := cache.Hold(ctx, "seat", func() {
+		t.Error("the command holds the seat while it waits for its checkout")
+		cancel()
+	})
+	if err == nil {
+		release()
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("the cancelled wait ended with %v", err)
+	}
+	if err := checkout.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+// waitingLog closes said at the first line that reports waiting.
+type waitingLog struct {
+	once sync.Once
+	said chan struct{}
+}
+
+func (log *waitingLog) Write(line []byte) (int, error) {
+	if bytes.Contains(line, []byte("waiting for")) {
+		log.once.Do(func() { close(log.said) })
+	}
+	return len(line), nil
 }

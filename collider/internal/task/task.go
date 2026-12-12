@@ -44,8 +44,8 @@ type Task struct {
 	Hardware string
 	// Holds names a machine resource the task's run uses alone, such as the
 	// test seat's virtual displays and input devices: runs that hold the
-	// same resource take turns. It is scheduling, not identity, so it
-	// enters no key.
+	// same resource take turns, across every checkout of the account. It is
+	// scheduling, not identity, so it enters no key.
 	Holds string
 	// Interrupts names what of the user's the task takes over while it runs,
 	// such as the display and input of the machine's own seat. A pattern

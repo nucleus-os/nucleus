@@ -64,7 +64,8 @@ run function (`internal/task`); its build group gathers the tasks hosted CI
 builds in one tree, and its hardware names what no hosted runner has. A
 task that holds a machine resource, such as the test seat's virtual
 displays and input devices, executes only while no other task holding it
-does; holding schedules a run and enters no key.
+does, in any checkout of the account; holding schedules a run and enters no
+key.
 
 A key is the SHA-256 of a canonical description of:
 
@@ -166,9 +167,12 @@ task's key decides whether it is current, and deleting them only costs time.
 
 A command resolves its selection in dependency order. Each task's result is a
 hit, a reuse, an await, or an execution; independent tasks resolve
-concurrently. One command at a time holds a checkout. A task's actions run in
-owned process groups (`internal/supervise`) that bound silence and total time
-and record each action's output. On Linux every build action runs in a
+concurrently. One command at a time holds a checkout, and commands in separate
+checkouts, such as two worktrees, run at once. A task that holds a machine
+resource takes its checkout first and then the resource's lock in the account
+cache, so commands that wait for each other never deadlock. A task's actions
+run in owned process groups (`internal/supervise`) that bound silence and total
+time and record each action's output. On Linux every build action runs in a
 bubblewrap sandbox with no network (`--unshare-net`) that otherwise sees the
 host at its real paths. Acquisition (`internal/acquire`) runs before, on the
 host, and fetches only pinned inputs: a download checked against its SHA-256,
