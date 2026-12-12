@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. Resume at Phase 5 after the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md).
+Status: active. Resume at Phase 5 after the [Swift-native Wayland client plan](swift-native-wayland-client-plan.md).
 
 ## Invariant
 

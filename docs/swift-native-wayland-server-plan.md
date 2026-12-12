@@ -1,6 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phase 1 is underway. The [view pixel alignment plan](view-pixel-alignment-plan.md) resumes after this plan.
+Status: active. Phase 1 is underway. The [Swift-native Wayland client plan](swift-native-wayland-client-plan.md) starts after Phase 7 passes.
 No implementation phase has passed its gate.
 
 ## Invariant
@@ -13,9 +13,12 @@ and storage. Every accepted request has one ordered outcome. Every acquired
 descriptor, resource and buffer use has one owner and a finite lifetime.
 
 Keep the compositor's protocol policy and resource graph on the main actor.
-Keep libwayland-client, its native proxies and the Vulkan WSI integration in
-applications. Other processes see the compositor through the socket. The
-server exports no C ABI. There is one production server throughout the work.
+Keep libwayland-client and its native proxies throughout server qualification.
+They provide an independent client for the new server. The shell and Linux
+applications already allocate and commit their own DMA-BUF buffers with
+explicit synchronization. Vulkan Wayland WSI plays no part in that path.
+Other processes see the compositor through the socket. The server exports
+no C ABI. There is one production server throughout the work.
 
 Measure success by observable protocol behavior, isolation under load and
 frame delivery. Removing generated C and the distribution's server version
@@ -25,7 +28,8 @@ Advertising a new version still requires implemented and tested semantics.
 ## Boundaries
 
 - **WaylandWire** owns host-endian framing, checked argument decoding and
-  event encoding. Pure Swift, no actor, system calls or unsafe operations.
+  event encoding. Keep object tables and dispatch policy outside the codec.
+  Pure Swift, no actor, system calls or unsafe operations.
   Borrow input with nonescapable spans. Own retained values. Use typed errors
   for malformed input and distinguish an incomplete stream from a bad frame.
 - **WaylandServer** owns the display, connections, scheduling, typed resource

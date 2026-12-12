@@ -45,11 +45,14 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Wayland server
+### Wayland server and client
 
 1. Complete the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md).
    Establish the wire and resource contracts on the current server, then
    replace libwayland-server and qualify the desktop.
+2. Complete the [Swift-native Wayland client plan](swift-native-wayland-client-plan.md).
+   Share the wire codec, replace libwayland-client in the shell and Linux
+   applications, and qualify both endpoints against independent peers.
 
 ### Fractional scales
 
