@@ -2,14 +2,15 @@
 
 A fullscreen, opaque, dmabuf-backed client surface whose geometry exactly matches its output is
 flipped **directly** onto the CRTC's primary plane: the client's buffer becomes the scanout
-framebuffer with **zero compositor GPU work**, the cursor renders on the hardware cursor plane, and
+framebuffer with **zero compositor GPU work for presentation**, the cursor renders on the hardware cursor plane, and
 the client is throttled by real vblank through the normal frame-callback path. The instant
-eligibility fails — a popup or subsurface maps, an animation runs, the session locks, a screencopy
-starts, the surface stops matching the output, or the buffer's format/modifier is unscannable — the
+eligibility fails — a popup or subsurface maps, an animation runs, the session locks,
+the surface stops matching the output, or the buffer's format/modifier is unscannable — the
 output falls back to full composition **within the same frame**, with no visible glitch.
 
-This is the reference for the landed pipeline. For the phase-by-phase history, the direct-scanout
-audit, and the remaining hardware-validation checklist, see `followups.md`.
+A [frame copy](screen-recording-plan.md#phase-1--frame-copies-that-cost-the-compositor-no-main-thread-work)
+keeps direct scanout active and uses a separate GPU submission. The copy
+and the plane both hold the source until their respective uses retire.
 
 ## Two absolute safety rules
 
@@ -45,8 +46,7 @@ holds them and runs the pure evaluator during the render loop.
   opaque-region-covers-surface flag, and dmabuf attrs (format/modifier/width/height); plus the
   block-reason inputs: `popupCount` and subsurface count (must be 0), layer-shell-mapped-on-output,
   toplevel-animation-active-on-output, session-locked (`SessionLockGate.isActive`),
-  screencopy-capture-active (`ScreencopyActivity.liveFrames > 0`), notification/hotkey overlay
-  content folded into `notificationCount` (scoped to `isShellOutput`), and `isShellOutput`.
+  notification/hotkey overlay content folded into `notificationCount` (scoped to `isShellOutput`), and `isShellOutput`.
 - **Push**: `RendererRuntime.setScanoutCandidates([UInt64: ScanoutCandidate])`, called before
   `renderReadyOutputs`. It stores the map and logs each output's decision on transition.
 - **Evaluate** (`drm/DrmScanout.swift`, pure + unit-tested): `ScanoutCandidate.evaluate(
@@ -172,7 +172,7 @@ Composite→scanout and scanout→composite need no special casing beyond the de
 tracker: `tryDirectScanout` returning false routes the output straight into the normal
 `acquireTarget ▸ record ▸ present` path, and `submitComposite` clears the tracker so the next buffer
 replace/teardown releases immediately. Any eligibility change (popup maps, animation starts,
-screencopy begins, lock engages) flips the decision on the very next frame's gather.
+lock engages) flips the decision on the very next frame's gather.
 
 ## `wl_pointer.set_cursor` (adjacent)
 
@@ -195,4 +195,4 @@ and `set_cursor` authorization (`CursorRequestSerialTests`).
 
 The KMS import, the plane substitution, the cursor plane programming, the deferred-release timing,
 and VRR are validated only on real hardware with a real fullscreen client — see the
-hardware-validation checklist in `followups.md`.
+[hardware qualification procedure](compositor-followups.md).

@@ -1,19 +1,20 @@
 # Swift-native Wayland client plan
 
-Status: active. Start Phase 1 only after Phase 7 of the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md) passes. The [view pixel alignment plan](view-pixel-alignment-plan.md) resumes after this plan.
+Status: active. Phase 1 follows [daily-driver shell qualification](native-shell-completion-plan.md). Phase 2 requires the Phase 1 decision below.
 
 ## Invariant
 
-Nucleus owns the Linux client from the connected socket to the typed Swift
-event handler. The shell and applications use one implementation against
+If Phase 1 establishes the need for replacement, Nucleus takes ownership
+from the connected socket to the typed Swift event handler. The shell and applications use one implementation against
 any compositor providing the protocols their features require. Even inside
 a single process the two endpoints communicate through standard Wayland.
 No shared object graph, private handshake or native proxy ABI crosses that
 boundary.
 
-One main-actor reactor owns each connection. A slow or malformed peer
-cannot block the actor, trap Swift, grow queues without bound or redirect
-an event to a different object after ID reuse. Each accepted request has
+One reactor independent of the UI actor owns each connection, as established
+by [render concurrency](render-concurrency-and-presentation-pipeline-plan.md).
+A slow or malformed peer cannot block the UI, trap Swift, grow queues without
+bound or redirect an event to a different object after ID reuse. Each accepted request has
 one position in the stream. Each descriptor, callback and buffer use has
 one owner and a defined end, including on disconnect.
 
@@ -38,8 +39,9 @@ Nucleus object. Keep foreign clients independent through the socket.
   request writers and event handlers. Inject core bindings at construction
   so the runtime never imports generated dispatch or server modules.
 - **NucleusWindowClientWayland** and its input, pasteboard and presentation
-  consumers own desktop policy. The Linux host and shell supply reactor
-  turns. Keep transport internals package-scoped and out of SDK interfaces.
+  consumers own desktop policy. The connection owner delivers typed
+  input and policy updates to the UI actor and timing and release messages
+  to the render executor. Keep transport internals package-scoped and out of SDK interfaces.
 
 Keep one production path. Exercise lower layers in isolated tests until
 the switch. Retain independent peers as permanent test dependencies.
@@ -71,6 +73,24 @@ from at least ten matched pairs. Resolve unstable measurements first.
 and independent peers. Every known divergence has a minimal case, expected
 outcome and owning phase. Record finite queue limits and turn budgets from
 normal bursts and stress measurements before enforcing them.
+
+### Replacement decision
+
+Compare against the qualified libwayland client with the same reactor
+ownership, frame scheduling and application code. Name a measured failure
+or missing required capability attributable to the binding itself. Test
+whether correcting the adapter or generated bindings resolves it. Record
+the minimal case, impact, independent compositor coverage and ongoing
+maintenance obligations. Freeze a success criterion before implementation.
+For a performance claim require a gain larger than same-build noise. For
+a semantic claim require a failing behavior that the current binding cannot
+support and an independent test that demonstrates the required behavior.
+
+If the existing client meets the contract, retain it as the sole production
+path. Publish the evidence and explicit reopening condition, mark this plan
+deferred and move it out of active execution. Otherwise proceed in order.
+Keep the Phase 6 compatibility and regression requirements in either
+replacement case.
 
 ## Phase 2 — Complete the shared wire and transport layers
 
@@ -131,7 +151,7 @@ single completion and return to baseline.
 
 ## Phase 4 — Generate typed requests and events
 
-Generate direct main-actor dispatch with typed handlers, constructor
+Generate connection-owner dispatch with typed handlers, constructor
 results, nullable references, owned retained arguments and explicit
 descriptor transfer. Bind handler state before delivery. Preserve unknown
 extensible enum values and flag bits. Enforce message direction, opcode,
@@ -163,7 +183,13 @@ Reserve a complete logical submission before exposing any part that
 requires atomic admission. On exhaustion apply backpressure or fail the
 connection explicitly. Never silently drop an accepted request.
 
-Switch NucleusLinuxHost and the shell frame loop together. Keep input,
+Switch NucleusLinuxHost and the shell frame loop together. Preserve one
+ordered stream for UI and render requests. Reject superseded submissions
+before encoding. Keep proxies and mutable protocol state on the connection
+owner. Deliver owned values bearing connection and surface generations.
+Withhold UI work for 500 ms during an active animation. Require frame
+callbacks, feedback and retirement to progress for configured surfaces
+and reject stale work after a resize, hide or disconnect. Keep input,
 timers, transfers, GPU release waits and frame deadlines progressing under
 continuous traffic. Preserve configure/ack ordering, surface roles,
 fractional scale, damage, feedback and synchronized subsurface commits.
@@ -215,7 +241,8 @@ pixels, event order, release timing and cleanup. Repeat under a flooding
 peer, blocked writes and repeated connection churn. Require progress for
 other reactor sources, bounded queues and no leaked rights or callbacks.
 
-**Gate.** Repeat Phase 1 with at least ten matched candidate pairs.
+**Gate.** Demonstrate the specific benefit recorded in Phase 1 with
+independent peers. Repeat Phase 1 with at least ten matched candidate pairs.
 Require median regressions within the frozen noise allowances and no
 additional missed deadlines under matched load. Publish raw samples and
 explain all trace differences. Retain independent regression cases.

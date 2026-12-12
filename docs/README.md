@@ -45,19 +45,20 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Wayland server and client
+### Compositor responsiveness and display correctness
 
 1. Complete the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md).
-   Establish the wire and resource contracts on the current server, then
-   replace libwayland-server and qualify the desktop.
-2. Complete the [Swift-native Wayland client plan](swift-native-wayland-client-plan.md).
-   Share the wire codec, replace libwayland-client in the shell and Linux
-   applications, and qualify both endpoints against independent peers.
-
-### Fractional scales
-
-1. Resume the [view pixel alignment plan](view-pixel-alignment-plan.md)
-   at Phase 5 for drawn layers at the exact scale.
+   Qualify the server against independent clients and retain the measured
+   limits and desktop workloads.
+2. Complete [compositor client isolation](compositor-client-isolation-plan.md).
+   Bound file work, protocol completions and Xwayland replies.
+3. Complete Phases 1 through 6 of [render concurrency and presentation](render-concurrency-and-presentation-pipeline-plan.md).
+   Move rendering off the main actor, then bound scheduling per output.
+4. Resume [view pixel alignment](view-pixel-alignment-plan.md) at Phase 5.
+   Complete painted layers, Xwayland, cursors, capture and view alignment.
+5. Complete [Wayland compositor residual qualification](wayland-compositor-residual-qualification-plan.md).
+   Retain the physical scenarios as repeatable acceptance tests for later
+   changes to presentation, input, capture and session ownership.
 
 ### macOS application host
 
@@ -88,6 +89,11 @@ use.
    [Swift SDK distribution plan](swift-sdk-distribution-plan.md): the Linux
    manifest closure, the static-library artifact bundle, and Linux consumer
    and samples checks.
+5. Complete Phases 2 through 6 of [native shell completion](native-shell-completion-plan.md).
+   Qualify everyday workflows, service failure, accessibility and lock recovery.
+6. Run Phase 1 of the [Swift-native Wayland client plan](swift-native-wayland-client-plan.md).
+   Proceed through Phase 6 when the measured replacement case passes.
+   Otherwise retain the qualified client and record the reopening condition.
 
 ### NitroUI SDK
 
@@ -252,24 +258,15 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    for application bundles.
 2. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
 3. [Android render stack](android-render-stack-plan.md)
-4. [Render concurrency and presentation pipeline](render-concurrency-and-presentation-pipeline-plan.md)
+4. Complete Phases 7 through 9 of [render concurrency and presentation](render-concurrency-and-presentation-pipeline-plan.md) using the expanded application workloads.
 5. Phase 5 of the
    [GPU driver capability adoption plan](gpu-driver-capability-adoption-plan.md)
    once its entry condition holds.
-6. Phases 2 through 7 of [native shell completion](native-shell-completion-plan.md)
-7. Complete the [distributed actors plan](distributed-actors-plan.md): the
+6. Complete the [distributed actors plan](distributed-actors-plan.md): the
    Linux session plane's conversations as distributed actor interfaces over
    one actor system, with every hand-written request enum, codec, and
    protocol version deleted, if the measurements in Phase 2 hold.
-8. [Glyph weight](text-glyph-weight-plan.md)
-
-### Qualification sequence
-
-These qualification plans execute after their corresponding implementation
-inputs are available; binding their evidence to package cohorts is part of the
-deferred Linux product delivery:
-
-1. [Wayland compositor residual behavior](wayland-compositor-residual-qualification-plan.md)
+7. [Glyph weight](text-glyph-weight-plan.md)
 
 ## Completed architecture consolidation
 
@@ -311,7 +308,7 @@ deferred Linux product delivery:
      snapshots and enrollment packages offline.
   2. Phase 5 of that plan: qualify each unchanged artifact digest on Ubuntu
      26.04, Fedora, and Arch from the signed snapshots.
-  3. The qualification sequence above, with its evidence bound to the exact
+  3. Repeat the [compositor hardware scenarios](compositor-followups.md) with evidence bound to the exact
      package cohorts, including the by-hand hardware records of Phase 9 of the
      [hosted CI plan](hosted-ci-plan.md).
   4. Phase 6 of that plan: publish qualified cohorts through the GitHub
@@ -324,7 +321,8 @@ deferred Linux product delivery:
   consumer.
 
 - The [CEF qualification](cef-qualification-plan.md) waits until the Nucleus
-  engine adopts CEF.
+  engine adopts CEF. The [shell media surface](shell-media-surface-plan.md)
+  requires qualified CEF and the completed native shell.
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
 - Phases 7 through 9 of the

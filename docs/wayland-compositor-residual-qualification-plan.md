@@ -1,6 +1,6 @@
 # Wayland compositor residual qualification plan
 
-Status: active.
+Status: active. Start after Phase 9 of [view pixel alignment](view-pixel-alignment-plan.md).
 
 ## Invariant
 
@@ -18,19 +18,21 @@ complete and are not repeated.
 
 ## Phase 1 — Reproduce only residual failures
 
-Status: active.
-
 Run the existing protocol, topology, surface, XDG, seat, DMA-BUF, presentation,
 and pause/resume suites. Exercise malformed requests, disconnect during callback,
 output removal during presentation, final-output removal, device loss, and
 resume with replaced DRM identities. Add diagnostics before changing behavior.
 
+Build an evidence table for the [hardware scenarios](compositor-followups.md).
+Reuse matching results from server, render and pixel qualification. Identify
+missing transitions and run the applicable fixtures with an outstanding
+commit, pending buffer release and active input. Record which assertions
+need a physical display. A missing observation is a coverage gap.
+
 Gate: every remaining issue is represented by a reproducible behavioral test or
 a captured physical-hardware trace.
 
 ## Phase 2 — Correct reproduced lifecycle defects
-
-Status: deferred until Phase 1 is complete.
 
 Fix only failures established in Phase 1. Preserve one owner per resource,
 generation-check late callbacks, cancel pending work during teardown, and keep
@@ -40,21 +42,13 @@ Gate: the new regression tests and the complete compositor test graph pass.
 
 ## Phase 3 — Qualify physical DRM behavior
 
-Status: deferred until Phase 2 is complete.
-
-The [seat tier of session testing](nucleus-runtime-architecture.md#session-testing)
-owns physical DRM and session qualification, and the KMS tier owns what vkms
-models. Other plans that need a hardware session check (the daily-driver
-shell, screen recording, and Linux package qualification) add their scenarios
-there as tests. This phase adds the scenarios residual hardening needs and no
-test covers yet: final-output removal, VT pause and resume, suspend and resume,
-mixed modifiers, cursor planes, client disconnect storms, and clean session
-shutdown, each as a KMS-tier test where vkms models it and a seat-tier test
-otherwise. On a machine whose driver implements fence deadlines (Intel
-graphics), a traced seat run shows the first composite after idle meeting
-its deadline through the
-[fence deadlines](nucleus-runtime-architecture.md#gpu-clocks) alone. The RTX 4090 is reserved for AI work; no build, test, or
-qualification opens it.
+Run the [hardware procedure and evidence matrix](compositor-followups.md).
+Register automated scenarios in the existing KMS or seat tier. Reserve
+attended steps for physical actions the harness cannot perform. Record
+unavailable capabilities explicitly. A failed case requires a regression,
+the correction and a repeat of affected cases before this gate closes.
+Keep the physical matrix available for shell, screen recording, client
+and package qualification after this plan closes.
 
 Gate: the compositor remains responsive, reports exact presentation state, and
 releases all DRM, DMA-BUF, fence, Wayland, input, and renderer resources in
@@ -62,7 +56,8 @@ those tests.
 
 ## Phase 4 — Close the hardening record
 
-Status: deferred until Phase 3 is complete.
-
 Move residual invariants into the compositor architecture and protocol
-documents and remove this qualification plan.
+documents. Retain [the hardware procedure](compositor-followups.md) and
+link its evidence from the runtime and CI contracts. Redirect later plans
+to that procedure, mark this plan complete and remove its active entry
+from [the inventory](README.md).

@@ -1,6 +1,6 @@
 # Native shell completion plan
 
-Status: active. Phase 1 follows the [Linux application host plan](linux-app-host-plan.md); Phases 2 through 7 follow the platform completion order in [the documentation index](README.md).
+Status: active. Phase 1 follows the [Linux application host plan](linux-app-host-plan.md). Resume at Phase 2 after [screen capture and recording](screen-recording-plan.md) and Linux SDK qualification.
 
 ## Invariant
 
@@ -113,17 +113,7 @@ publishes immutable typed state and accepts typed commands.
 Gate: private fixture services prove reconnection, malformed peer handling,
 cancellation, authorization, and teardown without a live desktop.
 
-## Phase 5 — Add CEF-backed product surfaces
-
-After CEF product qualification passes, host the Apple Music surface in a
-separate shell service process. Exchange only commands, input, lifecycle, and
-GPU-buffer metadata through narrow opaque-handle boundaries. A CEF crash cannot
-terminate or stall the shell.
-
-Gate: process crash/restart, focus, audio ownership, explicit synchronization,
-GPU-buffer retirement, and complete resource cleanup pass.
-
-## Phase 6 — Complete shell accessibility and security
+## Phase 5 — Complete shell accessibility and security
 
 Finish keyboard navigation and semantic coverage for every shell surface,
 reduced-motion/contrast/transparency behavior, secure lock-screen transitions,
@@ -133,20 +123,36 @@ to the shell unless a narrow authenticated capability requires it.
 Gate: AT-SPI behavior, hostile service fixtures, PAM isolation, privilege
 denial, session failure, and complete teardown pass.
 
-Interactive qualification remains a user-run handoff. Exercise a real IME in
+Automate the fixture and session cases. Reserve human assessment for
+interactive behavior that those lanes cannot observe. Exercise a real IME in
 a native editor and on the shell lock screen. Check key repeat, preedit
 replacement, commit, focus transfer, cancellation, failed-authentication
 reset, and teardown. The existing editor and wire suites cover UTF conversion,
 stale serials, secure-field redaction, and credential zeroization.
 
-## Phase 7 — Qualify the daily-driver shell
+## Phase 6 — Qualify the daily-driver shell
 
-Run the complete native session acceptance suite with service restart,
-lock/unlock, application launch, notification and panel activity, CEF-service
-failure, and shutdown. Output hotplug, pause/resume, and the physical session
-run as scenarios of Phase 3 of the
-[Wayland compositor residual qualification plan](wayland-compositor-residual-qualification-plan.md),
-which owns physical DRM and session qualification.
+Drive the installed shell through its ordinary interfaces. Use private
+services for deterministic failures and the shipped session for cross-process
+behavior. Repeat the affected [physical scenarios](compositor-followups.md)
+after changes to output handling, capture, lock or session ownership.
+
+| Workflow | Required outcome |
+| --- | --- |
+| Launch and switch | Search, launch, focus, switch workspaces and return by keyboard. Restore focus after dismissing a panel and after its output disappears. |
+| Service loss | Restart audio, network, tray and notification services during pending actions. Show unavailable state, reject stale replies and restore exactly one subscription and view per item. |
+| Mixed scales | Move panels and notifications between outputs, resize and remove the active output. Keep text crisp, placement constrained and controls reachable by keyboard and assistive technology. |
+| Lock and recovery | Lock during input, sharing and a pending privileged request. Restart the shell while locked, fail authentication, then unlock successfully. Verify no desktop exposure, stale grant, credential residue or input delivered to the inactive surface. |
+| Idle and shutdown | After repeated open, dismiss and restart cycles, return to the measured idle wakeup and frame baseline. Close the session with requests in flight and verify resource recovery. |
+
+Run the [foreground delivery probe](render-benchmarking.md#wayland-session-delivery)
+during service churn. Require no extra missed presentation deadlines against
+the matched baseline and no regression beyond measured input latency noise.
+Retain failure traces with sensitive fields removed. Qualify the optional
+[media surface](shell-media-surface-plan.md) separately after CEF is available.
 
 Gate: the installed runtime contains only the native shell path and every
-required shell capability is either functional or a directed startup failure.
+required shell capability works in the supported environment. A deliberately
+missing prerequisite produces the expected actionable startup failure.
+Publish the workflow results, move durable rules into [shell architecture](shell-architecture.md)
+and remove the completed plan from active execution.

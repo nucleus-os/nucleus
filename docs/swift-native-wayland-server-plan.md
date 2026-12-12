@@ -1,6 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phases 1 and 2 passed. Phase 3 is underway. The [Swift-native Wayland client plan](swift-native-wayland-client-plan.md) starts after Phase 7 passes.
+Status: active. Phases 1 and 2 passed. Phase 3 is underway. [Compositor client isolation](compositor-client-isolation-plan.md) follows Phase 7.
 
 ## Invariant
 
@@ -294,6 +294,33 @@ Use the applicable protocol error when feasible. Never wait for capacity on
 the main actor. Expose high-water marks, turn duration and disconnect reason
 to Tracy and tests.
 
+### Protocol state retained beyond dispatch
+
+Include handler-owned state in the connection and display accounts. Measure
+outstanding XDG and layer-shell configures, region fragments, pending frame
+callbacks and presentation feedback, synchronized subsurface commits and
+queued selection transfers. Account for capacity and referenced storage,
+including shared payloads through their final consumer. Set finite limits
+from observed application bursts before the Phase 6 switch. Bound traversal
+and cleanup per turn as well as storage.
+
+Reserve a configure record before emitting its serial. Release the acknowledged
+prefix and retain any state needed by the next commit. Never drop a still
+acknowledgeable serial to make space. Coalesce only unsent equivalent state.
+If a required event cannot be retained, fail its connection coherently.
+A client that keeps reading events but never acknowledges them must reach
+a finite limit even with an empty socket queue. Reserve enough capacity to
+complete admitted work. Track blocked external work separately so the
+[client isolation plan](compositor-client-isolation-plan.md) can extend
+these accounts to ICC profiles, keymaps, gamma and Xwayland.
+
+Exercise withheld and delayed acknowledgements across serial wrap, unmap,
+role destruction and disconnect. Verify the oldest valid acknowledgement,
+out-of-order rejection, region fragmentation and nested synchronized commits.
+Run the same cases below and above per-client and aggregate limits, with a
+healthy peer presenting. Prove recovery after the last retained use. Phase 4
+uses typed fixture handlers and Phase 6 repeats these cases in production.
+
 ### Registry retirement
 
 Validate the global name, exact interface, nonzero supported version and
@@ -399,9 +426,10 @@ independent transcripts. Update the package README, Swift Wayland architecture
 and the socket-read recommendation in [Linux kernel leverage](linux-kernel-leverage.md)
 with the cutover. Recheck remaining qualification work against the result.
 
-**Gate.** Regeneration is deterministic. Run `collider generate wayland`,
-`collider test wayland`, `collider test libwayland-current`, the runtime,
-integration and session suites and the address, undefined behavior and
+**Gate.** Regeneration is deterministic. Run `collider generate wayland`, the
+Wayland generator, wire, server and loopback suites,
+`collider test 'libwayland-current.*'`, the runtime, integration and session
+suites and the address, undefined behavior and
 thread sanitizer lanes. Run `collider --go-tool test ./...` from `collider/`.
 Verify the linked compositor has no direct libwayland-server dependency or
 unresolved server calls. Review unsafe operations at Linux adapters. All

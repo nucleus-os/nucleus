@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. Resume at Phase 5 after the [Swift-native Wayland client plan](swift-native-wayland-client-plan.md).
+Status: active. Resume at Phase 5 after Phase 6 of [render concurrency](render-concurrency-and-presentation-pipeline-plan.md).
 
 ## Invariant
 
@@ -17,26 +17,11 @@ alignment.
 
 ## State today
 
-- **The renderer composes resting layers on whole output pixels,** and every
-  surface renders at its outputs' scale (Phases 1 and 2, below).
-- **The shell renders at the integer scale.** Its bar, wallpaper,
-  notifications, feedback, and lock surfaces size buffers from
-  `wl_output.scale`, which rounds 1.5 up to 2, and the compositor shrinks
-  them, softening every glyph.
-- **Output geometry rounds three ways.** At a scale whose logical size is
-  fractional (2560 pixels at 1.5 is 1706.67 points):
-  - fullscreen rounds up;
-  - maximize rounds down and leaves a strip uncovered;
-  - `wl_output`, `xdg_output`, output management, and touch mapping round
-    to nearest;
-  - automatic placement starts the next output at the fractional edge,
-    which output management then reports rounded.
+Phases 1 through 4 aligned resting layers, propagated fractional scale to
+applications and shell surfaces, quantized scale in 1/120 steps and unified
+whole-point output geometry. Keep their pixel, tiling and scanout tests
+running through the remaining work.
 
-  Right and bottom tiles start at fractional points, and window centering
-  uses two different rules.
-- **The scale itself is never quantized.** Clients receive the scale in
-  1/120 units while the renderer composes at the raw value, so a scale such
-  as 1.33 resamples every surface.
 - **Painted layers rasterize at a rounded-up size,** at a drawing scale
   slightly off the output's, and are then resampled.
 - **Xwayland runs unscaled.** One X pixel is one logical point, so X
@@ -179,9 +164,14 @@ never scanned out.
 
 ## Phase 5 — Painted layers at the exact scale
 
-The renderer rasterizes painted content at `round(size × scale)` pixels and
-draws it at exactly the output's scale, uniformly in both axes, so text and
-paths keep their proportions; the texture then covers the aligned layer's
+Derive texture bounds from the difference between the two aligned absolute
+edges. Rounding the size independently can lose a pixel at a fractional
+origin. Key raster caches by scale, pixel extent and any fractional offset
+that affects sampling. Moving by an integral pixel must reuse unchanged
+content. Invalidate affected textures when the backing scale changes even
+if the logical size stays fixed. The renderer allocates the resulting extent and
+draws at exactly the output's scale, uniformly in both axes, so text and
+paths keep their proportions. The texture then covers the aligned layer's
 whole pixels one to one. The compositor's own layers, the shell, and
 NucleusUI applications share this path.
 
@@ -202,7 +192,10 @@ positions round in X pixels, so X popups sit exactly on their parents.
 Gate: an X checkerboard client composes pixel for pixel at 1.5, with a
 logical size of its X size divided by 1.5; an X popup sits on its parent's
 pixel; a GTK3 X client's text renders at the same physical size as a native
-Wayland client's.
+Wayland client's. Move a parent and popup between 1.25 and 1.75 outputs,
+then remove the larger-scale output. Check X geometry, DPI, input mapping
+and repaint after the scale change. On the smaller output compare against
+the expected single resample from the common X grid.
 
 ## Phase 7 — The cursor at every scale
 
@@ -215,7 +208,10 @@ rounding.
 Gate: on outputs at 1, 1.5, and 2 the cursor plane's image is `24 × scale`
 pixels and the hotspot lands on the pointer's pixel; a scale-2 client cursor
 shows at its logical size; a capture places the cursor exactly where the
-plane does.
+plane does. Cross a seam with an asymmetric hotspot, change the theme
+and force plane fallback. Verify identical position and size in software,
+on the plane and in captures with the cursor included. A capture excluding
+the cursor must contain only the underlying scene.
 
 ## Phase 8 — Remaining scale-dependent behavior
 
@@ -258,3 +254,10 @@ image edges crisp and of equal thickness wherever they fall, siblings meeting
 exactly, and text baselines on the grid; animated frames and transforms stay
 smooth and land aligned; publication allocates nothing per frame beyond what
 it does today, and frame time is unchanged within noise.
+
+Repeat at 1.75 and 160/120 with odd extents, negative origins and nested
+fractional translations. Compare a stationary window border at 1.5 against
+an independently rasterized two-pixel rule. Check the last moving frame,
+first resting frame and hit positions on both sides of the boundary. Run
+the GPU pixel suite and KMS transitions, then register physical cursor and
+scanout observations with [hardware qualification](compositor-followups.md).
