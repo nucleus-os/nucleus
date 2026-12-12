@@ -1,10 +1,9 @@
 /*
  * NucleusXcbC — the Swift-facing importer façade over system libxcb + xcb-util.
- * It moves the X window manager, including the XCB connection, X event loop,
- * atoms, ICCCM/EWMH property parsing, selections, cursors, and Xwayland process
- * supervision) from Zig into Swift. Swift drives XCB directly through the
- * upstream C headers imported by this module; it replaces the generated Zig
- * `xcb` binding and the hand-written `valence/xcb_extras.zig`.
+ * The X window manager (the XCB connection, X event loop, atoms, ICCCM/EWMH
+ * property parsing, selections, cursors, and Xwayland process supervision) is
+ * Swift and drives XCB directly through the upstream C headers this module
+ * imports.
  *
  * Per Rule 7 this exposes the upstream XCB headers unchanged — Swift consumes
  * `xcb_connect`, the `xcb_*_reply`/cookie machinery, and the xcb-util ICCCM/EWMH
@@ -36,9 +35,9 @@ extern "C" {
 
 /*
  * XFixes extension data. The `xcb_extension_t xcb_xfixes_id` symbol has an
- * incomplete type from <xcb/xfixes.h> alone, so Swift can't take its address
- * (the Zig XWM used @extern for the same reason). This façade resolves the
- * extension on the C side and hands back the presence flag + event base.
+ * incomplete type from <xcb/xfixes.h> alone, so Swift can't take its address.
+ * This façade resolves the extension on the C side and hands back the presence
+ * flag + event base.
  */
 static inline uint8_t nucleus_xcb_xfixes_event_base(xcb_connection_t *c, uint8_t *out_present) {
     const xcb_query_extension_reply_t *ext = xcb_get_extension_data(c, &xcb_xfixes_id);

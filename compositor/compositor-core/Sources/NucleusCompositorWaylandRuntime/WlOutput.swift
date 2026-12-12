@@ -77,16 +77,18 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
         globalState.resources(forClient: client)
     }
 
-    /// The output's logical rect in compositor space, rounded to the wire's
-    /// integers. Layer-shell arranges anchored surfaces against it; xdg-output
-    /// advertises it.
+    /// The output's logical rect in compositor space in the wire's whole
+    /// points: its position, and its size rounded up so a surface of that
+    /// size covers every output pixel. Layer-shell arranges anchored surfaces
+    /// against it; xdg-output advertises it.
     var logicalRect: WlRect {
         let rect = state.logicalRect
+        let size = state.wholePointSize
         return WlRect(
             x: Int32(clamping: Int(rect.x.rounded())),
             y: Int32(clamping: Int(rect.y.rounded())),
-            width: Int32(clamping: Int(max(1, rect.width.rounded()))),
-            height: Int32(clamping: Int(max(1, rect.height.rounded()))))
+            width: Int32(clamping: Int(size.width)),
+            height: Int32(clamping: Int(size.height)))
     }
 
     init(state: OutputState) {

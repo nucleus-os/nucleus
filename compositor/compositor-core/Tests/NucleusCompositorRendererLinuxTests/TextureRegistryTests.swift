@@ -11,7 +11,6 @@ import VulkanC
 // stages assert nothing hardware-conditional).
 @Suite struct TextureRegistryTests {
     @Test func guillotineAllocator() {
-        // GuillotineAllocator (mirrors the Zig allocate/free test).
         var ga = GuillotineAllocator(width: 64, height: 64)
         guard let a = ga.allocate(w: 32, h: 32) else {
             #expect(Bool(false), "ga-alloc-a")

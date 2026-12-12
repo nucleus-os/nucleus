@@ -3,10 +3,9 @@ import Testing
 
 @testable import NucleusRenderer
 
-// RenderTarget assembly. Asserts the derivation mirrors the Zig
-// renderTargetForOutput + fullUsableArea — field passthrough, the f32 scale
-// narrowing, and the ceil/clamp full-output usable area across integer,
-// fractional, and degenerate extents. Hardware-independent.
+// RenderTarget assembly: field passthrough, the f32 scale narrowing, and the
+// ceil/clamp full-output usable area across integer, fractional, and degenerate
+// extents. Hardware-independent.
 @Suite struct RenderTargetAssemblyTests {
     @Test func integerExtentHidpi() {
         // fields pass through, usable area exact.

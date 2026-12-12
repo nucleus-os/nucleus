@@ -364,8 +364,8 @@ extension WindowManager {
         let full = UsableArea(
             x: 0,
             y: 0,
-            w: Int32(max(1, display.logicalRect.width)),
-            h: Int32(max(1, display.logicalRect.height))
+            w: Int32(display.state.wholePointSize.width),
+            h: Int32(display.state.wholePointSize.height)
         )
         // Subtract the output's layer-shell exclusive zones (shell topbar/dock)
         // so maximize, default placement, and centering land in the real work
@@ -430,8 +430,8 @@ extension WindowManager {
         {
             let p = parent.frame
             return WindowRect(
-                x: p.x + (Double(p.width) - Double(frameW)) / 2,
-                y: p.y + (Double(p.height) - Double(frameH)) / 2,
+                x: p.x + ((Double(p.width) - Double(frameW)) / 2).rounded(.down),
+                y: p.y + ((Double(p.height) - Double(frameH)) / 2).rounded(.down),
                 width: w,
                 height: h
             )
@@ -447,8 +447,8 @@ extension WindowManager {
         let maxX = max(0, usable.w - Int32(frameW))
         let maxY = max(0, usable.h - Int32(frameH))
         return WindowRect(
-            x: output.logicalRect.x + Double(usable.x) + Double(maxX) / 2,
-            y: output.logicalRect.y + Double(usable.y) + Double(maxY) / 2,
+            x: output.logicalRect.x + Double(usable.x) + (Double(maxX) / 2).rounded(.down),
+            y: output.logicalRect.y + Double(usable.y) + (Double(maxY) / 2).rounded(.down),
             width: w,
             height: h
         )

@@ -14,8 +14,9 @@ enum ShmClientFailure: Error { case mapping }
 @safe final class ShmClient {
     let connection: NucleusDesktopConnection
     let window: NucleusDesktopWindow
-    private var pool: WaylandProxy<WlShmPoolClient>?
-    private var buffer: WaylandProxy<WlBufferClient>?
+    /// Each surface's last pool and buffer, kept alive while it shows them.
+    private var buffers:
+        [ObjectIdentifier: (WaylandProxy<WlShmPoolClient>, WaylandProxy<WlBufferClient>)] = [:]
 
     init(fixture: WaylandRouterTestFixture, title: String = "shm-fractional") throws {
         var sockets: [Int32] = [-1, -1]
@@ -55,6 +56,22 @@ enum ShmClientFailure: Error { case mapping }
         width: Int32, height: Int32, logicalWidth: Int32, logicalHeight: Int32,
         format: WlShmFormat = .xrgb8888, pixel: (Int, Int) -> [UInt8]
     ) throws {
+        try present(
+            on: window.surface, width: width, height: height, format: format,
+            showAtLogicalSize: {
+                try window.setDestinationSize(width: logicalWidth, height: logicalHeight)
+            },
+            pixel: pixel)
+    }
+
+    /// Fill a `width` × `height` buffer with `pixel(x, y)` (BGRA bytes),
+    /// attach it to `surface` after `showAtLogicalSize` sets the size it
+    /// shows at, and commit.
+    func present(
+        on surface: WaylandProxy<WlSurfaceClient>, width: Int32, height: Int32,
+        format: WlShmFormat = .xrgb8888, showAtLogicalSize: () throws -> Void,
+        pixel: (Int, Int) -> [UInt8]
+    ) throws {
         let shm = try #require(connection.shm)
         let stride = width * 4
         let size = Int(stride * height)
@@ -78,12 +95,11 @@ enum ShmClientFailure: Error { case mapping }
             fd: WaylandClientOwnedFileDescriptor(descriptor), size: Int32(size))
         let buffer = try pool.createBuffer(
             offset: 0, width: width, height: height, stride: stride, format: format)
-        self.pool = pool
-        self.buffer = buffer
-        try window.setDestinationSize(width: logicalWidth, height: logicalHeight)
-        try window.surface.attach(buffer: buffer, x: 0, y: 0)
-        try window.surface.damageBuffer(x: 0, y: 0, width: width, height: height)
-        try window.surface.commit()
+        buffers[ObjectIdentifier(surface)] = (pool, buffer)
+        try showAtLogicalSize()
+        try surface.attach(buffer: buffer, x: 0, y: 0)
+        try surface.damageBuffer(x: 0, y: 0, width: width, height: height)
+        try surface.commit()
     }
 
     func pump(_ fixture: WaylandRouterTestFixture, until done: () -> Bool = { false }) {
@@ -96,8 +112,11 @@ enum ShmClientFailure: Error { case mapping }
     }
 
     func close(fixture: WaylandRouterTestFixture) {
-        try? buffer?.destroy()
-        try? pool?.destroy()
+        for (pool, buffer) in buffers.values {
+            try? buffer.destroy()
+            try? pool.destroy()
+        }
+        buffers = [:]
         window.close()
         pump(fixture)
     }

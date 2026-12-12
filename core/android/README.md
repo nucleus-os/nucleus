@@ -16,6 +16,6 @@ Build only the native Swift artifact with:
 collider build android-native
 ```
 
-`dev.nucleus.android.NucleusView` owns the Android view lifecycle and forwards surface, configuration, input, and frame callbacks to the Swift host. `AndroidRenderEngine` and `AndroidVulkanPresenter` own the Vulkan presentation path; no Zig or software-framebuffer implementation remains.
+`dev.nucleus.android.NucleusView` owns the Android view lifecycle and forwards surface, configuration, input, and frame callbacks to the Swift host. `AndroidRenderEngine` and `AndroidVulkanPresenter` own the Vulkan presentation path; there is no software-framebuffer implementation.
 
 Device installation and interactive validation are explicit user-run steps after the build succeeds.

@@ -3,6 +3,7 @@ internal import NucleusUI
 import NucleusUIEmbedder
 internal import NucleusWindowClientInput
 internal import NucleusWindowClientRender
+internal import NucleusWindowClientWayland
 import WaylandClientDispatch
 
 /// The single host for every native shell view presented on a Wayland surface.
@@ -67,13 +68,23 @@ import WaylandClientDispatch
         logicalOrigin: Point,
         logicalWidth: Double,
         logicalHeight: Double,
-        scale: Double
+        surfaceScale: NucleusDesktopSurfaceScale
     ) -> Bool {
+        let scale = surfaceScale.scale
         guard logicalWidth.isFinite, logicalHeight.isFinite,
             logicalWidth > 0, logicalHeight > 0,
             scale.isFinite, scale > 0,
             var record = records[surfaceID]
         else { return false }
+        // The buffer renders at `round(logical × scale)` pixels and shows at
+        // the logical size, one buffer pixel per output pixel.
+        do {
+            try surfaceScale.setLogicalSize(
+                width: Int32(logicalWidth.rounded(.up)),
+                height: Int32(logicalHeight.rounded(.up)))
+        } catch {
+            return false
+        }
 
         let frame = Rect(
             origin: logicalOrigin,

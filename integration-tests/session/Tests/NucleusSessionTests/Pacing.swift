@@ -5,15 +5,18 @@ import NucleusSessionTestSupport
 import Testing
 
 extension TestSession {
-    /// Run `trigger`, then check the animation it starts on `output`: from
-    /// the first frame after it until the output goes quiet, the output
-    /// presented at every refresh but at most one, missed at most one
-    /// deadline, and waited on no pipeline compile.
+    /// Once `output` is quiet, run `trigger`, then check the animation it
+    /// starts on `output`: from the first frame after it until the output
+    /// goes quiet, the output presented at every refresh but at most one,
+    /// missed at most one deadline, and waited on no pipeline compile.
     func expectPacing(
         output: OutputID, label: String, trigger: () async throws -> Void
     ) async throws {
-        let missedBefore = try missedDeadlines(output)
         let refresh = try #require(try frames().first { $0.output == output }?.refreshNanoseconds)
+        // A frame still finishing an earlier motion would count as this
+        // animation's first.
+        try await awaitQuiet(output, quiet: Double(refresh) * 10 / 1e9)
+        let missedBefore = try missedDeadlines(output)
         let recorder = TestEventRecorder(client)
         try await recorder.awaitWatching()
         try await trigger()

@@ -116,6 +116,34 @@ extension SessionTests {
             }
         }
 
+        /// Beside a 1024×768 output at 1.5, 682⅔ points wide, the second
+        /// output is placed at the whole point 683, as output management
+        /// reports it, and a window dragged across the sub-point gap reaches
+        /// it.
+        @Test func anOutputBesideAFractionalOneSitsAtAWholePoint() async throws {
+            let configuration = """
+                {"config_version": 1,
+                 "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}},
+                 "outputs": [
+                    {"name": "@CONNECTOR-1@", "position": {"x": 0, "y": 0}, "scale": 1.5},
+                    {"name": "@CONNECTOR-2@"}
+                 ]}
+                """
+            try await TestSession.run(connectors: 2, configuration: configuration) { session in
+                let (first, second) = try Self.outputs(of: session)
+                #expect(first.scale == 1.5)
+                #expect(
+                    second.x == 683 && second.y == 0,
+                    "\(second.name) is at \(second.x), \(second.y)")
+                _ = try Kitty.launch(in: session, title: "outputs-cross")
+                let window = try await session.awaitWindow {
+                    $0.title == "outputs-cross" && !$0.animating
+                }
+                #expect(window.output == first.id)
+                try await Self.drag(window, onto: second, in: session, startScale: first.scale)
+            }
+        }
+
         @Test func aConnectorThatGoesAwayHandsItsWindowsToTheOther() async throws {
             try await TestSession.run(connectors: 2, configuration: Self.configuration) { session in
                 let (slow, fast) = try Self.outputs(of: session)
@@ -187,15 +215,19 @@ extension SessionTests {
         }
 
         /// Drag `window` by its titlebar to the right until it lies wholly on
-        /// `output`, and wait for it to rest. Past an output's edge the
-        /// pointer moves by device units over that output's scale, so the
-        /// drag watches the window rather than counting units.
+        /// `output`, and wait for it to rest. The pointer moves by device
+        /// units over the scale of the output it is on, `startScale` where
+        /// the drag starts, so the drag watches the window rather than
+        /// counting units.
         private static func drag(
-            _ window: ControlWindow, onto output: ControlOutput, in session: TestSession
+            _ window: ControlWindow, onto output: ControlOutput, in session: TestSession,
+            startScale: Double = 1
         ) async throws {
             let grab = (x: window.frame.x + window.frame.width / 2, y: window.frame.y + 14)
             session.pointer.move(dx: -10_000, dy: -10_000)
-            session.pointer.move(dx: Int32(grab.x.rounded()), dy: Int32(grab.y.rounded()))
+            session.pointer.move(
+                dx: Int32((grab.x * startScale).rounded()),
+                dy: Int32((grab.y * startScale).rounded()))
             try await Task.sleep(for: .milliseconds(30))
             session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
             let target = Double(output.x) + 40

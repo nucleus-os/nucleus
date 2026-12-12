@@ -758,6 +758,9 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     ) -> Double {
         let ix = max(0, min(x + w, rx + rw) - max(x, rx))
         let iy = max(0, min(y + h, ry + rh) - max(y, ry))
+        // A surface sized to an output's whole points overhangs it by under
+        // a point; that sliver does not put it on the next output.
+        guard ix >= 1, iy >= 1 else { return 0 }
         return ix * iy
     }
 

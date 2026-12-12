@@ -167,7 +167,6 @@ package final class ShellLockController {
             })
         else { return }
 
-        let scale = Double(max(1, lockOutputs[index].surface.output.scale))
         let logicalWidth = Double(width)
         let logicalHeight = Double(height)
         let origin = lockOutputs[index].logicalOrigin
@@ -177,7 +176,7 @@ package final class ShellLockController {
             logicalOrigin: origin,
             logicalWidth: logicalWidth,
             logicalHeight: logicalHeight,
-            scale: scale)
+            surfaceScale: lockOutputs[index].surface.scale)
 
         // Focus after the first configure, when there is something to type into.
         if focusPasswordField {

@@ -95,8 +95,12 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
     package let config: NucleusDesktopLayerSurfaceConfiguration
     /// The output this panel is on (nil = compositor picks).
     package let output: NucleusDesktopOutput?
+    /// The scale the panel renders at and the logical size its buffer shows
+    /// at. A scale change delivers the last configure again, so the panel
+    /// renders at the new scale.
+    package let scale: NucleusDesktopSurfaceScale
 
-    /// The last configured pixel size (post-scale is applied by the render backend).
+    /// The last configured logical size.
     package private(set) var configuredWidth: UInt32 = 0
     package private(set) var configuredHeight: UInt32 = 0
 
@@ -133,6 +137,9 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
         self.layerSurface = layerSurface
 
         do {
+            scale = try NucleusDesktopSurfaceScale(
+                client: client, surface: surface,
+                integerScale: { [weak output] in output?.scale ?? 1 })
             try layerSurface.setAnchor(anchor: config.anchor.protocolValue)
             try layerSurface.setSize(
                 width: config.width,
@@ -151,6 +158,10 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
         } catch {
             return nil
         }
+        scale.onChange = { [weak self] _ in
+            guard let self, acked else { return }
+            onConfigure?(configuredWidth, configuredHeight)
+        }
     }
 
     /// Update the reserved work area (e.g. when the bar height changes).
@@ -163,6 +174,7 @@ package struct NucleusDesktopLayerSurfaceConfiguration {
     /// while something still holds it. Releasing the layer surface does the
     /// same; the Wayland surface is destroyed with its last owner.
     package func destroy() {
+        scale.destroy()
         try? layerSurface.destroy()
     }
 }

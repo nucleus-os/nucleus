@@ -157,7 +157,9 @@ package final class DesktopLayout {
     package func automaticPlacement() -> (x: Double, y: Double) {
         guard let bounds = desktopBounds() else { return (0, 0) }
         let anchorY = primaryDisplayID().flatMap { display(id: $0)?.logicalRect.y } ?? bounds.y
-        return (bounds.maxX, anchorY)
+        // Outputs sit at whole points, which is what output management
+        // reports and display tools write back.
+        return (bounds.maxX.rounded(.up), anchorY)
     }
 
     @discardableResult

@@ -13,8 +13,7 @@ public final class NucleusDesktopWindow {
     fileprivate let xdgSurface: WaylandProxy<XdgSurfaceClient>
     private let toplevel: WaylandProxy<XdgToplevelClient>
     private var alpha: WaylandProxy<WpAlphaModifierSurfaceV1Client>?
-    private var fractionalScale: WaylandProxy<WpFractionalScaleV1Client>?
-    private var viewport: WaylandProxy<WpViewportClient>?
+    private var surfaceScale: NucleusDesktopSurfaceScale?
     private var pendingWidth: Int32 = 0
     private var pendingHeight: Int32 = 0
     private var closed = false
@@ -42,14 +41,10 @@ public final class NucleusDesktopWindow {
                 alpha = try alphaModifier.getSurface(
                     surface: surface)
             }
-            // Both exist before the first commit, so the compositor can send
-            // the preferred scale with the initial configure.
-            if let manager = client.fractionalScale, let viewporter = client.viewporter {
-                let fractionalScale = try manager.getFractionalScale(surface: surface)
-                try fractionalScale.installListener(self)
-                self.fractionalScale = fractionalScale
-                viewport = try viewporter.getViewport(surface: surface)
-            }
+            // Bound before the first commit, so the compositor can send the
+            // preferred scale with the initial configure.
+            let surfaceScale = try NucleusDesktopSurfaceScale(client: client, surface: surface)
+            self.surfaceScale = surfaceScale
             try xdgSurface.installListener(self)
             try toplevel.installListener(self)
             try toplevel.setTitle(title: configuration.title)
@@ -57,6 +52,9 @@ public final class NucleusDesktopWindow {
             try surface.commit()
         } catch {
             throw .protocolFailure
+        }
+        surfaceScale?.onChange = { [weak self] scale in
+            self?.onEvent?(.preferredScale(scale))
         }
     }
 
@@ -72,12 +70,20 @@ public final class NucleusDesktopWindow {
             try? alpha.destroy()
             self.alpha = nil
         }
-        try? fractionalScale?.destroy()
-        fractionalScale = nil
-        try? viewport?.destroy()
-        viewport = nil
+        surfaceScale?.destroy()
+        surfaceScale = nil
         try? toplevel.destroy()
         try? xdgSurface.destroy()
+    }
+
+    /// Ask to fill the output the window is on, or to leave fullscreen. The
+    /// compositor answers with a configure of the size to draw.
+    package func setFullscreen(_ fullscreen: Bool) throws(WaylandProxyError) {
+        if fullscreen {
+            try toplevel.setFullscreen(output: nil)
+        } else {
+            try toplevel.unsetFullscreen()
+        }
     }
 
     /// Declare the window's visible content as the rectangle from the surface origin to
@@ -113,10 +119,12 @@ public final class NucleusDesktopWindow {
         width: Int32,
         height: Int32
     ) throws(NucleusDesktopWindowError) {
-        guard let viewport else { throw .capabilityUnavailable }
+        guard let surfaceScale, surfaceScale.showsBuffersAtLogicalSize else {
+            throw .capabilityUnavailable
+        }
         guard width > 0, height > 0 else { throw .protocolFailure }
         do {
-            try viewport.setDestination(width: width, height: height)
+            try surfaceScale.setLogicalSize(width: width, height: height)
         } catch {
             throw .protocolFailure
         }
@@ -189,14 +197,6 @@ public final class NucleusDesktopWindow {
         onEvent?(.closeRequested)
     }
 
-    package func preferredScale(
-        _ proxy: WaylandBorrowedProxy<WpFractionalScaleV1Client>,
-        scale: UInt32
-    ) {
-        guard scale > 0 else { return }
-        onEvent?(.preferredScale(Double(scale) / 120))
-    }
-
     package func configureBounds(
         _ proxy: WaylandBorrowedProxy<XdgToplevelClient>,
         width: Int32,
@@ -209,10 +209,7 @@ public final class NucleusDesktopWindow {
     ) {}
 }
 
-extension NucleusDesktopWindow:
-    XdgSurfaceEvents, XdgToplevelEvents,
-    WpFractionalScaleV1Events
-{}
+extension NucleusDesktopWindow: XdgSurfaceEvents, XdgToplevelEvents {}
 
 /// A popup surface, such as a menu, anchored to a rectangle within a parent window.
 @MainActor

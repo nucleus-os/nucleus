@@ -197,8 +197,8 @@ extension NucleusCompositorServer: ServerHost {
         return UsableArea(
             x: Int32(display.logicalRect.x),
             y: Int32(display.logicalRect.y),
-            w: Int32(max(1, display.logicalRect.width)),
-            h: Int32(max(1, display.logicalRect.height))
+            w: Int32(display.state.wholePointSize.width),
+            h: Int32(display.state.wholePointSize.height)
         )
     }
 

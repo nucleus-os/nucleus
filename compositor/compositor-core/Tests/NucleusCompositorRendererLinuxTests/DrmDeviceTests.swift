@@ -4,10 +4,10 @@ import Testing
 @testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
 
-// parity-tested against the fail-closed rule `Device.zig` implements, using
-// synthetic candidates (no DRM hardware). The fixture's best-effort real
-// `drmGetDevices2` enumeration + ownership exercise (which asserted nothing on a
-// host without /dev/dri) is dropped.
+// Device selection's fail-closed rule, tested with synthetic candidates (no DRM
+// hardware). The fixture's best-effort real `drmGetDevices2` enumeration +
+// ownership exercise (which asserted nothing on a host without /dev/dri) is
+// dropped.
 @Suite struct DrmDeviceTests {
     static func candidate(
         _ render: String, vendor: UInt16 = 0x1002, primary: String? = nil,

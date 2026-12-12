@@ -93,7 +93,7 @@ extension ShellHost {
             configuredHeight in
             guard let self,
                 let record = notificationSurface,
-                let output = client.outputs[record.outputID]
+                client.outputs[record.outputID] != nil
             else { return }
             _ = surfaceRegistry.configure(
                 surfaceID: record.surfaceID,
@@ -102,7 +102,7 @@ extension ShellHost {
                     configuredWidth == 0 ? width : configuredWidth),
                 logicalHeight: Double(
                     configuredHeight == 0 ? height : configuredHeight),
-                scale: Double(max(1, output.scale)))
+                surfaceScale: record.layerSurface.scale)
         }
         layerSurface.onClosed = { [weak self] in
             self?.destroyNotificationSurface()

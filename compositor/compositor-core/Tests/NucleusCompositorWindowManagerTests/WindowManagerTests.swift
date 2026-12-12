@@ -248,9 +248,7 @@ struct WindowManagerBehaviorTests {
         server.serverReset()
         windowManager.reset()
 
-        // xdg toplevel with a native-Command app-id resolves to native. This is the
-        // case the Zig side could not see — the app-id lives here — so these clients
-        // were previously always translated.
+        // xdg toplevel with a native-Command app-id resolves to native.
         let kitty = windowManager.xdgCreated(xdgToplevelID: XdgToplevelID(1))
         server.window(id: kitty)?.appId = "kitty"
         #expect(windowManager.nativeCommandPolicy(windowID: kitty) == true)

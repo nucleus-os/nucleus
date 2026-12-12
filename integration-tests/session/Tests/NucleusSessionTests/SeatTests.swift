@@ -130,8 +130,16 @@ extension SessionTests {
         /// output shows sRGB as it is or its primary plane converts; on a
         /// display that needs the final pass, the decision names the
         /// conversion instead.
-        @Test func aFullscreenKittyScansOutDirectly() async throws {
-            try await TestSession.run { session in
+        /// At 1.75 a 3840×2160 display is 2194.3 points wide: the window is
+        /// 2195 points, its buffer a pixel past the mode, which the plane
+        /// crops.
+        @Test(arguments: [1, 1.75])
+        func aFullscreenKittyScansOutDirectly(scale: Double) async throws {
+            let configuration =
+                #"{"outputs": ["#
+                + Self.connectedConnectors().map { #"{"name": "\#($0)", "scale": \#(scale)}"# }
+                .joined(separator: ", ") + "]}"
+            try await TestSession.run(configuration: configuration) { session in
                 let kitty = try Kitty.launch(
                     in: session, title: "seat-scanout", command: Self.busyShell(every: 0.02),
                     options: Self.everyFrame, startAs: "fullscreen", debugRendering: true)
@@ -159,7 +167,7 @@ extension SessionTests {
                 }
                 #expect(
                     scanning,
-                    "\(output) composed kitty's frames instead of scanning them out: \(String(describing: frames))\n\(Self.scanoutLines(session.log))\nkitty's graphics libraries: \(Self.graphicsLibraries(of: kitty.processID))\n\(kitty.report)"
+                    "\(output) composed kitty's frames instead of scanning them out at \(scale): \(String(describing: frames))\n\(Self.scanoutLines(session.log))\nkitty's graphics libraries: \(Self.graphicsLibraries(of: kitty.processID))\n\(kitty.report)"
                 )
             }
         }

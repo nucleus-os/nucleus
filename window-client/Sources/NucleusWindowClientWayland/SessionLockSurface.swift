@@ -18,6 +18,9 @@ package import WaylandClientDispatch
     package let wlSurface: WaylandProxy<WlSurfaceClient>
     package let lockSurface: WaylandProxy<ExtSessionLockSurfaceV1Client>
     package let output: NucleusDesktopOutput
+    /// The scale the lock screen renders at and the logical size its buffer
+    /// shows at. A scale change delivers the last configure again.
+    package let scale: NucleusDesktopSurfaceScale
 
     /// The size the compositor requires this surface to be. Authoritative: a
     /// lock surface does not get to pick its own size.
@@ -48,9 +51,16 @@ package import WaylandClientDispatch
         self.lockSurface = lockSurface
         self.output = output
         do {
+            scale = try NucleusDesktopSurfaceScale(
+                client: client, surface: surface,
+                integerScale: { [weak output] in output?.scale ?? 1 })
             try lockSurface.installListener(self)
         } catch {
             return nil
+        }
+        scale.onChange = { [weak self] _ in
+            guard let self, hasConfigure else { return }
+            onConfigure?(configuredWidth, configuredHeight)
         }
         // No commit here: unlike layer-shell, the compositor sends the first
         // configure unprompted, and committing a bufferless surface first is
@@ -60,6 +70,7 @@ package import WaylandClientDispatch
     /// Destroy the lock role now. Releasing the lock surface does the same;
     /// the Wayland surface is destroyed with its last owner.
     package func destroy() {
+        scale.destroy()
         try? lockSurface.destroy()
     }
 }

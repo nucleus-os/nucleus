@@ -6,7 +6,7 @@
 // modifiers. It also covers keyboard_shortcuts_inhibit going active/inactive with
 // keyboard focus and the already_inhibited protocol error.
 //
-// The seat send methods are normally called by the Zig focus/grab mechanism; here
+// The seat send methods are normally called by the focus/grab mechanism; here
 // the fixture calls them in-process (like the surface fixture drives present()),
 // then asserts the wire bytes libwayland flushed back.
 

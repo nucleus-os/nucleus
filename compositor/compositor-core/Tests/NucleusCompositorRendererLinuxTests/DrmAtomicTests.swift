@@ -4,10 +4,10 @@ import Testing
 @testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
 
-// discovery + the `hasRequired` validation gates (mirroring
-// `kms_atomic_props.zig`) and the AtomicRequestBuilder's typed-entry recording +
-// diagnostic dump — all hardware-independent. The fixture's best-effort real
-// `drmModeAtomicReq` alloc + test-commit (which asserted nothing) is dropped.
+// Property discovery + the `hasRequired` validation gates and the
+// AtomicRequestBuilder's typed-entry recording + diagnostic dump — all
+// hardware-independent. The fixture's best-effort real `drmModeAtomicReq` alloc
+// + test-commit (which asserted nothing) is dropped.
 @Suite struct DrmAtomicTests {
     static func e(_ id: UInt32, _ name: String, value: UInt64 = 0) -> DrmPropertyEntry {
         DrmPropertyEntry(id: id, value: value, name: name)

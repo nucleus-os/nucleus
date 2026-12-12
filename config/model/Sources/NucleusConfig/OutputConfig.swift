@@ -61,7 +61,8 @@ public struct OutputConfig: Codable, Equatable, Sendable {
     /// without `custom`, leaves the output at its preferred mode, and
     /// `nucleus msg outputs` reports why.
     public var mode: OutputMode?
-    /// Fractional scale. Absent means the session default.
+    /// Fractional scale, from 0.25 to 8, applied in steps of 1/120, the unit
+    /// clients receive it in. Absent means the session default.
     public var scale: Double?
     /// Logical position. Absent means automatic placement, which is a real
     /// choice rather than a missing value, so it stays optional after

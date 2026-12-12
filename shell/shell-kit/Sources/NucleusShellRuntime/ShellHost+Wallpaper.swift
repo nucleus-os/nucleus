@@ -120,7 +120,7 @@ extension ShellHost {
                 y: Double(output.logicalY)),
             logicalWidth: logicalWidth,
             logicalHeight: logicalHeight,
-            scale: Double(max(1, output.scale)))
+            surfaceScale: record.layerSurface.scale)
         if !configured {
             Self.log.error(
                 "shell: failed to configure wallpaper on output \(outputID)")

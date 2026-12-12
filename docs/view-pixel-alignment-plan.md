@@ -110,6 +110,8 @@ configure at 1 through 2.
 
 ## Phase 3 — The shell at fractional scales
 
+Status: complete.
+
 The window client carries the output's fractional scale, not the integer
 one. The shell's bar, wallpaper, notifications, feedback, and lock surfaces
 use `wp_fractional_scale_v1` and a viewport, render at
@@ -121,7 +123,18 @@ Gate: at 1.25, 1.5, and 1.75 each shell surface's committed buffer is
 size, and composes pixel for pixel; changing the output's scale at runtime
 redraws every shell surface at the new scale.
 
+Achieved: `NucleusDesktopSurfaceScale` gives each window, layer, and lock
+surface its preferred fractional scale and a viewport, falling back to the
+integer scale where the compositor offers neither, and a scale change
+re-delivers the surface's configure so it redraws. The shell's registry
+renders each surface at its own scale. A layer or lock surface receives its
+output's scale before its first configure. A top panel at 1.25, 1.5, 1.75,
+and 2 composes pixel for pixel (`FractionalScaleAlignmentTests`); before,
+it was rendered at the integer scale and resampled, blending every pixel.
+
 ## Phase 4 — Output geometry with one rule
+
+Status: complete.
 
 - **One scale everywhere.** Every entry point (configuration, output
   management, and the session configuration) quantizes an output's scale to
@@ -138,19 +151,31 @@ redraws every shell surface at the new scale.
   maximize, touch mapping) is the output's logical size rounded up, so a
   fullscreen or maximized window covers the whole output; the renderer
   crops the overhang, under one point.
-- **Tiles meet on a pixel edge.** A tile's split point is the output's
-  pixel midpoint converted to logical points, so adjacent tiles meet
-  exactly; centering uses one rule, whole points.
-- **Direct scanout accepts the overhang.** A fullscreen buffer up to one
-  output pixel larger than the mode scans out with a cropped source
-  rectangle.
+- **Tiles meet on one edge.** Windows are sized in whole points, so a
+  tile's split point is a whole point of the output's rounded-up extent:
+  the first tile ends where the second begins, the last reaches the
+  output's edge, and the renderer puts the shared edge on one output pixel.
+  Centering uses one rule, whole points.
+- **Direct scanout accepts the overhang.** A fullscreen window is the
+  output's whole-point size, and its buffer, up to that size at the scale,
+  scans out with the plane's source rectangle at the mode, cropping the
+  overhang.
 
-Gate: at 1.5 on a 2560×1440 output, a fullscreen and a maximized client
-cover every output pixel; a fullscreen checkerboard scans out directly on
-the GPU lane; tiles meet with no gap or overlap; a second output placed
-automatically and through output management sits at the same whole-point
-position, and the pointer crosses between them; a scale of 1.33 composes at
-exactly 160/120.
+Gate: at 1.5 on a 2560×1440 output, tiles meet at one point and one pixel
+and a maximized client covers the output to its last column (GPU lane); a
+fullscreen kitty fills every row and column of a vkms output at 1.5 (KMS
+tier) and scans out directly at 1.75 on a 3840×2160 display, a pixel past
+the mode (seat tier; vkms never scans a client buffer out); a second output
+beside one at 1.5 is placed at the whole point output management reports,
+and a window drags across onto it; a scale of 1.33 composes at exactly
+160/120 and configuration rejects a scale outside 0.25 to 8.
+
+Achieved: the scale is quantized where an output's state is made, every
+size a client or tool reads rounds up through one `wholePointSize`,
+automatic placement rounds up, and a sub-point overhang no longer puts a
+surface on the next output. Before, maximize rounded down to 1706 points,
+tiles left a third of a point between them, and a fullscreen window at 1.75
+never scanned out.
 
 ## Phase 5 — Painted layers at the exact scale
 

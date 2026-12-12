@@ -36,6 +36,12 @@ extension OutputConfig {
                         keyPath: path + ["mode", "refresh"]))
             }
         }
+        if let scale, !(scale.isFinite && (0.25...8).contains(scale)) {
+            issues.append(
+                ConfigValidationIssue(
+                    severity: .error, message: "must be between 0.25 and 8",
+                    keyPath: path + ["scale"]))
+        }
         // The compositor resolves no working directory or home: a profile is
         // where an absolute path says it is.
         if let colorProfile, !colorProfile.hasPrefix("/") {

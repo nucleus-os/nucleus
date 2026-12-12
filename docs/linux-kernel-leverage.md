@@ -76,13 +76,12 @@ Tier-1 because the architectural leverage is structural, not just a feature togg
 **Why it matters for nucleus:**
 - Wayland socket reads are the highest-volume I/O in the compositor on a busy session. Pbuf ring eliminates the per-recv buffer allocation/registration shape.
 - Multishot recv reduces SQE submission churn — a single SQE handles many recvmsg completions until the ring drains.
-- Integration point: the in-tree pure-Zig Wayland server (`src/wayland/`) keeps the compositor io_uring-shaped, so provided-buffer receive support slots into that Wayland socket read path directly.
 
 **Caveats:**
 - Requires careful buffer-group sizing: undersized buffers cause `-ENOBUFS`, oversized waste pinned memory. Tune per-Wayland-client based on observed message rates.
 - Works only for recv-shape ops; doesn't help send/page-flip/timer/DRM event paths.
 
-**Action:** wire into the Wayland socket read path next time that path is touched. Not urgent on its own.
+**Action:** none while libwayland-server reads the client sockets: the reactor watches only its aggregate event-loop descriptor. Applies if Nucleus adopts a Wayland server that reads its own sockets.
 
 ---
 
@@ -96,10 +95,9 @@ Tier-1 because the architectural leverage is structural, not just a feature togg
 - Particularly useful for the eventual scx integration — the BPF scheduler can observe futex-via-uring waits as ring waits, simplifying the policy.
 
 **Caveats:**
-- `std.Io.Mutex` and `std.Io.Event` (Zig 0.16 names) are not yet io_uring-backed in Zig std. Adopting requires either a Nucleus-internal primitive or upstream work.
-- The compositor's substrate is committed to io_uring (not `std.Io`); an io_uring-backed sync primitive should integrate with the active compositor ring directly when there is a concrete cross-thread path that needs it.
+- The compositor's substrate is committed to io_uring; an io_uring-backed sync primitive should integrate with the active compositor ring directly when there is a concrete cross-thread path that needs it.
 
-**Action:** open issue. Wire when there's a concrete cross-thread sync path being added or refactored; do not make it a dependency of the pure-Zig Wayland server/client work.
+**Action:** open issue. Wire when there's a concrete cross-thread sync path being added or refactored.
 
 ---
 
@@ -203,7 +201,7 @@ Ranked by leverage:
 3. **`mseal` for Hermes JIT regions.** Small change, real defense-in-depth. Implement when the RN-on-Nucleus integration (`react-native-nucleus`) ships in standalone apps.
 4. **`pidfd_*` from day one of the standalone-app process model.** No reason to start with legacy pids.
 5. **`IORING_OP_FUTEX_WAIT/WAKE` adoption** for cross-thread sync paths as they're added/refactored. Don't retrofit existing code.
-6. **`IORING_REGISTER_PBUF_RING` for Wayland socket reads** when that path is next touched.
+6. **`IORING_REGISTER_PBUF_RING` for Wayland socket reads** if Nucleus adopts a Wayland server that reads its own sockets.
 7. **Async atomic page flip + tearing flag** when a game-mode / fullscreen-low-latency consumer materializes.
 
 Items 1 and 2 are the high-leverage picks. Everything else is incremental.

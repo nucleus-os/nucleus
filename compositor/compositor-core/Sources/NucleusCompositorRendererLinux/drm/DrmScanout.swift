@@ -235,15 +235,20 @@ func evaluateDirectScanout(
     if !candidate.layoutFillsOutput { return .blocked(.layoutRectMismatch) }
     if !candidate.restsAtOutputOrigin { return .blocked(.surfaceOriginMismatch) }
 
-    if !approxEqual(Double(surface.currentWidth), candidate.outputLogicalWidth)
-        || !approxEqual(Double(surface.currentHeight), candidate.outputLogicalHeight)
+    if surface.currentWidth != candidate.wholePointWidth
+        || surface.currentHeight != candidate.wholePointHeight
     {
         return .blocked(.surfaceSizeMismatch)
     }
 
     guard let attrs = surface.dmabuf else { return .blocked(.missingDmabuf) }
 
-    if attrs.width != candidate.outputWidth || attrs.height != candidate.outputHeight {
+    // At a scale whose logical size is fractional, a client covering the
+    // output's whole points renders past its last pixel; the plane's source
+    // rectangle is the mode's size, so it crops that overhang.
+    if !candidate.bufferWidths.contains(attrs.width)
+        || !candidate.bufferHeights.contains(attrs.height)
+    {
         return .blocked(.surfaceSizeMismatch)
     }
 
@@ -317,12 +322,34 @@ enum ScanoutEligibility: Sendable, Equatable {
 }
 
 extension FullscreenCandidate {
+    /// The output's logical width in the whole points a fullscreen window
+    /// is configured to: rounded up.
+    var wholePointWidth: UInt32 { UInt32(max(1, outputLogicalWidth.rounded(.up))) }
+    var wholePointHeight: UInt32 { UInt32(max(1, outputLogicalHeight.rounded(.up))) }
+
+    /// The buffer widths a fullscreen client renders at the output's scale:
+    /// the mode's width, up to its whole-point width at that scale.
+    var bufferWidths: ClosedRange<UInt32> {
+        Self.bufferExtents(outputWidth, logical: outputLogicalWidth, whole: wholePointWidth)
+    }
+    var bufferHeights: ClosedRange<UInt32> {
+        Self.bufferExtents(outputHeight, logical: outputLogicalHeight, whole: wholePointHeight)
+    }
+
+    private static func bufferExtents(
+        _ pixels: UInt32, logical: Double, whole: UInt32
+    ) -> ClosedRange<UInt32> {
+        guard logical > 0 else { return pixels...pixels }
+        let scale = Double(pixels) / logical
+        return pixels...max(pixels, UInt32((Double(whole) * scale).rounded()))
+    }
+
     /// Whether the window's laid-out frame is the output's.
     var layoutFillsOutput: Bool {
         approxEqual(layoutX, outputLogicalX)
             && approxEqual(layoutY, outputLogicalY)
-            && approxEqual(Double(layoutWidth), outputLogicalWidth)
-            && approxEqual(Double(layoutHeight), outputLogicalHeight)
+            && layoutWidth == wholePointWidth
+            && layoutHeight == wholePointHeight
     }
 
     /// Whether the window is drawn where it is laid out, not mid-motion.

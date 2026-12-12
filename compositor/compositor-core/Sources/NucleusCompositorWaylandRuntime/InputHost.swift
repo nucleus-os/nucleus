@@ -254,8 +254,8 @@ final class InputHost {
             let touchSpace = server.layout.displays.first.map {
                 TouchCoordinateSpace(
                     x: $0.logicalRect.x, y: $0.logicalRect.y,
-                    width: UInt32(max(1, $0.logicalRect.width.rounded())),
-                    height: UInt32(max(1, $0.logicalRect.height.rounded())))
+                    width: $0.state.wholePointSize.width,
+                    height: $0.state.wholePointSize.height)
             }
             let batch = unsafe InputEventNormalize.translate(
                 event, snapshot: snapshot, scale: scale, touchSpace: touchSpace)

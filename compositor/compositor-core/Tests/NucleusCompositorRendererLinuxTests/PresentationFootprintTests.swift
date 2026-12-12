@@ -3,9 +3,9 @@ import Testing
 
 @testable import NucleusRenderer
 
-// footprint port — outward-rounded physical damage, shadow visual-outset
+// Presentation footprint — outward-rounded physical damage, shadow visual-outset
 // inflation, clip trimming, the plan-rect projection, and the stable model-rect
-// mapping. Mirrors the Zig PresentationFootprint tests. Hardware-independent.
+// mapping. Hardware-independent.
 @Suite struct PresentationFootprintTests {
     static func approxD(_ a: Double, _ b: Double, _ eps: Double = 1e-4) -> Bool {
         abs(a - b) <= eps

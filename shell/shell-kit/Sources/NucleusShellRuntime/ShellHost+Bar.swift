@@ -153,7 +153,6 @@ extension ShellHost {
                 ? width
                 : UInt32(max(1, output.logicalWidth)))
         let logicalHeight = Double(height != 0 ? height : barHeight)
-        let scale = Double(max(1, output.scale))
         record.product.barView.thickness = logicalHeight
         let configured = surfaceRegistry.configure(
             surfaceID: record.surfaceID,
@@ -162,7 +161,7 @@ extension ShellHost {
                 y: Double(output.logicalY)),
             logicalWidth: logicalWidth,
             logicalHeight: logicalHeight,
-            scale: scale)
+            surfaceScale: record.layerSurface.scale)
         if !configured {
             Self.log.error("shell: failed to configure native bar on output \(outputID)")
         } else {

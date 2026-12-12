@@ -144,6 +144,198 @@ struct FractionalScaleAlignmentTests {
         }
     }
 
+    /// A shell panel, a layer surface along the output's top edge, renders
+    /// at the output's fractional scale and shows pixel for pixel.
+    @Test(arguments: [1.25, 1.5, 1.75, 2])
+    func gpuDRM_aLayerSurfaceRendersAtTheOutputsScale(scale: Double) throws {
+        let node = try requireRenderNode()
+        let fixture = try #require(
+            WaylandRouterTestFixture(
+                renderNode: node,
+                outputs: [
+                    VirtualOutputBackend.Output(
+                        id: Self.outputID, name: "DP-1", pixelWidth: 2560, pixelHeight: 1440)
+                ],
+                configuredOutputs: [OutputConfig(name: "DP-1", scale: scale)]))
+        let client = try ShmClient(fixture: fixture, title: "panel-host")
+        defer { client.close(fixture: fixture) }
+        let output = try #require(client.connection.outputs.values.first)
+        let panel = try #require(
+            NucleusDesktopLayerSurface(
+                client: client.connection,
+                config: NucleusDesktopLayerSurfaceConfiguration(
+                    layer: .top, anchor: [.top, .left, .right], width: 0, height: 40,
+                    exclusiveZone: 40, namespace: "checkerboard-panel"),
+                output: output))
+        defer { panel.destroy() }
+        let latest = Latest()
+        panel.onConfigure = { width, height in latest.size = (Int32(width), Int32(height)) }
+        client.pump(fixture, until: { latest.size != nil && panel.scale.preferred != nil })
+        #expect(panel.scale.preferred == scale, "the panel's preferred scale")
+        let size = try #require(latest.size)
+        let width = Int32((Double(size.width) * panel.scale.scale).rounded())
+        let height = Int32((Double(size.height) * panel.scale.scale).rounded())
+        try client.present(
+            on: panel.wlSurface, width: width, height: height,
+            showAtLogicalSize: {
+                try panel.scale.setLogicalSize(width: size.width, height: size.height)
+            },
+            pixel: { x, y in (x + y) % 2 == 0 ? Self.black : Self.white })
+        let end = fixture.nowNs + 500_000_000
+        while fixture.nowNs < end {
+            client.pump(fixture)
+            if !fixture.presentFrame() {
+                fixture.run(untilNanoseconds: min(end, fixture.nowNs + 16_000_000))
+            }
+        }
+        let capture = try #require(fixture.capture(outputID: Self.outputID))
+        expectCheckerboard(
+            capture, left: 16, top: 8, right: Int(width) - 16, bottom: Int(height) - 8,
+            label: "panel at \(scale)")
+    }
+
+    /// A window that answers each configure with a checkerboard at the
+    /// size asked for, rendered at its preferred scale.
+    @MainActor private final class Checkerboard {
+        let client: ShmClient
+        private let latest = Latest()
+        private var answered: (width: Int32, height: Int32, scale: Double)?
+
+        init(_ fixture: WaylandRouterTestFixture, title: String) throws {
+            client = try ShmClient(fixture: fixture, title: title)
+            client.window.onEvent = { [latest] event in
+                switch event {
+                case .configured(let width, let height, _): latest.size = (width, height)
+                case .preferredScale(let value): latest.scale = value
+                case .closeRequested: break
+                }
+            }
+            client.pump(fixture, until: { [latest] in latest.size != nil })
+        }
+
+        func answer() throws {
+            let size = try #require(latest.size)
+            // A zero size leaves the size to the client, which keeps its own.
+            let logical = (
+                width: size.width > 0 ? size.width : answered?.width ?? 401,
+                height: size.height > 0 ? size.height : answered?.height ?? 301
+            )
+            let scale = latest.scale ?? 1
+            if let answered, answered.width == logical.width,
+                answered.height == logical.height, answered.scale == scale
+            {
+                return
+            }
+            answered = (logical.width, logical.height, scale)
+            try client.present(
+                width: Int32((Double(logical.width) * scale).rounded()),
+                height: Int32((Double(logical.height) * scale).rounded()),
+                logicalWidth: logical.width, logicalHeight: logical.height,
+                pixel: { x, y in
+                    (x + y) % 2 == 0
+                        ? FractionalScaleAlignmentTests.black : FractionalScaleAlignmentTests.white
+                })
+        }
+    }
+
+    /// Run until every window has answered its configures and the output
+    /// has settled.
+    private func settle(_ fixture: WaylandRouterTestFixture, _ windows: [Checkerboard]) throws {
+        let end = fixture.nowNs + 1_500_000_000
+        while fixture.nowNs < end {
+            for window in windows {
+                window.client.pump(fixture)
+                try window.answer()
+            }
+            if !fixture.presentFrame() {
+                fixture.run(untilNanoseconds: min(end, fixture.nowNs + 16_000_000))
+            }
+        }
+        for _ in 0..<4 {
+            for window in windows {
+                window.client.pump(fixture)
+                try window.answer()
+            }
+            fixture.presentFrame()
+        }
+    }
+
+    /// At 1.5 on a 2560×1440 output, whose logical size is 1706⅔×960, a
+    /// maximized window covers the output to its last pixel, and two tiles
+    /// meet on one output pixel with nothing between them.
+    @Test func gpuDRM_windowsCoverAndTileAFractionalOutputWithoutGaps() throws {
+        let scale = 1.5
+        let node = try requireRenderNode()
+        let fixture = try #require(
+            WaylandRouterTestFixture(
+                renderNode: node,
+                outputs: [
+                    VirtualOutputBackend.Output(
+                        id: Self.outputID, name: "DP-1", pixelWidth: 2560, pixelHeight: 1440)
+                ],
+                configuredOutputs: [OutputConfig(name: "DP-1", scale: scale)]))
+        let first = try Checkerboard(fixture, title: "first")
+        defer { first.client.close(fixture: fixture) }
+        try settle(fixture, [first])
+        fixture.desktop.wayland.executeDeferredAction(
+            kind: Self.tileAction, value: Tile.left.rawValue)
+        try settle(fixture, [first])
+        let second = try Checkerboard(fixture, title: "second")
+        defer { second.client.close(fixture: fixture) }
+        try settle(fixture, [first, second])
+        fixture.desktop.wayland.executeDeferredAction(
+            kind: Self.tileAction, value: Tile.right.rawValue)
+        try settle(fixture, [first, second])
+        let left = try content(of: "first", fixture)
+        let right = try content(of: "second", fixture)
+        #expect(
+            left.x + Double(left.width) == right.x,
+            "the tiles meet at one point: \(left) and \(right)")
+        #expect(
+            right.x + Double(right.width) >= 2560 / scale,
+            "the right tile reaches the output's edge: \(right)")
+        let seam = Int((right.x * scale).rounded())
+        let tiled = try #require(fixture.capture(outputID: Self.outputID))
+        let top = Int((max(left.y, right.y) * scale).rounded(.up)) + 16
+        // Across the seam the checkerboard alternates without a break: the
+        // left tile's last pixel, under its hairline border, and the right
+        // tile's first. A gap would show something else between them.
+        var gaps: [Int] = []
+        for y in stride(from: top, to: 1440 - 16, by: 37) {
+            let tones = ((seam - 4)...(seam + 3)).map { tone(tiled, x: $0, y: y) }
+            let alternates = zip(tones, tones.dropFirst()).allSatisfy { pair in
+                guard let a = pair.0, let b = pair.1 else { return false }
+                return a != b
+            }
+            if !alternates { gaps.append(y) }
+        }
+        #expect(
+            gaps.isEmpty,
+            "rows with something between the tiles at pixel \(seam): \(gaps.prefix(8)); row \(gaps.first ?? 0): \(((seam - 4)...(seam + 3)).map { pixel(tiled, x: $0, y: gaps.first ?? 0) })"
+        )
+
+        // The focused window, maximized, reaches the output's last column;
+        // its rounded corners are left out.
+        fixture.desktop.wayland.executeDeferredAction(kind: Self.tileAction, value: 9)
+        try settle(fixture, [first, second])
+        let maximized = try content(of: "second", fixture)
+        #expect(
+            maximized.width == 1707,
+            "a maximized window is the output's width rounded up: \(maximized)")
+        let capture = try #require(fixture.capture(outputID: Self.outputID))
+        expectCheckerboard(
+            capture, left: 16, top: Int((Double(maximized.y) * scale).rounded(.up)) + 16,
+            right: 2560, bottom: 1440 - 16, label: "maximized, content \(maximized)")
+    }
+
+    private func content(
+        of title: String, _ fixture: WaylandRouterTestFixture
+    ) throws -> WindowRect {
+        let window = try #require(
+            fixture.desktop.server.windows.windows.first { $0.title == title })
+        return window.contentRect(forFrameRect: window.frame)
+    }
+
     /// The window's content, inset from its edges and rounded corners, holds
     /// only black and white output pixels, alternating in both directions.
     private func expectCheckerboard(
@@ -156,11 +348,22 @@ struct FractionalScaleAlignmentTests {
         let inset = 16
         let x = Double(content.x)
         let y = Double(content.y)
-        let left = Int((x * scale).rounded(.up)) + inset
-        let top = Int((y * scale).rounded(.up)) + inset
-        let right = Int(((x + Double(content.width)) * scale).rounded(.down)) - inset
-        let bottom = Int(((y + Double(content.height)) * scale).rounded(.down)) - inset
-        #expect(right > left + 8 && bottom > top + 8, "\(placement): content \(content)")
+        expectCheckerboard(
+            capture,
+            left: Int((x * scale).rounded(.up)) + inset,
+            top: Int((y * scale).rounded(.up)) + inset,
+            right: Int(((x + Double(content.width)) * scale).rounded(.down)) - inset,
+            bottom: Int(((y + Double(content.height)) * scale).rounded(.down)) - inset,
+            label: "\(placement) at \(scale), content \(content)")
+    }
+
+    /// The output pixels from `left` to `right` and `top` to `bottom` are
+    /// only black and white, alternating in both directions.
+    private func expectCheckerboard(
+        _ capture: RenderCorePixelCapture, left: Int, top: Int, right: Int, bottom: Int,
+        label: String
+    ) {
+        #expect(right > left + 8 && bottom > top + 8, "\(label): region too small")
         guard right > left + 8, bottom > top + 8 else { return }
         var blended = 0
         var broken = 0
@@ -182,7 +385,7 @@ struct FractionalScaleAlignmentTests {
         }
         #expect(
             blended == 0 && broken == 0,
-            "\(placement) at \(scale): \(blended) blended and \(broken) repeated pixels in the content at \(content); first at \(firstFault ?? "-")"
+            "\(label): \(blended) blended and \(broken) repeated pixels; first at \(firstFault ?? "-")"
         )
     }
 
@@ -194,6 +397,16 @@ struct FractionalScaleAlignmentTests {
         let channels = value[0..<3]
         if channels.allSatisfy({ $0 <= 8 }) { return false }
         if channels.allSatisfy({ $0 >= 247 }) { return true }
+        return nil
+    }
+
+    /// Like `level`, but a white the window's translucent hairline border
+    /// darkens still counts as white.
+    private func tone(_ capture: RenderCorePixelCapture, x: Int, y: Int) -> Bool? {
+        let value = pixel(capture, x: x, y: y)
+        guard value.count == 4, value[0] == value[1], value[1] == value[2] else { return nil }
+        if value[0] <= 8 { return false }
+        if value[0] >= 160 { return true }
         return nil
     }
 

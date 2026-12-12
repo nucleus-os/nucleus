@@ -72,10 +72,27 @@ package struct OutputState: Sendable, Equatable {
         self.color = color
         self.logicalX = logicalX
         self.logicalY = logicalY
-        self.fractionalScale = max(0.01, fractionalScale)
+        self.fractionalScale = Self.quantizedScale(fractionalScale)
         self.adaptiveSyncCapable = adaptiveSyncCapable
         self.adaptiveSync = adaptiveSync && adaptiveSyncCapable
         self.enabled = enabled
+    }
+
+    /// `scale` in the fractional-scale protocol's 1/120 steps, within 0.25
+    /// to 8: the scale clients are told, and so the one the renderer
+    /// composes at, or every surface would be resampled.
+    package static func quantizedScale(_ scale: Double) -> Double {
+        guard scale.isFinite else { return 1 }
+        return (min(8, max(0.25, scale)) * 120).rounded() / 120
+    }
+
+    /// The output's logical size in the whole points clients and tools read:
+    /// rounded up, so a surface of this size covers every output pixel.
+    package var wholePointSize: (width: UInt32, height: UInt32) {
+        let rect = logicalRect
+        return (
+            UInt32(max(1, rect.width.rounded(.up))), UInt32(max(1, rect.height.rounded(.up)))
+        )
     }
 
     /// The integer scale `wl_output.scale` and `preferred_buffer_scale`

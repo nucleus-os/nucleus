@@ -4,10 +4,10 @@ import Testing
 @testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
 
-// matching the Zig `mode_introspection.zig` implements (find id / value by name,
-// 0/nil on miss) against synthetic property entries — hardware-independent. The
-// fixture's best-effort real `drmMode*` owner + property enumeration (which
-// asserted nothing on a host with no KMS master) is dropped.
+// Property name matching (find id / value by name, 0/nil on miss) against
+// synthetic property entries — hardware-independent. The fixture's best-effort
+// real `drmMode*` owner + property enumeration (which asserted nothing on a
+// host with no KMS master) is dropped.
 @Suite struct DrmResourcesTests {
     static func entry(_ id: UInt32, _ value: UInt64, _ name: String) -> DrmPropertyEntry {
         DrmPropertyEntry(id: id, value: value, name: name)
@@ -25,7 +25,7 @@ import Testing
 
         // find id by name (present) → the matching id.
         #expect(DrmProperties.findId(in: entries, name: "MODE_ID") == 32, "find-id-present")
-        // find id by name (absent) → 0 (the Zig "missing" sentinel).
+        // find id by name (absent) → 0 (the "missing" sentinel).
         #expect(DrmProperties.findId(in: entries, name: "CTM") == 0, "find-id-absent-zero")
         // find value by name (present) → the value.
         #expect(

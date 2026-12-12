@@ -265,33 +265,43 @@ extension WindowManager {
                 rect: WindowRect(
                     x: output.x,
                     y: output.y,
-                    width: UInt32(max(1, output.width.rounded(.down))),
-                    height: UInt32(max(1, output.height.rounded(.down)))
+                    width: UInt32(max(1, output.width.rounded(.up))),
+                    height: UInt32(max(1, output.height.rounded(.up)))
                 ),
                 edges: tileEdges(left: true, right: true, top: true, bottom: true)
             )
         }
 
-        let halfWidth = output.width / 2.0
-        let halfHeight = output.height / 2.0
+        // Windows are sized in whole points, and the output's extent rounds
+        // up like a maximized window's, so the split is a whole point: the
+        // first tile ends exactly where the second begins, and the renderer
+        // puts that edge on one output pixel.
+        let width = output.width.rounded(.up)
+        let height = output.height.rounded(.up)
+        let splitX = (width / 2).rounded(.down)
+        let splitY = (height / 2).rounded(.down)
+        let left = (x: output.x, width: splitX)
+        let right = (x: output.x + splitX, width: width - splitX)
+        let top = (y: output.y, height: splitY)
+        let bottom = (y: output.y + splitY, height: height - splitY)
         let region: (x: Double, y: Double, width: Double, height: Double)
         switch command {
         case .left:
-            region = (output.x, output.y, halfWidth, output.height)
+            region = (left.x, output.y, left.width, height)
         case .right:
-            region = (output.x + halfWidth, output.y, halfWidth, output.height)
+            region = (right.x, output.y, right.width, height)
         case .top:
-            region = (output.x, output.y, output.width, halfHeight)
+            region = (output.x, top.y, width, top.height)
         case .bottom:
-            region = (output.x, output.y + halfHeight, output.width, halfHeight)
+            region = (output.x, bottom.y, width, bottom.height)
         case .topLeft:
-            region = (output.x, output.y, halfWidth, halfHeight)
+            region = (left.x, top.y, left.width, top.height)
         case .topRight:
-            region = (output.x + halfWidth, output.y, halfWidth, halfHeight)
+            region = (right.x, top.y, right.width, top.height)
         case .bottomLeft:
-            region = (output.x, output.y + halfHeight, halfWidth, halfHeight)
+            region = (left.x, bottom.y, left.width, bottom.height)
         case .bottomRight:
-            region = (output.x + halfWidth, output.y + halfHeight, halfWidth, halfHeight)
+            region = (right.x, bottom.y, right.width, bottom.height)
         case .maximize:
             preconditionFailure("maximize handled before region switch")
         }

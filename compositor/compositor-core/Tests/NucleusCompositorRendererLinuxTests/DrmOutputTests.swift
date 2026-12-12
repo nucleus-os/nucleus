@@ -71,8 +71,8 @@ import Testing
             "assemble-color-pipeline")
         let colorRangeCount = builder.entries.filter { $0.label == "plane.COLOR_RANGE" }.count
         #expect(colorRangeCount == 1, "assemble-color-range-once")
-        // VRR_ENABLED is added (value 0) whenever the prop exists — matching the
-        // Zig, which writes the requested state regardless of capability.
+        // VRR_ENABLED is added (value 0) whenever the prop exists: the
+        // requested state is written regardless of capability.
         #expect(value("crtc.VRR_ENABLED") == 0, "assemble-vrr-disabled-value")
     }
 

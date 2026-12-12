@@ -176,8 +176,9 @@ only thread that mutates it or submits its GPU work. The scene provides:
 
 - entities as integer handles, with their data in an archetype ECS whose
   component columns are `UniqueArray`s of `BitwiseCopyable` component values,
-  accessed through `borrow` and `mutate` accessors and `Ref`/`MutableRef`; the
-  ECS is internal to the engine, which Swift reaches through the engine's API
+  read through `borrow` accessors and `Ref` and mutated through functions
+  returning `MutableRef`, because Swift 6.4 rejects a `mutate` accessor over
+  an element of a `UniqueArray`; the ECS is internal to the engine, which Swift reaches through the engine's API
   and JavaScript through the objects of the
   [engine scripting plan](nucleus-engine-scripting-plan.md);
 - a transform hierarchy, model instances, cameras, and lights;

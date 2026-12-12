@@ -3,8 +3,8 @@ import Testing
 @testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
 
-// machines (VRR, recovery backoff, telemetry) against the behavior of the Zig
-// VrrState / RecoveryState / FrameTelemetry. Fully hardware-independent.
+// The output policy state machines: VrrState, RecoveryState (backoff), and
+// FrameTelemetry. Fully hardware-independent.
 @Suite struct DrmOutputPolicyTests {
     @Test func vrr() {
         #expect(VrrState(capable: false).policy == .disabled, "vrr-incapable-disabled")

@@ -3,10 +3,8 @@
 // on the display; no libwayland-client is linked), builds raw request wire bytes,
 // pumps the server's event loop, and decodes the events the server flushes back.
 //
-// Fixtures built on this assert OBSERVABLE protocol behaviour at the wire level —
-// independent of whether the server is the pure-Zig implementation or the
-// libwayland-backed Swift router — so the same fixture gates the swap on both
-// sides.
+// Fixtures built on this assert OBSERVABLE protocol behaviour at the wire level,
+// independent of how the server is implemented.
 
 import Glibc
 import WaylandProtocolTypes

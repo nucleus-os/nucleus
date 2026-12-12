@@ -340,8 +340,8 @@ package final class Spaces {
         WindowRect(
             x: output.logicalRect.x,
             y: output.logicalRect.y,
-            width: UInt32(max(1, output.logicalRect.width.rounded(.up))),
-            height: UInt32(max(1, output.logicalRect.height.rounded(.up)))
+            width: output.state.wholePointSize.width,
+            height: output.state.wholePointSize.height
         )
     }
 
@@ -360,8 +360,8 @@ package final class Spaces {
         let maxX = max(0, usable.w - Int32(defaultWidth))
         let maxY = max(0, usable.h - Int32(defaultHeight))
         return WindowRect(
-            x: output.logicalRect.x + Double(usable.x) + Double(maxX / 2),
-            y: output.logicalRect.y + Double(usable.y) + Double(maxY / 2),
+            x: output.logicalRect.x + Double(usable.x) + (Double(maxX) / 2).rounded(.down),
+            y: output.logicalRect.y + Double(usable.y) + (Double(maxY) / 2).rounded(.down),
             width: defaultWidth,
             height: defaultHeight
         )

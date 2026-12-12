@@ -505,8 +505,8 @@ import WaylandServerDispatch
 
     /// Give the surface the scale it will be drawn at before it is shown, so
     /// its first buffer is already at that scale: a subsurface or popup takes
-    /// its window's outputs, and a window not yet on any output takes the
-    /// scale of the output its placement will choose.
+    /// its window's outputs, and a window, layer, or lock surface not yet on
+    /// any output takes the scale of the output it will be shown on.
     func adoptOutputsBeforeShown() {
         guard let compositor else { return }
         let root = compositor.rootSurface(of: self)
@@ -514,11 +514,8 @@ import WaylandServerDispatch
             if !root.enteredOutputs.isEmpty { updateEnteredOutputs(root.enteredOutputs) }
             return
         }
-        guard enteredOutputs.isEmpty,
-            let window = compositor.model.server.windows.window(bySurfaceObjectId: objectId),
-            let display = compositor.model.server.spaces.placementOutput(
-                for: window, layout: compositor.model.server.layout, fullscreen: false),
-            let output = compositor.output(id: display.id)
+        guard enteredOutputs.isEmpty, let outputID = outputBeforeShown(compositor),
+            let output = compositor.output(id: outputID)
         else { return }
         advertisePreferredScale(
             bufferScale: Int32(bitPattern: output.state.scale),
@@ -550,6 +547,19 @@ import WaylandServerDispatch
         }
         guard maxScale > 0 else { return }
         advertisePreferredScale(bufferScale: maxScale, fractionalScale: maxFractionalScale)
+    }
+
+    /// The output a surface will be shown on before it is: a layer or lock
+    /// surface's own output, or the output a window's placement will choose.
+    private func outputBeforeShown(_ compositor: WlCompositor) -> UInt64? {
+        if let layer = role as? ZwlrLayerSurface { return layer.outputID }
+        if let lock = role as? ExtSessionLockSurface { return lock.outputID }
+        let server = compositor.model.server
+        guard let window = server.windows.window(bySurfaceObjectId: objectId) else {
+            return nil
+        }
+        return server.spaces.placementOutput(
+            for: window, layout: server.layout, fullscreen: false)?.id
     }
 
     /// Send the preferred buffer and fractional scale where they changed.

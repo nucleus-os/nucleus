@@ -1,15 +1,15 @@
 // Parity fixture for the Swift atom table (XwaylandAtoms.swift). Tests the enum
 // set + names + the forward/reverse table logic — none of which needs a live X
-// server (interning round-trips are exercised at integration). Pins the ported
-// atom set against the Zig source-of-truth count and the load-bearing names.
+// server (interning round-trips are exercised at integration). Pins the
+// atom set's count and the load-bearing names.
 
 import Glibc
 import NucleusCompositorXcbC
 
 @main
 enum XwaylandAtomsFixture {
-    // The exact atom count at the time of the Zig-to-Swift port.
-    // Drift (an atom added/removed on one side) must be a deliberate, matched edit.
+    // The exact atom count. Adding or removing an atom must be a deliberate,
+    // matched edit here.
     static let expectedCount = 77
 
     static func fail(_ msg: String) -> Never {

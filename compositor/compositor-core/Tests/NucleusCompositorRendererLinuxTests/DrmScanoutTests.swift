@@ -3,10 +3,9 @@ import Testing
 @testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
 
-// the compositor block-reason gate (ordering, shell-output gating) and the
+// The compositor block-reason gate (ordering, shell-output gating) and the
 // per-surface eligibility checks (viewport, geometry, dmabuf, opaque format,
-// modifier) — against the behavior of ScanoutPlanner.zig / Scanout.zig. Fully
-// hardware-independent.
+// modifier). Fully hardware-independent.
 @Suite struct DrmScanoutTests {
     static func candidate() -> FullscreenCandidate {
         // A 1920×1080 output at (0,0), scale 1, layout filling it exactly.
