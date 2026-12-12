@@ -239,6 +239,38 @@ directories retain the Swift input manifests, executables and samples.
 These sequential diagnostics exclude the pixel workloads and do not
 qualify the desktop.
 
+### Protocol service with the isolated reader
+
+Run the five non-pixel batches on CPU 2 with the final worker build.
+Use the [backend comparison](#wayland-backend-dispatch-comparison)
+statistic, the median of trial mean dispatch and flush times. Nucleus
+has 60 trials per workload. These are sequential measurements with
+different handler responsibilities. The Rust frontend is a minimal
+protocol harness. Neither wlroots nor Smithay ran a desktop workload.
+
+| Exchange | Swift Nucleus µs | Library Nucleus µs | Minimal pure Rust µs |
+| --- | ---: | ---: | ---: |
+| Sync | 3.18 | 1.17 | 1.15 |
+| Region churn | 51.50 | 35.40 | 20.79 |
+| Input | 7.71 | 2.98 | 1.62 |
+| Descriptors | 9.52 | 2.79 | 2.05 |
+| Registries | 35.32 | 13.03 | 9.47 |
+
+Swift and Rust sent 4,288 registry reply bytes. The earlier library
+server sent 3,776. Keep the registry comparison open until the
+advertisements match. The mapped reader changes pixel imports. These
+batches still need separate work on protocol service.
+
+One initial run observed an empty descriptor reply. A diagnostic rerun
+and the unchanged executable then passed. An additional 983,040 timed
+descriptor exchanges passed. On recurrence, record kernel readiness,
+the scheduler queue and any reply on the next turn before attributing
+the failure. Do not discard the failure or relax the event check.
+The local `.nucleus/wayland-reference/isolated-1` archive preserves the
+failure log in `dispatch` and the passing samples in
+`dispatch-final/results.tar` (SHA-256
+`c2f263e8c0086cc26fe474d1c3173921a20328d4c8c596f896b2d2ea6eba0957`).
+
 ### Full-image SHM reference
 
 After the original seven workloads, run the same socket peer and CPU endpoint

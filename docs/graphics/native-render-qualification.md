@@ -478,6 +478,32 @@ Keep them separate from the instrumented results. The archive
 (SHA-256 `435b14edf14f5a84e14f73a9ecf78a487fda988a52b0994d731473544fde03b7`)
 retains the final run and session logs.
 
+### Scheduling in the unpinned session
+
+Use Perfetto for cross-process attribution. Set the same RTX 4090 test
+render node and run `collider test 'session-kms.*' --trace --filter WaylandDeliveryTests/fullImage --skip WaylandFrameTimingTests`.
+Read the Tracy bridge's Wayland counters beside the kernel scheduler,
+fence and vblank events. The copier appears in scheduler slices without
+opening a second profiler connection. Keep these runs separate from
+untraced timing and throughput comparisons.
+
+The 4K compositor main thread ran on 27 logical CPUs over the session
+and the copier on 12. The 4,598 Wayland service turns had a p99 of
+120 µs and a maximum of 977 µs. Service measures a single scheduler
+turn. The [pinned socket diagnostic](render-benchmarking.md#isolated-shm-import-cost)
+measures several intervals including dispatch and flush. Do not infer
+the need for a CPU affinity policy from that benchmark alone.
+
+Exclude initial attachment and three warmups from the 504 commit-to-pixels
+samples per session. The 500 measured snapshots took 0.156 / 0.374 ms
+at 800 × 600 and 1.882 / 2.631 ms at 3840 × 2160 (median / p99).
+The traced 4K run reached the first refresh 367 times and missed one
+target. The untraced run reached it 448 times with no misses. A single
+run of each cannot separate tracing cost from session variation.
+
+The local trace `.nucleus/traces/20261212T234054.997Z/test.session-kms.linux-x86_64.pftrace`
+has SHA-256 `e297bbd7215e18c1b60d48775f8ef8587179539d739d8b557e822bff793efcb8`.
+
 ### Decisions and evidence
 
 Keep the safe worker snapshot. The
