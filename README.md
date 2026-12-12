@@ -44,8 +44,10 @@ It introduces [direct dependency checks](docs/module-dependency-plan.md)
 and requires a review of the public SDK before establishing ABI baselines.
 
 The [execution order](docs/README.md#active-execution-plans) starts with
-the Swift-native Wayland server. Module restructuring follows its
-interoperability checks and precedes the desktop scheduling changes.
+the Swift-native Wayland server. After qualification, the first two
+architecture phases establish [Collider build performance and reuse](docs/collider-build-performance-plan.md)
+and enforce dependencies before modules move. Desktop scheduling follows
+the restructuring.
 
 ## Toolchains and native SDKs
 

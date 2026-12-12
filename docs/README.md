@@ -62,8 +62,10 @@ verification below.
    Qualify the server against independent clients and retain the measured
    limits and desktop workloads.
 2. Complete Phases 1 through 10 of the [system architecture plan](nucleus-system-architecture-plan.md).
-   Complete the [module dependency plan](module-dependency-plan.md) within
-   the first two phases. Establish ownership and direct import rules, move
+   In Phase 1 run [Collider build performance](collider-build-performance-plan.md)
+   Phases 1–4, including [module dependency](module-dependency-plan.md)
+   Phase 1 during baseline measurement. In Phase 2 finish module enforcement,
+   then Collider Phases 5–7. Establish ownership and direct import rules, move
    each domain with its consumers and review the SDK. Phase 9 completes
    [product boundary](nucleus-engine-product-boundary-plan.md) Phases 1–3
    and [GPU Phase 1](nucleus-gpu-plan.md) before the Phase 10 SDK audit.

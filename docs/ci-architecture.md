@@ -56,6 +56,11 @@ other secret. A pull request runs the same jobs anonymously: it reads the
 store, and its jobs exchange the products it changes, and its failures,
 through the run's artifacts, which never reach the store.
 
+A protected product published before cancellation remains available to
+later runs by verified key. A successor can start the same unfinished work
+again. The [Collider performance plan](collider-build-performance-plan.md)
+defines the trust and recovery checks for sharing work across revisions.
+
 ## Jobs
 
 - `collider` tests Collider and its launcher on both roles with the race

@@ -7,8 +7,12 @@ and real-time graphics. Read the owning document before changing an area.
 [Collider architecture](docs/collider-architecture.md) describe current
 behavior. For module, platform, dependency or public API changes also read
 the [system architecture plan](docs/nucleus-system-architecture-plan.md)
-and [module dependency plan](docs/module-dependency-plan.md). Use current
-paths and build declarations until the owning migration moves them.
+and [module dependency plan](docs/module-dependency-plan.md). For changes
+to build inputs, recipes, module boundaries or CI scheduling, read the
+[Collider performance plan](docs/collider-build-performance-plan.md).
+Check which products must rebuild, which should remain reusable and which
+tests must rerun. Use existing plan results until richer diagnostics land.
+Use current paths and declarations until the owning migration moves them.
 
 Before desktop architecture work, read the
 [Nucleus desktop vision](docs/nucleus-desktop-vision.md) and the architecture

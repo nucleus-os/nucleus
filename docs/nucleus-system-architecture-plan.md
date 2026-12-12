@@ -64,7 +64,11 @@ unavailable hardware evidence as outstanding.
 
 ## Phase 1 — Measure the existing graph
 
-Run Phase 1 of the [module dependency plan](module-dependency-plan.md).
+Complete [Collider build performance](collider-build-performance-plan.md)
+Phases 1–4. Run [module dependency](module-dependency-plan.md) Phase 1
+during Collider Phase 2. Preserve that initial baseline separately from
+the optimized pre-migration baseline so later comparisons isolate the
+effect of moving modules.
 Record the products each host actually builds, their active dependencies
 and the current external API. Trace a headless tool, an application on
 each host, a shell panel, a compositor client frame and an engine viewport
@@ -87,6 +91,14 @@ unconsumed dependencies before moving code. Give each existing violation
 of the target domain rules a specific edge, reason and removal phase.
 Keep actual dependencies explicit throughout. Enforce each final rule as
 its last conflicting consumer moves. New violations fail immediately.
+
+Then complete [Collider build performance](collider-build-performance-plan.md)
+Phases 5–7. Record the optimized baseline before moving domains. For
+each Phase 3–10 split or merge, predict affected operations, compare
+actual keys and validation scope, and measure critical path, compiler
+work, publication overhead and runtime costs. Account separately for
+one-time path churn and recurring edit costs. Revisit boundaries that
+regress the measured budgets while preserving ownership rules.
 
 Gate on exact active imports, passing architecture fixtures and unchanged
 product behavior. A client-only change must no longer invalidate a server
@@ -297,7 +309,7 @@ Run the five post-split product fixtures, including NucleusGPU, on each
 supported target. Gate on verified Swift interfaces, SDK export and
 third-party consumption without checkout access.
 Compare clean and incremental builds, startup, loaded libraries, memory,
-interaction and frame costs against Phase 1 under matched conditions.
+interaction and frame costs against both the Phase 1 and Phase 2 baselines under matched conditions.
 Resolve regressions before acceptance. Remove all temporary edge exceptions.
 Update the architecture documents and hand the ownership map to desktop
 concurrency. Recheck every pending plan against the resulting paths and API.

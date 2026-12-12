@@ -1,7 +1,9 @@
 # Module dependency enforcement in Collider
 
 Status: active. Phase 1 lands with [system architecture](nucleus-system-architecture-plan.md)
-Phase 1. Complete the remaining phases in system architecture Phase 2.
+Phase 1 during [Collider performance](collider-build-performance-plan.md)
+Phase 2. Complete the remaining phases after Collider Phase 4 and before
+Collider Phase 5 in system architecture Phase 2.
 
 ## Invariant
 
@@ -11,7 +13,7 @@ module through another module never grants permission to import it.
 A public re-export deliberately lets clients use the exporting module's
 vocabulary. An explicit import of the defining module still needs an edge.
 
-Keep [Collider's declarations](../collider/internal/framework/nucleus.go)
+Keep Collider's single module catalog
 authoritative for build tasks, SDK export, editor preparation and graph
 reports. Compute closures for delivery and linking separately from direct
 access. Keep the Go build independent of Nucleus runtime libraries.
@@ -39,6 +41,7 @@ to foreign code. Include Android targets built on Linux. Preserve the
 toolchain, target, flags, generation inputs and revision with the evidence.
 Record incomplete coverage explicitly.
 
+Use the shared [invalidation fixtures](collider-build-performance-plan.md#phase-2--establish-the-baseline-and-invalidation-fixtures).
 Measure a clean build, a warm build, a body edit, a package interface edit
 and a public API edit using isolated fixtures. Record compiler work,
 relinks, retests, cache reuse and critical path. Also measure startup,
@@ -124,6 +127,15 @@ Verify that a real interface change invalidates the affected tasks and
 that a native library change still reaches its link and test consumers.
 
 ## Phase 4 — Keep enforcement in ordinary work
+
+Derive five views from the same evaluated declarations. Domain rules
+govern allowed access. Compilation follows consumed modules, headers
+and generated sources. Linking follows objects, libraries and flags.
+Runtime assembly follows installed and dynamically discovered inputs.
+Validation follows affected behavior, policy and test environments.
+Explain each edge by view and verify both required and forbidden reachability.
+An allowed import alone grants no basis to reuse a compiled object or
+skip a test. Compare these views to the action inputs from Collider Phase 4.
 
 Expose the graph, direct dependencies, shortest explanation paths, affected
 products, public surface and native trust boundaries through Collider's

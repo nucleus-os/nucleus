@@ -93,6 +93,11 @@ A key is the SHA-256 of a canonical description of:
 `collider plan` shows each task's key, state, and canonical inputs, and
 `--results` writes them as JSON.
 
+The framework catalog currently lives in the framework recipe package.
+Its declarations therefore enter recipe hashes even for unrelated targets
+whose recipes import that package. The [build performance plan](collider-build-performance-plan.md)
+defines the transition to action-specific inputs and independent object reuse.
+
 ## Frameworks
 
 `internal/framework` declares every Nucleus module in Go: its sources, imports,
