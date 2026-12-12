@@ -23,6 +23,13 @@ the store, and execution.
   `gpu-drm` and `session-kms` lanes need a GPU render node and the test seat
   `collider setup --install` adds, and run by hand.
 
+The Linux installer uses the hosted image's Ubuntu sources for package
+index updates, candidate checks and installation. If the image lacks
+that file it supplies the signed Ubuntu archive for the runner's release
+for this invocation. Unrelated repositories on the runner do not
+participate. A failed Ubuntu index fetch or missing candidate still
+blocks installation.
+
 Tasks without a role run in the job of their first need with a role, or in
 the Linux role's main job. A task's key names its toolchains by their
 declared versions, never by where it ran, so the same revision has the same
