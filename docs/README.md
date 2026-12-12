@@ -103,29 +103,36 @@ verification below.
    budgets and the overload policy.
 6. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
    Establish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces)
-   and complete [native render execution](graphics/native-render-execution-plan.md)
-   Phase 1 with render Phase 1.
+   and complete Phase 1 of both [native render execution](graphics/native-render-execution-plan.md)
+   and [display composition](desktop/compositor/display-composition-plan.md)
+   with render Phase 1.
    With render Phase 2 complete Phase 1 of both [incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
    and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md).
    After publishing immutable revisions, complete Swift Vulkan Phases 3
    and 4 on the existing executor. Then separate the scene, GPU and
-   display owners in render Phase 3.
+   display owners in render Phase 3. Finish that phase with display
+   composition Phases 2 and 3. Reuse client imports and restore idle
+   windows across renderer replacement.
 7. Complete desktop concurrency Phases 4 and 5. Bound input acquisition
    and qualify the cursor plane independently of frame recording.
 8. Complete render concurrency Phases 4 through 7 in order.
    - Open Phase 4 with Swift Vulkan Phase 5 on the cross-device copy.
      Complete incremental rendering Phases 2 and 3, native render execution
-     Phase 2 and visual primitives Phase 2. Qualify draw encoding in
+     Phase 2 and visual primitives Phase 2. Represent display planes and
+     authorized copies in the same graph. Qualify draw encoding in
      Swift Vulkan Phase 6, then run the native compositor experiment
      in native execution Phase 3.
    - Evaluate presentation relationships per target in Phase 5.
-   - In Phase 6 complete incremental rendering Phase 4, visual primitives
-     Phase 3 and native execution Phase 4. Calibrate scheduling on the
-     selected implementation.
+   - In Phase 6 complete incremental rendering Phase 4 and visual primitives
+     Phase 3. Select GPU operations in native execution Phase 4. Complete
+     display composition Phases 4 and 5 for hardware planes and cross-GPU
+     scanout. Calibrate scheduling, complete display composition Phase 6
+     for power and close native execution Phase 4 on the integrated paths.
    - Qualify delegated continuous interaction and late sampling in Phase 7.
 9. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
    revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
    Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
+   Run display composition Phase 7 across these two desktop phases.
 10. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
     Complete painted layers, Xwayland, cursors, capture and view alignment.
     Complete visual primitives Phase 4 with pixel alignment Phase 9.

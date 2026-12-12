@@ -5,10 +5,10 @@ Status: active. Phases 1 through 3 are complete; Phase 4 follows Phase 1 of the
 
 ## Invariant
 
-One compositor-owned capture engine produces output and toplevel frames from
-the composed GPU-resident scene. Wayland capture protocols, portals, PipeWire,
-screenshots, and recording are adapters over that engine, never separate
-readback pipelines.
+One compositor-owned capture engine produces output and toplevel frames
+from the authorized scene, including content displayed on hardware planes.
+Wayland capture protocols, portals, PipeWire, screenshots and recording
+are adapters over that engine.
 
 ## Current disposition
 
@@ -153,7 +153,13 @@ mediates applications and grants each one only the node it was given.
   release points for a consumer, the GPU and the plane. A blocked consumer
   can exhaust only its admitted slots. Record dropped frames and carry
   damage forward. Recheck capture authority before delivery and discard
-  stale results on lock, revocation or output replacement.
+  stale results on lock, revocation, renderer loss or output replacement.
+  An output copy uses the confirmed assignment's sources in scene order,
+  including unchanged planes and any composed group. Preserve the same
+  commit identities through copy and flip in either completion order.
+  Reject results from a failed assignment. Track plane movement, removal
+  and content changes in stream damage even when no GPU draw occurred.
+  A window copy stays scoped to its authorized surface tree.
 - **Streams.** The compositor's PipeWire owner services its loop and creates
   one video source node per capture session, on a typed control request only
   the current shell generation's private connection may make; the reply is the
@@ -217,14 +223,17 @@ under the [responsiveness protocol](../graphics/render-benchmarking.md#desktop-r
   the application host carries to the compositor over a Nucleus surface
   protocol; the shell's picker, its lock screen, and its notifications
   (optionally) by role. A capture never shows an excluded window. While one
-  is visible on a captured output, that output's copies are drawn from a
-  second pass of the scene without it, only for as long as it is visible.
+  is visible on a captured output, derive the copy from the authorized
+  contributors. Recover exposed content and recompute affected filters
+  without excluded sources. Never sample an intermediate that already
+  contains excluded pixels. End the extra work when the exclusion ends.
 
 Gate: a shell fixture drives the picker by keyboard and pointer and returns
 the chosen source; the indicator appears for each kind of capture session and
 its Stop ends each; an excluded window and the picker are absent from output
 streams, screenshots, and recordings while present on the display, and the
-second pass stops when the window closes.
+extra work stops when the window closes. Repeat with an excluded
+overlay moving between a hardware plane and a composed group.
 
 ## Phase 6 — Screenshots
 

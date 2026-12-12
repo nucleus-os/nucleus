@@ -33,6 +33,11 @@ glyph or path. Keep one implementation per operation on each backend.
 | Skia adapter | Resolve complex drawing into an ordered destination, reusable image or coverage mask with declared uses |
 | Presentation owner | Acquire targets, decide plane eligibility, present and retire display uses |
 
+The [display composition plan](../desktop/compositor/display-composition-plan.md)
+owns presentation choices on Linux. Compare encoders on the same required
+draws. Account separately for eliminated imports, draws and copies. A
+successful plane assignment can leave only capture work for an encoder.
+
 The [incremental plan](incremental-scene-rendering-plan.md) owns the one
 execution graph. The [GPU platform](nucleus-gpu-plan.md) owns reusable
 device mechanisms and shader tools. Rendering owns its operations,
@@ -165,8 +170,11 @@ A flip cannot retire unfinished GPU work. A GPU signal cannot retire an
 active scanout, pending readback or external consumer.
 
 Exercise the compositor cases in the [production matrix](native-render-qualification.md#production-matrix)
-before replacing an operation. Repeat with the final render Phase 6
-deadline policy and recalibrate its stage estimates before late sampling.
+before replacing an operation. Freeze the selected operations and costs
+for display composition Phases 4 and 5. Then calibrate scheduling and
+complete display composition Phase 6. Repeat the matrix with the resulting
+assignments and clock policy, including an unexpected fallback to GPU
+composition, before late sampling.
 If no native operation qualified, prove the same matrix on the retained
 executor and record the decision. Never ship two selectable renderers.
 

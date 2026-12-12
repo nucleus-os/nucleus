@@ -211,7 +211,14 @@ from any state it can reach, including a failed bring-up and a thrown error.
 
 ## Rendering and presentation
 
-The retained render model and renderer are platform-neutral. Platform presenters supply window, buffer, or DRM targets and explicit synchronization. The Linux compositor composes Wayland surfaces, attempts direct scanout only when all correctness gates pass, and falls back to composition without changing client-visible semantics. A capture is a copy of an output's next frame, recorded in that frame's own submission from its composed image or from the client buffer it scans out, and delivered with that frame's presentation; it never forces composition.
+The retained render model and renderer are platform-neutral. Platform
+presenters supply window, buffer or DRM targets and explicit synchronization.
+The Linux compositor attempts [direct scanout](../desktop/compositor/direct-scanout.md)
+when all correctness gates pass and falls back to composition without
+changing client-visible semantics. An output capture copies the composed
+image in the frame's submission or the directly displayed client buffer
+in a separate submission. Delivery follows copy completion and the
+corresponding presentation. Capture alone never forces composition.
 
 A Wayland client Nucleus renders, the shell and every Linux application,
 allocates and commits its own buffers; Vulkan's Wayland WSI is not used:

@@ -65,6 +65,45 @@ workload inputs, reference pixels and rejected strategies with reopening
 conditions. Repeat matched runs with no shell, an independent shell and
 the installed shell where applicable.
 
+## Display work
+
+Use the [desktop comparison rules](#acceptance-and-reporting). First record
+the unmodified path. Change one decision per comparison. Use a fixture
+to hold allocation, plane availability or clock policy constant. Repeat
+the winner on the shipped path without overrides. Run the same scene
+with an independent Wayland client and a Nucleus client. Freeze the
+minimum useful effect and measurement uncertainty for the primary metric.
+
+Join buffer identity and content generation to the scene revision, target,
+display assignment, GPU submissions, atomic result, actual flip and final
+release. Follow all planes through replacement. Include unchanged frames,
+misses, failed proposals, rejections and discarded revisions. Count each
+use once even when several frames reference the same storage. Keep
+display, capture and client costs separate and report the session total.
+
+| Comparison | Record per path |
+| --- | --- |
+| Reattach three rotating DMA-BUFs versus fresh allocations | Creation probes, fd duplicates, Vulkan image creation, memory imports, wraps, framebuffer additions, cache hits, evictions, resident bytes and CPU time. Count cold and warm operations separately. |
+| Renderer replacement versus ordinary repaint | Time from detection to secure coverage and first correct image per output, longest input stall, surviving connections, unrecoverable sources, outstanding uses and peak overlap between generations. |
+| One plane, multiple planes, mixed groups and full composition | Candidate count, rejection reason, atomic tests and commits, plane changes, damaged and repaired area, actual draws, submissions, transfer bytes, flip intervals and VRR transitions. |
+| Direct import versus PRIME copy | Both device identities, allocator, format and modifier, producer cost, display import, copy time, fence delays, measured traffic where available and energy on both devices. |
+| Current lease versus workload-based requests | Wake lead, hold duration, clock residency, energy from settled idle through return to idle, first input to displayed response, misses and sustained frame times. Record lease refusal separately. |
+
+For warm import counts, touch every buffer through each measured use
+before starting the steady interval. Change its pixel pattern on every
+reuse. Repeat under pressure with eviction as a separate workload.
+For plane experiments replay the same content and overlay timing against
+full composition. Compare the first changed frame and the first restored
+frame individually. Check pixels separately from timed runs so a capture
+cannot mask a missing optimization.
+
+Report the fraction of eligible frames actually promoted and the fraction
+of all displayed frames needing no compositor GPU submission. Break down
+the remaining submissions by purpose. A compositor copy can disappear
+while remote reads remain. Label width × height × bytes per pixel × rate
+as nominal payload, never measured bus traffic. Record unknown costs and
+the reason a configuration stays unqualified.
+
 ## Wayland protocol measurements
 
 Keep the reference executable, task inputs and raw measurements together.

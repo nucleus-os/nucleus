@@ -50,7 +50,7 @@ the workload. Repeat without capture tools for acceptance.
 
 | Workload | Required observation |
 | --- | --- |
-| One opaque window, eligible fullscreen, overlay appears and disappears | Zero composition on direct frames, correct transitions, no unnecessary copy or GPU wait |
+| One opaque window, eligible fullscreen, overlay appears and disappears | Zero presentation draws on plane-only frames, correct mixed groups and fallback, no unnecessary copy or GPU wait |
 | Many windows, drag, fractional scaling, opposite-corner damage, three rotating targets | Stable edges, preserved order and per-target repair, no unrelated producer replay |
 | Rounded clips, overlapping opacity groups, nested materials, paths, multilingual text and custom blends | Correct coverage, prefix sampling and isolation, stable glyphs and no seams at producer boundaries |
 | Padded SHM, arbitrary X, premultiplied alpha, DMA-BUF and external textures | Correct channels, acquire before use, bounded uploads and release after the final reader |

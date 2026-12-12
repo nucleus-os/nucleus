@@ -1,0 +1,269 @@
+# Display composition
+
+Status: active. Start with [render concurrency](../../graphics/render-concurrency-and-presentation-pipeline-plan.md)
+Phase 1. Complete Phases 2 and 3 here at the end of render Phase 3.
+Use the execution graph built in render Phase 4. Complete Phases 4–6
+here in render Phase 6 and Phase 7 in desktop concurrency Phases 6 and 7.
+The [execution order](../../README.md#compositor-responsiveness-and-display-correctness)
+owns the sequence across plans.
+
+## Invariant
+
+For each output, present the authorized scene with the least work that
+meets its deadline and preserves its pixels. Moving a hardware cursor
+over an idle desktop should leave the render GPU asleep. Showing a volume
+indicator over a game should keep the game on its plane when the display
+can reproduce the result. Replacing the renderer should preserve the
+windows of clients that have stopped drawing.
+
+Use one [execution graph](../../graphics/incremental-scene-rendering-plan.md#phase-3--compile-the-target-execution-graph)
+for display and authorized copies. Scene preparation identifies visible
+contributors and their dependencies. The display owner decides which
+planes it can commit together. The GPU owner realizes only the remaining
+draws and copies. Never require a GPU submission just to carry an
+acknowledgement. Preserve the [presentation contract](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+for independent Wayland clients, the shell and native applications.
+
+| Required result | Work to consider |
+| --- | --- |
+| Unchanged image | Keep the front buffers. Service any outstanding copy or protocol obligation on its own evidence. |
+| Cursor movement alone | Update the cursor plane under the [cursor arbitration rules](../desktop-concurrency-plan.md#phase-5--keep-the-cursor-responsive-during-rendering). |
+| One visible opaque image | Scan out the image directly, including an eligible child that covers the output. |
+| Several independently presentable images | Keep unchanged planes and update the affected ones in one atomic state. |
+| A group needs GPU effects or blending | Compose the required group and place independent images on planes where profitable. |
+| No safe or beneficial split | Compose the scene with normal damage repair and output conversion. |
+
+Compare legal choices at equal quality. Include client allocation changes,
+import and validation costs, memory traffic, deadline risk, power and
+contention on other outputs. Keep a stable assignment when differences
+fall within noise. Every optional optimization requires a measured gain
+on the integrated workload under the [comparison rules](../../graphics/render-benchmarking.md#acceptance-and-reporting).
+For each optional path record adoption, rejection or missing evidence
+and the condition for reconsidering it. A phase can close with the
+qualified control when an optimization fails or hardware is unavailable.
+Keep unproven combinations off the production path. Remove experiments
+and keep one production policy driven by capabilities.
+
+## Phase 1 — Measure the work behind each presentation
+
+Extend render Phase 1 with the [display measurements](../../graphics/render-benchmarking.md#display-work).
+Trace a rotating client pool from buffer creation through attachment,
+acquire, display, capture and final release. Separate the cost of probing
+an import from repeating it. The [4K SHM comparison](../../graphics/render-benchmarking.md#resident-images-fresh-uploads-and-capture-at-4k)
+measures a different path.
+
+Establish the current [single-plane](direct-scanout.md) and composed
+controls. Trace a game through a volume change, video under subtitles,
+a floating video over a static desktop, a forced PRIME copy and a first
+drag after idle. Record the actual surface tree and candidate rejection
+reason. A video flattened into a client's image has no separate surface
+to promote. Use independent RGB fixtures for each separable case.
+
+**Gate.** Reconcile every displayed image with its actual sources,
+submissions, copies and releases. Demonstrate that the trace distinguishes
+zero composition from zero setup work. Freeze timing, power, storage,
+recovery and image tolerances before changing behavior. Keep unavailable
+hardware cases open in [hardware qualification](compositor-hardware-qualification.md).
+
+## Phase 2 — Keep imports for the lifetime of reusable storage
+
+After the GPU and display owners separate, run the controls again.
+The [client pool](../../../window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
+reuses up to three buffers. Today the [Vulkan importer](../../../core/swift/Sources/NucleusRendererVulkan/VulkanRenderGPU.swift)
+wraps a new image on attachment and the [presenter](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererClientBuffers.swift)
+replaces its scanout reference. Separate three lifetimes.
+
+1. The protocol owner assigns a stable identity to a validated allocation
+   for the lifetime of that buffer object. Include the connection and
+   object generation. Never infer identity from an fd number, surface,
+   recycled wire ID or matching layout. Distinct objects can alias storage.
+2. Each device owner keeps bounded imports for that identity, immutable
+   layout, usage and device generation. Retain a successful creation probe
+   where reusable. Preserve creation-time validation and errors. Compare
+   eager and first-use creation of sampling views and KMS framebuffers.
+   Defer work only when the first composite or copy still meets its budget.
+3. Each attachment has fresh content, damage, color, acquire and release
+   state. Reestablish external ownership, layout and visibility before
+   sampling changed pixels. Invalidate derived images for the old content.
+   Keep each plane, GPU read and copy use distinct. Replace release on
+   destruction of the scanout reference with release on the last use
+   of that commit, even when the import stays resident.
+
+Charge retained bytes, descriptors, handles and idle entries per client
+and device. Evict idle imports first. On destruction prevent new lookups,
+let accepted uses drain and close on the owning device. A cache hit grants
+no right to read released pixels. Keep implicit-sync buffers composed.
+
+**Gate.** Rotate three explicit-sync buffers with changing patterns, then
+alternate direct scanout, composition and capture. Warm each required use
+once. With a stable device and sufficient budget require zero further
+Vulkan image creations, memory imports and KMS framebuffer creations for
+those buffers. Check first use separately. Force eviction, aliasing,
+surface reuse, disconnect, changed color, delayed readers on two outputs
+and failed imports. Verify fresh pixels, bounded charges and exactly one
+terminal outcome per use. Measure CPU cost and input tails against Phase 1.
+
+## Phase 3 — Restore idle windows after renderer loss
+
+First replace an unusable [Graphite context](../../../core/swift/Sources/NucleusRenderer/render/RenderCoreBringup.swift)
+on a healthy device. Then handle loss of the render device while the
+compositor process survives. Keep Wayland connections, transactions,
+layout, focus, input and lock authority with their existing owners.
+Keep independent displays presenting and unrelated clients responsive.
+A compositor process exit still follows [session supervision](../../architecture/nucleus-runtime-architecture.md#session-processes).
+
+1. Stop admission to the failed generation. Cancel unsubmitted work,
+   invalidate dependent offers and quarantine accepted uses. Fail pending
+   copies whose result is uncertain. Keep a known valid, authorized front
+   image only while the display still owns it. Secure or disable every
+   affected plane on lock, including during recovery.
+2. Account for old uses on their original owner. Distinguish context
+   failure, confirmed device loss and a missing completion. Require
+   completion or documented device relinquishment before reuse. A timeout
+   or new generation cannot discharge an old use. Bound recovery attempts
+   and escalate an unresponsive owner through the existing supervisor.
+3. Rebuild the narrowest failed owner. Reprobe a replacement device,
+   renew its generation, renegotiate changed capabilities and invalidate
+   dependent imports, histories, targets and timing estimates. Preserve
+   unaffected device resources. Reject callbacks into replacement state.
+4. Rebuild from the newest authorized revision. Replay retained visuals,
+   upload owned [SHM snapshots](../wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
+   and reimport only valid, still-held DMA-BUF content with proven
+   synchronization. Charge restoration sources within the normal budgets.
+   Never reread released storage or keep an unbounded second framebuffer.
+   If content cannot be recovered, cover the affected area safely, report
+   the loss and accept a fresh commit. Preserve normal frame callback
+   rules and discard feedback for content that never reached the display.
+5. Repaint invalid targets completely, including shell surfaces, before
+   resuming incremental repair. Resume capture only with valid authority
+   and a confirmed source. A recovered output stays secure until its
+   lock generation has presented or the output is disabled.
+
+**Gate.** Inject each failure with an idle SHM window, a held DMA-BUF,
+an animated window and a pending copy. Require matching recoverable
+pixels without a client redraw or reconnect. Verify focus and input,
+one release per use, bounded time to first correct frame and stable
+resource counts over repeated cycles. Repeat locked, during unplug and
+with unavailable storage. Distinguish fixture evidence from real device
+loss. Repeat this gate for each new presentation path.
+
+## Phase 4 — Assign visible content to hardware planes
+
+In render Phase 6, estimate composition cost from measured GPU operations
+and material dependencies. Start with a single fully covering visible surface,
+then one primary and one overlay, then multiple planes and mixed GPU
+groups. Preserve synchronized children as one transaction. Replace the
+fullscreen-root shortcut as the graph takes over its decisions.
+
+The scheduler offers ordered candidates from the sampled revision.
+The display owner publishes capabilities and arbitrates scarce planes
+across its CRTCs. Bound candidate count, search time and atomic probes.
+Check compatible CRTCs, stacking, source and destination rectangles,
+crop, scale, rotation, format, modifier, alpha, synchronization, cursor,
+writeback and shared bandwidth. Preserve the previous assignment when
+possible. Reconsider it on capability, topology or content changes.
+Return a generation-tagged assignment to preparation before binding the
+remaining GPU work. Expire unused reservations at the target deadline.
+If the latest safe start for full composition arrives first, commit to
+that plan and discard late assignments. Never block the display reactor
+on recording or wait for another output's flip to free an overlay.
+
+Prove equivalence to the [working-space blend](../../frameworks/ui/nucleus-ui-graphics-contract.md#color-gradients-and-compositing)
+and [output transform](../../architecture/nucleus-runtime-architecture.md#output-color)
+including range, precision, HDR, profile, night light and gamma. A plane
+that can convert an opaque image may still blend translucency in the
+wrong space. Keep clips, shadows, masks and backdrop reads together with
+their dependencies wherever a split would change pixels. Use RGB for
+direct client planes. [YCbCr sampling](../../graphics/gpu-driver-capability-adoption-plan.md#phase-5--multiplanar-ycbcr-client-buffers)
+has its own consumer gate.
+
+Test the complete proposed atomic state, including clearing obsolete
+planes. Reserve time and resources for composition on rejection. Recheck
+authority, generations and plane availability at commit. On rejection
+retire any submitted GPU work and try a legal composition of the same
+revision within the deadline. If it cannot fit, retain the last permitted
+image, carry the damage forward, report the miss and retry the newest
+eligible work. Never leave an old overlay visible on lock.
+Track front and pending uses per plane through replacement. Attribute
+feedback and zero-copy status to the actual content of each surface.
+
+Keep refresh policy separate from plane assignment. Test whether a brief
+overlay can preserve the fullscreen client's VRR cadence without starving
+the overlay. Respect explicit disablement and qualify transitions back
+to fixed refresh. For capture, reconstruct the authorized image from
+the same source uses before display conversion. Charge that work to
+capture. Preserve cursor mode and exclusion through promotion and removal.
+Exercise exclusion with synthetic policy inputs here. The [portal and
+picker](../screen-recording-plan.md#phase-5--share-picker-sharing-indicator-and-capture-exclusion)
+exercise user choices later.
+
+**Gate.** On capable hardware keep the game on its plane under a volume
+indicator. Require zero full-output composition for the eligible pair
+and zero presentation GPU submissions when both images are ready for
+scanout. Verify the first and last overlay frames, game pacing and VRR,
+subtitle changes, browser child promotion and floating video without
+redrawing a static background. Compare forced rejection, capture and
+lock transitions with full composition under the hardware procedure.
+
+## Phase 5 — Avoid the cross-device copy where it pays
+
+Keep the [qualified PRIME copy](../../graphics/swift-vulkan-bindings-plan.md#phase-5--prove-command-encoding-on-a-real-copy)
+as the control. Today [output setup](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererTopology.swift)
+withholds direct scanout when render and display devices differ.
+Evaluate the actual client allocation on the display device. Start with
+one fullscreen image. Extend to Phase 4 assignments only after that passes.
+
+Offer a scanout tranche for the display device only for explicit layouts
+the plane accepts and the render device can sample for fallback and
+capture. Prove actual import, fence transfer and atomic acceptance for
+each candidate. Keep handles local to their device. Revoke stale feedback
+on topology changes and avoid reallocating client pools for transient
+overlay changes. Preserve independent display and copy retirement.
+
+**Gate.** On a physical device pair compare the same fullscreen workload
+through PRIME and direct import. Require zero compositor transfer copies
+and composition submissions on eligible uncaptured frames. Measure remote
+reads, client rendering, power and latency where observable. Reject a
+route that shifts a greater cost elsewhere. Exercise a rejected modifier,
+late fence, capture, return to composition, hot unplug and loss of either
+device. Keep virtual KMS evidence separate from physical savings.
+
+## Phase 6 — Raise GPU clocks for work that needs them
+
+After scheduling uses the measured costs of these paths, compare the
+[current input lease](../../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+with demand inferred from authorized interaction, pending GPU work,
+observed wake latency and remaining deadline margin. Preserve fence
+deadlines. Let the scheduler aggregate demand per device across outputs.
+Keep privileged clock control and lease lifetime with the existing service.
+
+Distinguish cursor-only and direct frames from imminent drag, scroll,
+animation, fallback and copy work. A modifier press can precede the first
+expensive frame. Preserve that lead where measurements require it. Compare
+hold times and avoid repeated wake and release during short gaps. Release
+on idle, revocation and device replacement. Preserve service when a lease
+is unavailable. Never poll or retain raw input for prediction.
+
+**Gate.** Reduce energy beyond noise against the existing policy on a
+supported device. Aim for idle render clocks during continuous hardware
+cursor motion over static content. Require no additional first-frame
+misses after idle, no regression during sustained work and prompt return
+to idle. Keep the current policy if prediction fails those checks.
+Recalibrate deadlines and repeat the integrated native execution comparison.
+
+## Phase 7 — Qualify the combined policy
+
+Run [lifecycle qualification](../desktop-concurrency-plan.md#phase-6--prove-cancellation-revocation-and-shutdown)
+after late sampling. Interrupt promotion, rejection, capture and recovery
+at each irreversible step with full queues. Then run the [hardware matrix](compositor-hardware-qualification.md#display-composition-scenarios)
+and [contention workloads](../../graphics/render-benchmarking.md#desktop-responsiveness)
+with independent clients and the shell. Show an overlay over a game
+while capturing a second output. Move the cursor, lock the session and
+replace the render device during the workload.
+
+**Gate.** Account for every visible change, omitted draw, rejected offer
+and final release. Require bounded independent progress, secure coverage
+and the Phase 1 performance limits. Record supported combinations,
+negative results and outstanding physical evidence. Move proven rules
+into [direct scanout](direct-scanout.md) and runtime architecture, update
+downstream checks and retire this plan with its execution entries.

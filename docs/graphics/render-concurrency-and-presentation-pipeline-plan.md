@@ -49,8 +49,9 @@ with platform-specific presentation adapters.
 ## Phase 1 — Establish complete frame-stage evidence
 
 Complete [native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)
+and [display composition Phase 1](../desktop/compositor/display-composition-plan.md#phase-1--measure-the-work-behind-each-presentation)
 in these traces. Preserve the same scene and workload identities through
-the later encoder comparisons.
+the later encoder and display comparisons.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
 with native fixtures. Freeze the workload inputs, image references and
@@ -149,6 +150,12 @@ the last output, capture or in-flight submission retires. On lock or device
 revocation invalidate queued work before the next submit and prevent stale
 unlocked content from being presented or captured.
 
+Carry the identity of the current source independently of its cached
+rendering. Classify each source as reproducible, retained under a live
+use, or unavailable after loss. Account for unique restoration storage
+within the snapshot limits. Losing a rendering must never extend the
+client's release obligation retroactively.
+
 Measure copied nodes, bytes, allocations and publication and reclamation
 time. Increase unrelated tree size tenfold at fixed changed paths and depth.
 Require flat copied payload and no linear publication or disposal cost for
@@ -210,8 +217,8 @@ previous coherent configuration or a reported device-loss transition.
    separate GPU use. For PRIME, track the render image, transferred image
    and display import separately.
 4. The display owner validates authorization and generations immediately
-   before commit. Serialize cursor, primary plane, writeback, VRR and
-   modeset changes on the same CRTC. Keep atomic topology changes coherent
+   before commit. Serialize cursor, primary and overlay planes, writeback,
+   VRR and modeset changes on the same CRTC. Keep topology changes coherent
    across CRTCs. Report rejection, acceptance and actual presentation
    separately. An accepted commit is irrevocable for lifetime accounting.
 5. Retire each use on its evidence. A GPU completion cannot retire the
@@ -280,8 +287,14 @@ while the UI actor or recording is stalled. Test one render device driving
 two outputs and a distinct display device importing via PRIME. Exercise
 rejection before commit, accepted commit followed by unplug and late
 completion after replacement. Verify no duplicate reactor registration
-or synchronous return path. Complete desktop concurrency Phases 4 and 5
-before continuing.
+or synchronous return path. Freeze the executor comparison here.
+
+Finish this phase with [display composition](../desktop/compositor/display-composition-plan.md)
+Phases 2 and 3 in order. Separate reusable imports from commit uses,
+then replace the renderer while clients remain connected. Compare each
+change against the separated owners. Require correct idle windows from
+held sources and prove safe loss of unavailable content. Establish the
+new baseline before desktop concurrency Phases 4 and 5.
 
 ## Phase 4 — Schedule outputs independently and split frame stages
 
@@ -297,15 +310,23 @@ Keep resource versions and destination repair distinct from scene damage.
 Replace the monolithic frame call with three explicit contracts:
 
 1. `PreparedFrame` is an immutable CPU result containing scene and resource
-   revisions, output identity, ordered prepared operations, resource summary,
-   damage, direct-scanout facts, target presentation time, submission deadline,
-   and cancellation identity.
-2. The device owner maps one `PreparedFrame` to physical resources and
-   ordered passes. Its adapters encode native commands or Graphite
-   recordings without consulting scene authority.
-3. Submission executes the declared dependencies, attaches platform acquire
-   and release synchronization, submits the minimum command-buffer set, and
-   returns a revision-bearing presentation token.
+   revisions, output identity, ordered contributors and operations,
+   resource summary, display candidates, authorized copies, damage,
+   target time, deadline and cancellation identity.
+   Include the dependencies needed to compose the same sample if a
+   proposed assignment fails.
+2. Plan against the display owner's published capabilities and credit.
+   Carry the proposed assignment and its generation through preparation.
+   The GPU owner binds only required passes to physical resources and
+   encodes them without consulting scene authority. Preserve the current
+   single-primary eligibility until display composition Phase 4.
+3. Attach synchronization to each actual use. An offer can include GPU
+   results, direct images or both. Send a plane-only offer directly to
+   the display owner. It validates the whole assignment and returns
+   acceptance or rejection separately from the eventual flip. Keep
+   copy completion distinct even when the GPU can submit a copy with
+   composition. Preserve the minimum command-buffer set and return a
+   revision-bearing presentation token.
 
 Move tree walking, geometry lowering, occlusion culling, layer signatures,
 resource-summary construction, and damage planning into the pure preparation
@@ -317,8 +338,8 @@ resource, lock, or device generation becomes stale.
 Preserve backdrop ordering as an explicit dependency in the prepared operation
 stream. A backdrop samples the accumulator prefix before it and therefore forms
 a recording partition boundary; it is never reordered or independently
-composited. Direct scanout bypasses recording while retaining the same revision,
-deadline, synchronization, and acknowledgement contracts.
+composited. Direct images bypass presentation recording while retaining
+the same revision, deadline, synchronization and acknowledgement contracts.
 
 Gate this phase with deterministic equivalence tests between the current plan
 semantics and `PreparedFrame`, stale-work cancellation tests, backdrop and
@@ -437,10 +458,9 @@ runtime and GPU headless lanes in Collider.
 Complete [residency and scheduling](incremental-scene-rendering-plan.md)
 Phase 4, then [materials](visual-primitives-and-materials-plan.md) Phase 3.
 Select operations in [native execution Phase 4](native-render-execution-plan.md#phase-4--qualify-production-desktop-composition)
-on those workloads. Calibrate the following policy on the selected path
-and close native execution Phase 4 with the integrated comparison before
-render Phase 7. Include filter dependencies and admitted storage in
-late update coverage.
+on those workloads. Hold the encoder fixed through [display composition](../desktop/compositor/display-composition-plan.md)
+Phases 4 and 5. Qualify plane assignment, then cross-device import.
+Calibrate the following policy on the resulting paths.
 
 Every output presentation request carries its clock's `FrameTarget` (the
 target presentation, submission deadline, and refresh interval or variable
@@ -471,10 +491,11 @@ client acquire synchronization, resource retirement, and presentation
 acknowledgement remain device-authoritative.
 
 A deadline also needs the GPU's clocks, which the compositor raises ahead of
-deadline-bound work as the runtime architecture's
-[GPU clocks](../architecture/nucleus-runtime-architecture.md#gpu-clocks) section defines:
-fence deadlines on every driver, and a performance lease for input where the
-driver offers only a privileged control. This phase's scheduler keeps both.
+deadline-bound work under the current [clock policy](../architecture/nucleus-runtime-architecture.md#gpu-clocks).
+Include atomic validation, rejection and the cost of switching to composition
+in the latest safe start. Keep fence deadlines. After calibrating each path,
+complete [display composition Phase 6](../desktop/compositor/display-composition-plan.md#phase-6--raise-gpu-clocks-for-work-that-needs-them)
+and close native execution Phase 4 with the integrated comparison.
 
 Gate this phase with deterministic scheduler tests for fixed refresh, variable
 refresh, flip-pending outputs, deadline misses, bursty commits, continuous
@@ -533,8 +554,12 @@ after the cutoff belongs to the next eligible frame.
 Prove the original plan covers the union of old and new bounds, exposed
 background, clip and damage. Invalidate the shortcut if occlusion, sampling,
 backdrop blur, shadows, input geometry, buffer selection, capture policy or
-scanout eligibility can change beyond the prepared coverage. Keep window
-content and chrome together. Unsupported changes follow normal scene
+plane assignment can change beyond the prepared coverage. For an image
+that bypasses drawing, freeze its sample before the first dependent copy
+or atomic validation. Keep the committed geometry and copy identical
+where they refer to the same visible content. Include filter dependencies
+and admitted storage in the coverage proof. Keep window content and
+chrome together. Unsupported changes follow normal scene
 publication. Security invalidations always take precedence over reuse.
 
 **Gate.** Compare an eligible update with an independent full render at

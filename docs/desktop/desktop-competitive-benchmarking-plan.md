@@ -103,7 +103,9 @@ workload where technically comparable. Record the actual plane, modifier,
 synchronization and queue depth. Label the result as an end-to-end path
 difference when presentation backends differ. Never infer compositor CPU
 cost by subtracting two frame rates. Verify scanout with independent
-evidence and distinguish a composited path from a direct one.
+evidence. Separate single-plane, multi-plane, mixed and fully composed
+frames. Identify cross-device copies independently. Match the visible
+overlay and its timing even where desktops use different plane assignments.
 
 **Gate.** Run the applicable matched cases on KWin, Mutter, Sway and
 Gamescope, retaining evidence by endpoint and path. Verify the pixels
@@ -127,10 +129,11 @@ own idle and unloaded runs as well as the absolute results.
   on primary presentation. Check revocation and content exclusion.
 - **Power.** Fix luminance, display timeout, radio state, power profile,
   battery condition, cooling and ambient conditions. Measure a settled
-  static desktop, the first interaction, sustained motion and return to
-  idle. Record energy per completed task, absolute idle power, wakeups,
-  throttling and temperature. State whether the meter covers the package,
-  device or whole machine. Compare only equivalent measurement boundaries.
+  static desktop, hardware cursor motion alone, the first drag from idle,
+  sustained motion and return to idle. Record energy per completed task,
+  absolute idle power, wakeups, throttling and temperature. State whether
+  the meter covers the package, device or whole machine. Compare only
+  equivalent measurement boundaries.
 - **Memory and stability.** Account for the entire session process group
   and separately report clients, shared memory, GPU allocations and
   descriptors without double counting. Run a fixed-duration soak with

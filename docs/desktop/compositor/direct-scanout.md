@@ -1,12 +1,12 @@
 # Direct scanout — how it works
 
-A fullscreen, opaque, dmabuf-backed client surface whose geometry exactly matches its output is
-flipped **directly** onto the CRTC's primary plane: the client's buffer becomes the scanout
-framebuffer with **zero compositor GPU work for presentation**, the cursor renders on the hardware cursor plane, and
-the client is throttled by real vblank through the normal frame-callback path. The instant
-eligibility fails — a popup or subsurface maps, an animation runs, the session locks,
-the surface stops matching the output, or the buffer's format/modifier is unscannable — the
-output falls back to full composition **within the same frame**, with no visible glitch.
+An eligible fullscreen client supplies the primary plane's framebuffer.
+The compositor skips drawing and GPU submission for presentation. It still
+imports client storage. A hardware cursor can move independently. The
+normal frame callback follows presentation. Today this path takes one
+explicitly synchronized RGB surface on the display's own GPU. The
+[display composition plan](display-composition-plan.md) covers import reuse,
+additional planes and separate devices.
 
 A [frame copy](../screen-recording-plan.md#phase-1--frame-copies-that-cost-the-compositor-no-main-thread-work)
 keeps direct scanout active and uses a separate GPU submission. The copy
@@ -18,9 +18,8 @@ Everything below exists to uphold these:
 
 1. **A scanned client buffer is never released** (`wl_buffer.release` / release syncobj) until the
    page flip that *replaces* it on the plane completes. The kernel scans it until then.
-2. **An imported client GEM handle is never destroyed while a flip that references its framebuffer
-   is in flight**, and every imported handle/framebuffer/fd is dropped when the surface's buffer is
-   replaced or the surface is torn down. No leak, no scan-after-free.
+2. **A framebuffer retains its GEM handles** through the final display
+   use, including a flip in flight when the surface is destroyed.
 
 ## The per-frame pipeline
 
@@ -30,8 +29,8 @@ The composition root drives one pass per output per frame. Direct scanout insert
 ```
 gather live facts ──▶ setScanoutCandidates ──▶ renderReadyOutputs
                                                      │  (RenderCore.renderReady, per output)
-                                                     ├─▶ tryDirectScanout(output) == true ──▶ flip client buffer, done
-                                                     └─▶ false ──▶ acquireTarget ▸ record ▸ present (composite)
+                                                     ├─▶ surface ID ──▶ client flip accepted
+                                                     └─▶ nil ──▶ acquireTarget ▸ record ▸ present
 ```
 
 The DRM backend must not depend on the window model, so the composition root **gathers** per-output
@@ -40,42 +39,32 @@ holds them and runs the pure evaluator during the render loop.
 
 ### Stage 1 — Eligibility: gather → push → evaluate
 
-- **Gather** (`CompositorRuntime`, exe): each frame, for every output, build a `ScanoutCandidate`
-  from the live window model via the `WaylandRuntime` facade getters — the fullscreen owner's root
-  IOSurface id, layout rect, animated origin, current width/height, viewport-transform flag,
-  opaque-region-covers-surface flag, and dmabuf attrs (format/modifier/width/height); plus the
-  block-reason inputs: `popupCount` and subsurface count (must be 0), layer-shell-mapped-on-output,
-  toplevel-animation-active-on-output, session-locked (`SessionLockGate.isActive`),
-  notification/hotkey overlay content folded into `notificationCount` (scoped to `isShellOutput`), and `isShellOutput`.
-- **Push**: `RendererRuntime.setScanoutCandidates([UInt64: ScanoutCandidate])`, called before
-  `renderReadyOutputs`. It stores the map and logs each output's decision on transition.
-- **Evaluate** (`drm/DrmScanout.swift`, pure + unit-tested): `ScanoutCandidate.evaluate(
-  primaryPlaneFormats:)` runs `scanoutBlockReason` (output-level gates) then
-  `evaluateDirectScanout` (single-surface: fullscreen match, opaque, no viewport transform, dmabuf
-  present, format+modifier in the plane's `FormatSet`). Result is `.eligible(rootIOSurfaceID:)` or a
-  block reason. The output's primary-plane `FormatSet` is cached at attach
-  (`collectPlaneFormats` over the primary plane, parsing the IN_FORMATS blob).
+[Scanout facts](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/ScanoutFacts.swift)
+identify a fullscreen root without popups or subsurfaces. Visible layer
+surfaces, lock and toplevel motion can block promotion. The runtime joins
+these facts to output geometry and sends candidates to the presenter.
+It also refreshes surface DMA-BUF feedback.
 
-`RendererRuntime.evaluateScanout(outputID)` re-runs this against the cached formats; it is the
-single source of the eligibility decision that Stage 3 and VRR both consume.
+[Eligibility](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmScanout.swift)
+requires coverage at rest, no remapping or alpha modifier, an opaque
+scanout format and a supported modifier. A whole-point buffer can extend
+past the last pixel at fractional scale. The plane crops that overhang.
+The [presenter](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererSubmission.swift)
+also requires matching output encoding or a solution on the primary
+plane's [color pipeline](../../architecture/nucleus-runtime-architecture.md#output-color).
+It logs eligibility changes separately from kernel acceptance.
 
 ### Stage 2 — Client-buffer retention and KMS import
 
-Only a surface that is a pushed candidate's root ever reaches a plane, so retention is **gated on
-candidate-root membership**, not on every opaque commit:
+On attachment [CompositorRenderer](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/CompositorRenderer.swift)
+registers the image with Vulkan before the display decision. On the same
+device [clientBufferImported](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererClientBuffers.swift)
+also retains a new scanout reference when the format has an opaque
+equivalent. This duplicates descriptors even for windowed content.
 
-- On each `registerSurfaceDmabuf`, if the imported buffer is opaque **and**
-  `isScanoutCandidateRoot(iosurfaceID)` (its id is some output candidate's `rootIOSurfaceID`), the
-  runtime retains a `ClientScanoutBuffer` for it. Non-fullscreen opaque windows pay no dup/import
-  cost. (Tradeoff: the frame a surface first becomes fullscreen, its commit precedes the matching
-  candidate push, so that frame composites and the next commit retains — a one-frame warm-up for any
-  continuously-committing client. A client that commits a fullscreen buffer exactly once and never
-  again stays composited until it commits again.)
-- `ClientScanoutBuffer` (`drm/DrmClientScanout.swift`): `retain` dups the client dmabuf fds (planes
-  sharing a source fd share one dup) and holds the layout; `framebufferId()` lazily imports on first
-  scanout need (`drmPrimeFDToHandle` per unique fd → `DrmFramebuffer`, modifier-explicit or
-  implicit); `destroy`/`deinit` removes the fb → releases the GEM handles → closes the dup'd fds, in
-  that order, once (idempotent).
+- `ClientScanoutBuffer` retains one duplicate per distinct source fd and
+  the explicit layout. `framebufferId()` imports GEM handles and creates
+  the KMS framebuffer on first use of that reference.
 - **`GemHandleTable`** (per-device, refcounted): `drmPrimeFDToHandle` returns the *same* GEM handle
   for the same underlying dmabuf, so a raw `drmCloseBufferHandle` per buffer would double-close a
   handle another buffer still uses. The table refcounts handles per device fd and closes only at
@@ -86,32 +75,24 @@ candidate-root membership**, not on every opaque commit:
 
 ### Stage 3 — Promotion: `tryDirectScanout`
 
-`RenderCore.renderReady` calls the agnostic `PresentationBackend.tryDirectScanout(output)` before
-`acquireTarget`; on `true` it marks the output presented and skips record/composite entirely. The
-WSI/Android backend defaults it to `false` (always composites). `RendererRuntime.tryDirectScanout`
-returns true only when **all** hold:
-
-1. the output has no page flip pending (`isReadyToPresent`);
-2. `evaluateScanout(output) == .eligible(iosurfaceID)` with a nonzero id;
-3. the surface uses **explicit sync** — a release syncobj is registered
-   (`pendingSurfaceReleaseSync[iosurfaceID] != nil`). An implicit-sync client's
-   `wl_buffer.release` is sent in the surface layer at commit time regardless of scanout, so
-   promoting it would let it reuse a still-scanned buffer and tear; implicit clients composite;
-4. the retained buffer imports + TEST_ONLY-validates (`clientScanoutFramebuffer != 0`);
-5. `commitScanout(retaining: clientBuffer, fbId:, requestedVrr:, modeset: false, cursor:)` is
-   accepted. Its retain-across-flip rotation now holds the *client* buffer for the flip's duration.
-
-On success the tracker records the scanout and the frame is done with no GPU submit. Any miss returns
-false and the core composites the output normally.
+Before acquiring a render target, [RenderCore](../../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
+asks the presenter to try direct scanout. The backend and output must
+admit a commit and the eligible surface must have an explicit release
+point. [DrmOutput](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmOutput.swift)
+tests the framebuffer with VRR off and no cursor. The actual commit
+includes requested VRR, acquire fence, cursor, writeback and plane color
+as applicable. Only acceptance returns the surface ID. Presentation
+feedback follows the flip.
 
 ### Buffer lifetime and deferred release (safety rule 1)
 
 `ScanoutSurfaceTracker` is the authority on which surface each output is scanning. It keeps a
 **front + pending** map per output:
 
-- `submitScanout(output:iosurfaceID:)` sets the pending surface at flip submit;
-- `flipCompleted(output:)` rotates pending → front at flip-completion;
-- `submitComposite(output:)` clears both when an output composites;
+- `submitScanout(output:iosurfaceID:)` sets the pending surface at flip submit.
+- `flipCompleted(output:)` rotates pending → front at flip completion.
+- `submitComposite(output:)` clears the pending client while the front
+  client stays latched until the replacing flip completes.
 - `isScannedOut(iosurfaceID)` is `front || pending` across all outputs — true while a buffer is
   latched on, or in flight to, any plane.
 
@@ -122,7 +103,8 @@ release path keys on it:
 - **Buffer replace** (`registerSurfaceDmabuf`): if the surface is scanned out and has a pending
   release syncobj, the old `ClientScanoutBuffer.onDestroy` takes over firing that release — so it
   fires when the *replacing* flip drops the retained buffer, never while the kernel still scans it.
-  On the composite path the client already has our GPU copy, so release is immediate.
+  Otherwise the renderer tracks the release through retirement of the
+  previous imported image.
 - **Surface teardown** (`releaseSurfaceTexture`): same deferral — a still-latched buffer's release
   rides its `onDestroy`; nothing else will re-trigger it since no more commits arrive.
 - The retained `ClientScanoutBuffer` is never destroyed on a map replacement: dropping the map
@@ -144,35 +126,27 @@ the *only* cursor path — there is no software cursor):
   BO sized from `DrmCaps.cursorWidth/Height` (default 64×64).
 - **Pure geometry** (`drm/DrmColorCursor.swift`, unit-tested): `cursorPlanePlacement`,
   `packCursorPixels`, `CursorPlaneProps`.
-- **Commit**: a `CursorCommitState` (front fb + placement) is folded into every
-  `assembleScanoutCommit` — including the direct-scanout flip, so a cursor move over a scanned client
-  re-flips the same client buffer with updated cursor-plane state and no recomposite. The plane is
-  cleared when the pointer is off the output and in `disableScanout`.
-- **Present demand**: a pure cursor move has no tree damage, so `PresentationBackend.wantsPresent(
-  output)` (default false, DRM overrides) pushes the output through `RenderCore`'s damage gate on
-  movement.
+- A free CRTC can take a cursor-only commit without changing the primary
+  framebuffer. A pending flip defers movement. A due frame can carry the
+  latest cursor state with either a client or composed framebuffer.
 - **Robustness**: the atomic commit is all-or-nothing, so a rejected cursor-plane state would wedge
   presentation — `present` retries once without the cursor and disables the hardware cursor for that
   output if the retry is needed.
 
 ## Variable refresh
 
-Variable refresh follows the window, not the scanout path. While one client's window fills the
-output at rest with nothing composed over it (`ScanoutCandidate.clientFillsOutput`), every commit
-for that output requests `VRR_ENABLED` on a `vrr_capable` connector whose `adaptive_sync` setting
-allows it: a directly scanned-out buffer and a composed frame alike. An output whose final pass
-converts colors composes a fullscreen client and still presents at the client's cadence. Any other
-frame requests fixed refresh. `VrrState.flagsForCommit`/`applyAfterCommit` add the modeset on the
-frame that toggles it. VRR capability is read live from the connector's `vrr_capable` property (a
-persistent VRR-modeset failure degrades to fixed refresh rather than wedging).
+The [refresh policy](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmOutputPolicy.swift)
+requests VRR on a capable connector when adaptive sync is allowed and
+one client fills the output at rest without a blocking overlay. This
+includes a fullscreen client composed for color conversion. Other frames
+request fixed refresh. A change in requested state allows a modeset.
+The presenter records the new state only on commit acceptance.
 
 ## Fallback and transitions
 
-Composite→scanout and scanout→composite need no special casing beyond the deferred release and the
-tracker: `tryDirectScanout` returning false routes the output straight into the normal
-`acquireTarget ▸ record ▸ present` path, and `submitComposite` clears the tracker so the next buffer
-replace/teardown releases immediately. Any eligibility change (popup maps, animation starts,
-lock engages) flips the decision on the very next frame's gather.
+Returning `nil` sends the output through normal composition. Reevaluate
+eligibility on the next frame. Neither a failed promotion nor a submitted
+replacement proves the old front buffer has left the display.
 
 ## `wl_pointer.set_cursor` (adjacent)
 

@@ -37,6 +37,49 @@ until the high-water mark stabilizes and report the actual repetition count.
 | Pressure and loss | Repeat connection churn, device loss and shutdown with pending work. Inject deterministic device failure in the backend fixture. Check real recovery where supported. No duplicate completion or leaked descriptor, fence, framebuffer or client owner survives teardown. |
 | Wake from idle | Trace the first composite after idle on a driver implementing fence deadlines, including Intel graphics. Demonstrate deadline delivery with fence deadlines alone. Record any performance lease separately on other hardware. |
 
+## Display composition scenarios
+
+Apply the [display measurements](../../graphics/render-benchmarking.md#display-work)
+to the following cases. Use numbered, independently changing patterns
+for every contributor. Check the scene before output conversion and
+the displayed result separately. Where available, use DRM writeback
+against the output color reference. Confirm the same plane assignment
+with instrumentation removed. Report any assignment changed by writeback.
+Keep physical pixel evidence open if only the compositor copy was checked.
+
+1. **Reusable imports.** Rotate three explicit-sync buffers through
+   fullscreen, overlay, windowed display and capture. Repaint all three
+   with new contents. Delay a copy beyond a replacing flip, then reverse
+   completion order. Confirm fresh pixels and no release before the last
+   reader. Repeat on two outputs and check cold allocations after eviction.
+2. **Idle clients.** Stop commits after displaying distinct SHM and
+   DMA-BUF images. Replace the rendering context with an independent
+   animation and capture pending. Uncover a hidden window afterward.
+   Check the original pixels, focus and connection identities without a
+   redraw. Record device loss separately. Exercise missing storage, a
+   missing completion and a lock arriving mid-recovery in fixtures.
+3. **Plane transitions.** Show a volume indicator and a notification
+   over a fullscreen game. Repeat with a covering child, subtitles,
+   floating video, a translucent edge and a backdrop. Check stacking,
+   exposed background, crop, scale, cursor, capture and VRR at every
+   transition. Repeat with night light, changed profiles and HDR where
+   available. Force a shared-plane conflict, exhaustion and real commit
+   rejection after a successful test in fixtures. Verify removal of
+   every obsolete plane on fallback, lock and output replacement.
+4. **Separate devices.** Use a physical render and display pair with
+   known import capabilities. Compare the qualified PRIME copy with direct
+   import under the same client workload. Check the negotiated tranche,
+   actual device handles, synchronization and release through a rejected
+   import and display removal. Repeat with capture on a second output.
+   A virtual display exercises the copy and rejection paths only.
+5. **Power.** Fix brightness, mode, cooling and measurement boundary.
+   After ten seconds idle, move only the hardware cursor over a static
+   client. Follow with a drag, a shortcut starting motion, scrolling and
+   sustained animation. Repeat each interaction directly from idle.
+   Add direct scanout, capture and unexpected plane rejection. Record
+   the first frame, whole-task energy and return to idle after each case.
+   Repeat on battery and with an unavailable performance service.
+
 ## Evidence record
 
 Record runtime and test digests, scenario, tier, run identifier, kernel,

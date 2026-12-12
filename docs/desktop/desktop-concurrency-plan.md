@@ -41,9 +41,11 @@ libinput ──► input source ──► interaction and scene owner ◄── 
 The display owner returns targets to the scheduler and scene owner. It
 reports presentation to the scene owner for client feedback and releases
 display uses to their resource owners. GPU completion returns separately.
-For direct scanout the scheduler can offer an eligible client buffer to
-the display owner without drawing it. No owner blocks waiting for a reply
-along a return edge.
+For [display composition](compositor/display-composition-plan.md) the
+scheduler can offer eligible images directly to the display owner.
+Mixed offers include the GPU results they need. The display owner
+arbitrates shared plane resources without a global frame barrier.
+No owner blocks waiting for a reply along a return edge.
 
 ## Phase 1 — Map ownership and establish the baseline
 
@@ -212,6 +214,11 @@ the Phase 3 service budget and isolated draining fixes it. Move device open,
 pause, resume and close with the context. Keep seat authorization on its
 owner. Select one production implementation.
 
+Keep the existing lease timing through the input migration. Preserve
+the ordered activity and authorized interaction signals needed to
+[measure GPU demand](compositor/display-composition-plan.md#phase-6--raise-gpu-clocks-for-work-that-needs-them)
+later. Input acquisition makes no display or power decisions.
+
 Preserve key, modifier, button, gesture, touch, tablet, device and pointer
 frame boundaries. Never merge motion across a focus, constraint, layout,
 scale, grab or lock change. Preserve raw relative totals and timestamps.
@@ -281,6 +288,12 @@ output. Keep new or recovered outputs blank or secured until covered.
 Preserve the locked state across shell failure. Treat inability to establish
 secure coverage as failure and never report a successful lock prematurely.
 
+Start [display composition Phase 7](compositor/display-composition-plan.md#phase-7--qualify-the-combined-policy)
+here. Interrupt each combination of pending and front planes, GPU reads
+and copies during renderer replacement. Verify every plane is replaced
+or disabled before secure acknowledgement. Reject old display offers
+and power requests while draining uses on their original owners.
+
 **Gate.** Inject each transition before and after reservation, publication,
 recording, submit, atomic acceptance and completion. Exercise shutdown under
 full queues, device loss with a missing completion, late callbacks, output
@@ -296,6 +309,10 @@ lost sample, cancelled frame and resource high-water mark. Compare against
 the Phase 1 whole-desktop baseline and each migration's immediate baseline.
 Keep the scenarios in Collider for repeated qualification after pixel,
 client, shell, driver or rendering changes.
+
+Finish display composition Phase 7 here. Repeat the idle-to-drag and
+game-with-overlay cases under contention on a second output. Carry all
+unobserved hardware cases into physical qualification.
 
 **Gate.** Pass every applicable service, timing, security and lifecycle
 assertion. Record physical observations through the [hardware procedure](compositor/compositor-hardware-qualification.md).

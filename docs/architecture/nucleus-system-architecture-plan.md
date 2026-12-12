@@ -158,6 +158,14 @@ across composition, direct scanout and capture. Keep Skia, Vulkan and
 Metal handles inside the adapters that require them. Preserve explicit
 specialist interop where the SDK review establishes an external use.
 
+Define the lifetimes needed for [display composition](../desktop/compositor/display-composition-plan.md).
+Separate a validated allocation, its imports on each device, the content
+of one commit and the uses of that content. Keep the authority to rebuild
+an image independent of a disposable GPU view. A fixture must be able to
+replace a view without losing a held source or rereading released pixels.
+Describe visible contributions and authorized copy results independently
+of GPU draws. A display can consume an image without a GPU command.
+
 Gate on device-free scene, animation, color and damage tests, equivalent
 rendering on the existing backends and correct release across failed
 submission, scanout replacement and capture. Compare frame cost, copies,
@@ -238,6 +246,13 @@ have distinct lifetimes. Link them by checked identity and generation.
 | Display scheduling | Output capabilities, revisions and deadlines | Plane assignments and presentation work |
 | DRM and GPU adapters | Validated work and resource leases | Completion, failure and last-use records |
 | Capture | Authorized selection and eligible revisions | Revocable frame leases and completion |
+
+Keep the ordered scene authoritative across renderer replacement.
+Give display scheduling the geometry, color, sampling dependencies and
+generation needed to evaluate a complete plane assignment. The DRM
+owner validates and commits that state. Only the display outcome can
+identify which offered content reached a plane. Exercise the existing
+single-primary path through these boundaries before expanding eligibility.
 
 Extract XCB and Xwayland process management from the Wayland runtime.
 Keep libinput device handling below routing. Policy imports neither

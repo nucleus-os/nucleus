@@ -18,7 +18,8 @@ The shell compiles its own NucleusUI content. The compositor sees the
 committed surface, its metadata and its synchronization obligations. Share
 algorithms across these processes. Each owns its scene, resources, scheduling
 and caches. Keep shell roles, authorization and display policy outside the
-compiler. An eligible direct frame can bypass drawing and GPU submission.
+compiler. [Display composition](../desktop/compositor/display-composition-plan.md)
+selects which results can reach the display without drawing.
 
 ## Phase 1 — Compile immutable revisions incrementally
 
@@ -87,6 +88,11 @@ Track three histories independently.
   Unknown contents, incompatible format or missing history require full
   initialization. A rejected offer cannot advance displayed state.
 
+When a plane covers part of a composed image, record what the underlying
+target actually contains. Moving or removing the plane can expose pixels
+that have changed since the target was last drawn. Repair them even if the
+latest scene delta is empty. Invalidate history on renderer replacement.
+
 Preserve disjoint regions through producer replay, composition, copies and
 presentation. Compare scissors, tiles and broader redraw by measured cost.
 Bound region complexity and report every promotion to broader work.
@@ -124,10 +130,22 @@ for device binding. Keep physical barriers, shader bindings and transient
 allocation out of the pure graph. Require every backend to preserve a
 trace from an encoded pass to its source operations and outstanding uses.
 
+Represent an ordered surface contribution once. Carry its source use,
+visible region, transform, opacity, color, sampling constraints and
+dependencies to the display owner. A direct display read can eliminate
+its GPU draw. A backdrop or a copy can still require those pixels.
+Derive any remaining GPU work by walking backwards from all required
+results after assignment. Retain the dependencies for a rejected offer
+without recording a speculative second frame. Keep KMS properties and
+the plane search outside this compiler.
+
 **Gate.** Exercise direct scanout, overlay appearing and disappearing,
 composed and direct capture, HDR conversion, mixed refresh, teardown and
 memory pressure. Require zero composition passes on eligible direct frames,
 equivalent pixels and capture, and exactly one terminal outcome per use.
+Inject candidate assignments and rejection into a fixture. Compare a
+moving overlay over a changing background, a removed cover on a reused
+target and a copy that omits the cover against independent full redraws.
 Compare pass count, intermediate bytes, copies and GPU time with the baseline.
 
 ## Phase 4 — Bound residency and schedule useful work
@@ -135,6 +153,10 @@ Compare pass count, intermediate bytes, copies and GPU time with the baseline.
 Account per process and device for scene storage, glyphs, images, geometry,
 tiles, target pools, snapshots, intermediates, uploads and pending retirement.
 Distinguish imported references from unique allocations in session totals.
+Include idle DMA-BUF imports, held restoration sources, plane framebuffers
+and overlap between retiring and replacement device generations. Reuse
+the limits established in display composition Phase 2. Protect mandatory
+recovery and secure coverage before admitting optional plane resources.
 Reserve required uses first. Prioritize visible work, then predicted exposure
 from motion. Cancel obsolete prefetch after reversal. Evict reconstructible
 content by cost and expected reuse before admitting speculative work.
