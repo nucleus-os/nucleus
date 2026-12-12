@@ -420,6 +420,36 @@ struct WaylandResourceOwnershipTests {
         #expect(publicationFailureOwner == nil)
         #expect(!publicationFailureInstalled)
 
+        enum Stage: CaseIterable { case construct, bind, publish, install }
+        for stage in Stage.allCases {
+            var visited: [Stage] = []
+            let destroyed: ChildOwner? = WaylandResource.createChild(
+                parent: parent,
+                interface: TestCallbackServer.self,
+                version: 1,
+                owner: { handle in
+                    visited.append(.construct)
+                    if stage == .construct { handle.destroy() }
+                    return ChildOwner(resource: handle)
+                },
+                handler: { owner in
+                    visited.append(.bind)
+                    if stage == .bind { owner.resource.destroy() }
+                    return owner
+                },
+                installed: { owner in
+                    visited.append(.install)
+                    if stage == .install { owner.resource.destroy() }
+                },
+                publish: { handle in
+                    visited.append(.publish)
+                    if stage == .publish { handle.destroy() }
+                    return true
+                })
+            #expect(destroyed == nil)
+            #expect(visited == Array(Stage.allCases.prefix { $0 != stage }) + [stage])
+        }
+
         var allocationConstructedOwner = false
         let allocationFailure: ChildOwner? =
             unsafe WaylandResource.installCreatedChild(

@@ -80,9 +80,7 @@ package enum WaylandResource {
             resource,
             parent: parent,
             interface: Child.self,
-            owner: { handle in
-                return makeOwner(handle)
-            },
+            owner: makeOwner,
             handler: bindHandler,
             installed: installed,
             publish: publish)
@@ -97,32 +95,33 @@ package enum WaylandResource {
         _ resource: UnsafeMutablePointer<wl_resource>?,
         owner makeOwner: (WaylandResourceHandle<Interface>) -> Owner?,
         handler bindHandler: (Owner) -> Interface.Requests?,
-        installed: (Owner) -> Void
+        installed: (Owner) -> Void,
+        publish: (WaylandResourceHandle<Interface>) -> Bool = { _ in true }
     ) -> Owner? {
         guard let resource = unsafe resource else { return nil }
-        guard
-            let reference =
-                unsafe WaylandResourceReference<Interface>(resource)
-        else {
+        guard let handle = unsafe WaylandResourceHandle<Interface>(resource) else {
             unsafe wl_resource_destroy(resource)
             return nil
         }
-        let handle = WaylandResourceHandle<Interface>(reference: reference)
-
-        guard let owner = makeOwner(handle) else {
-            unsafe wl_resource_destroy(resource)
+        // Each callback may destroy this object, including indirectly by
+        // closing its connection. Only the original live handle can commit.
+        guard let owner = makeOwner(handle), handle.isLive else {
+            handle.destroy()
             return nil
         }
-
-        let box = WaylandDispatchBox<Interface>(
-            owner: owner,
-            handler: bindHandler(owner))
+        let handler = bindHandler(owner)
+        guard let live = unsafe handle.resource else { return nil }
+        let box = WaylandDispatchBox<Interface>(owner: owner, handler: handler)
         let retained = unsafe Unmanaged.passRetained(box).toOpaque()
         unsafe wl_resource_set_implementation(
-            resource, Interface.descriptor.nativeRequestVtable, retained,
+            live, Interface.descriptor.nativeRequestVtable, retained,
             swiftWaylandResourceDestroy)
+        guard publish(handle), handle.isLive else {
+            handle.destroy()
+            return nil
+        }
         installed(owner)
-        return owner
+        return handle.isLive ? owner : nil
     }
 
     static func installCreatedResource<Interface: WaylandServerInterface>(
@@ -160,33 +159,12 @@ package enum WaylandResource {
             parent.postNoMemory()
             return nil
         }
-        guard
-            let reference = unsafe WaylandResourceReference<Child>(resource)
-        else {
-            unsafe wl_resource_destroy(resource)
-            return nil
-        }
-        let handle = WaylandResourceHandle<Child>(reference: reference)
-        guard let owner = makeOwner(handle) else {
-            unsafe wl_resource_destroy(resource)
-            return nil
-        }
-
-        let box = WaylandDispatchBox<Child>(
-            owner: owner,
-            handler: bindHandler(owner))
-        let retained = unsafe Unmanaged.passRetained(box).toOpaque()
-        unsafe wl_resource_set_implementation(
-            resource,
-            Child.descriptor.nativeRequestVtable,
-            retained,
-            swiftWaylandResourceDestroy)
-        guard publish(handle) else {
-            unsafe wl_resource_destroy(resource)
-            return nil
-        }
-        installed(owner)
-        return owner
+        return unsafe installCreatedResource(
+            resource, owner: makeOwner, handler: bindHandler,
+            installed: installed,
+            publish: { child in
+                parent.isLive && publish(child)
+            })
     }
 
     /// Explicit binding seam for destroy-only resources whose owner may choose
