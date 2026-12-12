@@ -71,10 +71,12 @@ package protocol WaylandResourceOwnerLifetime: AnyObject {
 /// Reaches a dispatch box's owner without its interface type, which the
 /// resource destructor does not have.
 protocol WaylandDispatchBoxOwning: AnyObject {
+    @MainActor var methods: WaylandMethods? { get }
     var dispatchBoxOwner: AnyObject { get }
 }
 
 package final class WaylandDispatchBox<Interface: WaylandServerInterface> {
+    let methods: WaylandMethods?
     let nativeHandle: WaylandResourceHandle<Interface>?
     let owner: AnyObject
     package let handler: Interface.Requests?
@@ -82,8 +84,10 @@ package final class WaylandDispatchBox<Interface: WaylandServerInterface> {
     init<Owner: AnyObject>(
         owner: Owner,
         handler: Interface.Requests?,
-        nativeHandle: WaylandResourceHandle<Interface>? = nil
+        nativeHandle: WaylandResourceHandle<Interface>? = nil,
+        methods: WaylandMethods? = nil
     ) {
+        self.methods = methods
         self.nativeHandle = nativeHandle
         self.owner = owner
         self.handler = handler

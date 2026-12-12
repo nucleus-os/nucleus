@@ -14,7 +14,7 @@ struct WaylandInputQueue: ~Copyable {
 
     private var framer = WireFramer()
     private var rights = WaylandRights()
-    private var bytes = [UInt8](repeating: 0, count: WireHeader.maximumSize)
+    private var bytes: [UInt8] = []
     private var unread = 0..<0
 
     var rightCount: Int { rights.count }
@@ -23,6 +23,7 @@ struct WaylandInputQueue: ~Copyable {
 
     mutating func read(_ socket: Int32, limit: Int, credit: Int) -> WaylandSocketResult {
         guard !hasWork else { return .failed(EBUSY) }
+        if bytes.isEmpty { bytes = [UInt8](repeating: 0, count: WireHeader.maximumSize) }
         let result = WaylandSocket.receive(
             socket, into: &bytes, limit: min(limit, bytes.count), rights: &rights, credit: credit)
         if case .progress(let count) = result { unread = 0..<count }

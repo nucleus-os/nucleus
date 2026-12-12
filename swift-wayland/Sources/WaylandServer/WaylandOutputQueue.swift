@@ -15,6 +15,15 @@ struct WaylandOutputQueue: ~Copyable {
     private var boundaries: [Boundary] = []
     private var rights = WaylandRights()
 
+    mutating func reserve(_ capacity: Int) {
+        if offset > 0 {
+            bytes.removeFirst(offset)
+            for i in boundaries.indices { boundaries[i].start -= offset }
+            offset = 0
+        }
+        bytes.reserveCapacity(capacity)
+    }
+
     var byteCount: Int { bytes.count - offset }
     var rightCount: Int { rights.count }
     var nextRightCount: Int {

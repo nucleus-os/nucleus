@@ -1,0 +1,58 @@
+/// Count retained work against both budgets until the last consumer
+/// releases its charge. Objects can outlive their connection.
+@MainActor
+final class WaylandAccounts {
+    enum Item: CaseIterable {
+        case connections, input, output, rights, listeners, registries, advertisements
+        case callbacks, pools, snapshots, operations
+
+        var limits: (client: Int, display: Int) {
+            switch self {
+            case .connections: (1, 256)
+            case .input, .output: (32768, 4 << 20)
+            case .rights: (64, 512)
+            case .listeners: (8, 64)
+            case .registries: (64, 1024)
+            case .advertisements: (4096, 65536)
+            case .callbacks: (2048, 32768)
+            case .pools: (512 << 20, 2 << 30)
+            case .snapshots: (256 << 20, 1 << 30)
+            case .operations: (8, 64)
+            }
+        }
+    }
+
+    private let parent: WaylandAccounts?
+    private let limits: [Item: Int]
+    private(set) var used: [Item: Int] = [:]
+    private(set) var peak: [Item: Int] = [:]
+
+    init(parent: WaylandAccounts? = nil, limits: [Item: Int] = [:]) {
+        self.parent = parent
+        self.limits = limits
+    }
+
+    func credit(_ item: Item) -> Int {
+        let limit = limits[item] ?? (parent == nil ? item.limits.display : item.limits.client)
+        return min(limit - used[item, default: 0], parent?.credit(item) ?? .max)
+    }
+
+    func reserve(_ item: Item, _ amount: Int = 1) -> Bool {
+        guard amount >= 0, amount <= credit(item) else { return false }
+        if let parent, !parent.reserve(item, amount) { return false }
+        used[item, default: 0] += amount
+        peak[item] = max(peak[item, default: 0], used[item, default: 0])
+        return true
+    }
+
+    func release(_ item: Item, _ amount: Int = 1) {
+        precondition(amount >= 0 && amount <= used[item, default: 0])
+        used[item, default: 0] -= amount
+        parent?.release(item, amount)
+    }
+
+    isolated deinit {
+        guard let parent else { return }
+        for (item, count) in used where count != 0 { parent.release(item, count) }
+    }
+}

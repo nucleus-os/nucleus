@@ -1,0 +1,243 @@
+import Glibc
+import WaylandWire
+
+/// Bound once at resource creation. The two closures capture the same
+/// typed implementation. Dispatch needs no cast or global handler map.
+@MainActor
+struct WaylandMethods {
+    let signature: (UInt16, Int32) -> [WireKind]?
+    let invoke:
+        (WaylandConnection, WaylandObjectIdentity, consuming WaylandInputQueue.Request) -> Void
+}
+
+@MainActor
+final class WaylandConnection: WaylandScheduler.Source {
+    enum End: Equatable {
+        case peer, local, capacity, transport(Int32), wire(WireFailure), invalidObject,
+            protocolError
+    }
+
+    private weak var scheduler: WaylandScheduler?
+    private var token: UInt64?
+    private var socket: WaylandOwnedFileDescriptor?
+    let accounts: WaylandAccounts
+    let objects: WaylandObjectTable
+    private var input = WaylandInputQueue()
+    private var output = WaylandOutputQueue()
+    private(set) var end: End?
+    private(set) var wantsWrite = false
+    private var active = false
+    private let rightsPerTurn: Int
+    private var outputReservation = 0
+    var descriptor: Int32 { socket?.rawValue ?? -1 }
+    var client: WaylandClientID { objects.client }
+
+    init?(
+        socket: consuming WaylandOwnedFileDescriptor, scheduler: WaylandScheduler,
+        display: WaylandAccounts, slots: WaylandObjectBudget,
+        limits: [WaylandAccounts.Item: Int] = [:], objectLimit: Int = 16384
+    ) {
+        let accounts = WaylandAccounts(parent: display, limits: limits)
+        guard accounts.reserve(.connections),
+            accounts.reserve(.input, WireHeader.maximumSize * 2),
+            let id = WaylandClientID()
+        else { return nil }
+        rightsPerTurn = scheduler.rightsPerTurn
+        self.accounts = accounts
+        self.socket = consume socket
+        self.scheduler = scheduler
+        let deletion = Deletion()
+        objects = WaylandObjectTable(client: id, budget: slots, limit: objectLimit) {
+            deletion.connection?.send(sender: 1, opcode: 1, signature: [.uint], values: [.uint($0)])
+        }
+        deletion.connection = self
+        guard let token = scheduler.add(self) else { return nil }
+        self.token = token
+    }
+
+    private final class Deletion {
+        weak var connection: WaylandConnection?
+    }
+
+    private func wake() {
+        guard !active, let scheduler, let token else { return }
+        do { try scheduler.schedule(token) } catch { scheduler.remove(token) }
+    }
+
+    func send(
+        sender: UInt32, opcode: UInt16, signature: [WireKind], values: [WireValue],
+        rights: consuming WaylandRights = WaylandRights()
+    ) {
+        guard end == nil else { return }
+        do {
+            try enqueue(
+                sender: sender, opcode: opcode, signature: signature, values: values, rights: rights
+            )
+            if !wantsWrite { wake() }
+        } catch {
+            fail(.capacity)
+        }
+    }
+
+    private func enqueue(
+        sender: UInt32, opcode: UInt16, signature: [WireKind], values: [WireValue],
+        rights: consuming WaylandRights
+    ) throws(WireFailure) {
+        let credit = min(accounts.credit(.rights), rightsPerTurn)
+        let available = outputReservation - output.byteCount
+        let batch = try WireCodec.encode(
+            sender: sender, opcode: opcode, signature: signature,
+            values: values, byteCredit: available + accounts.credit(.output),
+            descriptorCredit: credit)
+        guard batch.descriptorCount == rights.count else { throw .wrongSignature }
+        if batch.bytes.count > available {
+            let grow = min(accounts.credit(.output), max(4096, outputReservation))
+            guard accounts.reserve(.output, grow) else { throw .capacity }
+            outputReservation += grow
+            output.reserve(outputReservation)
+        }
+        guard accounts.reserve(.rights, rights.count) else { throw .capacity }
+        try output.append(
+            batch, rights: rights, byteCredit: outputReservation - output.byteCount,
+            rightCredit: credit)
+    }
+
+    func fail(_ reason: End, object: UInt32 = 1, code: UInt32? = nil, message: String = "") {
+        guard end == nil else { return }
+        end = reason
+        if let code {
+            try? enqueue(
+                sender: 1, opcode: 0,
+                signature: [.object(nullable: false), .uint, .string(nullable: false)],
+                values: [.object(object), .uint(code), .string(message)], rights: WaylandRights())
+        }
+        wake()
+    }
+
+    private func dispatch(_ header: WireHeader) {
+        guard let key = objects.identity(header.sender) else {
+            fail(.invalidObject, object: header.sender, code: 0, message: "Unknown object")
+            return
+        }
+        objects.dispatch(key) { box in
+            guard let methods = box.methods,
+                let signature = methods.signature(header.opcode, key.version)
+            else {
+                fail(
+                    .wire(.unknownOpcode), object: header.sender, code: 1, message: "Invalid method"
+                )
+                return
+            }
+            do {
+                let request = try input.take(signature)
+                let count = request.rights.count
+                defer { accounts.release(.rights, count) }
+                methods.invoke(self, key, request)
+            } catch let failure as WireFailure {
+                fail(.wire(failure), object: header.sender, code: 1, message: "Invalid arguments")
+            } catch { fail(.protocolError) }
+        }
+    }
+
+    private func receive(turn: inout WaylandScheduler.Turn) {
+        while end == nil && !turn.expired && turn.requests > 0 {
+            turn.operations -= 1
+            do {
+                if let header = try input.peek() {
+                    turn.requests -= 1
+                    dispatch(header)
+                    continue
+                }
+            } catch {
+                fail(.wire(error))
+                return
+            }
+            // Do not truncate an otherwise admissible rights group just
+            // because earlier work used part of this turn's allowance.
+            // Unread kernel bytes keep level-triggered interest active.
+            guard turn.readBytes > 0, turn.rights == rightsPerTurn else { return }
+            let previous = input.rightCount
+            let result = input.read(
+                descriptor, limit: turn.readBytes,
+                credit: min(turn.rights, accounts.credit(.rights), WaylandSocket.maximumRights))
+            switch result {
+            case .progress(let bytes):
+                let acquired = input.rightCount - previous
+                guard accounts.reserve(.rights, acquired) else { fail(.capacity); return }
+                turn.readBytes -= bytes
+                turn.rights -= acquired
+            case .blocked: return
+            case .interrupted: continue
+            case .failed(let code): fail(.transport(code))
+            case .eof:
+                do { try input.finish(); fail(.peer) } catch { fail(.wire(error)) }
+            }
+        }
+    }
+
+    private func flush(turn: inout WaylandScheduler.Turn) {
+        let fd = descriptor
+        while output.byteCount > 0 && !turn.expired && turn.writeBytes > 0 {
+            let count = output.nextRightCount
+            guard count <= turn.rights else { return }
+            turn.operations -= 1
+            switch output.write(
+                limit: turn.writeBytes,
+                using: { bytes, rights in
+                    WaylandSocket.send(fd, bytes: bytes, rights: rights)
+                })
+            {
+            case .progress(let sent):
+                turn.writeBytes -= sent
+                turn.rights -= count
+                accounts.release(.rights, count)
+            case .blocked: wantsWrite = true; return
+            case .interrupted: continue
+            case .failed(let code): fail(.transport(code)); return
+            case .eof: fail(.peer); return
+            }
+        }
+        if output.byteCount == 0 && outputReservation > 0 {
+            output = WaylandOutputQueue()
+            accounts.release(.output, outputReservation)
+            outputReservation = 0
+        }
+    }
+
+    func service(readable: Bool, writable: Bool, turn: inout WaylandScheduler.Turn)
+        -> WaylandScheduler.Wait
+    {
+        active = true
+        defer { active = false }
+        if writable { wantsWrite = false }
+        if end == nil && !wantsWrite { flush(turn: &turn) }
+        if end == nil && (readable || input.hasWork) { receive(turn: &turn) }
+        if end == nil && !wantsWrite { flush(turn: &turn) }
+        if end != nil {
+            if output.byteCount > 0 {
+                let fd = descriptor
+                _ = output.write(limit: 16384) { bytes, rights in
+                    WaylandSocket.send(fd, bytes: bytes, rights: rights)
+                }
+            }
+            return .closed
+        }
+        if input.hasWork || (!wantsWrite && output.byteCount > 0) { return .runnable }
+        return wantsWrite ? .output : .input
+    }
+
+    func removed() {
+        guard token != nil else { return }
+        token = nil
+        if end == nil { end = .local }
+        socket = nil
+        accounts.release(.rights, input.rightCount + output.rightCount)
+        input = WaylandInputQueue()
+        output = WaylandOutputQueue()
+        accounts.release(.output, outputReservation)
+        outputReservation = 0
+        accounts.release(.input, WireHeader.maximumSize * 2)
+        objects.disconnect()
+        accounts.release(.connections)
+    }
+}

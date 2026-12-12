@@ -1,0 +1,174 @@
+import Glibc
+
+/// Each source has one turn per round. A round can span multiple host
+/// callbacks. Sources still waiting from the previous callback go first.
+@MainActor
+final class WaylandScheduler {
+    struct Limits {
+        var requests = 128
+        var readBytes = 16 * 1024
+        var writeBytes = 16 * 1024
+        var rights = 32
+        var accepts = 16
+        var operations = 256
+        var turn: Duration = .microseconds(500)
+        var round: Duration = .milliseconds(2)
+    }
+
+    struct Turn {
+        var requests: Int
+        var readBytes: Int
+        var writeBytes: Int
+        var rights: Int
+        var operations: Int
+        var accepts: Int
+        let deadline: ContinuousClock.Instant
+        var expired: Bool { operations <= 0 || ContinuousClock.now >= deadline }
+    }
+
+    enum Wait: Equatable {
+        case input, output, storage, acquire, runnable, closed
+    }
+
+    struct Observation {
+        let token: UInt64
+        let ready: ContinuousClock.Instant
+        let start: ContinuousClock.Instant
+        let duration: Duration
+        let wait: Wait
+    }
+
+    @MainActor
+    protocol Source: AnyObject {
+        var descriptor: Int32 { get }
+        var wantsWrite: Bool { get }
+        func service(readable: Bool, writable: Bool, turn: inout Turn) -> Wait
+        func removed()
+    }
+
+    private final class Entry {
+        let source: any Source
+        let descriptor: Int32
+        var queued: ContinuousClock.Instant?
+        var generation: UInt64 = 0
+        var readable = false
+        var writable = false
+        var watchingWrite = false
+
+        @MainActor init(_ source: any Source) {
+            self.source = source
+            descriptor = source.descriptor
+        }
+    }
+
+    private let poller: WaylandPoller
+    private let limits: Limits
+    var rightsPerTurn: Int { limits.rights }
+    private var last: UInt64 = 0
+    private var entries: [UInt64: Entry] = [:]
+    private var queue: [UInt64] = []
+    private var generation: UInt64 = 0
+    private var servicing = false
+    var observe: ((Observation) -> Void)?
+    var descriptor: Int32 { poller.descriptor }
+
+    init?(limits: Limits = Limits()) {
+        guard limits.requests > 0, limits.readBytes > 0, limits.writeBytes > 0,
+            (1...WaylandSocket.maximumRights).contains(limits.rights), limits.accepts > 0,
+            limits.operations > 0, limits.turn > .zero, limits.round > .zero,
+            let poller = WaylandPoller()
+        else { return nil }
+        self.poller = poller
+        self.limits = limits
+    }
+
+    isolated deinit {
+        for token in Array(entries.keys) { remove(token) }
+    }
+
+    func add(_ source: any Source) -> UInt64? {
+        guard last < UInt64.max else { return nil }
+        last += 1
+        let entry = Entry(source)
+        guard poller.watch(entry.descriptor, token: last) else { return nil }
+        entries[last] = entry
+        return last
+    }
+
+    func remove(_ token: UInt64) {
+        guard let entry = entries.removeValue(forKey: token) else { return }
+        poller.remove(entry.descriptor)
+        if entry.queued != nil { queue.removeAll { $0 == token } }
+        entry.source.removed()
+    }
+
+    private func enqueue(_ token: UInt64, _ entry: Entry) {
+        guard entry.queued == nil else { return }
+        entry.queued = .now
+        entry.generation = generation
+        queue.append(token)
+    }
+
+    /// Events produced outside dispatch and worker completions also need
+    /// to wake an otherwise sleeping reactor.
+    func schedule(_ token: UInt64) throws {
+        guard let entry = entries[token] else { return }
+        enqueue(token, entry)
+        if !servicing { try poller.signal() }
+    }
+
+    func dispatch() throws {
+        guard !servicing else { return }
+        servicing = true
+        defer { servicing = false }
+        let end = ContinuousClock.now + limits.round
+        for event in try poller.ready() {
+            guard let entry = entries[event.token] else { continue }
+            entry.readable = entry.readable || event.readable
+            entry.writable = entry.writable || event.writable
+            enqueue(event.token, entry)
+        }
+        var accepts = limits.accepts
+        generation &+= 1
+        let count = queue.count
+        for _ in 0..<count {
+            guard let token = queue.first, let entry = entries[token],
+                entry.generation != generation, let ready = entry.queued
+            else { break }
+            queue.removeFirst()
+            entry.queued = nil
+            let start = ContinuousClock.now
+            var turn = Turn(
+                requests: limits.requests, readBytes: limits.readBytes,
+                writeBytes: limits.writeBytes, rights: limits.rights,
+                operations: limits.operations, accepts: accepts,
+                deadline: start + limits.turn)
+            let readable = entry.readable
+            let writable = entry.writable
+            entry.readable = false
+            entry.writable = false
+            let wait = entry.source.service(readable: readable, writable: writable, turn: &turn)
+            accepts = turn.accepts
+            if entries[token] === entry {
+                let write = entry.source.wantsWrite
+                if wait == .closed {
+                    remove(token)
+                } else if write != entry.watchingWrite
+                    && !poller.watch(
+                        entry.descriptor, token: token, modifying: true, write: write)
+                {
+                    remove(token)
+                } else {
+                    entry.watchingWrite = write
+                    if wait == .runnable { enqueue(token, entry) }
+                }
+            }
+            observe?(
+                Observation(
+                    token: token, ready: ready, start: start,
+                    duration: start.duration(to: .now), wait: wait))
+            if ContinuousClock.now >= end { break }
+        }
+        if !queue.isEmpty { try poller.signal() }
+    }
+}
