@@ -106,7 +106,7 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
         // but the retired output must never send state or enter a surface.
         guard isAdvertised else { return }
         globalState.addResource(handle)
-        sendState(to: handle)
+        sendState(to: handle, initial: true, descriptionChanged: true)
     }
 
     /// Stop advertising this output. Existing wl_output resources remain valid
@@ -143,10 +143,11 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
     /// xdg-output binding. XDG v3 synchronizes through the subsequent
     /// wl_output.done emitted by `sendState`.
     func apply(_ newState: OutputState) {
+        let descriptionChanged = state.description != newState.description
         let colorChanged = state.color != newState.color
         state = newState
         for xdg in globalState.liveXdgOutputs() {
-            xdg.sendDescription()
+            xdg.sendDescription(initial: false, descriptionChanged: descriptionChanged)
         }
         // wl_output.done, which `sendState` sends, completes the change.
         if colorChanged {
@@ -154,7 +155,7 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
         }
         let resources = resources
         for resource in resources {
-            sendState(to: resource)
+            sendState(to: resource, initial: false, descriptionChanged: descriptionChanged)
         }
     }
 
@@ -162,10 +163,9 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
         globalState.registerXdgOutput(output)
     }
 
-    /// Emit the full advertisement to one freshly bound resource. Event set is
-    /// version-gated exactly as wl_output specifies.
+    /// Names are immutable for the binding lifetime. Descriptions can change.
     private func sendState(
-        to resource: WaylandResourceHandle<WlOutputServer>
+        to resource: WaylandResourceHandle<WlOutputServer>, initial: Bool, descriptionChanged: Bool
     ) {
         let rect = logicalRect
         resource.sendGeometry(
@@ -184,8 +184,10 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
         if resource.supportsScale {
             resource.sendScale(factor: Int32(bitPattern: state.scale))
         }
-        if resource.supportsName {
+        if initial && resource.supportsName {
             resource.sendName(name: state.name)
+        }
+        if descriptionChanged && resource.supportsDescription {
             resource.sendDescription(description: state.description)
         }
         if resource.supportsDone {

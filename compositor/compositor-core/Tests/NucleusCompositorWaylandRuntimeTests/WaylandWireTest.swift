@@ -7,6 +7,7 @@
 // independent of how the server is implemented.
 
 import Glibc
+import Testing
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerC
@@ -212,6 +213,7 @@ final class WaylandTestClient {
     func send(_ builder: WireBuilder, fds: OwnedTestFD...) throws {
         let bytes = builder.bytes
         guard !bytes.isEmpty else { throw WaylandWireError.emptyMessage }
+        defer { withExtendedLifetime(fds) {} }
         let descriptors = fds.map(\.rawValue)
         let code = bytes.withUnsafeBytes { bytes in
             descriptors.withUnsafeBufferPointer {
@@ -250,16 +252,38 @@ final class WaylandTestClient {
 
     /// Flush server-queued events to the socket and decode everything available.
     func drainEvents() -> [WireMessage] {
-        display.flushClients()
-        var buf = [UInt8](repeating: 0, count: 8192)
-        while true {
-            let n = buf.withUnsafeMutableBytes {
-                unsafe read(testFd, $0.baseAddress, $0.count)
-            }
-            if n <= 0 { break }
-            pendingEvents.append(contentsOf: buf[0..<Int(n)])
+        do {
+            return try receiveEvents().messages
+        } catch {
+            Issue.record("Could not drain Wayland events: \(error)")
+            return []
         }
-        return WireMessage.parse(&pendingEvents)
+    }
+
+    /// Descriptors can precede their event. Preserve their stream order
+    /// separately and let tests consume them according to the event schema.
+    func receiveEvents() throws -> (messages: [WireMessage], rights: [OwnedTestFD]) {
+        display.flushClients()
+        var rights: [OwnedTestFD] = []
+        var bytes = [UInt8](repeating: 0, count: 8192)
+        var fds = [Int32](repeating: -1, count: 28)
+        while true {
+            var count = 0
+            var fdCount = 0
+            let result = bytes.withUnsafeMutableBytes { buffer in
+                fds.withUnsafeMutableBufferPointer { descriptors in
+                    unsafe swift_wayland_test_receive(
+                        testFd, buffer.baseAddress, buffer.count, &count,
+                        descriptors.baseAddress, descriptors.count, &fdCount)
+                }
+            }
+            if result == EAGAIN || result == ECONNRESET { break }
+            guard result == 0 else { throw WaylandWireError.systemCall("recvmsg", result) }
+            rights.append(contentsOf: fds.prefix(fdCount).map(OwnedTestFD.init))
+            if count == 0 { break }
+            pendingEvents.append(contentsOf: bytes.prefix(count))
+        }
+        return (WireMessage.parse(&pendingEvents), rights)
     }
 
     /// Whether the server closed this client's connection, discarding any
@@ -318,5 +342,8 @@ enum WaylandWireError: Error, CustomStringConvertible {
 final class OwnedTestFD {
     let rawValue: Int32
     init(_ rawValue: Int32) { self.rawValue = rawValue }
+    func withDescriptor<T>(_ body: (Int32) throws -> T) rethrows -> T {
+        try withExtendedLifetime(self) { try body(rawValue) }
+    }
     deinit { close(rawValue) }
 }

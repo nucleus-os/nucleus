@@ -80,7 +80,9 @@ struct GammaControlTests {
         }
         #expect(client.send(construction))
         client.pump()
-        _ = client.drainEvents()
+        let initial = try #require(
+            WireMessage.first(client.drainEvents(), object: controlID, opcode: 0))
+        #expect(initial.u32(0) == 16)
 
         let channel = (0..<16).map { UInt16($0 * 257) }
         let values = channel + channel + channel
@@ -105,6 +107,18 @@ struct GammaControlTests {
         #expect(applied.0 == channel)
         #expect(applied.1 == channel)
         #expect(applied.2 == channel)
+
+        var replacement = WireBuilder()
+        replacement.message(object: managerID, opcode: 0) {
+            $0.newId(6)
+            $0.object(outputID)
+        }
+        try #require(client.send(replacement))
+        client.pump()
+        let events = client.drainEvents()
+        #expect(events.filter { $0.objectId == controlID }.map(\.opcode) == [1])
+        let next = try #require(WireMessage.first(events, object: 6, opcode: 0))
+        #expect(next.u32(0) == 16)
     }
 
     @Test func malformedRampFailsAndClearsTheActiveControl() async throws {

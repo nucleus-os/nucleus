@@ -103,6 +103,9 @@ struct WaylandRuntimeReleaseTests {
             $0.object(DataClient.seat)
         }
         setup.message(object: DataClient.source, opcode: 0) { $0.string("text/plain") }
+        if !dragSource {
+            setup.message(object: DataClient.source, opcode: 0) { $0.string("text/html") }
+        }
         if dragSource {
             setup.message(object: DataClient.source, opcode: 2) { $0.uint(1 | 2) }
         }
@@ -144,7 +147,7 @@ struct WaylandRuntimeReleaseTests {
     /// data-control offer, which hands the owner the transfer's pipe.
     @Test func releasingMidSelectionTransferDisconnectsBothEnds() throws {
         var pipeEnds: [Int32] = [-1, -1]
-        try #require(unsafe pipe2(&pipeEnds, O_CLOEXEC) == 0)
+        try #require(unsafe pipe2(&pipeEnds, O_CLOEXEC | O_NONBLOCK) == 0)
         let readEnd = OwnedTestFD(pipeEnds[0])
         let writeEnd = OwnedTestFD(pipeEnds[1])
         try Self.release { runtime in
@@ -158,6 +161,20 @@ struct WaylandRuntimeReleaseTests {
             #expect(owner.send(select))
             owner.pump()
             #expect(graph.dataDevice.currentSelection != nil)
+            let target = try #require(
+                Self.surface(in: graph.compositor, withWireObjectID: DataClient.surface))
+            let key = try #require(target.protocolResource?.clientID)
+            graph.dataDevice.deliverSelection(toClient: key)
+            let projection = owner.drainEvents()
+            let selectionEvent = try #require(
+                projection.last { $0.objectId == DataClient.device && $0.opcode == 5 })
+            let selectionID = selectionEvent.u32(0)
+            #expect(
+                projection.contains {
+                    $0.objectId == DataClient.device && $0.opcode == 0 && $0.u32(0) == selectionID
+                })
+            let offeredMimes = projection.filter { $0.objectId == selectionID && $0.opcode == 0 }
+            #expect(Set(offeredMimes.compactMap { $0.string(0) }) == ["text/plain", "text/html"])
 
             let reader = try #require(WaylandTestClient(display: graph.router.display))
             let globals = reader.globals()
@@ -176,13 +193,33 @@ struct WaylandRuntimeReleaseTests {
             let offered = reader.drainEvents()
             let offer = try #require(WireMessage.first(offered, object: device, opcode: 0)).u32(0)
 
+            let mimes = offered.filter { $0.objectId == offer && $0.opcode == 0 }
+            #expect(Set(mimes.compactMap { $0.string(0) }) == ["text/plain", "text/html"])
+            let selection = try #require(WireMessage.first(offered, object: device, opcode: 1))
+            #expect(selection.u32(0) == offer)
+
             var receive = WireBuilder()
             receive.message(object: offer, opcode: 0) { $0.string("text/plain") }
             try reader.send(receive, fds: writeEnd)
             reader.pump()
             graph.router.flushClients()
-            let sent = owner.drainEvents()
-            #expect(WireMessage.first(sent, object: DataClient.source, opcode: 1) != nil)
+            let sent = try owner.receiveEvents()
+            let send = try #require(
+                WireMessage.first(sent.messages, object: DataClient.source, opcode: 1))
+            #expect(send.string(0) == "text/plain")
+            try #require(sent.rights.count == 1)
+            var payload: UInt8 = 42
+            try sent.rights[0].withDescriptor { destination in
+                let flags = fcntl(destination, F_GETFD)
+                try #require(flags >= 0)
+                #expect(flags & FD_CLOEXEC != 0)
+                let written = unsafe write(destination, &payload, 1)
+                try #require(written == 1)
+            }
+            var received: UInt8 = 0
+            let count = unsafe read(readEnd.rawValue, &received, 1)
+            try #require(count == 1)
+            #expect(received == payload)
             return [owner, reader]
         }
         withExtendedLifetime(readEnd) {}

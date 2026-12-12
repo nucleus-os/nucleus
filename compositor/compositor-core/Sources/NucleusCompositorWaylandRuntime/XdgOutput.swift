@@ -20,14 +20,19 @@ extension XdgOutputManager: ZxdgOutputManagerV1Requests {
         id: WlNewId<ZxdgOutputV1Server>,
         output outputRes: WaylandBorrowedObject<WlOutputServer>
     ) {
-        guard let output = outputRes.output else { return }
+        guard let binding = outputRes.owner(as: WlOutputBinding.self) else { return }
+        let output = binding.output
         _ = id.create(
             owner: { handle in
                 XdgOutput(resource: handle, output: output)
             },
             installed: { xdgOutput in
+                guard output.isAdvertised else { return }
                 output.registerXdgOutput(xdgOutput)
-                xdgOutput.sendDescription()
+                xdgOutput.sendDescription(initial: true, descriptionChanged: true)
+                if xdgOutput.usesOutputDone && binding.resource.supportsDone {
+                    binding.resource.sendDone()
+                }
             })
     }
 }
@@ -43,19 +48,22 @@ extension XdgOutputManager: ZxdgOutputManagerV1Requests {
         self.output = output
     }
 
-    /// Emit logical position + size, then (v≥2) name + description, then done.
-    func sendDescription() {
+    var usesOutputDone: Bool { (resource.version ?? 0) >= 3 }
+
+    func sendDescription(initial: Bool, descriptionChanged: Bool) {
         guard let output else { return }
         let r = output.logicalRect
         resource.sendLogicalPosition(x: r.x, y: r.y)
         resource.sendLogicalSize(width: r.width, height: r.height)
-        if resource.supportsName {
+        if initial && resource.supportsName {
             resource.sendName(name: output.state.name)
+        }
+        if descriptionChanged && (initial || usesOutputDone) && resource.supportsDescription {
             resource.sendDescription(description: output.state.description)
         }
         // Version 3 uses wl_output.done as the synchronization point and retires
         // zxdg_output_v1.done.
-        if resource.version ?? 0 < 3 {
+        if !usesOutputDone {
             resource.sendDone()
         }
     }

@@ -121,6 +121,28 @@ protocol DmabufDelegate: AnyObject {
     /// list only finds them to resend.
     private var surfaceFeedbacks: [WeakDmabufFeedback] = []
 
+    func register(in router: NucleusWaylandRouter) {
+        router.addGlobal(
+            ZwpLinuxDmabufV1Server.global(
+                implementation: self,
+                advertisedVersion: 5,
+                installed: { manager, handle in
+                    if handle.version ?? 1 < 4 {
+                        for format in manager.supportedFormats() {
+                            if handle.supportsModifier {
+                                handle.sendModifier(
+                                    format: format.format,
+                                    modifier_hi: UInt32(format.modifier >> 32),
+                                    modifier_lo: UInt32(
+                                        format.modifier & 0xffff_ffff))
+                            } else {
+                                handle.sendFormat(format: format.format)
+                            }
+                        }
+                    }
+                }))
+    }
+
     func supportedFormats() -> [DmabufFormat] { delegate?.dmabufSupportedFormats() ?? [] }
     fileprivate func mainDevice() -> UInt64 { delegate?.dmabufMainDevice() ?? 0 }
     fileprivate func importDmabuf(_ attrs: DmabufAttrs) -> Bool {

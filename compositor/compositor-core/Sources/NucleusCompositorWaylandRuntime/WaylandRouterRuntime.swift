@@ -308,25 +308,7 @@ package final class WaylandRouterRuntime {
                 installed: { presentation, handle in
                     handle.sendClockId(clk_id: presentation.clockId)
                 }))
-        router.addGlobal(
-            ZwpLinuxDmabufV1Server.global(
-                implementation: dmabuf,
-                advertisedVersion: 5,
-                installed: { manager, handle in
-                    if handle.version ?? 1 < 4 {
-                        for format in manager.supportedFormats() {
-                            if handle.supportsModifier {
-                                handle.sendModifier(
-                                    format: format.format,
-                                    modifier_hi: UInt32(format.modifier >> 32),
-                                    modifier_lo: UInt32(
-                                        format.modifier & 0xffff_ffff))
-                            } else {
-                                handle.sendFormat(format: format.format)
-                            }
-                        }
-                    }
-                }))
+        dmabuf.register(in: router)
         router.addGlobal(
             WpLinuxDrmSyncobjManagerV1Server.global(
                 implementation: syncobj))

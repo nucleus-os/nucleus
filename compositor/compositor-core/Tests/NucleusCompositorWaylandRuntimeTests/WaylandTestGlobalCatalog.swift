@@ -146,15 +146,6 @@ extension ZwlrGammaControlManager {
 }
 
 @MainActor
-extension ZwpLinuxDmabuf {
-    func register(in router: NucleusWaylandRouter) {
-        router.addGlobal(
-            ZwpLinuxDmabufV1Server.global(
-                implementation: self, advertisedVersion: 5))
-    }
-}
-
-@MainActor
 extension WpLinuxDrmSyncobjManager {
     func register(in router: NucleusWaylandRouter) {
         router.addGlobal(

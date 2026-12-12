@@ -63,15 +63,28 @@ pump a finite turn bound. Capture ordered events, error target and code,
 owner callbacks, open descriptors and surviving peer progress. Compare
 variable serials and timestamps by their relationships.
 
-1. Inventory the 23 excluded `*Fixture.swift` files against Collider's actual
-   suite membership. Move uncovered behavior into running conformance suites,
-   delete the obsolete fixtures and exclusions, and show the new cases run.
+1. All 23 excluded fixtures now have running coverage. Collider includes
+   the entire runtime suite in both the host and pinned libwayland lanes.
+   The table maps the removed fixtures to their replacements in
+   [the runtime tests](../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests).
+
+   | Former fixtures | Running coverage |
+   | --- | --- |
+   | Core, Router | `WaylandConnectionTests.swift` and the production registry contract |
+   | Surface, SurfaceAux, Subsurface, Buffer, Presentation | Commit, viewport, stacking, release and feedback cases in `WaylandProtocolConformanceTests.swift` |
+   | Dmabuf, Syncobj, Screencopy, SessionLock | Import, timeline, copy and lock cases in the same suite. The timeline test uses DMA-BUF because explicit sync on SHM is invalid. |
+   | Seat, PointerConstraints, RelativePointer, IdleEffects | `WaylandInputProtocolTests.swift` and the blur commit tests |
+   | XdgShell, LayerShell, ShellAux | `WaylandShellProtocolTests.swift`. A mapped parent requires an acknowledged configure and a committed buffer. |
+   | DataDevice, Gamma | Drag negotiation, selection transfer in `WaylandRuntimeReleaseTests.swift` and ramp application in `GammaControlTests.swift` |
+   | Xwayland Atoms, Properties, XSettings | `XwaylandPropertyTests.swift` and `XwaylandSettingsTests.swift` |
+
 2. Record successful and failing transcripts for framing, object creation,
    nullable arguments, destruction, version negotiation, registry visibility,
    output withdrawal, SHM, descriptor transfer and disconnect. Exercise both
-   reference versions where supported. The existing `libwayland-current`
-   lane selects only `WaylandLoopbackTests`. Explicitly include the reference
-   cases needed for comparison. Preserve byte vectors for use after cutover.
+   reference versions where supported. Preserve byte vectors for use after cutover.
+   With libwayland 1.26, EOF after any of the eleven incomplete prefixes of
+   a sync request leaves the connection open. The regression records this
+   as a known issue until Phase 6. Require closure at cutover.
 3. Reproduce identity reuse without depending on allocator luck. Replace
    address-derived `WaylandClientID` with a process-unique monotonic value
    assigned once on creation, including automatically accepted clients.
