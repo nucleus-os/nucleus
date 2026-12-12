@@ -68,6 +68,11 @@ extension WlSurface: WlSurfaceRequests {
     }
 
     func commit(_ request: WaylandRequest<WlSurfaceServer>) {
+        guard !missingReleaseBuffer else {
+            request.postError(
+                .noBuffer, message: "get_release requires a non-null buffer at commit")
+            return
+        }
         _ = commit()
     }
 
@@ -85,12 +90,7 @@ extension WlSurface: WlSurfaceRequests {
         _ request: WaylandRequest<WlSurfaceServer>,
         callback: WlNewId<WlCallbackServer>
     ) {
-        guard installPendingReleaseCallback(callback) else {
-            request.postError(
-                .noBuffer,
-                message: "get_release without an attached buffer")
-            return
-        }
+        installPendingReleaseCallback(callback)
     }
 
     func setBufferScale(

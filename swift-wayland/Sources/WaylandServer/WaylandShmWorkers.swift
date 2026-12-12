@@ -9,7 +9,13 @@ import WaylandSocketC
 final class ShmWorkers: WaylandScheduler.Source {
     @MainActor final class Ticket {
         fileprivate var cancelled = false
-        func cancel() { cancelled = true }
+        fileprivate weak var workers: ShmWorkers?
+
+        func cancel() {
+            guard !cancelled else { return }
+            cancelled = true
+            workers?.cancelPending(self)
+        }
     }
 
     struct Image: Sendable {
@@ -19,7 +25,12 @@ final class ShmWorkers: WaylandScheduler.Source {
 
     private struct Completion: Sendable {
         let client: ObjectIdentifier
-        let deliver: @MainActor @Sendable () -> Void
+        let result: Result<Image, ShmFailure>
+        // On display shutdown the actor may drop its job table before a
+        // worker stops. Keep both reservations and backing until then.
+        let operation: WaylandCharge
+        let storage: WaylandCharge
+        let pool: ShmPool?
     }
 
     private final class Mailbox: Sendable {
@@ -37,10 +48,12 @@ final class ShmWorkers: WaylandScheduler.Source {
         let client: ObjectIdentifier
         let ticket: Ticket
         let run: @Sendable () -> Completion
+        let retire: @MainActor () -> Void
+        let finish: @MainActor (Result<Image, ShmFailure>) -> Void
     }
 
     private let mailbox = Mailbox()
-    private var active: Set<ObjectIdentifier> = []
+    private var active: [ObjectIdentifier: Job] = [:]
     private var pending: [Job] = []
     private var stopped = false
     var descriptor: Int32 { mailbox.fd }
@@ -51,7 +64,8 @@ final class ShmWorkers: WaylandScheduler.Source {
     }
 
     func submit(
-        accounts: WaylandAccounts, bytes: Int,
+        accounts: WaylandAccounts, bytes: Int, pool: ShmPool? = nil,
+        retire: @escaping @MainActor () -> Void = {},
         work: @escaping @Sendable () -> Result<[UInt8], ShmFailure>,
         finish: @escaping @MainActor @Sendable (Result<Image, ShmFailure>) -> Void
     ) -> Ticket? {
@@ -60,27 +74,34 @@ final class ShmWorkers: WaylandScheduler.Source {
         else { return nil }
         let client = ObjectIdentifier(accounts)
         let ticket = Ticket()
+        ticket.workers = self
         pending.append(
-            Job(client: client, ticket: ticket) {
-                let result = work().map { Image(pixels: $0, charge: storage) }
-                return Completion(client: client) {
-                    defer { withExtendedLifetime((operation, storage)) {} }
-                    if !ticket.cancelled { finish(result) }
-                }
-            })
+            Job(
+                client: client, ticket: ticket,
+                run: {
+                    let result = work().map { Image(pixels: $0, charge: storage) }
+                    return Completion(
+                        client: client, result: result, operation: operation, storage: storage,
+                        pool: pool)
+                }, retire: retire, finish: finish))
         pump()
         return ticket
+    }
+
+    private func cancelPending(_ ticket: Ticket) {
+        guard let index = pending.firstIndex(where: { $0.ticket === ticket }) else { return }
+        let job = pending.remove(at: index)
+        job.retire()
     }
 
     /// One active job per connection preserves read/write order on a
     /// shared pool. Skip blocked clients while retaining global FIFO order.
     private func pump() {
-        pending.removeAll { $0.ticket.cancelled }
         while active.count < 4,
-            let index = pending.firstIndex(where: { !active.contains($0.client) })
+            let index = pending.firstIndex(where: { active[$0.client] == nil })
         {
             let job = pending.remove(at: index)
-            active.insert(job.client)
+            active[job.client] = job
             DispatchQueue.global(qos: .userInitiated).async { [mailbox, run = job.run] in
                 mailbox.post(run())
             }
@@ -97,8 +118,9 @@ final class ShmWorkers: WaylandScheduler.Source {
                 return .input
             }
             turn.operations -= 1
-            active.remove(next.client)
-            next.deliver()
+            guard let job = active.removeValue(forKey: next.client) else { continue }
+            job.retire()
+            if !job.ticket.cancelled && !stopped { job.finish(next.result) }
             if stopped { return .closed }
             pump()
         }
@@ -108,5 +130,6 @@ final class ShmWorkers: WaylandScheduler.Source {
     func removed() {
         stopped = true
         pending.removeAll()
+        active.removeAll()
     }
 }

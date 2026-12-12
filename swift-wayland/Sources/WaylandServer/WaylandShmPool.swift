@@ -33,15 +33,14 @@ final class ShmPool {
         finish: @escaping @MainActor @Sendable (Result<Void, ShmFailure>) -> Void
     ) -> ShmWorkers.Ticket? {
         workers.submit(
-            accounts: accounts, bytes: 0,
+            accounts: accounts, bytes: 0, pool: self,
             work: { [file, extent] in
                 do throws(ShmFailure) {
                     try file.validate(extent: Int(extent), writing: false)
                     return .success([])
                 } catch { return .failure(error) }
             },
-            finish: { [self] result in
-                defer { withExtendedLifetime(self) {} }
+            finish: { result in
                 finish(result.map { _ in () })
             })
     }
@@ -62,37 +61,33 @@ struct ShmBuffer {
     }
 
     func snapshot(
-        on workers: ShmWorkers,
+        on workers: ShmWorkers, retire: @escaping @MainActor () -> Void = {},
         finish: @escaping @MainActor @Sendable (Result<ShmWorkers.Image, ShmFailure>) -> Void
     ) -> ShmWorkers.Ticket? {
         workers.submit(
-            accounts: pool.accounts, bytes: layout.metadata.byteCount,
+            accounts: pool.accounts, bytes: layout.metadata.byteCount, pool: pool, retire: retire,
             work: { [file = pool.file, layout] in
                 do throws(ShmFailure) { return .success(try file.snapshot(layout)) } catch {
                     return .failure(error)
                 }
             },
-            finish: { [pool] result in
-                defer { withExtendedLifetime(pool) {} }
-                finish(result)
-            })
+            finish: finish)
     }
 
     func capture(
-        on workers: ShmWorkers, pixels: [UInt8],
+        on workers: ShmWorkers, pixels: [UInt8], retire: @escaping @MainActor () -> Void = {},
         finish: @escaping @MainActor @Sendable (Result<Void, ShmFailure>) -> Void
     ) -> ShmWorkers.Ticket? {
         guard pixels.count == layout.metadata.byteCount else { return nil }
         return workers.submit(
-            accounts: pool.accounts, bytes: pixels.count,
+            accounts: pool.accounts, bytes: pixels.count, pool: pool, retire: retire,
             work: { [file = pool.file, layout] in
                 do throws(ShmFailure) {
                     try file.capture(layout, pixels: pixels)
                     return .success([])
                 } catch { return .failure(error) }
             },
-            finish: { [pool] result in
-                defer { withExtendedLifetime(pool) {} }
+            finish: { result in
                 finish(result.map { _ in () })
             })
     }

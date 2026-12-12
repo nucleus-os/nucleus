@@ -61,23 +61,33 @@ extension WaylandResourceOwnershipTests {
         let scheduler = try #require(WaylandScheduler())
         let workers = try #require(ShmWorkers(scheduler: scheduler))
         let display = WaylandAccounts()
-        let slow = WaylandAccounts(parent: display, limits: [.operations: 1])
+        let slow = WaylandAccounts(parent: display, limits: [.operations: 2])
         let fast = WaylandAccounts(parent: display)
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
         var delivered: [Int] = []
+        var retired: [Int] = []
         let ticket = workers.submit(
-            accounts: slow, bytes: 16,
+            accounts: slow, bytes: 16, retire: { retired.append(1) },
             work: {
                 _ = gate.wait(timeout: .now() + 5)
                 return .success([UInt8](repeating: 1, count: 16))
             }, finish: { _ in delivered.append(1) })
         let pending = try #require(ticket)
         pending.cancel()
+        let queued = workers.submit(
+            accounts: slow, bytes: 8, retire: { retired.append(2) },
+            work: { .failure(.backing) }, finish: { _ in delivered.append(2) })
+        try #require(queued != nil)
         let overflow = workers.submit(
             accounts: slow, bytes: 4, work: { .failure(.backing) },
             finish: { _ in delivered.append(2) })
         #expect(overflow == nil)
+        #expect(display.used[.snapshots] == 24)
+        queued?.cancel()
+        queued?.cancel()
+        #expect(retired == [2])
+        #expect(display.used[.snapshots] == 16)
         var held: ShmWorkers.Image?
         let peer = workers.submit(
             accounts: fast, bytes: 4, work: { .success([2, 3, 4, 5]) },
@@ -96,11 +106,13 @@ extension WaylandResourceOwnershipTests {
         #expect(display.used[.snapshots] == 20)
         held = nil
         #expect(display.used[.snapshots] == 16)
+        #expect(retired == [2])
         gate.signal()
         while display.used[.operations] != 0 && ContinuousClock.now < deadline {
             try scheduler.dispatch()
             usleep(100)
         }
+        #expect(retired == [2, 1])
         #expect(display.used[.operations] == 0)
         #expect(display.used[.snapshots] == 0)
         #expect(delivered == [3])

@@ -2465,6 +2465,53 @@ struct WaylandProtocolConformanceTests {
     /// A buffer rejected before renderer ownership is immediately reusable, but its
     /// later replacement must not emit a second wl_buffer.release. This exercises the
     /// exact-once failure transition independently of any hardware import backend.
+    @Test func overlappingUsesReleaseTheBufferOnlyAfterBothCommitsFinish() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        let globals = client.globals()
+        let v7 = globals.contains { $0.interface == "wl_compositor" && $0.version >= 7 }
+        var setup = WireBuilder()
+        try bind(&setup, "wl_shm", 3, globals)
+        try bind(&setup, "wl_compositor", 4, globals)
+        for id: UInt32 in [5, 6] {
+            setup.message(object: 4, opcode: 0) { $0.newId(id) }
+        }
+        let fd = try appendShmBuffer(
+            &setup, shmId: 3, poolId: 7, bufId: 8,
+            width: 4, height: 4, stride: 16, format: 0)
+        for id: UInt32 in [5, 6] {
+            if v7 {
+                setup.message(object: id, opcode: 11) { $0.newId(id == 5 ? 9 : 11) }
+            }
+            setup.message(object: id, opcode: 1) {
+                $0.object(8)
+                $0.int(0)
+                $0.int(0)
+            }
+            if v7 && id == 5 {
+                setup.message(object: id, opcode: 11) { $0.newId(10) }
+            }
+            setup.message(object: id, opcode: 6) { _ in }
+        }
+        try client.send(setup, fds: fd)
+        client.pump()
+        let first = try #require(surface(in: compositor, withWireObjectID: 5))
+        let second = try #require(surface(in: compositor, withWireObjectID: 6))
+        #expect(first.hasCurrentBuffer && second.hasCurrentBuffer)
+        first.releaseCurrentBufferImmediately()
+        first.releaseCurrentBufferImmediately()
+        router.flushClients()
+        let early = client.drainEvents().filter { $0.objectId >= 8 && $0.opcode == 0 }
+        #expect(early.map { $0.objectId } == (v7 ? [9, 10] : []))
+        for event in early { #expect(event.u32(0) == 0) }
+        second.releaseCurrentBufferImmediately()
+        router.flushClients()
+        let final = client.drainEvents().filter { $0.objectId >= 8 && $0.opcode == 0 }
+        #expect(final.map { $0.objectId } == (v7 ? [8, 11] : [8]))
+    }
+
     @Test func immediatelyReusableBufferIsReleasedExactlyOnce() throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()
@@ -2602,6 +2649,14 @@ struct WaylandProtocolConformanceTests {
         surface.renderIosurfaceId = 77
         _ = client.drainEvents()
 
+        // Reattaching the same buffer makes a second renderer generation.
+        // Retiring the first cannot give the client its storage back yet.
+        #expect(client.send(first))
+        client.pump()
+        compositor.retireBuffer(iosurfaceID: 77)
+        router.flushClients()
+        #expect(WireMessage.first(client.drainEvents(), object: bufferA, opcode: 0) == nil)
+
         var replace = WireBuilder()
         replace.message(object: surfaceID, opcode: 1) {
             $0.object(bufferB)
@@ -2616,6 +2671,17 @@ struct WaylandProtocolConformanceTests {
         compositor.retireBuffer(iosurfaceID: 77)
         router.flushClients()
         #expect(WireMessage.first(client.drainEvents(), object: bufferA, opcode: 0) != nil)
+
+        var destroy = WireBuilder()
+        destroy.message(object: surfaceID, opcode: 0) { _ in }
+        #expect(client.send(destroy))
+        client.pump()
+        #expect(WireMessage.first(client.drainEvents(), object: bufferB, opcode: 0) == nil)
+        compositor.retireBuffer(iosurfaceID: 77)
+        router.flushClients()
+        #expect(WireMessage.first(client.drainEvents(), object: bufferB, opcode: 0) != nil)
+        withExtendedLifetime(surface) {}
+
     }
 
     /// A wl_surface with a committed buffer cannot become a layer surface:

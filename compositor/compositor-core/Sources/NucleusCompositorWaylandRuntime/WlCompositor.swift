@@ -96,34 +96,16 @@ final class WlCompositor {
     /// Surfaces holding queued content updates or a set `wp_fifo_v1`
     /// barrier.
     var timedSurfaces: [WeakReference<WlSurface>] = []
-    private struct DeferredBufferRelease {
-        let buffer: WaylandResourceReference<WlBufferServer>
-        let callback: WaylandResourceReference<WlCallbackServer>?
-    }
-    private var deferredBufferReleases: [UInt32: [DeferredBufferRelease]] = [:]
+    let bufferUses = SurfaceBufferUses()
+    private var deferredBufferReleases: [UInt32: [SurfaceBufferUse]] = [:]
 
     init(model: RouterModel, feeder: SceneFeeder? = nil) {
         self.model = model
         self.feeder = feeder
     }
 
-    func deferBufferRelease(
-        iosurfaceID: UInt32,
-        buffer: WaylandResourceReference<WlBufferServer>,
-        callback: WaylandResourceReference<WlCallbackServer>?
-    ) {
-        guard iosurfaceID != 0 else {
-            buffer.handle.sendRelease()
-            if let callback {
-                callback.handle.sendDone(callback_data: 0)
-                callback.destroy()
-            }
-            return
-        }
-        deferredBufferReleases[iosurfaceID, default: []].append(
-            DeferredBufferRelease(
-                buffer: buffer,
-                callback: callback))
+    func deferBufferRelease(iosurfaceID: UInt32, use: SurfaceBufferUse) {
+        deferredBufferReleases[iosurfaceID, default: []].append(use)
     }
 
     /// The renderer retired one imported generation under this stable IOSurface id.
@@ -136,11 +118,7 @@ final class WlCompositor {
         } else {
             deferredBufferReleases[iosurfaceID] = releases
         }
-        release.buffer.handle.sendRelease()
-        if let callback = release.callback {
-            callback.handle.sendDone(callback_data: 0)
-            callback.destroy()
-        }
+        release.finish()
     }
 
     /// Live wl_output advertisements, retained for the compositor's lifetime (the

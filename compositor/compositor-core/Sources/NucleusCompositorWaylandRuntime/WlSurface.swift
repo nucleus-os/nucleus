@@ -67,15 +67,7 @@ import WaylandServerDispatch
         get { current.buffer }
         set { current.buffer = newValue }
     }
-    private var currentReleaseCallback: WaylandResourceReference<WlCallbackServer>?
-    {
-        get { current.releaseCallback }
-        set { current.releaseCallback = newValue }
-    }
-    private var currentBufferReleased: Bool {
-        get { current.bufferReleased }
-        set { current.bufferReleased = newValue }
-    }
+
     private(set) var bufferScale: Int32 {
         get { current.bufferScale }
         set { current.bufferScale = newValue }
@@ -159,14 +151,20 @@ import WaylandServerDispatch
     /// committed protocol state intact until the client replaces/detaches it, while
     /// recording that its release transition has already occurred.
     func releaseCurrentBufferImmediately() {
-        guard hasCurrentBuffer, !currentBufferReleased else { return }
-        currentBufferReference?.handle.sendRelease()
-        if let callback = currentReleaseCallback {
-            callback.handle.sendDone(callback_data: 0)
-            callback.destroy()
-            currentReleaseCallback = nil
+        current.bufferUse?.finish()
+        current.bufferUse = nil
+    }
+
+    private func retireCurrentBuffer() {
+        guard let use = current.bufferUse else { return }
+        current.bufferUse = nil
+        if let compositor, renderIosurfaceId != 0,
+            currentBufferReference?.retainedSemanticOwner(as: DmabufBuffer.self) != nil
+        {
+            compositor.deferBufferRelease(iosurfaceID: renderIosurfaceId, use: use)
+        } else {
+            use.finish()
         }
-        currentBufferReleased = true
     }
 
     // MARK: surface-adjacent protocol state
@@ -399,17 +397,12 @@ import WaylandServerDispatch
         pending.offsetY = y
     }
 
-    func installPendingReleaseCallback(
-        _ callback: WlNewId<WlCallbackServer>
-    ) -> Bool {
-        guard pending.bufferAttached, pending.buffer != nil else {
-            return false
-        }
-        if let stale = pending.releaseCallback {
-            stale.destroy()
-        }
-        pending.releaseCallback = callback.createBare()
-        return true
+    var missingReleaseBuffer: Bool {
+        !pending.releaseCallbacks.isEmpty && pending.buffer == nil
+    }
+
+    func installPendingReleaseCallback(_ callback: WlNewId<WlCallbackServer>) {
+        if let resource = callback.createBare() { pending.releaseCallbacks.append(resource) }
     }
 
     // MARK: surface-adjacent protocol setters (write pending; latched on commit)
@@ -627,7 +620,11 @@ import WaylandServerDispatch
             ? compositor?.bufferReadiness(
                 of: pending.buffer, acquire: capturedAux.syncAcquire, outputIDs: enteredOutputs)
             : nil
+        let use = pending.buffer.flatMap {
+            compositor?.bufferUses.begin($0, callbacks: pending.releaseCallbacks)
+        }
         let latch = pending.capture(
+            bufferUse: use,
             commitID: commitID,
             isInitial: isInitial,
             syncAcquire: capturedAux.syncAcquire,
@@ -650,11 +647,7 @@ import WaylandServerDispatch
                 // Only a later buffer attachment supersedes a previously cached
                 // attachment. State-only commits accumulate on the cached state.
                 if latch.bufferAttached, prev.bufferAttached {
-                    prev.buffer?.handle.sendRelease()
-                    if let callback = prev.releaseCallback {
-                        callback.handle.sendDone(callback_data: 0)
-                        callback.destroy()
-                    }
+                    prev.bufferUse?.finish()
                     // The replaced cached buffer was never presented.
                     for feedback in prev.presentationFeedbacks {
                         feedback.handle.sendDiscarded()
@@ -701,43 +694,13 @@ import WaylandServerDispatch
         if latch.bufferAttached {
             committedBufferGeneration &+= 1
             if committedBufferGeneration == 0 { committedBufferGeneration = 1 }
-            let oldReference = currentBufferReference
-            let oldWasReleased = currentBufferReleased
+            retireCurrentBuffer()
             currentBufferReference = latch.buffer
             current.bufferPixelSize =
                 latch.buffer == nil
                 ? BufferPixelSize()
                 : roleBufferPixelSize
-            // A replaced buffer is no longer referenced; release it for client reuse.
-            let replaced =
-                oldReference != nil
-                && (latch.buffer == nil
-                    || oldReference?.isLive != true
-                    || oldReference !== latch.buffer)
-            if replaced && !oldWasReleased {
-                if let oldReference,
-                    oldReference.retainedSemanticOwner(
-                        as: DmabufBuffer.self) != nil,
-                    renderIosurfaceId != 0
-                {
-                    // The imported VkImage aliases client memory. Renderer retirement,
-                    // not the next commit, determines when reuse is legal.
-                    compositor?.deferBufferRelease(
-                        iosurfaceID: renderIosurfaceId, buffer: oldReference,
-                        callback: currentReleaseCallback)
-                } else {
-                    // SHM pixels were copied during commit and can be released now.
-                    if let oldReference {
-                        oldReference.handle.sendRelease()
-                    }
-                    if let callback = currentReleaseCallback {
-                        callback.handle.sendDone(callback_data: 0)
-                        callback.destroy()
-                    }
-                }
-            }
-            currentReleaseCallback = latch.releaseCallback
-            currentBufferReleased = false
+            current.bufferUse = latch.bufferUse
             offsetX = latch.offsetX
             offsetY = latch.offsetY
             if roleIdentity == .cursor {
@@ -873,10 +836,7 @@ import WaylandServerDispatch
     /// through its synchronized descendants.
     static func discardUnapplied(_ latch: SurfaceTransaction) {
         for update in latch.subtree {
-            if update.bufferAttached {
-                update.buffer?.handle.sendRelease()
-            }
-            update.releaseCallback?.destroy()
+            update.bufferUse?.finish()
             for callback in update.frameCallbacks {
                 callback.destroy()
             }
@@ -1043,12 +1003,20 @@ import WaylandServerDispatch
         presentation.returnFrameCallbacks(submissionID: submissionID)
     }
 
-    isolated deinit {
-        // Updates still queued or cached never applied; their content goes
-        // back unshown. A surface destroyed through its resource discarded
-        // its queue then.
+    private func retireSurfaceContent() {
         for update in contentQueue { Self.discardUnapplied(update) }
-        if let cached = subsurfaceTopology.cachedCommit { Self.discardUnapplied(cached) }
+        contentQueue.removeAll()
+        if let cached = subsurfaceTopology.cachedCommit {
+            subsurfaceTopology.cachedCommit = nil
+            Self.discardUnapplied(cached)
+        }
+        retireCurrentBuffer()
+        for callback in pending.releaseCallbacks { callback.destroy() }
+        pending.releaseCallbacks.removeAll()
+    }
+
+    isolated deinit {
+        retireSurfaceContent()
         // Outstanding frame callbacks never presented: destroy their resources so
         // they don't dangle. (Their wl_resources belong to the client and would
         // otherwise be cleaned up only at client teardown.)
@@ -1061,25 +1029,7 @@ import WaylandServerDispatch
             fb.handle.sendDiscarded()
             fb.destroy()
         }
-        // Retire the current buffer under the same GPU-lifetime contract as a
-        // replacement. The compositor outlives this surface and owns the deferred
-        // queue, so a destroyed wl_surface cannot orphan its wl_buffer release.
-        if !currentBufferReleased,
-            let currentBufferReference,
-            currentBufferReference.retainedSemanticOwner(
-                as: DmabufBuffer.self) != nil,
-            renderIosurfaceId != 0
-        {
-            compositor?.deferBufferRelease(
-                iosurfaceID: renderIosurfaceId, buffer: currentBufferReference,
-                callback: currentReleaseCallback)
-        } else {
-            if let callback = currentReleaseCallback {
-                callback.handle.sendDone(callback_data: 0)
-                callback.destroy()
-            }
-        }
-        pending.releaseCallback?.destroy()
+
     }
 
     /// Announce this surface's destruction to the graph around it.
@@ -1096,9 +1046,9 @@ import WaylandServerDispatch
     /// A surface built without a resource, as the state-machine fixtures are,
     /// is never announced. Such a fixture has no client to have destroyed it.
     func willDestroyResourceOwner() {
-        // Updates still queued never apply; their content goes back unshown.
-        for update in contentQueue { Self.discardUnapplied(update) }
-        contentQueue.removeAll()
+        // Register the final GPU use before scene teardown can retire it.
+        // Other owners may retain the surface beyond protocol destruction.
+        retireSurfaceContent()
         fifoBarrierSetNs = nil
         role?.roleSurfaceDestroyed(self)
         detachFromParent()

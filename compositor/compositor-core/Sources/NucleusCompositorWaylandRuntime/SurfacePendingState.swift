@@ -130,7 +130,7 @@ protocol SurfaceSceneDelegate: AnyObject {
 struct SurfacePendingState {
     var bufferAttached = false
     var buffer: WaylandResourceReference<WlBufferServer>?
-    var releaseCallback: WaylandResourceReference<WlCallbackServer>?
+    var releaseCallbacks: [WaylandResourceReference<WlCallbackServer>] = []
     var offsetX: Int32 = 0
     var offsetY: Int32 = 0
     var surfaceDamage: [WlRect] = []
@@ -152,6 +152,7 @@ struct SurfacePendingState {
     var constraints = ContentUpdateConstraints()
 
     mutating func capture(
+        bufferUse: SurfaceBufferUse?,
         commitID: UInt64,
         isInitial: Bool,
         syncAcquire: RenderSyncPoint?,
@@ -166,7 +167,7 @@ struct SurfacePendingState {
             commitID: commitID,
             bufferAttached: bufferAttached,
             buffer: buffer,
-            releaseCallback: releaseCallback,
+            bufferUse: bufferUse,
             offsetX: offsetX,
             offsetY: offsetY,
             bufferScale: bufferScale,
@@ -197,7 +198,7 @@ struct SurfacePendingState {
 
         bufferAttached = false
         buffer = nil
-        releaseCallback = nil
+        releaseCallbacks = []
         offsetX = 0
         offsetY = 0
         opaque = .unchanged
