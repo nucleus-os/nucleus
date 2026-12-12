@@ -100,7 +100,8 @@ private struct Reader: Sendable {
             }
             switch access {
             case .positional:
-                _ = layout.transfer { index, length, position in
+                _ = layout.transfer(sourceStride: layout.metadata.stride) {
+                    index, length, position in
                     let n = unsafe pread(fd, base.advanced(by: index), length, position)
                     if n > 0 { count += n }
                     return n
@@ -204,7 +205,7 @@ private final class Trial {
             let admission = Stamp()
             let ticket = workers.submit(
                 accounts: accounts, bytes: size, pool: pool,
-                work: { [file = pool.file, fd, layout, reader] in
+                work: { [file = pool.file, fd, layout, reader] _ in
                     if let worker, generation == 0, shm_pin(worker) != 0 {
                         fatalError("Cannot pin SHM worker to CPU \(worker)")
                     }

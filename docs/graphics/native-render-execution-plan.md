@@ -65,6 +65,14 @@ with per-stage timings. Separate staging, queue delay, transfer and
 dependent draws. Identify which cost grows with pixels, layers, changed
 properties or new paint.
 
+Carry forward the [SHM snapshot upload comparison](native-render-qualification.md#uploading-from-owned-shm-snapshots)
+from Wayland Phase 6. Recheck CPU copies, memory traffic and presentation
+under buffer turnover on the current executor. Record which constraints
+on worker-filled Vulkan staging or host-memory import belong to the
+device, worker isolation or recorder. Revisit a blocked transfer in
+Phase 3 when the new executor removes the constraint. Apply the Phase 4
+adoption gate independently of native drawing.
+
 **Gate.** Reproduce and distinguish an expensive producer, an unnecessary
 full-output pass, a delayed acquire and an overloaded GPU. Attribute the
 first late stage or mark it unresolved. Keep raw inputs, reference pixels,

@@ -34,7 +34,7 @@ final class ShmPool {
     ) -> ShmWorkers.Ticket? {
         workers.submit(
             accounts: accounts, bytes: 0, pool: self,
-            work: { [file, extent] in
+            work: { [file, extent] _ in
                 do throws(ShmFailure) {
                     try file.validate(extent: Int(extent), writing: false)
                     return .success([])
@@ -76,9 +76,9 @@ struct ShmBuffer {
             accounts: pool.accounts, bytes: 0, pool: pool,
             // The mailbox holds the reservation across scheduler shutdown.
             retire: { withExtendedLifetime(image) { retire() } },
-            work: { [file = pool.file, layout, destination = image.destination] in
+            work: { [file = pool.file, layout, destination = image.destination] reader in
                 do throws(ShmFailure) {
-                    try file.snapshot(layout, into: destination, rows: rows)
+                    try file.snapshot(layout, into: destination, reader: reader, rows: rows)
                     return .success([])
                 } catch { return .failure(error) }
             },
@@ -112,7 +112,7 @@ struct ShmBuffer {
         return workers.submit(
             accounts: pool.accounts, bytes: sourceStride * layout.metadata.height, pool: pool,
             retire: { withExtendedLifetime(rows) { retire() } },
-            work: { [file = pool.file, layout] in
+            work: { [file = pool.file, layout] _ in
                 var failure = ShmFailure.geometry
                 let written = rows { pixels in
                     do throws(ShmFailure) {

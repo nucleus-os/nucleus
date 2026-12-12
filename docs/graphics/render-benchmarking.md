@@ -130,9 +130,13 @@ allowed CPU set. One independent socketpair client sends one batch, waits
 for its responses and verifies them before proceeding. Each timing starts
 before send and ends after decoding. The nested dispatch interval includes
 the server's event loop, input emission and flush. Setup, response checks
-and teardown fall outside both intervals. Process CPU time covers the whole
-sample loop. Peak RSS is the process high-water mark. Each pair must return
-open descriptor and surface counts to baseline.
+and teardown fall outside both intervals. Measure CPU across
+the sample loop. Read copier process clocks on either side and include
+their deltas in total CPU. Record the copier component separately. Report
+the maximum single copier `VmHWM` and the parent RSS as separate peaks.
+Shared snapshot pages can appear in both. Start persistent workers and
+populate reusable slots before sampling descriptor counts. Each pair
+must return open descriptor and surface counts to baseline.
 
 | Batch | Work per exchange |
 | --- | --- |
@@ -270,6 +274,58 @@ library trees verified against the manifest.
 | Executable tree | `8d1408247f980cc5c2795d1437998a5344f1b180cd1f787a714d5f80350f2784` |
 | Input manifest | `f30db7c12d36bc2ab1a3183e528e85a0064680c6cfe679d9b827480b0af71870` |
 | Raw results | `48f8ea1a46bd101f37d499cf543d967ca450dea34c0dc935e6833d8c79a8728c` |
+
+### Isolated SHM import cost
+
+Use the integrated Swift server on CPU 2. Select only `shmImport` at both
+[full-image sizes](#full-image-shm-reference) on the socket and storage
+endpoints. Preserve the warmup, three iterations, ten pairs and pixel
+and descriptor checks. Each endpoint completed 122,880 timed imports at
+800 × 600 and 15,360 at 3840 × 2160. Report the median trial p99 for
+elapsed times and median trial CPU per exchange in microseconds.
+Total CPU includes the copier.
+
+| Endpoint | Size | Imports/s | Dispatch p99 | Round trip p99 | Total CPU | Copier CPU |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Socket | 800 × 600 | 11,912 | 91.3 | 100.3 | 84.2 | 58.9 |
+| Storage | 800 × 600 | 14,630 | 75.1 | 81.9 | 68.4 | 59.1 |
+| Socket | 3840 × 2160 | 724 | 1,331.9 | 1,629.5 | 1,380.0 | 1,334.4 |
+| Storage | 3840 × 2160 | 750 | 33.1 | 1,593.0 | 1,332.5 | 1,315.0 |
+
+The earlier positional socket run delivered 257 imports/s at 4K with
+3.91 ms of CPU per import. The isolated reader recovered most of the
+gap to the archived 752 imports/s. At 800 × 600 the socket result still
+trails the reference by 20%. Peak parent RSS was 160,899,072 bytes.
+The largest copier peak was 107,831,296 bytes. See the [live-session
+sample](native-render-qualification.md#isolated-reads-with-unsealed-clients)
+for the contribution of shared pages.
+
+On the shared CPU, elapsed dispatch includes preemption. In a separate
+4K socket run with four pairs per iteration, bracket each exchange with
+`CLOCK_THREAD_CPUTIME_ID`. Of 6,144 exchanges, 109 exceeded 1 ms in
+dispatch and flush. The actor used at most 80.3 µs of CPU for an entire
+exchange. Preserve the elapsed tail when comparing responsiveness.
+
+For attribution, temporarily expose Collider's existing lane trace option
+to the benchmark command. Use two pairs per iteration. Record the first
+dispatch boundaries in `CLOCK_BOOTTIME`. Join those intervals to CPU 2
+scheduler slices in Perfetto alongside the [Tracy markers](../../swift-wayland/Sources/WaylandServer/WaylandDiagnostics.swift).
+Of 3,072 exchanges, 60 exceeded 1 ms in dispatch and flush. In all 60 the
+actor switched out runnable and the copier occupied over 90% of the first
+dispatch interval, with a median of 97.8%. This isolates competition on
+the pinned CPU. Check the unpinned session separately before changing
+worker placement. Exclude timing probes and traces from acceptance runs.
+
+Local artifacts under `.nucleus/wayland-reference/isolated-1` retain
+the import executable, inputs and samples. The three runs used different
+instrumentation. Keep them separate.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| verified-imports/executable.tar | `89c60b38d39c6ee6344727f0f9e2b3c4d3d84c0c3000426c64abd918462aea55` |
+| verified-imports/results.tar | `125d570b0699ff02fff80ee691477a65cd893f01b2ec5b50dd84e632075415ac` |
+| actor/results.tar | `4516b503c70ff668b7d35173ed96d40e0b889d5205d582ff7d289bb5a901ca53` |
+| `.nucleus/traces/20261212T233850.597Z/benchmark.wayland.linux-x86_64.pftrace` | `a4fa4e5527ebcf678912faa03f875b96ab88a2537ace7a2fe41b4f90946e0547` |
 
 ### Swift SHM storage measurements
 

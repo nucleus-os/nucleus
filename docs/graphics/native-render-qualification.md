@@ -306,7 +306,7 @@ The timing sources and raw records are in
 
 Measure the cost of reaching an owned snapshot before changing the
 renderer. The library-backed compositor copied the mapped rows into
-owned storage. The Swift candidate reads them with positional I/O.
+owned storage. The first Swift candidate used positional I/O.
 Both retain an image independently of subsequent client writes.
 
 Run the [SHM probe](../../swift-wayland/Benchmarks/WaylandShmProbe/Probe.swift)
@@ -431,16 +431,64 @@ The local archive `.nucleus/wayland-reference/access-1/sessions.tar.gz`
 retains the two timing fixtures, seven Collider run records and all
 16 session logs. Omit the clock and pool probes for the delivery runs.
 
+### Isolated reads with unsealed clients
+
+Keep Niri and the monitor on the RTX 4090. Set the test render node
+to that device. Run `collider test 'session-kms.*' --filter WaylandDeliveryTests --skip WaylandFrameTimingTests --repeat 2`
+with the original unsealed client and the integrated Swift server.
+All eight session logs confirmed RTX 4090 rendering and PRIME scanout.
+Use the [same refresh accounting](#full-image-delivery-on-the-rtx-4090).
+Each row reports median and nearest-rank p99 in ms for 500 cycles.
+
+| Workload | Keyboard | Presentation | Capture | Within one refresh | Misses |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Region | 0.162 / 0.390 | 17.88 / 19.36 | 14.88 / 15.69 | 1 | 0 |
+| Region | 0.149 / 0.356 | 17.98 / 18.85 | 14.86 / 15.65 | 1 | 0 |
+| Pressure | 0.584 / 0.870 | 17.27 / 18.65 | 14.83 / 15.51 | 31 | 0 |
+| Pressure | 0.587 / 0.889 | 17.28 / 18.35 | 14.78 / 15.63 | 34 | 0 |
+| Full 800 × 600 | 0.187 / 0.486 | 17.67 / 18.83 | 14.74 / 15.86 | 27 | 0 |
+| Full 800 × 600 | 0.160 / 0.435 | 17.76 / 19.32 | 14.73 / 15.85 | 16 | 0 |
+| Full 3840 × 2160 | 0.174 / 0.410 | 13.89 / 29.41 | 12.93 / 15.26 | 427 | 2 |
+| Full 3840 × 2160 | 0.182 / 0.373 | 13.41 / 29.54 | 13.45 / 16.61 | 387 | 1 |
+
+The [copier](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
+recovered the earlier refresh in 814 of 1,000 4K cycles. The earlier
+positional runs reached it in zero and the library in 806. Three flips
+missed their targets against two positional and zero library misses.
+Loaded keyboard p99 also exceeded the earlier 0.805 ms. Keep the worker
+for the next upload comparison. Repeat paired trials before drawing a
+conclusion about tails or parity.
+
+During the first 4K run the copier held only standard streams and the
+packet socket between jobs. Its 105,336 KiB RSS included 32,400 KiB of
+client storage and 64,800 KiB of snapshot pages shared with the parent.
+The local archive `.nucleus/wayland-reference/isolated-1/sessions.tar.gz`
+(SHA-256 `124d8eb01ac36a79cda94f1744cef710348f9b6abf0e89071f535d8c1ba3b645`)
+retains the Collider inputs, timings, session logs and memory samples.
+
+Move CPU and memory sampling out of the copier into the benchmark.
+Repeat the same four sessions once without `--repeat`. The final worker
+acknowledges only the destination token. All four sessions used the RTX
+4090 and PRIME and missed zero targets. At 4K, 448 of 500 cycles reached
+the first refresh. Presentation took 13.15 / 28.20 ms and capture took
+14.04 / 16.45 ms. Loaded keyboard latency was 0.582 / 0.941 ms.
+These sessions confirm the recovery on the final implementation.
+Keep them separate from the instrumented results. The archive
+`.nucleus/wayland-reference/isolated-1/final.tar.gz`
+(SHA-256 `435b14edf14f5a84e14f73a9ecf78a487fda988a52b0994d731473544fde03b7`)
+retains the final run and session logs.
+
 ### Decisions and evidence
 
 Keep the safe worker snapshot. The
 [Smithay SHM callback](https://docs.rs/smithay/0.7.0/smithay/wayland/shm/fn.with_buffer_contents.html)
 lets its GLES renderer upload borrowed bytes during access. Nucleus
 coalesces uploads until recording and can release the client buffer
-earlier. A borrowed pointer cannot survive that interval. Compare
-isolated copies with the unsealed workload before changing ownership.
+earlier. A borrowed pointer cannot survive that interval. Preserve the
+owned snapshot across upload experiments.
 
-For sparse updates, measure whether
+After selecting the source reader, [compare full-image uploads](#uploading-from-owned-shm-snapshots)
+with the same owned pixels. Then measure whether
 the renderer can stage only damage since the **last accepted texture
 generation**. CPU snapshot repair can refer to a different generation.
 Union changes across coalesced commits and failed submissions. Fall
@@ -471,6 +519,92 @@ results separate.
 | copy.tar.gz | `cb72f3316a60b4d9e9621a18f7cc42dace40de0586124f94501836ad099878e9` |
 | lease.tar.gz | `bb8cf5cd778034c4396651edcaac3532b728c7be54c3aabda945672cac5bdb1b` |
 | monitor-swap.tar.gz | `c02a54ff184d73f717969dc9228c603b993f4acb746e037a83dd2ccd2fd0b4d7` |
+
+### Uploading from owned SHM snapshots
+
+Aim for one CPU copy from untrusted client memory into a compositor-owned
+snapshot that the GPU can read directly. The GPU still transfers pixels
+to a texture. The [paired drain cost](#paired-uploads) includes other
+actor work. Measure the savings directly.
+
+The [worker destination](../../swift-wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
+already holds immutable pixels before the renderer
+[coalesces uploads](../../core/swift/Sources/NucleusRenderer/render/RenderCoreClientResources.swift).
+The [frame driver](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
+lends a span to [Graphite](../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
+for the duration of `updateBackendTexture`. A staging allocation chosen
+at that call arrives too late for the worker. Arrange any replacement
+storage at slot acquisition and retain it through GPU retirement. Keep
+the recorder and device out of the copier.
+
+| Full-image upload | Worker destination | Expected CPU copies |
+| --- | --- | ---: |
+| Graphite control | Owned snapshot copied again into Graphite staging | 2 |
+| Worker-filled Vulkan staging | Dedicated host-visible transfer buffer that also holds the snapshot | 1 |
+| Vulkan host-memory import | Owned snapshot imported as a transfer buffer with `VK_EXT_external_memory_host` | 1 |
+
+An exploratory buffer copy on the RTX 4070 Ti and RTX 4090 with NVIDIA
+620.73.04 returned every byte of randomized 64 KiB and 3840 × 2160 BGRA
+payloads using `VK_EXT_external_memory_host`. Both devices reported
+4 KiB alignment. The probe used a read-write shared memfd mapping.
+The compositor maps its snapshot read-only and the copier holds a
+separate writable mapping. These aliases, persistent reuse, texture
+sampling and presentation remain unverified.
+Linux [udmabuf](https://github.com/torvalds/linux/blob/master/drivers/dma-buf/udmabuf.c)
+rejected unsealed inputs. Even with sealed storage, successful Vulkan
+binding produced inconsistent readbacks in the exploratory probe. The
+cause is unresolved. Reopen that alternative only with a reproducible
+need and byte-exact results under explicit synchronization.
+
+1. **Check worker-filled staging first.** Prove the isolated process can
+   map only its assigned allocation, write the rows and make them visible
+   to the GPU without a device handle, access to unrelated allocations or
+   another copy. A mapped pointer in the compositor alone cannot establish
+   this. Verify CPU reads for scene and cursor use. Record the sharing and
+   cache synchronization mechanism or rule out the candidate.
+2. **Check host-memory import.** Query transfer-source support, pointer
+   and size alignment and compatible host-visible memory types. Compare
+   anonymous memory with the worker's actual shared memfd on each driver.
+   [KWin reported AMD restrictions on file-backed imports](https://zamundaaa.github.io/wayland/2026/05/06/making-wl-shm-fast.html).
+   [Asteroidz also encountered file-backed memory restrictions](https://github.com/asteroidzman/asteroidz/commit/4b165bca15159085dd62b7baa7fd34bdea5baa4a).
+   A successful anonymous allocation alone cannot qualify the worker.
+   Follow the [Vulkan host pointer rules](https://docs.vulkan.org/refpages/latest/refpages/source/VkImportMemoryHostPointerInfoEXT.html)
+   for the worker's separate mapping. Keep the mapping valid through
+   import destruction. If the import must retire before the next worker
+   write, include reimport in the cost. In an isolated fixture verify a
+   fresh ordinary allocation on the same instance after a refused import.
+   [A report on NVIDIA 610.57.04](https://forums.developer.nvidia.com/t/vulkan-one-refused-vk-ext-external-memory-host-import-makes-every-later-vkallocatememory-on-the-vkinstance-fail-610-57-04/385900)
+   describes subsequent allocation failures. Record driver versions and
+   reject a configuration that leaves the instance unusable.
+3. **Verify ownership and pixels.** Keep client pages out of GPU imports.
+   Preserve client release once the worker has finished reading. Keep
+   each published slot immutable and charged until its last CPU and GPU
+   readers retire. Never recycle a slot while a cancelled writer can
+   still touch it. Validate every byte across changing generations,
+   then compare sampled pixels and captures
+   against the CPU reference for tight and padded rows, arbitrary X and
+   premultiplied alpha. Exercise coalescing, cancellation, rejected
+   submission, teardown and device loss. Reject stale or partial images,
+   early slot reuse and leaked charges.
+4. **Compare full frames.** Repeat the [paired workload](#paired-uploads)
+   with the same unsealed client, worker, texture format and draw sequence.
+   Pair each viable candidate with Graphite staging. Separate first
+   allocation and import from reuse. Report CPU copies and time, GPU
+   transfer and dependent drawing, peak retained bytes, release and input latency,
+   readiness, actual flips within one refresh and misses per GPU.
+   Include the resident control and sustained updates without input.
+5. **Exercise buffer turnover.** [Dye's experiment](https://github.com/1ay1/dye/commit/43f586e8253800e11d284e32d7a0b915f297caee)
+   reduced isolated upload time but increased CPU use with busy terminals.
+   Compare repeated use of one buffer with rotating pools, multiple busy
+   terminals, resize and allocation churn. Track total system CPU, cache
+   misses and memory bandwidth alongside presentation and input tails.
+   Record unavailable counters. Repeat without profiling for acceptance.
+6. **Decide before optimizing sparse uploads.** Apply the
+   [adoption rule](#adoption-record) to the integrated comparison.
+   Require correct pixels and bounded lifetimes without extra submissions
+   or synchronous waits. Retain Graphite staging if neither candidate
+   qualifies. Revisit a recorder limitation with
+   [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
 
 ## Adoption record
 

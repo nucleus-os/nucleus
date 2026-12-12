@@ -115,7 +115,7 @@ extension WaylandResourceOwnershipTests {
         do {
             let snapshot = try #require(cache.acquire(accounts, layout: layout))
             #expect(snapshot.begin(first) == nil)
-            try file.snapshot(layout, into: snapshot.destination)
+            try file.snapshot(layout, into: snapshot.destination, reader: ShmReader())
             snapshot.filled(first)
         }
         do {
@@ -125,14 +125,15 @@ extension WaylandResourceOwnershipTests {
             try file.validate(extent: layout.end, writing: false)
             try #require(ftruncate(fd, 2) == 0)
             #expect(throws: ShmFailure.interruptedTransfer) {
-                try snapshot.destination.fill(layout, fd: fd, rows: rows)
+                try snapshot.destination.fill(
+                    layout, fd: fd, source: ShmMapping(), reader: ShmReader(), rows: rows)
             }
         }
         let snapshot = try #require(cache.acquire(accounts, layout: layout))
         #expect(snapshot.begin(third) == nil)
         try #require(ftruncate(fd, 16) == 0)
         try file.capture(layout, pixels: Array(1...16))
-        try file.snapshot(layout, into: snapshot.destination)
+        try file.snapshot(layout, into: snapshot.destination, reader: ShmReader())
         #expect(snapshot.withPixels { bytes in bytes.indices.map { bytes[$0] } } == Array(1...16))
     }
 }

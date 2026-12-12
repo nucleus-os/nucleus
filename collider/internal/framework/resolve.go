@@ -222,12 +222,14 @@ func (build Build) dependencies(module Module) []string {
 	return ordered
 }
 
-// executables are the executables a test suite runs from beside its runner.
+// A program must also carry the helpers its linked libraries launch.
 func (build Build) executables(module Module) []string {
 	var names []string
-	for _, name := range build.Graph.imports(module, build.platform()) {
-		if build.Graph.Module(name).Kind == Executable {
-			names = append(names, name)
+	for _, owner := range append(build.dependencies(module), module.Name) {
+		for _, name := range build.Graph.imports(build.Graph.Module(owner), build.platform()) {
+			if build.Graph.Module(name).Kind == Executable && !slices.Contains(names, name) {
+				names = append(names, name)
+			}
 		}
 	}
 	return names

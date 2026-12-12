@@ -1,0 +1,84 @@
+import Glibc
+import WaylandSocketC
+
+private final class ShmChannel: Sendable {
+    let fd: Int32
+    init(_ fd: Int32) { self.fd = fd }
+    deinit { _ = close(fd) }
+}
+
+/// Source access is serialized per connection and destinations have one
+/// exclusive writer. The channel can outlive its reader during a nonblocking
+/// retirement, so a late drop can never target a recycled socket descriptor.
+final class ShmMapping: @unchecked Sendable {
+    private weak var channel: ShmChannel?
+    private var token: UInt64 = 0
+
+    fileprivate func bind(to next: ShmChannel, sequence: inout UInt64) -> UInt64 {
+        if channel !== next {
+            retire()
+            sequence += 1
+            token = sequence
+            channel = next
+        }
+        return token
+    }
+
+    private func retire() {
+        if let channel { wayland_shm_drop(channel.fd, token) }
+    }
+
+    deinit { retire() }
+}
+
+/// One reader per storage thread. No process creation, waits or retries
+/// on the display actor. Only the copier can map the untrusted file.
+final class ShmReader {
+    private var channel: ShmChannel?
+    private var pidfd: Int32 = -1
+    private var sequence: UInt64 = 0
+
+    private func stop() {
+        if pidfd >= 0 { wayland_shm_stop(pidfd) }
+        channel = nil
+        pidfd = -1
+    }
+
+    deinit { stop() }
+
+    func copy(
+        _ layout: ShmLayout, rows: [Range<Int>]?,
+        from input: Int32, source: ShmMapping, to output: Int32, destination: ShmMapping
+    ) throws(ShmFailure) {
+        var bands: [WaylandShmBand] = []
+        if let rows {
+            guard !rows.isEmpty, rows.count <= 32 else { throw .geometry }
+            for row in rows {
+                guard row.lowerBound >= 0, row.upperBound <= layout.metadata.height,
+                    !row.isEmpty
+                else { throw .geometry }
+                bands.append(
+                    WaylandShmBand(first: UInt32(row.lowerBound), end: UInt32(row.upperBound)))
+            }
+        }
+        if channel == nil {
+            let socket = unsafe wayland_shm_start(&pidfd)
+            guard socket >= 0 else { throw .interruptedTransfer }
+            channel = ShmChannel(socket)
+        }
+        guard let channel else { throw .interruptedTransfer }
+        var job = WaylandShmRequest()
+        job.source = source.bind(to: channel, sequence: &sequence)
+        job.destination = destination.bind(to: channel, sequence: &sequence)
+        job.offset = UInt32(layout.offset)
+        job.stride = UInt32(layout.metadata.stride)
+        job.row_bytes = UInt32(layout.rowBytes)
+        job.height = UInt32(layout.metadata.height)
+        job.count = UInt32(bands.count)
+        guard unsafe wayland_shm_copy(channel.fd, &job, bands, input, output) != 0 else {
+            // Do not recycle any part of the image while a writer may live.
+            stop()
+            throw .interruptedTransfer
+        }
+    }
+}

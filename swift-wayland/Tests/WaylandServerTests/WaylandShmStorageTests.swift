@@ -6,7 +6,7 @@ import Testing
 private extension ShmFile {
     func snapshot(_ layout: ShmLayout) throws -> [UInt8] {
         let destination = ShmDestination(capacity: layout.metadata.byteCount)
-        try snapshot(layout, into: destination)
+        try snapshot(layout, into: destination, reader: ShmReader())
         return destination.withPixels { bytes in bytes.indices.map { bytes[$0] } }
     }
 }
@@ -15,7 +15,7 @@ extension WaylandResourceOwnershipTests {
     @Test func shmRowsAndShortTransfers() throws {
         let layout = try ShmLayout(format: 1, offset: 2, width: 1, height: 2, stride: 6, extent: 14)
         var positions: [Int] = []
-        let complete = layout.transfer { _, count, offset in
+        let complete = layout.transfer(sourceStride: layout.metadata.stride) { _, count, offset in
             positions.append(offset)
             if positions.count == 1 { errno = EINTR; return -1 }
             return min(count, 3)
@@ -24,7 +24,7 @@ extension WaylandResourceOwnershipTests {
         #expect(positions == [2, 2, 5, 8, 11])
         for stop in 0..<8 {
             var transferred = 0
-            let result = layout.transfer { _, _, _ in
+            let result = layout.transfer(sourceStride: layout.metadata.stride) { _, _, _ in
                 if transferred == stop { return 0 }
                 transferred += 1
                 return 1
@@ -77,7 +77,7 @@ extension WaylandResourceOwnershipTests {
         var retired: [Int] = []
         let ticket = workers.submit(
             accounts: slow, bytes: 16, retire: { retired.append(1) },
-            work: {
+            work: { _ in
                 _ = gate.wait(timeout: .now() + 5)
                 return .success([UInt8](repeating: 1, count: 16))
             }, finish: { _ in delivered.append(1) })
@@ -85,10 +85,10 @@ extension WaylandResourceOwnershipTests {
         pending.cancel()
         let queued = workers.submit(
             accounts: slow, bytes: 8, retire: { retired.append(2) },
-            work: { .failure(.backing) }, finish: { _ in delivered.append(2) })
+            work: { _ in .failure(.backing) }, finish: { _ in delivered.append(2) })
         try #require(queued != nil)
         let overflow = workers.submit(
-            accounts: slow, bytes: 4, work: { .failure(.backing) },
+            accounts: slow, bytes: 4, work: { _ in .failure(.backing) },
             finish: { _ in delivered.append(2) })
         #expect(overflow == nil)
         #expect(display.used[.snapshots] == 24)
@@ -98,7 +98,7 @@ extension WaylandResourceOwnershipTests {
         #expect(display.used[.snapshots] == 16)
         var held: ShmWorkers.Image?
         let peer = workers.submit(
-            accounts: fast, bytes: 4, work: { .success([2, 3, 4, 5]) },
+            accounts: fast, bytes: 4, work: { _ in .success([2, 3, 4, 5]) },
             finish: {
                 held = try? $0.get()
                 delivered.append(3)
@@ -214,26 +214,44 @@ extension WaylandResourceOwnershipTests {
         #expect(throws: ShmFailure.backing) { _ = try writer.snapshot(layout) }
     }
 
-    @Test func shmTruncationDuringEachReadAndPermanentWriteFailure() throws {
+    @Test func growingPoolAndNewSourceNeverReuseStalePixels() throws {
+        let reader = ShmReader()
+        let destination = ShmDestination(capacity: 4)
+        let page = Int(getpagesize())
+        for seed: UInt8 in [7, 31] {
+            let fd = unsafe memfd_create("shm-grow", UInt32(MFD_CLOEXEC))
+            try #require(fd >= 0)
+            let pool = try ShmPool(
+                accounts: WaylandAccounts(), descriptor: WaylandOwnedFileDescriptor(fd), size: 4)
+            for offset in [0, page] {
+                try #require(ftruncate(fd, offset + 4) == 0)
+                if offset > 0 { try pool.resize(Int32(offset + 4)) }
+                let buffer = try ShmBuffer(
+                    pool: pool, format: 0, offset: Int32(offset), width: 1, height: 1, stride: 4)
+                let pixels: [UInt8] = [seed, 2, 3, offset == 0 ? 4 : 5]
+                try pool.file.capture(buffer.layout, pixels: pixels)
+                try pool.file.snapshot(buffer.layout, into: destination, reader: reader)
+                let result = destination.withPixels { bytes in bytes.indices.map { bytes[$0] } }
+                #expect(result == pixels)
+            }
+        }
+    }
+
+    @Test func shmTruncationWithinPageAndPermanentWriteFailure() throws {
         let fd = unsafe memfd_create("shm-shrink", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
         try #require(fd >= 0)
         let file = ShmFile(WaylandOwnedFileDescriptor(fd))
         let layout = try ShmLayout(format: 1, offset: 0, width: 1, height: 3, stride: 8, extent: 24)
-        for stop in 0..<12 {
+        let destination = ShmDestination(capacity: 24)
+        let reader = ShmReader()
+        let source = ShmMapping()
+        for stop in [1, 4, 8, 15, 20, 23] {
             try #require(ftruncate(fd, 24) == 0)
             try file.validate(extent: 24, writing: false)
-            var completed = 0
-            var byte: UInt8 = 0
-            var truncated = false
-            let success = layout.transfer { _, _, position in
-                if completed == stop { truncated = ftruncate(fd, position) == 0 }
-                let count = unsafe pread(fd, &byte, 1, position)
-                completed += count
-                return count
+            try #require(ftruncate(fd, stop) == 0)
+            #expect(throws: ShmFailure.interruptedTransfer) {
+                try destination.fill(layout, fd: fd, source: source, reader: reader)
             }
-            #expect(truncated)
-            #expect(!success)
-            #expect(completed == stop)
         }
         try #require(ftruncate(fd, 24) == 0)
         try #require(fcntl(fd, F_ADD_SEALS, Int32(F_SEAL_WRITE)) == 0)
@@ -253,7 +271,7 @@ extension WaylandResourceOwnershipTests {
         for sequence in 0..<1000 {
             var done = false
             let job = workers.submit(
-                accounts: accounts, bytes: 4, work: { .success([1, 2, 3, 4]) },
+                accounts: accounts, bytes: 4, work: { _ in .success([1, 2, 3, 4]) },
                 finish: { _ in done = true })
             try #require(job != nil)
             while !done && ContinuousClock.now < deadline { try scheduler.dispatch() }
@@ -278,7 +296,7 @@ extension WaylandResourceOwnershipTests {
         for number in 1...2 {
             let ticket = workers.submit(
                 accounts: accounts, bytes: 4, retire: { retired.append(number) },
-                work: {
+                work: { _ in
                     _ = gate.wait(timeout: .now() + 5)
                     return .success([1, 2, 3, 4])
                 },
@@ -308,7 +326,7 @@ extension WaylandResourceOwnershipTests {
         var retired = 0
         let ticket = workers.submit(
             accounts: accounts, bytes: 4, retire: { retired += 1 },
-            work: { .success([1, 2, 3, 4]) },
+            work: { _ in .success([1, 2, 3, 4]) },
             finish: { _ in Issue.record("Delivered after scheduler shutdown") })
         try #require(ticket != nil)
         var wakeup = pollfd(fd: workers.descriptor, events: Int16(POLLIN), revents: 0)

@@ -143,7 +143,9 @@ objects depend on it. An executable or a test suite builds in two tasks.
 Its `objects` task compiles its sources, each into its own object, against
 the binary modules of what it imports, which a `@testable` import needs, and
 keys on those. Its link reads the objects, the libraries, and the
-executables a test launches, and nothing of the sources. A private edit to
+executables launched by the program or its linked libraries. Place each
+helper beside the program once. Its private dependencies stay out of the
+program's compile and link inputs. A private edit to
 a framework changes its objects and its library and leaves its interface
 and binary module as they were, so the programs above it link again, their
 tests run again, and none of their sources recompile. A lane's key reads

@@ -7,7 +7,7 @@ import WaylandSocketC
 /// stack only after consuming the completion. Stop adds one wakeup so
 /// that even a job which has yet to start runs before the thread exits.
 private final class ShmThread: Sendable {
-    private let slot = Lock<(@Sendable () -> Void)?>(nil)
+    private let slot = Lock<(@Sendable (ShmReader) -> Void)?>(nil)
     private let wake = DispatchSemaphore(value: 0)
 
     static func start() -> ShmThread? {
@@ -31,7 +31,7 @@ private final class ShmThread: Sendable {
         return worker
     }
 
-    func submit(_ work: @escaping @Sendable () -> Void) {
+    func submit(_ work: @escaping @Sendable (ShmReader) -> Void) {
         slot.withLock { current in
             precondition(current == nil)
             current = work
@@ -42,6 +42,7 @@ private final class ShmThread: Sendable {
     func stop() { wake.signal() }
 
     private func run() {
+        let reader = ShmReader()
         while true {
             wake.wait()
             let work = slot.withLock { current in
@@ -49,7 +50,7 @@ private final class ShmThread: Sendable {
                 return current
             }
             guard let work else { return }
-            work()
+            work(reader)
         }
     }
 }
@@ -140,7 +141,7 @@ final class ShmWorkers: WaylandScheduler.Source {
         let client: ObjectIdentifier
         let ticket: Ticket
         let reservation: Reservation
-        let work: @Sendable () -> Result<[UInt8], ShmFailure>
+        let work: @Sendable (ShmReader) -> Result<[UInt8], ShmFailure>
         let finish: @MainActor (Result<Image, ShmFailure>) -> Void
     }
 
@@ -171,7 +172,7 @@ final class ShmWorkers: WaylandScheduler.Source {
     func submit(
         accounts: WaylandAccounts, bytes: Int, pool: ShmPool? = nil,
         retire: @escaping @MainActor () -> Void = {},
-        work: @escaping @Sendable () -> Result<[UInt8], ShmFailure>,
+        work: @escaping @Sendable (ShmReader) -> Result<[UInt8], ShmFailure>,
         finish: @escaping @MainActor @Sendable (Result<Image, ShmFailure>) -> Void
     ) -> Ticket? {
         guard !stopped, !accounts.disconnected, bytes >= 0,
@@ -224,8 +225,8 @@ final class ShmWorkers: WaylandScheduler.Source {
             active[job.client] = (job, worker)
             mailbox.reservations[job.client] = job.reservation
             worker.submit {
-                [mailbox, client = job.client, work = job.work] in
-                mailbox.post(Completion(client: client, result: work()))
+                [mailbox, client = job.client, work = job.work] reader in
+                mailbox.post(Completion(client: client, result: work(reader)))
             }
         }
     }

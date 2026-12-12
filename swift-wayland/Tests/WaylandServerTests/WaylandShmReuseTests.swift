@@ -4,6 +4,55 @@ import Testing
 @testable import WaylandServer
 
 extension WaylandResourceOwnershipTests {
+    @Test func truncatedMappingFailsOneTransferAndReaderRecovers() throws {
+        let fd = unsafe memfd_create("snapshot-shrink", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        let file = ShmFile(WaylandOwnedFileDescriptor(fd))
+        let reader = ShmReader()
+        let page = Int(getpagesize())
+        let size = page * 2
+        let layout = try ShmLayout(
+            format: 1, offset: 0, width: Int32(page / 4), height: 2, stride: Int32(page),
+            extent: Int32(size))
+        let destination = ShmDestination(capacity: size)
+        let source = ShmMapping()
+        try #require(ftruncate(fd, size) == 0)
+        try file.capture(layout, pixels: [UInt8](repeating: 23, count: size))
+        try file.validate(extent: size, writing: false)
+        try destination.fill(layout, fd: fd, source: source, reader: reader)
+        try file.validate(extent: size, writing: false)
+        // Model shrink after validation. Access to the missing second
+        // page faults even when the worker reuses the original mapping.
+        try #require(ftruncate(fd, page) == 0)
+        #expect(throws: ShmFailure.interruptedTransfer) {
+            try destination.fill(layout, fd: fd, source: source, reader: reader)
+        }
+        try #require(ftruncate(fd, size) == 0)
+        try file.capture(layout, pixels: [UInt8](repeating: 42, count: size))
+        try destination.fill(layout, fd: fd, source: source, reader: reader)
+        let recovered = destination.withPixels { bytes in
+            bytes.indices.allSatisfy { bytes[$0] == 42 }
+        }
+        #expect(recovered)
+    }
+
+    @Test func snapshotDescriptorPressureOnlyEvictsIdleSlots() throws {
+        let display = WaylandAccounts(limits: [.snapshotSlots: 1])
+        let first = WaylandAccounts(parent: display)
+        let other = WaylandAccounts(parent: display)
+        let cache = ShmSnapshotCache()
+        let layout = try ShmLayout(format: 0, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
+        var held = cache.acquire(first, layout: layout)
+        #expect(held != nil)
+        #expect(cache.acquire(other, layout: layout) == nil)
+        held = nil
+        #expect(display.used[.snapshotSlots] == 1)
+        #expect(cache.acquire(other, layout: layout) != nil)
+        #expect(first.used[.snapshotSlots] == 0)
+        cache.stop()
+        #expect(display.used[.snapshotSlots] == 0)
+    }
+
     @Test func stoppedWorkersReleaseIdleAndLateReturns() throws {
         let client = WaylandAccounts()
         let cache = ShmSnapshotCache()
@@ -75,13 +124,15 @@ extension WaylandResourceOwnershipTests {
         let padded = try ShmLayout(format: 0, offset: 0, width: 1, height: 2, stride: 8, extent: 16)
         try #require(ftruncate(fd, 16) == 0)
         try file.capture(tight, pixels: [UInt8](repeating: 99, count: 16))
-        try file.snapshot(tight, into: destination)
+        try file.snapshot(tight, into: destination, reader: ShmReader())
         try file.validate(extent: 16, writing: false)
         try #require(ftruncate(fd, 10) == 0)
-        #expect(throws: ShmFailure.interruptedTransfer) { try destination.fill(padded, fd: fd) }
+        #expect(throws: ShmFailure.interruptedTransfer) {
+            try destination.fill(padded, fd: fd, source: ShmMapping(), reader: ShmReader())
+        }
         try #require(ftruncate(fd, 16) == 0)
         try file.capture(tight, pixels: Array(1...16))
-        try file.snapshot(padded, into: destination)
+        try file.snapshot(padded, into: destination, reader: ShmReader())
         let result = destination.withPixels { bytes in bytes.indices.map { bytes[$0] } }
         #expect(result == [1, 2, 3, 4, 0, 0, 0, 0, 9, 10, 11, 12, 0, 0, 0, 0])
     }
@@ -102,7 +153,7 @@ extension WaylandResourceOwnershipTests {
         var retired = 0
         let blocker = workers.submit(
             accounts: client, bytes: 0,
-            work: {
+            work: { _ in
                 _ = gate.wait(timeout: .now() + 5)
                 return .success([])
             }, finish: { _ in })

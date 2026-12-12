@@ -24,6 +24,8 @@ struct Trial: Codable {
     let second: Bool
     let requestBytes: Int
     let cpuNS: UInt64
+    let helperCPUNS: UInt64
+    let helperPeakRSSBytes: UInt64
     let peakRSSBytes: UInt64
     let samples: [Sample]
 }
@@ -111,6 +113,7 @@ extension Server {
             _ = try step(
                 workload, request: request, connection: connection, focus: focus, tick: UInt32(i))
         }
+        let helperStart = try CopierUsage(workload)
         let start = now(CLOCK_PROCESS_CPUTIME_ID)
         for i in 0..<count {
             samples.append(
@@ -119,13 +122,16 @@ extension Server {
                     focus: focus, tick: UInt32(warmup + i)))
         }
         let cpu = now(CLOCK_PROCESS_CPUTIME_ID) - start
+        let helper = try CopierUsage(workload)
+        let helperCPU = try helper.elapsed(since: helperStart)
         guard transfer.imports - before.0 == (workload == .shmImport ? warmup + count : 0),
             transfer.captures - before.1 == (workload == .screencopy ? warmup + count : 0)
         else { throw BenchmarkFailure.semantic("pixel transfer count") }
         try verifyPixels(for: workload)
         return Trial(
             workload: workload, pair: pair, second: second,
-            requestBytes: request.bytes.count, cpuNS: cpu,
+            requestBytes: request.bytes.count,
+            cpuNS: cpu + helperCPU, helperCPUNS: helperCPU, helperPeakRSSBytes: helper.peakBytes,
             peakRSSBytes: try BenchmarkResourceSnapshot.capture().maximumResidentBytes,
             samples: samples)
     }
@@ -191,6 +197,11 @@ struct WaylandBenchmarks {
         for iteration in 0..<count {
             var trials: [Trial] = []
             let server = try endpoint.init(width: width, height: height)
+            // Include the persistent copier and reusable slots in both
+            // descriptor samples. Per-trial warmup still runs as usual.
+            if workloads.contains(.shmImport) {
+                _ = try server.run(.shmImport, pair: 0, second: false, warmup: 1, count: 2)
+            }
             for pair in 0..<pairCount {
                 for workload in workloads {
                     let before = try BenchmarkResourceSnapshot.capture()

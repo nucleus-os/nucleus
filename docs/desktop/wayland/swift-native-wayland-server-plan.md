@@ -286,13 +286,14 @@ handler accounting and measured application limits remain cutover gates.
 ## Phase 5 — Make SHM access safe through the last buffer use
 
 The [storage adapter](../../../swift-wayland/Sources/WaylandServer/WaylandShmStorage.swift)
-uses positional I/O on regular tmpfs files. The Phase 1 socket, loopback
+uses regular tmpfs files and positional writes. The Phase 1 socket, loopback
 and KMS clients use memfds. POSIX SHM also passes. The worker checks access
 mode and extent at use, rejects append destinations and preserves shared
 descriptor flags. Checked XRGB8888 and ARGB8888 layouts bound each row.
 Only defined pixels cross the file boundary. Snapshot padding is zero.
 A partial read never publishes an image. A failed write never signals ready.
-The Swift path requires neither a client mapping nor a signal handler.
+Only the [isolated copier](swift-wayland-architecture.md#shm-snapshot-ownership)
+maps client files or handles SIGBUS.
 
 Four dedicated [worker threads](../../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
 serve at most one operation per connection. The actor owns reservations
@@ -305,7 +306,7 @@ A completion posted before shutdown retires exactly once without delivery.
 
 - [Storage tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmStorageTests.swift)
   cover resize, destroyed pools, descriptor modes, short transfers, truncation
-  before each pixel byte, sealed writes, padding, reverse completion across
+  within and across pages, sealed writes, padding, reverse completion across
   clients, queue pressure and 1,000 deliveries with one operation credit.
   [Failure transcripts](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmFailureTests.swift)
   check versions 1–3 and prevent errors targeting reused IDs.
@@ -415,13 +416,29 @@ measuring sparse work.
 
 The [SHM access comparison](../../graphics/native-render-qualification.md#isolating-snapshot-access-in-a-live-session)
 isolates the source read while preserving the owned image. Keep ordinary
-unsealed clients in the acceptance workload. Evaluate persistent mappings
-outside the compositor with the existing worker order and snapshot limits.
-Include descriptor handoff, pool growth, cancellation and recovery from a
-truncation during a copy. A partial destination must lose its repair history.
-Do not recycle it or release the source until the writer has stopped.
-Count worker CPU and memory, then compare actual flips and loaded input
-against positional I/O before choosing the storage implementation.
+unsealed clients in the acceptance workload. The worker passes descriptors
+to a persistent copier outside the compositor. [Storage tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmStorageTests.swift)
+exercise pool growth and same-page truncation. [Reuse tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmReuseTests.swift)
+exercise a missing page, recovery, cancellation and slot limits.
+A partial destination loses its repair history. Neither it nor its
+source can retire until the writer stops. With [unsealed clients](../../graphics/native-render-qualification.md#isolated-reads-with-unsealed-clients)
+the integrated candidate reached the first refresh in 814 of 1,000
+4K cycles on the RTX 4090. After moving measurements out of the copier,
+448 of 500 reached the first refresh with zero misses. Repeat the missed
+flip and loaded keyboard comparisons in the paired replay.
+The [import diagnostic](../../graphics/render-benchmarking.md#isolated-shm-import-cost)
+reached 724 imports/s against the archived 752 at 4K. The copier
+preempted the actor on the single benchmark CPU. Keep elapsed dispatch
+and the separate actor CPU measurement visible.
+
+Hold the isolated reader fixed and
+[compare full-image uploads](../../graphics/native-render-qualification.md#uploading-from-owned-shm-snapshots).
+First check whether the worker can safely fill Vulkan staging storage
+directly. Then evaluate Vulkan host-memory import of the owned snapshot.
+Compare each viable candidate with Graphite staging under realistic
+buffer turnover. Preserve worker isolation, immutable snapshots and early
+client release. Decide on the integrated results before measuring
+damage-aware texture uploads.
 
 **4. Qualify sparse updates separately.** Complete on the candidate.
 [Row repair](swift-wayland-architecture.md#shm-snapshot-ownership) uses

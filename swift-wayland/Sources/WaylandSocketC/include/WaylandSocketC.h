@@ -24,6 +24,25 @@ int wayland_socket_receive(int socket, uint8_t *bytes, size_t size,
 int wayland_socket_send(int socket, const uint8_t *bytes, size_t size,
                         const int *rights, size_t count);
 
+// Private SOCK_SEQPACKET channel. Each job transfers two descriptors.
+// A packet with destination zero retires the named mapping without a reply.
+typedef struct { uint32_t first, end; } WaylandShmBand;
+typedef struct {
+    uint64_t source, destination;
+    uint32_t offset, stride, row_bytes, height, count;
+    WaylandShmBand bands[32];
+} WaylandShmRequest;
+int wayland_shm_start(int *pidfd);
+void wayland_shm_stop(int pidfd);
+int wayland_shm_storage(size_t size);
+int wayland_shm_copy(int socket, WaylandShmRequest *job, const WaylandShmBand *bands,
+                     int source, int destination);
+void wayland_shm_drop(int socket, uint64_t token);
+int wayland_shm_prepare(void);
+int wayland_shm_take(WaylandShmRequest *job, int *source, int *destination);
+WaylandShmBand wayland_shm_band(const WaylandShmRequest *job, unsigned index);
+int wayland_shm_finish(uint64_t destination);
+
 #ifdef __cplusplus
 }
 #endif

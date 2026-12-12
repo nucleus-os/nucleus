@@ -1,55 +1,48 @@
 import Glibc
+import WaylandSocketC
 
 /// The worker owns the only write until posting its completion. The actor
 /// publishes a read-only lease only on success. A slot cannot be checked
 /// out again until the final lease retires, including after disconnect.
 @safe final class ShmDestination: @unchecked Sendable {
-    @unsafe private let bytes: UnsafeMutableBufferPointer<UInt8>
+    private let capacity: Int
+    private let mapping = ShmMapping()
+    private var descriptor: Int32 = -1
+    @unsafe private var bytes: UnsafeMutableRawPointer?
 
-    init(capacity: Int) {
-        unsafe bytes = .allocate(capacity: capacity)
+    init(capacity: Int) { self.capacity = capacity }
+
+    deinit {
+        if let bytes = unsafe bytes { _ = unsafe munmap(bytes, capacity) }
+        if descriptor >= 0 { _ = close(descriptor) }
     }
 
-    deinit { unsafe bytes.deallocate() }
-
-    func fill(_ layout: ShmLayout, fd: Int32, rows: [Range<Int>]? = nil) throws(ShmFailure) {
-        let count = layout.metadata.byteCount
-        precondition(unsafe bytes.count == count)
-        let base = unsafe bytes.baseAddress!
-        let stride = layout.metadata.stride
-        if let rows {
-            // At most 64 row transfers plus a bounded allowance for short
-            // reads and interruptions. Never publish an incomplete repair.
-            var remaining = 128
-            for band in rows {
-                guard
-                    layout.transfer(
-                        rows: band,
-                        { index, length, position in
-                            guard remaining > 0 else { return 0 }
-                            remaining -= 1
-                            return unsafe pread(fd, base.advanced(by: index), length, position)
-                        })
-                else { throw .interruptedTransfer }
+    func fill(
+        _ layout: ShmLayout, fd: Int32, source: ShmMapping, reader: ShmReader,
+        rows: [Range<Int>]? = nil
+    ) throws(ShmFailure) {
+        precondition(capacity == layout.metadata.byteCount)
+        if descriptor < 0 {
+            // Only this size-sealed, compositor-owned file is visible here.
+            let storage = wayland_shm_storage(capacity)
+            guard storage >= 0 else { throw .interruptedTransfer }
+            guard let start = unsafe mmap(nil, capacity, PROT_READ, MAP_SHARED, storage, 0),
+                unsafe start != MAP_FAILED
+            else {
+                _ = close(storage)
+                throw .interruptedTransfer
             }
-            return
+            unsafe bytes = start
+            descriptor = storage
         }
-        if layout.rowBytes < stride {
-            for row in Swift.stride(from: 0, to: count, by: stride) {
-                unsafe base.advanced(by: row + layout.rowBytes).initialize(
-                    repeating: 0, count: stride - layout.rowBytes)
-            }
-        }
-        guard
-            layout.transfer({ index, length, position in
-                unsafe pread(fd, base.advanced(by: index), length, position)
-            })
-        else { throw .interruptedTransfer }
+        try reader.copy(
+            layout, rows: rows, from: fd, source: source, to: descriptor, destination: mapping)
     }
 
     func withPixels<T>(_ body: (borrowing Span<UInt8>) -> T) -> T {
-        // The fixed allocation outlives the borrow and cannot resize.
-        let span = unsafe Span<UInt8>(_unsafeStart: bytes.baseAddress!, count: bytes.count)
+        // The immutable lease outlives the borrow and pins the mapping.
+        let span = unsafe Span<UInt8>(
+            _unsafeStart: bytes!.assumingMemoryBound(to: UInt8.self), count: capacity)
         return body(span)
     }
 }
@@ -59,6 +52,7 @@ final class ShmSnapshotCache {
     struct Slot {
         let accounts: WaylandAccounts
         let charge: WaylandCharge
+        let storage: WaylandCharge
         let capacity: Int
         let destination: ShmDestination
         var generation: WaylandShmUpdate.Generation?
@@ -76,16 +70,21 @@ final class ShmSnapshotCache {
         idle.reduce(0) { $0 + ($1.accounts === accounts ? $1.capacity : 0) }
     }
 
-    func reclaim(for accounts: WaylandAccounts, bytes: Int) {
-        guard accounts.credit(.snapshots) < bytes else { return }
+    func reclaim(for accounts: WaylandAccounts, bytes: Int, slots: Int = 0) {
+        func needsSpace() -> Bool {
+            accounts.credit(.snapshots) < bytes || accounts.credit(.snapshotSlots) < slots
+        }
+        guard needsSpace() else { return }
         // A request over its own limit cannot evict a different client's slots.
-        while accounts.credit(.snapshots) < bytes,
+        while needsSpace(),
             let index = idle.firstIndex(where: { $0.accounts === accounts })
         {
             idle.remove(at: index)
         }
-        guard accounts.localCredit(.snapshots) >= bytes else { return }
-        while !idle.isEmpty && accounts.credit(.snapshots) < bytes {
+        guard accounts.localCredit(.snapshots) >= bytes,
+            accounts.localCredit(.snapshotSlots) >= slots
+        else { return }
+        while !idle.isEmpty && needsSpace() {
             idle.removeFirst()
         }
     }
@@ -97,10 +96,12 @@ final class ShmSnapshotCache {
         if let index = idle.lastIndex(where: { $0.accounts === accounts && $0.capacity == size }) {
             slot = idle.remove(at: index)
         } else {
-            reclaim(for: accounts, bytes: size)
-            guard let charge = WaylandCharge(accounts, .snapshots, size) else { return nil }
+            reclaim(for: accounts, bytes: size, slots: 1)
+            guard let charge = WaylandCharge(accounts, .snapshots, size),
+                let storage = WaylandCharge(accounts, .snapshotSlots)
+            else { return nil }
             slot = Slot(
-                accounts: accounts, charge: charge, capacity: size,
+                accounts: accounts, charge: charge, storage: storage, capacity: size,
                 destination: ShmDestination(capacity: size))
         }
         return WaylandShmSnapshot(slot: slot, cache: self, metadata: layout.metadata)

@@ -90,9 +90,15 @@ final class StorageMeasurement: MeasurementEndpoint {
         var samples: [Sample] = []
         samples.reserveCapacity(count)
         for _ in 0..<warmup { _ = try exchange(workload) }
+        let helperStart = try CopierUsage(workload)
         let start = now(CLOCK_PROCESS_CPUTIME_ID)
         for _ in 0..<count { samples.append(try exchange(workload)) }
         let cpu = now(CLOCK_PROCESS_CPUTIME_ID) - start
+        let helper = try CopierUsage(workload)
+        let helperCPU = try helper.elapsed(since: helperStart)
+        if workload == .shmImport && helperCPU == 0 {
+            throw BenchmarkFailure.semantic("missing SHM copier")
+        }
         if workload == .shmImport {
             guard
                 image?.withPixels({ bytes in
@@ -113,7 +119,8 @@ final class StorageMeasurement: MeasurementEndpoint {
             }
         }
         return Trial(
-            workload: workload, pair: pair, second: second, requestBytes: 0, cpuNS: cpu,
+            workload: workload, pair: pair, second: second, requestBytes: 0,
+            cpuNS: cpu + helperCPU, helperCPUNS: helperCPU, helperPeakRSSBytes: helper.peakBytes,
             peakRSSBytes: try BenchmarkResourceSnapshot.capture().maximumResidentBytes,
             samples: samples)
     }

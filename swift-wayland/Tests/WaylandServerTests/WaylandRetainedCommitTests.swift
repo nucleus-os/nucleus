@@ -293,7 +293,7 @@ extension WaylandResourceOwnershipTests {
                 format: 1, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
             let active = workers.submit(
                 accounts: accounts, bytes: 4, pool: pool, retire: { retired += 1 },
-                work: { [file = pool.file] in
+                work: { [file = pool.file] _ in
                     _ = gate.wait(timeout: .now() + 5)
                     do throws(ShmFailure) {
                         try file.capture(layout, pixels: [1, 2, 3, 4])
@@ -356,7 +356,7 @@ extension WaylandResourceOwnershipTests {
         defer { gate.signal() }
         let preceding = workers.submit(
             accounts: accounts, bytes: 0,
-            work: {
+            work: { _ in
                 _ = gate.wait(timeout: .now() + 5)
                 return .success([])
             }, finish: { _ in })

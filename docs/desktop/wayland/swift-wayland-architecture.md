@@ -32,12 +32,27 @@ The desktop still dispatches through libwayland during the migration.
 The Swift server candidate reads checked rows into a fixed-size
 [destination](../../../swift-wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
 One worker writes it, zeroes padding and publishes only a complete image.
+Each storage thread starts a [copier](../../../swift-wayland/Sources/WaylandShmWorker/Worker.swift)
+on its first read. The compositor maps only its own size-sealed snapshot,
+read-only. Send both descriptors over a private packet socket. A lifetime
+token identifies each mapping within that copier. Retire it on migration
+or final release. Keep at most one source and two destinations mapped per
+copier. Remap a growing source before touching the new extent.
+
+Check the file before dispatch and its extent again after copying. A
+shrink within the last page can return zeros without a fault. A missing
+page raises SIGBUS in the copier alone. On a failed handoff, lost reply
+or timeout the [reader](../../../swift-wayland/Sources/WaylandServer/WaylandShmReader.swift)
+stops and reaps the copier before returning the failed transfer. The next
+read starts a fresh process. Never retry a partial image.
+
 The actor lends read-only pixels. Client buffer release can precede the
 last reader of the snapshot. The worker reservation and every scene,
 cursor or renderer holding the snapshot keep its charge alive.
 
 The worker group caches at most two idle destinations per connection.
-Each stays charged to the client and display at full capacity. Reuse
+Each stays charged at full capacity and reserves a descriptor slot.
+Allow 64 slots per connection and 512 per display. Reuse
 requires the same connection and byte count. Admission reclaims idle
 slots under pressure. Disconnect and scheduler shutdown drop idle slots
 and prevent later returns from repopulating the cache.
@@ -53,10 +68,9 @@ Clear the slot's generation before I/O and stamp it only on success.
 
 Keep at most 16 input rectangles per coordinate space. A repair accepts
 at most 16 total per commit and 32 bands across two commits. Padded
-repairs cover at most 64 rows. Stop a repair after 128 read attempts,
-including retries. Uncertain history, missing damage, layout changes,
-offsets and excessive fragmentation require a full read. The renderer
-still receives a complete image and stages every visible pixel.
+repairs cover at most 64 rows. Uncertain history, missing damage,
+layout changes, offsets and excessive fragmentation require a full read.
+The renderer still receives a complete image and stages every visible pixel.
 
 The compositor starts a Swift buffer read when it accepts the attachment
 at commit. Synchronized children can finish before their parent commits.

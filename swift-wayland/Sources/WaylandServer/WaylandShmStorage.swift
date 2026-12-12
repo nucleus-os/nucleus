@@ -31,6 +31,7 @@ struct ShmLayout: Sendable {
 /// of the protocol pool and each transfer retains it independently of the buffer.
 final class ShmFile: Sendable {
     private let fd: Int32
+    private let mapping = ShmMapping()
     @MainActor init(_ descriptor: consuming WaylandOwnedFileDescriptor) {
         fd = descriptor.take()
     }
@@ -49,12 +50,12 @@ final class ShmFile: Sendable {
         else { throw .backing }
     }
 
-    func snapshot(_ layout: ShmLayout, into destination: ShmDestination, rows: [Range<Int>]? = nil)
-        throws(ShmFailure)
-    {
+    func snapshot(
+        _ layout: ShmLayout, into destination: ShmDestination, reader: ShmReader,
+        rows: [Range<Int>]? = nil
+    ) throws(ShmFailure) {
         try validate(extent: layout.end, writing: false)
-        try destination.fill(layout, fd: fd, rows: rows)
-        if rows != nil { try validate(extent: layout.end, writing: false) }
+        try destination.fill(layout, fd: fd, source: mapping, reader: reader, rows: rows)
     }
 
     func capture(_ layout: ShmLayout, pixels: [UInt8]) throws(ShmFailure) {
@@ -86,20 +87,14 @@ final class ShmFile: Sendable {
 }
 
 extension ShmLayout {
-    /// Contiguous images take one syscall in the common case. Never read
-    /// client padding or overwrite bytes outside the capture rectangle.
-    func transfer(
-        sourceStride: Int? = nil, rows: Range<Int>? = nil, _ step: (Int, Int, Int) -> Int
-    ) -> Bool {
+    /// Never overwrite bytes outside the capture rectangle.
+    func transfer(sourceStride: Int, _ step: (Int, Int, Int) -> Int) -> Bool {
         let stride = metadata.stride
-        let memoryStride = sourceStride ?? stride
-        let band = rows ?? 0..<metadata.height
-        guard band.lowerBound >= 0, band.upperBound <= metadata.height else { return false }
-        let contiguous = rowBytes == stride && memoryStride == stride
-        let size = contiguous ? band.count * stride : rowBytes
-        var row = band.lowerBound * stride
-        var memoryRow = band.lowerBound * memoryStride
-        while row < band.upperBound * stride {
+        let contiguous = rowBytes == stride && sourceStride == stride
+        let size = contiguous ? metadata.byteCount : rowBytes
+        var row = 0
+        var memoryRow = 0
+        while row < metadata.byteCount {
             var index = row
             while index < row + size {
                 let remaining = row + size - index
@@ -110,7 +105,7 @@ extension ShmLayout {
             }
             if contiguous { break }
             row += stride
-            memoryRow += memoryStride
+            memoryRow += sourceStride
         }
         return true
     }

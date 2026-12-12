@@ -30,6 +30,7 @@ var executables = []executable{
 	{"NucleusCompositor", "bin/NucleusCompositor"},
 	{"NucleusShell", "bin/NucleusShell"},
 	{"NucleusCommandLine", "bin/nucleus"},
+	{"WaylandShmWorker", "bin/WaylandShmWorker"},
 	{"NucleusShellPamHelper", "libexec/NucleusShellPamHelper"},
 	{"NucleusGPUPerformanceService", "libexec/nucleus-gpu-performance"},
 }
