@@ -102,6 +102,9 @@ extension WaylandBorrowedObject where Interface == WlOutputServer {
     func resourceInstalled(
         _ handle: WaylandResourceHandle<WlOutputServer>
     ) {
+        // A bind can cross global_remove. Its release request remains valid,
+        // but the retired output must never send state or enter a surface.
+        guard isAdvertised else { return }
         globalState.addResource(handle)
         sendState(to: handle)
     }

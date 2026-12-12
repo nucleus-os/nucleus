@@ -48,8 +48,9 @@ resources send events, after checking that the client bound a version that
 carries them. No raw-resource sender exists.
 
 Every version path runs in CI. The default Linux tests run against Ubuntu's
-libwayland; `collider test libwayland-current` runs the loopback tests again
-with the newest release (pinned in `CurrentLibwayland`) loaded in its place,
+libwayland. The `collider test 'libwayland-current.*'` lane repeats the
+loopback and compositor Wayland runtime suites with the
+[pinned release](../collider/internal/wayland/current.go) loaded in its place,
 and the verification sweep includes it. Moving the vendored `wayland.xml` to a
 new release moves that pin with it.
 
@@ -61,6 +62,25 @@ collider generate wayland
 
 `wayland.generated-check` requires the committed roots to hold exactly the
 generator's output.
+
+## Connection and registry lifetime
+
+The display assigns a monotonically increasing identity to every connection
+in its client creation listener, including connections accepted by libwayland.
+The client owns the record through the last resource destructor. Security
+contexts attach before dispatch and expire in the client user-data destructor.
+A recycled address or file descriptor never restores authority.
+
+The display sets a 32 KiB connection buffer limit. A paused peer can resume
+after the 24 KiB reply burst in the conformance suite. The maximum individual
+message remains 4 KiB. A peer that fills its socket and queue loses its
+connection independently of clients that continue reading.
+
+Output withdrawal stops new advertisements. The router holds the registration
+for clients present and eligible at withdrawal, so an in-flight bind creates
+a releasable resource without publishing state. Disconnecting the last such
+client releases the registration. A client can retain at most 256 withdrawals.
+The server closes a connection that would exceed that limit.
 
 ## Resource and Handler Ownership
 

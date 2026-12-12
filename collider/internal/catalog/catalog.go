@@ -245,10 +245,12 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 			Hardware: "this machine's own GPU, connectors, and seat",
 			Tools:    []string{"kitty", "dbus-daemon"},
 		},
-		// The Wayland loopback suites again against the newest libwayland, so
-		// the messages newer than the distribution's run rather than compile.
+		// Run both the native client and the independent wire peer against
+		// the pinned library, including requests newer than the distribution.
 		framework.Lane{
-			Name: "test.libwayland-current." + role.Linux, Build: linux(test), Suites: []string{"WaylandLoopbackTests"},
+			Name: "test.libwayland-current." + role.Linux, Build: linux(test),
+			Suites:    []string{"WaylandLoopbackTests", "NucleusCompositorWaylandRuntimeTests"},
+			Tools:     []string{"xwayland", "libegl1", "libegl-mesa0"},
 			Libraries: "wayland.libwayland-current",
 		},
 	)

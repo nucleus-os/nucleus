@@ -1,3 +1,4 @@
+import Glibc
 import WaylandServerC
 
 /// A generated, type-checked declaration of one Wayland global.
@@ -77,6 +78,9 @@ package final class WaylandGlobalRegistration {
         ) -> AnyObject?
     private let advertisedVersion: Int32
     private var global: WaylandGlobal?
+    private var withdrawn = false
+    private var eligible: Set<WaylandClientID> = []
+    private var onRetired: (@MainActor () -> Void)?
 
     package init?<Interface: WaylandServerInterface>(
         display: WaylandDisplay,
@@ -104,16 +108,61 @@ package final class WaylandGlobalRegistration {
         requestedVersion: UInt32,
         id: UInt32
     ) {
+        if withdrawn {
+            guard let identity = unsafe WaylandClientID(client), eligible.contains(identity) else {
+                if let registry = unsafe wl_client_get_object(client, 1) {
+                    unsafe swift_wayland_resource_post_error(
+                        registry, 0, "global is no longer available")
+                }
+                return
+            }
+        }
         let version = Swift.min(
             Int32(clamping: requestedVersion),
             advertisedVersion)
         _ = unsafe bindOwner(client, version, id)
     }
 
-    /// Stop advertising the global. Existing bound resources remain owned by
-    /// their clients and continue to use their installed Swift owners.
-    package func remove() {
+    /// A registry may already have sent a bind when it receives global_remove.
+    /// Older clients never acknowledge withdrawal. Keep the registration for
+    /// the clients that could see it, until their final resource teardown.
+    package func remove(onRetired: @escaping @MainActor () -> Void = {}) {
+        guard !withdrawn, let global else { return }
+        withdrawn = true
+        self.onRetired = onRetired
+        unsafe wl_global_remove(global.global)
+        if let clients = unsafe wl_display_get_client_list(global.displayOwner.display) {
+            var link = unsafe clients.pointee.next
+            while let current = unsafe link, unsafe current != clients {
+                unsafe link = current.pointee.next
+                guard let client = unsafe wl_client_from_link(current),
+                    unsafe wl_global_get_name(global.global, client) != 0,
+                    let state = unsafe WaylandClientLifetime.state(of: client)
+                else { continue }
+                // Bound legacy history even for clients that never disconnect.
+                guard state.retirements.count < 256 else {
+                    unsafe wl_client_post_no_memory(client)
+                    // This runs outside request dispatch. Wake even an idle
+                    // peer for teardown without mutating the client list here.
+                    _ = unsafe shutdown(wl_client_get_fd(client), Int32(SHUT_RDWR))
+                    continue
+                }
+                eligible.insert(state.identity)
+                state.retirements.append { [weak self] identity in
+                    self?.eligible.remove(identity)
+                    self?.retireIfUnused()
+                }
+            }
+        }
+        retireIfUnused()
+    }
+
+    private func retireIfUnused() {
+        guard eligible.isEmpty else { return }
         global = nil
+        let notify = onRetired
+        onRetired = nil
+        notify?()
     }
 
     isolated deinit {

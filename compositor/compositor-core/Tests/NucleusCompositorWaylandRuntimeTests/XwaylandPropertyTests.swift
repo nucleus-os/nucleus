@@ -1,0 +1,223 @@
+import Testing
+@unsafe import NucleusCompositorXcbC
+
+@testable import NucleusCompositorWaylandRuntime
+
+@Suite struct XwaylandPropertyTests {
+    @Test func atomLookup() {
+        #expect(AtomId._NET_WM_STATE.wireName == "_NET_WM_STATE")
+        #expect(AtomId.WL_SURFACE_SERIAL.wireName == "WL_SURFACE_SERIAL")
+        var table = AtomTable()
+        #expect(table[._NET_WM_PID] == 0)
+        #expect(table.id(of: 0) == nil)
+        #expect(table.id(of: 999) == nil)
+        for (index, atom) in AtomId.allCases.enumerated() {
+            table[atom] = UInt32(index + 1)
+        }
+        for (index, atom) in AtomId.allCases.enumerated() {
+            #expect(table[atom] == UInt32(index + 1))
+            #expect(table.id(of: UInt32(index + 1)) == atom)
+        }
+    }
+
+    /// Synthesize a property reply: a zeroed xcb_get_property_reply_t header
+    /// followed by `value` bytes (xcb_get_property_value returns the bytes right
+    /// after the struct). `value_len` is set in element units (format/8).
+    private func withReply(
+        type: xcb_atom_t,
+        format: UInt8,
+        value: [UInt8],
+        valueLength: UInt32? = nil,
+        responseUnits: UInt32? = nil,
+        _ body: (PropReply) -> Void
+    ) {
+        let stride = MemoryLayout<xcb_get_property_reply_t>.stride
+        let units = responseUnits ?? UInt32((value.count + 3) / 4)
+        let payloadCapacity = max(value.count, Int(units) * 4)
+        let byteCount = stride + payloadCapacity
+        let raw = UnsafeMutableRawPointer.allocate(
+            byteCount: byteCount, alignment: MemoryLayout<xcb_get_property_reply_t>.alignment)
+        defer { unsafe raw.deallocate() }
+        let reply = unsafe raw.bindMemory(to: xcb_get_property_reply_t.self, capacity: 1)
+        unsafe reply.initialize(to: xcb_get_property_reply_t())
+        unsafe reply.pointee.response_type = 1
+        unsafe reply.pointee.format = format
+        unsafe reply.pointee.type = type
+        unsafe reply.pointee.length = units
+        let unit = max(1, Int(format) / 8)
+        unsafe reply.pointee.value_len = valueLength ?? UInt32(value.count / unit)
+        let payload = unsafe raw.advanced(by: stride)
+        unsafe payload.initializeMemory(as: UInt8.self, repeating: 0, count: payloadCapacity)
+        value.withUnsafeBytes { bytes in
+            if let base = bytes.baseAddress {
+                unsafe payload.copyMemory(from: base, byteCount: value.count)
+            }
+        }
+        unsafe body(UnsafePointer(reply))
+    }
+
+    private func u32le(_ vals: [UInt32]) -> [UInt8] {
+        var b: [UInt8] = []
+        for v in vals {
+            b.append(UInt8(v & 0xff))
+            b.append(UInt8((v >> 8) & 0xff))
+            b.append(UInt8((v >> 16) & 0xff))
+            b.append(UInt8((v >> 24) & 0xff))
+        }
+        return b
+    }
+
+    @Test func properties() {
+        // text / class
+        unsafe withReply(type: XCB_ATOM_STRING.rawValue, format: 8, value: Array("hello".utf8)) {
+            let result = unsafe parseTextProperty($0)
+            #expect(result == "hello")
+        }
+        unsafe withReply(type: XCB_ATOM_STRING.rawValue, format: 8, value: []) {
+            let result = unsafe parseTextProperty($0)
+            #expect(result == nil)
+        }
+        unsafe withReply(
+            type: XCB_ATOM_STRING.rawValue, format: 8, value: Array("xterm\u{0}XTerm\u{0}".utf8)
+        ) {
+            let (inst, cls) = unsafe parseWmClass($0)
+            if inst != "xterm" || cls != "XTerm" {
+                Issue.record("wm_class = (\(inst ?? "nil"), \(cls ?? "nil"))")
+            }
+        }
+
+        // cardinal
+        unsafe withReply(type: XCB_ATOM_CARDINAL.rawValue, format: 32, value: u32le([12345])) {
+            let result = unsafe parseCardinal($0)
+            #expect(result == 12345)
+        }
+        unsafe withReply(type: XCB_ATOM_CARDINAL.rawValue, format: 8, value: [1]) {
+            let result = unsafe parseCardinal($0)
+            #expect(result == nil)
+        }
+        unsafe withReply(
+            type: XCB_ATOM_CARDINAL.rawValue, format: 32, value: [], valueLength: 1,
+            responseUnits: 0
+        ) {
+            let result = unsafe parseCardinal($0)
+            #expect(result == nil)
+        }
+        unsafe withReply(
+            type: XCB_ATOM_CARDINAL.rawValue, format: 32, value: u32le([1]),
+            valueLength: .max
+        ) {
+            let result = unsafe parseCardinal($0)
+            #expect(result == nil)
+        }
+
+        // motif decorations
+        // flags = MWM_HINTS_DECORATIONS(2), decorations field (vals[2]) = 0 → off.
+        unsafe withReply(
+            type: XCB_ATOM_CARDINAL.rawValue, format: 32, value: u32le([2, 0, 0, 0, 0])
+        ) {
+            let result = unsafe parseMotifDecorationsOff($0)
+            #expect(result)
+        }
+        unsafe withReply(
+            type: XCB_ATOM_CARDINAL.rawValue, format: 32, value: u32le([2, 0, 1, 0, 0])
+        ) {
+            let result = unsafe parseMotifDecorationsOff($0)
+            #expect(!result)
+        }
+        unsafe withReply(
+            type: XCB_ATOM_CARDINAL.rawValue, format: 32, value: u32le([2, 0, 0, 0]),
+            valueLength: 5
+        ) {
+            let result = unsafe parseMotifDecorationsOff($0)
+            #expect(!result)
+        }
+
+        // atom list (type gating)
+        unsafe withReply(type: XCB_ATOM_ATOM.rawValue, format: 32, value: u32le([10, 20, 30])) {
+            let result = unsafe parseAtomList($0)
+            #expect(result == [10, 20, 30])
+        }
+        unsafe withReply(type: XCB_ATOM_NONE.rawValue, format: 0, value: []) {
+            let result = unsafe parseAtomList($0)
+            #expect(result == [])
+        }
+        unsafe withReply(type: XCB_ATOM_STRING.rawValue, format: 8, value: [1]) {
+            let result = unsafe parseAtomList($0)
+            #expect(result == nil)
+        }
+        unsafe withReply(
+            type: XCB_ATOM_ATOM.rawValue, format: 32, value: u32le([10]), valueLength: .max
+        ) {
+            let result = unsafe parseAtomList($0)
+            #expect(result == nil)
+        }
+
+        // WM_PROTOCOLS classification
+        var atoms = AtomTable()
+        atoms[.WM_DELETE_WINDOW] = 100
+        atoms[.WM_TAKE_FOCUS] = 101
+        atoms[._NET_WM_PING] = 102
+        atoms[._NET_WM_SYNC_REQUEST] = 103
+        unsafe withReply(type: XCB_ATOM_ATOM.rawValue, format: 32, value: u32le([100, 102])) {
+            let p = unsafe parseProtocols($0, atoms)
+            if p
+                != WmProtocols(deleteWindow: true, takeFocus: false, ping: true, syncRequest: false)
+            {
+                Issue.record("protocols \(String(describing: p))")
+            }
+        }
+
+        // readSurfaceProperty dispatch into a surface
+        atoms[.WM_NAME] = 200
+        atoms[._NET_WM_NAME] = 201
+        atoms[.WM_CLASS] = 202
+        atoms[._NET_WM_PID] = 203
+        let surface = XwaylandSurface(windowID: 0x42, overrideRedirect: false)
+        unsafe withReply(type: XCB_ATOM_STRING.rawValue, format: 8, value: Array("Editor".utf8)) {
+            unsafe readSurfaceProperty(atoms, surface, 201, $0)  // _NET_WM_NAME
+        }
+        unsafe withReply(type: XCB_ATOM_CARDINAL.rawValue, format: 32, value: u32le([4242])) {
+            unsafe readSurfaceProperty(atoms, surface, 203, $0)  // _NET_WM_PID
+        }
+        if surface.title != "Editor" || surface.pid != 4242 {
+            Issue.record(
+                "dispatch title=\(surface.title ?? "nil") pid=\(String(describing: surface.pid))")
+        }
+
+        // icccm-helper parsers: default on empty + one positive size-hints
+        unsafe withReply(type: XCB_ATOM_NONE.rawValue, format: 0, value: []) {
+            let normal = unsafe parseNormalHints($0)
+            #expect(normal == SizeHints())
+            let wm = unsafe parseWmHints($0)
+            #expect(wm == WmHints())
+            let result = unsafe parseTransientFor($0)
+            #expect(result == nil)
+        }
+        // WM_NORMAL_HINTS wire layout: 18 longs. flags at [0]; min_w/min_h at [5..6],
+        // max_w/max_h at [7..8] (after the 4 obsolete x/y/w/h fields).
+        let P_MIN: UInt32 = 1 << 4
+        let P_MAX: UInt32 = 1 << 5
+        var hints = [UInt32](repeating: 0, count: 18)
+        hints[0] = P_MIN | P_MAX
+        hints[5] = 100
+        hints[6] = 200
+        hints[7] = 300
+        hints[8] = 400
+        unsafe withReply(type: XCB_ATOM_WM_SIZE_HINTS.rawValue, format: 32, value: u32le(hints)) {
+            let sh = unsafe parseNormalHints($0)
+            if sh.minWidth != 100 || sh.minHeight != 200 || sh.maxWidth != 300
+                || sh.maxHeight != 400
+            {
+                Issue.record("size hints \(sh)")
+            }
+        }
+
+        hints[5] = UInt32.max
+        hints[6] = UInt32(Int32.max)
+        unsafe withReply(type: XCB_ATOM_WM_SIZE_HINTS.rawValue, format: 32, value: u32le(hints)) {
+            let size = unsafe parseNormalHints($0)
+            #expect(size.minWidth == 0)
+            #expect(size.minHeight == UInt16.max)
+        }
+    }
+}

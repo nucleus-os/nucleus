@@ -225,6 +225,185 @@ struct WaylandProtocolConformanceTests {
         }
     }
 
+    @Test func coreGlobalBindingsDeliverInitialStateInOrder() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.preferredBufferScale = 2
+        compositor.register(in: router)
+        let output = WlOutput(
+            state: testOutput(
+                id: 702, physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 2560,
+                pixelHeight: 1440, refreshMhz: 60_000, fractionalScale: 2, name: "DP-1"))
+        try #require(output.register(in: router))
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var batch = WireBuilder()
+        try bind(&batch, "wl_shm", 3, globals)
+        try bind(&batch, "wl_output", 4, globals)
+        try bind(&batch, "wl_compositor", 5, globals)
+        batch.message(object: 5, opcode: 0) { $0.newId(6) }
+        try #require(client.send(batch))
+        client.pump()
+        let events = client.drainEvents()
+        let formats = events.filter { $0.objectId == 3 && $0.opcode == 0 }.map { $0.u32(0) }
+        #expect(formats.contains(0))
+        #expect(formats.contains(1))
+        let mode = try #require(WireMessage.first(events, object: 4, opcode: 1))
+        #expect(mode.i32(4) == 2560)
+        #expect(mode.i32(8) == 1440)
+        #expect(mode.i32(12) == 60_000)
+        let scale = try #require(WireMessage.first(events, object: 4, opcode: 3))
+        #expect(scale.i32(0) == 2)
+        let preferred = try #require(WireMessage.first(events, object: 6, opcode: 2))
+        #expect(preferred.i32(0) == 2)
+        #expect(events.map(\.objectId) == events.map(\.objectId).sorted())
+    }
+
+    @Test func bindInFlightAtOutputRemovalCreatesAnInertResource() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let output = WlOutput(
+            state: testOutput(
+                id: 703, physicalWidthMM: 600, physicalHeightMM: 340, pixelWidth: 2560,
+                pixelHeight: 1440, refreshMhz: 60_000, name: "DP-1"))
+        try #require(output.register(in: router))
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        let advertised = try #require(globals.first { $0.interface == "wl_output" })
+        var batch = WireBuilder()
+        try bind(&batch, "wl_output", 3, globals)
+        batch.message(object: 3, opcode: 0) { _ in }  // release
+        batch.message(object: 1, opcode: 0) { $0.newId(4) }
+        try #require(client.send(batch))
+        output.removeGlobal()
+        client.pump()
+        let events = client.drainEvents()
+        let removed = try #require(WireMessage.first(events, object: 2, opcode: 1))
+        #expect(removed.u32(0) == advertised.name)
+        #expect(WireError.first(events) == nil)
+        #expect(!events.contains { $0.objectId == 3 })
+        #expect(events.contains { $0.objectId == 1 && $0.opcode == 1 && $0.u32(0) == 3 })
+        #expect(events.contains { $0.objectId == 4 && $0.opcode == 0 })
+        let newcomer = try #require(WaylandTestClient(display: router.display))
+        defer { newcomer.destroy() }
+        #expect(!newcomer.globals().contains { $0.interface == "wl_output" })
+    }
+
+    @Test func withdrawnOutputLifetimeTracksOnlyEarlierClients() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let first = try #require(WaylandTestClient(display: router.display))
+        let second = try #require(WaylandTestClient(display: router.display))
+        weak var retired: WlOutput?
+        do {
+            let output = WlOutput(
+                state: testOutput(pixelWidth: 1280, pixelHeight: 720, name: "DP-2"))
+            retired = output
+            try #require(output.register(in: router))
+            for client in [first, second] {
+                #expect(client.globals().contains { $0.interface == "wl_output" })
+            }
+            output.removeGlobal()
+        }
+        let later = try #require(WaylandTestClient(display: router.display))
+        defer { later.destroy() }
+        #expect(!later.globals().contains { $0.interface == "wl_output" })
+        first.destroy()
+        #expect(retired != nil)
+        second.destroy()
+        #expect(retired == nil)
+    }
+
+    @Test func retiredHistoryHasAFiniteLifetimeEvenForAnIdlePeer() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        _ = client.globals()
+        for _ in 0..<257 {
+            let output = WlOutput(
+                state: testOutput(pixelWidth: 1280, pixelHeight: 720, name: "DP-2"))
+            try #require(output.register(in: router))
+            output.removeGlobal()
+            client.pump()
+            _ = client.drainEvents()
+        }
+        #expect(client.serverClosedConnection())
+        let next = try #require(WaylandTestClient(display: router.display))
+        defer { next.destroy() }
+        #expect(next.globals().contains { $0.interface == "wl_shm" })
+    }
+
+    /// Force backpressure independently of the host socket buffer defaults.
+    private func slowReader(on display: WaylandDisplay) throws -> WaylandTestClient {
+        let client = WaylandTestClient(display: display) { fd in
+            var size: Int32 = 4096
+            let result = unsafe setsockopt(
+                fd, SOL_SOCKET, SO_SNDBUF, &size, socklen_t(MemoryLayout.size(ofValue: size)))
+            guard result == 0 else { return false }
+            return unsafe display.createClient(fd: fd) != nil
+        }
+        return try #require(client)
+    }
+
+    @Test func pausedReaderCanResumeAfterABurst() throws {
+        let display = try #require(WaylandDisplay())
+        let client = try slowReader(on: display)
+        defer { client.destroy() }
+        // Each sync produces a 12-byte done followed by a 12-byte delete_id.
+        // Withhold reads across 24 KiB of replies.
+        for batch in 0..<8 {
+            var requests = WireBuilder()
+            for index in 0..<128 {
+                let id = UInt32(2 + batch * 128 + index)
+                requests.message(object: 1, opcode: 0) { $0.newId(id) }
+            }
+            try #require(client.send(requests))
+            client.pump()
+            display.flushClients()
+        }
+        var replies: [WireMessage] = []
+        client.pump(64) {
+            replies += client.drainEvents()
+            return replies.count >= 2048
+        }
+        try #require(replies.count == 2048)
+        for index in 0..<1024 {
+            let id = UInt32(index + 2)
+            let done = replies[2 * index]
+            let deleted = replies[2 * index + 1]
+            try #require(done.objectId == id && done.opcode == 0)
+            try #require(deleted.objectId == 1 && deleted.opcode == 1 && deleted.u32(0) == id)
+        }
+        #expect(!client.serverClosedConnection())
+    }
+
+    @Test func blockedReaderIsDisconnectedWithoutLosingAnotherClient() throws {
+        let display = try #require(WaylandDisplay())
+        let blocked = try slowReader(on: display)
+        let survivor = try #require(WaylandTestClient(display: display))
+        defer {
+            blocked.destroy()
+            survivor.destroy()
+        }
+        var sync = WireBuilder()
+        sync.message(object: 1, opcode: 0) { $0.newId(2) }
+        for batch in 0..<128 {
+            var requests = WireBuilder()
+            for index in 0..<128 {
+                let id = UInt32(2 + batch * 128 + index)
+                requests.message(object: 1, opcode: 0) { $0.newId(id) }
+            }
+            if !blocked.send(requests) { break }
+            try #require(survivor.send(sync))
+            survivor.pump()
+            try #require(survivor.drainEvents().map(\.objectId) == [2, 1])
+        }
+        #expect(blocked.serverClosedConnection())
+        try #require(survivor.send(sync))
+        survivor.pump()
+        #expect(survivor.drainEvents().map(\.objectId) == [2, 1])
+    }
+
     // MARK: - registry contract
 
     /// The production router advertises only protocol versions whose requests and
@@ -439,6 +618,114 @@ struct WaylandProtocolConformanceTests {
         #expect(
             error.code
                 == WpAlphaModifierV1Error.alreadyConstructed.rawValue)
+    }
+
+    @Test func parentCommitAppliesSynchronizedChildrenAndStacking() throws {
+        let sink = InMemoryCommitSink()
+        let author = WindowSceneAuthor(commitSinkFactory: { sink })
+        let runtime = try #require(graph.routerRuntime(author: author))
+        let compositor = runtime.compositor
+        let scene = RecordingSurfaceScene()
+        compositor.sceneDelegate = scene
+        let client = try #require(WaylandTestClient(display: runtime.router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var batch = WireBuilder()
+        try bind(&batch, "wl_compositor", 3, globals)
+        try bind(&batch, "wl_subcompositor", 4, globals)
+        for id: UInt32 in [5, 6, 7] {
+            batch.message(object: 3, opcode: 0) { $0.newId(id) }
+        }
+        for id: UInt32 in [6, 7] {
+            batch.message(object: 4, opcode: 1) {
+                $0.newId(id + 2)
+                $0.object(id)
+                $0.object(5)
+            }
+        }
+        batch.message(object: 8, opcode: 1) {
+            $0.int(10)
+            $0.int(20)
+        }
+        batch.message(object: 9, opcode: 3) { $0.object(5) }
+        batch.message(object: 6, opcode: 6) { _ in }
+        try #require(client.send(batch))
+        client.pump()
+        #expect(scene.commits.isEmpty)
+        let parent = try #require(surface(in: compositor, withWireObjectID: 5))
+        let above = try #require(surface(in: compositor, withWireObjectID: 6))
+        let below = try #require(surface(in: compositor, withWireObjectID: 7))
+        var commit = WireBuilder()
+        commit.message(object: 5, opcode: 6) { _ in }
+        try #require(client.send(commit))
+        client.pump()
+        #expect(scene.commits.map(\.surfaceID) == [parent.id, above.id])
+        #expect(parent.subsurfaceOrder == [below.objectId, parent.objectId, above.objectId])
+        #expect(above.subsurfaceX == 10)
+        #expect(above.subsurfaceY == 20)
+    }
+
+    @Test func fractionalScaleEventsAndViewportTransactions() throws {
+        let sink = InMemoryCommitSink()
+        let author = WindowSceneAuthor(commitSinkFactory: { sink })
+        let runtime = try #require(graph.routerRuntime(author: author))
+        let client = try #require(WaylandTestClient(display: runtime.router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", 3, globals)
+        try bind(&setup, "wp_viewporter", 4, globals)
+        try bind(&setup, "wp_fractional_scale_manager_v1", 5, globals)
+        setup.message(object: 3, opcode: 0) { $0.newId(6) }
+        setup.message(object: 5, opcode: 1) {
+            $0.newId(7)
+            $0.object(6)
+        }
+        setup.message(object: 4, opcode: 1) {
+            $0.newId(8)
+            $0.object(6)
+        }
+        try #require(client.send(setup))
+        client.pump()
+        let target = try #require(surface(in: runtime.compositor, withWireObjectID: 6))
+        target.setPreferredFractionalScale(180)
+        target.setPreferredFractionalScale(180)
+        target.setPreferredFractionalScale(240)
+        let changes = client.drainEvents().filter { $0.objectId == 7 && $0.opcode == 0 }
+        #expect(changes.map { $0.u32(0) } == [120, 180, 240])
+        var pending = WireBuilder()
+        pending.message(object: 8, opcode: 1) {
+            $0.int(10 * 256)
+            $0.int(20 * 256)
+            $0.int(300 * 256)
+            $0.int(200 * 256)
+        }
+        pending.message(object: 8, opcode: 2) {
+            $0.int(1280)
+            $0.int(720)
+        }
+        try #require(client.send(pending))
+        client.pump()
+        #expect(target.aux.viewportSource == nil)
+        #expect(target.aux.viewportDestination == nil)
+        var commit = WireBuilder()
+        commit.message(object: 6, opcode: 6) { _ in }
+        try #require(client.send(commit))
+        client.pump()
+        #expect(target.aux.viewportSource == WlFRect(x: 10, y: 20, width: 300, height: 200))
+        #expect(target.aux.viewportDestination == WlSize(width: 1280, height: 720))
+        var invalid = WireBuilder()
+        invalid.message(object: 8, opcode: 1) {
+            $0.int(-256)
+            $0.int(0)
+            $0.int(256)
+            $0.int(256)
+        }
+        try #require(client.send(invalid))
+        client.pump()
+        let error = try #require(WireError.first(client.drainEvents()))
+        #expect(error.objectID == 8)
+        #expect(error.code == 0)
     }
 
     @Test func stateOnlyChildCommitPreservesEarlierCachedBuffer() throws {
@@ -1787,6 +2074,134 @@ struct WaylandProtocolConformanceTests {
         }
     }
 
+    @Test func committedSurfaceSnapshotsRegionsAndClearsNullableState() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        let scene = RecordingSurfaceScene()
+        compositor.sceneDelegate = scene
+        compositor.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        var batch = WireBuilder()
+        try bind(&batch, "wl_compositor", 3, client.globals())
+        batch.message(object: 3, opcode: 0) { $0.newId(4) }
+        batch.message(object: 3, opcode: 1) { $0.newId(5) }
+        batch.message(object: 5, opcode: 1) {
+            $0.int(0)
+            $0.int(0)
+            $0.int(100)
+            $0.int(50)
+        }
+        for opcode: UInt16 in [4, 5] {
+            batch.message(object: 4, opcode: opcode) { $0.object(5) }
+        }
+        batch.message(object: 5, opcode: 0) { _ in }  // region.destroy
+        batch.message(object: 4, opcode: 8) { $0.int(2) }
+        batch.message(object: 4, opcode: 2) {
+            $0.int(0)
+            $0.int(0)
+            $0.int(640)
+            $0.int(480)
+        }
+        batch.message(object: 4, opcode: 6) { _ in }
+        for opcode: UInt16 in [4, 5] {
+            batch.message(object: 4, opcode: opcode) { $0.object(0) }
+        }
+        batch.message(object: 4, opcode: 6) { _ in }
+        try #require(client.send(batch))
+        client.pump()
+        try #require(scene.commits.count == 2)
+        let initial = scene.commits[0]
+        #expect(initial.isInitialCommit)
+        #expect(initial.bufferScale == 2)
+        #expect(initial.surfaceDamage == [WlRect(x: 0, y: 0, width: 640, height: 480)])
+        #expect(initial.opaqueRegion?.rectangleCount == 1)
+        #expect(initial.inputRegion?.rectangleCount == 1)
+        let cleared = scene.commits[1]
+        #expect(!cleared.isInitialCommit)
+        #expect(cleared.bufferScale == 2)
+        #expect(cleared.surfaceDamage.isEmpty)
+        #expect(cleared.opaqueRegion == nil)
+        #expect(cleared.inputRegion == nil)
+    }
+
+    @Test func sharedPoolBuffersOutlivePoolAndReleaseOnReplacement() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_shm", 3, globals)
+        try bind(&setup, "wl_compositor", 4, globals)
+        let fd = unsafe memfd_create("shared-pool", 0)
+        try #require(fd >= 0)
+        let owned = OwnedTestFD(fd)
+        try #require(ftruncate(fd, 128) == 0)
+        setup.message(object: 3, opcode: 0) {
+            $0.newId(5)
+            $0.int(128)
+        }
+        for id: UInt32 in [6, 7] {
+            setup.message(object: 5, opcode: 0) {
+                $0.newId(id)
+                $0.int(id == 6 ? 0 : 64)
+                $0.int(4)
+                $0.int(4)
+                $0.int(16)
+                $0.uint(0)
+            }
+        }
+        setup.message(object: 5, opcode: 1) { _ in }  // pool.destroy
+        setup.message(object: 4, opcode: 0) { $0.newId(8) }
+        try client.send(setup, fds: owned)
+        client.pump()
+        #expect(WireError.first(client.drainEvents()) == nil)
+        for id: UInt32 in [6, 7, 0] {
+            var update = WireBuilder()
+            update.message(object: 8, opcode: 1) {
+                $0.object(id)
+                $0.int(0)
+                $0.int(0)
+            }
+            update.message(object: 8, opcode: 6) { _ in }
+            try #require(client.send(update))
+            client.pump()
+            let events = client.drainEvents()
+            #expect(WireError.first(events) == nil)
+            let releases = events.filter { [6, 7].contains($0.objectId) && $0.opcode == 0 }
+            let expected: [UInt32] = id == 6 ? [] : [id == 7 ? 6 : 7]
+            #expect(releases.map(\.objectId) == expected)
+        }
+    }
+
+    @Test func destructionDiscardsUnpresentedFeedback() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        WpPresentation().register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var batch = WireBuilder()
+        try bind(&batch, "wl_compositor", 3, globals)
+        try bind(&batch, "wp_presentation", 4, globals)
+        batch.message(object: 3, opcode: 0) { $0.newId(5) }
+        batch.message(object: 4, opcode: 1) {
+            $0.object(5)
+            $0.newId(6)
+        }
+        batch.message(object: 5, opcode: 6) { _ in }
+        batch.message(object: 5, opcode: 0) { _ in }
+        try #require(client.send(batch))
+        client.pump()
+        let events = client.drainEvents()
+        let clock = try #require(WireMessage.first(events, object: 4, opcode: 0))
+        #expect(clock.u32(0) == UInt32(CLOCK_MONOTONIC))
+        #expect(events.filter { $0.objectId == 6 }.map(\.opcode) == [2])
+    }
+
     /// State-only commits retain the last attached buffer's geometry but must not look
     /// like a fresh buffer attach to the scene importer. Re-importing here turns every
     /// frame-callback, damage-only, or viewport-only commit into an unnecessary GPU
@@ -2507,7 +2922,8 @@ struct WaylandProtocolConformanceTests {
         let events = client.drainEvents()
 
         // wl_surface.frame → wl_callback.done on the callback id.
-        #expect(WireMessage.first(events, object: cbId, opcode: 0) != nil)
+        let callback = try #require(WireMessage.first(events, object: cbId, opcode: 0))
+        #expect(callback.u32(0) == 7000)
         // wp_presentation_feedback.presented with the 64-bit timestamp/seq split into hi/lo.
         let p = try #require(WireMessage.first(events, object: fbId, opcode: 1), "no presented")
         #expect(p.u32(0) == 0)  // tv_sec_hi

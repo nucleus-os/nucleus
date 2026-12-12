@@ -21,6 +21,10 @@ import WaylandServerC
             unsafe wl_display_destroy(display)
             return nil
         }
+        // A paused reader must survive a 24 KiB burst of sync replies.
+        // libwayland rounds the queue to powers of two and still flushes at
+        // 4 KiB. Keep the smallest fitting queue and a finite slow-reader cap.
+        unsafe wl_display_set_default_max_buffer_size(display, 32 * 1024)
         // SHM is a libwayland-owned mechanism: wl_display_init_shm registers the wl_shm global and
         // implements wl_shm/wl_shm_pool/wl_buffer — pool mmap, buffer storage, refcounting —
         // entirely inside libwayland. It advertises ARGB8888 + XRGB8888 by default. A server reads
@@ -203,6 +207,7 @@ private let waylandClientReleased: @convention(c) (UnsafeMutableRawPointer?) -> 
     let state = unsafe Unmanaged<WaylandClientLifetime>.fromOpaque(data).takeRetainedValue()
     MainActor.assumeIsolated {
         state.onDisconnect?(state.identity)
+        for retire in state.retirements { retire(state.identity) }
     }
 }
 

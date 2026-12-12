@@ -10,7 +10,7 @@ package import WaylandServerC
 @MainActor
 @safe package final class WaylandGlobal {
     package let global: OpaquePointer
-    private let displayOwner: WaylandDisplay
+    let displayOwner: WaylandDisplay
 
     package init?(
         display: WaylandDisplay,

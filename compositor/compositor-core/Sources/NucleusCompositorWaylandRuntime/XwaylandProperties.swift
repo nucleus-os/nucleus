@@ -164,7 +164,7 @@ typealias PropReply = UnsafePointer<xcb_get_property_reply_t>
             &hints, UnsafeMutablePointer(mutating: reply)) != 0
     else { return dest }
 
-    func u16(_ v: Int32) -> UInt16 { UInt16(max(0, v)) }
+    func u16(_ v: Int32) -> UInt16 { UInt16(clamping: v) }
     if hints.flags & XCB_ICCCM_SIZE_HINT_P_MIN_SIZE.rawValue != 0 {
         dest.minWidth = u16(hints.min_width)
         dest.minHeight = u16(hints.min_height)

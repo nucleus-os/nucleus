@@ -57,8 +57,9 @@ final class NucleusWaylandRouter {
     }
 
     private func removeGlobal(_ registrationID: ObjectIdentifier) {
-        registrations.removeAll {
-            ObjectIdentifier($0) == registrationID
+        let registration = registrations.first { ObjectIdentifier($0) == registrationID }
+        registration?.remove { [weak self] in
+            self?.registrations.removeAll { ObjectIdentifier($0) == registrationID }
         }
     }
 
