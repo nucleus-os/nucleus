@@ -5,6 +5,7 @@ import Testing
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
+import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 

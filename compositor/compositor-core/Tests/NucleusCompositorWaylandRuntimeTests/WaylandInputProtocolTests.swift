@@ -7,6 +7,7 @@ import NucleusLinuxPrimitives
 import Testing
 import WaylandProtocolTypes
 import WaylandServer
+import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 

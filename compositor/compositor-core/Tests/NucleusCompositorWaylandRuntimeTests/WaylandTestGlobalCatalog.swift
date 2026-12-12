@@ -8,15 +8,6 @@ import WaylandServerDispatch
 // test-only catalog explicit without putting registration policy back on the
 // production protocol implementation types.
 @MainActor
-extension WlCompositor {
-    func register(in router: NucleusWaylandRouter) {
-        router.addGlobal(
-            WlCompositorServer.global(
-                implementation: self, advertisedVersion: 6))
-    }
-}
-
-@MainActor
 extension XdgShell {
     func register(in router: NucleusWaylandRouter) {
         router.addGlobal(
@@ -39,54 +30,11 @@ extension XdgDecorationManager {
 }
 
 @MainActor
-extension WlSeat {
-    func register(in router: NucleusWaylandRouter) {
-        router.addGlobal(
-            WlSeatServer.global(
-                implementation: self,
-                advertisedVersion: 9,
-                owner: { seat, handle in
-                    SeatBinding(resource: handle, seat: seat)
-                },
-                installed: { seat, _, handle in
-                    seat.registerSeatResource(handle)
-                    if handle.supportsName {
-                        handle.sendName(name: "seat0")
-                    }
-                    handle.sendCapabilities(
-                        capabilities: WlSeatCapability(
-                            rawValue: seat.capabilities))
-                }))
-        router.addGlobal(
-            ZwpKeyboardShortcutsInhibitManagerV1Server.global(
-                implementation: self))
-    }
-}
-
-@MainActor
 extension WlDataDeviceManager {
     func register(in router: NucleusWaylandRouter) {
         router.addGlobal(
             WlDataDeviceManagerServer.global(
                 implementation: self, advertisedVersion: 3))
-    }
-}
-
-@MainActor
-extension WlOutput {
-    @discardableResult
-    func register(in router: NucleusWaylandRouter) -> Bool {
-        installGlobal(
-            router.addGlobal(
-                WlOutputServer.global(
-                    implementation: self,
-                    advertisedVersion: 4,
-                    owner: { output, handle in
-                        WlOutputBinding(resource: handle, output: output)
-                    },
-                    installed: { output, _, handle in
-                        output.resourceInstalled(handle)
-                    })))
     }
 }
 
@@ -123,16 +71,6 @@ extension ExtForeignToplevelList {
                     ExtForeignToplevelListClient(resource: handle, list: list)
                 },
                 installed: { _, projection, _ in projection.start() }))
-    }
-}
-
-@MainActor
-extension ScreencopyManager {
-    func register(in router: NucleusWaylandRouter) {
-        router.addGlobal(
-            ZwlrScreencopyManagerV1Server.global(
-                implementation: self, advertisedVersion: 3,
-                owner: { manager, _ in ScreencopyBinding(manager: manager) }))
     }
 }
 

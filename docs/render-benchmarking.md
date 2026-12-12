@@ -1,13 +1,65 @@
-# Render Benchmarking
+# Render benchmarking
 
-Display presentation is always tear-free KMS page flips paced by each
-output's frame clock; there is no unpaced display mode. Use `collider benchmark` for
-deterministic, release-built headless throughput baselines. Use
-`collider run --tracy` when the measurement must include the real KMS
-submission and page-flip path.
-
-From the monorepo root, run:
+The display clock paces KMS page flips. Use release-built headless lanes for
+throughput and the session tiers for presentation. Run benchmarks only while
+other worktrees are idle. From the repository root, select the lanes with
 
 ```sh
-collider benchmark
+collider build 'benchmark.*'
 ```
+
+Collider reuses a recorded result for identical inputs. A cached result
+counts as the same observation. For a system trace including KMS submission
+and page flips, use `collider run --trace`.
+
+## Wayland protocol measurements
+
+Keep the reference executable, task inputs and raw measurements together.
+Choose a fresh output directory for each build being compared.
+
+```sh
+out=.nucleus/wayland-reference/baseline
+mkdir -p "$out"
+collider build benchmark.wayland.linux-x86_64 \
+  --results "$out/inputs.json" \
+  --output "benchmark.wayland.linux-x86_64:results=$out/results.tar" \
+  --output "framework.NucleusWaylandBenchmarks.release.linux-x86_64:tree=$out/executable.tar"
+tar -xOf "$out/results.tar" NucleusWaylandBenchmarks/distribution.json
+```
+
+The executable uses Collider's shared libraries. Retain the library trees
+identified by the task inputs alongside the executable for replay. A benchmark
+run requires the same CPU, toolchain, optimization, library versions and
+workload parameters for each side of a comparison.
+
+The [driver](../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks)
+runs the production handlers on a single thread pinned within the process's
+allowed CPU set. One independent socketpair client sends one batch, waits
+for its responses and verifies them before proceeding. Each timing starts
+before send and ends after decoding. The nested dispatch interval includes
+the server's event loop, input emission and flush. Setup, response checks
+and teardown fall outside both intervals. Process CPU time covers the whole
+sample loop. Peak RSS is the process high-water mark. Each pair must return
+open descriptor and surface counts to baseline.
+
+| Batch | Work per exchange |
+| --- | --- |
+| Sync | Callback completion and ID release |
+| Churn | Create 32 live regions, destroy them, then sync to flush all ID releases |
+| Input | Damage and commit a surface, deliver pointer motion and frame |
+| Descriptors | Transfer one memfd, create and destroy a 4 KiB pool, then sync |
+| Registries | Create 16 registries on a fresh connection and receive their advertisements |
+| SHM import | Attach and commit a populated 640 × 360 XRGB8888 buffer, copy 921,600 bytes and release |
+| Screencopy | Capture a 640 × 360 CPU image into a poisoned SHM destination and destroy the frame |
+
+Verify imported and captured bytes against a known pattern. The desktop
+measurements separately include GPU upload, composition and presentation.
+
+Each of three iterations runs ten pairs per workload. Each side warms up for
+256 exchanges and records 2,048. For each trial calculate batches per second
+from the sum of round-trip durations and nearest-rank p99 for both intervals.
+Take the median of the three observations at each pair index on each side.
+The one-sided noise allowance is the nonnegative nearest-rank 95th percentile
+of the ten relative regressions. For throughput use `1 − second / first` and
+for durations use `second / first − 1`. Keep all samples, including stalls,
+in the result archive. Review unstable distributions before accepting limits.

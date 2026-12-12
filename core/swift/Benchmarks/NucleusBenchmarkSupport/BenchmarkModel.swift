@@ -5,6 +5,13 @@ import NucleusBenchmarkMetricsC
 import FoundationInternationalization
 #endif
 
+/// For synchronous benchmark drivers that run to process exit on this thread.
+package func pinBenchmarkThread() throws -> Int32 {
+    let cpu = nucleus_benchmark_pin_thread()
+    guard cpu >= 0 else { throw BenchmarkFailure.semantic("could not pin benchmark thread") }
+    return cpu
+}
+
 package struct BenchmarkResourceSnapshot: Sendable, Equatable {
     package var heapLiveBytes: UInt64
     package var allocatorMappedBytes: UInt64

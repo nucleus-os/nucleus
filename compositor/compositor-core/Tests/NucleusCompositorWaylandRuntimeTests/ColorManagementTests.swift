@@ -13,6 +13,7 @@ import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
+import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 

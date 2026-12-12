@@ -1,10 +1,5 @@
-// Wire-level Wayland protocol conformance tests. Each test drives the real router over the
-// in-process `WaylandTestClient` harness and asserts observable protocol behaviour —
-// the same gate the parity fixtures use, revived as a swift-testing target.
-//
-// These cover the fixes that need no client buffer (protocol-error and inert-state
-// paths). Buffer-backed cases (already_constructed, dimensions_mismatch, screencopy
-// validation) build on the `ShmScratch` helper below.
+// Wire-level protocol behavior over the independent socketpair peer.
+// Connection, input and shell cases extend this suite in separate files.
 
 import Glibc
 import NucleusCompositorServer
@@ -16,6 +11,7 @@ import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
+import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 

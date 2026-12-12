@@ -1,4 +1,5 @@
 import Testing
+import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 

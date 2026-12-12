@@ -1,6 +1,7 @@
 import Glibc
 import Testing
 import WaylandServer
+import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 

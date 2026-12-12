@@ -55,7 +55,7 @@ Record intentional differences beside their executable cases.
 
 ## Phase 1 — Establish the independent baseline and fix current defects
 
-Start in `NucleusCompositorWaylandRuntimeTests/WaylandWireTest.swift`.
+Use the [independent peer](../compositor/compositor-core/Tests/Support/WaylandTestSupport/WaylandWirePeer.swift) and the [benchmark driver](render-benchmarking.md#wayland-protocol-measurements).
 Keep its socketpair peer, raw byte builder and event parser independent of
 production code. Extend it to split writes at arbitrary bytes, transfer and
 inspect descriptors, withhold reads, half-close and observe EOF. Give every

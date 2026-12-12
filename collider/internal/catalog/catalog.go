@@ -255,7 +255,7 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		},
 	)
 	// Benchmarks: each run is recorded against the products it measured.
-	for _, benchmark := range [][2]string{{"core", "NucleusHeadlessBenchmarks"}, {"linux", "NucleusLinuxBenchmarks"}} {
+	for _, benchmark := range [][2]string{{"core", "NucleusHeadlessBenchmarks"}, {"linux", "NucleusLinuxBenchmarks"}, {"wayland", "NucleusWaylandBenchmarks"}} {
 		lanes = append(lanes, framework.Lane{
 			Name: "benchmark." + benchmark[0] + "." + role.Linux, Build: linux(framework.Release),
 			Executables: []string{benchmark[1]}, Measure: true,

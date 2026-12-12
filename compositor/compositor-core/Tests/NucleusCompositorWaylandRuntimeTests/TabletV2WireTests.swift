@@ -2,6 +2,7 @@ import NucleusCompositorWindowScene
 import NucleusLayers
 import Testing
 import WaylandProtocolTypes
+import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 

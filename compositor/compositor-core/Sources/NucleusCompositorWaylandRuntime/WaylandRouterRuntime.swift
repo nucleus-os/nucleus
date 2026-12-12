@@ -204,33 +204,11 @@ package final class WaylandRouterRuntime {
         feeder.compositor = compositor
         // The production global catalog. Versions and bind-time behavior live
         // here so the advertised protocol contract is one composition decision.
-        router.addGlobal(
-            // Version 7 adds wl_surface.get_release; registration clamps
-            // it to what the loaded libwayland supports.
-            WlCompositorServer.global(
-                implementation: compositor, advertisedVersion: 7))
+        compositor.register(in: router)
         router.addGlobal(
             WlSubcompositorServer.global(
                 implementation: subcompositor))
-        router.addGlobal(
-            WlSeatServer.global(
-                implementation: seat,
-                advertisedVersion: 9,
-                owner: { seat, handle in
-                    SeatBinding(resource: handle, seat: seat)
-                },
-                installed: { seat, _, handle in
-                    seat.registerSeatResource(handle)
-                    if handle.supportsName {
-                        handle.sendName(name: "seat0")
-                    }
-                    handle.sendCapabilities(
-                        capabilities: WlSeatCapability(
-                            rawValue: seat.capabilities))
-                }))
-        router.addGlobal(
-            ZwpKeyboardShortcutsInhibitManagerV1Server.global(
-                implementation: seat))
+        seat.register(in: router)
         router.addGlobal(
             XdgWmBaseServer.global(
                 implementation: xdgShell,
@@ -312,10 +290,7 @@ package final class WaylandRouterRuntime {
         router.addGlobal(
             WpLinuxDrmSyncobjManagerV1Server.global(
                 implementation: syncobj))
-        router.addGlobal(
-            ZwlrScreencopyManagerV1Server.global(
-                implementation: screencopy, advertisedVersion: 3,
-                owner: { manager, _ in ScreencopyBinding(manager: manager) }))
+        screencopy.register(in: router)
         router.addGlobal(
             ExtOutputImageCaptureSourceManagerV1Server.global(
                 implementation: ExtOutputImageCaptureSourceManager()))
@@ -470,19 +445,7 @@ package final class WaylandRouterRuntime {
             return
         }
         let output = WlOutput(state: state)
-        guard
-            output.installGlobal(
-                router.addGlobal(
-                    WlOutputServer.global(
-                        implementation: output,
-                        advertisedVersion: 4,
-                        owner: { output, handle in
-                            WlOutputBinding(resource: handle, output: output)
-                        },
-                        installed: { output, _, handle in
-                            output.resourceInstalled(handle)
-                        })))
-        else { return }
+        guard output.register(in: router) else { return }
         // The compositor also retains the output so surfaces can resolve their
         // overlapping DisplayIDs to bound wl_output resources for enter/leave.
         compositor.addOutput(output)
@@ -563,5 +526,70 @@ package final class WaylandRouterRuntime {
     /// and the updates they held apply for the next frame.
     func finishContentLatch(nowNs: UInt64, targets: [UInt64: UInt64]) {
         compositor.finishContentLatch(ContentLatch(nowNs: nowNs, targets: targets))
+    }
+}
+
+// Keep bind-time effects identical when tests and benchmarks advertise a subset.
+
+@MainActor
+extension WlCompositor {
+    func register(in router: NucleusWaylandRouter) {
+        router.addGlobal(
+            // Version 7 adds get_release. Registration clamps to the loaded library.
+            WlCompositorServer.global(
+                implementation: self, advertisedVersion: 7))
+    }
+}
+
+@MainActor
+extension WlSeat {
+    func register(in router: NucleusWaylandRouter) {
+        router.addGlobal(
+            WlSeatServer.global(
+                implementation: self,
+                advertisedVersion: 9,
+                owner: { seat, handle in
+                    SeatBinding(resource: handle, seat: seat)
+                },
+                installed: { seat, _, handle in
+                    seat.registerSeatResource(handle)
+                    if handle.supportsName {
+                        handle.sendName(name: "seat0")
+                    }
+                    handle.sendCapabilities(
+                        capabilities: WlSeatCapability(
+                            rawValue: seat.capabilities))
+                }))
+        router.addGlobal(
+            ZwpKeyboardShortcutsInhibitManagerV1Server.global(
+                implementation: self))
+    }
+}
+
+@MainActor
+extension ScreencopyManager {
+    func register(in router: NucleusWaylandRouter) {
+        router.addGlobal(
+            ZwlrScreencopyManagerV1Server.global(
+                implementation: self, advertisedVersion: 3,
+                owner: { manager, _ in ScreencopyBinding(manager: manager) }))
+    }
+}
+
+@MainActor
+extension WlOutput {
+    @discardableResult
+    func register(in router: NucleusWaylandRouter) -> Bool {
+        installGlobal(
+            router.addGlobal(
+                WlOutputServer.global(
+                    implementation: self,
+                    advertisedVersion: 4,
+                    owner: { output, handle in
+                        WlOutputBinding(resource: handle, output: output)
+                    },
+                    installed: { output, _, handle in
+                        output.resourceInstalled(handle)
+                    })))
     }
 }

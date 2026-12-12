@@ -6,6 +6,7 @@ import NucleusCompositorWindowScene
 import NucleusLayers
 import Testing
 import WaylandServer
+import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 

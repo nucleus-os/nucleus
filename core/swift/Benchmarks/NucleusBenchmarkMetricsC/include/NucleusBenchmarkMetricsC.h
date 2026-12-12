@@ -14,6 +14,9 @@ struct nucleus_benchmark_resource_snapshot {
     uint64_t open_file_descriptors;
 };
 
+// Pin only the calling benchmark thread within its inherited CPU set.
+int nucleus_benchmark_pin_thread(void);
+
 int nucleus_benchmark_capture_resources(
     struct nucleus_benchmark_resource_snapshot *snapshot);
 

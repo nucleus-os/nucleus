@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <limits.h>
 #include <malloc.h>
+#include <sched.h>
 #include <stddef.h>
 #include <string.h>
 #include <sys/resource.h>
@@ -54,4 +55,20 @@ int nucleus_benchmark_capture_resources(
     snapshot->allocator_mapped_bytes = saturating_add_size(
         allocator.arena, allocator.hblkhd);
     return 0;
+}
+
+int nucleus_benchmark_pin_thread(void) {
+    cpu_set_t allowed, selected;
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) != 0) return -1;
+    // Prefer the third allowed CPU to avoid the boot CPU and its SMT sibling
+    // on hosts with consecutive sibling IDs. Use the first on smaller sets.
+    int skip = CPU_COUNT(&allowed) >= 3 ? 2 : 0;
+    for (int i = 0; i < CPU_SETSIZE; ++i) {
+        if (!CPU_ISSET(i, &allowed) || skip-- > 0) continue;
+        CPU_ZERO(&selected);
+        CPU_SET(i, &selected);
+        if (sched_setaffinity(0, sizeof(selected), &selected) != 0) return -1;
+        return i;
+    }
+    return -1;
 }
