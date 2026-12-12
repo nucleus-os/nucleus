@@ -1,6 +1,5 @@
 import Testing
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The core protocol is generated from the newest vendored wayland.xml and
@@ -16,13 +15,12 @@ struct CoreProtocolVersionTests {
         protocolVersion: Int32,
         on display: WaylandDisplay
     ) {
-        let loaded = unsafe Interface.descriptor.nativeInterface.pointee.version
+        let loaded = Interface.descriptor.loadedVersion
         #expect(Interface.maximumVersion == min(protocolVersion, loaded), "\(Interface.self)")
-        let global = unsafe WaylandGlobal(
-            display: display,
-            interface: Interface.descriptor.nativeInterface,
-            version: Interface.maximumVersion,
-            bind: { _, _, _, _ in })
+        let specification = WaylandGlobalSpecification<Interface>(
+            implementation: display, advertisedVersion: protocolVersion,
+            owner: { owner, _ in owner }, handler: { _ in nil }, installed: { _, _, _ in })
+        let global = WaylandGlobalRegistration(display: display, specification: specification)
         #expect(global != nil, "libwayland refused \(Interface.self) at its maximum version")
     }
 

@@ -9,7 +9,7 @@ package import WaylandServerC
 package struct WaylandRequest<
     Interface: WaylandServerInterface
 >: ~Escapable {
-    @unsafe package let resource: UnsafeMutablePointer<wl_resource>
+    @unsafe private let resource: UnsafeMutablePointer<wl_resource>
 
     @_lifetime(borrow resource)
     package init(_ resource: UnsafeMutablePointer<wl_resource>) {
@@ -52,7 +52,7 @@ package struct WaylandRequest<
 package struct WaylandBorrowedObject<
     Interface: WaylandServerInterface
 >: ~Escapable {
-    @unsafe package let resource: UnsafeMutablePointer<wl_resource>
+    @unsafe private let resource: UnsafeMutablePointer<wl_resource>
 
     @_lifetime(borrow resource)
     package init(_ resource: UnsafeMutablePointer<wl_resource>) {

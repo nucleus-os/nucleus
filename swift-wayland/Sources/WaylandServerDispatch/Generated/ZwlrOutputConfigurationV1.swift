@@ -13,14 +13,14 @@ package import WaylandProtocolTypes
 }
 package extension ZwlrOutputConfigurationV1Requests {
     func destroy(_ request: WaylandRequest<ZwlrOutputConfigurationV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ZwlrOutputConfigurationV1Server: WaylandServerInterface {
     package typealias Requests = any ZwlrOutputConfigurationV1Requests
     package nonisolated static let protocolVersion: Int32 = 4
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwlr_output_configuration_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwlr_output_configuration_v1_requests(

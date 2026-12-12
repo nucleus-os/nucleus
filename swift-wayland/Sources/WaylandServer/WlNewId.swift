@@ -17,7 +17,7 @@ import WaylandServerC
 /// A request-scoped carrier of borrowed libwayland pointers. The client and
 /// interface must remain valid until one create method returns.
 @safe package struct WlNewId<Interface: WaylandServerInterface>: ~Escapable {
-    @unsafe package let client: OpaquePointer
+    @unsafe private let client: OpaquePointer
     package let id: UInt32
     package let version: Int32
 

@@ -3,16 +3,16 @@
 // closure is @convention(c) and cannot capture, so per-global context travels
 // through wl_global_create's `data` pointer or process-global state.
 
-package import WaylandServerC
+import WaylandServerC
 
 /// Owns the native global and keeps its display alive for the global's entire
 /// lifetime. Binding is serialized on that display's event-loop thread.
 @MainActor
-@safe package final class WaylandGlobal {
-    package let global: OpaquePointer
+@safe final class WaylandGlobal {
+    let global: OpaquePointer
     let displayOwner: WaylandDisplay
 
-    package init?(
+    init?(
         display: WaylandDisplay,
         interface: UnsafePointer<wl_interface>?,
         version: Int32,

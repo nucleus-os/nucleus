@@ -9,14 +9,14 @@ package import WaylandServer
 }
 package extension ZxdgOutputManagerV1Requests {
     func destroy(_ request: WaylandRequest<ZxdgOutputManagerV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ZxdgOutputManagerV1Server: WaylandServerInterface {
     package typealias Requests = any ZxdgOutputManagerV1Requests
     package nonisolated static let protocolVersion: Int32 = 3
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zxdg_output_manager_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zxdg_output_manager_v1_requests(

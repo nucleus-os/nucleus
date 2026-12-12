@@ -10,14 +10,14 @@ package import WaylandProtocolTypes
 }
 package extension ZwpTabletPadV2Requests {
     func destroy(_ request: WaylandRequest<ZwpTabletPadV2Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ZwpTabletPadV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpTabletPadV2Requests
     package nonisolated static let protocolVersion: Int32 = 2
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_tablet_pad_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_tablet_pad_v2_requests(

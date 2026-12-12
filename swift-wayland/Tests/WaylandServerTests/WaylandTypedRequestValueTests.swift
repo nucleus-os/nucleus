@@ -1,7 +1,6 @@
 import Glibc
 import Testing
 import WaylandProtocolTypes
-import WaylandServerC
 
 @testable import WaylandServer
 
@@ -21,43 +20,22 @@ struct WaylandTypedRequestValueTests {
 
     @Test
     func arrayViewHandlesEmptyAlignedAndMalformedStorage() {
-        var empty = unsafe wl_array()
-        unsafe wl_array_init(&empty)
-        defer { unsafe wl_array_release(&empty) }
-
-        let emptyView = unsafe WaylandArrayView(&empty)
+        let emptyView = WaylandArrayView(RawSpan())
         let emptyIsEmpty = emptyView.isEmpty
         let emptyElements = emptyView.copiedElements(of: UInt32.self)
         #expect(emptyIsEmpty)
         #expect(emptyElements == [])
 
-        var aligned = unsafe wl_array()
-        unsafe wl_array_init(&aligned)
-        defer { unsafe wl_array_release(&aligned) }
-        let alignedStorage = unsafe wl_array_add(
-            &aligned, 2 * MemoryLayout<UInt32>.stride)
-        let hasAlignedStorage = unsafe alignedStorage != nil
-        #expect(hasAlignedStorage)
-        unsafe alignedStorage?.storeBytes(
-            of: UInt32(0x1020_3040), as: UInt32.self)
-        unsafe alignedStorage?
-            .advanced(by: MemoryLayout<UInt32>.stride)
-            .storeBytes(of: UInt32(0x5060_7080), as: UInt32.self)
+        let data: [UInt8] = [0xff, 0x40, 0x30, 0x20, 0x10, 0x80, 0x70, 0x60, 0x50]
+        let slice = data.dropFirst()
+        let unaligned = WaylandArrayView(slice.span.bytes)
+        let words = unaligned.copiedElements(of: UInt32.self)
+        #expect(words == [0x1020_3040, 0x5060_7080])
 
-        let alignedView = unsafe WaylandArrayView(&aligned)
-        let alignedElements =
-            alignedView.copiedElements(of: UInt32.self)
-        #expect(alignedElements == [0x1020_3040, 0x5060_7080])
-
-        var malformed = unsafe wl_array()
-        unsafe wl_array_init(&malformed)
-        defer { unsafe wl_array_release(&malformed) }
-        #expect(unsafe wl_array_add(&malformed, 3) != nil)
-
-        let malformedView = unsafe WaylandArrayView(&malformed)
+        let short = data.prefix(3)
+        let malformedView = WaylandArrayView(short.span.bytes)
         let malformedByteCount = malformedView.byteCount
-        let malformedElements =
-            malformedView.copiedElements(of: UInt32.self)
+        let malformedElements = malformedView.copiedElements(of: UInt32.self)
         #expect(malformedByteCount == 3)
         #expect(malformedElements == nil)
     }

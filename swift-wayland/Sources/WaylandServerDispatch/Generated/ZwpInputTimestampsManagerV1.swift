@@ -11,14 +11,14 @@ package import WaylandServer
 }
 package extension ZwpInputTimestampsManagerV1Requests {
     func destroy(_ request: WaylandRequest<ZwpInputTimestampsManagerV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ZwpInputTimestampsManagerV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpInputTimestampsManagerV1Requests
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_input_timestamps_manager_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_input_timestamps_manager_v1_requests(

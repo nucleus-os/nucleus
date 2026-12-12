@@ -13,14 +13,14 @@ package import WaylandProtocolTypes
 }
 package extension XdgSurfaceRequests {
     func destroy(_ request: WaylandRequest<XdgSurfaceServer>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum XdgSurfaceServer: WaylandServerInterface {
     package typealias Requests = any XdgSurfaceRequests
     package nonisolated static let protocolVersion: Int32 = 7
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xdg_surface_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xdg_surface_requests(

@@ -10,14 +10,14 @@ package import WaylandProtocolTypes
 }
 package extension XwaylandShellV1Requests {
     func destroy(_ request: WaylandRequest<XwaylandShellV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum XwaylandShellV1Server: WaylandServerInterface {
     package typealias Requests = any XwaylandShellV1Requests
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xwayland_shell_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xwayland_shell_v1_requests(

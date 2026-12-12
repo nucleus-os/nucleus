@@ -11,14 +11,14 @@ package import WaylandProtocolTypes
 }
 package extension WlDataSourceRequests {
     func destroy(_ request: WaylandRequest<WlDataSourceServer>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum WlDataSourceServer: WaylandServerInterface {
     package typealias Requests = any WlDataSourceRequests
     package nonisolated static let protocolVersion: Int32 = 4
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_data_source_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_data_source_requests(

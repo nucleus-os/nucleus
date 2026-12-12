@@ -1,48 +1,38 @@
 package import WaylandServerC
 
-/// A read-only, request-scoped view over a Wayland `array` argument.
-///
-/// The view exposes bytes without exposing `wl_array`. Typed loads reject
-/// misaligned sizes instead of silently truncating a malformed wire value.
+/// An array borrows the request payload. Wire data may start at a
+/// four-byte boundary even when the element requires greater alignment.
 @MainActor
 @safe package struct WaylandArrayView: ~Escapable {
-    @unsafe private let array: UnsafeMutablePointer<wl_array>
+    private let bytes: RawSpan
 
+    @_lifetime(copy bytes)
+    package init(_ bytes: RawSpan) {
+        self.bytes = bytes
+    }
+
+    /// The dispatcher provides storage that remains valid for the callback.
     @_lifetime(borrow array)
-    package init(_ array: UnsafeMutablePointer<wl_array>) {
-        unsafe self.array = copy array
-    }
-
-    package var byteCount: Int {
-        unsafe array.pointee.size
-    }
-
-    package var isEmpty: Bool {
-        byteCount == 0
-    }
-
-    package func withUnsafeBytes<Result: ~Copyable, E: Error>(
-        _ body: (UnsafeRawBufferPointer) throws(E) -> Result
-    ) throws(E) -> Result {
-        let count = byteCount
+    @unsafe package init(_ array: UnsafeMutablePointer<wl_array>) {
+        let count = unsafe array.pointee.size
         if count == 0 {
-            return try unsafe body(UnsafeRawBufferPointer(start: nil, count: 0))
+            bytes = RawSpan()
+        } else {
+            let storage = unsafe RawSpan(_unsafeStart: array.pointee.data!, byteCount: count)
+            bytes = unsafe _overrideLifetime(storage, borrowing: array)
         }
-        return try unsafe body(
-            UnsafeRawBufferPointer(start: array.pointee.data, count: count))
     }
 
-    package func copiedElements<Element>(
+    package var byteCount: Int { bytes.byteCount }
+    package var isEmpty: Bool { bytes.isEmpty }
+
+    package func copiedElements<Element: FixedWidthInteger & ConvertibleFromBytes>(
         of _: Element.Type = Element.self
     ) -> [Element]? {
-        let stride = MemoryLayout<Element>.stride
-        guard stride > 0, byteCount.isMultiple(of: stride) else { return nil }
-        return unsafe withUnsafeBytes { bytes in
-            guard unsafe !bytes.isEmpty else { return [] }
-            return unsafe Array(
-                UnsafeBufferPointer(
-                    start: bytes.baseAddress!.assumingMemoryBound(to: Element.self),
-                    count: bytes.count / stride))
+        let width = MemoryLayout<Element>.size
+        guard width > 0, byteCount.isMultiple(of: width) else { return nil }
+        return stride(from: 0, to: byteCount, by: width).map {
+            bytes.load(fromByteOffset: $0, as: Element.self)
         }
     }
 }

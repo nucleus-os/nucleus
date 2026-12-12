@@ -863,7 +863,7 @@ package enum SwiftWaylandGenerator {
                         let members = pureDtors.map { request in
                             declaration([
                                 "func \(esc(lowerCamel(request.name)))(\(methodParams(request))) {",
-                                "    unsafe wl_resource_destroy(request.resource)",
+                                "    request.destroy()",
                                 "}",
                             ])
                         }
@@ -888,8 +888,8 @@ package enum SwiftWaylandGenerator {
                         // and wl_global_create refuses a version above it, so a
                         // global advertises no more than both allow.
                         declaration([
-                            "package nonisolated static let maximumVersion: Int32 = unsafe min(",
-                            "    protocolVersion, descriptor.nativeInterface.pointee.version)",
+                            "package nonisolated static let maximumVersion: Int32 = min(",
+                            "    protocolVersion, descriptor.loadedVersion)",
                         ]),
                     ]
                     if dispatchesRequests {

@@ -6,6 +6,7 @@ package import WaylandServerC
 /// users carry the descriptor type without gaining raw-pointer access.
 @safe package struct WaylandServerInterfaceDescriptor: Sendable {
     package let wireName: String
+    package let loadedVersion: Int32
     private let nativeInterfaceAddress: UInt
     private let nativeRequestVtableAddress: UInt?
 
@@ -30,6 +31,7 @@ package import WaylandServerC
         unsafe nativeRequestVtableAddress = nativeRequestVtable.map {
             UInt(bitPattern: $0)
         }
+        unsafe loadedVersion = nativeInterface!.pointee.version
         unsafe wireName = String(cString: nativeInterface!.pointee.name)
     }
 }

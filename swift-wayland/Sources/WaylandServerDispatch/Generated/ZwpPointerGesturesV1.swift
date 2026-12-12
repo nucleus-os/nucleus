@@ -11,14 +11,14 @@ package import WaylandServer
 }
 package extension ZwpPointerGesturesV1Requests {
     func release(_ request: WaylandRequest<ZwpPointerGesturesV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ZwpPointerGesturesV1Server: WaylandServerInterface {
     package typealias Requests = any ZwpPointerGesturesV1Requests
     package nonisolated static let protocolVersion: Int32 = 3
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_pointer_gestures_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_pointer_gestures_v1_requests(

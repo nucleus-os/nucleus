@@ -15,14 +15,14 @@ package import WaylandProtocolTypes
 }
 package extension ZwpInputMethodV2Requests {
     func destroy(_ request: WaylandRequest<ZwpInputMethodV2Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ZwpInputMethodV2Server: WaylandServerInterface {
     package typealias Requests = any ZwpInputMethodV2Requests
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_zwp_input_method_v2_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_zwp_input_method_v2_requests(

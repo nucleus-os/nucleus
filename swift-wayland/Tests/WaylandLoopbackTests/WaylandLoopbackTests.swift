@@ -244,13 +244,9 @@ private final class CompositorRequestOwner: WlCompositorRequests {
         id: WlNewId<WlSurfaceServer>
     ) {
         guard
-            unsafe WaylandResource.create(
-                client: id.client,
-                interface: WlSurfaceServer.self,
-                version: id.version,
-                id: id.id,
-                owner: RawTestResourceOwner(),
-                handler: nil) != nil
+            id._create(
+                owner: { _ in RawTestResourceOwner() }, handler: { _ in nil }, installed: { _ in })
+                != nil
         else {
             return
         }
@@ -261,13 +257,8 @@ private final class CompositorRequestOwner: WlCompositorRequests {
         _ request: WaylandRequest<WlCompositorServer>,
         id: WlNewId<WlRegionServer>
     ) {
-        _ = unsafe WaylandResource.create(
-            client: id.client,
-            interface: WlRegionServer.self,
-            version: id.version,
-            id: id.id,
-            owner: RawTestResourceOwner(),
-            handler: nil)
+        _ = id._create(
+            owner: { _ in RawTestResourceOwner() }, handler: { _ in nil }, installed: { _ in })
     }
 
     func release(

@@ -14,14 +14,14 @@ package import WaylandProtocolTypes
 }
 package extension WlSubsurfaceRequests {
     func destroy(_ request: WaylandRequest<WlSubsurfaceServer>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum WlSubsurfaceServer: WaylandServerInterface {
     package typealias Requests = any WlSubsurfaceRequests
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_subsurface_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_subsurface_requests(

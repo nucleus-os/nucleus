@@ -10,14 +10,14 @@ package import WaylandProtocolTypes
 }
 package extension WlPointerRequests {
     func release(_ request: WaylandRequest<WlPointerServer>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum WlPointerServer: WaylandServerInterface {
     package typealias Requests = any WlPointerRequests
     package nonisolated static let protocolVersion: Int32 = 11
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wl_pointer_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wl_pointer_requests(

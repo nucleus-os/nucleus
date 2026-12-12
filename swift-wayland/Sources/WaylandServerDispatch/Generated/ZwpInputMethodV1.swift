@@ -6,8 +6,8 @@ package import WaylandServer
 package enum ZwpInputMethodV1Server: WaylandServerInterface {
     package typealias Requests = AnyObject
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         unsafe vtable.initialize(to: 0)

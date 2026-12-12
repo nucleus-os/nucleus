@@ -11,17 +11,17 @@ package import WaylandProtocolTypes
 }
 package extension ExtSessionLockV1Requests {
     func destroy(_ request: WaylandRequest<ExtSessionLockV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
     func unlockAndDestroy(_ request: WaylandRequest<ExtSessionLockV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ExtSessionLockV1Server: WaylandServerInterface {
     package typealias Requests = any ExtSessionLockV1Requests
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_session_lock_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_session_lock_v1_requests(

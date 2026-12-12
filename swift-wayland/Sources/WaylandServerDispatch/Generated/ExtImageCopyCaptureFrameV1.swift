@@ -12,14 +12,14 @@ package import WaylandProtocolTypes
 }
 package extension ExtImageCopyCaptureFrameV1Requests {
     func destroy(_ request: WaylandRequest<ExtImageCopyCaptureFrameV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ExtImageCopyCaptureFrameV1Server: WaylandServerInterface {
     package typealias Requests = any ExtImageCopyCaptureFrameV1Requests
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_image_copy_capture_frame_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_image_copy_capture_frame_v1_requests(

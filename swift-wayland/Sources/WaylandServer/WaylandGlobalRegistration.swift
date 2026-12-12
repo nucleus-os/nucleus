@@ -13,7 +13,7 @@ package struct WaylandGlobalSpecification<
 > {
     package let implementation: AnyObject
     package let advertisedVersion: Int32
-    package let makeOwner:
+    fileprivate let makeOwner:
         (
             OpaquePointer,
             Int32,

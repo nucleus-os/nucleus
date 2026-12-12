@@ -10,14 +10,14 @@ package import WaylandProtocolTypes
 }
 package extension WpViewporterRequests {
     func destroy(_ request: WaylandRequest<WpViewporterServer>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum WpViewporterServer: WaylandServerInterface {
     package typealias Requests = any WpViewporterRequests
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_wp_viewporter_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_wp_viewporter_requests(

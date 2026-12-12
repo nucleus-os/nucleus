@@ -10,14 +10,14 @@ package import WaylandProtocolTypes
 }
 package extension XdgSessionManagerV1Requests {
     func destroy(_ request: WaylandRequest<XdgSessionManagerV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum XdgSessionManagerV1Server: WaylandServerInterface {
     package typealias Requests = any XdgSessionManagerV1Requests
     package nonisolated static let protocolVersion: Int32 = 1
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_xdg_session_manager_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_xdg_session_manager_v1_requests(

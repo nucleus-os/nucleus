@@ -8,14 +8,14 @@ package import WaylandServer
 }
 package extension ExtIdleNotificationV1Requests {
     func destroy(_ request: WaylandRequest<ExtIdleNotificationV1Server>) {
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 }
 package enum ExtIdleNotificationV1Server: WaylandServerInterface {
     package typealias Requests = any ExtIdleNotificationV1Requests
     package nonisolated static let protocolVersion: Int32 = 2
-    package nonisolated static let maximumVersion: Int32 = unsafe min(
-        protocolVersion, descriptor.nativeInterface.pointee.version)
+    package nonisolated static let maximumVersion: Int32 = min(
+        protocolVersion, descriptor.loadedVersion)
     nonisolated(unsafe) package static let nativeRequestVtable: UnsafeRawPointer = {
         let vtable = UnsafeMutablePointer<swift_wayland_ext_idle_notification_v1_requests>.allocate(capacity: 1)
         unsafe vtable.initialize(to: swift_wayland_ext_idle_notification_v1_requests(
