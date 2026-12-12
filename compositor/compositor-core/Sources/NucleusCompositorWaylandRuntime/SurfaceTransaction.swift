@@ -78,9 +78,9 @@ struct SurfaceTransaction {
             input:
                 input.isUnchanged ? previous.input : input,
             surfaceDamage:
-                previous.surfaceDamage + surfaceDamage,
+                SurfaceDamage.merging(previous.surfaceDamage, surfaceDamage),
             bufferDamage:
-                previous.bufferDamage + bufferDamage,
+                SurfaceDamage.merging(previous.bufferDamage, bufferDamage),
             frameCallbacks:
                 previous.frameCallbacks + frameCallbacks,
             presentationFeedbacks:

@@ -41,7 +41,7 @@ extension WaylandProtocolConformanceTests {
         let router: NucleusWaylandRouter
         let compositor: WlCompositor
 
-        init(_ suite: WaylandProtocolConformanceTests) throws {
+        init(_ suite: WaylandProtocolConformanceTests, height: Int32 = 2) throws {
             let scheduler = try #require(WaylandScheduler())
             self.scheduler = scheduler
             let workers = try #require(scheduler.shmWorkers())
@@ -50,10 +50,11 @@ extension WaylandProtocolConformanceTests {
             try #require(descriptor >= 0)
             fd = descriptor
             let pool = try ShmPool(
-                accounts: accounts, descriptor: WaylandOwnedFileDescriptor(descriptor), size: 24)
-            try #require(ftruncate(descriptor, 24) == 0)
+                accounts: accounts, descriptor: WaylandOwnedFileDescriptor(descriptor),
+                size: 12 * height)
+            try #require(ftruncate(descriptor, 12 * Int(height)) == 0)
             let buffer = try ShmBuffer(
-                pool: pool, format: 1, offset: 0, width: 1, height: 2, stride: 12)
+                pool: pool, format: 1, offset: 0, width: 1, height: height, stride: 12)
             owner = WaylandShmBuffer(buffer, workers: workers) { _ in }
 
             // Use the library peer for wire identity only. The retained
@@ -71,7 +72,7 @@ extension WaylandProtocolConformanceTests {
             try suite.bind(&setup, "wl_compositor", 4, globals)
             let wire = try suite.appendShmBuffer(
                 &setup, shmId: 3, poolId: 5, bufId: 6,
-                width: 1, height: 2, stride: 4, format: 1)
+                width: 1, height: height, stride: 4, format: 1)
             setup.message(object: 4, opcode: 0) { $0.newId(7) }
             setup.message(object: 7, opcode: 1) {
                 $0.object(6); $0.int(0); $0.int(0)
@@ -141,6 +142,37 @@ extension WaylandProtocolConformanceTests {
         let snapshot = try #require(child.currentShmSnapshot)
         #expect(snapshot.withPixels { $0[12] } == 5)
         #expect(child.committedCursorImage()?.pixels == [1, 2, 3, 255, 5, 6, 7, 255])
+    }
+
+    @Test func synchronizedReplacementRepairsAllInterveningRows() throws {
+        let storage = try Storage(self, height: 8)
+        let parent = graph.surface(compositor: storage.compositor, stableObjectId: 31)
+        let child = graph.surface(compositor: storage.compositor, stableObjectId: 32)
+        try #require(child.claimSubsurfaceRole())
+        child.attachAsSubsurface(to: parent)
+        func replace(_ row: Int, surface: Bool) throws {
+            var value = UInt8(row + 1)
+            let count = unsafe pwrite(storage.fd, &value, 1, row * 12)
+            try #require(count == 1)
+            child.attach(buffer: storage.reference, x: 0, y: 0)
+            let rect = WlRect(x: 0, y: Int32(row), width: 1, height: 1)
+            if surface { child.addSurfaceDamage(rect) } else { child.addBufferDamage(rect) }
+            child.commit()
+            try storage.drain()
+        }
+        try replace(0, surface: false)
+        try replace(3, surface: true)
+        try replace(7, surface: false)
+        #expect(child.currentShmSnapshot == nil)
+        parent.commit()
+        let image = try #require(child.currentShmSnapshot)
+        #expect(image.bytesRead == 8)
+        let pixels = image.withPixels { span in (0..<8).map { span[$0 * 12] } }
+        #expect(pixels == [1, 0, 0, 4, 0, 0, 0, 8])
+        child.setPendingViewportDestination(WlSize(width: 1, height: 4))
+        try replace(1, surface: false)
+        parent.commit()
+        #expect(child.currentShmSnapshot?.bytesRead == 32)
     }
 
     @Test func failedChildReadDiscardsTheWholeUpdate() throws {

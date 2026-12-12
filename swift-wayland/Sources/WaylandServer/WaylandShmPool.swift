@@ -62,23 +62,33 @@ struct ShmBuffer {
     }
 
     func snapshot(
-        on workers: ShmWorkers, retire: @escaping @MainActor () -> Void = {},
+        on workers: ShmWorkers, update: WaylandShmUpdate? = nil,
+        retire: @escaping @MainActor () -> Void = {},
         finish: @escaping @MainActor @Sendable (Result<WaylandShmSnapshot, ShmFailure>) -> Void
     ) -> ShmWorkers.Ticket? {
-        guard let image = workers.snapshots.acquire(pool.accounts, layout: layout) else {
+        guard update == nil || update?.metadata == layout.metadata,
+            let image = workers.snapshots.acquire(pool.accounts, layout: layout)
+        else {
             return nil
         }
+        let rows = image.begin(update)
         return workers.submit(
             accounts: pool.accounts, bytes: 0, pool: pool,
             // The mailbox holds the reservation across scheduler shutdown.
             retire: { withExtendedLifetime(image) { retire() } },
             work: { [file = pool.file, layout, destination = image.destination] in
                 do throws(ShmFailure) {
-                    try file.snapshot(layout, into: destination)
+                    try file.snapshot(layout, into: destination, rows: rows)
                     return .success([])
                 } catch { return .failure(error) }
             },
-            finish: { result in finish(result.map { _ in image }) })
+            finish: { result in
+                finish(
+                    result.map { _ in
+                        image.filled(update)
+                        return image
+                    })
+            })
     }
 
     func capture(
@@ -132,14 +142,15 @@ package final class WaylandShmRead {
     package private(set) var failed = false
 
     init?(
-        buffer: ShmBuffer, on workers: ShmWorkers,
+        buffer: ShmBuffer, on workers: ShmWorkers, update: WaylandShmUpdate? = nil,
         retire: @escaping @MainActor () -> Void,
         completed: @escaping @MainActor () -> Void = {},
         failed: @escaping @MainActor (ShmFailure) -> Void
     ) {
         metadata = buffer.layout.metadata
         let start = ContinuousClock.now
-        ticket = buffer.snapshot(on: workers, retire: retire) { [weak self] result in
+        ticket = buffer.snapshot(on: workers, update: update, retire: retire) {
+            [weak self] result in
             guard let self, ticket != nil else { return }
             ticket = nil
             WaylandDiagnostics.snapshotWait(start.duration(to: .now))

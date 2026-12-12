@@ -5,9 +5,10 @@ libwayland-server. [Collider build performance](../../collider/collider-build-pe
 Phases 1–4 are complete on the frozen Phase 5 inputs: the revised recipes
 build the same code and pass the same checks. Phase 6 has completed the
 [handoff replay](#handoff), [SHM stall attribution](../../graphics/render-benchmarking.md#4k-destination-page-faults),
-[bounded snapshot reuse and native upload](../../graphics/render-benchmarking.md#snapshot-reuse-and-native-upload)
-and [overlapping SHM work](#shm-performance-before-cutover) on the candidate.
-Continue with sparse update qualification.
+[bounded snapshot reuse and native upload](../../graphics/render-benchmarking.md#snapshot-reuse-and-native-upload),
+[overlapping SHM work](#shm-performance-before-cutover) and
+[sparse update qualification](../../graphics/render-benchmarking.md#sparse-shm-reads-at-4k)
+on the candidate. Continue with [production integration](#production-integration).
 [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
@@ -412,21 +413,21 @@ fresh attachments added about 8 ms from composition start to readiness
 even with capture after presentation. Keep the full-upload control when
 measuring sparse work.
 
-**4. Qualify sparse updates separately.** The legacy socket import attaches
-without damage. The KMS client rewrites and damages every pixel. Keep both
-workloads intact and require a real full read in the storage comparison.
-Add changing full-frame patterns and sparse scrolling, caret and disjoint
-rectangle cases with alternating buffers. Compare each against a full
-image oracle. Never infer unchanged content from a file or buffer ID.
+**4. Qualify sparse updates separately.** Complete on the candidate.
+[Row repair](swift-wayland-architecture.md#shm-snapshot-ownership) uses
+the last successful contents of an idle slot. [Storage tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmDamageTests.swift)
+compare every byte against a full image with alternating buffers, padding,
+scrolling, caret changes and disjoint rectangles. [Mapping tests](../../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/SurfaceShmDamageTests.swift)
+cover all transforms, scale, viewport rounding, clipping and fragmentation.
+[Synchronized replacements](../../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/ShmOverlapTests.swift)
+retain intervening changes even when the parent never saw the older image.
 
-Only reuse pixels from a proven predecessor of the same surface. Resolve
-surface and buffer damage at commit using the final scale, transform and
-viewport. Clip and round outwards. Include every intervening generation
-when commits merge. Fall back to a full read for missing history, changed
-layout, uncertain mapping or excessive fragmentation. Bound region work
-and syscall count. Measure bytes read, copied and staged separately.
-Keep partial updates only if they reduce end-to-end cost without changing
-pixels or delaying full-frame work. A sparse win cannot pass the 4K gate.
+The [headless comparison](../../graphics/render-benchmarking.md#sparse-shm-reads-at-4k)
+favored repair in every sparse pair through GPU completion. Full-frame
+results varied in both directions. Preserve the undamaged socket
+attachment, real full reads in storage tests and fully changing KMS
+images at cutover. Repeat sparse cases separately on the integrated
+server. They cannot pass the full-frame gate.
 
 ### Production integration
 

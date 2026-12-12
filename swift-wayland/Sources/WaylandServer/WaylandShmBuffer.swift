@@ -18,11 +18,13 @@ package final class WaylandShmBuffer {
     package var disconnected: Bool { buffer.disconnected }
 
     package func read(
+        update: WaylandShmUpdate? = nil,
         retire: @escaping @MainActor () -> Void,
         completed: @escaping @MainActor () -> Void
     ) -> WaylandShmRead? {
         WaylandShmRead(
-            buffer: buffer, on: workers, retire: retire, completed: completed, failed: failed)
+            buffer: buffer, on: workers, update: update, retire: retire,
+            completed: completed, failed: failed)
     }
 
     /// Take a retained, immutable readback at copy completion. Cancellation

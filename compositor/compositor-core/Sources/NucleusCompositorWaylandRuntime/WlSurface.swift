@@ -40,6 +40,7 @@ import WaylandServerDispatch
     private var pending = SurfacePendingState()
     private var current = SurfaceCurrentState()
     private(set) var currentShmSnapshot: WaylandShmSnapshot?
+    private var shmHistory: (mapping: SurfaceShmMapping, update: WaylandShmUpdate)?
     /// Content updates committed before they were ready, oldest first. Each
     /// applies once its `wp_fifo_v1` barrier clears and its
     /// `wp_commit_timer_v1` timestamp comes, and none overtakes another.
@@ -375,19 +376,11 @@ import WaylandServerDispatch
     }
 
     func addSurfaceDamage(_ r: WlRect) {
-        guard Self.hasSafeExtent(r) else { return }
-        pending.surfaceDamage.append(r)
+        SurfaceDamage.append(r, to: &pending.surfaceDamage)
     }
 
     func addBufferDamage(_ r: WlRect) {
-        guard Self.hasSafeExtent(r) else { return }
-        pending.bufferDamage.append(r)
-    }
-
-    private static func hasSafeExtent(_ rect: WlRect) -> Bool {
-        guard rect.width > 0, rect.height > 0 else { return false }
-        return !rect.x.addingReportingOverflow(rect.width).overflow
-            && !rect.y.addingReportingOverflow(rect.height).overflow
+        SurfaceDamage.append(r, to: &pending.bufferDamage)
     }
 
     func addFrameCallback(
@@ -652,6 +645,7 @@ import WaylandServerDispatch
         )
 
         guard observerStateValid else {
+            shmHistory = nil
             discardUnapplied(latch)
             return commitID
         }
@@ -660,18 +654,33 @@ import WaylandServerDispatch
         {
             // Read at commit, even when this update must wait for its
             // parent, a FIFO barrier, or an earlier update on this surface.
+            let mapping = SurfaceShmMapping(
+                scale: latch.bufferScale, transform: latch.bufferTransform,
+                source: latch.auxViewportSource, destination: latch.auxViewportDestination)
+            let rows = mapping.rows(
+                shm.metadata, surface: latch.surfaceDamage, buffer: latch.bufferDamage)
+            let update = WaylandShmUpdate(
+                metadata: shm.metadata, rows: rows,
+                after: shmHistory?.mapping == mapping && latch.offsetX == 0 && latch.offsetY == 0
+                    ? shmHistory?.update : nil)
             guard let use,
                 use.startRead(
-                    shm,
+                    shm, update: update,
                     completed: { [weak compositor] in
                         guard let compositor else { return }
                         compositor.serviceContentUpdates(nowNs: compositor.contentClockNow())
                     })
             else {
+                shmHistory = nil
                 discardUnapplied(latch)
                 resourceHandle?.postNoMemory()
                 return commitID
             }
+            shmHistory = (mapping, update)
+        } else if latch.bufferAttached || !latch.surfaceDamage.isEmpty
+            || !latch.bufferDamage.isEmpty
+        {
+            shmHistory = nil
         }
 
         if isEffectivelySync {

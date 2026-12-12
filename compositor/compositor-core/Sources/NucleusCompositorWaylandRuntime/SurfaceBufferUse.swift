@@ -69,8 +69,12 @@ final class SurfaceBufferUse {
 
     /// Transfer release to the job before entering a synchronized cache.
     /// A superseded use can silence delivery but cannot release active I/O.
-    func startRead(_ buffer: WaylandShmBuffer, completed: @escaping @MainActor () -> Void) -> Bool {
-        read = buffer.read(retire: { [self] in releaseClient() }, completed: completed)
+    func startRead(
+        _ buffer: WaylandShmBuffer, update: WaylandShmUpdate,
+        completed: @escaping @MainActor () -> Void
+    ) -> Bool {
+        read = buffer.read(
+            update: update, retire: { [self] in releaseClient() }, completed: completed)
         return read != nil
     }
 

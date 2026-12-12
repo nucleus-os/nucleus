@@ -42,6 +42,22 @@ requires the same connection and byte count. Admission reclaims idle
 slots under pressure. Disconnect and scheduler shutdown drop idle slots
 and prevent later returns from repopulating the cache.
 
+An idle slot can supply unchanged rows only when its last successful
+[generation](../../../swift-wayland/Sources/WaylandServer/WaylandShmUpdate.swift)
+is one of the same surface's two preceding attachments with the same
+layout and mapping. At commit, project [damage](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceShmDamage.swift)
+through the final viewport, scale and transform onto whole buffer rows.
+For a slot two generations behind, read the union of both changes from
+the new buffer. Neither the buffer ID nor the file identifies an image.
+Clear the slot's generation before I/O and stamp it only on success.
+
+Keep at most 16 input rectangles per coordinate space. A repair accepts
+at most 16 total per commit and 32 bands across two commits. Padded
+repairs cover at most 64 rows. Stop a repair after 128 read attempts,
+including retries. Uncertain history, missing damage, layout changes,
+offsets and excessive fragmentation require a full read. The renderer
+still receives a complete image and stages every visible pixel.
+
 The compositor starts a Swift buffer read when it accepts the attachment
 at commit. Synchronized children can finish before their parent commits.
 The update and its descendants apply together at the head of that surface's

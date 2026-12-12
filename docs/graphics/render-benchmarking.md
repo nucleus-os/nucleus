@@ -462,6 +462,51 @@ retains all 66 library trees verified against the manifest.
 | results.tar | `c290c41a004eb3d0d03cea987175ee7526ceb8cde73c7c588a9cb4ff1fd56694` |
 | virtual-kms.tar.gz | `3588fc99a17bc22c72daf16035925e810deec6e44cb361ac2839256d8bf852c4` |
 
+### Sparse SHM reads at 4K
+
+Measure the [Swift worker](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
+through completion of a headless Vulkan draw. Use a populated
+3840 × 2160 XRGB memfd with two alternating buffer offsets. Each side
+has its own connection, snapshot cache, previous image and BGRA texture.
+Read the full image on the control side. Supply damage on the other.
+Alternate order within pairs. For each workload discard four warmups
+and keep 40 pairs per repetition, three repetitions in one process.
+Time admission, worker delivery, staging, drawing, submission and
+completion. Generate client pixels before timing and compare the full
+GPU readback to the intended image afterward.
+
+Invert every pixel for the full control. Change a 2 × 24 caret, scroll
+a 1280 × 384 rectangle up one row, or change two separated 64 × 32
+rectangles at opposite corners. Supply whole affected row ranges. The
+[compositor mapping](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceShmDamage.swift)
+runs separately in the protocol tests. Check both initial full reads
+before expecting sparse transfers.
+
+| Workload | Candidate bytes read | Full read median / p95 ms | Candidate median / p95 ms | Median paired saving ms |
+| --- | ---: | ---: | ---: | ---: |
+| Changing full frame | 33,177,600 | 12.68 / 14.89 | 12.72 / 13.73 | −0.03 |
+| Caret | 368,640 | 12.39 / 13.78 | 7.89 / 8.93 | 4.50 |
+| Scrolling | 5,898,240 | 12.54 / 13.89 | 8.62 / 9.48 | 3.86 |
+| Disjoint rectangles | 983,040 | 13.02 / 15.35 | 8.19 / 8.88 | 4.80 |
+
+All 1,056 readbacks matched including warmups. Every sparse pair
+favored repair. The full control favored the candidate in 58 of 120
+pairs. Its three median savings were −0.15, 0.30 and −0.03 ms.
+Both paths read directly into the owned destination, copied zero
+additional CPU image bytes and passed 33,177,600 bytes to Graphite
+for staging each frame. The full reader always read 33,177,600 bytes.
+Payload counts exclude GPU-internal copies and oracle work.
+This measures serial headless latency. Keep the session and input
+gates independent and repeat after a change to staging or slot reuse.
+
+The local archive `.nucleus/wayland-reference/sparse-1/damage.tar.gz`
+(SHA-256 `d11a5fa03cb9442b7ba4f5e0ca62f06d33be0dbe7aecaa45829eb0c2ad5c42fb`)
+includes the temporary comparison, test dependency, sources and logs.
+Run the archived fixture with `collider test NucleusCompositorRendererLinuxTests.linux-x86_64 --filter compareShmDamage --repeat 3`.
+Each `SHMBAND` record gives workload index in table order, pair index,
+candidate bit, bytes read, then nanoseconds for worker round trip,
+stage, draw through completion, total and process CPU.
+
 ## Wayland session delivery
 
 Run the [external peer](../../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)

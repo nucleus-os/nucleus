@@ -12,11 +12,28 @@ import Glibc
 
     deinit { unsafe bytes.deallocate() }
 
-    func fill(_ layout: ShmLayout, fd: Int32) throws(ShmFailure) {
+    func fill(_ layout: ShmLayout, fd: Int32, rows: [Range<Int>]? = nil) throws(ShmFailure) {
         let count = layout.metadata.byteCount
         precondition(unsafe bytes.count == count)
         let base = unsafe bytes.baseAddress!
         let stride = layout.metadata.stride
+        if let rows {
+            // At most 64 row transfers plus a bounded allowance for short
+            // reads and interruptions. Never publish an incomplete repair.
+            var remaining = 128
+            for band in rows {
+                guard
+                    layout.transfer(
+                        rows: band,
+                        { index, length, position in
+                            guard remaining > 0 else { return 0 }
+                            remaining -= 1
+                            return unsafe pread(fd, base.advanced(by: index), length, position)
+                        })
+                else { throw .interruptedTransfer }
+            }
+            return
+        }
         if layout.rowBytes < stride {
             for row in Swift.stride(from: 0, to: count, by: stride) {
                 unsafe base.advanced(by: row + layout.rowBytes).initialize(
@@ -44,6 +61,7 @@ final class ShmSnapshotCache {
         let charge: WaylandCharge
         let capacity: Int
         let destination: ShmDestination
+        var generation: WaylandShmUpdate.Generation?
     }
 
     private var idle: [Slot] = []
@@ -105,7 +123,7 @@ final class ShmSnapshotCache {
 
 @MainActor
 package final class WaylandShmSnapshot {
-    private let slot: ShmSnapshotCache.Slot
+    private var slot: ShmSnapshotCache.Slot
     private weak var cache: ShmSnapshotCache?
     package let metadata: WaylandShmMetadata
 
@@ -118,6 +136,22 @@ package final class WaylandShmSnapshot {
     }
 
     var destination: ShmDestination { slot.destination }
+
+    private(set) var bytesRead = 0
+
+    /// Invalidate provenance before handing storage to the worker. Even
+    /// cancellation after a partial write must leave the slot untrusted.
+    func begin(_ update: WaylandShmUpdate?) -> [Range<Int>]? {
+        defer { slot.generation = nil }
+        let rows = update?.repair(since: slot.generation)
+        let count = rows?.reduce(0) { $0 + $1.count } ?? metadata.height
+        bytesRead = count * metadata.width * 4
+        return rows
+    }
+
+    func filled(_ update: WaylandShmUpdate?) {
+        slot.generation = update?.generation
+    }
 
     package func withPixels<T>(_ body: (borrowing Span<UInt8>) -> T) -> T {
         withExtendedLifetime(self) { slot.destination.withPixels(body) }

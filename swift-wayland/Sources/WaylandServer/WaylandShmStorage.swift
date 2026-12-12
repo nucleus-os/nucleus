@@ -49,9 +49,12 @@ final class ShmFile: Sendable {
         else { throw .backing }
     }
 
-    func snapshot(_ layout: ShmLayout, into destination: ShmDestination) throws(ShmFailure) {
+    func snapshot(_ layout: ShmLayout, into destination: ShmDestination, rows: [Range<Int>]? = nil)
+        throws(ShmFailure)
+    {
         try validate(extent: layout.end, writing: false)
-        try destination.fill(layout, fd: fd)
+        try destination.fill(layout, fd: fd, rows: rows)
+        if rows != nil { try validate(extent: layout.end, writing: false) }
     }
 
     func capture(_ layout: ShmLayout, pixels: [UInt8]) throws(ShmFailure) {
@@ -85,13 +88,18 @@ final class ShmFile: Sendable {
 extension ShmLayout {
     /// Contiguous images take one syscall in the common case. Never read
     /// client padding or overwrite bytes outside the capture rectangle.
-    func transfer(sourceStride: Int? = nil, _ step: (Int, Int, Int) -> Int) -> Bool {
+    func transfer(
+        sourceStride: Int? = nil, rows: Range<Int>? = nil, _ step: (Int, Int, Int) -> Int
+    ) -> Bool {
         let stride = metadata.stride
         let memoryStride = sourceStride ?? stride
-        let size = rowBytes == stride && memoryStride == stride ? metadata.byteCount : rowBytes
-        var row = 0
-        var memoryRow = 0
-        while row < metadata.byteCount {
+        let band = rows ?? 0..<metadata.height
+        guard band.lowerBound >= 0, band.upperBound <= metadata.height else { return false }
+        let contiguous = rowBytes == stride && memoryStride == stride
+        let size = contiguous ? band.count * stride : rowBytes
+        var row = band.lowerBound * stride
+        var memoryRow = band.lowerBound * memoryStride
+        while row < band.upperBound * stride {
             var index = row
             while index < row + size {
                 let remaining = row + size - index
@@ -100,7 +108,7 @@ extension ShmLayout {
                 guard n > 0, n <= remaining else { return false }
                 index += n
             }
-            if size == metadata.byteCount { break }
+            if contiguous { break }
             row += stride
             memoryRow += memoryStride
         }
