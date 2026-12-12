@@ -67,7 +67,8 @@ final class XdgConfigureLedger {
     }
 
     func resetForUnmap() {
-        outstanding.removeAll(keepingCapacity: true)
+        outstanding = []
+        pendingAcknowledgement = nil
         applied = nil
         lastConsumed = nil
         latestAcknowledgement = nil

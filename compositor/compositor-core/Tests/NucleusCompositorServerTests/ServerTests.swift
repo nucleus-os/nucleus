@@ -594,3 +594,20 @@ final class RecordingSelectionObserver: DataSelectionObserver {
         window.committedLogicalSize == RenderSize(w: 600, h: 440),
         "a frame change must not overwrite the client's content extent")
 }
+
+@Test func configureAcknowledgementsConsumeOnlyTheIssuedPrefixAcrossWrap() {
+    var state = WindowProtocolState()
+    for serial: UInt32 in [.max, 0, 2] {
+        state.queueConfigure(
+            WindowPendingConfigure(
+                serial: serial, rect: WindowRect(),
+                activeMaximized: false, activeFullscreen: false, resizing: false,
+                specialOutputID: nil))
+    }
+    #expect(state.configure(forAckSerial: .max)?.serial == .max)
+    #expect(state.consumeAcked(.max)?.serial == .max)
+    #expect(state.consumeAcked(.max) == nil)
+    #expect(state.consumeAcked(1) == nil)
+    #expect(state.consumeAcked(0)?.serial == 0)
+    #expect(state.pendingConfigures.map(\.serial) == [2])
+}

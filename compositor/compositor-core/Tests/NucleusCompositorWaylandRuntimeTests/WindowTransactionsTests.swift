@@ -189,3 +189,13 @@ import Testing
         #expect(transactions.nextDeadlineNs == nil)
     }
 }
+
+extension WindowTransactionsTests {
+    @Test func wrappedSerialAnswersAnEarlierWaitButNeverALaterOne() {
+        let transactions = WindowTransactions()
+        transactions.add(entry(1, WindowRect(), wait: .configure(serial: .max)))
+        transactions.add(entry(2, WindowRect(), wait: .configure(serial: 0)))
+        #expect(transactions.answersWaitingEntry(1, ackedSerial: 0, x11Size: nil))
+        #expect(!transactions.answersWaitingEntry(2, ackedSerial: .max, x11Size: nil))
+    }
+}

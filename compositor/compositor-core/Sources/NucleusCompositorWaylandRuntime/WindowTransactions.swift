@@ -122,7 +122,12 @@ final class WindowTransactions {
         { wait in
             switch wait {
             case .none: false
-            case .configure(let serial): ackedSerial.map { $0 >= serial } ?? false
+            case .configure(let serial):
+                ackedSerial.map { value in
+                    value == serial
+                        || XdgConfigureSerial(rawValue: value).isNewer(
+                            than: XdgConfigureSerial(rawValue: serial))
+                } ?? false
             case .x11(let width, let height):
                 x11Size.map { $0.0 == width && $0.1 == height } ?? false
             }

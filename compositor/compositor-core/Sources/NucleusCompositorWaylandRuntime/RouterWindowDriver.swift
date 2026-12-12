@@ -288,6 +288,7 @@ final class RouterWindowDriver {
             let window = wm.server.window(id: entry.windowID)
         else { return }
         guard hasBuffer else {
+            window.protocolState = WindowProtocolState()
             if window.mapped {
                 // The scene departed when the null buffer's commit imported;
                 // without a departure it tears down here.

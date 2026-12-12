@@ -78,19 +78,15 @@ package struct WindowProtocolState: Sendable {
     }
 
     package func configure(forAckSerial ackedSerial: UInt32) -> WindowPendingConfigure? {
-        pendingConfigures.last { ackedSerial >= $0.serial }
+        pendingConfigures.first { $0.serial == ackedSerial }
     }
 
     package mutating func consumeAcked(_ ackedSerial: UInt32) -> WindowPendingConfigure? {
-        var latestIndex: Int?
-        for (index, configure) in pendingConfigures.enumerated() {
-            if ackedSerial >= configure.serial {
-                latestIndex = index
-            } else {
-                break
-            }
+        // The wire serial identifies an issued record. Its position, not
+        // its numeric value, determines the consumed prefix across wrap.
+        guard let index = pendingConfigures.firstIndex(where: { $0.serial == ackedSerial }) else {
+            return nil
         }
-        guard let index = latestIndex else { return nil }
         let applied = pendingConfigures[index]
         pendingConfigures.removeFirst(index + 1)
         return applied

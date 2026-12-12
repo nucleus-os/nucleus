@@ -131,6 +131,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     private var marginBottom: Int32 = 0
     private var marginLeft: Int32 = 0
     private(set) var keyboardInteractivity: UInt32 = 0
+    private let initialLayer: UInt32
     private(set) var layer: UInt32
 
     // Arranged geometry.
@@ -188,6 +189,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
         self.surface = surface
         self.outputID = outputID
         self.outputRect = outputRect
+        self.initialLayer = layer
         self.layer = layer
         self.pending = LayerSurfaceCommitState(layer: layer)
         self.namespace = namespace
@@ -232,11 +234,11 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     }
 
     func roleSurfaceCommit(
-        _ surface: WlSurface, isInitial: Bool, state roleState: SurfaceRoleState
+        _ surface: WlSurface, isInitial _: Bool, state roleState: SurfaceRoleState
     ) {
         // After `closed`, "further changes to the surface will be ignored."
         guard !closed, case .layerSurface(let state) = roleState else { return }
-        if isInitial {
+        if !configured {
             // A buffer attached before the first configure is a protocol error.
             guard !surface.hasCurrentBuffer else {
                 postSurfaceError(
@@ -258,6 +260,12 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
             // Committing a null buffer unmaps the layer surface.
             if mapped {
                 mapped = false
+                configured = false
+                reportedMap = false
+                acknowledgedConfigureSerial = nil
+                outstandingConfigureSerials = []
+                pending = LayerSurfaceCommitState(layer: initialLayer)
+                applyAndArrange(pending)
                 shell?.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID)
             }
         } else {

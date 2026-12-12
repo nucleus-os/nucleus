@@ -100,3 +100,13 @@ import Testing
         #expect(!ledger.contains(serial: Self.configureSerial(31)))
     }
 }
+
+extension XdgConfigureLedgerTests {
+    @Test func unmapDiscardsAnAcknowledgementWaitingForCommit() throws {
+        let ledger = XdgConfigureLedger()
+        ledger.append(Self.record(30))
+        try ledger.acknowledge(serial: Self.configureSerial(30))
+        ledger.resetForUnmap()
+        #expect(ledger.takePendingAcknowledgement() == nil)
+    }
+}

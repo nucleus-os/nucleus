@@ -139,6 +139,41 @@ extension WaylandProtocolConformanceTests {
         #expect(WireError.first(client.drainEvents()) == nil)
         if layer {
             #expect(probe.panel?.namespace == "panel")
+            // A null attachment ends this configure epoch. A second
+            // bufferless commit must obtain a fresh serial before remap.
+            var unmap = WireBuilder()
+            unmap.message(object: 6, opcode: 1) {
+                $0.object(0)
+                $0.int(0)
+                $0.int(0)
+            }
+            unmap.message(object: 6, opcode: 6) { _ in }
+            try #require(client.send(unmap))
+            client.pump()
+            #expect(probe.panel == nil)
+            _ = client.drainEvents()
+            var restart = WireBuilder()
+            restart.message(object: 8, opcode: 0) {
+                $0.uint(1920)
+                $0.uint(30)
+            }
+            restart.message(object: 6, opcode: 6) { _ in }
+            try #require(client.send(restart))
+            client.pump()
+            let fresh = try #require(WireMessage.first(client.drainEvents(), object: 8, opcode: 0))
+            #expect(fresh.u32(0) != config.u32(0))
+            var remap = WireBuilder()
+            remap.message(object: 8, opcode: 6) { $0.uint(fresh.u32(0)) }
+            remap.message(object: 6, opcode: 1) {
+                $0.object(10)
+                $0.int(0)
+                $0.int(0)
+            }
+            remap.message(object: 6, opcode: 6) { _ in }
+            try #require(client.send(remap))
+            client.pump()
+            #expect(WireError.first(client.drainEvents()) == nil)
+            #expect(probe.panel?.arrangement.exclusiveZone == 0)
         } else {
             try #require(probe.mappedSerial != nil)
             #expect(probe.mappedSerial == probe.initialSerial)
