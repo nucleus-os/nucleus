@@ -59,7 +59,7 @@ extension WaylandResourceOwnershipTests {
 extension WaylandResourceOwnershipTests {
     @Test func stalledShmWorkerDoesNotHoldAnotherClient() throws {
         let scheduler = try #require(WaylandScheduler())
-        let workers = try #require(ShmWorkers(scheduler: scheduler))
+        let workers = try #require(scheduler.shmWorkers())
         let display = WaylandAccounts()
         let slow = WaylandAccounts(parent: display, limits: [.operations: 2])
         let fast = WaylandAccounts(parent: display)
@@ -122,7 +122,7 @@ extension WaylandResourceOwnershipTests {
 extension WaylandResourceOwnershipTests {
     @Test func shmPoolSurvivesResourcesThroughLastAccess() throws {
         let scheduler = try #require(WaylandScheduler())
-        let workers = try #require(ShmWorkers(scheduler: scheduler))
+        let workers = try #require(scheduler.shmWorkers())
         let accounts = WaylandAccounts(parent: WaylandAccounts(), limits: [.pools: 16])
         var order: [Int] = []
         var image: ShmWorkers.Image?

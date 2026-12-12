@@ -1,3 +1,4 @@
+import Dispatch
 import Glibc
 import Testing
 import WaylandServerDispatch
@@ -238,5 +239,79 @@ extension WaylandResourceOwnershipTests {
         inFlight = nil
         for fd in witnesses { #expect(unsafe recv(fd, &byte, 1, Int32(MSG_DONTWAIT)) == 0) }
         #expect(display.used[.transfers] == 0)
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test func disconnectDuringShmCaptureRetiresAfterWriteWhilePeerPresents() throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(scheduler.shmWorkers())
+        let display = WaylandAccounts()
+        let slow = try Client(scheduler, display: display)
+        let healthy = try Client(scheduler, display: display)
+        let other = try Surface(healthy.connection, id: 2)
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        var delivered = false
+        var retired = 0
+        let fd = unsafe memfd_create("shm-disconnect", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        let witness = dup(fd)
+        try #require(witness >= 0)
+        defer { _ = close(witness) }
+        do {
+            let accounts = slow.connection.accounts
+            let pool = try ShmPool(
+                accounts: accounts, descriptor: WaylandOwnedFileDescriptor(fd), size: 4)
+            try #require(ftruncate(fd, 4) == 0)
+            let layout = try ShmLayout(
+                format: 1, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
+            let active = workers.submit(
+                accounts: accounts, bytes: 4, pool: pool, retire: { retired += 1 },
+                work: { [file = pool.file] in
+                    _ = gate.wait(timeout: .now() + 5)
+                    do throws(ShmFailure) {
+                        try file.capture(layout, pixels: [1, 2, 3, 4])
+                        return .success([])
+                    } catch { return .failure(error) }
+                }, finish: { _ in delivered = true })
+            try #require(active != nil)
+            let buffer = try ShmBuffer(
+                pool: pool, format: 1, offset: 0, width: 1, height: 1, stride: 4)
+            let queued = buffer.capture(
+                on: workers, pixels: [5, 6, 7, 8], retire: { retired += 1 }
+            ) { _ in delivered = true }
+            try #require(queued != nil)
+        }
+        try #require(shutdown(slow.peer.rawValue, Int32(SHUT_RDWR)) == 0)
+        try healthy.send(submit(2, callback: 3))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while (slow.connection.end == nil || other.presented.isEmpty)
+            && ContinuousClock.now < deadline
+        {
+            try scheduler.dispatch()
+        }
+        let expected = try answer(2, callback: 3)
+        #expect(other.presented == [2])
+        #expect(healthy.receive() == expected)
+        #expect(retired == 1)
+        #expect(display.used[.operations] == 1)
+        #expect(display.used[.snapshots] == 4)
+        #expect(display.used[.pools] == 4)
+        #expect(display.used[.rights] == 1)
+        gate.signal()
+        while retired < 2 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            usleep(100)
+        }
+        #expect(retired == 2)
+        #expect(!delivered)
+        var pixels = [UInt8](repeating: 0, count: 4)
+        let count = unsafe pread(witness, &pixels, 4, 0)
+        #expect(count == 4)
+        #expect(pixels == [1, 2, 3, 4])
+        for item: WaylandAccounts.Item in [.operations, .snapshots, .pools, .rights] {
+            #expect(display.used[item] == 0)
+        }
     }
 }

@@ -88,6 +88,15 @@ final class ShmWorkers: WaylandScheduler.Source {
         return ticket
     }
 
+    /// The socket is gone. Invalidate its deliveries before incremental
+    /// object cleanup can leave a live protocol owner visible to a worker.
+    func cancelAll(_ accounts: WaylandAccounts) {
+        let client = ObjectIdentifier(accounts)
+        active[client]?.ticket.cancel()
+        let tickets = pending.filter { $0.client == client }.map(\.ticket)
+        for ticket in tickets { ticket.cancel() }
+    }
+
     private func cancelPending(_ ticket: Ticket) {
         guard let index = pending.firstIndex(where: { $0.ticket === ticket }) else { return }
         let job = pending.remove(at: index)

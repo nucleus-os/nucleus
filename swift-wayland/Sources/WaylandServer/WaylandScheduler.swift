@@ -130,8 +130,18 @@ final class WaylandScheduler {
         if !servicing { try poller.signal() }
     }
 
+    private weak var storage: ShmWorkers?
+
+    func shmWorkers() -> ShmWorkers? {
+        if let storage { return storage }
+        guard let workers = ShmWorkers(scheduler: self) else { return nil }
+        storage = workers
+        return workers
+    }
+
     func retire(_ objects: WaylandObjectTable, accounts: WaylandAccounts) {
         objects.scheduleDisconnect()
+        storage?.cancelAll(accounts)
         retiring.append((objects, accounts))
         if !servicing {
             do { try poller.signal() } catch { finishRetirements() }
