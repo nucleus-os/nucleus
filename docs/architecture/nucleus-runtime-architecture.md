@@ -7,18 +7,23 @@ This document is a current architecture reference, not an implementation diary.
 - Nucleus supports exactly two desktop platforms: macOS 27 or newer on Apple
   silicon, and Linux on x86_64: systemd distributions with glibc 2.43 or newer,
   with Ubuntu 26.04 LTS as the link baseline. Public APT, DNF and pacman
-  delivery remains [deferred](../distribution/linux-package-distribution-and-update-plan.md). Android supports arm64. Windows 11 on x86_64 is planned
+  delivery remains [deferred](../distribution/linux-package-distribution-and-update-plan.md). Windows 11 on x86_64 is planned
   and deferred by the
   [Windows Vulkan app host plan](../platforms/windows/windows-vulkan-app-host-plan.md), built
   natively on Windows. Intel Macs and Linux and Windows on arm64 are not supported
   targets; the [Linux x86_64 build host plan](../collider/collider-architecture.md)
   retires the Linux arm64 build.
+- Android arm64 is an application target for the Nucleus SDK. Nucleus
+  applications run natively on Android through the [Android application host](../../core/android/README.md),
+  which handles lifecycle events, input and Vulkan presentation.
 - Collider's Go declarations own every first-party Swift, C, and C++ module,
   and Collider builds each as a framework with `swiftc` and `clang`; no
   SwiftPM manifest describes Nucleus's own build.
 - Collider, the build tool, is a separate Go module in `collider/`.
 - Runtime processes exchange typed capabilities and narrow protocols, not ambient global state or unvalidated dictionaries.
-- GPU resources stay GPU-resident through rendering, cross-process presentation, Android integration, capture, and scanout whenever the platform contract permits it.
+- GPU resources stay GPU-resident through rendering, cross-process
+  presentation, capture and scanout whenever the platform contract permits
+  it. This includes Vulkan presentation on Android.
 - One owner exists for each lifecycle, file descriptor, GPU object, process, session coordinate, and persisted artifact.
 
 ## Runtime graph
@@ -26,21 +31,22 @@ This document is a current architecture reference, not an implementation diary.
 ```text
 nucleus session
        ├─ dbus-daemon (the session's private bus)
+       ├─ accessibility bus
        ├─ NucleusCompositor
        │    ├─ Wayland server and desktop policy
        │    ├─ Nucleus render server
        │    └─ DRM/KMS presentation
-       ├─ NucleusShell
-       │    ├─ NucleusUI product surfaces
-       │    ├─ Wayland client/input/render runtime
-       │    └─ Linux service projections
-       └─ installed Android package capability
-            ├─ privileged LXC launcher
-            ├─ Android 17 userspace
-            └─ graphics broker and display host
+       └─ NucleusShell
+            ├─ NucleusUI product surfaces
+            ├─ Wayland client/input/render runtime
+            └─ Linux service projections
 ```
 
-`nucleus session` starts the private bus, then the compositor, waits for typed physical-presentation readiness, then the shell and selected installed capabilities. The base runtime has no Android binaries or declaration; the architecture-matched `nucleus-android` native package contributes its declaration through the external capability registry. Required child failure retires the complete session. Shutdown proceeds from optional services to shell to compositor so producers stop before consumers disappear.
+`nucleus session` starts the private session bus and the accessibility bus,
+then starts the compositor. It waits for the compositor's typed readiness
+report before starting the shell. At shutdown it revokes public control
+access, stops applications, terminates the compositor and shell, then
+stops the accessibility bus and the session bus.
 
 ### Session processes
 
@@ -233,7 +239,9 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   stay alive until their release points signal. The compositor logs a
   buffer committed while it still holds the buffer's last release point.
 
-Android application hosting uses an Android Vulkan swapchain. The Android desktop runtime exports broker-owned buffers to the compositor with explicit acquire/release synchronization. No supported path copies a full framebuffer through CPU memory each frame.
+On Android, the application host presents directly to an `ANativeWindow`
+through a Vulkan swapchain. No supported path copies a full framebuffer
+through CPU memory each frame.
 
 ### Output color
 
@@ -486,8 +494,8 @@ Each deployable name has one definition, and every producer and consumer reads
 it there: product and display names, executable and library basenames,
 systemd units, the reverse-DNS identifier, the environment-variable prefix,
 package names, and owned filesystem leaves. Call sites ask for a semantic
-location -- the configuration file, runtime installation metadata, the session
-capability directory, a cache root -- and never append `nucleus`, `.nucleus`,
+location -- the configuration file, runtime installation metadata or a
+cache root -- and never append `nucleus`, `.nucleus`,
 `share/nucleus`, or a basename themselves. Swift consumers share one
 `package`-visible definition; the Android Gradle and JNI build reads one
 constants file generated from it. Centralization does not mean
@@ -499,7 +507,7 @@ configurability: the definition is not a rebranding switch.
 | Other source or binary contracts (`NucleusConfig`, `NucleusControlProtocol`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
 | User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
 | Developer tools (`collider` and its packages) | Their own product contract. |
-| Internal implementation | Domain names (`RuntimeInstallation`, `SessionCapability`), never a product prefix to show ownership. |
+| Internal implementation | Domain names (`SessionSupervisor`, `SupervisedChild`), never a product prefix to show ownership. |
 | Specification and upstream names (XDG, D-Bus, Wayland, Vulkan) | Preserved exactly. |
 
 Protocol-local names stay neutral where their boundary already disambiguates

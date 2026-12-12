@@ -15,7 +15,7 @@ newer, under the Linux ABI contract in the
 baseline and the release checked on real hardware; Fedora and Arch are checked
 in hosted CI containers. APT, DNF, and pacman are the only
 authorities that install, activate, upgrade,
-roll back, or remove system-owned Nucleus files and optional capabilities.
+roll back, or remove system-owned Nucleus files.
 Nucleus does not ship a parallel installer, generation store, updater,
 background package client, or distribution-independent replacement for the
 host package manager.
@@ -54,18 +54,14 @@ environments under the [CI trust contract](../collider/ci-architecture.md#events
 signs or publishes. No build role models a Linux installation prefix as a
 product deployment.
 
-The boundaries are:
-
-- `collider build` produces immutable products: architecture artifacts, native
-  packages, cohorts, and repository snapshots are ordinary tasks;
+- `collider build` produces immutable architecture artifacts, native
+  packages, cohorts and repository snapshots as ordinary tasks.
 - `collider run` builds or reuses a checkout-private development generation on
-  the developer's Linux machine, from its own checkout;
-- protected release automation signs a validated cohort, publishes its package
+  the developer's Linux machine, from its own checkout.
+- Protected release automation signs a validated cohort, publishes its package
   objects to the active immutable backend, then publishes its repository
-  metadata;
-- APT, DNF, or pacman installs and updates Nucleus on Linux; and
-- installing or removing an optional native package activates or deactivates
-  its capability declaration as part of the package-manager transaction.
+  metadata.
+- APT, DNF, or pacman installs and updates Nucleus on Linux.
 
 `collider setup --install` remains the one-time developer-tool bootstrap. Its
 `collider` command installation is not Nucleus product installation and is outside this
