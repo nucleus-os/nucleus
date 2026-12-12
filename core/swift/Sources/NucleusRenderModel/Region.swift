@@ -104,17 +104,55 @@ package struct Region: Equatable, Sendable {
         return Region(bounds)
     }
 
+    /// Edit only when the entire exact result fits the caller's budget.
+    /// Never replace input or opacity coverage with a bounding rectangle.
+    package mutating func apply(_ rect: RegionRect, subtracting: Bool, maximum: Int) -> Bool {
+        guard maximum >= 0, rectangles.count <= maximum else { return false }
+        guard !rect.isEmpty else { return true }
+        guard
+            let result = Self.sweep(
+                self, Region(rect), maximum: maximum,
+                where: {
+                    subtracting ? ($0 && !$1) : ($0 || $1)
+                })
+        else { return false }
+        self = result
+        return true
+    }
+
     private static func combine(
         _ lhs: Region,
         _ rhs: Region,
         where include: (Bool, Bool) -> Bool
     ) -> Region {
-        let all = lhs.rectangles + rhs.rectangles
-        guard !all.isEmpty else { return Region() }
-        let ys = Array(Set(all.flatMap { [$0.minY, $0.maxY] })).sorted()
-        let xs = Array(Set(all.flatMap { [$0.minX, $0.maxX] })).sorted()
-        guard ys.count > 1, xs.count > 1 else { return Region() }
+        // No fragment limit. The bounded edit also rejects unrepresentable
+        // origins instead of admitting a partial protocol update.
+        sweep(lhs, rhs, maximum: nil, where: include) ?? Region()
+    }
 
+    private static func sweep(
+        _ lhs: Region, _ rhs: Region, maximum: Int?,
+        where include: (Bool, Bool) -> Bool
+    ) -> Region? {
+        struct Edge {
+            let x: Int64
+            let rect: RegionRect
+            let left: Bool
+            let delta: Int
+        }
+        var edges: [Edge] = []
+        var heights = Set<Int64>()
+        for (region, left) in [(lhs, true), (rhs, false)] {
+            for rect in region.rectangles {
+                heights.insert(rect.minY)
+                heights.insert(rect.maxY)
+                edges.append(Edge(x: rect.minX, rect: rect, left: left, delta: 1))
+                edges.append(Edge(x: rect.maxX, rect: rect, left: left, delta: -1))
+            }
+        }
+        guard !edges.isEmpty else { return Region() }
+        let ys = heights.sorted()
+        edges.sort { $0.x < $1.x }
         struct Span: Hashable {
             var minX: Int64
             var maxX: Int64
@@ -128,20 +166,33 @@ package struct Region: Equatable, Sendable {
             var spans: [Span] = []
             var spanStart: Int64?
 
-            for xIndex in 0..<(xs.count - 1) {
-                let minX = xs[xIndex]
-                let maxX = xs[xIndex + 1]
-                let inLHS = covers(lhs.rectangles, minX: minX, minY: minY, maxX: maxX, maxY: maxY)
-                let inRHS = covers(rhs.rectangles, minX: minX, minY: minY, maxX: maxX, maxY: maxY)
-                if include(inLHS, inRHS) {
-                    spanStart = spanStart ?? minX
-                } else if let start = spanStart {
-                    spans.append(Span(minX: start, maxX: minX))
+            // Each horizontal band visits each sorted edge once. Edges at
+            // the same x take effect together, including touching intervals.
+            var left = 0
+            var right = 0
+            var index = 0
+            while index < edges.count {
+                let x = edges[index].x
+                repeat {
+                    let edge = edges[index]
+                    index += 1
+                    guard edge.rect.minY <= minY, minY < edge.rect.maxY else { continue }
+                    if edge.left { left += edge.delta } else { right += edge.delta }
+                } while index < edges.count && edges[index].x == x
+                if include(left > 0, right > 0) {
+                    if spanStart == nil { spanStart = x }
+                } else if var start = spanStart {
+                    // Two adjacent valid rectangles can exceed the size
+                    // of a single wire rectangle. Split before narrowing.
+                    let longest = Int64(Int32.max)
+                    while x - start > longest {
+                        let cut = min(start + longest, longest)
+                        spans.append(Span(minX: start, maxX: cut))
+                        start = cut
+                    }
+                    spans.append(Span(minX: start, maxX: x))
                     spanStart = nil
                 }
-            }
-            if let start = spanStart, let maxX = xs.last {
-                spans.append(Span(minX: start, maxX: maxX))
             }
 
             var nextActive: [Span: Int] = [:]
@@ -155,8 +206,11 @@ package struct Region: Equatable, Sendable {
                 } else if let newRect = rect(
                     minX: span.minX, minY: minY, maxX: span.maxX, maxY: maxY)
                 {
+                    if let maximum, output.count >= maximum { return nil }
                     output.append(newRect)
                     nextActive[span] = output.count - 1
+                } else if maximum != nil {
+                    return nil
                 }
             }
             active = nextActive
@@ -164,14 +218,6 @@ package struct Region: Equatable, Sendable {
         var result = Region()
         result.rectangles = output
         return result
-    }
-
-    private static func covers(
-        _ rectangles: [RegionRect], minX: Int64, minY: Int64, maxX: Int64, maxY: Int64
-    ) -> Bool {
-        rectangles.contains {
-            $0.minX <= minX && $0.minY <= minY && $0.maxX >= maxX && $0.maxY >= maxY
-        }
     }
 
     private static func rect(minX: Int64, minY: Int64, maxX: Int64, maxY: Int64) -> RegionRect? {

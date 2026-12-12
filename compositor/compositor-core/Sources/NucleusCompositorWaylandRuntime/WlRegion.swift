@@ -36,6 +36,8 @@ struct RegionSnapshot: Equatable, Sendable {
 final class WlRegion {
     private let resource: WaylandResourceHandle<WlRegionServer>
     private var region = Region()
+    // Bound the scan per edit as well as the retained result.
+    static let fragmentLimit = 256
 
     init(resource: WaylandResourceHandle<WlRegionServer>) {
         self.resource = resource
@@ -43,12 +45,16 @@ final class WlRegion {
 
     func add(_ r: WlRect) {
         guard r.width > 0, r.height > 0 else { return }
-        region.formUnion(r)
+        if !region.apply(r, subtracting: false, maximum: Self.fragmentLimit) {
+            resource.postNoMemory()
+        }
     }
 
     func subtract(_ r: WlRect) {
         guard r.width > 0, r.height > 0 else { return }
-        region.subtract(r)
+        if !region.apply(r, subtracting: true, maximum: Self.fragmentLimit) {
+            resource.postNoMemory()
+        }
     }
 
     func snapshot() -> RegionSnapshot { RegionSnapshot(region: region) }

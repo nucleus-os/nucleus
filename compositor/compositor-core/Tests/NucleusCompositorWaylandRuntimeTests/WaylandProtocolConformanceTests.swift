@@ -2023,6 +2023,46 @@ struct WaylandProtocolConformanceTests {
         }
     }
 
+    @Test func fragmentedRegionFailsOnlyItsOwnConnection() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        let healthy = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy(); healthy.destroy() }
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", 3, client.globals())
+        setup.message(object: 3, opcode: 1) { $0.newId(4) }
+        try #require(client.send(setup))
+        client.pump()
+        for start in stride(from: 0, to: WlRegion.fragmentLimit, by: 32) {
+            var batch = WireBuilder()
+            for i in start..<min(start + 32, WlRegion.fragmentLimit) {
+                batch.message(object: 4, opcode: 1) {
+                    $0.int(Int32(2 * i))
+                    $0.int(0)
+                    $0.int(1)
+                    $0.int(1)
+                }
+            }
+            try #require(client.send(batch))
+            client.pump()
+            #expect(WireError.first(client.drainEvents()) == nil)
+        }
+        var excess = WireBuilder()
+        excess.message(object: 4, opcode: 1) {
+            $0.int(0)
+            $0.int(2)
+            $0.int(1)
+            $0.int(1)
+        }
+        try #require(client.send(excess))
+        client.pump()
+        let error = try #require(WireError.first(client.drainEvents()))
+        #expect(error.code == 2)
+        #expect(!healthy.globals().isEmpty)
+    }
+
     @Test func committedSurfaceSnapshotsRegionsAndClearsNullableState() throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()
