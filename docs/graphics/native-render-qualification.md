@@ -211,6 +211,97 @@ contention or establish the cause of the host's input delays. Repeat
 the [GPU placement comparison](../desktop/compositor/compositor-hardware-qualification.md#gpu-placement)
 on an exclusive physical seat before drawing hardware conclusions.
 
+### Rendering and displaying on the RTX 4090
+
+After restarting Niri on the RTX 4090, keep its physical output at
+4K 120 Hz. Repeat the same one-key test on vkms at 16,671,946 ns per
+refresh. All three sessions used the archived probes and matched every
+measured frame to its GPU timestamps, copy and storage operations. Each
+fresh frame staged 33,177,600 bytes. Resident frames staged none.
+
+| Fresh frames | Worker read | Stage | Graphite GPU | PRIME copy | Start to ready | Misses / frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before key | 4.66 | 2.03 | 12.37 | 4.94 | 21.14 | 72 / 96 |
+| Lease acknowledged | 4.67 | 2.02 | 2.54 | 1.29 | 6.48 | 0 / 165 |
+| After release | 4.69 | 2.02 | 12.43 | 4.95 | 22.37 | 160 / 168 |
+
+Times are medians in ms. The three frames between key and acknowledgement
+also missed. Across all four intervals, every fresh frame sampled at
+16 GT/s met its target (197/197). All 235 at 2.5 or 5 GT/s missed and
+were late at fence readiness. Worker and staging medians changed little.
+The cable stayed on the 4090 throughout both placements. Driving a
+physical display alone did not sustain the faster state. Keep the
+first frame and sustained work without input in the power comparison.
+The link measurements still cannot isolate GPU and memory clocks.
+
+In a separate run without probes, the [delivery client](render-benchmarking.md#wayland-session-delivery)
+sent a key every cycle. Idle, pressure and 800 × 600 each met 500 of
+500 targets. The 4K workload missed one of 500. Its median and p99
+commit-to-presentation times were 29.09 and 33.90 ms. Repeating 4K
+with frame timing also missed one of 500. Its fence was ready 0.09 ms
+late. These single runs cannot establish cutover parity.
+
+The local archive `.nucleus/wayland-reference/paired-4090-1/placement.tar.gz`
+contains the delivery and one-key logs, probe sources and PCIe samples
+(SHA-256 `f5410a3a38ee4fd398c077e16933bd928c230011b0cfff295fdbdee91c3552fe`).
+
+### Full-image delivery on the RTX 4090
+
+Keep Niri's renderer and physical output on the RTX 4090 as in the
+[one-key diagnostic](#rendering-and-displaying-on-the-rtx-4090).
+Run the unchanged `fullImage` client against the library server at
+`e557320f` and the integrated Swift server with shared table lifetime.
+Each process tests 800 × 600 and 3840 × 2160, sends a key every cycle
+and captures after presentation. Verify the selected GPU and PRIME
+path from session logs. The virtual refresh periods were 16,579,074
+and 16,671,946 ns respectively. Preserve run order and report median
+and nearest-rank p99 in ms over 500 cycles per size per session.
+
+| Server | 800 × 600 presentation | 4K presentation | 4K capture | 4K misses |
+| --- | ---: | ---: | ---: | ---: |
+| Library | 17.74 / 19.21 | 14.11 / 31.34 | 13.07 / 16.59 | 0 |
+| Swift | 17.72 / 18.79 | 29.52 / 33.82 | 13.79 / 16.73 | 1 |
+| Swift | 17.75 / 19.76 | 30.01 / 34.17 | 13.14 / 16.02 | 1 |
+| Library | 17.60 / 18.78 | 13.54 / 29.22 | 13.17 / 15.42 | 0 |
+
+At 800 × 600 no session missed a deadline. At 4K, 806 of 1,000
+library commits reached presentation within one refresh. All 1,000
+Swift commits took longer. Misses count late flips relative to the
+chosen target. Choosing a later target can add a refresh without a
+miss. Track both measures. These two pairs identify a regression
+and leave the formal comparison open. The session logs and Collider
+records are in `.nucleus/wayland-reference/paired-4090-1/full-output.tar.gz`
+(SHA-256 `b557c8b201dad119c663f9945a2d4199ec48ee81a7c2c50c897dfb7969f7af37`).
+
+On the same Swift build, the region sessions met all 500 targets at
+idle and all 500 under pressure. Loaded keyboard latency was 0.577 ms
+at the median and 0.805 ms at p99. The local `region.tar.gz` archive
+in the same directory retains these sessions (SHA-256
+`0e87379714acbbd72b27b5238c36448363ebacd3c2dc4fc7f510c327269ceee0`).
+
+In a separate Swift timing session, record snapshot submission and
+completion on the actor. For each armed frame record the time it was
+requested, the selected target, scheduled start, target selection lead
+and refresh period. Match each of 500 presentation timestamps to a
+single arm and snapshot. Recover the client's send time from its
+measured presentation interval. For fixed refresh, subtract one period
+and the selection lead from the target to find the previous cutoff.
+
+The snapshot started before that cutoff in 488 cycles. The other 12
+commits were already late when sent. All 500 snapshots completed after
+the cutoff, by 1.62 ms at the median. Median send to submission took
+0.21 ms, submission to completion 4.46 ms, and completion to arming
+0.06 ms. The median selection lead was 9.70 ms. The trace isolates
+where the earlier target was lost. It does not establish that starting
+composition immediately would have met it.
+
+Keep the complete snapshot requirement. Measure changes against time
+from send to snapshot availability, the previous cutoff and the actual
+flip. Reject a shorter lead that trades latency for missed deadlines.
+The timing sources and raw records are in
+`.nucleus/wayland-reference/paired-4090-1/selection.tar.gz`
+(SHA-256 `3a495ed822258684a3a4461527d1aa2a90ebf81c54402640963a79fb08ac8e62`).
+
 ### Decisions and evidence
 
 Keep the safe worker snapshot. For sparse updates, measure whether
