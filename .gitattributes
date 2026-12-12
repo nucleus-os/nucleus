@@ -1,0 +1,12 @@
+# Vendored Khronos headers
+swift-vulkan/Sources/VulkanC/vulkan/** linguist-vendored
+
+# Generated bindings and test vectors owned by Collider
+swift-vulkan/Sources/Vulkan/Vulkan.swift linguist-generated
+swift-wayland/Sources/WaylandServerC/** linguist-generated
+swift-wayland/Sources/WaylandClientC/** linguist-generated
+swift-wayland/protocol-runtime/Sources/WaylandProtocolsC/** linguist-generated
+swift-wayland/protocol-runtime/Sources/WaylandProtocolTypes/Generated/** linguist-generated
+swift-wayland/Sources/WaylandServerDispatch/Generated/** linguist-generated
+swift-wayland/Sources/WaylandClientDispatch/Generated/** linguist-generated
+swift-wayland/Tests/WaylandWireTests/Generated/** linguist-generated
