@@ -390,7 +390,10 @@ The compositor's contracts to clients:
 - Presentation feedback is exact to content: it reports the presentation of
   the commit a frame sampled, with the flip's time, sequence, refresh (zero
   under variable refresh), and kind flags including zero-copy, and is
-  discarded for a commit no frame showed.
+  discarded for a commit no frame showed. A composed frame takes the client
+  surface IDs in the frame plan, including SHM and already-ready DMA-BUFs.
+  Only the subset with pending acquires supplies GPU waits and fence
+  diagnostics. A direct scanout carries the one scanned-out surface.
 
 ### GPU clocks
 

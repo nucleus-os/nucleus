@@ -49,6 +49,7 @@ extension RenderCore {
         clientCommitInstants.removeAll()
         presentedCommitsAwaitingRevisionAck.removeAll()
         pendingFrameTelemetry.removeAll()
+        lastFrameSampledSurfaceIDs.removeAll()
         lastFrameAcquiredSurfaceIDs.removeAll()
         outputAcquisitionCount = 0
         frameDriver = nil

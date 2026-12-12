@@ -56,12 +56,9 @@ Record intentional differences beside their executable cases.
 ## Phase 1 — Establish the independent baseline and fix current defects
 
 Use the [independent peer](../compositor/compositor-core/Tests/Support/WaylandTestSupport/WaylandWirePeer.swift) and the [benchmark driver](render-benchmarking.md#wayland-protocol-measurements).
-Keep its socketpair peer, raw byte builder and event parser independent of
-production code. Extend it to split writes at arbitrary bytes, transfer and
-inspect descriptors, withhold reads, half-close and observe EOF. Give every
-pump a finite turn bound. Capture ordered events, error target and code,
-owner callbacks, open descriptors and surviving peer progress. Compare
-variable serials and timestamps by their relationships.
+The peer drives both socketpairs and the separate KMS session. Its byte
+builder and event parser stay independent of production dispatch. Bound every
+pump. Compare variable serials and timestamps by their relationships.
 
 1. All 23 excluded fixtures now have running coverage. Collider includes
    the entire runtime suite in both the host and pinned libwayland lanes.
@@ -78,33 +75,27 @@ variable serials and timestamps by their relationships.
    | DataDevice, Gamma | Drag negotiation, selection transfer in `WaylandRuntimeReleaseTests.swift` and ramp application in `GammaControlTests.swift` |
    | Xwayland Atoms, Properties, XSettings | `XwaylandPropertyTests.swift` and `XwaylandSettingsTests.swift` |
 
-2. Record successful and failing transcripts for framing, object creation,
-   nullable arguments, destruction, version negotiation, registry visibility,
-   output withdrawal, SHM, descriptor transfer and disconnect. Exercise both
-   reference versions where supported. Preserve byte vectors for use after cutover.
-   With libwayland 1.26, EOF after any of the eleven incomplete prefixes of
-   a sync request leaves the connection open. The regression records this
-   as a known issue until Phase 6. Require closure at cutover.
-3. Reproduce identity reuse without depending on allocator luck. Replace
-   address-derived `WaylandClientID` with a process-unique monotonic value
-   assigned once on creation, including automatically accepted clients.
-   Refuse admission on exhaustion. Attach immutable sandbox identity before
-   any filter or request runs. Retire it exactly once after resource cleanup.
-   Audit PID lookup, opaque values, managed clients, Xwayland and all
-   client-keyed caches. Remove the orphaned disconnect path in
-   `SecurityContext.swift`.
-4. Reproduce a paused reader losing an ordinary burst. Set a measured finite
-   display buffer limit before accepting clients. Test recovery after a pause
-   and eventual isolation of a permanently blocked reader. In libwayland
-   1.26 the default queue and the maximum message are both 4,096 bytes.
-   Increasing the queue leaves the message ceiling intact.
-5. Reproduce a bind crossing output removal. Separate withdrawal from final
-   destruction in `OutputGlobalState` and global registration. Keep existing
-   resources valid and late binds inert. Call `wl_global_remove` and
-   retain inert registrations while clients present at withdrawal survive.
-   Reclaim on their last disconnect. Bound outstanding registrations and
-   test exhaustion with long-lived peers. Phase 4 refines reclamation to
-   individual registries without requiring newer distribution symbols.
+2. The connection suite preserves fragmented requests, callback reuse,
+   client isolation across 16 invalid requests, early descriptor delivery
+   and closure of unused rights at EOF or protocol error. The compositor
+   suite covers nullable state, output withdrawal, SHM and teardown. With
+   libwayland 1.26, EOF after any of the eleven incomplete prefixes of a sync
+   request leaves the connection open. Remove the known issue in Phase 6
+   and require closure.
+3. Each new connection receives a process-unique monotonic identity.
+   Sandbox cleanup follows resource teardown. Keep automatic acceptance,
+   PID lookup, managed clients, Xwayland and client-keyed caches in the
+   lifetime audit.
+4. The 32 KiB queue carries the tested 24 KiB burst and isolates a permanently
+   blocked peer. The libwayland message ceiling remains 4,096 bytes.
+5. Output withdrawal preserves existing resources and permits inert late
+   binds from previously eligible clients. Retirement follows their last
+   disconnect. The exhaustion case bounds history at 256 registrations per
+   client. Phase 4 narrows retention to individual registries.
+6. A composed frame now reports every client surface in its plan for
+   presentation feedback. The GPU wait list omitted SHM. The KMS regression
+   requires feedback on every commit and checks alternating colors through
+   screencopy. The offscreen client checks the presentation clock at 1.5×.
 
 Before changing dispatch, capture optimized Linux baselines for a sync
 round trip, create/destroy churn, mixed input and events, descriptor traffic,

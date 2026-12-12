@@ -454,7 +454,7 @@ extension DRMScanoutPresenter {
                 presentationSubmissionID,
                 sync.submissionSerial,
                 acceptedNs,
-                core.lastFrameAcquiredSurfaceIDs)
+                core.lastFrameSampledSurfaceIDs)
         } else {
             retainRenderSyncUntilGpuCompletion(
                 sync,

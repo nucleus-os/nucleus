@@ -182,7 +182,7 @@ internal import VulkanC
         submissions.append(
             Submission(
                 outputID: outputID, serial: core.lastSubmittedSerial,
-                sampledIOSurfaceIDs: core.lastFrameAcquiredSurfaceIDs))
+                sampledIOSurfaceIDs: core.lastFrameSampledSurfaceIDs))
         _ = renderer.takeAcquireFenceDiagnostics(for: core.lastFrameAcquiredSurfaceIDs)
         return true
     }

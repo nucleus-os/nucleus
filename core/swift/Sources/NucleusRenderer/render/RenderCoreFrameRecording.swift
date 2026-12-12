@@ -92,6 +92,7 @@ extension RenderCore {
     ) -> ([RecordedFrameCopy], [FrameCopyRegion]?)? {
         let renderStarted = telemetryClock.now
         lastFrameRenderStarted = renderStarted
+        lastFrameSampledSurfaceIDs.removeAll(keepingCapacity: true)
         lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)
         let outputID = planned.outputID
         guard let driver = frameDriver, planned.frameSerial == frameSerial else {
@@ -159,6 +160,7 @@ extension RenderCore {
             rollbackStagedShmUploads()
             driver.abandonSubmissionScope()
         }
+        lastFrameSampledSurfaceIDs = result.referencedSurfaceIDs
         lastFrameAcquiredSurfaceIDs = result.acquiredSurfaceIDs
         var telemetry = RenderFrameTelemetry()
         telemetry.generation = lastFrameTelemetry.generation &+ 1

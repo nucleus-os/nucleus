@@ -148,11 +148,8 @@ package struct WireMessage {
 }
 
 @MainActor
-package final class WaylandTestClient {
-    package let display: WaylandDisplay
-    private let testFd: Int32  // our end; the server end (sv[0]) is owned by wl_client
-    private var pendingEvents: [UInt8] = []
-    private var endpointClosed = false
+package final class WaylandTestClient: WaylandSocketPeer {
+    private let display: WaylandDisplay
 
     package convenience init?(display: WaylandDisplay) {
         self.init(display: display) { serverEndpoint in
@@ -177,7 +174,76 @@ package final class WaylandTestClient {
             return nil
         }
         self.display = display
-        self.testFd = sv[1]
+        super.init(adopting: sv[1])
+    }
+
+    /// Dispatch the server's event loop until `done` holds or `maxIters` is hit.
+    package func pump(_ maxIters: Int = 32, until done: () -> Bool = { false }) {
+        for _ in 0..<maxIters {
+            display.dispatch()
+            if done() { break }
+        }
+    }
+
+    /// Descriptors can precede their event. Preserve their stream order
+    /// separately and let tests consume them according to the event schema.
+    package func receiveEvents() throws -> (messages: [WireMessage], rights: [OwnedTestFD]) {
+        display.flushClients()
+        return try readAvailable()
+    }
+
+    /// Destroy this client's server-side state now, while the caller still has
+    /// its graph. Closing the descriptor is what the server notices; the
+    /// dispatch is what makes it act on it.
+    package func destroy() {
+        closeEndpoint()
+        display.dispatch()
+    }
+
+}
+
+/// The client half of a socketpair or a connection to a separate test session.
+@MainActor
+package class WaylandSocketPeer {
+    private let testFd: Int32
+    private var pendingEvents: [UInt8] = []
+    private var endpointClosed = false
+
+    fileprivate init(adopting fd: Int32) { testFd = fd }
+
+    package convenience init(path: String) throws {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else {
+            throw WaylandWireError.systemCall("socket path", ENAMETOOLONG)
+        }
+        withUnsafeMutableBytes(of: &address.sun_path) { bytes in
+            for (index, byte) in path.utf8.enumerated() { unsafe bytes[index] = byte }
+        }
+        let fd = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue) | nonblock, 0)
+        guard fd >= 0 else { throw WaylandWireError.systemCall("socket", errno) }
+        let connected = withUnsafePointer(to: &address) {
+            unsafe $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                unsafe connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard connected == 0 else {
+            let failure = errno
+            close(fd)
+            throw WaylandWireError.systemCall("connect", failure)
+        }
+        self.init(adopting: fd)
+    }
+
+    /// Only for a server in another process. A closed socket must end a wait.
+    package func waitReadable(milliseconds: Int32) throws {
+        var state = pollfd(fd: testFd, events: Int16(POLLIN), revents: 0)
+        let result = unsafe poll(&state, 1, milliseconds)
+        guard result >= 0 else { throw WaylandWireError.systemCall("poll", errno) }
+        guard result != 0 else { throw WaylandWireError.systemCall("poll", ETIMEDOUT) }
+        guard state.revents & Int16(POLLIN) != 0 else {
+            throw WaylandWireError.systemCall("poll", ECONNRESET)
+        }
     }
 
     @discardableResult
@@ -220,22 +286,7 @@ package final class WaylandTestClient {
         guard code == 0 else { throw WaylandWireError.systemCall("sendmsg", code) }
     }
 
-    /// Dispatch the server's event loop until `done` holds or `maxIters` is hit.
-    package func pump(_ maxIters: Int = 32, until done: () -> Bool = { false }) {
-        for _ in 0..<maxIters {
-            display.dispatch()
-            if done() { break }
-        }
-    }
-
-    /// Descriptors can precede their event. Preserve their stream order
-    /// separately and let tests consume them according to the event schema.
-    package func receiveEvents() throws -> (messages: [WireMessage], rights: [OwnedTestFD]) {
-        display.flushClients()
-        return try readAvailable()
-    }
-
-    /// Drain the peer independently when the server flush belongs to the timed dispatch.
+    /// Drain bytes and rights without running any server code.
     package func readAvailable() throws -> (messages: [WireMessage], rights: [OwnedTestFD]) {
         var rights: [OwnedTestFD] = []
         var bytes = [UInt8](repeating: 0, count: 8192)
@@ -282,15 +333,7 @@ package final class WaylandTestClient {
         closeEndpoint()
     }
 
-    /// Destroy this client's server-side state now, while the caller still has
-    /// its graph. Closing the descriptor is what the server notices; the
-    /// dispatch is what makes it act on it.
-    package func destroy() {
-        closeEndpoint()
-        display.dispatch()
-    }
-
-    private func closeEndpoint() {
+    fileprivate func closeEndpoint() {
         guard !endpointClosed else { return }
         endpointClosed = true
         close(testFd)

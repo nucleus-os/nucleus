@@ -238,6 +238,85 @@ extension WaylandProtocolConformanceTests {
         #expect(survivor.drainEvents().map(\.objectId) == [2, 1])
     }
 
+    @Test func descriptorsCanPrecedeBothPoolRequests() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        defer { client.destroy() }
+        let globals = client.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_shm", 3, globals)
+        try bind(&setup, "wl_compositor", 4, globals)
+        setup.message(object: 4, opcode: 0) { $0.newId(5) }
+        var pools = WireBuilder()
+        let first = try appendShmBuffer(
+            &pools, shmId: 3, poolId: 6, bufId: 7,
+            width: 1, height: 1, stride: 4, format: 1)
+        let second = try appendShmBuffer(
+            &pools, shmId: 3, poolId: 8, bufId: 9,
+            width: 1, height: 1, stride: 4, format: 1)
+        for (memory, marker) in [(first, UInt8(23)), (second, UInt8(87))] {
+            var value = marker
+            let written = memory.withDescriptor { unsafe pwrite($0, &value, 1, 0) }
+            try #require(written == 1)
+        }
+        // A whole dispatch with rights but no fd arguments. Deliver both
+        // subsequent create_pool messages in separate byte fragments.
+        try client.send(setup, fds: first, second)
+        client.pump()
+        let target = try #require(surface(in: compositor, withWireObjectID: 5))
+        for byte in pools.bytes.indices {
+            try #require(client.sendFragment(pools.bytes[byte...byte]))
+            client.pump(1)
+        }
+        for (id, marker) in [(UInt32(7), UInt8(23)), (UInt32(9), UInt8(87))] {
+            var update = WireBuilder()
+            update.message(object: 5, opcode: 1) {
+                $0.object(id)
+                $0.int(0)
+                $0.int(0)
+            }
+            update.message(object: 5, opcode: 6) { _ in }
+            try #require(client.send(update))
+            client.pump()
+            let current = try #require(target.currentBuffer)
+            let bytes = try current.withShmBytes { _, bytes in bytes.copiedBytes() }
+            #expect(bytes == [marker, 0, 0, 0])
+        }
+        #expect(WireError.first(client.drainEvents()) == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func surplusDescriptorClosesOnDisconnect(protocolError: Bool) throws {
+        let display = try #require(WaylandDisplay())
+        let client = try #require(WaylandTestClient(display: display))
+        defer { client.destroy() }
+        var fds: [Int32] = [-1, -1]
+        try #require(unsafe pipe2(&fds, O_NONBLOCK | O_CLOEXEC) == 0)
+        let reader = OwnedTestFD(fds[0])
+        var sync = WireBuilder()
+        sync.message(object: 1, opcode: 0) { $0.newId(2) }
+        try client.send(sync, fds: OwnedTestFD(fds[1]))
+        client.pump()
+        #expect(client.drainEvents().map(\.objectId) == [2, 1])
+        var byte: UInt8 = 0
+        let pending = reader.withDescriptor { unsafe read($0, &byte, 1) }
+        let pendingError = errno
+        #expect(pending == -1 && pendingError == EAGAIN)
+        if protocolError {
+            var invalid = WireBuilder()
+            invalid.message(object: 1, opcode: 2) { _ in }
+            try #require(client.send(invalid))
+        } else {
+            try #require(client.finishSending())
+        }
+        client.pump()
+        #expect(client.serverClosedConnection())
+        let eof = reader.withDescriptor { unsafe read($0, &byte, 1) }
+        #expect(eof == 0)
+    }
+
     enum BadRequest: CaseIterable, Sendable {
         case zeroSender, unknownSender, unknownOpcode, missingID, duplicateID, gap, serverID
         case oversized, zeroVersion, futureVersion, wrongName, wrongInterface

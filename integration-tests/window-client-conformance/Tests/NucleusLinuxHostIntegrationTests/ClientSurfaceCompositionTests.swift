@@ -62,6 +62,14 @@ struct ClientSurfaceCompositionTests {
         }
         let preferred = try #require(scale)
         #expect(preferred == 1.5)
+        // SHM has no pending acquire fence. Its next sampled commit must
+        // still receive feedback from the offscreen presenter.
+        let presentation = try #require(client.connection.presentation)
+        let clock = NucleusSurfaceFrameClock(
+            surface: client.window.surface,
+            presentation: presentation,
+            now: { 0 })
+        clock.willPresent(aimingAt: nil)
         let pixelWidth = Int32((Double(logicalWidth) * preferred).rounded())
         let pixelHeight = Int32((Double(logicalHeight) * preferred).rounded())
         try client.present(
@@ -77,6 +85,8 @@ struct ClientSurfaceCompositionTests {
         }
         client.pump(fixture)
 
+        #expect(clock.grid.lastPresentation != nil)
+        #expect(clock.grid.refreshNanoseconds > 0)
         let window = try #require(
             fixture.desktop.server.windows.windows.first { $0.title == "shm-fractional" })
         // The window has settled, so it shows at its frame; its content is
