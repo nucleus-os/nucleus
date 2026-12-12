@@ -28,6 +28,19 @@ the Linux role's main job. A task's key names its toolchains by their
 declared versions, never by where it ran, so the same revision has the same
 keys on every runner and developer machine of a role.
 
+### Runner capability evidence
+
+Probe 47915667190 on the standard labels found an Apple Paravirtual
+device without Apple GPU family 7, 8 or 9. Linux could load vkms and
+run bubblewrap but lacked the render node for physical DRM tests. Repeat
+the probes before moving hardware work to a different runner. Use
+[hardware qualification](hosted-ci-plan.md) for the outstanding records.
+
+Select the declared Xcode from the hosted image. Reconsider supplying a
+separate toolchain only if image availability blocks a required compiler.
+Account for distribution permissions, contributor access, transfer cost,
+storage, integrity verification and compatibility with the runner OS.
+
 ## Events and trust
 
 `.github/workflows/ci.yml` runs for pushes to `main` and for pull requests.
@@ -78,6 +91,10 @@ sanitizer lane, and a lane is otherwise fetched as a pass record like any
 test. The workloads are declared in `internal/catalog` (`sanitized`): suites
 of test products, and the thread sanitizer's harness executables. Every
 report fails its lane and is fixed at its cause.
+
+Completed sweeps from 28379ca7 through c85f2d20 passed the three
+sanitizer jobs. At c85f2d20 each finished before the Linux test job.
+This observation applies to those workloads and runner assignments.
 
 ## Session testing
 

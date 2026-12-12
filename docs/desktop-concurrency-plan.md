@@ -254,7 +254,7 @@ requires an interaction decision. Repeat with a busy CRTC,
 a due full frame and no usable plane. Verify the earliest eligible update,
 no duplicate image or spurious feedback, and no extra scene misses. Measure
 input to cursor flip separately from visible movement on the
-[physical seat](compositor-followups.md). Test crossing mixed-scale outputs,
+[physical seat](compositor-hardware-qualification.md). Test crossing mixed-scale outputs,
 cursor capture and a lock between publication and commit.
 
 ## Phase 6 — Prove cancellation, revocation and shutdown
@@ -298,7 +298,7 @@ Keep the scenarios in Collider for repeated qualification after pixel,
 client, shell, driver or rendering changes.
 
 **Gate.** Pass every applicable service, timing, security and lifecycle
-assertion. Record physical observations through the [hardware procedure](compositor-followups.md).
+assertion. Record physical observations through the [hardware procedure](compositor-hardware-qualification.md).
 Move proven domain, scheduling, channel and shutdown rules into the
 [runtime architecture](nucleus-runtime-architecture.md), reconcile remaining
 plans, mark this plan complete and remove its entries from the active order.

@@ -195,4 +195,4 @@ and `set_cursor` authorization (`CursorRequestSerialTests`).
 
 The KMS import, the plane substitution, the cursor plane programming, the deferred-release timing,
 and VRR are validated only on real hardware with a real fullscreen client — see the
-[hardware qualification procedure](compositor-followups.md).
+[hardware qualification procedure](compositor-hardware-qualification.md).

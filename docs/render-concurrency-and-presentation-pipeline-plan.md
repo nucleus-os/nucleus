@@ -464,7 +464,7 @@ Configure Graphite's supported worker executor for pipeline compilation and
 other internal work. Move runtime-effect and pipeline precompilation off the
 deadline-critical recording path where Graphite's API permits it.
 Recheck the historical first-opaque-frame stall against the
-[completed precompilation work](graphite-pipeline-precompilation-plan.md).
+[pipeline warm-up contract](nucleus-runtime-architecture.md#gpu-pipelines).
 Separate a cold compiler miss from recording overhead before adding
 workers. If there is no material gain, record the evidence, retain the
 single recorder and proceed to Phase 9. Require no extra late frame at

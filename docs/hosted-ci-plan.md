@@ -1,267 +1,44 @@
-# Hosted CI Plan
+# Hosted CI hardware qualification
 
-Status: active. Phase 1 is complete. The
-[Collider Go rebuild](collider-go-rebuild-plan.md) supersedes Phases 2 through
-6: protected main already runs as hosted role jobs that publish attested
-products to GHCR, and that plan's gates carry these phases' gates. Phase 7 is
-complete: no owned machine holds builder state. Phase 8 lands as the
-rebuild's unchanged-sweep gate. Phase 9 follows the rebuild's cutover. The
-[Nucleus frameworks plan](nucleus-frameworks-plan.md) supersedes Phase 10:
-its explicit-module compiles carry compilation caching.
+Status: active. Phase 9 remains after the [Collider cutover](collider-go-rebuild-plan.md).
+The [CI architecture](ci-architecture.md) owns hosted execution, trust
+and lane assignment. Keep the phase numbers used by downstream gates.
 
 ## Invariant
 
-Every CI job runs on a GitHub-hosted runner. No machine the project owns
-runs an Actions runner, holds a builder account, or keeps state that a CI job
-depends on. Owned machines are development machines and the hardware for
-by-hand qualification.
+Bind physical observations to the exact verified products. Keep hardware
+qualification independent of hosted execution and release credentials.
 
-Collider has two build roles, and every task belongs to exactly one:
+## Phase 1 — Probe runner capabilities
 
-- **macOS arm64.** Host-native work: core's macOS tests, the Skia prebuilt
-  and XCFramework, the SDK documentation, and the SDK release. It runs no
-  containers, because hosted macOS runners have no nested virtualization.
-- **Linux x86_64.** Every Linux and Android task, built natively with the
-  pinned swift.org toolchain and the declared Ubuntu packages, each Linux
-  build in a network-less bubblewrap sandbox: the Linux runtime, the test and
-  sanitizer lanes, CEF's Linux distribution, Android with the image's
-  `linux-x86_64` NDK and swift.org's Android SDK, and, after the cutover, the
-  native packages and their qualification. No builder image exists, and
-  Collider runs no container: package qualification is a workflow matrix of
-  `container:` jobs in Debian, Fedora, and Arch images on `ubuntu-26.04`.
+Complete. Hosted probe 47915667190 established that the standard macOS
+runner's paravirtual Metal device lacks the required Apple GPU families.
+The Linux runner could load vkms but had no physical GPU render node.
+Repeat the capability probe before changing these assignments. Require
+a probe of any larger label before adopting it.
 
-The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md) adds a
-third role, **Windows x86_64**, built natively with the official Swift and
-MSVC toolchains on GitHub-hosted Windows runners, under the same product
-store and attestation rules.
+## Phases 2 through 6 — Hosted execution
 
-A role job plans and executes only its own role's tasks. It fetches every task
-the other role owns, and every task whose identity protected main has already
-produced.
+Superseded by the Collider rebuild. Its cross-role, hosted lane, cache and
+contributor gates own the remaining evidence.
 
-**The product store is the warm state.** Every cacheable task publishes its
-declared outputs as one product in GHCR, addressed by its task identity. A test
-task's product is its pass record. Each product carries a GitHub artifact
-attestation naming `.github/workflows/ci.yml` on `refs/heads/main`. Before a
-task executes, Collider looks up its identity, verifies the attestation, and
-imports the product, and a hit executes nothing. Only protected-main jobs
-write the store; everyone else reads it anonymously: the other jobs of the same
-run, later runs, every developer, and pull requests. No persistent workspace,
-incremental build tree, or machine store exists in CI. C and C++ compiler
-caches persist through the GitHub Actions cache, keyed by lane and toolchain,
-and make builds faster without deciding whether anything is current.
+## Phase 7 — Retire owned builder state
 
-Protected main runs on standard runners, which are free for this public
-repository; the organization's free plan offers no larger runners. Pull
-requests run on standard runners under the
-[contributor CI plan](contributor-ci-plan.md) and never receive protected
-main's product-store write access or attestation identity.
+Complete. The M2 account, group and service checks verified removal of
+dedicated builder state. Hardware qualification remains developer-run.
 
-What hosted runners cannot evidence is qualified by hand, from a development
-store against protected main's fetched products:
+## Phase 8 — Check unchanged sweeps
 
-- physical GPUs and DRM primary nodes, scanout, and vendor-specific driver
-  behaviour;
-- Metal, unless Phase 1 finds a usable device on hosted macOS;
-- benchmarks;
-- beta operating systems;
-- Windows GPU and interactive behaviour.
-
-Signing and publication run on hosted runners in protected environments.
-Publication of the SDK and npm packages already works that way. Release signing
-holds only constrained keys in environment secrets behind a required reviewer,
-and the release root key stays offline.
-
-**A sweep costs what its change requires.** A revision that changes nothing a
-task reads executes nothing, a revision that changes something executes exactly
-the tasks that read it, and a protected-main run adds only a small fixed cost to
-that work. No task re-executes to re-confirm a result its inputs already
-determine; a task runs every time only where it checks state no identity can
-name, and its declaration says which.
-
-**The runner image supplies the toolchain; `collider/roles.json` names it.**
-Both roles build with what GitHub's images install. The macOS role selects the
-Xcode the roles file declares from those the `xcode-27` image installs; the
-[research on supplying Xcode to hosted macOS runners](hosted-macos-pinned-xcode.md)
-records why no plan adopts a project-supplied one. The Linux role uses the
-`ubuntu-26.04` image's NDK, swift.org's pinned Swift toolchain, and the
-declared Ubuntu packages, installed from the archive. A task's key names the
-declared tools it reads, and a host whose tools differ keys its results by
-what it has and never publishes them. A declaration change after an image
-update invalidates exactly the tasks that read that tool. A developer on the
-declared environment fetches protected main's products, and one on another
-builds them locally under its own keys.
-
-## Why
-
-The self-hosted M2 was chosen when a cold build meant AOSP, Chromium, and a
-self-built Swift toolchain, and warm state on one large machine was the only
-affordable way to verify a revision. Those builds are gone. Placement
-independence makes task identities agree across machines, so finished products
-fetched by identity can carry warm state between runs that share no machine.
-
-The self-hosted model carries costs on every revision:
-
-- a host contract to maintain: the builder account, machine store, root
-  launcher, machine-wide lease, boot coordinator, watchdog, quarantine,
-  commissioning, and restart and recovery drills;
-- a second such host planned for Linux;
-- development builds that wait behind sweeps;
-- unattended execution on a personal desktop, which GitHub advises against for
-  public repositories.
-
-Hosted runners are discarded after every job, scale out per role, and keep
-nothing to recover.
-
-## Decisions and Their Costs
-
-- **Standard runners bound a cold sweep.** Protected main uses the standard
-  `ubuntu-26.04` and `xcode-27` labels, because the organization's plan has no
-  larger runners. A cold build of Skia, Hermes, and CEF must fit their disk and
-  the six-hour job limit; once the product store is warm a sweep builds only
-  what changed. Their 3 to 4 vCPUs put a broad cold sweep far
-  behind its critical path; larger runners would need a paid plan.
-- **No incremental build trees.** A task whose identity changed rebuilds its
-  whole output from fetched inputs, restoring only its compiler cache. Sweeps
-  that change widely depended source take longer than on the warm M2, whose
-  warm sweep took 7.5 minutes and whose broad incremental sweep took 24.6.
-- **No builder image and no target Swift SDK.** Linux builds run natively on
-  the runner's Ubuntu in a sandbox, so the 11 GB builder image, the 8.7 GB SDK
-  generations, the apt resolver, and the pinned package snapshot are deleted.
-  Products link against the Ubuntu 26.04 package versions the roles file
-  declares. A Linux developer whose packages differ builds their own products
-  under their own keys.
-- **The Mac runs no containers.** Android moves to the Linux role, and the
-  Apple-container backend and the case-sensitive volume it required are
-  deleted. A Mac developer builds Linux or Android on
-  a Linux machine, or fetches the products.
-- **Hardware evidence leaves per-commit CI** and is qualified by hand.
-- **GitHub's macOS limits apply.** The declared Xcode must be one GitHub's
-  images install, and an organization on the Team plan runs at most 5 macOS jobs at
-  once.
-
-## Current State
-
-The [Collider Go rebuild](collider-go-rebuild-plan.md) carries this plan's
-build and store model. `.github/workflows/ci.yml` plans each run with
-`collider ci jobs` and runs only the role jobs with work, all at once, each
-awaiting the others' products; [CI architecture](ci-architecture.md) defines
-them. Every product is an OCI artifact in
-`ghcr.io/nucleus-os/products`, tagged with its task key, attested by `ci.yml`
-on `refs/heads/main`, and verified offline before use. No repository runner
-is registered.
-
-What this plan's phases 2 through 6 specified for the former Swift Collider
-is replaced, not ported: the Linux role builds in bubblewrap with the declared packages;
-host Swift work and tests are keyed by the sources they compile; nothing is
-forced to run every time; products are fetched by key; Android and every
-Linux task left the macOS role; and the container backend, the target Swift
-SDK, and the native-builder image are gone. Their gates
-are the rebuild's Phases 3 through 5 and its cutover. No owned machine holds a
-builder account, launcher, sudoers entry, or machine store, and the
-organization has no self-hosted runner group.
-
-## Phase 1: Probe the Hosted Runners
-
-A probe workflow runs on each candidate label and records:
-
-- free disk on `/` and any temporary volume;
-- whether `/dev/kvm` opens on `ubuntu-26.04`;
-- whether `vkms` loads on the hosted kernel, directly or from
-  `linux-modules-extra`, and whether a KVM guest booting protected main's
-  kernel configuration exposes `vkms` render and primary nodes;
-- whether bubblewrap creates its user, mount, and network namespaces under
-  the image's AppArmor policy, and binds the canonical paths;
-- the time to install the declared Ubuntu packages, and the NDK revisions the
-  image installs;
-- whether `MTLCreateSystemDefaultDevice()` returns a device that
-  `NucleusRendererMetalTests` accept, on `xcode-27` and `xcode-27-xlarge`;
-- the Xcode builds the `xcode-27` image installs.
-
-These facts assign the runner sizes and placements: which macOS label the role
-uses, where `gpu-drm` runs, and whether the Metal lanes run hosted or by hand.
-They do not decide whether the move happens.
-
-Gate: every item and the resulting assignment are recorded here.
-
-Status: the standard labels are recorded; the larger labels wait for their
-runner groups. `.github/workflows/hosted-runner-probe.yml` run 47915667190
-recorded:
-
-- **`ubuntu-26.04`:** Ubuntu 26.04.1 on kernel `7.0.0-1020-azure`, 4 vCPUs,
-  16 GB of memory, and 87 GB free on `/`. Swift 6.4.3, Ubuntu Clang 21.1.8, GCC
-  15.2, CMake 4.5.1, and Ninja 1.13.2 are installed; Meson is not. NDKs
-  27.3, 29.0, and 30.0.16248370 (r30) are installed.
-- **KVM:** `/dev/kvm` exists, owned by the `kvm` group, and the runner account
-  cannot open it until setup grants access.
-- **vkms:** `modprobe vkms` succeeds on the hosted kernel and adds a primary
-  node, `/dev/dri/card0`, readable only by root. No KVM guest is needed.
-- **bubblewrap:** with `kernel.apparmor_restrict_unprivileged_userns = 1`,
-  bubblewrap 0.11.1 builds a sandbox from read-only `/usr`, `/etc`, and `/opt`
-  with a writable bind at `/nucleus/cache`; writes elsewhere fail and DNS
-  resolution fails.
-- **Declared packages:** the native builder's request, without its `:amd64`
-  entries, installs in 202 seconds, Meson and `llvm-22-dev` included.
-- **Podman:** 5.7.0 runs an offline container with a bind mount.
-- **`xcode-27`:** an M1 virtual machine with 3 vCPUs, 7 GB of memory, and 45 GB
-  free on the data volume. Xcodes 27.0, 27.1, and 27.2 are installed, with 27.1
-  (`27A9275`, Swift 6.4) the default; CI selects 27.2 through
-  `DEVELOPER_DIR` in macOS jobs only, since swift-build reads it on Linux too.
-  The Metal toolchain is present.
-  Hypervisor support is off.
-- **Metal on `xcode-27`:** `MTLCreateSystemDefaultDevice()` returns the Apple
-  Paravirtual device, which supports none of the Apple 7, 8, or 9 GPU families.
-
-Assignments from these facts:
-
-- Suites that need an Apple GPU family form the `apple-gpu` lane: the
-  engine's Metal 4 suites and the render core's Metal GPU, which requires
-  Apple 7. It runs by hand on the maintainer's Mac unless a larger macOS
-  label exposes a real Apple GPU family. The other Metal suites (Skia
-  Graphite, whose Metal backend accepts any family through `Mac2`, and the
-  shader library) run hosted on the Paravirtual device.
-- `gpu-drm` runs on hardware, not hosted. `vkms` loads on the hosted kernel
-  but adds only a display-only primary node, and lavapipe is no DRM device:
-  the first hosted run found no physical device satisfying the lane's Vulkan
-  contract on it. The lane needs a GPU's render node.
-- Linux builds use the Clang and LLVM tools `collider/roles.json` declares,
-  installed from the Ubuntu archive.
-
-## Phases 2 through 6: superseded
-
-The [Collider Go rebuild](collider-go-rebuild-plan.md) delivers native Linux
-builds, identity for host Swift work and tests, the retirement of forced
-tasks, product fetch by task identity, and hosted protected-main role jobs.
-Its phase gates replace these phases' gates.
-
-## Phase 7: Retire the Owned Machine's Builder State
-
-Status: complete. The M2 holds no `nucleus-builder` account, no
-`nucleus-builder` or `nucleus-build-state` group, no
-`com.nucleus.builder-boot-coordinator` launch daemon or the runner and
-watchdog it started, no sudoers entry, and no `/Library/Nucleus` directory
-with its builder, machine store, and Actions runner. The organization's
-`nucleus` runner group is deleted, and no repository code provisions builder
-state.
-
-Gate evidence: on the M2, `dscl . -list /Users`, `dscl . -list /Groups`,
-`launchctl print system`, and `/etc/sudoers.d` name nothing of the builder,
-and `/Library/Nucleus` is absent; the GitHub API lists `Default` as the
-organization's only runner group, with no self-hosted runner registered on
-the organization or the repository.
-
-## Phase 8: superseded
-
-The rebuild's cutover gate requires an unchanged protected-main sweep in
-under five minutes and records each job's fixed cost.
+Superseded by Collider Phase 8. Its unchanged and leaf-change sweeps remain
+required. Framework caching belongs to the [frameworks plan](nucleus-frameworks-plan.md).
 
 ## Phase 9: Qualify Hardware by Hand
 
 Every lane declares the hardware it needs: a physical GPU, a DRM primary node,
-Metal where Phase 1 found none hosted, or a benchmark host. `collider test`
+a physical Apple GPU family absent from the hosted probe, or a benchmark host. `collider test`
 runs such a lane on a development machine against a protected-main revision's
-fetched products and records a qualification bound to their digests. Go
-Collider runs the lanes today; the hardware declaration and the qualification
+fetched products and records a qualification bound to their digests. Collider
+runs the lanes today; the hardware declaration and the qualification
 record land with this phase. Linux
 product delivery and Windows delivery consume these records when they resume.
 

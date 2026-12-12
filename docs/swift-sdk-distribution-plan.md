@@ -1,7 +1,10 @@
 # Swift SDK distribution plan
 
-Status: active. Phase 6 completes with the next published version, and
-Phase 7 is in progress.
+Status: active. Phases 1 through 5 established the original SDK. Phase 6
+needs another published version and Phase 7 is underway. Publication is
+paused until [frameworks Phase 7](nucleus-frameworks-plan.md). That plan
+owns the ABI and binary packaging transition. This plan owns generated
+SwiftPM consumption, published documentation and Linux qualification.
 
 ## Invariant
 
@@ -16,11 +19,10 @@ on the command line.
   was generated from.
 - Its manifest declares only the public products. It carries no
   `unsafeFlags`, so SwiftPM accepts it as a version-pinned remote dependency.
-- Swift and first-party C++ bridge code ship as source and compile in the
-  consumer's build. Native libraries (Skia and its dependencies) ship as binary
-  targets downloaded by URL and checksum from the SDK repository's GitHub
-  Release assets, one release per binary checksum: an XCFramework on macOS,
-  static-library artifact bundles on Linux.
+- The first SDK delivered Swift sources and native binary dependencies.
+  At the next publication macOS consumes verified XCFrameworks and Linux
+  consumes sources plus native artifact bundles. Verify every downloaded
+  asset by digest before making its version available.
 
 ## Decisions
 
@@ -35,9 +37,6 @@ on the command line.
   Swift registry. If signed releases become a requirement, a self-hosted
   Forgejo or a managed Cloudsmith registry replaces the generated repository;
   only the publication step changes.
-- **Source Swift, binary native code.** Binary Swift modules are excluded:
-  library evolution with C++ interoperability and `package` access does not
-  produce a usable interface.
 - **Product scope.** `Nucleus` and `NucleusFoundation` on macOS first.
   `NucleusDesktop` and the Linux products join in Phase 7.
   `NucleusNitroUI` and `NitroModules` join on both platforms through
@@ -53,139 +52,45 @@ on the command line.
 
 ## Phase 1 — Express the public closure without unsafe flags
 
-Status: complete. The macOS closure of `Nucleus` and `NucleusFoundation`
-states Skia's definitions with `.define`, C++20 as the package's
-`cxxLanguageStandard`, and Skia's headers as system header search paths, and
-its diagnostics use typed warning settings. The `macos-arm64`, Linux, and
-Android lanes pass in protected-main verification of `6b3a6d4b` and
-`12f31781`.
-
-The source of every target in the macOS closure of `Nucleus` and
-`NucleusFoundation` builds from settings a generated manifest can state.
-
-- Skia's compile definitions become `.define` settings, with `SK_METAL` on
-  Apple platforms and `SK_VULKAN` elsewhere.
-- C++20 becomes the package's `cxxLanguageStandard`. Swift, C, and C++
-  diagnostics use SwiftPM's typed warning settings.
-- Skia's headers reach the bridge targets through `.headerSearchPath` settings
-  into `core/third-party/skia`, replacing the `-isystem` flags Collider passes.
-- The only remaining unsafe settings in that closure are the Skia link
-  libraries and their search path, which the generated manifest replaces with
-  the binary target.
-
-Gate: the `macos-arm64` lane and the Linux lanes pass on the changed manifest.
+Complete. The macOS application and Foundation closure passed manifest
+checks without unsafe flags. Keep the generated manifest acceptable as
+a versioned remote dependency.
 
 ## Phase 2 — Export the macOS SDK
 
-Status: complete. `sdk.export.macos-arm64` writes the merged
-`libNucleusSkia.a`, `NucleusSkia.xcframework`, its zip and SwiftPM checksum,
-and a `nucleus-sdk.git` snapshot into the build store, tagged with a version
-derived from its contents.
-`collider test sdk` passes.
-
-A Collider task, `sdk.export.macos-arm64`, writes the SDK into the build store
-from the macOS native SDK and the checkout.
-
-- **XCFramework.** The render SDK's static archives merge into one archive
-  (`libtool -static`) and become `NucleusSkia.xcframework` with the headers the
-  bridges need: the transitive include closure of the bridge sources, taken
-  from the compiler's dependency output. The task zips it and records the
-  SwiftPM checksum.
-- **Source tree.** The sources of every target in the products' closure are
-  copied under the generated package's `Sources/`, with a generated
-  `Package.swift` declaring those targets, the two products, and
-  `NucleusSkia` as a binary target at the in-tree XCFramework path.
-- **Repository snapshot.** The tree is committed to a bare git repository in
-  the build store, so consumers resolve it exactly as they resolve the
-  published repository. Its version is `0.9999.<n>`, with `n` taken from the
-  commit's tree, written beside it as `version`. The minor is above every
-  published version, so a `from:` requirement written against any published
-  version accepts a local export, and the patch changes whenever the contents
-  do, so SwiftPM never sees one version with two contents. After a new
-  export, `swift package update` picks it up.
-
-Gate: Collider host tests cover the closure computation and manifest
-generation; `collider build sdk` produces the zip, checksum, and repository
-snapshot.
+Complete. Collider produced the platform manifest, source closure and
+native asset. Preserve local snapshots as isolated SwiftPM repositories
+with distinct identities for changed contents.
 
 ## Phase 3 — Consume the export as a third party
 
-Status: complete. `sdk.consumer.macos-arm64` resolves the consumer against
-the snapshot through a SwiftPM mirror, builds it, and runs `EngineConsumer`;
-that passes in protected-main verification. The user ran the consumer app on
-the Mac and its window showed the producer's blue Metal 4 frame through
-`ExternalImageView`.
-
-`integration-tests/sdk-consumer` is a package whose manifest depends on
-`https://github.com/nucleus-os/nucleus-sdk` by exact version, and nothing else
-from Nucleus.
-
-- The `macos-arm64` lane maps that URL to the Phase 2 snapshot with a SwiftPM
-  mirror, so resolution applies SwiftPM's remote-dependency rules: no
-  `unsafeFlags`, products only, no `package` declarations.
-- Its app is an `App` whose window shows an `ExternalImageView` fed by a Metal
-  4 producer on `metalDevice`. Its `EngineConsumer` executable loads the
-  engine's shader library, which SwiftPM compiles from the SDK's Metal sources
-  in the consumer's own build.
-
-Gate: the lane resolves, builds, and tests the consumer against the export.
-This replaces Phase 6 of the macOS Metal app host plan.
+Complete. The external consumer resolved through a local mirror and ran
+on protected main. On hardware its window displayed the Metal 4 producer
+frame through ExternalImageView.
 
 ## Phase 4 — Move Homo Infinitus onto the SDK
 
-Status: complete. SwiftPM resolved the game's exact SDK URL dependency through
-a machine-local mirror to the exported `0.1.0` snapshot at
-`8536fcd5e4f6e7c8e74e2b8ed43bdd78b526a812`. The game imports the public
-`Nucleus` and `NucleusFoundation` products, and
-`swift build --product Cutaway` with an isolated scratch directory linked
-the arm64 executable. Interactive presentation remains in the game's
-Cutaway qualification.
-
-The game repository's manifest depends on the SDK by its published URL and
-exact version. Until the first publication, its developer maps the URL to the
-local export with a mirror. The Cutaway app shell (Phase 10 of the game's
-Cutaway plan) builds on this dependency.
-
-Gate: the game's `swift build` resolves Nucleus through the URL alone, with no
-path in its committed sources.
+Complete. An isolated build linked Cutaway against snapshot 8536fcd5
+using the exact SDK URL through a local mirror. Keep consumer checkout
+paths out of published manifests.
 
 ## Phase 5 — Publish from protected main
 
-Status: complete. Protected-main run 47703404228 verified `a8dce04b` and its
-`publish-sdk` job published `nucleus-os/nucleus-sdk` `0.1.0` with the Skia
-release `nucleus-skia-970d2a0ed873d177`. The release bundle is
-`sdk.release`: the generated tree with a manifest naming Skia by URL and
-checksum, the Skia archives, and `release.json`. `collider verify all`
-builds it, documentation included, so a release that fails to assemble fails
-the sweep; `collider package sdk --output` then copies it out of the build
-store and `tools/publish-nucleus-sdk.py` publishes it. The publisher is the GitHub App
-`nucleus-sdk-publish`, installed only on `nucleus-os/nucleus-sdk` with
-contents write: its client ID is the repository variable
-`NUCLEUS_SDK_PUBLISHER_CLIENT_ID`, whose absence skips assembly and
-publication, and its private key is the `nucleus-sdk` environment's secret
-`NUCLEUS_SDK_PUBLISHER_PRIVATE_KEY`. The repository's selected-actions
-allowlist gained `actions/download-artifact` and
-`actions/create-github-app-token` at the commits the workflow pins, a settings
-change outside the tree. The consumer test resolves with its own SwiftPM
-security and cache directories, because every local snapshot reuses one
-version tag. Gate evidence: with SwiftPM configuration, security, and cache
-directories of their own and no mirror, the consumer fixture resolved `0.1.0`
-from GitHub, built, and `EngineConsumer` loaded 39 shader functions, and a
-fresh clone of Homo Infinitus built every product and passed its 62 tests.
+Complete for the first SDK. Run 47703404228 published 0.1.0 from
+a8dce04b. Isolated consumers resolved the tag without a mirror, loaded
+39 shader functions and passed the downstream suite of 62 tests. The
+[GPU split](nucleus-engine-product-boundary-plan.md) replaces that
+shader consumer before the next public ABI baseline.
 
-Protected-main CI publishes each verified revision whose generated tree
-differs from the latest published version.
+### Publication contract on resumption
 
 - The generated tree is pushed to `nucleus-os/nucleus-sdk` as one commit on
   `main` and an annotated tag `0.N.0` naming the monorepo revision, where `N`
   is one more than the highest published. Until 1.0 every release may break
   source compatibility. A tree identical to the latest version's publishes
   nothing.
-- Skia is published once per XCFramework checksum, as the GitHub Release
-  `nucleus-skia-<first 16 hex digits>` of the SDK repository, and every
-  version built from the same Skia names that one asset. The published
-  manifest's binary target names the asset URL and the Phase 2 checksum; the
-  in-tree XCFramework path appears only in local snapshots.
+- Publish binary assets once per checksum. Generated remote targets use
+  the verified asset URL and checksum. Local paths stay in snapshots.
 - The version tag is pushed last, after the asset is downloaded through its
   public URL and its checksum matches, so no tag names an unreachable binary.
 - Only the revision at main's tip publishes, whether a push or a dispatch
@@ -208,8 +113,9 @@ differs from the latest published version.
   `Package.resolved`; moving a pin is a samples commit, so the check only reads
   that repository.
 
-Gate: on a machine with no Nucleus checkout and no mirror, the Phase 3 consumer
-and Homo Infinitus resolve and build against the published tag.
+Verify staged and published consumers with independent SwiftPM cache,
+security and configuration directories. The published check must work
+without a checkout or mirror.
 
 ## Phase 6 — Publish the SDK documentation
 
@@ -228,7 +134,7 @@ site root redirecting to the newest version.
   themselves contribute only the landing page.
 - **Docs are built the way a game sees the SDK.** The SDK builds cleanly only
   as a dependency, so `sdk.docs.macos-arm64` builds a host package that
-  depends on all three products from the local snapshot, with the compiler
+  depends on the supported macOS products from the local snapshot, with the compiler
   emitting public symbol graphs for every module. Nothing in the generated
   manifest changes: there is no documentation plugin dependency for games to
   inherit.
@@ -286,11 +192,10 @@ toolchain and plain `swift build`, from the same package identity and
 repository as macOS.
 
 - **Slices.** Each platform's SDK is a slice its own role produces and tests
-  without the other: `sdk.slice.macos` and `sdk.slice.linux` each hold the
-  source closure that platform's SwiftPM reaches, its manifest section, and
-  its native binary. The section is that platform's resolved closure with
-  every condition already applied, so it names only the targets the platform
-  builds. A consumer test and a release check read only their own slice.
+  without the other. Each slice supplies a resolved manifest section and the
+  payload for its own platform. The macOS section names binary frameworks.
+  Linux includes its Swift source closure and native binary dependencies.
+  Verify each slice in its own role before joining them.
 - **Manifest.** `sdk.release` joins the slices: one `Package.swift` whose
   `#if os(macOS)` and `#elseif os(Linux)` sections are the slices' sections,
   so each platform evaluates only its own targets and downloads only its own
@@ -330,7 +235,8 @@ repository as macOS.
   x86_64 runners, with the pinned official toolchain
   that `tools/install-swift-toolchain-linux.sh` installs. A sample's
   `platforms` file limits where it builds; `cutaway` is macOS-only until its
-  renderer runs on the engine's Vulkan backend.
+  renderer runs on the public GPU Vulkan backend. This limits the sample
+  matrix only. Linux SDK qualification proceeds with the Linux consumer.
 
 Gate: the consumer builds on Linux against its slice, and after the next
 publication the Linux samples check passes against the published tag.

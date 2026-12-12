@@ -1,6 +1,6 @@
 # Android render stack plan
 
-**Status: active.**
+Status: active.
 
 **Invariant: Android uses the same retained Nucleus render core and Vulkan Graphite backend as every other platform. Android owns only lifecycle, input, `ANativeWindow`, swapchain presentation, and Choreographer integration.**
 

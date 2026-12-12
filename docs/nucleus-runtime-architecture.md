@@ -6,8 +6,8 @@ This document is a current architecture reference, not an implementation diary.
 
 - Nucleus supports exactly two desktop platforms: macOS 27 or newer on Apple
   silicon, and Linux on x86_64: systemd distributions with glibc 2.43 or newer,
-  with Ubuntu 26.04 LTS as the baseline the build links against, packaged for
-  APT, DNF, and pacman. Android supports arm64. Windows 11 on x86_64 is planned
+  with Ubuntu 26.04 LTS as the link baseline. Public APT, DNF and pacman
+  delivery remains [deferred](linux-package-distribution-and-update-plan.md). Android supports arm64. Windows 11 on x86_64 is planned
   and deferred by the
   [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md), built
   natively on Windows. Intel Macs and Linux and Windows on arm64 are not supported
@@ -126,6 +126,12 @@ Third-party source lives in submodules the monorepo root manages; first-party pa
 Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
 
 ### Swift and C++ boundary
+
+Prefer scoped typed buffers and lifetime-checked spans where the pinned
+toolchain and imported API support them. Verify generated boundaries
+on the target compiler. An acknowledged unsafe operation still needs an
+ownership and bounds argument. Use the [memory safety plan](desktop-memory-safety-plan.md)
+for verification across callbacks and foreign code.
 
 A Swift module that reaches C++ declares C++ interoperability (`Cxx`) and compiles with `-cxx-interoperability-mode=default`. First-party C and C++ shims are C modules with module maps that Collider compiles with `clang`, and C++ libraries (Skia Graphite) are reached through C++ interop. Keeping C++ types out of Swift domain models is held by review rather than by the module graph: the boundary carries opaque handles, scalars, and value structs of those.
 
@@ -315,6 +321,13 @@ No frame waits on a GPU pipeline compile:
 - **Counted.** The context counts each compile a frame waited on and the
   renderer logs its label; the compositor reports the count with each
   presentation in `nucleus msg frames`.
+
+Historical warm-up measurements on the RTX 4070 Ti recorded 124 pipelines
+in about 1.1 seconds with a cold driver cache and no subsequent compositor
+or shell compilation in the kitty tiling scenario. The renderer test
+limited the warm set to 256. On an RTX 4090 a second core loaded the
+2,019,869-byte persisted cache and warm-up fell from 0.34 to 0.15 seconds.
+Recheck these observations when the draw vocabulary or driver changes.
 
 ### Presentation clocks
 
@@ -764,6 +777,11 @@ tracefs's `trace_marker`, and `traced_perf` from Perfetto's pinned release.
 Agent-runnable verification uses the installed `collider` command, whose
 workspace launcher derives the host environment and refreshes its release
 executable when the active checkout's Git/toolchain source fingerprint changes.
+The lifetime suites exercised teardown with outstanding work. The
+recorded runs did not establish disposal after actual device loss or
+a complete seat shutdown without a shell host outliving its run. Keep
+these separate from simulated failures.
+
 Hardware qualification, device
 installation, compositor launch, and interactive sessions remain explicit
 user-run handoffs. Two color checks have not run: a Nucleus

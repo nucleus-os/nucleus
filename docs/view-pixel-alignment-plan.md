@@ -265,4 +265,4 @@ Repeat with [late interaction sampling](render-concurrency-and-presentation-pipe
 where qualified. Align once at rest and verify capture, presented geometry
 and pointer targeting refer to the same displayed revision. Run
 the GPU pixel suite and KMS transitions, then register physical cursor and
-scanout observations with [hardware qualification](compositor-followups.md).
+scanout observations with [hardware qualification](compositor-hardware-qualification.md).

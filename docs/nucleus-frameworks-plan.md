@@ -131,154 +131,42 @@ for testing, since tests and the sanitizer workloads import their modules
 
 ## Phase 1 — Build frameworks with Collider
 
-Collider gains the framework declaration, the compile, link, and test tasks,
-and the product above, and builds the Foundation frameworks (`NucleusTypes`,
-`NucleusSynchronization`, `NucleusDiagnostics`, `NucleusAppHostProtocols`,
-`NucleusFoundation`) and their tests through them in every configuration on
-both roles. A compile task runs `swiftc` with library evolution,
-`-package-name Nucleus`, Nucleus's language settings, and the
-imported frameworks' modules on its search path, and emits the module's
-interfaces and binary module; its key reads the imported frameworks'
-interface digests. A link task links the shared library against the imported
-frameworks' libraries, keyed by their implementations. A test framework
-compiles its tests against its framework's testable build, links a runner
-with Swift Testing's entry point, and runs it in the existing test lanes.
-
-Gate: Foundation's tests pass through Collider in every configuration on both
-roles; an edit to a function body in `NucleusFoundation` changes its
-implementation key, leaves its interface digest unchanged, recompiles no
-other framework, and reruns every test that links it; an edit to its public
-interface recompiles its clients.
-
-Achieved on macOS: adding a public function to `NucleusFoundation`
-recompiles it and its client `NucleusRenderModel`.
+Complete on both roles. Foundation compiles under Collider. A public
+Foundation edit recompiled its render-model client on macOS. Preserve
+the body versus interface invalidation checks in the
+[module dependency plan](module-dependency-plan.md).
 
 ## Phase 2 — Declare all of Nucleus and remove its SwiftPM build
 
-Every Nucleus module builds through Collider's declarations: C and C++
-modules with their module maps and flags, the Skia bridge's C++
-interoperability, system libraries found through pkg-config on Linux, the
-third-party frameworks, swift-java's generated JNI sources, the engine's
-shader resources, executables, benchmarks, and sanitizer harnesses. Every test
-lane, the sanitizer lanes, the development runtime, and the
-Android library run from those frameworks, and the development runtime
-installs them as shared libraries under its prefix. The SDK's source slices
-and the consumer fixtures read a `Package.swift` Collider generates from the
-declarations. The root `Package.swift` and `Package.resolved`, the manifest
-export tasks, and every SwiftPM invocation of Nucleus's own build are
-deleted, along with the hosted CI build-tree cache, since no job compiles a
-framework it did not change. The release benchmarks' last results before this
-phase are recorded as its baseline.
-
-Building every module under library evolution surfaces what SwiftPM's build
-let pass: a file that uses a re-exported type alias imports the alias's
-module, a `public` or `package` import is narrowed to its use, scoped
-imports leave public and package declarations, and a public struct whose
-`@inlinable` initializer assigns its stored properties is `@frozen`, which
-Phase 6 reviews. Implementation modules' interfaces are keys only and are
-not verified, since the compiler does not yet reload every interface it
-prints: C++ types print as `__ObjC` members and an isolated `deinit` loses
-its isolation.
-
-Gate: protected main's full sweep passes through Collider's frameworks;
-the SDK release and its consumers pass as before; the development runtime
-starts a session from installed frameworks; an upward import fails with the
-two frameworks named; and an edit to a Wayland protocol's generated binding
-recompiles only the Wayland framework and the frameworks whose interface it
-changes.
-
-Gate evidence: `collider run` and `collider run --profile` start the
-development session from its installed frameworks on an Ubuntu x86_64
-workstation's free VT, and the seat tier's lane starts the same runtime from
-a VT login.
-
-Collider reads each Swift source's imports before compiling it and fails on
-a declared module the declaration does not reach on any platform, naming
-both modules; a test holds every first-party source to its declaration.
-Achieved on macOS: `internal import NucleusUI` in `NucleusTypes` fails with
-"NucleusTypes imports NucleusUI, which is above it: NucleusUI depends on
-NucleusTypes".
-
-The window-client integration tests' unowned-reference trap is fixed: the
-router's deinit destroyed the remaining clients after the graph their
-resources reach was released. The Wayland runtime now disconnects them
-while the graph is alive. On an Ubuntu 26.10 developer machine the trap
-reproduced in every run before the fix; after it, the pasteboard, input
-integration, compositor Wayland runtime, and
-`sanitize.undefined.shell-wire-boundaries` lanes pass, and ten consecutive
-pasteboard runs pass.
-
-On the same machine, a comment inside a function body of
-`WaylandClientDispatch`'s generated `XdgToplevel.swift` recompiled only
-`WaylandClientDispatch` when `NucleusWindowClientHost` was built. A new
-`package` method in the same file also recompiled the frameworks that import
-it on the way to the host: `WaylandClient`, `NucleusWindowClientWayland`,
-`NucleusWindowClientRender`, and `NucleusWindowClientHost`.
+Complete. Collider owns the framework graph. The installed development
+runtime started from an Ubuntu VT with normal and profiled launch and
+through the seat lane. Source imports outside the declared closure fail.
+A body-only edit in WaylandClientDispatch rebuilt only that module.
+A package interface edit rebuilt its dependent window-client frameworks.
+Retain the last pre-migration release benchmark results as the Phase 6
+comparison baseline. The [current graph rules](collider-architecture.md#frameworks) describe
+the check that precedes per-target direct import enforcement.
 
 ## Phase 3 — Draw the public boundary
 
-Collider declares the public frameworks and verifies each one's interface on
-every build, failing a public interface that imports an implementation
-module and naming both. Every `public` declaration in a public framework
-that exposes an implementation module's type, and every `public import` or
-`@_exported import` of one, moves: the type becomes public API in the public
-framework that owns its concept, or the declaration stops being public. No
-public declaration mentions a C++ type. First-party clients (the compositor,
-shell, engine tools, and tests) keep importing the implementation modules
-they use, as `package` clients. The SDK skill and the public API's
-documentation follow any moved declaration.
-
-Every public subclass of a class with an isolated `deinit` declares its own
-`isolated deinit`, because Swift 6.4 prints an inherited one as nonisolated
-and the interface then fails verification.
-
-Gate: every public interface verifies on both roles and imports only public
-frameworks and the system; a deliberately added `public` use of an
-implementation type fails the build with both modules named; the public
-source clients (`PublicSourceContractTests`, compiled outside the `Nucleus`
-package) and the SDK's consumer fixtures build against the public frameworks
-alone; and every C and C++ entry point a public framework reaches keeps C
-linkage names, contains C++ exceptions with `noexcept`, and owns its opaque
-handles, at the shipped libraries' boundaries.
+Complete on both roles. Public interfaces verify with library evolution.
+External source contract tests and SDK consumers exercise the public
+closure. Preserve C linkage and exception containment at native seams.
+Reassess the product set after the system architecture changes.
 
 ## Phase 4 — Serve frameworks to editors
 
-`collider bsp` serves each framework as a build target to SourceKit-LSP, and
-the repository's `.bsp` configuration points SourceKit-LSP at it. Each source
-indexes under its own output path, since the index names a unit after its
-output: sources sharing one would overwrite each other's units.
-
-Gate: in a framework's source, SourceKit-LSP reports diagnostics, completes,
-and jumps to definitions in a lower framework, on both roles.
-
-Achieved on macOS: SourceKit-LSP, once the workspace is trusted, prepares
-`NucleusUI` through `collider bsp`, reports no diagnostics in `Button.swift`
-against its dependencies' binary modules, completes, and resolves `Control`
-and `Color`; after the first background index, find-references on
-`NucleusTypes.SpringCurve` returns its uses in `NucleusUI` and `NucleusTypes`.
-Achieved on Linux, an Ubuntu 26.10 developer machine with swift.org's
-SourceKit-LSP 6.4.3: through `collider lsp`, hover on `LinuxHostReactor` in
-`NucleusWindowClientHost` shows its declaration and documentation from
-`NucleusLinuxReactor`, go-to-definition opens its declaration there, a type
-error appears as a diagnostic after the edit, and after the first background
-index find-references returns its 51 uses in all nine files that name it,
+Complete. SourceKit-LSP prepared targets through Collider BSP. macOS
+resolved Control and Color from a UI source. Linux resolved reactor
+definitions, reported an introduced type error and found 51 references
 across four frameworks and the shell.
 
 ## Phase 5 — Share each toolchain's module cache
 
-Every Swift compile, of a framework or an executable, uses its toolchain's
-module cache in the account cache, one entry per compiler, leased for the
-compile so reclamation never removes it under one. Editors keep their own
-caches, since SourceKit-LSP holds a cache for its whole session. The account
-cache sizes entries by allocated blocks, so sparse files count what they
-hold.
-
-Gate: after an edit, a framework's recompile takes measurably less time
-than with an empty module cache, on both roles; on macOS, `NucleusTypes`
-went from 3.5 s to 2.85 s and `NucleusRenderer` from 14.9 s to 11.7 s. On
-Linux, an Ubuntu 26.10 developer machine with Swift 6.4.3, `NucleusTypes`
-went from 2.7 s to 2.5 s and `NucleusRenderer` from 12.1 s to 10.3 s, the
-same in each of three runs.
+Complete. Warm recompilation of NucleusRenderer fell from 14.9 to 11.7
+seconds on macOS and from 12.1 to 10.3 seconds on Ubuntu 26.10 with
+Swift 6.4.3. These are host-specific observations. Compiler validation
+and task identity continue to govern reuse.
 
 ## Phase 6 — Set the ABI and performance policy
 

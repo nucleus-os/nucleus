@@ -41,8 +41,7 @@ artifact, and they are not used.
 ## Decisions
 
 - **Vulkan, not Direct3D 12.** Windows is a new platform host on the existing
-  Vulkan backend, not a new GPU backend. This replaces the Skia-D3D12 direction
-  in the [application runtime roadmap](app-runtime-roadmap.md).
+  Vulkan backend, not a new GPU backend.
 - **Hard requirements.** The device must support Vulkan 1.3 with dynamic
   rendering, synchronization2, timeline semaphores,
   `VK_KHR_win32_surface`, `VK_KHR_external_memory_win32`, and

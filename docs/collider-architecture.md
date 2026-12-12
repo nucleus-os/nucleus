@@ -56,6 +56,17 @@ what is missing: the collider command and, on Linux, the declared packages
 that are not installed. It installs no Swift toolchain and replaces no
 installed package; a newer one is the host's own.
 
+## Dependency maintenance
+
+Acquire pinned inputs on the host. Prefer immutable, retrievable upstream
+artifacts and verify their revision or digest before use. Review the
+actual resolved input and its consumers together. Remove pins with no
+build consumer. Investigate any difference between declared and resolved
+versions. Recheck generation, linkage and external consumption after
+updates. Record runner image and toolchain inputs in the relevant task
+identity. See the [native library policy](nucleus-runtime-architecture.md#toolchains-and-artifacts)
+for Skia and CEF.
+
 ## Tasks and keys
 
 `internal/catalog` assembles every task, producers before consumers. A task

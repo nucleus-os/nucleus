@@ -1,8 +1,7 @@
 # Linux Package Distribution and Update Plan
 
-Status: deferred until Nucleus is distributed to Linux users. Phase 9 is the
-exception: it follows Phase 2 of the
-[hosted CI plan](hosted-ci-plan.md).
+Status: deferred until Linux distribution resumes. Phase 9 has a separate
+development workflow gate after the [Collider cutover](collider-go-rebuild-plan.md).
 
 ## Invariant
 
@@ -48,10 +47,10 @@ owns what follows from a qualified cohort: version reservation, final
 versioned packages, signing, repository snapshots, publication, and the
 update lifecycle.
 
-The Linux x86_64 [build role](collider-architecture.md#build-roles) builds the
+After package production resumes, the Linux x86_64 [build role](collider-architecture.md#roles) builds the
 Linux runtime and its package cohort on hosted runners and publishes them to
 the product store as attested products. Signing and publication run on hosted runners in protected
-environments under the [hosted CI plan](hosted-ci-plan.md); no owned machine
+environments under the [CI trust contract](ci-architecture.md#events-and-trust); no owned machine
 signs or publishes. No build role models a Linux installation prefix as a
 product deployment.
 
@@ -311,13 +310,13 @@ architecture with zero interrupted candidates.
 
 ## Phase 3: Finalize Versioned Cohorts and Assemble Signed Repository Snapshots
 
-Status: deferred until Nucleus is distributed to Linux users, after Phase 7
+Status: deferred until Nucleus is distributed to Linux users, after Phase 9
 of the [Collider Go rebuild](collider-go-rebuild-plan.md) restores native
 package production and lifecycle qualification. Until then nobody installs
 Nucleus from a repository, and signing, version authority, and repository
 assembly protect no one.
 
-Under the [hosted CI plan](hosted-ci-plan.md) no owned machine holds an
+Under the [CI trust contract](ci-architecture.md#events-and-trust) no owned machine holds an
 authority, so when this phase resumes the reservation ledger becomes a
 dedicated reservation repository. A protected environment's GitHub App creates
 a ref for the reserved `YYYY.MM.DD.N` version there, and GitHub's atomic ref

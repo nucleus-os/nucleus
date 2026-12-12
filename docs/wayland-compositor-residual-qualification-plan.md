@@ -23,7 +23,7 @@ and pause/resume suites. Exercise malformed requests, disconnect during callback
 output removal during presentation, final-output removal, device loss, and
 resume with replaced DRM identities. Add diagnostics before changing behavior.
 
-Build an evidence table for the [hardware scenarios](compositor-followups.md).
+Build an evidence table for the [hardware scenarios](compositor-hardware-qualification.md).
 Reuse matching results from server, desktop concurrency, render and pixel
 qualification. Repeat the [contention matrix](render-benchmarking.md#desktop-responsiveness)
 for paths changed by pixel alignment. Attribute each miss to a specific
@@ -45,7 +45,7 @@ Gate: the new regression tests and the complete compositor test graph pass.
 
 ## Phase 3 — Qualify physical DRM behavior
 
-Run the [hardware procedure and evidence matrix](compositor-followups.md).
+Run the [hardware procedure and evidence matrix](compositor-hardware-qualification.md).
 Register automated scenarios in the existing KMS or seat tier. Reserve
 attended steps for physical actions the harness cannot perform. Record
 unavailable capabilities explicitly. A failed case requires a regression,
@@ -60,7 +60,7 @@ those tests.
 ## Phase 4 — Close the hardening record
 
 Move residual invariants into the compositor architecture and protocol
-documents. Retain [the hardware procedure](compositor-followups.md) and
+documents. Retain [the hardware procedure](compositor-hardware-qualification.md) and
 link its evidence from the runtime and CI contracts. Redirect later plans
 to that procedure, mark this plan complete and remove its active entry
 from [the inventory](README.md).

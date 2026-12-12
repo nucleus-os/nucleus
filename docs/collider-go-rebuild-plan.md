@@ -27,251 +27,29 @@ within one machine. Protected main publishes reusable products to GHCR.
 Contributor jobs can exchange their own outputs within one workflow run.
 Publication consumes the exact products that passed verification.
 
-## Why rebuild
-
-The Swift implementation measured 50,310 source lines and 21,888 test lines
-when this work was planned. Across five protected-main runs, setup took
-198–332 seconds per verify job before any Nucleus work began. On the M2 Ultra
-a cold build took 25 seconds, and a change to the core interface took 12
-seconds for the executable and 34 seconds for the test build. These are
-baselines for the Go launcher and the hosted workflow. The setup measurements
-come from runs 48222798514, 48225726040, 48233138184, 48237474068, and
-48240516741. Measure the checkout, toolchain, module download, and Collider
-build separately so the comparison shows which costs the rewrite removes.
-
-Go gives the checkout a compiler cache shared across invocations. Hosted
-runners remove the need for machine admission, build workers, and a
-machine-wide generation store. The rebuild retains the parts that establish
-correctness across machines: input identity, verified products, qualification
-of exact bytes, and evidence that survives a failed job.
-
 ## Phase 1 — Run the real launcher and executor
 
-Create one Go module at `collider/`. The shim finds the checkout from any
-subdirectory, selects the exact Go version recorded in the module with
-`GOTOOLCHAIN=goX.Y.Z`, and runs
-`go -C "$root/collider" build -o "$checkout_bin" ./cmd/collider` before
-executing the result. The binary path belongs to that checkout. Go decides
-whether compilation or linking is necessary. Disable Go's VCS stamping and
-bound build parallelism to avoid a repository-wide status scan and excessive
-filesystem concurrency on large hosts. Run provenance records the source
-revision separately. Setup bootstraps the pinned
-toolchain by checksum on hosts without Go and provisions each role's existing
-prerequisites. CI restores the Go module and build caches by host OS,
-architecture, and toolchain, with dependency-compatible restore keys.
-
-Build the executor around ordinary Go recipes and a validated DAG. Cobra
-owns the command tree. Use the Go standard library for process and filesystem
-operations, with the Unix and PTY packages for platform-specific operations.
-Give each tool invocation its working directory, declared environment, inputs,
-outputs, and cancellation path. Bound simultaneous work, give saturating
-commands exclusive CPU admission, and serialize writers to the same mutable
-tool scratch. On task failure, finish independent branches and report all
-failures and blocked dependents. An interrupt cancels the run, signals child
-process groups, and escalates on a second interrupt. Preserve terminal
-ownership with interactive children, and fail a command that stays silent for
-an hour.
-
-A run writes its plan, task events, logs, and summary to
-`.nucleus/runs/<run>/`. Keep active runs, the latest 20 completed runs, and
-the latest failure. Record interrupted runs after process death. Implement
-`status`, `runs`, `logs`, and `doctor` first. Report to a TTY, an append-only
-log, machine-readable output, and GitHub Actions, with credential scrubbing,
-safe workflow annotations, and per-task failure groups.
-
-Run Go-only CI on both roles for main and pull requests throughout the
-port. Suspend the Swift-driven verification sweep, contributor checks, and
-SDK publication. Keep the Swift sources available as a reference for the
-port. Phase 2 adds an admitted Go-only hosted job for the SDK dependency-chain
-proof.
-
-**Gate.** Launch from nested directories in two worktrees with different
-Collider sources and confirm each executes its own code. Time the actual
-launcher with the production OCI and Sigstore dependency graph linked. Record
-cold setup, warm startup, and startup after a one-file edit separately. Warm
-`collider status` completes in under 200 ms on the M2 Ultra. After the edit
-the command starts within 3 seconds there and 15 seconds on a 4-vCPU hosted
-runner with warm caches. A graph with two independent failures reports both,
-and cancellation terminates its child groups and leaves readable run records.
-
-Achieved. Run 48249873018 exercised the full dependency graph on both hosted
-roles: the first launch after a one-file edit took 1.22 s on Linux and
-2.09 s on macOS, and cold compiler caches took 33.02 s and 34.98 s. Go
-touches an up-to-date link output, and macOS rescans an executable after that
-change, which cost about 220 ms on every few launches. The launcher therefore
-runs a clone of Go's link output and refreshes it only when Go replaces the
-output's inode. On the M2 Ultra, 30 consecutive warm `collider status` calls
-took 165–190 ms with one at 215 ms, and the first launch after a one-file edit
-took 1.10 s. Two worktrees with different `status` sources each executed their
-own code from nested directories. The graph and process tests cover two
-independent failures, blocked dependents, and child-group cancellation.
+Complete. Each checkout runs its own Go implementation. Run 48249873018
+exercised both roles. Separate worktrees resolved their own command from
+nested directories. Graph and process tests covered independent failures,
+blocked dependents and child-group cancellation. On the M2 Ultra, 30
+warm status invocations took 165–190 ms with one at 215 ms.
 
 ## Phase 2 — Prove one SDK dependency chain across both roles
 
-Port the Linux Skia artifact bundle and its consumption by the macOS SDK
-snapshot (`sdk.export`). Use the real SDK source closure and XCFramework
-input. During this phase the existing build may supply immutable prerequisites
-at their declared boundaries. The Go path owns production of the Linux bundle,
-consumption on macOS, and the reuse decision for both. Establish the following
-rules on this chain before porting the component catalog.
-
-### Derive task keys from effective inputs
-
-A task key hashes a canonical, ordered encoding of its name, action semantics,
-arguments, declared role and tool inputs, effective source inputs, and the
-named output digests it reads. Filters, exclusions, and execution options that
-change a test's coverage enter its key. Ordering dependencies only determine
-when a task can run. Use source-relative paths and map build paths out of
-compiler outputs.
-
-- **Recipe changes.** Derive command arguments and output declarations from
-  the same values that drive execution. A task's recipe identity is the Git
-  bytes of the module packages its recipe imports, directly or transitively.
-  Package boundaries are responsibility boundaries: recipe packages never
-  import console or reporting code, so a console edit leaves every key alone.
-  Two kinds of package stay outside every identity. Delivery packages
-  (`internal/acquire`, `internal/cache`) hand a recipe only bytes a pin in its
-  key fixes and checks. Contract packages (`internal/task`) declare what the
-  planner gives a recipe and hold no code, which the walk verifies on every
-  key, so adding a field the catalog reads changes no product.
-  `collider plan --results` exposes the individual inputs and consumed
-  digests.
-- **Git inputs.** Use Git tree entries for a clean checkout. Overlay
-  additions, deletions, file modes, symlinks, and effective working-tree bytes
-  for dirty paths, including new files selected by the recipe. An edit has
-  the same key before and after commit. Native
-  prebuilt lookup reads pinned gitlinks with the native sources absent.
-  A local build that consumes modified submodule bytes accounts for them.
-- **Role and tool inputs.** Keep the role baseline in the checkout. Declare
-  the OS, architecture, Xcode or Swift toolchain, NDK, and native package
-  inputs at the granularity the task reads. A compatibility baseline, such as
-  a prebuilt's supported Linux ABI, is an explicit recipe decision. Pin a
-  concrete build or package version where it can change output compatibility
-  or the meaning of a check. Setup and doctor check the declarations. Check
-  them before executing a miss or publishing a result. Record observed host
-  facts with the run. A foreign reader uses the producer role's declarations
-  even when its own installed toolchain differs.
-- **Swift declarations.** Collider declares Nucleus's modules in Go with
-  their platform conditions: shader resources on macOS and pkg-config system
-  libraries on Linux. Each Swift task consumes its own module's sources and
-  resources, its settings, and the digests of the products it imports, so an
-  unrelated change invalidates no Swift task.
-
-### Resolve products before finalizing consumer keys
-
-A producer key locates a result at
-`ghcr.io/nucleus-os/products:sha256-<task-key>`. Its verified config names
-the task key and the content digests of its output slots. Resolve producer
-metadata in dependency order, then form each consumer key from the slots
-it reads. Fetch payload layers only when a command or requested output needs
-them. This lets a fresh host plan with actual output digests without
-downloading every intermediate. A missing foreign product identifies the
-required producer and role. The owning role produces it.
-
-SwiftPM and Ninja keep mutable build trees local. A build tree runs its tool
-when a requested result needs work. Reusable boundaries export immutable
-products or a passing test record. Validate declared outputs on a hit and
-materialize requested files even when the producing action was skipped.
-Represent checks of live hardware or external state explicitly in the plan.
-
-### Publish and verify on GHCR
-
-Use ORAS for registry operations and sigstore-go for verification. The
-admitted protected-main workflow pushes a manifest, attests the fully
-qualified repository and manifest digest, and attaches the bundle as an OCI
-referrer. The existing workflow supplies a batch of checksums. Registry
-publication with the pinned attestation action takes one OCI subject per
-invocation. Exercise a real producer for multiple subjects and measure the
-signing and upload cost before adopting the publication mechanism for the
-whole graph. Use the number of new products in a representative sweep to
-check that the measured signing cost fits the hosted workflow. If batching
-is needed, prove that each manifest can independently discover and verify
-its own signed subject before expanding the port.
-
-Readers resolve a tag once, then read by digest. Check the signature, trust
-root, provenance predicate, repository, workflow, ref, and exact manifest
-subject. Verify the config's task key, layer digests, and restored outputs.
-Verification runs in process with bounded concurrency and requires no
-`gh` executable. An interrupted upload stays unusable until the proof is
-available. Retrying publication is safe. Two successful builds under one
-task key that disagree on an output digest surface a reproducibility
-failure. Record misses, verification failures, and registry errors distinctly.
-Reject an unverified import. An owning role can rebuild it locally. A
-fetch-only or release operation fails with the product and reason.
-
-**Gate.** Use fresh hosted macOS and Linux jobs with disjoint local stores.
-
-1. Publish at least two real Go-produced manifests under the protected-main
-   workflow identity. From a fresh read-only job, resolve both by task key,
-   discover their referrers, verify them, and consume the Linux bundle in the
-   SDK. Record bytes transferred and time spent signing, looking up,
-   verifying, and materializing. A bundle for another manifest, workflow,
-   or ref fails verification. An interrupted publish can be completed and
-   verified on retry.
-2. Compare both hosts' keys and output-slot digests for the **whole selected
-   chain**, including the role-dependent Swift declarations. Repeat with no
-   other-role index and no foreign toolchain. Confirm Linux excludes the Metal
-   shaders and macOS includes them. An unchanged rerun fetches the expected
-   results and executes neither the producer nor the SDK export.
-3. Change a consumed leaf, an archive helper, a test-verdict helper, and a
-   console-only file independently. Name the expected misses before each run
-   and compare them with the explanations. An unchanged consumed output stops
-   invalidation. Exercise a dirty edit before and after commit and distinguish
-   a filtered passing test from the full suite.
-
-Achieved. `collider sdk-chain` resolves the five-task chain
-(`swift-manifest.linux-x86_64`, `swift-manifest.macos-arm64`,
-`sdk.skia-bundle.linux`, `sdk.export`, `sdk.check`) in dependency order. It
-forms each key from the role baseline in `collider/roles.json` and the
-verified output digests the task reads. It fetches hits, executes a miss of
-its own role, and names the producing role for a foreign miss. The export is a
-deterministic tar staged from exactly the keyed Git sources. Each protected
-job signs once with `subject-checksums`, and `collider ci attach-proof`
-attaches that bundle to every subject as a referrer. The verifier reads it in
-process. Phase 10 moves signing into `--publish`, one proof per product.
-
-- [Run 48253547161](https://github.com/nucleus-os/nucleus/actions/runs/48253547161)
-  found the Linux declarations published without a proof by an earlier failed
-  job. It reported them as unproven, rebuilt the same digest, and signed and
-  verified them on retry. The role check rejected undeclared Clang and Xcode
-  builds before execution.
-- [Run 48254962092](https://github.com/nucleus-os/nucleus/actions/runs/48254962092)
-  produced the Skia bundle on Linux and the export and check on macOS with
-  Xcode 27.2. Fresh read-only Linux and macOS jobs verified all five products
-  as hits. They materialized the snapshot and confirmed the Metal shader
-  declarations on macOS only. Keys, canonical inputs, and output digests were
-  identical across both roles. A local macOS host without the Linux toolchain
-  derived the same keys.
-
-- On the M2 Ultra, single edits in a scratch worktree produced the predicted
-  misses. A console-only edit missed nothing. A verdict-helper edit missed
-  only `sdk.check`. A Linux-only check filter formed a distinct
-  `sdk.check` key. An archive-helper edit re-executed `sdk.export`, which
-  reproduced the hosted snapshot digest byte for byte, so `sdk.check` stayed
-  a hit. An SDK Swift source edit missed `sdk.export` and `sdk.check`. A
-  Skia bridge edit missed `sdk.skia-bundle.linux` and named Linux as its
-  producer. The identity tests cover a dirty edit keeping its key after
-  commit.
-- Costs: one signing for two subjects took 2 s, and attaching and verifying
-  both proofs took 11 s. A read-only role spent 4–5 s resolving and verifying
-  the five products. Materializing the snapshot reads 230 MB, most of it the
-  XCFramework. An all-hit Linux producer job resolved in 3 s and skipped
-  toolchain installation, execution, and signing.
-
-- [Run 48256587485](https://github.com/nucleus-os/nucleus/actions/runs/48256587485),
-  an unchanged rerun, found every product as a hit. It executed nothing,
-  signed nothing, and skipped the Linux toolchain installation.
-
-Phase 3 removes the temporary boundaries this phase consumed: the
-Swift-produced Linux Skia prebuilt, the released XCFramework download, the
-`sdk-chain` command, and `sdk.check`.
+Complete. [Run 48254962092](https://github.com/nucleus-os/nucleus/actions/runs/48254962092)
+verified the Linux Skia bundle and macOS SDK export in fresh read-only
+jobs. Keys, canonical inputs and output digests matched across roles.
+A changed producer with byte-identical consumed output left its consumer
+cached. A bridge edit correctly selected the Linux producer. Unchanged
+run 48256587485 executed and signed nothing. Preserve these cases in the
+Phase 8 sweep matrix. The [Collider architecture](collider-architecture.md)
+owns product identity, storage, admission and execution.
 
 ## Catalog design
 
-Phases 3 through 6 build the Go catalog from first principles in dependency
-order on the Phase 2 contracts. The Swift Collider is a reference for what the
-repository builds, not a parity target; each recipe is judged by its own
-outputs and checks.
+Phases 3 through 6 qualify the existing catalog against its outputs
+and the following task contracts.
 
 - **One task type.** A task is a plain value: a name, an owning role, the
   producers it reads, a key function, and a run function. The catalog is one

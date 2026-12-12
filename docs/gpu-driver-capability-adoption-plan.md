@@ -2,7 +2,7 @@
 
 Status: active. Phases 1 through 4 are complete. Phase 5 begins once its
 entry condition holds. Phase 6 is superseded by the
-[color management plan](color-management-plan.md).
+[output color contract](nucleus-runtime-architecture.md#output-color).
 
 ## Invariant
 
@@ -208,10 +208,10 @@ malformed planar layout with a named error. The `NucleusCompositor*` lanes and
 
 ## Phase 6 — Output color management
 
-Superseded by the [color management plan](color-management-plan.md), which
+Superseded by the [output color contract](nucleus-runtime-architecture.md#output-color), which
 characterizes each output, composes in one working space, converts once per
-output, and adopts the per-plane DRM color pipeline in its Phase 7, with no
-client entry condition.
+output and governs the per-plane DRM color pipeline independently of
+client adoption.
 
 ## Explicit exclusions
 

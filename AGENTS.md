@@ -163,7 +163,17 @@ implementation and qualification records.
 - Every plan states a status (`active`, `deferred`, `complete`, or
   `superseded by <document>`), updated in the same change that starts,
   finishes, or changes a phase. A completed phase records the achieved state
-  and brief gate evidence, not a journal. Completed plans leave the execution
-  order; their durable rules move into architecture documents.
+  and brief gate evidence. When a plan closes, preserve durable rules in
+  the owning architecture or contract, move repeatable checks and open
+  evidence to qualification documents, update every reference and delete
+  the retired plan. Preserve historical detail through repository history.
+- Keep product strategy separate from implementation status. Maintain
+  qualification procedures while the capability is supported. Keep
+  research only while it informs a decision or diagnosis. Record the
+  observation, context and reopening condition.
+- At phase boundaries and during documentation reviews, check the index
+  against the actual files, verify local links and headings, reconcile
+  active and deferred entries, and check for duplicated ownership and
+  stale prerequisites. Check affected downstream references when known.
 - After an architectural change, re-check later phases against the code and
   rewrite or delete stale ones before continuing.

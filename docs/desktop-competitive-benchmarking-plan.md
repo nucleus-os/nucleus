@@ -13,7 +13,7 @@ three distinct observations.
 
 Use the [desktop vision](nucleus-desktop-vision.md) to choose the questions.
 Reuse the [responsiveness protocol](render-benchmarking.md#desktop-responsiveness)
-for timings and the [hardware procedure](compositor-followups.md) for physical
+for timings and the [hardware procedure](compositor-hardware-qualification.md) for physical
 evidence. This plan adds independent workloads, reference sessions and
 comparison controls. Keep Nucleus's correctness and regression gates in
 force regardless of how another compositor performs.
@@ -26,7 +26,7 @@ correctness checks for each question. Freeze the matrix before examining
 candidate results. Include a typical desktop, a high-refresh gaming setup,
 mixed-refresh outputs and a battery-powered laptop. Name the device pairs
 used for rendering and scanout. Respect the hardware exclusion in the
-[seat procedure](compositor-followups.md#procedure).
+[seat procedure](compositor-hardware-qualification.md#procedure).
 
 | Reference | Relevant questions | Comparison boundary |
 | --- | --- | --- |

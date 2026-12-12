@@ -26,7 +26,7 @@ pending work.
 - [CI architecture](ci-architecture.md)
 - [NucleusUI API contract](nucleus-ui-api-contract.md)
 - [NucleusUI graphics contract](nucleus-ui-graphics-contract.md)
-- [Application runtime](app-runtime-roadmap.md)
+- [Application framework architecture](application-framework-architecture.md)
 - [UI authoring model](ui-authoring-model.md)
 - [Bounds-origin model](bounds-origin-model.md)
 - [Image loading](image-file-loading.md)
@@ -226,11 +226,13 @@ Public builds require only platform sources and independent fixtures.
 
 ### Developer workflows
 
-1. Finish the gates of the [Collider Go rebuild](collider-go-rebuild-plan.md).
+1. Finish Phases 3 through 8 of the [Collider Go rebuild](collider-go-rebuild-plan.md).
    The Go implementation already runs locally and in hosted CI. Qualify
    shared products, crash evidence and changed and unchanged input sweeps.
-2. Complete the [hosted CI plan](hosted-ci-plan.md): qualify hardware by
-   hand.
+2. Complete [hardware qualification records](hosted-ci-plan.md) for
+   the tested product digests. Follow the Collider cutover with package
+   lifecycle qualification and measured hosted concurrency in Collider
+   Phases 9 and 10.
 3. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products
    and handing its own between its jobs.
@@ -258,38 +260,11 @@ Public builds require only platform sources and independent fixtures.
    protocol version deleted, if the measurements in Phase 2 hold.
 7. [Glyph weight](text-glyph-weight-plan.md)
 
-## Completed architecture consolidation
-
-- The [sanitizer lanes plan](sanitizer-lanes-plan.md) is complete; its rules
-  live in the [CI architecture](ci-architecture.md#sanitizer-lanes).
-- The [build input currency plan](build-input-currency-plan.md) is complete.
-- The [structural resource lifetime plan](structural-resource-lifetime-plan.md)
-  is complete; its rules live in the
-  [runtime architecture](nucleus-runtime-architecture.md#resource-lifetime).
-- The [Graphite pipeline precompilation plan](graphite-pipeline-precompilation-plan.md)
-  is complete; its rules live in the
-  [runtime architecture](nucleus-runtime-architecture.md#gpu-pipelines).
-- The [Skia and CEF upstream convergence plan](skia-and-cef-upstream-convergence-plan.md)
-  is complete; its rules live in the
-  [runtime architecture](nucleus-runtime-architecture.md#toolchains-and-artifacts).
-- The [GPU clock responsiveness plan](gpu-clock-responsiveness-plan.md) is
-  complete; its rules live in the
-  [runtime architecture](nucleus-runtime-architecture.md#gpu-clocks).
-- The [native session testing plan](native-session-testing-plan.md) is
-  complete; its rules live in the
-  [runtime architecture](nucleus-runtime-architecture.md#session-testing) and
-  [CI architecture](ci-architecture.md#session-testing).
-- The [color management plan](color-management-plan.md) is complete; its
-  rules live in the
-  [runtime architecture](nucleus-runtime-architecture.md#output-color) and the
-  [graphics contract](nucleus-ui-graphics-contract.md#color-gradients-and-compositing).
-
 ## Deferred product plans
 
-- Linux product delivery waits until Nucleus is distributed to Linux users.
-  Protected-main verification keeps building the native packages and
-  qualifying their install, upgrade, downgrade, and removal lifecycle
-  meanwhile. It then resumes in this order:
+- Linux product delivery remains deferred. Restore package construction
+  and lifecycle evidence under [Collider Phase 9](collider-go-rebuild-plan.md)
+  before resuming distribution. Then proceed in this order:
   1. Phase 3 of the
      [Linux package distribution and update plan](linux-package-distribution-and-update-plan.md):
      authenticate protected-main inputs at the reservation authority, finalize
@@ -298,7 +273,7 @@ Public builds require only platform sources and independent fixtures.
      snapshots and enrollment packages offline.
   2. Phase 5 of that plan: qualify each unchanged artifact digest on Ubuntu
      26.04, Fedora, and Arch from the signed snapshots.
-  3. Repeat the [compositor hardware scenarios](compositor-followups.md) with evidence bound to the exact
+  3. Repeat the [compositor hardware scenarios](compositor-hardware-qualification.md) with evidence bound to the exact
      package cohorts, including the by-hand hardware records of Phase 9 of the
      [hosted CI plan](hosted-ci-plan.md).
   4. Phase 6 of that plan: publish qualified cohorts through the GitHub
@@ -306,10 +281,6 @@ Public builds require only platform sources and independent fixtures.
   5. Phase 7 of that plan: qualify public nightly enrollment, updates,
      recovery, downgrade, key transition, removal, and reinstallation.
   6. Phase 8 of that plan: qualify the artifact on physical x86_64 hardware.
-- Phase 7 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md),
-  the Linux SDK export, waits until the engine's Vulkan backend builds a Linux
-  consumer.
-
 - The [CEF qualification](cef-qualification-plan.md) waits until the Nucleus
   engine adopts CEF. The [shell media surface](shell-media-surface-plan.md)
   requires qualified CEF and the completed native shell.
@@ -322,10 +293,11 @@ Public builds require only platform sources and independent fixtures.
 
 ## Research and qualification
 
+Dated investigations preserve observations and reopening conditions. Verify
+current behavior before using one to change a requirement or claim support.
+
 - [Linux kernel leverage](linux-kernel-leverage.md)
 - [Nvidia DRM observations](drm-scanout-nvidia.md)
 - [Linux build toolchain faults](linux-build-toolchain-faults.md)
-- [Pinned Xcode on hosted macOS runners](hosted-macos-pinned-xcode.md)
-- [Compositor hardware qualification](compositor-followups.md)
-- [WWDC26 Swift what's new transcript](wwdc26-swift-whatsnew.txt)
+- [Compositor hardware qualification](compositor-hardware-qualification.md)
 - [CEF](../cef/README.md) states how the official distributions are acquired, packaged, and moved to a new release.

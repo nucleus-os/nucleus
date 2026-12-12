@@ -283,4 +283,4 @@ from runnable work delayed on an owner. Preserve the evidence for both.
 
 Store raw measurements and build inputs as Collider artifacts. Link a
 summary with the scenario, comparison, limitations and decision from the
-owning phase. Hardware claims use the [seat record](compositor-followups.md).
+owning phase. Hardware claims use the [seat record](compositor-hardware-qualification.md).

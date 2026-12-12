@@ -64,3 +64,37 @@ combined commit and observed flip. Record missed primary deadlines, plane
 fallback and hotspot error separately. Check that a cursor-only flip cannot
 complete a pending scene or capture. Profile DMA-BUF cursor readback before
 considering that optimization.
+
+## Reference observations and open evidence
+
+These measurements predate the next qualification. Bind new results to
+the actual revision and hardware before making product claims.
+
+- The ten-case seat run on an RTX 4070 Ti with a 4K 120 Hz VRR display
+  covered VT return, formats and modifiers, fullscreen kitty scanout,
+  slow-client VRR, delegated session ownership, supervision and plain
+  and blurred window motion. Judge every presented frame during resize.
+  A 20 ms sampling interval missed a single-frame texture jump. Compare
+  each window component with the presented root frame, including content
+  smaller than the target while the client responds.
+- The same GPU's idle-to-motion test tiled twice after ten seconds idle
+  each time. With the lease, both transitions presented every refresh
+  and returned to 210 MHz and 12.3 W after the five-second hold. Without
+  it the trace recorded six missed deadlines and gaps of 50 and 67 ms.
+  A killed holder released its floor. Repeat lease and deadline-only
+  checks separately.
+- Color pipeline reference evaluation on an 18³ grid agreed within half
+  a ten-bit code for the NVIDIA and vkms chains. vkms writeback matched
+  within one code. The RTX 4070 Ti seat run exercised fullscreen kitty
+  with night light and the primary plane's conversion of AB30 composition.
+  Neither result proves native Nucleus application scanout.
+- Final-pass tests used a 600 cd/m² peak and 203 cd/m² SDR white. Compare
+  PQ output against the reference below the knee and beyond peak. For
+  gain maps, check the base at headroom one, two and four times the base
+  at two and four, and saturation at four for the test image at eight.
+  Verify redraw after the headroom changes.
+
+Carry forward the [unverified cases](nucleus-runtime-architecture.md#verification-boundary).
+Record the KWin comparison, native fullscreen scanout, actual device-loss
+retirement and full seat shutdown independently. Keep the Intel deadline
+trace open until a suitable device supplies it.

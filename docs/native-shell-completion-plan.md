@@ -143,7 +143,7 @@ stale serials, secure-field redaction, and credential zeroization.
 
 Drive the installed shell through its ordinary interfaces. Use private
 services for deterministic failures and the shipped session for cross-process
-behavior. Repeat the affected [physical scenarios](compositor-followups.md)
+behavior. Repeat the affected [physical scenarios](compositor-hardware-qualification.md)
 after changes to output handling, capture, lock or session ownership.
 
 | Workflow | Required outcome |

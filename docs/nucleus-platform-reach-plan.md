@@ -23,7 +23,7 @@ including audio, input and synchronized GPU presentation.
 
 ## Phase 2 — Provide iOS and iPadOS hosts
 
-Follow the [application runtime roadmap](app-runtime-roadmap.md). Give
+Use the [application host boundary](application-framework-architecture.md). Give
 each window a UIWindowScene. Support touch, Apple Pencil, UITextInput,
 safe areas, keyboard avoidance, accessibility, memory pressure and
 suspension of rendering in the background. Provide device and simulator

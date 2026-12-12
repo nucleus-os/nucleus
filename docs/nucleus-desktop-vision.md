@@ -80,7 +80,7 @@ Define the supported capability floor explicitly. If a required feature
 is missing, identify the failing capability and affected operation. If
 an optional feature is unavailable, preserve the remaining workflow and
 make the limitation discoverable. Record tested combinations in
-[hardware qualification](compositor-followups.md).
+[hardware qualification](compositor-hardware-qualification.md).
 
 ## Applications can stay independent
 

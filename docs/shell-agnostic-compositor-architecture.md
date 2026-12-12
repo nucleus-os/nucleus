@@ -1,12 +1,12 @@
-# Shell Architecture — a shell-agnostic compositor
+# Compositor protocol boundary for desktop shells
 
 ## Invariant
 
 The Nucleus compositor is a **shell-agnostic Wayland host**. It serves the standard
 protocols a desktop shell needs and draws **no desktop shell chrome of its own**. Any
 conformant shell drives it over the wire — third-party (Noctalia, DankMaterialShell) or the
-first-party **Nucleus shell** (`nucleus-shell`) — and no shell is privileged in the
-compositor. `nucleus-shell` is the installed default. The compositor's job is to serve the
+first-party **Nucleus shell** (`nucleus-shell`) — and shell identity alone grants no
+privilege. Restricted operations still require their authorized connection. `nucleus-shell` is the installed default. The compositor's job is to serve the
 protocols and to expose window / workspace / output / capture state through them; the
 **shell** owns the bar, dock, launcher, notifications, control center, OSDs, lock screen,
 wallpaper, and tray.
@@ -114,31 +114,15 @@ animation rendering are outside this path. Tablet tool and pad events follow the
 normalize-once model into tablet-v2, with tablet focus following surface hit testing
 independently of pointer focus.
 
-## The shell process
+## Process and authority boundary
 
-`nucleus session` constructs the isolated login environment, starts its
-private bus, and supervises both native children. It creates one validated,
-immutable session configuration and sends the same binary record to each
-child over a private inherited descriptor. Runtime policy does not come from
-ambient `NUCLEUS_*` strings.
-
-The supervisor launches the shell only after the compositor completes a real
-KMS presentation. Shell readiness means every live output has configured
-wallpaper and bar surfaces and accepted a frame after the wallpaper image became
-GPU-resident. A bounded startup deadline turns a stalled child into a typed
-failure. A shell that exits is relaunched while the compositor keeps every
-client; a compositor that exits is relaunched with a fresh shell. The compositor remains
-shell-agnostic: it serves standard Wayland protocols and never invokes a shell
-command line. Window-management and system keybinds (tile, VT switch, exit)
-stay compositor-owned.
-
-The shell retains one shared scene and render device, but every Wayland
-presentation surface selects the exact window root returned by scene
-publication. Wallpaper, bar, lock, and future panel surfaces therefore cannot
-sample one another merely because their rectangles overlap. Asynchronous image
-residency is also presentation state: when a decoded image becomes GPU-resident,
-each consuming output repaints its accumulator before acknowledging that
-resource generation.
+The compositor serves Wayland clients and owns window-management and
+system keybinds. The [session supervisor](nucleus-session-contract.md)
+owns startup, readiness and restart. It can replace a failed shell while
+unrelated clients continue. The [shell architecture](shell-architecture.md)
+owns surface rendering, input association, presentation and authentication
+integration. Native roles and protocol obligations apply independently
+of the UI authoring language.
 
 ## The global application menu bar — not in the compositor
 
@@ -256,7 +240,7 @@ BACKGROUND surface a shell client provides (Noctalia / swaybg / `nucleus-shell`)
 beneath windows. With no such surface present the compositor shows a solid backdrop (an opaque
 per-frame clear), never a compositor-owned wallpaper.
 
-## Status
+## Protocol ownership
 
 The model-and-projection architecture is shipped: `NucleusCompositorServer` is the one model;
 foreign-toplevel and ext-workspace project it; screencopy, session-lock, and data-control are
