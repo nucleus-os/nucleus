@@ -16,7 +16,9 @@ import (
 // resource, then waits until that run releases it or ends, or ctx ends. The
 // lock file stays, so every holder coordinates on one inode.
 func Hold(ctx context.Context, name string, busy func()) (func(), error) {
-	root, err := Root()
+	// The account's directory, whatever store the command uses: a resource
+	// is the machine's.
+	root, err := account()
 	if err != nil {
 		return nil, err
 	}

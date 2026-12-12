@@ -105,6 +105,35 @@ func TestUseReinstallsAnEntryThatFailsValidation(t *testing.T) {
 	}
 }
 
+// An isolated cache holds a command's content apart from the account's,
+// while a machine resource is still held for the whole account.
+func TestAnIsolatedCacheStillSharesTheMachinesResources(t *testing.T) {
+	account := t.TempDir()
+	t.Setenv("HOME", account)
+	t.Setenv("XDG_CACHE_HOME", account)
+	shared, err := Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	isolated := t.TempDir()
+	t.Setenv(Isolated, isolated)
+	if root, err := Root(); err != nil || root != isolated || root == shared {
+		t.Fatalf("root %q, %v", root, err)
+	}
+	release, err := Hold(context.Background(), "seat", func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if !exists(filepath.Join(shared, "holds", "seat"+lockSuffix)) || exists(filepath.Join(isolated, "holds")) {
+		t.Fatal("the resource was held in the isolated cache")
+	}
+	t.Setenv(Isolated, "relative")
+	if _, err := Root(); err == nil {
+		t.Fatal("accepted a relative cache")
+	}
+}
+
 // TestMain lets the test binary stand in for a Collider process that holds
 // an entry, or dies installing one.
 func TestMain(m *testing.M) {

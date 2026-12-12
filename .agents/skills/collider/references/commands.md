@@ -192,6 +192,7 @@ Usage: `collider report [RUN...] [flags]`
 Flags:
 
 - `--json`: Print the report as JSON
+- `--trials`: Compare the runs as repeated trials of one selection instead of joining them: each measure's median, range, and spread, with a 95th percentile from twenty trials on
 
 ## `collider run`
 

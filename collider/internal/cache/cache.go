@@ -34,8 +34,26 @@ const (
 	stagingSuffix = ".install"
 )
 
-// Root is the account cache directory.
+// Isolated names the environment variable that points a command at a cache
+// of its own instead of the account's: a measurement's cold or controlled
+// store, which leaves the cache every checkout shares untouched. Machine
+// resources stay arbitrated by the account, since an isolated store is
+// still on the same machine.
+const Isolated = "COLLIDER_CACHE"
+
+// Root is the cache directory: the account's, or the isolated one.
 func Root() (string, error) {
+	if isolated := os.Getenv(Isolated); isolated != "" {
+		if !filepath.IsAbs(isolated) {
+			return "", fmt.Errorf("%s must be an absolute path, not %q", Isolated, isolated)
+		}
+		return filepath.Clean(isolated), nil
+	}
+	return account()
+}
+
+// account is the account cache directory.
+func account() (string, error) {
 	account, err := os.UserCacheDir()
 	if err != nil {
 		return "", err

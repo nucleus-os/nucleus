@@ -226,7 +226,7 @@ func summarizeChanges(cmd *cobra.Command, before, after explain.Set, asJSON bool
 
 // reportCommand accounts for the time of recorded runs.
 func reportCommand() *cobra.Command {
-	var asJSON bool
+	var asJSON, trials bool
 	command := &cobra.Command{
 		Use:   "report [RUN...]",
 		Short: "Account for a run's time: its work by kind, its critical path, and what it left unknown",
@@ -279,6 +279,15 @@ func reportCommand() *cobra.Command {
 					return fmt.Errorf("%s holds no run trace", directory)
 				}
 			}
+			if trials {
+				repeated := trace.Repeated(runs)
+				if asJSON {
+					encoder := json.NewEncoder(cmd.OutOrStdout())
+					encoder.SetIndent("", "  ")
+					return encoder.Encode(repeated)
+				}
+				return repeated.Write(cmd.OutOrStdout())
+			}
 			summary := trace.Summarize(runs)
 			if asJSON {
 				encoder := json.NewEncoder(cmd.OutOrStdout())
@@ -289,5 +298,6 @@ func reportCommand() *cobra.Command {
 		},
 	}
 	command.Flags().BoolVar(&asJSON, "json", false, "Print the report as JSON")
+	command.Flags().BoolVar(&trials, "trials", false, "Compare the runs as repeated trials of one selection instead of joining them: each measure's median, range, and spread, with a 95th percentile from twenty trials on")
 	return command
 }

@@ -75,6 +75,32 @@ func TestJoinedClocksBoundTheirDisagreement(t *testing.T) {
 	}
 }
 
+// Repeated trials report each measure's median and range, a tail only from
+// enough samples, and what makes them poor samples of one condition.
+func TestTrialsReportMedianAndSpread(t *testing.T) {
+	trial := func(id string, seconds int64, state string) Run {
+		return Run{Header: Header{ID: id, Host: "linux-x86_64", Revision: "r"}, Finished: true, End: seconds * 1e9, Events: []Event{
+			{Kind: KindEnd, Task: "a", Span: SpanExecute, Start: 0, At: seconds * 1e9},
+			{Kind: KindTask, Task: "a", At: seconds * 1e9, Result: &Task{Key: "k", State: state}},
+		}}
+	}
+	trials := Repeated([]Run{trial("one", 3, "executed"), trial("two", 1, "executed"), trial("three", 2, "executed"), trial("four", 8, "executed")})
+	wall := trials.Measures[0]
+	if wall.Name != "wall" || wall.Median != 2.5 || wall.Min != 1 || wall.Max != 8 || wall.P95 != nil || len(trials.Differs) != 0 {
+		t.Fatalf("wall %+v, differs %v", wall, trials.Differs)
+	}
+	var many []Run
+	for index := range TailSamples {
+		many = append(many, trial("run", int64(index+1), "executed"))
+	}
+	if tail := Repeated(many).Measures[0].P95; tail == nil || *tail != 19 {
+		t.Fatalf("the tail of twenty trials: %v", tail)
+	}
+	if mixed := Repeated([]Run{trial("one", 1, "executed"), trial("two", 1, "cached")}); len(mixed.Differs) != 1 {
+		t.Fatalf("trials that settled differently: %v", mixed.Differs)
+	}
+}
+
 // Recording is cheap beside the work it records.
 func BenchmarkSpan(b *testing.B) {
 	recorder, err := Create(b.TempDir(), Header{}, nil)
