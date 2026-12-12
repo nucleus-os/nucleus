@@ -1,0 +1,249 @@
+# Compositor protocol boundary for desktop shells
+
+## Invariant
+
+The Nucleus compositor is a **shell-agnostic Wayland host**. It serves the standard
+protocols a desktop shell needs and draws **no desktop shell chrome of its own**. Any
+conformant shell drives it over the wire — third-party (Noctalia, DankMaterialShell) or the
+first-party **Nucleus shell** (`nucleus-shell`) — and shell identity alone grants no
+privilege. Restricted operations still require their authorized connection. `nucleus-shell` is the installed default. The compositor's job is to serve the
+protocols and to expose window / workspace / output / capture state through them; the
+**shell** owns the bar, dock, launcher, notifications, control center, OSDs, lock screen,
+wallpaper, and tray.
+
+Two consequences follow:
+
+- **One desktop model.** `NucleusCompositorServer` is the single authoritative, observable
+  model of desktop state — the live windows (`WindowList`), their metadata and state
+  (`Window`), the workspaces (`Spaces`), focus, and outputs. Every external-shell protocol
+  router is a *thin projection* over it: on bind it snapshots the model and replays it as
+  synthetic "added" events, then streams the model's per-frame change log; inbound requests
+  route back through the model's one action API. No projection keeps a parallel copy of
+  window/workspace state, and no action bypasses that single funnel. The compositor's own
+  keybinds drive the same model, so there is never a second source of truth.
+
+- **The compositor draws only its own UI.** It may draw UI for actions/state that no
+  external shell can know about — the window right-click menu (`xdg show_window_menu`, part
+  of server-side decorations), compositor-action feedback (e.g. "screenshot saved"), and the
+  hotkey / effect bezel. It draws **no** bar, dock, launcher, global application menu bar,
+  app notifications, or volume/brightness OSD — those belong to the shell, over the relevant
+  protocols.
+
+## What every shell speaks
+
+The compositor serves one protocol set that third-party shells and `nucleus-shell` consume
+identically — there is no Nucleus-private shell protocol. Already served: `wl_compositor` /
+`wl_shm` / `wl_output`, `xdg-output`, `xdg-shell`, `wlr-layer-shell`, `ext-idle-notify` +
+`idle-inhibit`, `wlr-gamma-control`, `ext-background-effect`, `viewporter` +
+`fractional-scale`, `xdg-activation`, `cursor-shape`. Plus the management surface the desktop
+model projects: `zwlr_foreign_toplevel_management_v1` (taskbar / window list), `ext_workspace_v1`
+(workspaces), `wlr-screencopy` (screenshots / recording / blur), `ext_session_lock_v1` (lock
+screen), and `data-control` (clipboard history). Lock-screen password entry uses
+`zwp_text_input_v3` and `zwp_input_method_v2`; the shell's trusted synthetic input uses
+`zwp_virtual_keyboard_v1` and `zwp_virtual_pointer_v2` on its private connection.
+
+## Wayland protocol coverage
+
+The compositor advertises only Wayland globals whose behavior it implements and validates.
+Generated bindings are not an implementation: a protocol is implemented only when the
+compositor registers its global, enforces its state machine, isolates client failure, and
+passes behavioral wire tests, including hostile-client and destruction tests. A new protocol
+needs a named current consumer (a product feature or a supported application) and lands with
+that complete behavioral contract and registry coverage. Deprecated shell versions,
+test-only protocols, obsolete aliases, and protocols whose accepted requests would be inert
+are never registered. Capture protocols and portal publication belong to the
+[screen recording plan](../screen-recording-plan.md). Remote control is a portal session over the
+compositor's EIS server, approved by the user, never an unauthenticated input global. Dispatch isolation and resource
+ownership follow [Swift Wayland Architecture](../wayland/swift-wayland-architecture.md).
+
+`WaylandRouterRuntime` registers these families:
+
+| Family | Protocols |
+| --- | --- |
+| Core | compositor, subcompositor, output, seat, SHM, region, data device |
+| Shell surfaces | xdg-shell, layer-shell, xdg-output, xdg-decoration, xdg-activation, xdg-foreign, Xwayland shell (privileged, hidden from ordinary clients), ext-session-lock |
+| Surface and input | viewporter, fractional scale, alpha modifier, cursor shape, keyboard shortcut inhibition, pointer constraints, relative pointer, pointer-gestures-v1, tablet-v2, idle inhibition, idle notification |
+| Presentation and display | presentation time, FIFO, commit timing, Linux DMA-BUF, Linux DRM syncobj, gamma control, output management |
+| Desktop management | blur, background effect, ext-workspace, ext-data-control, foreign-toplevel management, screencopy, security context |
+| Text input | text-input-v3, input-method-v2 |
+| Trusted synthetic input | virtual-keyboard-v1, virtual-pointer-v2, discoverable and bindable only by the current shell generation's supervisor-issued private connection |
+
+FIFO and commit timing hold a surface's content updates in its queue, applied in commit order:
+a FIFO barrier releases the next update once an output showing the surface has sampled a frame
+with the content that set it, or once a second while no output shows it, and a timestamp
+releases its update at the first latch whose frame aims at or after it. A frame callback
+completes with the first presentation of a frame composed after its update applied. Tearing control is not registered, and the color management
+plan registers the color-management family. Candidates that start work only when a consumer names them: primary
+selection, output power management, pointer warp, DRM lease, and ext-foreign-toplevel-list.
+`productionRegistryMatchesSupportedProtocolContract` asserts the exact public global names
+and versions and the absence of every unregistered or privileged global; every registry
+change updates it.
+
+A request that claims the user's intent quotes the serial of the input that caused it, and
+the seat's serial ledger checks it against what that client was sent. A grab, move, resize,
+or drag needs the press still held. Setting the selection or asking for an activation token
+needs only that the user acted: a key, button, or touch the client received, pressed or
+released, until its keyboard focus leaves. Applications run a menu's Copy when the button
+comes up and copy asynchronously after a key, so a released press must still authorize them.
+Applications copy and paste through the core data device's selection; `ext-data-control`
+serves clipboard managers and the shell, and confined clients never see it.
+
+## Trackpad gestures
+
+The compositor normalizes libinput touchpad gestures once and feeds the same typed stream to
+compositor policy and `zwp_pointer_gestures_v1`. Any libinput-recognized touchpad uses this
+path; Apple Magic Trackpad is the reference hardware because Nucleus mirrors macOS gesture
+semantics, and nothing is device-specific.
+
+- **Normalization.** `GestureSequenceNormalizer` keeps one sequence per device and emits
+  typed swipe, pinch, and hold begin/update/end records (`NormalizedGestureEvent`) with
+  finger count, monotonic time, deltas, scale, and angle. Malformed ordering, device removal,
+  session loss, and shutdown cancel the active sequence exactly once.
+- **Arbitration.** `CompositorGesturePolicy` decides ownership at sequence start, and
+  ownership never changes mid-gesture. Three-finger horizontal swipes switch spaces on the
+  output, three-finger vertical swipes drive the windows overview, four-finger pinches drive
+  the spaces overview; two-finger pinch, hold, and every unbound gesture reach the focused
+  client unchanged. A cancelled policy gesture rolls back its interactive state, and a
+  captured tail is never forwarded to a client that did not see its begin.
+- **Projection.** `PointerGestureManager` snapshots the focused client's pointer resources at
+  sequence start and delivers through end or cancellation; a second device cancels the prior
+  seat sequence, and focus loss or resource and client destruction retire state once.
+
+`wl_touch` touchscreen semantics, per-application gesture customization, and gesture
+animation rendering are outside this path. Tablet tool and pad events follow the same
+normalize-once model into tablet-v2, with tablet focus following surface hit testing
+independently of pointer focus.
+
+## Process and authority boundary
+
+The compositor serves Wayland clients and owns window-management and
+system keybinds. The [session supervisor](../session/nucleus-session-contract.md)
+owns startup, readiness and restart. It can replace a failed shell while
+unrelated clients continue. The [shell architecture](../shell/shell-architecture.md)
+owns surface rendering, input association, presentation and authentication
+integration. Native roles and protocol obligations apply independently
+of the UI authoring language.
+
+## The global application menu bar — not in the compositor
+
+A macOS-style global menu bar is shell chrome, so it does not live in the compositor. The
+in-process menu bar (`ShellOverlayMenuBarView` and its `org_kde_kwin_appmenu` → dbusmenu →
+menubar model chain) has been **removed**. The compositor keeps only the
+`org_kde_kwin_appmenu` Wayland global as a **served-but-dormant relay**, so apps still export
+their menu address; nothing in the compositor consumes it. If a shell wants to draw the
+global menu, exposing the per-window appmenu D-Bus address to shell clients (a new
+`ext`/`foreign` surface carrying it) is a future *additive* feature — not compositor chrome.
+
+## Outputs
+
+- **One owner, one value.** `OutputTopology` applies, advertises, changes, and withdraws
+  every output. Each output's applied state is one immutable `OutputState` per output
+  generation: connector name, make, model, serial, mode, refresh, physical size, logical
+  placement, integer and fractional scale, transform, adaptive sync, whether it is
+  enabled, and its color state (`OutputColorState`: primaries, white point, transfer
+  function, luminance, link depth, and whether its EDID, an ICC profile, or the sRGB
+  default characterizes it). The server layout's `Display`, `wl_output` and `xdg_output`, wlr-output-management
+  heads, the renderer's output binding, screencopy, and each surface's entered outputs and
+  preferred scale all read that value and keep no copy they can change.
+- **Precedence.** A wlr-output-management change applies until the next configuration
+  reload, which clears it; otherwise the configuration entry naming the display by make,
+  model, and serial applies, wherever it is plugged in, else the entry naming the
+  connector; otherwise the default scale at the output's home position. A configured ICC
+  profile characterizes the output over its EDID; one that cannot be read or is no display
+  profile is a configuration error naming the file, and the output keeps its EDID's
+  state. An output's home is
+  fixed when it first joins and a replug returns there. A request that would disable every
+  output, or names an unknown head, is refused.
+- **Modes.** An output runs one progressive timing. No configured mode means the display's
+  preferred one. A configured size without a refresh takes the fastest timing listed at that
+  size; with a refresh, the listed one nearest it within 1 Hz. A timing the display does not
+  list is generated with VESA CVT only when the entry says `custom` (at 60 Hz without a
+  refresh), because a display may show nothing for a timing outside its specification.
+  A mode that cannot be resolved leaves the output at its preferred mode, logged once and
+  reported by `nucleus msg outputs`. wlr-output-management heads advertise every listed
+  timing and a running generated one; `set_mode` and `set_custom_mode` are requests for
+  the same resolution.
+- **Change in place.** A change of scale or placement reconfigures the output without a
+  modeset; only a new output, a re-enabled one, or a changed mode or pipeline modesets.
+  Removing an output runs one sequence: the gesture policy, the window manager's
+  migration of its windows, then the layout. A window the removed output showed keeps
+  its place relative to the work area, moved onto the fallback output and inside it; only
+  the client changes its size.
+- **Each output repaints for itself.** One retained tree feeds every output, but an output
+  whose next frame draws nothing new over its last (no layer it shows changed) records,
+  submits, and flips nothing; it acknowledges the tree revision and keeps its own pace.
+  Frame callbacks and cursor updates still force a present on the outputs they concern.
+- **One composition.** `Desktop` holds the retained tree, the window server and manager,
+  the Wayland runtime, frame demand, the output owner, and presentation reporting over an
+  `OutputBackend`. The render server builds it over the DRM backend; tests build the same
+  graph over the virtual backend, so a test declares outputs and steps presentations through
+  the code a session runs and never writes an output's representation directly.
+- **The renderer and its presenters.** `CompositorRenderer` owns the render device: the
+  render core, the DRM node that selected its Vulkan device, client buffers with their
+  acquire and release points, snapshots, and captures. It is the server's render service.
+  A presenter puts its frames somewhere: `DRMScanoutPresenter` on KMS connectors, with
+  direct scanout, the cursor plane, and gamma; `OffscreenPresenter` on virtual outputs,
+  whose pixels a capture reads back. A presenter holding a client buffer on a plane takes
+  over that buffer's release and runs it when the plane lets go.
+
+## Focus, minimize, and tiling
+
+- **One keyboard-focus owner.** Every focus change (a window mapping, a click, a shell
+  activation, a minimize, the session lock) goes through `RouterSeatDriver`. The seat
+  focus in `NucleusCompositorServer` is the only stored focus; the driver keeps the model's
+  focused window, the `wl_keyboard` leave/enter pair, and the xdg `activated` state in step
+  with it. While the session is locked only a lock surface takes focus, and unlocking
+  returns focus to the window that held it.
+- **One minimize verb.** The traffic light, the window menu, a client's `set_minimized`,
+  and a taskbar all call `RouterWindowDriver.minimize`. It takes the window out of input at
+  once, hands keyboard focus to the frontmost application window that can take it, and
+  re-targets the pointer where it rests. The window scales and fades into the rectangle the
+  taskbar set for it with `zwlr_foreign_toplevel_handle_v1.set_rectangle`, else the bottom
+  center of its output, and leaves the scene when the animation ends; a restore reverses it.
+- **One frame per window.** A window's frame is its model rectangle. Input, focus, output
+  membership, and the protocols read it; a window in motion takes input where it is going,
+  as a Core Animation layer hit-tests its model. Its layers ease to the frame in the
+  renderer's store, which each output evaluates at its own presentation target; nothing
+  re-authors a window per frame. A motion that starts while another runs continues from
+  what the window presents.
+- **Layout changes are transactions.** A window-manager action that changes frames (a tile,
+  maximize, fullscreen, restore, a step of an interactive resize) records each window's new
+  frame. What is recorded between two latches is one transaction, and it applies at one
+  latch once every window it changes is ready. A move at the same size is ready at once and
+  needs nothing from the client. A resize is ready when the client commits a buffer that
+  applies the configure, at the size the client chose, or after 0.15 s; an animated resize
+  covers the window with a snapshot of its old content first. While the window eases, the
+  live buffer scales with the frame and lands at identity; the snapshot scales from exactly
+  the pixels it was taken from and dissolves into the client's content when that lands.
+  Direct manipulation stops a window's motion where it shows and drops its waiting entry.
+- **Windows open and close on layers.** An application window fades in from 0.95 scale as
+  it maps. A closing one leaves the model at once; its scene departs over a snapshot of its
+  last content, fading out to 0.95 scale, and is removed when the fade ends, when the
+  session locks, when its output goes away, or at shutdown.
+
+## What the compositor keeps drawing
+
+`NucleusCompositorOverlay` renders three compositor-owned surfaces, none of which are shell
+chrome:
+
+- **the window right-click menu** (`show_window_menu`) — server-side-decoration UI the
+  compositor owns;
+- **compositor-action notifications** — screenshot saved/failed and thumbnails; the
+  compositor connects to the notification bus but **never claims
+  `org.freedesktop.Notifications`** (the shell owns the notification daemon), so this path
+  only ever shows the compositor's own action feedback;
+- **the hotkey overlay** — a reference sheet for the compositor's own keybinds, toggled by a
+  hotkey; compositor state no external shell can see.
+
+The compositor draws **no wallpaper**. Like niri, the desktop background is a `wlr-layer-shell`
+BACKGROUND surface a shell client provides (Noctalia / swaybg / `nucleus-shell`), rendered
+beneath windows. With no such surface present the compositor shows a solid backdrop (an opaque
+per-frame clear), never a compositor-owned wallpaper.
+
+## Protocol ownership
+
+The model-and-projection architecture is shipped: `NucleusCompositorServer` is the one model;
+foreign-toplevel and ext-workspace project it; screencopy, session-lock, and data-control are
+served; the installed session launches the native `nucleus-shell`, whose bar and lock surfaces
+use the same public protocol set as third-party shells. The global menu bar removal (above) is
+done. Remaining shell-facing work is consumer-driven protocol additions and broader product parity.

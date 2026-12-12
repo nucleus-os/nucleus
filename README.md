@@ -17,34 +17,34 @@ Collider, the Go tool that builds and tests them.
   engine modules provide math, GPU interfaces, Metal support, profiling
   and shaders.
 
-[Runtime architecture](docs/nucleus-runtime-architecture.md) maps the
-processes and source tree. [Collider](docs/collider-architecture.md)
+[Runtime architecture](docs/architecture/nucleus-runtime-architecture.md) maps the
+processes and source tree. [Collider](docs/collider/collider-architecture.md)
 declares first-party modules and builds frameworks with Swift and Clang.
 External Swift applications consume the generated SDK through SwiftPM.
-SDK publication is paused until [frameworks Phase 7](docs/nucleus-frameworks-plan.md#phase-7--ship-the-sdks-frameworks-as-binaries-and-publish-it).
+SDK publication is paused until [frameworks Phase 7](docs/frameworks/nucleus-frameworks-plan.md#phase-7--ship-the-sdks-frameworks-as-binaries-and-publish-it).
 
 ## Direction
 
 The Linux compositor and its desktop experience are the intended first
-flagship of Nucleus. [NuComp](docs/nucleus-brand-architecture.md) is a
+flagship of Nucleus. [NuComp](docs/strategy/nucleus-brand-architecture.md) is a
 working name. The replaceable first-party shell currently uses Swift and
-NucleusUI. The [shell plan](docs/nitroui-shell-plan.md) targets React and
+NucleusUI. The [shell plan](docs/desktop/shell/nitroui-shell-plan.md) targets React and
 TypeScript for most of the shell. NitroUI exposes native NucleusUI views,
-including specialized Swift components, in one hierarchy per surface. The [product strategy](docs/nucleus-product-strategy.md)
+including specialized Swift components, in one hierarchy per surface. The [product strategy](docs/strategy/nucleus-product-strategy.md)
 describes a longer-term commercial engine for games and applications built on
 the public SDK. The
-[launch plan](docs/compositor-launch-plan.md) evaluates readiness without
+[launch plan](docs/strategy/compositor-launch-plan.md) evaluates readiness without
 changing the engineering sequence.
 
-The [desktop vision](docs/nucleus-desktop-vision.md) sets the goals for
+The [desktop vision](docs/strategy/nucleus-desktop-vision.md) sets the goals for
 responsiveness, visual coherence, compatibility, memory safety and power.
-The [system architecture plan](docs/nucleus-system-architecture-plan.md)
+The [system architecture plan](docs/architecture/nucleus-system-architecture-plan.md)
 separates portable contracts, platform adapters and product assembly.
-It introduces [direct dependency checks](docs/module-dependency-plan.md)
+It introduces [direct dependency checks](docs/architecture/module-dependency-plan.md)
 and requires a review of the public SDK before establishing ABI baselines.
 
 The [execution order](docs/README.md#active-execution-plans) starts with
-Swift-native Wayland through Phase 5. [Collider build performance and reuse](docs/collider-build-performance-plan.md)
+Swift-native Wayland through Phase 5. [Collider build performance and reuse](docs/collider/collider-build-performance-plan.md)
 Phases 1–4 precede the server cutover and desktop qualification. Direct
 dependency enforcement and Collider Phases 5–7 follow qualification before
 modules move. Desktop scheduling follows the restructuring.
@@ -56,7 +56,7 @@ Each host uses its stock Swift toolchain and C++ standard library.
 Apple silicon Macs and native packages for x86_64 Linux. Linux builds
 on Ubuntu 26.04 or newer with Swift 6.4 and links against Ubuntu 26.04
 packages. The Linux role cross-compiles for Android with the official
-Android Swift SDK. [CI](docs/ci-architecture.md) runs on GitHub-hosted
+Android Swift SDK. [CI](docs/collider/ci-architecture.md) runs on GitHub-hosted
 runners.
 
 ## Setup and verification
@@ -87,7 +87,7 @@ collider test 'core.*'
 
 `collider run` builds and starts the complete DRM-owning session. Run it only from a free virtual terminal or display-manager session; it is not a nested desktop application.
 
-Architecture and active execution plans are indexed in [docs/README.md](docs/README.md).
+Browse [documentation by domain](docs/README.md#find-a-document) or follow the [execution order](docs/README.md#active-execution-plans).
 
 ## License
 

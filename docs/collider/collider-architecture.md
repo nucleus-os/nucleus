@@ -1,0 +1,264 @@
+# Collider architecture
+
+## Invariant
+
+Collider builds, tests, and ships Nucleus. It owns what no single build system
+owns: the order of work across build systems, the keys that name every
+product, the attested product store every machine shares, offline execution,
+and the jobs hosted CI runs. It builds Nucleus's own Swift, C, and C++
+modules itself, with `swiftc` and `clang`; SwiftPM, CMake, Ninja, Gradle, and
+Bun keep their own source graphs, incremental state, and output layouts for
+the products Collider delegates to them.
+
+- **A task is named by its key.** A task's key covers everything that can
+  change its outputs: its recipe's code, the sources and arguments it reads,
+  the declared toolchains it uses, and the digests of the products it
+  consumes. Two hosts that derive one key may substitute one's product for
+  the other's.
+- **Every machine fetches before it builds.** A task whose key names a
+  verified product is fetched, a task this account built before is reused,
+  and only a miss of the host's own role executes.
+- **Only protected main publishes.** Products in the store carry a Sigstore
+  proof that protected-main CI built them; a product without one is not a
+  product.
+- **Builds are offline.** Acquisition fetches pinned inputs on the host
+  before any build action runs; Linux build actions run without a network.
+- **Storage is reconstructible.** Deleting every Collider cache and build tree
+  loses no authoritative input or output: a cold build reproduces every
+  product from the checkout and its pins.
+
+Collider is a Go module in `collider/`. `tools/collider` builds it from the
+checkout through Go's build cache and runs it, so every clone runs its own
+Collider; the `collider` command that `collider setup --install` puts on PATH
+runs the launcher of the checkout at or above the working directory.
+
+## Roles
+
+`collider/roles.json` declares the build roles: `macos-arm64`, built with a
+declared Xcode, and `linux-x86_64`, built with the Swift release
+`swift-sdk/toolchain-inputs.json` pins, the declared Ubuntu package versions,
+and the Android NDK. A task names the one role that executes its miss; a task
+with no role reads no toolchain, and any host executes it.
+
+Linux Swift is identified by the release its compiler names, as Xcode is by
+its version and build: every installation of one release shares its compiler
+and runtime, so swiftly's matches the swift.org archive CI installs. Collider
+asks the `swift` on PATH for its toolchain's location, so a version manager's
+proxies lead to the toolchain they select.
+
+Keys use the declared toolchains, never the host's. A host that matches its
+role builds under the declared keys and, in protected-main CI, publishes. A
+host that differs, such as a developer's Mac with a newer Xcode, builds under
+keys of its own toolchains and keeps those results in its local cache. Its
+other tasks still fetch published products, because their keys are the
+declared ones. `collider setup` compares the host with its role and installs
+what is missing: the collider command and, on Linux, the declared packages
+that are not installed. It installs no Swift toolchain and replaces no
+installed package; a newer one is the host's own.
+
+## Dependency maintenance
+
+Acquire pinned inputs on the host. Prefer immutable, retrievable upstream
+artifacts and verify their revision or digest before use. Review the
+actual resolved input and its consumers together. Remove pins with no
+build consumer. Investigate any difference between declared and resolved
+versions. Recheck generation, linkage and external consumption after
+updates. Record runner image and toolchain inputs in the relevant task
+identity. See the [native library policy](../architecture/nucleus-runtime-architecture.md#toolchains-and-artifacts)
+for Skia and CEF.
+
+## Tasks and keys
+
+`internal/catalog` assembles every task, producers before consumers. A task
+declares its name, role, needs, recipe package, outputs, tools, inputs, and
+run function (`internal/task`); its build group gathers the tasks hosted CI
+builds in one tree, and its hardware names what no hosted runner has. A
+task that holds a machine resource, such as the test seat's virtual
+displays and input devices, executes only while no other task holding it
+does, in any checkout of the account; holding schedules a run and enters no
+key.
+
+A key is the SHA-256 of a canonical description of:
+
+- **the recipe**: the Git blob of every non-test Go file in the recipe's
+  package and the Collider packages it imports. `internal/task`, which holds
+  only declarations, and `internal/acquire` and `internal/cache`, which
+  deliver only bytes their pins fix, are left out, so changing them rebuilds
+  nothing;
+- **the inputs**: the Git blobs of the sources the task reads, gitlinks for
+  pinned submodules, and its arguments;
+- **the toolchains**: the declared versions of every tool the task names;
+- **the consumed products**: the digest of every producer output it reads.
+
+`collider plan` shows each task's key, state, and canonical inputs, and
+`--results` writes them as JSON.
+
+The framework catalog currently lives in the framework recipe package.
+Its declarations therefore enter recipe hashes even for unrelated targets
+whose recipes import that package. The [build performance plan](collider-build-performance-plan.md)
+defines the transition to action-specific inputs and independent object reuse.
+
+## Frameworks
+
+`internal/framework` declares every Nucleus module in Go: its sources, imports,
+settings, platforms, system libraries, resources, executables, tests, and
+benchmarks (`nucleus.go`, `module.go`), and the pinned third-party packages
+whose modules Nucleus imports (`packages.go`). No SwiftPM manifest describes
+Nucleus's own build. For each configuration (debug, release, address,
+thread, undefined) Collider compiles each Nucleus Swift module once with library
+evolution and `-package-name Nucleus` into a framework product of its
+interfaces, binary module, and shared library, and checks Swift imports against the union of the declared transitive
+closures for macOS, Linux and Android. This permits an import through an
+intermediate framework. The [module dependency plan](../architecture/module-dependency-plan.md)
+defines the transition to direct checks per target. Test suites, benchmarks, and
+sanitizer workloads run as lanes (`lanes.go`, `internal/catalog`) over
+those frameworks, and the development runtime installs their libraries and
+executables. Every Linux lane renders on one GPU: the render node
+`NUCLEUS_TEST_DRM_RENDER_NODE` names, or else the GPU that drives the
+console, or else the machine's only one. Its lanes run with the Vulkan
+loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
+GPUs, such as one reserved for compute, never take a test's work; a lane
+that needs a render node gets that GPU's. SwiftPM builds only where others consume Nucleus: the SDK's
+package, whose manifest Collider renders from the same declarations
+(`internal/sdk`), its consumer fixture, and the Android host library, a
+package Collider generates because swift-java's JNI extraction runs as a
+SwiftPM plugin. The [Nucleus frameworks plan](../frameworks/nucleus-frameworks-plan.md)
+defines the public modules and the layer order.
+
+`collider bsp` serves the host role's release frameworks to SourceKit-LSP over
+the Build Server Protocol, started through the checkout's
+`.bsp/collider.json`. Each module is a target; preparing one resolves its
+dependencies as `build` does, and each source's compiler arguments are the
+ones its compile passes, against the dependencies' extracted binary modules
+under `.nucleus/bsp`.
+`collider lsp` runs the host role's SourceKit-LSP for a client that grants
+workspace trust itself, such as Claude Code, whose repository plugin
+`.agents/skills/nucleus-lsp` starts it, beside gopls for Collider's own Go
+through the launcher's `--gopls`, which pins gopls's version and installs
+it in its own module graph.
+
+## Product store
+
+The store is the OCI repository `ghcr.io/nucleus-os/products`. A product is a
+manifest tagged `sha256-<key>` whose layers are the task's outputs. Protected
+main publishes in one order: it pushes the outputs and the manifest by digest,
+attaches a Sigstore bundle proving the manifest was built by the protected
+workflow, waits until that proof is visible, and only then tags the manifest.
+A tag therefore never names an unproven manifest. A tag whose manifest has no
+valid proof, left by an earlier publisher or a revoked identity, names no
+product, and the next publication replaces it. A proven tag naming a
+different manifest is a divergence and fails the publication.
+
+GHCR has no referrers API, so proofs are found through the referrers tag
+fallback. Every reader verifies the proof against the public-good Sigstore
+trust root and the protected workflow's identity before using a product.
+
+Sigstore's published signing configuration chooses the services a proof
+uses: a Fulcio certificate, an entry in the newest Rekor log version it
+offers, and a timestamp from each timestamp authority it lists. A proof
+needs one observed time, the Rekor v1 entry's own or an authority's
+timestamp, so signing moves to Rekor v2, whose entries carry no time, when
+Sigstore's configuration does, with no change to readers.
+
+## Local storage
+
+The account cache is shared by every checkout of the user: on macOS under
+`~/Library/Caches/Nucleus/Collider`, on Linux under
+`$XDG_CACHE_HOME/nucleus/collider`. Its sections hold verified downloads,
+bare Git repositories, product payloads with this account's local results,
+and the Swift Android SDK. Entries are content-addressed and immutable; a
+command holds a lease on each entry it uses, and after every command that
+fills the cache, idle entries are reclaimed least recently used first toward
+a 32 GiB budget. `collider cache usage` and `collider cache prune` show and
+reclaim it. Each entry stages in its own directory, so concurrent commands
+never collide and a killed one leaves nothing the next install or prune does
+not remove.
+
+Each checkout keeps its own build trees under `.nucleus/`: SwiftPM scratch
+trees in `.nucleus/swiftpm` for the packages SwiftPM builds (the Android host
+and the Wayland generator), extracted product trees in `.nucleus/trees` at
+paths fixed by their digests, so incremental builds that read them stay
+valid, and run records in `.nucleus/runs`. Build trees are never inputs: a
+task's key decides whether it is current, and deleting them only costs time.
+
+## Execution
+
+A command resolves its selection in dependency order. Each task's result is a
+hit, a reuse, an await, or an execution; independent tasks resolve
+concurrently. One command at a time holds a checkout, and commands in separate
+checkouts, such as two worktrees, run at once. A task that holds a machine
+resource takes its checkout first and then the resource's lock in the account
+cache, so commands that wait for each other never deadlock. A task's actions
+run in owned process groups (`internal/supervise`) that bound silence and total
+time and record each action's output. On Linux every build action runs in a
+bubblewrap sandbox with no network (`--unshare-net`) that otherwise sees the
+host at its real paths. Acquisition (`internal/acquire`) runs before, on the
+host, and fetches only pinned inputs: a download checked against its SHA-256,
+or a Git commit exported by hash.
+
+`--await DURATION` waits for products other jobs are building instead of
+building them. In protected-main CI, every job awaits the other roles'
+products on the store; in a pull request, which cannot publish, jobs exchange
+products through the run's artifacts (`--share-with-run`,
+`internal/runstore`). A failure recorded by the producing job ends the wait
+at once.
+
+## Hosted CI
+
+One planning job runs `collider ci jobs`, which derives every key without
+building and divides the tasks that are not hits among jobs by role and build
+group (`internal/cijobs`). Every task falls in exactly one job; a portable
+task joins the job of its first need with a role, or the Linux role's main
+job. Only jobs with work run, so an unchanged push ends after planning. Each
+job must derive the keys the planning job derived, so roles that disagree on
+a task's inputs fail at that task. [CI architecture](ci-architecture.md)
+defines the workflow.
+
+## Generated sources
+
+Committed generated sources are a generator task's `tree` output: the Vulkan
+and Wayland bindings and the swift-cxx-interop skill's references. Each
+generator's generated-source check fails while the committed files differ
+from its tree, and `collider generate NAME` writes the tree into the
+checkout. The Collider skill renders from Collider's own command tree, so it
+is no task: `collider generate collider-skill` writes it, and a Go test fails
+while it differs.
+
+## Observation
+
+A run reports every failure its selection has. A failed task stops only the
+tasks that need it: every independent task still runs, and each module
+compiles as its own task, so every module whose dependencies built compiles.
+One red run therefore shows every breakage at its revision. Interruption is
+not failure: the first interrupt stops the whole run, and its stopped tasks
+are cancelled, never failed or blocked.
+
+The run ends by naming each failed task with its reason and the
+`collider logs` command that prints its log, then counting the blocked
+tasks behind each set of failures. On Actions every failed task is an error
+annotation, compiler errors are annotated at their source, and the job
+summary lists each task's state with the end of every failure's log. The
+run's record keeps each failed and blocked task, with what blocked it and
+the failures behind that: `collider runs` lists them under each run, and
+`collider logs` prints a task's log. A Linux test lane prints a
+crashing test's backtrace into its log, from any thread: Dispatch's and Swift
+concurrency's threads block SIGABRT, which the runtime's fatal errors raise
+through abort(), so the lane's runner supplies its own abort that unblocks it
+before raising. Linux code keeps frame pointers, which the backtracer unwinds.
+
+## Engineering rules
+
+- One URL and one revision own each Swift package identity across direct
+  and transitive edges. Offline builds never resolve: resolution is
+  acquisition.
+- Work that needs the network moves that acquisition into its own pinned
+  input; enabling networking or adding retries to a build is never the fix.
+- A recipe writes intermediates into build trees and copies only final
+  products into its declared outputs. Architecture-specific work never shares
+  a build tree.
+
+## Deliberate omissions
+
+Collider has no remote execution, no daemon, no shared cache beyond the
+attested product store, no versioned persistence format, and no generic
+build abstraction. Each needs a concrete product need and its own boundary.

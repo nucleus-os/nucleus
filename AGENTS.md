@@ -3,19 +3,19 @@
 Nucleus is a Swift 6.4 platform for native applications, a Linux desktop
 and real-time graphics. Read the owning document before changing an area.
 [The documentation index](docs/README.md) gives the execution order.
-[Runtime architecture](docs/nucleus-runtime-architecture.md) and
-[Collider architecture](docs/collider-architecture.md) describe current
+[Runtime architecture](docs/architecture/nucleus-runtime-architecture.md) and
+[Collider architecture](docs/collider/collider-architecture.md) describe current
 behavior. For module, platform, dependency or public API changes also read
-the [system architecture plan](docs/nucleus-system-architecture-plan.md)
-and [module dependency plan](docs/module-dependency-plan.md). For changes
+the [system architecture plan](docs/architecture/nucleus-system-architecture-plan.md)
+and [module dependency plan](docs/architecture/module-dependency-plan.md). For changes
 to build inputs, recipes, module boundaries or CI scheduling, read the
-[Collider performance plan](docs/collider-build-performance-plan.md).
+[Collider performance plan](docs/collider/collider-build-performance-plan.md).
 Check which products must rebuild, which should remain reusable and which
 tests must rerun. Use existing plan results until richer diagnostics land.
 Use current paths and declarations until the owning migration moves them.
 
 Before desktop architecture work, read the
-[Nucleus desktop vision](docs/nucleus-desktop-vision.md) and the architecture
+[Nucleus desktop vision](docs/strategy/nucleus-desktop-vision.md) and the architecture
 that owns the change. Use the vision to identify the user-visible outcome
 and the evidence needed to judge it. Check current behavior against the
 implementation and qualification records.
@@ -31,7 +31,7 @@ implementation and qualification records.
   `platform-linux/` includes system adapters and the session supervisor.
   `session/`, `config/` and `ipc/` carry contracts and service code.
 - `engine/` contains the current NucleusEngine GPU, math, profiling and
-  shader modules. The [product boundary plan](docs/nucleus-engine-product-boundary-plan.md)
+  shader modules. The [product boundary plan](docs/engine/nucleus-engine-product-boundary-plan.md)
   owns the future split.
 - `swift-wayland/`, `swift-vulkan/`, `swift-tracy/` and `cef/` hold
   integrations. `third-party/` holds pinned dependencies.
@@ -51,13 +51,13 @@ implementation and qualification records.
   strategy and unreleased product plans in the separate private repository.
   Public code and CI must build without private dependencies. Use independent
   fixtures for shared SDK capabilities. Preserve existing shader sources
-  here until the coordinated [source split](docs/nucleus-engine-product-boundary-plan.md).
+  here until the coordinated [source split](docs/engine/nucleus-engine-product-boundary-plan.md).
 
 - Order engineering work solely by technical dependencies, correctness,
-  architecture and maintainability. Keep the [product strategy](docs/nucleus-product-strategy.md)
-  and [launch readiness](docs/compositor-launch-plan.md) separate from
+  architecture and maintainability. Keep the [product strategy](docs/strategy/nucleus-product-strategy.md)
+  and [launch readiness](docs/strategy/compositor-launch-plan.md) separate from
   that decision. Launch goals, audience growth and fundraising never
-  reorder engineering work. [NuComp](docs/nucleus-brand-architecture.md)
+  reorder engineering work. [NuComp](docs/strategy/nucleus-brand-architecture.md)
   is provisional. Keep existing installed identifiers and commands.
 
 - Declare each direct import for its actual platforms. Check both the
@@ -123,12 +123,12 @@ implementation and qualification records.
   from `collider/` before claiming its tests pass. Never invoke the built executable under `.nucleus/bin`
   directly. Each host builds its own role (macOS, or Linux x86_64 with
   Android) and fetches the other role's tasks from CI's attested product
-  store; [CI architecture](docs/ci-architecture.md) defines both.
+  store; [CI architecture](docs/collider/ci-architecture.md) defines both.
 - Hosted CI plans each pushed revision and runs only the role jobs with work.
   Check the hosted result for each pushed source revision; a newer push to
   `main` cancels the run in progress, and its run then covers both. A
   Markdown-only push starts no run. SDK publication is paused until Phase 7 of
-  the [Nucleus frameworks plan](docs/nucleus-frameworks-plan.md).
+  the [Nucleus frameworks plan](docs/frameworks/nucleus-frameworks-plan.md).
 - Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI's
   hygiene job runs the same checks over the whole tree (Swift formatting; no
@@ -156,11 +156,14 @@ implementation and qualification records.
 
 ## Documentation and plans
 
-- Every repository document lives directly in root `docs/` under a unique
-  `kebab-case.md` name, and [docs/README.md](docs/README.md) is its inventory and
-  execution order. Package `README.md` files, this guide, and skills stay beside
-  what they describe. Moving or renaming a document updates every reference to
-  it.
+- Group repository documents by owning domain under `docs/`, with at most
+  one subdomain. Keep architecture, plans and qualification together. Use
+  globally unique `kebab-case.md` filenames and stable paths across status
+  changes. [docs/README.md](docs/README.md) owns the inventory and execution
+  order. Package READMEs, this guide and skills stay beside what they describe.
+  Update every reference when moving a document. Use relative inline links
+  and run `tools/check-hygiene.sh docs` to check paths, headings, inventory,
+  naming and opening plan statuses.
 - Write documents directly: invariant first, direct voice, the ideal solution
   without hedging. Plans use strictly sequential phases and technical ordering
   ("lands with", "as part of phase N"), never git or release mechanics.

@@ -1,0 +1,791 @@
+# Nucleus runtime architecture
+
+This document is a current architecture reference, not an implementation diary.
+
+## Invariants
+
+- Nucleus supports exactly two desktop platforms: macOS 27 or newer on Apple
+  silicon, and Linux on x86_64: systemd distributions with glibc 2.43 or newer,
+  with Ubuntu 26.04 LTS as the link baseline. Public APT, DNF and pacman
+  delivery remains [deferred](../distribution/linux-package-distribution-and-update-plan.md). Android supports arm64. Windows 11 on x86_64 is planned
+  and deferred by the
+  [Windows Vulkan app host plan](../platforms/windows/windows-vulkan-app-host-plan.md), built
+  natively on Windows. Intel Macs and Linux and Windows on arm64 are not supported
+  targets; the [Linux x86_64 build host plan](../collider/collider-architecture.md)
+  retires the Linux arm64 build.
+- Collider's Go declarations own every first-party Swift, C, and C++ module,
+  and Collider builds each as a framework with `swiftc` and `clang`; no
+  SwiftPM manifest describes Nucleus's own build.
+- Collider, the build tool, is a separate Go module in `collider/`.
+- Runtime processes exchange typed capabilities and narrow protocols, not ambient global state or unvalidated dictionaries.
+- GPU resources stay GPU-resident through rendering, cross-process presentation, Android integration, capture, and scanout whenever the platform contract permits it.
+- One owner exists for each lifecycle, file descriptor, GPU object, process, session coordinate, and persisted artifact.
+
+## Runtime graph
+
+```text
+nucleus session
+       ├─ dbus-daemon (the session's private bus)
+       ├─ NucleusCompositor
+       │    ├─ Wayland server and desktop policy
+       │    ├─ Nucleus render server
+       │    └─ DRM/KMS presentation
+       ├─ NucleusShell
+       │    ├─ NucleusUI product surfaces
+       │    ├─ Wayland client/input/render runtime
+       │    └─ Linux service projections
+       └─ installed Android package capability
+            ├─ privileged LXC launcher
+            ├─ Android 17 userspace
+            └─ graphics broker and display host
+```
+
+`nucleus session` starts the private bus, then the compositor, waits for typed physical-presentation readiness, then the shell and selected installed capabilities. The base runtime has no Android binaries or declaration; the architecture-matched `nucleus-android` native package contributes its declaration through the external capability registry. Required child failure retires the complete session. Shutdown proceeds from optional services to shell to compositor so producers stop before consumers disappear.
+
+### Session processes
+
+A session is three long-running processes and one short-lived helper. A
+process boundary buys privilege separation, fault isolation that a restart
+can use, a different lifetime, or a part a third party replaces; a boundary
+that only separates responsibilities is a module boundary instead.
+
+| Executable | Lifetime | Owns |
+|---|---|---|
+| `nucleus` | `nucleus session` runs for the whole session; `nucleus msg` runs once | The session: its environment, private bus, children, readiness, the user's configuration, and the control socket. `nucleus msg` is the control client. |
+| `NucleusCompositor` | The session, relaunched by `nucleus session` | DRM, Wayland, and the desktop model |
+| `NucleusShell` | Relaunched by `nucleus session` | The bar, launcher, notifications, and lock screen |
+| `NucleusShellPamHelper` | One authentication | PAM, whose modules are arbitrary system code |
+
+- **The compositor is apart from everything else.** It holds DRM master and
+  every client dies with it, so it never parses configuration, manages
+  processes, or serves the control socket.
+- **The shell is apart from the compositor.** The compositor is
+  shell-agnostic, and a third-party shell replaces the first-party one over
+  Wayland alone.
+- **The session process is the root.** It outlives both children, so it
+  relaunches either; it holds a connection to each, so it serves their
+  configuration and the control socket itself, from the one reactor wait on
+  the main run loop that also watches its children and its bus. There is no
+  broker process and no attachment protocol between processes it owns.
+- **The PAM helper is apart from the shell.** A PAM module that hangs or
+  crashes ends one authentication, never the shell holding the lock screen.
+- **Relaunch is bounded.** A shell or compositor that exits again within ten
+  seconds of its last relaunch, including during the relaunch itself, ends
+  the session with its typed reason; so does the private bus exiting.
+- **The session owns its processes by cgroup.** `nucleus session` supervises
+  only from a cgroup the user's systemd manager delegates to it; started
+  anywhere else, from a greeter, a VT login, or `collider run`, it launches
+  itself as the delegated service `nucleus-session-<id>.service` and waits
+  for it, and the compositor takes the login's seat through the
+  `XDG_SESSION_ID` the service inherits. Each role runs in its own subtree,
+  spawned straight into a leaf of it and supervised through its pidfd;
+  ending a role kills its subtree, so a relaunch ends whatever the old
+  process started, and the session's end leaves no process and no cgroup.
+  Each start of the compositor or the shell gets a fresh leaf, so no child
+  is ever started into a cgroup that was killed: kernels without the fix for
+  spurious SIGKILL of `CLONE_INTO_CGROUP` children kill such a child at
+  birth. A user manager and the cgroup v2 hierarchy are hard requirements.
+- **Applications are units.** Each application the shell or `nucleus msg
+  launch` starts runs as the transient service
+  `app-nucleus-<name>@<random>.service` in `app-graphical.slice`, part of the
+  session's unit: it outlives a shell relaunch, ends with the session, and
+  carries the identity portals read. The windows the control socket reports
+  name their client's unit.
+- **Tests signal only what they own.** The session harness signals a role
+  only through a pidfd whose process it verified runs in the session's
+  cgroup, and owns a session through the cgroup its status file records.
+
+## Package graph
+
+[Collider's declarations](../../collider/internal/framework/nucleus.go) own
+the current graph. The [system plan](nucleus-system-architecture-plan.md)
+describes the target hierarchy.
+
+| Current sources | Responsibility |
+| --- | --- |
+| `foundation/` | Types, synchronization, diagnostics and application host protocols |
+| `core/` | Layers, rendering, UI, app model, macOS and Android hosts and native bridges |
+| `window-client/`, `desktop/` | Linux application host, shared Wayland client stack and desktop facade |
+| `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
+| `platform-linux/` | Linux primitives, reactor, system services, accessibility and session supervisor |
+| `session/`, `ipc/`, `config/` | Session and control protocols, transport, configuration and services |
+| `engine/` | Math, GPU abstractions, Metal, profiling and shaders |
+| `swift-wayland/`, `swift-vulkan/`, `swift-tracy/` | Protocol, graphics and tracing integrations |
+
+Collider links no Nucleus module. It reaches product code through process
+contracts such as the session launcher's options and supervisor status file.
+
+There is one opinionated build: every integration compiles, with no profiles or feature flags.
+
+A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `NucleusRenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.
+
+A platform-specific module is reached only through imports conditioned on its platforms, and its sources also compile to nothing on every other platform: Swift files sit under `#if os(Linux)` (`#if os(Linux) || os(Android)` for the Vulkan renderer), and C sources and public headers under `#if defined(__linux__) && !defined(__ANDROID__)`, since Clang defines `__linux__` for Android as well. The SDK's generated package conditions dependency edges but not targets, and a SwiftPM build for another platform may still plan a conditioned target, so the guard keeps every build correct whatever its build system plans. The Wayland generator emits the guard on client dispatch, and Collider's Wayland generation adds it to `wayland-scanner`'s protocol sources.
+
+Third-party source lives in submodules the monorepo root manages; first-party package directories are never submodules. A submodule that needs first-party patches points at a genuine upstream fork under `nucleus-os`, and Collider validates submodules but never mutates them.
+
+Supported external Swift source products are `Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, and `NucleusSessionProtocol`. First-party cross-module APIs use `package` visibility. Dynamic libraries define deployment boundaries but do not automatically widen source API.
+
+### Swift and C++ boundary
+
+Prefer scoped typed buffers and lifetime-checked spans where the pinned
+toolchain and imported API support them. Verify generated boundaries
+on the target compiler. An acknowledged unsafe operation still needs an
+ownership and bounds argument. Use the [memory safety plan](../desktop/desktop-memory-safety-plan.md)
+for verification across callbacks and foreign code.
+
+A Swift module that reaches C++ declares C++ interoperability (`Cxx`) and compiles with `-cxx-interoperability-mode=default`. First-party C and C++ shims are C modules with module maps that Collider compiles with `clang`, and C++ libraries (Skia Graphite) are reached through C++ interop. Keeping C++ types out of Swift domain models is held by review rather than by the module graph: the boundary carries opaque handles, scalars, and value structs of those.
+
+- **Callbacks into Swift.** A Swift→C++ callback seam is a `std::function` typedef in the public header, which Swift satisfies with `.init { … }` over a thick closure. Swift implements a C++ virtual interface through an abstract base in the header and a bridge subclass holding those closures, file-local behind a `noexcept` factory returning `shared_ptr` or constructed directly.
+- **No manual context.** A first-party seam carries no `void *` context, no paired release callback, and no `@convention(c)` trampoline: `std::function` owns its captures and destroys them. That destruction can run arbitrary Swift deinitializers, so a replaced or cleared callable drops outside any lock the seam holds.
+- **C function pointers** are correct only where an external C library demands a function-pointer table (libwayland listeners, libdrm event handlers, PAM conversations). Seams Swift owns end to end stay Swift protocols (`RenderUploadSink`). Genuine Swift→C entry points (the JNI and headless-test harnesses) use `@c` / `@c @implementation`.
+- **C headers parse as C++.** A first-party C header declaring a non-inline function wraps it in `extern "C"`, or callers emit mangled references the C implementation never defines, which fails at link time. `static inline` façades (`NucleusLinuxDBusC.h`) need no guards.
+- **Exceptions stop at the boundary.** Swift cannot catch C++ exceptions, so an entry point into a throwing C++ library is `noexcept` with an internal catch-all.
+
+## Resource lifetime
+
+Ownership enforces every resource's lifetime. An object that uses a parent
+resource retains that parent, so no order of releases destroys a parent
+before its children, and releasing the root of a graph releases it correctly
+from any state it can reach, including a failed bring-up and a thrown error.
+
+- **Parents are lifetime objects.** A child retains its parent's lifetime type
+  and releases itself in its own deinit:
+  - every Vulkan device child and Graphite object retains
+    `VulkanDeviceLifetime`, which retains `VulkanInstanceLifetime`;
+  - GBM buffers, DRM framebuffers, GEM handles, and syncobj timelines retain
+    `GbmDeviceLifetime` or `DrmDeviceLifetime`, which owns the descriptor and
+    closes it through the seat for the primary node;
+  - a `VulkanSurface` retains the Wayland surface or `ANativeWindow` it was
+    created over;
+  - every client proxy retains its `WaylandClientConnectionLifetime`, and a
+    request-created proxy retains its creator and object arguments, so its
+    destructor request always precedes theirs;
+  - a `RenderSnapshot` retains the render service that releases it.
+
+  A Swift owner declares the members a C++ or Skia object depends on first,
+  so they are destroyed last.
+- **Dependencies point one way.** A component receives the siblings it
+  depends on through its constructor and holds them strongly. A reference
+  against that direction is `weak` and handles absence: the compositor
+  server's policy, input control, session control, and cursor plane, and a
+  host's callbacks into the runtime that owns it. `unowned` appears only
+  where the referent strictly owns the referrer and nothing else retains it.
+  The compositor's server owns its render service, and the service holds no
+  reference back, so every syncobj, buffer, and snapshot release reaches a
+  live renderer.
+- **Lifecycle methods are protocol actions.** An explicit lifecycle method
+  exists only for a transition visible outside the process with its own
+  protocol: disabling CRTCs, revoking a DRM device when the session pauses or
+  loses it, disconnecting a Wayland client, ending Xwayland, cancelling
+  pending presentation callbacks, and ending a scene. None frees memory or a
+  handle, and no step must be remembered in order. The compositor's teardown
+  is exactly: stop accepting clients and revoke the shell's session,
+  disconnect every client, end Xwayland, and cancel pending presentations,
+  after the loop disabled the outputs. Releasing the runtime frees the rest,
+  and the seat closes the DRM device after its last user. The shell's
+  teardown is ending its scene.
+- **Drivers stay loaded.** The Vulkan loader unloads its drivers with a
+  process's last instance and loads them again for the next. A driver with
+  initial-exec thread-local storage takes glibc's static TLS space on each
+  load and never returns it; NVIDIA's stops loading after about ten. Each new
+  instance therefore pins every library loaded so far for the process's
+  lifetime, so a process sees the same devices however many instances it
+  creates and destroys.
+- **Release is tested from every stage.** Tests release a graph mid-operation:
+  the renderer at each bring-up stage and with frames in flight, window-client
+  surfaces and swapchains in every order, the Wayland runtime mid-drag,
+  mid-selection, mid-lock, and with Xwayland running, and the compositor
+  runtime after a failed bring-up and mid-frame. They run under the address
+  and undefined-behavior sanitizers and the Vulkan validation layer.
+
+## Rendering and presentation
+
+The retained render model and renderer are platform-neutral. Platform presenters supply window, buffer, or DRM targets and explicit synchronization. The Linux compositor composes Wayland surfaces, attempts direct scanout only when all correctness gates pass, and falls back to composition without changing client-visible semantics. A capture is a copy of an output's next frame, recorded in that frame's own submission from its composed image or from the client buffer it scans out, and delivered with that frame's presentation; it never forces composition.
+
+A Wayland client Nucleus renders, the shell and every Linux application,
+allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
+
+- **The client chooses the buffer.** Each surface keeps a pool of at most
+  three exportable images in the format its content's range needs:
+  `ARGB8888` for a standard scene, `ABGR16161616F` for an extended one. Its
+  modifiers are the surface's dmabuf feedback tranches in order, scanout
+  first, intersected with the renderer's render targets; no driver picks a
+  layout implicitly.
+- **Explicit synchronization, one timeline per buffer.** A buffer's acquire
+  and release points alternate on its own syncobj timeline. A timeline is
+  one counter, so a later point signaling implies every earlier one: a
+  timeline shared by several buffers would report a buffer released when
+  the next frame's rendering ends. A buffer returns to the pool only when
+  its release point signals; while none is free, the client waits on the
+  held release points' eventfds. The client requires
+  `linux-drm-syncobj-v1`.
+- **One commit carries the frame:** the buffer, its damage, its acquire and
+  release points, the frame clock's frame callback and feedback requests,
+  the `wp_commit_timer_v1` timestamp at its target, and the surface's color
+  description.
+- **Reallocation never reuses a held buffer.** A new size, range, or
+  tranche set replaces the pool before the next frame; the replaced buffers
+  stay alive until their release points signal. The compositor logs a
+  buffer committed while it still holds the buffer's last release point.
+
+Android application hosting uses an Android Vulkan swapchain. The Android desktop runtime exports broker-owned buffers to the compositor with explicit acquire/release synchronization. No supported path copies a full framebuffer through CPU memory each frame.
+
+### Output color
+
+Every color is tagged, converted once, and quantized once, at the edge of
+the display. Composition runs in the working space the
+[graphics contract](../frameworks/ui/nucleus-ui-graphics-contract.md#color-gradients-and-compositing)
+defines, extended sRGB, and each output's final pass converts it to what the
+display shows. This is the macOS model as it shows on desktop monitors:
+ColorSync converts every window into each display's profile, and extended
+sRGB carries wide-gamut and EDR values.
+
+- **Characterized outputs.** Each output's `OutputState` carries its
+  `OutputColorState`: primaries and white, transfer function, luminance
+  range, link depth, and source. It comes from the EDID, parsed with
+  `libdisplay-info`, or from the configuration's `color_profile`, an ICC
+  profile characterized through `lcms2` and named by connector or by make,
+  model, and serial, which overrides the EDID. An output with no usable data
+  is sRGB at 80 cd/m², the state under which the final pass is the identity.
+  `outputs[].hdr` runs a display and connector that support HDR10 in BT.2020
+  and PQ with SDR white at `outputs[].sdr_white`, signaling `BT2020_RGB` and
+  an `HDR_OUTPUT_METADATA` infoframe; an output that cannot names why as its
+  HDR error and stays SDR. `nucleus msg outputs` reports each output's color.
+- **One final pass per output.** The compositor composes into an `RGBA16F`
+  accumulator, and one shader writes the scanout buffer from it: decode,
+  one matrix to the display's primaries with Bradford adaptation and night
+  light, fit the display's headroom keeping hue, encode with the display's
+  transfer function, tone curves, or a LUT profile's 33³ cube, apply the
+  `wlr-gamma-control` ramp, and dither with blue noise to the target's
+  depth. Night light balances white as a display does, scaling each of the
+  display's linear channels to a black body's white. `FinalPassParameters`'
+  CPU evaluation is the shader's reference. The CRTC's legacy `DEGAMMA_LUT`,
+  `CTM`, and `GAMMA_LUT` stay identity.
+- **Scanout depth follows the link.** `ABGR2101010` when the link carries
+  ten bits and plane and renderer share the layout, `XRGB8888` otherwise; a
+  connector's `max bpc` is set to its top. HDR10 scans out ten bits only.
+- **Exact or converted by the plane.** A client buffer scans out directly
+  when its color space is what the output scans out, or when the primary
+  plane's color pipeline performs its conversion. The compositor sets
+  `DRM_CLIENT_CAP_PLANE_COLOR_PIPELINE` and reads each primary plane's
+  pipelines; a buffer's conversion is a decode, one matrix, and an encode,
+  and a plane takes it only when every buffer color stays inside the
+  display's unit cube and no step needs the shader. A solver maps the
+  stages onto a pipeline's curves, matrix, and LUTs, a LUT computed through
+  the inverses of the fixed curves around it; a pipeline it cannot fill
+  leaves the buffer composed. The same plane converts the composition
+  itself when the frame is all sRGB and the scanout carries ten bits or
+  more, and the final pass then writes sRGB values. Only the upstream
+  interface is used, never a vendor property.
+- **Clients describe their buffers.** `wp_color_manager_v1` version 3 and
+  `wp_color_representation_v1` tag each surface's buffers, latched with its
+  commit; an untagged surface is sRGB. Parametric descriptions decode with
+  reference white at one; ICC descriptions are read by skcms. Each output
+  publishes its description, and a surface's preferred description is that
+  of its output with the largest scale. Nucleus's window client follows the
+  preferred description when it is an SDR space the final pass encodes,
+  rendering through its own final pass so its buffers show unconverted, and
+  reads its display's headroom into `WindowScene.displayHeadroom`.
+- **Capture reads the working space.** A capture reads the composition
+  before the final pass, so it does not depend on the monitor's profile; a
+  writeback capture reads what the display is sent.
+  [DRM color debugging](../desktop/compositor/drm-color-debugging.md) describes both.
+
+### GPU pipelines
+
+No frame waits on a GPU pipeline compile:
+
+- **Warmed by recording.** Whenever a render core creates or recreates its
+  Graphite context, in the compositor, the shell, and every app, it records
+  `PipelineWarmup`'s catalog of the frame path's draws on a worker recorder
+  and snaps it unsubmitted, which compiles their pipelines into the
+  context's cache. A frame that finds the warm-up running waits for it.
+- **Coverage.** A change that adds a draw to the frame path (a paint, blend,
+  shader, mask, or effect shape) adds its catalog entry in the same change.
+  Client buffers in a declared SDR color space are catalogued too: Graphite
+  keys their conversion by transfer kind alone. The HDR transfers (PQ and
+  HLG) cost some eighty pipelines each of Graphite's 512 and compile on an
+  HDR surface's first frame, into the persisted cache. The catalog snaps one
+  recording per source image, so no recording outgrows what the warm-up can
+  allocate. The renderer's warmed-frame tests and the session tier's kitty
+  pacing test fail on any compile a frame waited on.
+- **Single-sampled composition.** Borders are one analytic shader draw, so
+  the composite pass never turns MSAA.
+- **Persisted.** A Vulkan renderer keeps its pipeline cache in
+  `nucleus/pipelines/<program>-<vendor>-<device>.vkpipelines` under the
+  user's cache directory (`$XDG_CACHE_HOME`, or the app's cache directory on
+  Android). It stores the cache once its warm-up finishes and when it is
+  released, writing a sibling file and renaming it over the cache, so
+  concurrent processes each read a whole cache. The driver discards a cache
+  another driver wrote. Metal keeps none.
+- **Counted.** The context counts each compile a frame waited on and the
+  renderer logs its label; the compositor reports the count with each
+  presentation in `nucleus msg frames`.
+
+Historical warm-up measurements on the RTX 4070 Ti recorded 124 pipelines
+in about 1.1 seconds with a cold driver cache and no subsequent compositor
+or shell compilation in the kitty tiling scenario. The renderer test
+limited the warm set to 256. On an RTX 4090 a second core loaded the
+2,019,869-byte persisted cache and warm-up fell from 0.34 to 0.15 seconds.
+Recheck these observations when the draw vocabulary or driver changes.
+
+### Presentation clocks
+
+Every frame Nucleus produces aims at a presentation the platform names, and
+everything in the frame is sampled at that presentation's time.
+
+- **One time base per platform.** Presentation times, animation begin
+  times, input timestamps, and deadlines are nanoseconds on the platform's
+  presentation clock: `CLOCK_MONOTONIC` on Linux and Android, and the host
+  time base of `CACurrentMediaTime` on macOS. A host's "now" reads the same
+  clock.
+- **One clock per presented surface and per output.** Each surface a host
+  presents has a `PresentationClock`; each output the compositor drives has
+  its own clock on its `Display`. Work arms a clock, and its tick delivers a
+  `FrameTarget`: the presentation the frame aims at, the deadline to submit
+  by, and the refresh interval, absent under variable refresh. A clock with
+  nothing armed delivers nothing, so a surface without work, or one the
+  platform shows nowhere, renders nothing while its process keeps serving
+  input and its connection.
+- **The compositor arms its outputs from state.** Each turn of its loop,
+  after composing what is due and before choosing how long to sleep, it arms
+  every output's clock from what the state wants: the retained store
+  animating or holding a revision an output has not presented, each queued
+  content update's latch, and the waiting layout transactions' timeouts.
+  Events arm nothing they leave waiting; one-shot requests (input, damage)
+  are flags in the clocks. A frame that draws nothing new therefore never
+  strands an animation.
+- **The platform supplies every target.** The compositor's output clock
+  reads DRM page flips and the mode's timings, and latches client commits
+  at its repaint deadline: the vblank less the slowest composition of the
+  last 64 frames, from deadline to ready, and a 1 ms commit margin. An
+  output's first frame after a mode set leaves that window alone. A
+  Wayland surface ticks on `wl_surface.frame` and aims at the next refresh
+  on the grid its `wp_presentation` feedback reports. macOS uses the display
+  link's target timestamp, and Android the expected presentation and
+  deadline of `Choreographer`'s vsync callback. No host timer or assumed
+  refresh interval stands in for any of them.
+- **Animations are functions of presentation time.** A running animation's
+  value depends only on its parameters, its begin time, and the target it is
+  evaluated at, so each surface and each output evaluates it at its own
+  target. An animation begins at the target of the frame that commits it.
+  The compositor's window motion is layer animation in the retained store.
+- **A frame has one order.** A scene's frame runs input that arrived since
+  its last frame, with pointer motion coalesced; frame callbacks; main-actor
+  animations; layout; then one publication stamped with the frame's target.
+  Input-to-presentation latency is measured from each event's timestamp to
+  the presentation feedback of the frame that shows it.
+- **A window's motion is one animated value: its frame.** Layout changes
+  are transactions applied at an output's latch once every client they
+  resize has drawn, and the scene author springs the window's root frame
+  once per model event. Every other layer follows the root's presented
+  bounds through its `LayerResizing`, resolved by the renderer at each
+  frame: the content viewport and titlebar autoresize inside the chrome
+  insets, and the client's surface tree and the resize snapshot scale to
+  fill the viewport from the model size they were authored at, so content
+  rests unscaled at the size its client committed. The window's parts
+  cannot drift apart.
+- **A frame waits for its target.** A Wayland client commits its buffer
+  with a `wp_commit_timer_v1` timestamp at the frame's target, so the
+  compositor holds the update until the frame aimed at it. On Android, where
+  the Vulkan device and surface offer `VK_EXT_present_timing`, the present
+  carries its target and the driver holds the frame until then.
+
+The compositor's contracts to clients:
+
+- A commit is one content update: its buffer and surface state, role state,
+  subsurface stack, and its synchronized children's cached updates, applied
+  whole and in commit order.
+- The commit that answers a layout transaction (a toplevel's acknowledging
+  the configure the transaction sent, or an Xwayland window's buffer at the
+  size the compositor asked of its X client) applies at the latch that
+  applies the transaction, in the same scene publication as the frame change.
+  The client's content for a new size never shows in the old frame.
+- An update applies only once the buffers it attaches have finished
+  rendering: its `wp_linux_drm_syncobj_v1` acquire point has signaled, or,
+  without one, the writes in its DMA-BUF's implicit reservation have. The
+  loop wakes on the point's eventfd or the exported sync_file, so a frame
+  never latches a buffer its GPU work would have to wait for, and the
+  surface keeps showing its previous content meanwhile.
+- A `wp_fifo_v1` barrier holds the next update until the outputs showing
+  the surface have sampled a frame with the content that set it, or for a
+  second while no output shows it. A `wp_commit_timer_v1` timestamp holds its
+  update until the first frame aimed at or after it. Otherwise a commit made
+  before an output's repaint deadline appears at that output's next
+  presentation.
+- A frame callback completes with the first presentation, on an output that
+  shows the surface, of a frame composed after its update applied. A surface
+  shown nowhere gets none.
+- Presentation feedback is exact to content: it reports the presentation of
+  the commit a frame sampled, with the flip's time, sequence, refresh (zero
+  under variable refresh), and kind flags including zero-copy, and is
+  discarded for a commit no frame showed. A composed frame takes the client
+  surface IDs in the frame plan, including SHM and already-ready DMA-BUFs.
+  Only the subset with pending acquires supplies GPU waits and fence
+  diagnostics. A direct scanout carries the one scanned-out surface.
+
+### GPU clocks
+
+The first frame of motion after idle meets its deadline, and a desktop
+nobody uses idles at the driver's own power. The compositor raises a GPU's
+clocks ahead of work it must deliver on time, through the driver's own
+mechanism, and never holds them high otherwise.
+
+- **Fence deadlines.** A commit's readiness asks its buffer's fence to
+  signal by the earliest next latch of the outputs its surface is on, or the
+  primary output's: `SYNC_IOC_SET_DEADLINE` on the sync_file its DMA-BUF
+  exports, or a `DRM_SYNCOBJ_WAIT_FLAGS_WAIT_DEADLINE` wait that times out at
+  once on its syncobj acquire point. The kernel's atomic helpers already
+  give a plane's in-fence the vblank it aims at. A driver that implements
+  deadlines raises its clocks for them; others ignore them.
+- **A performance lease where the driver offers only a privileged
+  control.** NVIDIA's driver implements no deadlines and leaves its idle
+  clocks for about a second after work begins, so `nucleus-gpu-performance`,
+  a root system service started on `/run/nucleus/gpu-performance.sock`,
+  holds a clock floor on a GPU while a lease on it is open. A client sends
+  the GPU's render node name and a newline; the service answers `1` and
+  holds the floor, or `0` and closes. It grants a lease only to a user
+  whose logind session is active on the seat udev assigned the GPU's card,
+  from the socket's peer credentials, and only for a GPU its table has a
+  floor for, keyed by generation: 900 MHz graphics over 5001 MHz memory for
+  compute capability 8.9, the RTX 40 series.
+- **A lease is its connection.** Closing it, or its holder dying, releases
+  it; the floor clears when the last lease on the GPU closes, and the
+  service's unit clears every floor it recorded when the service stops. Once
+  started, the service stays resident so a lease raises the clocks within
+  about 70 ms.
+- **The compositor holds its lease for input.** It takes the lease on the
+  first input event after quiet, which for a key chord is the modifier's
+  press, ahead of the key that starts the motion, and releases it once input
+  has been quiet for 5 s. Clients' own redraws take none: a driver raises
+  its clocks for sustained work by itself. A machine without the service,
+  or a GPU the service refuses, stops the compositor asking for the
+  session.
+- **The service is trusted computing base.** It and every library it loads
+  live in a root-owned directory that its unit puts ahead of the loader's
+  search path, with home directories and the network hidden from it. It
+  takes nothing from a client but the render node and sets only its table's
+  floor, logging each change.
+
+## Session and configuration
+
+`nucleus session` owns XDG roots, the private runtime directory, private session bus, standard environment coordinates, and immutable launch configuration. The compositor owns the Wayland socket and display state. The shell receives no privileged Wayland identity.
+
+The configuration service, which the session process hosts, is the only reader/writer of the user desktop JSON document. It validates `NucleusConfiguration` and publishes typed render-server and shell projections with epoch/generation identity. Invalid reloads preserve the last valid generation.
+
+The session process also serves the control socket that `nucleus msg` connects to, at `control.sock` in the session's runtime directory. It accepts only the user's own user ID, answers configuration requests from the hosted configuration, and forwards the compositor's requests (outputs, bindings, actions, windows, frames, and captures) over its channel to the current compositor as the same `ControlRequest` values, keyed by request ID. A `watch` keeps its connection and streams the compositor's events, each tagged with the presentation that shows it. Neither the session nor the compositor ever blocks on a reader: a watcher that falls behind is ended with `watchOverflow`, and a replaced compositor ends every stream with `ownerRestarted`. A capture's pixels travel as a sealed memfd. Replacing the configuration requires the elevated capability the session grants the shell, presented as a descriptor and compared by identity. It starts applications itself: a `launch` request, which the shell sends for every launch and `nucleus msg launch` exposes, runs the application as the unit `app-nucleus-<name>@<random>.service` of the user's systemd manager in `app-graphical.slice`, part of the unit that contains the session, so an application outlives a shell relaunch and ends with the session.
+
+## Product identity
+
+Each deployable name has one definition, and every producer and consumer reads
+it there: product and display names, executable and library basenames,
+systemd units, the reverse-DNS identifier, the environment-variable prefix,
+package names, and owned filesystem leaves. Call sites ask for a semantic
+location -- the configuration file, runtime installation metadata, the session
+capability directory, a cache root -- and never append `nucleus`, `.nucleus`,
+`share/nucleus`, or a basename themselves. Swift consumers share one
+`package`-visible definition; the Android Gradle and JNI build reads one
+constants file generated from it. Centralization does not mean
+configurability: the definition is not a rebranding switch.
+
+| Class | Treatment |
+|---|---|
+| Supported Swift API (`Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, `NucleusSessionProtocol`) | Branded; it is the namespace clients discover. Declarations inside do not repeat `Nucleus` without a real ambiguity. |
+| Other source or binary contracts (`NucleusConfig`, `NucleusControlProtocol`, `dev.nucleus.android`, `libnucleus-android.so`) | Renamed only through an explicit API or ABI migration. |
+| User-facing and installed identity (the `nucleus` command, `NucleusCompositor`, `NucleusShell`, systemd units, `share/nucleus`) | Branded, read from the one definition. |
+| Developer tools (`collider` and its packages) | Their own product contract. |
+| Internal implementation | Domain names (`RuntimeInstallation`, `SessionCapability`), never a product prefix to show ownership. |
+| Specification and upstream names (XDG, D-Bus, Wayland, Vulkan) | Preserved exactly. |
+
+Protocol-local names stay neutral where their boundary already disambiguates
+them: `control.sock`, `wayland-0`, `environment.sh`. A rename migrates
+persisted user state once or resets it; caches and checkout-local state reset,
+runtime state never migrates, and no aliases or dual reads are added.
+
+## Toolchains and artifacts
+
+macOS uses the Xcode `collider/roles.json` declares, and the Mac runs no
+containers. Linux x86_64 builds natively with swift.org's pinned toolchain
+inside Collider's bubblewrap sandbox on Ubuntu 26.04, and Android builds in the
+same Linux x86_64 role with the official Android Swift SDK; CI runs both on
+GitHub-hosted runners as the [CI architecture](../collider/ci-architecture.md) describes.
+Nucleus never builds a Swift compiler, Swift driver, LLVM, Clang, a Swift
+runtime, or Linux host tools, and there is no builder image or target Swift
+SDK.
+
+Native dependencies such as Skia, Wayland, and Tracy's receivers are Collider
+products: each builds once per key and every machine fetches it.
+
+Skia and CEF are unmodified upstream releases. `core/third-party/skia` is a
+commit on Skia's newest `chrome/mNNN` milestone branch, fetched from Skia's
+canonical repository, and tracks Skia's milestones on its own. CEF is the
+official minimal distribution `cef-builds.spotifycdn.com` publishes for a
+stable release on CEF's newest release branch: `cef/distribution.json` pins
+its CEF and Chromium commits and each target's SHA-256, Collider acquires it
+on the host and packages it, and Nucleus builds no Chromium. A need upstream
+does not meet is met through configuration or in Nucleus's own code, never by
+changing Skia, Chromium, or CEF.
+[Collider's architecture](../collider/collider-architecture.md) owns keys, the product
+store, local storage, and execution; underlying build systems keep their own
+incremental state, and Collider validates source submodules but never mutates
+them.
+
+### C++ standard library
+
+Every platform builds Nucleus with its stock Swift toolchain and that
+toolchain's own C++ standard library: libc++ on Apple platforms and Android,
+the MSVC STL on Windows, and libstdc++ on Linux. Nucleus compiles no Swift
+runtime of its own; Linux uses the official swift.org runtime. Swift's C++
+interoperability is built against each platform's own standard library, and a
+prebuilt C++ library links only into a build that uses the same one, so a
+third-party application builds against the published Nucleus SDK with
+`swift build` and any stock Swift 6.4 toolchain, exactly as on macOS.
+
+Nothing validates which C++ standard library a binary links: each platform's
+toolchain selects its own, and the runtime ELF ownership check fails on any
+library no contract owns. On Linux, `libstdc++.so.6` and `libgcc_s.so.1` are
+host-owned. The libstdc++ floor is Ubuntu 26.04's link-time library, that of
+its default compiler GCC 15, not its newest runtime: Ubuntu ships each GCC's
+own `libstdc++.so` in `gcc/<triple>/<version>`, so a stock `swift build` links
+only the symbols GCC 15 defines even though the installed `libstdc++.so.6` is
+GCC 16's. Every prebuilt C++ library the SDK ships compiles against GCC 15's
+headers.
+
+Chromium and CEF are the exception inside their own boundary: CEF links its
+private libc++ and exposes only a C ABI.
+
+#### Locks
+
+Nucleus guards shared state with `NucleusSynchronization.Lock`, never
+`Synchronization.Mutex`. On Linux, `Mutex` acquires a contended lock in the
+standard library's uninstrumented slow path (`_lockSlow` is not emitted into
+client code), so ThreadSanitizer cannot see the acquire and reports every
+contended section as a race. `Lock` is `pthread_mutex_t` on Linux and Android
+and `os_unfair_lock` on Apple platforms, both of which the sanitizer
+intercepts, so a race it reports under a `Lock` is real. Its `withLock` has
+`Mutex`'s shape. `Atomic` and the rest of `Synchronization` remain in use.
+
+### Linux ABI contract
+
+Nucleus produces one Linux runtime artifact, for x86_64, and that same
+artifact runs unchanged on every supported distribution. Distribution packages
+install that artifact and satisfy its host integration requirements; they never
+select a different build, patch Nucleus, or add a distribution-specific runtime
+path. Linux arm64 is not a supported target.
+
+The supported Linux platform requires x86_64; glibc 2.43 or newer, the ABI of
+Ubuntu 26.04 LTS; DRM/KMS, GBM, udev, and libinput; a Vulkan loader and a
+driver satisfying Nucleus's required Vulkan features; Wayland and Xwayland;
+libseat with seatd or logind; D-Bus; PAM; and systemd user services. Systemd is
+part of the platform contract; a non-systemd distribution needs a concrete
+product requirement and a direct replacement of the systemd-dependent session
+and D-Bus transport boundary, not an alternate code path. Ubuntu 26.04 LTS is
+the baseline and the release checked on real hardware; Fedora and Arch are
+checked in hosted CI `container:` jobs. Ubuntu 24.04 and earlier, Debian 13, and RHEL 10 are below the baseline and
+unsupported.
+
+Collider classifies every runtime ELF dependency by SONAME into exactly two
+groups, never by filesystem location:
+
+1. **Artifact-owned** libraries ship in the runtime: the official Swift runtime
+   and native libraries Nucleus builds.
+2. **Host-owned** libraries stay external because they are the operating
+   system, hardware stack, or security policy: glibc and its loader, libstdc++
+   and libgcc, Vulkan drivers, DRM and GBM, udev, libinput, libseat providers,
+   PAM modules, OpenSSL 3 (`libssl.so.3`, `libcrypto.so.3`), and the other
+   explicitly named platform libraries.
+
+An unclassified dependency, a basename collision, an absolute dependency path,
+an unresolved relocation, or a glibc import newer than `GLIBC_2.43` fails
+staging and validation. Staging copies the whole artifact-owned transitive
+closure, leaves host-owned libraries external, and gives every executable and
+library origin-relative runpaths; the staged tree embeds no build, sandbox, or
+distribution path. The runtime ELF report records the minimum glibc ABI and the
+owner of every direct dependency, and the installed host requirements derive
+from the same source as staging.
+
+The runtime layout is the relocatable generation-based tree. Host integration
+is a separate payload beside it: immutable Wayland-session and PAM templates, and machine-readable
+host requirements. PAM authentication requires the dedicated `nucleus`
+service with no fallback to `login`. Distribution adapters (Debian/Ubuntu,
+RPM-family, Arch-family) render those templates and declare only runtime
+capability packages; they contain no source-build logic. Native package
+production and repositories are owned by the
+[Linux package distribution and update plan](../distribution/linux-package-distribution-and-update-plan.md).
+
+#### glibc baseline and dependency closure
+
+Linux builds natively on the hosted `ubuntu-26.04` runner (and on the
+developer's Linux machine) inside Collider's bubblewrap sandbox, with the
+runner image's toolchain plus declared Ubuntu packages, and link against
+Ubuntu 26.04's packages. There is no builder image, target Swift SDK, or
+separate sysroot: what a product may link against is Ubuntu 26.04's package
+set, and what it may import is the declared ABI baseline, a separate statement
+that `validateGlibcImports` enforces. The baseline follows the link release's
+glibc, 2.43, because the official Swift runtime itself binds symbols glibc 2.43
+re-versioned (thirteen libm functions among them); holding a lower ceiling
+would require forcing old symbol versions at link time, which Nucleus does not
+do.
+
+The link environment is closed under dependency in two graphs. The pkg-config
+graph: every `.pc` file a declared package's `Requires`/`Requires.private`
+names is present, because pkg-config fails a query whose `Requires` closure is incomplete,
+and SwiftPM, building the SDK's Linux slice, treats a missing one as a warning
+and silently drops its flags (PAM's `pam.pc` requires `audit`, which requires
+`libcap-ng`). The ELF graph: assembly walks the whole dynamic closure,
+including host-owned libraries whose exports satisfy the artifacts, and every
+undefined symbol must be defined within it, so the declared package set is
+that transitive closure. A library loaded by name at runtime (for example the
+GBM backend `dri_gbm.so`) is not part of the graph. Every toolchain path (Meson
+cross/native files included) derives from one constant; no checked-in file
+restates it.
+
+## Session testing
+
+The desktop is tested as it ships. A session test starts `nucleus session`
+with the executables the runtime assembles, drives a kernel KMS device and
+libinput devices through the kernel, and observes the session only through
+interfaces the product serves anyway: the control socket, Wayland capture,
+presentation feedback, and system traces. Every session test is a Swift test
+in a Collider lane, under the sandbox and keys every test runs under. There is
+no test-only build, protocol, or hook inside the compositor.
+
+| Tier | Runs | Proves |
+|---|---|---|
+| Fixture | The desktop in-process over the virtual output backend, in virtual time | Protocol, scene, transaction, and motion behavior, deterministically |
+| KMS | `nucleus session` on vkms connectors, rendering on the GPU, with uinput devices on a test seat | The executables, supervision, DRM atomic commits and flip timing, PRIME, libinput, and the pixels the display controller scans out |
+| Seat | `nucleus session` on the machine's own connectors and `seat0`, from a VT | Real scanout and planes, VRR, HDR links, hotplug, VT switching, and pacing at the display's own resolution and refresh |
+
+[CI architecture](../collider/ci-architecture.md#session-testing) says which tier a test
+belongs in and where each runs.
+
+### Devices and seats
+
+A session names its display device, render device, and seat
+(`--display-device`, `--render-device`, `--seat`), or discovers them: the
+display device, its own GPU, and `seat0`. The renderer always opens the GPU's
+render node; the presenter owns the display device's primary node. When the
+two differ, each output's frame renders in the GPU's own tiled image and is
+copied once into a linear DMA-BUF in host-cached system memory, which the
+display device imports through PRIME and commits behind the copy's sync file.
+A display device that cannot import it fails bring-up naming both devices.
+Off `seat0`, devices open through libseat's `noop` backend and libinput binds
+the named seat.
+
+`tools/session-testing/install` sets a machine up once, as root, and
+`collider setup --install` runs it:
+
+- `nucleus-vkms@N.service` builds the configfs vkms device `nucleus-test-N`
+  with N connectors, each with a writeback connector, and stopping it removes
+  the device. A polkit rule lets the developer start and stop that template
+  and nothing else, since configfs makes every item root-owned.
+- `72-nucleus-test-seat.rules` puts vkms cards and `nucleus-test-*` input
+  devices on `seat-nucleus-test` and takes back the `seat` and
+  `master-of-seat` tags systemd adds, so logind makes no seat of it and no
+  greeter or desktop on `seat0` opens its devices. The first process to open
+  the vkms card becomes DRM master without a logind session.
+- `nucleus-test-session@.service` runs the seat tier's session as the user on
+  a VT with `PAMName=login`, from a directory only the user can write.
+
+A lane that needs a piece the installation lacks, or an installation older
+than `tools/session-testing`, fails naming it.
+
+### The harness
+
+`NucleusSessionTestSupport`'s `TestSession` owns a session's life:
+
+- **Start.** Build the display device and the test's uinput keyboard and
+  pointer before the session starts, since a sandboxed lane hears no udev
+  announcement of a device added later. Start `nucleus session` with a
+  private runtime directory, home, and state root, and wait for the
+  `shellReady` milestone.
+- **Stop.** Whether the test body returns or throws, send the supervisor
+  SIGTERM, then require that nothing the session started survives and remove
+  its display and input devices. A survivor or a remaining device fails the
+  test. The harness signals only processes it started, directly or through
+  their descendants, and never its parent, the user manager, or anything
+  above them; a match it did not start fails the test naming it.
+- **Input devices.** Every test device is removed before sending anything
+  unless udev recorded it on the seat it was made for, and no test keyboard
+  carries a key the machine acts on outside a session: SysRq, power, sleep,
+  wake-up, screen lock, or suspend. A seat-tier device exists only while the
+  test session is active and checks before each event that the session's VT
+  is in front; when it is not, it removes itself unsent and the test fails.
+- **Seat tier.** Collider matches the seat lane only by its exact name and
+  runs it only after the user confirms at the terminal or passes
+  `--interrupt-desktop`; a confirmation at the terminal makes the run
+  attended, which checks needing the user's hands require. Afterwards it
+  stops any remaining test session and activates the session that was in
+  front, even when a test died.
+- **Tiers.** Each test or suite declares `.kmsTier` or `.seatTier`; one that
+  declares neither runs on both. The seat tier measures through frame
+  reports only, since a capture at 4K stalls the compositor; checks that read
+  pixels run on the KMS tier, at 1024×768.
+- **Failure output.** The session's log and the last `frames` report.
+
+### Observation
+
+Tests read the control socket's `windows`, `frames`, `watch`, and `capture`
+requests (see [session and configuration](#session-and-configuration)), as
+`nucleus msg` does. A `watch` event for a model change carries the
+presentation that showed it, so a test captures the frame showing it. A
+`capture` is `composited`, the frame the output composes next, or
+`writeback`, what the display controller scans out of the next frame with
+plane offload included. vkms composes a writeback on the CPU in about 150 ms
+and holds the display's commits meanwhile, so tests capture settled frames
+through writeback and judge motion through frame reports and recordings.
+
+Motion is judged frame by frame. A recording copies every frame an output
+presents, and `MotionJudge` checks each between a motion's start and settle
+presentations: the content is present with its tab bar along its bottom
+edge, every moving edge is at one spring's progress, progress never falls
+back, and frame numbers run without a gap. A failing tile keeps its
+recording under the temporary directory's `nucleus-session-recordings`: the
+frames, a timeline naming each failing frame's problems, a contact sheet, and
+an `ffmpeg` video.
+
+### System traces
+
+`collider test LANE --trace` and `collider run --trace` record a Perfetto
+system trace under `.nucleus/traces`; a traced lane never reuses a passing
+record. `tools/system-tracing/install` sets the machine up once, as root:
+Perfetto's services, the developer's access to the consumer socket and
+tracefs's `trace_marker`, and `traced_perf` from Perfetto's pinned release.
+
+- **Markers.** With `NUCLEUS_TRACE_MARKERS=1`, the `Trace` facade's zones,
+  integer plots, messages, and frame ranges become atrace markers in
+  `trace_marker`, at one atomic load each when off, and Skia's trace points
+  reach them through the Graphite bridge's `SkEventTracer`. No Perfetto SDK,
+  producer thread, or shared memory enters a Nucleus process.
+- **Kernel.** Scheduling, DRM vblank, dma-fence, and CPU frequency and idle
+  events, on the same clock.
+- **GPU work.** `Trace.interval` records a finished interval, such as a
+  composite pass ending at its render fence's kernel signal time and lasting
+  the GPU time Graphite measured, as a marker of Nucleus's own. Collider,
+  finishing the trace, turns each into a slice on its process's track on the
+  trace's boot clock, places those slices ahead of the recorded packets since
+  the trace processor sorts within a sliding window, and drops the markers.
+- **GPU state.** On an NVIDIA GPU, the clocks, performance state,
+  utilization, power, temperature, and clock-event reasons of the GPU the
+  traced work renders on, every 20 ms through `nvidia-smi`, as counter
+  tracks.
+- **Call stacks.** `traced_perf` samples the session's processes and its
+  clients at 1 kHz of CPU time, kernel frames included.
+
+## Verification boundary
+
+Agent-runnable verification uses the installed `collider` command, whose
+workspace launcher derives the host environment and refreshes its release
+executable when the active checkout's Git/toolchain source fingerprint changes.
+The lifetime suites exercised teardown with outstanding work. The
+recorded runs did not establish disposal after actual device loss or
+a complete seat shutdown without a shell host outliving its run. Keep
+these separate from simulated failures.
+
+Hardware qualification, device
+installation, compositor launch, and interactive sessions remain explicit
+user-run handoffs. Two color checks have not run: a Nucleus
+application under KWin's color management, compared with the same
+application under Nucleus, which needs a KWin session; and a fullscreen
+Nucleus application scanning out directly on the seat tier. Current execution plans and their dependency order are
+indexed in [README.md](../README.md).

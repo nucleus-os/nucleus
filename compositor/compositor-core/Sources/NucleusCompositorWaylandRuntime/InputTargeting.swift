@@ -3,7 +3,7 @@
 // result and protocol/UI delivery and decides pointer-focus transitions + the
 // xwayland/default cursor swap. Keyboard focus is NOT decided here — it is
 // click-driven and owned by the dispatch (a pointer moving over a window changes
-// nothing; see docs/macos-window-model.md).
+// nothing).
 
 /// Which window kind owns the surface under the pointer. Only `.xwayland` drives
 /// behavior (the xwayland cursor); lock/none fold into `.xdg`.

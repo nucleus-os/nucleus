@@ -1,11 +1,11 @@
 #!/bin/bash
 # Repository hygiene: Swift formatting; Collider's Go formatting, module
 # tidiness, and vet; the Collider skill rendered from Collider's command tree;
-# and shell script lint. Protected-main CI runs the same checks over
+# documentation structure and links; and shell script lint. Protected-main CI runs the same checks over
 # the whole tree; the pre-push hook in tools/git-hooks runs them over what a
 # push sends.
 #
-# Usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|shell]...
+# Usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|shell|docs]...
 #   --fix      rewrite Swift and Go sources into their formatted
 #              shape, tidy the Go module, and regenerate the Collider skill,
 #              instead of reporting them.
@@ -25,7 +25,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo "usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|shell]..." >&2
+  echo "usage: tools/check-hygiene.sh [--fix | --changes <base>..<head>] [swift|go|skills|shell|docs]..." >&2
   exit 2
 }
 
@@ -40,13 +40,13 @@ while [[ $# -gt 0 ]]; do
       changes=$2
       shift
       ;;
-    swift | go | skills | shell) sections+=("$1") ;;
+    swift | go | skills | shell | docs) sections+=("$1") ;;
     *) usage ;;
   esac
   shift
 done
 if $fix && [[ -n $changes ]]; then usage; fi
-[[ ${#sections[@]} -eq 0 ]] && sections=(swift go skills shell)
+[[ ${#sections[@]} -eq 0 ]] && sections=(swift go skills shell docs)
 
 shell_pathspecs=('*.sh' 'tools/git-hooks/*')
 go_inputs=(collider/go.mod collider/go.sum collider/cmd collider/internal)
@@ -207,6 +207,13 @@ for section in "${sections[@]}"; do
       fi
       ;;
     shell) check_shell || failed+=(shell) ;;
+    docs)
+      if [[ -n $changes ]]; then
+        python3 -I tools/check-docs.py "$head" || failed+=(docs)
+      else
+        python3 -I tools/check-docs.py || failed+=(docs)
+      fi
+      ;;
   esac
 done
 

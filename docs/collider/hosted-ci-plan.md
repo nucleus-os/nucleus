@@ -1,0 +1,66 @@
+# Hosted CI hardware qualification
+
+Status: active. Phase 9 remains after the [Collider cutover](collider-go-rebuild-plan.md).
+The [CI architecture](ci-architecture.md) owns hosted execution, trust
+and lane assignment. Keep the phase numbers used by downstream gates.
+
+## Invariant
+
+Bind physical observations to the exact verified products. Keep hardware
+qualification independent of hosted execution and release credentials.
+
+## Phase 1 — Probe runner capabilities
+
+Complete. Hosted probe 47915667190 established that the standard macOS
+runner's paravirtual Metal device lacks the required Apple GPU families.
+The Linux runner could load vkms but had no physical GPU render node.
+Repeat the capability probe before changing these assignments. Require
+a probe of any larger label before adopting it.
+
+## Phases 2 through 6 — Hosted execution
+
+Superseded by the Collider rebuild. Its cross-role, hosted lane, cache and
+contributor gates own the remaining evidence.
+
+## Phase 7 — Retire owned builder state
+
+Complete. The M2 account, group and service checks verified removal of
+dedicated builder state. Hardware qualification remains developer-run.
+
+## Phase 8 — Check unchanged sweeps
+
+Superseded by Collider Phase 8. Its unchanged and leaf-change sweeps remain
+required. Framework caching belongs to the [frameworks plan](../frameworks/nucleus-frameworks-plan.md).
+
+## Phase 9: Qualify Hardware by Hand
+
+Every lane declares the hardware it needs: a physical GPU, a DRM primary node,
+a physical Apple GPU family absent from the hosted probe, or a benchmark host. `collider test`
+runs such a lane on a development machine against a protected-main revision's
+fetched products and records a qualification bound to their digests. Collider
+runs the lanes today; the hardware declaration and the qualification
+record land with this phase. Linux
+product delivery and Windows delivery consume these records when they resume.
+
+Physical DRM and session qualification has a single owner: Phase 3 of the
+[Wayland compositor residual qualification plan](../desktop/wayland/wayland-compositor-residual-qualification-plan.md#phase-3--qualify-physical-drm-behavior)
+holds the procedure and the scenarios other plans register. This phase
+supplies the mechanism its hand record uses.
+
+Gate: on the Linux machine, the physical `gpu-drm` lane passes, including
+`gpuDRM_externalFramesImportAndReleaseInOrder` and the DRM fixture that
+composites imported GBM frames between sibling layers, against main's fetched
+products, which completes the Linux gate of
+[external GPU content](../platforms/macos/macos-metal-app-host-plan.md#phase-5--composite-external-gpu-content). On the M2, `collider test 'apple-gpu.*'` passes against main's macOS
+products.
+Both records name the products' digests.
+
+## Explicit Non-Goals
+
+- Do not run any CI job on a self-hosted runner, including a hardware lane.
+- Do not keep a persistent workspace, incremental build tree, or machine store
+  for CI, or let the Actions cache decide whether a task is current.
+- Do not run containers on macOS, or build in a container on Linux.
+- Do not supply an Xcode, a builder image, or a package snapshot the runner
+  image or the Ubuntu archive does not provide.
+- Do not let a pull request address a larger runner or write the product store.

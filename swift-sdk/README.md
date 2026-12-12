@@ -11,4 +11,4 @@ fork of the compiler, SwiftPM, or SwiftBuild.
   libraries the Linux frameworks link, found through `PKG_CONFIG_PATH`.
 
 A task names the toolchain by its pinned release and digest, never by where it
-was installed, as the [CI architecture](../docs/ci-architecture.md) defines.
+was installed, as the [CI architecture](../docs/collider/ci-architecture.md) defines.

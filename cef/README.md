@@ -2,7 +2,7 @@
 
 The `cef` component consumes CEF's official binary distributions. Nucleus
 builds no Chromium. [`distribution.json`](distribution.json) pins the release,
-and the [CEF qualification plan](../docs/cef-qualification-plan.md) states the
+and the [CEF qualification plan](../docs/engine/cef-qualification-plan.md) states the
 contract and what remains to qualify.
 
 ```sh

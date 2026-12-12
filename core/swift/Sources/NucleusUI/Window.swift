@@ -52,8 +52,7 @@ open class Window: Responder, ~Sendable {
     /// implicit `titlebar` `VisualEffectView`. Parenting the titlebar
     /// view into a visible layer tree (for Wayland-managed windows
     /// with server-side decorations) is a separate compositor-side
-    /// concern; see "Server-side decoration backdrop" in
-    /// `docs/backdrop-appkit-redesign.md`.
+    /// concern.
     public var styleMask: WindowStyleMask {
         didSet {
             if styleMask.contains(.titled) != oldValue.contains(.titled) {

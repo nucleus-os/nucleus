@@ -7,8 +7,7 @@ internal import NucleusTypes
 /// the render walker.
 ///
 /// The end-state architecture moves all backdrop policy decisions
-/// here so the render server only consumes resolved draws. See
-/// `docs/backdrop-appkit-redesign.md` for the migration order.
+/// here so the render server only consumes resolved draws.
 ///
 /// The FFI seam (`nucleus_compositor_backdrop_policy_resolve`) and its call site
 /// are added with the render-walker consumer.

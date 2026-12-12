@@ -1,0 +1,272 @@
+# NitroUI SDK plan
+
+Status: active. Phase 1 follows Phase 9 of the
+[NitroUI platform plan](nitro-ui-platform-plan.md) and the Linux SDK of
+Phase 7 of the [Swift SDK distribution plan](../../distribution/swift-sdk-distribution-plan.md).
+Phases 2 through 4 follow it in order and publish the platform with a sample.
+Phase 5, WebGPU, Phase 6, Web Audio through `nitro-audio-api`, Phase 7,
+three.js and React Three Fiber, and Phase 8, `nitro-mmkv`, follow Phase 4 in
+order; the plan is complete only with all eight.
+
+This plan superseded the React Native SDK plan.
+
+## Invariant
+
+A third-party NitroUI application builds on macOS and Linux from one SwiftPM
+package that depends on the published `nucleus-sdk` and one `package.json`
+that depends on the published `@nucleus-os` npm packages, with nothing else
+from Nucleus. `swift build` produces an executable whose windows run the
+application's TypeScript. The same TypeScript runs on NitroUI's iOS and
+Android platforms from the application's `ios/` and `android/` projects; the
+Swift package is its `nucleus/` project.
+
+- `NucleusNitroUI` is a public product of the published SDK on both
+  platforms, beside `NitroModules`. Its public surface is an application type
+  that launches a NitroUI application, a NucleusUI view that hosts a NitroUI
+  root inside a scene composed in Swift, the bundle source either loads, and
+  the registration of the Nitro classes an application links.
+- The native stack, Hermes, Nitro, Starlight, and Worklets, ships as binary
+  targets beside Skia: an XCFramework on macOS and static-library artifact
+  bundles on Linux, one GitHub Release per checksum. The SDK carries
+  `hermesc` and `shermes` built from the same Hermes source as the runtime,
+  so bytecode, compiled framework, and runtime cannot disagree.
+- An application extends Nucleus natively through Nitro. It declares modules
+  and views as Nitro specs implemented in its own Swift or C++, and installs
+  libraries whose specs carry `@Nucleus` implementations, in development and
+  shipped builds alike.
+- The `@nucleus-os` npm packages publish from the same protected-main
+  revision as the SDK, at the SDK's version: Nucleus's own packages and the
+  forks' Nitro, NitroUI, and Worklets packages. The SDK carries a manifest of
+  the exact JavaScript versions its native code was built against, and its
+  bundling plugin fails a build whose installed version of any of them
+  differs.
+
+## Decisions
+
+- **The JavaScript packages publish to npm.** NitroUI resolves modules from
+  `node_modules`, and an application already installs `react` and NitroUI
+  from npm. The forks publish their packages under `@nucleus-os` at the
+  upstream version they carry, and an application aliases each upstream name
+  to its fork (`nitro-ui-renderer`, `nitro-core`, `react-native-worklets`,
+  and the rest), so libraries that import upstream names resolve the forks.
+  The aliases go away for each package whose Nucleus platform upstream
+  adopts.
+- **Bundling is a SwiftPM build-tool plugin.** `swift build` remains the only
+  build command on both platforms. The plugin runs `nitro-ui bundle
+  --platform nucleus` with the SDK's compilers; SwiftPM gives build-tool
+  plugins no network, so the application's JavaScript dependencies are
+  installed before the build, and the plugin fails clearly when they are
+  absent. Bundling runs on Bun, as NitroUI's CLI does; Bun is a consumer
+  prerequisite beside Swift.
+- **One bundling contract.** TypeScript becomes a release build one way:
+  NitroUI's bundler for the `nucleus` platform, then the SDK's `hermesc` for
+  the application's code and `shermes` for the framework. Downstream projects bundle
+  through the same command.
+- **Versions match exactly.** The SDK's packages declare `react`, the NitroUI
+  packages, Nitro, and Worklets as exact peer dependencies, the versions the
+  native build compiles. Ranges would admit combinations the SDK never built.
+- **Test applications are applications.** A test that runs TypeScript runs a
+  NitroUI application under `nitro-ui/test-apps`, bundled or served exactly
+  as a consumer's is.
+- **Implementations live in local packages.** An application's own modules
+  and views live in a SwiftPM package inside its `nucleus/` project, whose
+  targets Nitrogen generates with the C++ interoperability Nitro's Swift
+  bridge needs. The application target depends on that package and never
+  enables C++ interoperability itself.
+- **Generated code is checked in and verified.** Nitrogen's output is
+  committed beside the specs, as Nitro libraries ship it, so the editor,
+  `tsc`, the bundler, and SwiftPM read it without a generation step. The
+  plugin regenerates it in its work directory and fails the build, naming
+  the file, when the checked-in output differs from its spec.
+- **Registration follows the target graph.** The plugin collects the Nitro
+  registration tables of the application target's recursive dependencies,
+  and the host builds the main runtime's registry from them. An application
+  never lists its modules by hand.
+- **Libraries reach Nucleus through Nitro.** A library supports Nucleus by
+  declaring `@Nucleus` implementations in its specs and, where its
+  JavaScript differs, a `nitro-ui` export. Its npm package carries the
+  SwiftPM package Nitrogen generates, and the application depends on it by
+  path, `.package(path: "../node_modules/<library>")`. Libraries without a
+  Nucleus implementation do not run on Nucleus.
+
+## Phase 1 — Export the NitroUI platform
+
+Expose the [native integration](nitro-ui-native-integration-plan.md)
+contract for custom Swift views and embedded React roots. Document
+typed props, commands, event cancellation, slots, intrinsic measurement,
+focus, accessibility, error reporting and asynchronous unmount completion.
+Keep raw layout identities and unchecked entry points private. Document
+capability discovery and unsupported operations. Include matching layout
+bindings and generator inputs in the [compatibility set](nitro-ui-upstream-compatibility-plan.md).
+
+`NucleusNitroUI` and `NitroModules` join the SDK's products and the supported
+public products in `AGENTS.md`. The export carries Hermes, Nitro, Starlight,
+and Worklets as binary targets, their public headers in the header tree, and
+`hermesc` and `shermes` as executable artifact bundles for macOS arm64 and
+Linux x86_64. Every public declaration carries a doc comment, and the
+application type's shows a NitroUI application launched from `@main`.
+
+Gate: on macOS and Linux x86_64, the consumer fixture depends on the exported
+SDK alone, launches a NitroUI application from a bytecode resource, and hosts
+a second NitroUI root inside a NucleusUI scene composed in Swift.
+
+## Phase 2 — Bundle in the consumer's build
+
+`NitroUIBundlePlugin` bundles the application in every build. Debug builds
+embed bytecode and load from a dev server URL when one is given. Release
+builds embed bytecode for the application's code and compile the framework C
+of Phase 9 of the platform plan into the application target. The plugin runs
+Nitrogen over every spec in the target's dependency graph, fails on stale
+output, collects the registration tables, and checks the version manifest.
+
+Gate: on macOS and Linux x86_64, the consumer fixture's debug and release
+builds launch with nothing outside `swift build` after the JavaScript
+install; editing a spec without regenerating fails `swift build` naming the
+stale file; a mismatched `nitro-ui-renderer` fails the build naming both
+versions.
+
+## Phase 3 — Publish the platform with the SDK
+
+The `publish-sdk` job publishes `@nucleus-os` packages beside the SDK at its
+version: `@nucleus-os/window`, `@nucleus-os/menus`, and `@nucleus-os/input`,
+and the forks' Nitro, NitroUI, and Worklets packages. The `nucleus-sdk` skill
+teaches creating a NitroUI application's `nucleus/` project, declaring Nitro
+modules and views for Nucleus, and shipping a library's Nucleus
+implementation.
+
+Gate: after a publication, a clean machine creates the `nucleus/` project for
+a NitroUI starter application from the published packages and SDK alone, and
+builds and runs it on macOS and on Linux x86_64.
+
+## Phase 4 — The `nitro-ui-basics` sample
+
+`nitro-ui-basics` in `nucleus-os/samples` is a NitroUI application with
+`ios/`, `android/`, and `nucleus/` projects. Its `nucleus/` local package
+declares a Nitro module and a Nitro view in its own Swift, and it installs a
+packed library that ships a Swift and a C++ hybrid object for Nucleus.
+
+Mount a Swift-authored view inside React and a React root inside a
+Swift-owned scene. Resize, close and recreate them independently. Verify
+deterministic resource release even while wrappers remain reachable.
+Run native integration Phase 5 and compatibility Phase 4 on the staged
+and published packages.
+
+Gate: the sample's tests call a synchronous method, await a promise, pass a
+callback, observe a thrown Swift error as a JavaScript `Error`, observe a
+hybrid object released after its JavaScript wrapper is collected, update a
+view prop, receive a view event, and observe the view sized by its content;
+the application's `tsc` passes over the generated declarations; the samples
+check passes on macOS and Linux x86_64 after the next publication.
+
+## Phase 5 — WebGPU
+
+Applications run GPU compute and custom rendering through WebGPU, so TypeGPU
+and three.js's `WebGPURenderer` run on Nucleus.
+
+- **Bindings.** `react-native-wgpu`'s C++ WebGPU bindings, plain JSI over
+  Dawn, install into a runtime through `nucleus-os/react-native-wgpu`, which
+  adds a `nitro-ui` export whose canvas is a NitroUI view, implemented for
+  Nucleus.
+- **One Dawn device per application.** Collider builds Dawn at a pinned
+  commit for macOS arm64 on Metal and Linux x86_64 on Vulkan, and the SDK
+  exports it. The canvas renders into a texture the platform shares with
+  NucleusUI's renderer, an IOSurface on macOS and a DMA-BUF on Linux, and
+  NucleusUI composites it as an external image in the view's frame,
+  synchronized with the frame it belongs to.
+
+WebGPU complements the native [GPU and Slang toolkit](../../graphics/nucleus-gpu-plan.md).
+
+Gate: on macOS and Linux x86_64, `nitro-ui-basics` runs a TypeGPU compute
+shader whose result it renders and a three.js scene on `WebGPURenderer`, and
+a canvas updates in the same presented frame as the views around it.
+
+## Phase 6 — Web Audio through nitro-audio-api
+
+`nitro-audio-api`, Software Mansion's Web Audio implementation as a Nitro
+package for NitroUI, is the audio of every Nucleus application and game: its
+audio graph plays, processes, and records sound, and nothing else in Nucleus
+or the engine mixes audio.
+
+- **Fork.** `nucleus-os/react-native-audio-api` carries the package's open
+  host-independent core and Nitro package, and adds `@Nucleus`
+  implementations of its `AudioAPIInstaller` and `AudioSystem` specs. The
+  installer reuses the package's C++ installer unchanged.
+- **Devices.** Nucleus implements the package's player and recorder over
+  Core Audio on macOS and PipeWire on Linux. Output follows the system's
+  default device across changes and hot-plug, input opens the selected
+  microphone, and the device list reports both. On macOS the first recording
+  asks permission through the system's prompt; Linux grants microphones to
+  the session's user outside a sandbox portal. Session and audio-focus calls,
+  iOS and Android concepts, complete with no effect. Media notifications
+  present through Now Playing on macOS and MPRIS on Linux.
+- **Runtimes.** The platform host keeps one audio host for each runtime the
+  package installs into, so installing audio into a Worklets runtime, such as
+  an engine's render thread, leaves the main runtime's playing.
+- **Build.** Collider builds the package's C++ core with Opus, Ogg, and Vorbis
+  from source, and the SDK exports them. FFmpeg stays disabled, because the
+  [engine product boundary plan](../../engine/nucleus-engine-product-boundary-plan.md)
+  admits no copyleft code into what applications link: WAV, FLAC, MP3, Opus,
+  and Vorbis decode, and other formats fail with an error naming the format.
+- **Threads.** The graph renders on the device's real-time callback thread,
+  so a busy main actor never interrupts playback.
+
+Gate: on macOS and Linux x86_64, `nitro-ui-basics` plays an Opus file and an
+oscillator through a biquad filter and a convolver, and keeps playing while
+its main actor is blocked and when the default output device changes; a
+Worklets runtime moves a panner every frame while the main runtime's graph
+plays; the same graph rendered through `OfflineAudioContext` matches reference
+samples; on Linux a PipeWire virtual source records into a buffer that plays
+back, and on macOS the user qualifies recording from the built-in microphone;
+an MP4 audio file fails with an error naming its format.
+
+## Phase 7 — three.js and React Three Fiber applications
+
+A three.js or React Three Fiber application written for the web runs on
+Nucleus with its scene code unchanged, on Phase 5's `WebGPURenderer`.
+
+- **`@nucleus-os/three`** mounts a React Three Fiber root through its core
+  `createRoot` on a WebGPU canvas, presents each rendered frame, and drives
+  React Three Fiber's pointer events from the canvas's pointer and gesture
+  events, so `onClick`, `onPointerOver`, and raycasting work with a mouse, a
+  trackpad, and touch. Orbit and pan controls are provided over NitroUI
+  gestures, since drei's DOM controls cannot attach.
+- **Assets.** Imported assets resolve through NitroUI's asset imports and
+  load with `fetch`, from the dev server in development and from the
+  application in release.
+- **Textures decode natively.** `createImageBitmap` on encoded bytes, which
+  three.js's texture and glTF loaders call, decodes through NucleusUI's image
+  pipeline with the same formats and color handling as `ImageView`.
+- **Compressed assets decode natively.** Draco geometry, KTX2 textures with
+  Basis Universal transcoding, and meshopt-compressed buffers decode in C++
+  Nitro modules off the main actor, installed as the decoders of three.js's
+  `DRACOLoader`, `KTX2Loader`, and `MeshoptDecoder`, so a glTF that uses them
+  loads through `GLTFLoader` unchanged.
+- **Audio.** three.js's `AudioListener`, `Audio`, and `PositionalAudio` play
+  through the `AudioContext` of Phase 6, handed to three.js through
+  `AudioContext.setContext`.
+
+Gate: on macOS and Linux x86_64, a sample loads a Draco-, KTX2-, and
+meshopt-compressed glTF with PBR textures, an HDR environment, and a skinned
+animation, plays a positional sound attached to one of its meshes, renders it
+through React Three Fiber, answers `onClick` and hover on its meshes and
+orbit, pan, and zoom from a trackpad, a mouse, and touch, and reloads its
+scene code through Fast Refresh.
+
+## Phase 8 — Store data with nitro-mmkv
+
+NitroUI's `nitro-mmkv` runs on Nucleus, so applications and games store data
+with it. Nucleus prescribes no save format or location beyond the package's
+directory.
+
+- **Platform.** The NitroUI fork adds `@Nucleus` to `nitro-mmkv`'s spec,
+  naming the same C++ `HybridMMKV` that iOS and Android use, and builds
+  MMKV's C++ core from source for macOS and Linux.
+- **Directory.** The host initializes MMKV before the bundle runs with `mmkv`
+  under the application's support directory for its identifier:
+  `~/Library/Application Support` on macOS and `$XDG_DATA_HOME` on Linux.
+  Each store lives there under its ID.
+
+Gate: on macOS and Linux x86_64, the consumer fixture stores and reads
+strings, numbers, booleans, and `ArrayBuffer`s in the default store and in a
+store with its own ID, lists, removes, and clears keys, and reads its values
+back after the application restarts.
