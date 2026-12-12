@@ -302,6 +302,69 @@ The timing sources and raw records are in
 `.nucleus/wayland-reference/paired-4090-1/selection.tar.gz`
 (SHA-256 `3a495ed822258684a3a4461527d1aa2a90ebf81c54402640963a79fb08ac8e62`).
 
+### Reading a complete 4K image
+
+Measure the cost of reaching an owned snapshot before changing the
+renderer. The library-backed compositor copied the mapped rows into
+owned storage. The Swift candidate reads them with positional I/O.
+Both retain an image independently of subsequent client writes.
+
+Run the [SHM probe](../../swift-wayland/Benchmarks/WaylandShmProbe/Probe.swift)
+with the [placement procedure](render-benchmarking.md#4k-destination-page-faults).
+The final trial interleaves one positional read, one bulk mapped copy
+and 2,160 mapped row copies of the same 33,177,600-byte file. Rotate
+the starting method each iteration. All three use the same validation,
+two alternating allocations, worker and completion path. Only the probe
+owns this file. It holds the size and contents fixed throughout the trial.
+
+Discard the first 24 generations per iteration, eight per method.
+Each cell gives median transfer time and nearest-rank p99 in ms across
+168 reads. No timed read incurred a minor fault after warmup.
+
+| Placement | Positional | Mapped bulk | Mapped rows |
+| --- | ---: | ---: | ---: |
+| Control | 4.01 / 4.51 | 1.55 / 1.87 | 2.61 / 3.10 |
+| Shared | 4.08 / 7.95 | 1.56 / 3.66 | 2.65 / 5.71 |
+| Split | 4.20 / 5.51 | 1.66 / 2.67 | 2.80 / 3.78 |
+| Normal | 4.11 / 6.99 | 1.63 / 3.41 | 2.74 / 4.59 |
+
+On the shared core the median admission-to-delivery times were 4.10,
+1.57 and 2.66 ms respectively. The transfer dominated both elapsed and
+thread CPU time. The difference between the two mapped cases matters
+when comparing the socket benchmark's contiguous copy with the scene
+driver's row copies.
+
+In a separate transfer experiment on CPU 2, send a slot number over
+a local socket to a child with two shared destinations. Change one
+source byte before each request. Check the changed byte each time and
+the entire image at both ends of each iteration. Keep the same rotation
+and warmups. Include the request and acknowledgement in elapsed time
+and sum parent and child thread CPU time.
+
+| Read | Median / p99 elapsed ms | Median CPU ms |
+| --- | ---: | ---: |
+| Parent positional read | 3.95 / 5.11 | 3.94 |
+| Child with persistent mapping | 1.86 / 3.06 | 1.85 |
+| Child mapping and unmapping each image | 3.03 / 4.55 | 3.02 |
+
+After each iteration stop the child halfway through a copy and shrink
+the source to half size. All three children exited on SIGBUS without
+acknowledging a complete image. The parent verified the previous slot
+and reaped each child. The fixture inherits the storage at creation.
+It excludes descriptor transfer, replacement after a fault, cancellation,
+accounting and concurrent clients. A production worker must isolate the
+mapping from the compositor and prevent a faulty client from consuming
+other clients' service or exposing their data.
+
+The local archive under `.nucleus/wayland-reference/access-1` contains
+the probe executable, manifest, placement CSVs and isolated controls.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| executable.tar | `224bf62dbb78c8070862dd696e9fa7b508f63374560f4ce4fdc07387637ccbda` |
+| results.tar | `772856a0d5c188af201c5259be47a8ddbf78b41c1bc7b233f4e87fd5423ca53e` |
+| controls.tar.gz | `9770b151a9bd1d8536a3436440f1d5d9e18d07e8a806661d2dd7a96db3ad26fe` |
+
 ### Decisions and evidence
 
 Keep the safe worker snapshot. For sparse updates, measure whether

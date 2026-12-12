@@ -8,7 +8,33 @@ private let size = 3840 * 2160 * 4
 private let samples = 64
 
 private enum Mode: String, CaseIterable {
-    case overlap, touch, early, pair, resident
+    case overlap, touch, early, pair, resident, access
+}
+
+private enum Access: String, CaseIterable {
+    case positional, mapped, rows
+}
+
+/// Only the probe owns this seeded file. It never resizes or modifies
+/// the source during the trial. A client-supplied file lacks that guarantee.
+@safe private final class SourceMapping: @unchecked Sendable {
+    @unsafe private let address: UnsafeMutableRawPointer
+
+    init(_ fd: Int32) throws {
+        guard let base = unsafe mmap(nil, size, PROT_READ, MAP_SHARED, fd, 0),
+            unsafe base != MAP_FAILED
+        else { throw ShmFailure.backing }
+        unsafe address = base
+    }
+
+    deinit { _ = unsafe munmap(address, size) }
+
+    func copy(to destination: UnsafeMutablePointer<UInt8>, chunk: Int) {
+        precondition(chunk > 0 && size.isMultiple(of: chunk))
+        for offset in stride(from: 0, to: size, by: chunk) {
+            unsafe memcpy(destination.advanced(by: offset), address.advanced(by: offset), chunk)
+        }
+    }
 }
 
 private struct Stamp: Sendable {
@@ -46,7 +72,8 @@ private struct Reader: Sendable {
     var reads: [Read] = []
 
     mutating func read(
-        _ file: ShmFile, _ fd: Int32, _ layout: ShmLayout, slot: Int?, touch: Bool = false
+        _ file: ShmFile, _ fd: Int32, _ layout: ShmLayout, slot: Int?, touch: Bool = false,
+        access: Access = .positional, mapping: SourceMapping? = nil
     ) throws(ShmFailure) -> [UInt8] {
         let start = Stamp()
         try file.validate(extent: layout.end, writing: false)
@@ -71,10 +98,16 @@ private struct Reader: Sendable {
             } else {
                 touched = allocated
             }
-            _ = layout.transfer { index, length, position in
-                let n = unsafe pread(fd, base.advanced(by: index), length, position)
-                if n > 0 { count += n }
-                return n
+            switch access {
+            case .positional:
+                _ = layout.transfer { index, length, position in
+                    let n = unsafe pread(fd, base.advanced(by: index), length, position)
+                    if n > 0 { count += n }
+                    return n
+                }
+            case .mapped, .rows:
+                unsafe mapping!.copy(to: base, chunk: access == .mapped ? size : layout.rowBytes)
+                count = size
             }
         }
         let pixels: [UInt8]
@@ -159,8 +192,15 @@ private final class Trial {
         releases.removeAll(keepingCapacity: true)
         handoffs.reserveCapacity(samples)
         releases.reserveCapacity(samples)
-        for generation in 0..<(mode == .resident ? 1 : samples) {
-            let slot = mode == .pair ? generation % 2 : nil
+        let mapping = mode == .access ? try SourceMapping(fd) : nil
+        let methods = Access.allCases
+        let count = mode == .access ? samples * methods.count : samples
+        func method(_ generation: Int) -> Access {
+            mode == .access ? methods[(generation + iteration) % methods.count] : .positional
+        }
+        for generation in 0..<(mode == .resident ? 1 : count) {
+            let slot = mode == .pair || mode == .access ? generation % 2 : nil
+            let access = method(generation)
             let admission = Stamp()
             let ticket = workers.submit(
                 accounts: accounts, bytes: size, pool: pool,
@@ -181,7 +221,7 @@ private final class Trial {
                             return .success(
                                 try state.read(
                                     file, fd, layout, slot: mode == .resident ? 0 : slot,
-                                    touch: mode == .touch))
+                                    touch: mode == .touch, access: access, mapping: mapping))
                         } catch { return .failure(error) }
                     }
                 },
@@ -207,6 +247,9 @@ private final class Trial {
                 try scheduler.dispatch()
             }
             precondition(accounts.used[.operations] == 0 && accounts.used[.snapshots] == size)
+            if mode == .access && generation < 2 * methods.count {
+                precondition(image!.pixels == pattern)
+            }
             if mode == .early && generation + 1 < samples { releaseImage() }
         }
         precondition(image!.pixels == pattern)
@@ -221,12 +264,12 @@ private final class Trial {
             precondition(ledger.used[.snapshots] == 0)
             precondition(ledger.used[.operations] == 0)
         }
-        precondition(reads.count == samples && releases.count == handoffs.count)
+        precondition(reads.count == count && releases.count == handoffs.count)
         var result = ""
         var peak = 0
         for (i, read) in reads.enumerated() {
             if let worker { precondition(read.start.core == worker && read.copied.core == worker) }
-            if mode == .pair { precondition(read.id == reads[i % 2].id) }
+            if mode == .pair || mode == .access { precondition(read.id == reads[i % 2].id) }
             if mode == .resident { precondition(read.id == reads[0].id) }
             let overlap = i > 0 && mode != .early && mode != .resident
             if overlap { precondition(read.id != reads[i - 1].id) }
@@ -237,8 +280,9 @@ private final class Trial {
             let r = releases[job]
             let first = mode != .resident || i == 0
             let last = mode != .resident || i == samples - 1
+            let label = mode == .access ? method(i).rawValue : mode.rawValue
             result +=
-                "\(iteration),\(mode.rawValue),\(i),\(read.id),\(read.capacity),\(read.bytes),\(peak),"
+                "\(iteration),\(label),\(i),\(read.id),\(read.capacity),\(read.bytes),\(peak),"
             result +=
                 "\(h.admission.core),\(read.start.core),\(read.copied.core),\(h.delivery.core),"
             result +=
