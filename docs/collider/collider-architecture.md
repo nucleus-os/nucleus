@@ -227,10 +227,21 @@ valid, run records in `.nucleus/runs`, and under `.nucleus/identity` the
 key and canonical inputs each declared task was last satisfied under, which
 is what a later miss is explained against. A resolution stages inputs and
 runs actions in `.nucleus/work/0`, which it empties when it claims it and
-removes when it ends. A compiler writes the paths it was given into its
-output, so one directory is what lets a clean build write the bytes the
-last one wrote; a resolution that overlaps another in the checkout takes
-the next numbered directory instead. Build trees are never inputs: a
+removes when it ends. An overlapping resolution takes the next available
+numbered directory. In each Linux framework compiler's private mount
+namespace, the selected slot appears at `.nucleus/work`. The compiler sees
+the task name without the slot number. This keeps imported module and
+header paths stable in debug information and object names stable in
+AddressSanitizer reports.
+
+Framework compiles name sources relative to the checkout. Swift Testing
+records those names verbatim. Swift objects keep source debug information
+and omit references to local Clang module cache files whose identities
+depend on header extraction times. Each compile writes fresh objects and
+disables LLVM incremental code generation so its path-dependent reuse
+hash stays out of the object. A program carries its debugger module
+without serialized compiler search options or editor source locations.
+Build trees are never inputs: a
 task's key decides whether it is current, and deleting them only costs time.
 
 ## Execution

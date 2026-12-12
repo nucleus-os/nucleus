@@ -483,6 +483,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	defer release()
 	args = append(args, "-module-cache-path", shared)
 	args = append(args, c.swiftFlags(env.Workspace)...)
+	command, work := chain.compileCommand(chain.swiftc, env.Workspace, directory, paths)
 	importer, err := c.clangImporter(ctx, chain, env)
 	if err != nil {
 		return err
@@ -503,7 +504,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 		if err := os.WriteFile(entry, []byte(source), 0644); err != nil {
 			return err
 		}
-		files = append(files, entry)
+		files = append(files, filepath.Join(work, "entry.swift"))
 		args = append(args, chain.testing...)
 		testing = true
 	}
@@ -512,10 +513,17 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	}
 	// Each source compiles into its own object, numbered in source order,
 	// which is the order they link in.
+	if err := relativeSources(env.Workspace, files); err != nil {
+		return err
+	}
+	outputRoot, err := filepath.Rel(env.Workspace, filepath.Join(work, "objects"))
+	if err != nil {
+		return err
+	}
 	outputs := map[string]map[string]string{}
 	for i, file := range files {
 		object := fmt.Sprintf("%03d-%s.o", i, strings.TrimSuffix(filepath.Base(file), ".swift"))
-		outputs[file] = map[string]string{"object": filepath.Join(objects, object)}
+		outputs[file] = map[string]string{"object": filepath.Join(outputRoot, object)}
 	}
 	encoded, err := json.Marshal(outputs)
 	if err != nil {
@@ -525,11 +533,15 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	if err := os.WriteFile(mapping, encoded, 0644); err != nil {
 		return err
 	}
-	args = append(args, "-output-file-map", mapping, "-emit-module-path", filepath.Join(objects, name+".swiftmodule"))
-	args = append(args, files...)
+	// Only the program's objects and debugger module reach the link.
+	// Source locations are editor data and carry the producer's paths.
+	args = append(args, "-output-file-map", filepath.Join(work, "outputs.json"), "-emit-module-path", filepath.Join(work, "objects", name+".swiftmodule"),
+		"-emit-module-source-info-path", filepath.Join(work, name+".swiftsourceinfo"),
+		"-Xfrontend", "-no-serialize-debugging-options")
+	command.Args = append(args, files...)
 	if err := env.Execute(ctx, []task.Action{{
 		Name: c.task() + ".compile", Class: task.Compile,
-		Command: process.Command{Path: chain.swiftc, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+		Command: command,
 	}}); err != nil {
 		return err
 	}

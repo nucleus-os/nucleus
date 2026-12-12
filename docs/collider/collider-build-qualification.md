@@ -105,10 +105,32 @@ runs on the host. It never touches the account's cache.
    each measure's sample count, median, range and spread, and a
    nearest-rank 95th percentile only from twenty samples.
 
-Build both sides of a comparison at one checkout path: outputs carry the
-path, so builds at two paths differ in bytes that say nothing about the
-change. Compare output digests of the same task across cold builds to see
-what a clean build reproduces.
+Use the same checkout for timing trials. For reproducibility, compare
+each task's key and each output digest across independent cold builds.
+Vary the checkout root, work slot and account cache separately. Compare
+the editor's `locations` output separately from what compilers and linkers
+consume.
+
+### Linux compiler reproduction
+
+Run `collider --go-tool test ./internal/framework -run TestReproduceFrameworkObjects -count=1`
+from `collider/` on Linux with the pinned Swift toolchain. The test builds
+a native library, a Swift framework importing it and a Swift Testing
+program in release and AddressSanitizer configurations. It keeps one
+plan open to force the next resolution into another work slot, then
+repeats in another checkout. Each resolution uses an empty account
+cache and an empty product registry. Both programs must report the
+checkout-relative source path. Every key and every output digest except
+editor locations must agree.
+
+For a mismatch, compare the object archives before following changed
+link keys. Inspect ELF sections and DWARF compilation units. In the
+original same-path reproducer, the changing split DWARF identifiers
+named freshly imported Clang modules. Restoring archived timestamps
+stabilized the Tracy and WaylandServer objects. Keep normal timestamp
+validation for changed headers. Changing cache roots also changed the
+recorded module paths. Changing checkout roots exposed a separate
+incremental LLVM hash even when the remaining sections agreed.
 
 ## Work removed in Phases 1–4
 
@@ -153,14 +175,14 @@ asked. Each is gone, with the change that removed it.
 
 ## Open
 
-- **Clean build reproduction.** Across three cold builds at one path, 47
-  of 146 object outputs still differed, which changed the keys of what
-  consumes them. Third-party packages' source locations differ as well;
-  only the editor reads those. The cause is not identified.
-- **The checkout's path in outputs.** `#filePath` and the work directory
-  put the checkout's absolute path in objects, and keys do not name it, so
-  two checkouts on one machine share results whose embedded paths name
-  whichever built first. Hosted runners build at one path. Phase 5 of the
-  plan owns whether a key names the path or the outputs stop carrying it.
+- **Editor locations.** Swift records absolute paths in the separate
+  framework `.swiftsourceinfo` files. An editor loading another checkout's
+  cached locations can navigate to its sources. Qualify navigation across
+  checkouts independently of object and link reuse in Phase 5.
+- **External inputs and other hosts.** The pinned libwayland fixture's
+  cursor library carries its installation prefix for icon lookup. The
+  framework comparison holds that prebuilt input fixed. Qualify its
+  relocation separately. The Linux ELF fixture does not establish
+  reproducible Apple debug bundles or Android packages.
 - **Measurements.** No build timings are recorded here. Phases 5–7 of the
   plan take their own with the procedure above, on the graph they change.

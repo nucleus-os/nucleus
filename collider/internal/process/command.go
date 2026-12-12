@@ -20,6 +20,9 @@ type Command struct {
 	Interactive bool
 	// Isolated runs the command without network access.
 	Isolated bool
+	// WorkMount exposes a work directory at a stable path inside the
+	// command's private mount namespace. Both directories must exist.
+	WorkMount *Mount
 	// DeviceEvents keeps an isolated command in the host's namespaces,
 	// where it hears the kernel's and udev's device events, and off the
 	// network through a seccomp filter on socket families instead of a
@@ -46,6 +49,11 @@ type Command struct {
 	Succeeds []int
 }
 
+// Mount binds a host directory into a command's filesystem.
+type Mount struct {
+	Source, Target string
+}
+
 // Exec returns the command ready to start, wrapped in its network isolation.
 func (command Command) Exec() *exec.Cmd {
 	cmd := exec.Command(command.Path, command.Args...)
@@ -54,6 +62,11 @@ func (command Command) Exec() *exec.Cmd {
 		cmd = exec.Command(socketFilterExecutable(), append([]string{SocketFilterArgument, command.Path}, command.Args...)...)
 	case command.Isolated && command.OwnTemporary:
 		cmd = exec.Command("bwrap", append(append(command.ownTemporary(), command.Path), command.Args...)...)
+	case command.Isolated && command.WorkMount != nil:
+		mount := command.WorkMount
+		args := slices.Clone(isolation[:len(isolation)-1])
+		args = append(args, "--bind", mount.Source, mount.Target, "--", command.Path)
+		cmd = exec.Command("bwrap", append(args, command.Args...)...)
 	case command.Isolated:
 		cmd = exec.Command("bwrap", isolatedArgs(command.Path, command.Args)...)
 	}

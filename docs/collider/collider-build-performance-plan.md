@@ -188,8 +188,9 @@ declaration sources reach none. Planner and producer agree because the
 key and the run read one description, which `TestResolutionsAgree` holds
 for both roles. A
 resolution now works in one directory, so every interface and binary
-module reproduces across clean builds; 47 of 146 object outputs still
-differ, which the qualification records as [open](collider-build-qualification.md#open).
+module reproduced across the initial clean builds. Differences in 47
+of 146 object outputs led to the
+[Linux compiler reproduction check](collider-build-qualification.md#linux-compiler-reproduction).
 
 ## Phase 4 — Reuse compiled objects independently
 

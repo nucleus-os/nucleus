@@ -301,9 +301,46 @@ func systemFlags(ctx context.Context, chain toolchain, names []string, query str
 	return flags, nil
 }
 
+// DWARF records imported header and module paths and ASan records the
+// object name. Mount the plan's numbered slot over the work root in the
+// compiler's namespace and translate the search paths from search.
+func (chain toolchain) compileCommand(compiler, workspace, directory string, paths []string) (process.Command, string) {
+	cmd := process.Command{Path: compiler, Dir: workspace, Env: chain.variables, Isolated: chain.isolated}
+	if chain.isolated {
+		target := filepath.Join(workspace, ".nucleus", "work")
+		cmd.WorkMount = &process.Mount{Source: filepath.Dir(directory), Target: target}
+		directory = filepath.Join(target, filepath.Base(directory))
+		for i, path := range paths {
+			paths[i] = filepath.Join(directory, "imports", filepath.Base(path))
+		}
+	}
+	return cmd, directory
+}
+
+// Swift Testing records the spelling of the source argument even with
+// debug prefix maps. Both compiles run from the checkout root.
+func relativeSources(workspace string, files []string) error {
+	for i, file := range files {
+		relative, err := filepath.Rel(workspace, file)
+		if err != nil {
+			return err
+		}
+		files[i] = relative
+	}
+	return nil
+}
+
 // swiftFlags are the flags the module's Swift compiles with.
 func (c compilation) swiftFlags(workspace string) []string {
-	flags := []string{"-swift-version", "6", "-g", "-debug-prefix-map", workspace + "=.", "-enable-testing"}
+	// A cached object outlives the compiler's module cache. Keep source
+	// debug information, but omit references to ephemeral Clang modules:
+	// their IDs include the extraction times of imported headers.
+	// Each compile starts with an empty object directory. The LLVM
+	// incremental hash includes unmapped paths and has no reader here.
+	flags := []string{"-swift-version", "6", "-g", "-enable-testing",
+		"-debug-prefix-map", workspace + "=.",
+		"-Xfrontend", "-disable-incremental-llvm-codegen",
+		"-Xfrontend", "-no-clang-module-breadcrumbs"}
 	flags = append(flags, c.Swift...)
 	// UBSan instruments C and C++; Swift checks its own undefined behavior
 	// at run time, and swiftc on Linux rejects -sanitize=undefined.
@@ -420,12 +457,17 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	if err != nil {
 		return nil, err
 	}
-	binary := filepath.Join(modules, c.Module+".swiftmodule")
+	command, work := chain.compileCommand(chain.swiftc, env.Workspace, directory, paths)
+	binary := filepath.Join(work, "module", c.Module+".swiftmodule")
 	shared, release, err := moduleCache(ctx, chain)
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	object, err := filepath.Rel(env.Workspace, filepath.Join(work, "objects", c.Module+".o"))
+	if err != nil {
+		return nil, err
+	}
 	args := []string{
 		"-c", "-wmo", "-parse-as-library", "-module-name", c.Module,
 		"-emit-module-path", binary,
@@ -433,12 +475,12 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 		// above it, and no compile of a client reads it, so it is an output
 		// of its own: a private edit leaves the binary module, and with it
 		// every client's key, as it was.
-		"-emit-module-source-info-path", filepath.Join(locations, c.Module+".swiftsourceinfo"),
+		"-emit-module-source-info-path", filepath.Join(work, "locations", c.Module+".swiftsourceinfo"),
 		"-module-cache-path", shared,
-		"-o", filepath.Join(objects, c.Module+".o"),
+		"-o", object,
 	}
 	if c.Package == "" {
-		stem := filepath.Join(interfaces, c.Module)
+		stem := filepath.Join(work, "interface", c.Module)
 		args = append(args, "-enable-library-evolution")
 		// A public framework's interface ships, so the compiler verifies it
 		// reloads. Implementation modules' interfaces are keys only:
@@ -466,10 +508,13 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	for _, path := range paths {
 		args = append(args, "-I", path)
 	}
-	args = append(args, files...)
+	if err := relativeSources(env.Workspace, files); err != nil {
+		return nil, err
+	}
+	command.Args = append(args, files...)
 	if err := env.Execute(ctx, []task.Action{{
 		Name: c.task() + ".compile", Class: task.Compile,
-		Command: process.Command{Path: chain.swiftc, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+		Command: command,
 	}}); err != nil {
 		return nil, err
 	}
@@ -532,19 +577,25 @@ func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain t
 	if err != nil {
 		return err
 	}
+	command, work := chain.compileCommand(chain.clang, env.Workspace, filepath.Dir(objects), paths)
 	flags, err := c.cFlags(ctx, env, chain, root, paths)
 	if err != nil {
 		return err
 	}
 	var actions []task.Action
 	for i, file := range files {
-		args := append(slices.Clone(flags), "-c", file, "-o", filepath.Join(objects, fmt.Sprintf("%03d-%s.o", i, filepath.Base(file))))
+		source, err := filepath.Rel(env.Workspace, file)
+		if err != nil {
+			return err
+		}
+		args := append(slices.Clone(flags), "-c", source, "-o", filepath.Join(work, "objects", fmt.Sprintf("%03d-%s.o", i, filepath.Base(file))))
 		if ext := filepath.Ext(file); ext == ".cpp" || ext == ".cc" || ext == ".mm" {
 			args = append([]string{"-x", "c++", "-std=c++20"}, args...)
 		}
+		command.Args = args
 		actions = append(actions, task.Action{
 			Name: c.task() + "." + strings.TrimPrefix(file, root+"/"), Class: task.Compile,
-			Command: process.Command{Path: chain.clang, Args: args, Dir: env.Workspace, Env: chain.variables, Isolated: chain.isolated},
+			Command: command,
 		})
 	}
 	if err := env.Execute(ctx, actions); err != nil {
@@ -555,7 +606,7 @@ func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain t
 
 // cFlags are the flags a C or C++ module's sources compile with.
 func (c compilation) cFlags(ctx context.Context, env *task.Env, chain toolchain, root string, paths []string) ([]string, error) {
-	flags := append(slices.Clone(chain.clangTarget), "-fPIC", "-g", "-fdebug-prefix-map="+env.Workspace+"=.")
+	flags := append(slices.Clone(chain.clangTarget), "-fPIC", "-g", "-ffile-prefix-map="+env.Workspace+"=.")
 	if c.Package == "" {
 		flags = append(flags, "-Werror")
 	}
