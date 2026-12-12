@@ -50,7 +50,11 @@ final class WaylandAccounts {
         guard amount >= 0, amount <= credit(item) else { return false }
         if let parent, !parent.reserve(item, amount) { return false }
         used[item, default: 0] += amount
-        peak[item] = max(peak[item, default: 0], used[item, default: 0])
+        let charged = used[item, default: 0]
+        if charged > peak[item, default: 0] {
+            peak[item] = charged
+            WaylandDiagnostics.peak(item, charged, aggregate: parent == nil)
+        }
         return true
     }
 

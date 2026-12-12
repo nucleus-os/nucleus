@@ -262,6 +262,7 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         guard token != nil else { return }
         token = nil
         if end == nil { end = .local }
+        WaylandDiagnostics.disconnected(end ?? .local)
         socket = nil
         announcing = nil
         accounts.release(.rights, input.rightCount + output.rightCount)

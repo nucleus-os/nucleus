@@ -26,7 +26,7 @@ final class WaylandScheduler {
         var expired: Bool { operations <= 0 || ContinuousClock.now >= deadline }
     }
 
-    enum Wait: Equatable {
+    enum Wait: Int, Equatable {
         case input, output, storage, acquire, runnable, closed
     }
 
@@ -36,6 +36,8 @@ final class WaylandScheduler {
         let start: ContinuousClock.Instant
         let duration: Duration
         let wait: Wait
+        let requests: Int
+        let runnable: Int
     }
 
     @MainActor
@@ -202,10 +204,13 @@ final class WaylandScheduler {
                     if wait == .runnable { enqueue(token, entry) }
                 }
             }
-            observe?(
-                Observation(
-                    token: token, ready: ready, start: start,
-                    duration: start.duration(to: .now), wait: wait))
+            let observation = Observation(
+                token: token, ready: ready, start: start,
+                duration: start.duration(to: .now), wait: wait,
+                requests: limits.requests - turn.requests,
+                runnable: queue.count + retiring.count)
+            WaylandDiagnostics.turn(observation)
+            observe?(observation)
             if ContinuousClock.now >= end { break }
         }
         serviceRetirements()
