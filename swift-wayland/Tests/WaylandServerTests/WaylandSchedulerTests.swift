@@ -418,3 +418,38 @@ extension WaylandResourceOwnershipTests {
         #expect(healthy.receive() == reply)
     }
 }
+
+extension WaylandResourceOwnershipTests {
+    @Test func initialAnnouncementsYieldBeforeSyncAndSkipWithdrawnDevices() throws {
+        var limits = WaylandScheduler.Limits()
+        limits.operations = 3
+        limits.turn = .seconds(1)
+        let scheduler = try #require(WaylandScheduler(limits: limits))
+        let core = Core()
+        let accounts = WaylandAccounts()
+        let peer = try Client(scheduler, display: accounts, core: core)
+        let inert = WaylandGlobalBinding(WlOutputServer.self, version: 4) { _, _, _ in }
+        for _ in 0..<40 { _ = core.directory.publish(inert, retired: inert) }
+        try peer.send(frame(1, 1, [.newID], [.newID(2)]) + frame(1, 0, [.newID], [.newID(3)]))
+        try scheduler.dispatch()
+        #expect(accounts.used[.advertisements] == 16)
+        core.directory.withdraw(32)
+        var expected = try frame(
+            2, 0, [.uint, .string(nullable: false), .uint],
+            [.uint(1), .string("wl_fixes"), .uint(2)])
+        for name: UInt32 in 2...41 where name != 32 {
+            expected += try frame(
+                2, 0, [.uint, .string(nullable: false), .uint],
+                [.uint(name), .string("wl_output"), .uint(4)])
+        }
+        expected += try frame(3, 0, [.uint], [.uint(0)]) + frame(1, 1, [.uint], [.uint(3)])
+        var output = peer.receive()
+        for _ in 0..<8 where ready(scheduler.descriptor) {
+            try scheduler.dispatch()
+            output += peer.receive()
+        }
+        #expect(output == expected)
+        #expect(accounts.used[.advertisements] == 40)
+        #expect(!ready(scheduler.descriptor))
+    }
+}

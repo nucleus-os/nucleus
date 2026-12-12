@@ -23,6 +23,7 @@ final class WaylandConnection: WaylandScheduler.Source {
     let accounts: WaylandAccounts
     let credentials: WaylandCredentials
     let objects: WaylandObjectTable
+    private var announcing: WaylandRegistry?
     private var input = WaylandInputQueue()
     private var output = WaylandOutputQueue()
     private(set) var end: End?
@@ -142,9 +143,18 @@ final class WaylandConnection: WaylandScheduler.Source {
         }
     }
 
+    func startAnnouncements(_ registry: WaylandRegistry) {
+        announcing = registry
+    }
+
     private func receive(turn: inout WaylandScheduler.Turn) {
-        while end == nil && !turn.expired && turn.requests > 0 {
+        while end == nil && !turn.expired && (turn.requests > 0 || announcing != nil) {
             turn.operations -= 1
+            if let registry = announcing {
+                if registry.announceBatch() { announcing = nil }
+                if output.byteCount >= 16384 { return }
+                continue
+            }
             do {
                 if let header = try input.peek() {
                     turn.requests -= 1
@@ -214,7 +224,7 @@ final class WaylandConnection: WaylandScheduler.Source {
         defer { active = false }
         if writable { wantsWrite = false }
         if end == nil && !wantsWrite { flush(turn: &turn) }
-        if end == nil && (readable || input.hasWork) { receive(turn: &turn) }
+        if end == nil && (readable || input.hasWork || announcing != nil) { receive(turn: &turn) }
         if end == nil && !wantsWrite { flush(turn: &turn) }
         if end != nil {
             if output.byteCount > 0 {
@@ -225,7 +235,9 @@ final class WaylandConnection: WaylandScheduler.Source {
             }
             return .closed
         }
-        if input.hasWork || (!wantsWrite && output.byteCount > 0) { return .runnable }
+        if announcing != nil || input.hasWork || (!wantsWrite && output.byteCount > 0) {
+            return .runnable
+        }
         return wantsWrite ? .output : .input
     }
 
@@ -234,13 +246,18 @@ final class WaylandConnection: WaylandScheduler.Source {
         token = nil
         if end == nil { end = .local }
         socket = nil
+        announcing = nil
         accounts.release(.rights, input.rightCount + output.rightCount)
         input = WaylandInputQueue()
         output = WaylandOutputQueue()
         accounts.release(.output, outputReservation)
         outputReservation = 0
         accounts.release(.input, WireHeader.maximumSize * 2)
-        objects.disconnect()
-        accounts.release(.connections)
+        if let scheduler {
+            scheduler.retire(objects, accounts: accounts)
+        } else {
+            objects.disconnect()
+            accounts.release(.connections)
+        }
     }
 }

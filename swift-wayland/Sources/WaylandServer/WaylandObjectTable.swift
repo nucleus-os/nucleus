@@ -1,15 +1,15 @@
 /// One display owns the aggregate slot budget. Charges cover holes until
 /// the connection gives its tables back, including during owner callbacks.
 @MainActor final class WaylandObjectBudget {
-    private let limit: Int
+    fileprivate let limit: Int
     private(set) var count = 0
     private(set) var peak = 0
 
     init(limit: Int) { self.limit = limit }
 
-    fileprivate func acquire() -> Bool {
-        guard count < limit else { return false }
-        count += 1
+    fileprivate func acquire(_ amount: Int) -> Bool {
+        guard amount <= limit - count else { return false }
+        count += amount
         peak = max(peak, count)
         return true
     }
@@ -64,8 +64,31 @@
     // A failed append leaves charged storage but does not advance the
     // protocol namespace. Neither a hole nor a pending ID authorizes a gap.
     private var nextClientID: UInt32 = 1
-    private var clients: [Slot] = []
-    private var servers: [Slot] = []
+    // Fixed-size pages avoid uncharged geometric array growth and keep
+    // insertion independent of the number of already-live owners.
+    private struct Slots {
+        let width: Int
+        private var pages: [[Slot]] = []
+        private(set) var count = 0
+        var capacity: Int { pages.count * width }
+        init(width: Int) { self.width = width }
+        subscript(index: Int) -> Slot {
+            get { pages[index / width][index % width] }
+            set { pages[index / width][index % width] = newValue }
+        }
+        mutating func appendVacancy() {
+            if count == capacity { pages.append(Array(repeating: .vacant, count: width)) }
+            count += 1
+        }
+        mutating func clear() {
+            pages = []
+            count = 0
+        }
+    }
+    private var clients: Slots
+    private var servers: Slots
+    private var cursor = 0
+    private var scheduled = false
     private var freeServerIDs: [UInt32] = []
     private var callbackDepth = 0
     private var draining = false
@@ -76,6 +99,9 @@
         client: WaylandClientID, budget: WaylandObjectBudget, limit: Int,
         deleteID: @escaping (UInt32) -> Void
     ) {
+        let width = min(limit, budget.limit) >= 256 && limit.isMultiple(of: 32) ? 32 : 1
+        clients = Slots(width: width)
+        servers = Slots(width: width)
         self.client = client
         self.budget = budget
         self.limit = limit
@@ -108,8 +134,13 @@
         guard index >= 0 && index <= count else { throw .invalidID }
         guard case .vacant = self[id] else { throw .occupied }
         if index == count {
-            guard clients.count + servers.count < limit, budget.acquire() else { throw .capacity }
-            if server { servers.append(.vacant) } else { clients.append(.vacant) }
+            if count == (server ? servers.capacity : clients.capacity) {
+                let width = clients.width
+                guard width <= limit - clients.capacity - servers.capacity,
+                    budget.acquire(width)
+                else { throw .capacity }
+            }
+            if server { servers.appendVacancy() } else { clients.appendVacancy() }
         } else if server {
             freeServerIDs.removeLast()
         }
@@ -117,7 +148,7 @@
 
     private func vacate(_ id: UInt32) {
         self[id] = .vacant
-        if id >= Self.serverBase { freeServerIDs.append(id) }
+        if !closed && id >= Self.serverBase { freeServerIDs.append(id) }
     }
 
     /// Only the first creation can bind the display. Client IDs cannot
@@ -216,23 +247,42 @@
 
     private func leaveCallback() {
         callbackDepth -= 1
-        if closed && callbackDepth == 0 && !draining { drain() }
+        if closed && callbackDepth == 0 && !draining && !scheduled { disconnect() }
     }
 
     func disconnect() {
-        guard !closed else { return }
         closed = true
-        if callbackDepth == 0 { drain() }
+        if callbackDepth == 0 && !draining { _ = drain(upTo: .max) }
     }
 
-    private func drain() {
+    /// Invalidate every lookup immediately, even when the owner callbacks
+    /// must span several host turns. Slot credit stays charged until done.
+    func scheduleDisconnect() {
+        closed = true
+        scheduled = true
+    }
+
+    func drain(upTo maximum: Int, deadline: ContinuousClock.Instant? = nil) -> Bool {
+        guard closed, callbackDepth == 0, !draining else { return false }
         draining = true
-        for index in clients.indices { retire(UInt32(index + 1)) }
-        for index in servers.indices { retire(Self.serverBase + UInt32(index)) }
-        budget.release(clients.count + servers.count)
-        clients = []
-        servers = []
+        defer { draining = false }
+        let total = clients.count + servers.count
+        var remaining = maximum
+        while cursor < total {
+            guard remaining > 0 else { return false }
+            if remaining < maximum, let deadline, ContinuousClock.now >= deadline { return false }
+            let id =
+                cursor < clients.count
+                ? UInt32(cursor + 1) : Self.serverBase + UInt32(cursor - clients.count)
+            cursor += 1
+            remaining -= 1
+            retire(id)
+        }
+        budget.release(clients.capacity + servers.capacity)
+        clients.clear()
+        servers.clear()
         freeServerIDs = []
-        draining = false
+        cursor = 0
+        return true
     }
 }

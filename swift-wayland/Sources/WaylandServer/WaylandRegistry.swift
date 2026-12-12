@@ -25,15 +25,18 @@ final class WaylandDirectory {
     }
 
     private var last: UInt32 = 0
+    private var names: [UInt32] = []
     private(set) var globals: [UInt32: Global] = [:]
     private var registries: [ObjectIdentifier: WaylandRegistry] = [:]
     var visible: (WaylandClientID, String) -> Bool = { _, _ in true }
 
     func publish(_ live: WaylandGlobalBinding, retired: WaylandGlobalBinding) -> UInt32? {
-        guard last < .max, live.interface == retired.interface, live.version == retired.version
+        guard last < .max, names.count < 4096, live.interface == retired.interface,
+            live.version == retired.version
         else { return nil }
         last += 1
         let name = last
+        names.append(name)
         globals[name] = Global(live: live, retired: retired)
         for registry in registries.values { registry.advertise(name) }
         return name
@@ -41,12 +44,25 @@ final class WaylandDirectory {
 
     func withdraw(_ name: UInt32) {
         guard let global = globals.removeValue(forKey: name) else { return }
+        names.removeAll { $0 == name }
         for registry in registries.values { registry.withdraw(name, binding: global.retired) }
     }
 
     func attach(_ registry: WaylandRegistry) {
         registries[ObjectIdentifier(registry)] = registry
-        for name in globals.keys.sorted() { registry.advertise(name) }
+        registry.start(through: last)
+    }
+
+    /// Use a monotonic cursor rather than retaining a dictionary snapshot.
+    /// A withdrawn global disappears even during a paused initial burst.
+    fileprivate func next(after cursor: UInt32) -> UInt32? {
+        var lo = 0
+        var hi = names.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if names[mid] <= cursor { lo = mid + 1 } else { hi = mid }
+        }
+        return lo < names.count ? names[lo] : nil
     }
 
     func detach(_ registry: WaylandRegistry) {
@@ -69,6 +85,8 @@ final class WaylandRegistry: WaylandResourceOwnerLifetime {
     private var active: Set<UInt32> = []
     private var retired: [RangeRecord] = []
     private var count = 0
+    private var cursor: UInt32 = 0
+    private var through: UInt32 = 0
     var rangeCount: Int { retired.count }
 
     init?(connection: WaylandConnection, directory: WaylandDirectory, key: WaylandObjectIdentity) {
@@ -87,6 +105,20 @@ final class WaylandRegistry: WaylandResourceOwnerLifetime {
         retired = []
         count = 0
         connection = nil
+    }
+
+    fileprivate func start(through last: UInt32) {
+        through = last
+        connection?.startAnnouncements(self)
+    }
+
+    func announceBatch() -> Bool {
+        for _ in 0..<16 {
+            guard let name = directory?.next(after: cursor), name <= through else { return true }
+            cursor = name
+            advertise(name)
+        }
+        return cursor == through
     }
 
     fileprivate func advertise(_ name: UInt32) {

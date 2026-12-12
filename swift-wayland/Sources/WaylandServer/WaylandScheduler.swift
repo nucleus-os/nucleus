@@ -68,6 +68,7 @@ final class WaylandScheduler {
     private var entries: [UInt64: Entry] = [:]
     private var queue: [UInt64] = []
     private var generation: UInt64 = 0
+    private var retiring: [(WaylandObjectTable, WaylandAccounts)] = []
     private var servicing = false
     var observe: ((Observation) -> Void)?
     var descriptor: Int32 { poller.descriptor }
@@ -84,6 +85,10 @@ final class WaylandScheduler {
 
     isolated deinit {
         for token in Array(entries.keys) { remove(token) }
+        for (objects, accounts) in retiring {
+            objects.disconnect()
+            accounts.release(.connections)
+        }
     }
 
     func add(_ source: any Source) -> UInt64? {
@@ -115,6 +120,35 @@ final class WaylandScheduler {
         guard let entry = entries[token] else { return }
         enqueue(token, entry)
         if !servicing { try poller.signal() }
+    }
+
+    func retire(_ objects: WaylandObjectTable, accounts: WaylandAccounts) {
+        objects.scheduleDisconnect()
+        retiring.append((objects, accounts))
+        if !servicing {
+            do { try poller.signal() } catch { finishRetirements() }
+        }
+    }
+
+    private func finishRetirements() {
+        while !retiring.isEmpty {
+            let (objects, accounts) = retiring.removeFirst()
+            objects.disconnect()
+            accounts.release(.connections)
+        }
+    }
+
+    private func serviceRetirements() {
+        let end = ContinuousClock.now + limits.turn
+        for _ in 0..<min(retiring.count, 4) {
+            let (objects, accounts) = retiring.removeFirst()
+            if objects.drain(upTo: 32, deadline: end) {
+                accounts.release(.connections)
+            } else {
+                retiring.append((objects, accounts))
+            }
+            if ContinuousClock.now >= end { break }
+        }
     }
 
     func dispatch() throws {
@@ -169,6 +203,7 @@ final class WaylandScheduler {
                     duration: start.duration(to: .now), wait: wait))
             if ContinuousClock.now >= end { break }
         }
-        if !queue.isEmpty { try poller.signal() }
+        serviceRetirements()
+        if !queue.isEmpty || !retiring.isEmpty { try poller.signal() }
     }
 }

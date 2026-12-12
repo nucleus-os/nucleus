@@ -189,3 +189,24 @@ extension WaylandResourceOwnershipTests {
         #expect(history.deleted.isEmpty)
     }
 }
+
+extension WaylandResourceOwnershipTests {
+    @Test func cleanupYieldsWithoutReleasingCapacityOrRevivingHandles() throws {
+        let history = History()
+        let budget = WaylandObjectBudget(limit: 256)
+        let first = try table(history, limit: 256, budget: budget)
+        for id: UInt32 in 2...65 { _ = try callback(first, id, history) }
+        let server = try callback(first, nil, history)
+        #expect(budget.count == 128)
+        first.scheduleDisconnect()
+        #expect(!server.isLive)
+        #expect(!first.drain(upTo: 32))
+        #expect(history.destroyed == Array(1...32).map(UInt32.init))
+        #expect(budget.count == 128)
+        #expect(!first.drain(upTo: 32))
+        #expect(first.drain(upTo: 32))
+        #expect(history.destroyed == Array(1...65).map(UInt32.init) + [server.id])
+        #expect(history.deleted.isEmpty)
+        #expect(budget.count == 0)
+    }
+}
