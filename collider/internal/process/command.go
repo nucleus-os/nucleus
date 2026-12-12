@@ -6,9 +6,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
-	"strings"
 )
 
 // Command is one process a recipe runs.
@@ -20,23 +18,14 @@ type Command struct {
 	Interactive bool
 	// Isolated runs the command without network access.
 	Isolated bool
-	// WorkMount exposes a work directory at a stable path inside the
-	// command's private mount namespace. Both directories must exist.
-	WorkMount *Mount
+	// Mounts apply in order inside a private mount namespace.
+	Mounts []Mount
 	// DeviceEvents keeps an isolated command in the host's namespaces,
 	// where it hears the kernel's and udev's device events, and off the
 	// network through a seccomp filter on socket families instead of a
 	// network namespace of its own. Inside bwrap's user namespace udev's
 	// events never arrive: their sender's credentials do not map.
 	DeviceEvents bool
-	// OwnTemporary gives an isolated command a /tmp of its own, as its
-	// network namespace gives it its own abstract sockets. Names a program
-	// claims there for the whole machine, such as an X server's display
-	// lock, then belong to the command alone, so commands that run at once
-	// never take each other's. The command still sees its directory, its
-	// executable and its TMPDIR when they lie under /tmp. A command with
-	// DeviceEvents stays in the host's namespaces and keeps the host's.
-	OwnTemporary bool
 	// Delegated runs the command as a transient service of the user's
 	// systemd manager, with the service's cgroup delegated to it: what a
 	// Nucleus session needs to own its processes. The service runs the
@@ -49,7 +38,8 @@ type Command struct {
 	Succeeds []int
 }
 
-// Mount binds a host directory into a command's filesystem.
+// Mount binds a host directory into a command's filesystem. An empty
+// source creates a private tmpfs at the target.
 type Mount struct {
 	Source, Target string
 }
@@ -60,15 +50,8 @@ func (command Command) Exec() *exec.Cmd {
 	switch {
 	case command.Isolated && command.DeviceEvents:
 		cmd = exec.Command(socketFilterExecutable(), append([]string{SocketFilterArgument, command.Path}, command.Args...)...)
-	case command.Isolated && command.OwnTemporary:
-		cmd = exec.Command("bwrap", append(append(command.ownTemporary(), command.Path), command.Args...)...)
-	case command.Isolated && command.WorkMount != nil:
-		mount := command.WorkMount
-		args := slices.Clone(isolation[:len(isolation)-1])
-		args = append(args, "--bind", mount.Source, mount.Target, "--", command.Path)
-		cmd = exec.Command("bwrap", append(args, command.Args...)...)
 	case command.Isolated:
-		cmd = exec.Command("bwrap", isolatedArgs(command.Path, command.Args)...)
+		cmd = exec.Command("bwrap", isolatedArgs(command.Path, command.Args, command.Mounts)...)
 	}
 	cmd.Dir = command.Dir
 	cmd.Env = slices.Clone(command.Env)
@@ -100,39 +83,24 @@ func delegated(cmd *exec.Cmd) *exec.Cmd {
 
 // isolation runs a command in a new network namespace with the host's
 // filesystem. Linux builds without declared network access run inside it.
-var isolation = []string{"--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", "--"}
-
-// temporary is where programs keep temporary files and machine-wide names.
-const temporary = "/tmp"
-
-// ownTemporary is the isolation with an empty /tmp, in which the command's
-// own paths under the host's /tmp are still the host's.
-func (command Command) ownTemporary() []string {
-	args := slices.Clone(isolation[:len(isolation)-1])
-	args = append(args, "--tmpfs", temporary)
-	kept := []string{command.Dir, filepath.Dir(command.Path)}
-	for _, variable := range command.Env {
-		if directory, ok := strings.CutPrefix(variable, "TMPDIR="); ok {
-			kept = append(kept, directory)
-		}
-	}
-	slices.Sort(kept)
-	for _, path := range slices.Compact(kept) {
-		if strings.HasPrefix(path, temporary+"/") {
-			args = append(args, "--bind", path, path)
-		}
-	}
-	return append(args, "--")
-}
+var isolation = []string{"--dev-bind", "/", "/", "--unshare-net", "--die-with-parent"}
 
 // Isolated returns an offline command for a Go action that starts its own
 // subprocesses.
 func Isolated(ctx context.Context, name string, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, "bwrap", isolatedArgs(name, args)...)
+	return exec.CommandContext(ctx, "bwrap", isolatedArgs(name, args, nil)...)
 }
 
-func isolatedArgs(name string, args []string) []string {
-	return append(append(slices.Clone(isolation), name), args...)
+func isolatedArgs(name string, args []string, mounts []Mount) []string {
+	flags := slices.Clone(isolation)
+	for _, mount := range mounts {
+		if mount.Source == "" {
+			flags = append(flags, "--tmpfs", mount.Target)
+		} else {
+			flags = append(flags, "--bind", mount.Source, mount.Target)
+		}
+	}
+	return append(append(flags, "--", name), args...)
 }
 
 // SocketFilterArgument, as Collider's first argument, makes it run the rest

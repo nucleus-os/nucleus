@@ -36,6 +36,7 @@ its run to read one description on both roles.
 | Native dependency definition | The Linux tasks that ask pkg-config about it | macOS tasks, and Linux tasks that link no such library |
 | Sanitizer runtime policy | The address lanes | Every build task and every other lane |
 | Recipe source | Every task of the recipe | Tasks of recipes that do not import it |
+| Framework compiler mount policy | Framework compilation | Skia prebuilt. A change to the common sandbox implementation reaches both recipes |
 | Planner, catalog, command and declaration sources | Nothing | Every key |
 | Toolchain | The role that builds with it | The other role |
 | Configuration flags | That configuration's tasks | Other configurations |

@@ -308,7 +308,7 @@ func (chain toolchain) compileCommand(compiler, workspace, directory string, pat
 	cmd := process.Command{Path: compiler, Dir: workspace, Env: chain.variables, Isolated: chain.isolated}
 	if chain.isolated {
 		target := filepath.Join(workspace, ".nucleus", "work")
-		cmd.WorkMount = &process.Mount{Source: filepath.Dir(directory), Target: target}
+		cmd.Mounts = []process.Mount{{Source: filepath.Dir(directory), Target: target}}
 		directory = filepath.Join(target, filepath.Base(directory))
 		for i, path := range paths {
 			paths[i] = filepath.Join(directory, "imports", filepath.Base(path))

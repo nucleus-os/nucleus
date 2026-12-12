@@ -1,4 +1,4 @@
-package process
+package framework
 
 import (
 	"os"
@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 )
 
 // Two commands that run at once each claim the same name under /tmp and
@@ -33,10 +35,11 @@ func TestACommandWithItsOwnTemporaryClaimsNamesAlone(t *testing.T) {
 	// The claim fails where the name exists: set -C refuses to overwrite.
 	script := `set -C; echo mine > "$1" && cat input && ls -A /tmp | wc -l`
 	for range 2 {
-		command := Command{
+		command := process.Command{
 			Path: "/bin/sh", Args: []string{"-c", script, "sh", host.Name()},
-			Dir: directory, Isolated: true, OwnTemporary: true,
+			Dir: directory, Isolated: true,
 		}
+		command.Mounts = testMounts(command)
 		output, err := command.Exec().CombinedOutput()
 		if err != nil {
 			t.Fatalf("claim: %v\n%s", err, output)

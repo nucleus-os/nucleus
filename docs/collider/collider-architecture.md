@@ -259,7 +259,15 @@ bubblewrap sandbox with no network (`--unshare-net`) that otherwise sees the
 host at its real paths. A sandboxed test run also has an empty `/tmp` of its
 own, so lanes that run at once never take each other's machine-wide names
 there, such as an X display's lock; a measurement lane keeps the host's, as
-its references were taken. Acquisition (`internal/acquire`) runs before, on the
+its references were taken. A delegated test that starts sessions receives
+a short, private host directory as `TMPDIR`. A bind mount makes that
+directory visible inside the sandbox at the same path so the user manager
+can open application logs and working directories. The lane removes it
+after the runner exits. Framework recipes select compiler and test mounts.
+The shared process implementation applies the ordered mounts and owns
+network isolation. A policy change in the framework leaves Skia reusable.
+
+Acquisition (`internal/acquire`) runs before, on the
 host, and fetches only pinned inputs: a download checked against its SHA-256,
 or a Git commit exported by hash.
 

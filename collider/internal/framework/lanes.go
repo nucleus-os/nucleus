@@ -366,13 +366,32 @@ func (lane Lane) Task() task.Task {
 				// has its own /tmp: a test that starts an X server claims a
 				// display there, and expects the name back when it ends. A
 				// measurement runs as its references were taken.
+				environment := variables
+				private := chain.isolated && lane.Runtime == "" && !lane.Measure
+				if run.StartsSessions && private {
+					// The host's user manager starts applications outside
+					// the test's mount namespace. Share only the fixture
+					// directory through the sandbox's TMPDIR bind mount.
+					shared, err := os.MkdirTemp("/tmp", "ns-")
+					if err != nil {
+						return nil, err
+					}
+					defer os.RemoveAll(shared)
+					environment = slices.DeleteFunc(slices.Clone(variables), func(value string) bool {
+						return strings.HasPrefix(value, "TMPDIR=")
+					})
+					environment = append(environment, "TMPDIR="+shared)
+				}
+				command := process.Command{
+					Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
+					Env: environment, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "",
+					Delegated: run.StartsSessions, Succeeds: succeeds,
+				}
+				if private {
+					command.Mounts = testMounts(command)
+				}
 				actions = append(actions, task.Action{
-					Name: lane.Name + "." + root, After: previous, Class: task.Test,
-					Command: process.Command{
-						Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
-						Env: variables, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "",
-						OwnTemporary: !lane.Measure, Delegated: run.StartsSessions, Succeeds: succeeds,
-					},
+					Name: lane.Name + "." + root, After: previous, Class: task.Test, Command: command,
 				})
 				previous = []string{lane.Name + "." + root}
 			}
@@ -416,6 +435,26 @@ func (lane Lane) Task() task.Task {
 			return outputs, nil
 		},
 	}
+}
+
+// Keep the checkout, executable and explicit temporary directory visible
+// if they live under the test's private /tmp.
+func testMounts(command process.Command) []process.Mount {
+	mounts := []process.Mount{{Target: "/tmp"}}
+	kept := []string{command.Dir, filepath.Dir(command.Path)}
+	for _, variable := range command.Env {
+		if directory, ok := strings.CutPrefix(variable, "TMPDIR="); ok {
+			kept = append(kept, directory)
+		}
+	}
+	slices.Sort(kept)
+	for _, path := range slices.Compact(kept) {
+		path = filepath.Clean(path)
+		if strings.HasPrefix(path, "/tmp/") {
+			mounts = append(mounts, process.Mount{Source: path, Target: path})
+		}
+	}
+	return mounts
 }
 
 // variables are the runs' environment.

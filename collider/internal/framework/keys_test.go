@@ -14,6 +14,7 @@ import (
 	. "github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/skia"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -213,6 +214,31 @@ func expect(t *testing.T, row string, names []string, reaches, preserves []strin
 		if !slices.ContainsFunc(names, func(name string) bool { return matches(name, []string{pattern}) }) {
 			t.Errorf("%s: nothing matching %s changed; changed: %v", row, pattern, names)
 		}
+	}
+}
+
+func TestFrameworkSandboxDoesNotInvalidateSkia(t *testing.T) {
+	f := newFixture(t)
+	f.git("update-index", "--add", "--cacheinfo", "160000,"+strings.Repeat("a", 40)+","+skia.Gitlink)
+	prebuilt := skia.Prebuilt(skia.Linux)
+	resolve := func() explain.Set {
+		t.Helper()
+		keys, err := plan.Keys(t.Context(), f.root, append(f.tasks(), prebuilt), plan.EveryOutputFollowsItsKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keys
+	}
+	before := resolve()
+	f.edit("collider/internal/framework/compile.go", "\n// Compiler mount policy.\n")
+	after := resolve()
+	compile := "framework.Core.release." + role.Linux
+	if before[compile].Key == after[compile].Key || before[prebuilt.Name].Key != after[prebuilt.Name].Key {
+		t.Fatal("a compiler mount edit must reach framework compilation alone of the two recipes")
+	}
+	f.edit("collider/internal/process/command.go", "\n// Shared sandbox implementation.\n")
+	if resolve()[prebuilt.Name].Key == after[prebuilt.Name].Key {
+		t.Fatal("a change to shared command execution must still reach Skia")
 	}
 }
 
