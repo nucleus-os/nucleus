@@ -11,12 +11,58 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
+
+// snapshotKey carries a snapshot in a context.
+type snapshotKey struct{}
+
+// snapshot holds each selection of sources read through one context.
+type snapshot struct {
+	mu      sync.Mutex
+	entries map[string]*selection
+}
+
+type selection struct {
+	once    sync.Once
+	sources []Source
+	err     error
+}
+
+// WithSnapshot returns a context under which each selection of sources is
+// read from the checkout once: every task of a resolution that executes
+// nothing sees one state of the checkout, however many of them select the
+// same paths. A resolution that executes reads each task's sources when the
+// task resolves, just before it runs, so it takes no snapshot. A context
+// that already carries a snapshot keeps it.
+func WithSnapshot(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(snapshotKey{}).(*snapshot); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, snapshotKey{}, &snapshot{entries: map[string]*selection{}})
+}
 
 // GitSources returns the effective sources selected by literal repository paths.
 // A gitlink is a pinned input. Recipes that read submodule worktree bytes query
 // that worktree separately and prefix its returned paths.
 func GitSources(ctx context.Context, root string, paths []string) ([]Source, error) {
+	held, ok := ctx.Value(snapshotKey{}).(*snapshot)
+	if !ok {
+		return gitSources(ctx, root, paths)
+	}
+	name := root + "\x00" + strings.Join(paths, "\x00")
+	held.mu.Lock()
+	selected := held.entries[name]
+	if selected == nil {
+		selected = new(selection)
+		held.entries[name] = selected
+	}
+	held.mu.Unlock()
+	selected.once.Do(func() { selected.sources, selected.err = gitSources(ctx, root, paths) })
+	return slices.Clone(selected.sources), selected.err
+}
+
+func gitSources(ctx context.Context, root string, paths []string) ([]Source, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}

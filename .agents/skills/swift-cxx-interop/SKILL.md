@@ -13,13 +13,13 @@ Use the vendored official Swift.org guides as the authority for language mapping
 2. Read the narrowest relevant line range in `references/mixing-swift-and-cxx.md`. For strict memory safety, non-escapable types, lifetime annotations, lifetime dependence, or unsafe foreign API diagnostics, read `references/safe-interop.md` as well.
 3. Read adjacent sections when ownership, lifetime, copying, or generated-header behavior crosses the selected boundary.
 4. For current support status or build-system limitations, follow the official live links in the topic index. These evolve independently from the vendored guide.
-5. Inspect the actual declarations, module map or umbrella header, the module's build settings (Collider's `collider/internal/framework` declarations in Nucleus, `Package.swift` in a SwiftPM package), generated interface, build command, and full diagnostic before proposing a change.
+5. Inspect the actual declarations, module map or umbrella header, the module's build settings (Collider's `collider/internal/modules` declarations in Nucleus, `Package.swift` in a SwiftPM package), generated interface, build command, and full diagnostic before proposing a change.
 
 ## Apply the repository contract
 
 Treat the repository's `AGENTS.md` as an additional contract. In Nucleus specifically:
 
-- Keep first-party C++ libraries behind C/C++ modules with Clang module maps, declared in `collider/internal/framework`.
+- Keep first-party C++ libraries behind C/C++ modules with Clang module maps, declared in `collider/internal/modules`.
 - Use C++ interop directly; do not introduce an alternative non-C++ target tier.
 - Keep C++ types out of Swift domain models. Carry opaque handles, scalars, and value structs at architectural boundaries.
 - Model Swift-to-C++ callbacks with a `std::function` typedef and a thick Swift closure when Swift owns the seam end to end.

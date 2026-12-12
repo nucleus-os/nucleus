@@ -97,7 +97,7 @@ that only separates responsibilities is a module boundary instead.
 
 ## Package graph
 
-[Collider's declarations](../../collider/internal/framework/nucleus.go) own
+[Collider's declarations](../../collider/internal/modules/nucleus.go) own
 the current graph. The [system plan](nucleus-system-architecture-plan.md)
 describes the target hierarchy.
 

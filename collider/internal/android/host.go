@@ -52,7 +52,7 @@ var LocalPackages = []string{"third-party/swift-java", "third-party/swift-java-j
 // SwiftPM builds it, since swift-java's JNI extraction is a SwiftPM plugin:
 // Collider stages a package of the modules the library reaches, rendered
 // from its declarations.
-func Host(name, prebuilt string) task.Task {
+func Host(graph framework.Graph, name, prebuilt string) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    role.Linux,
@@ -65,7 +65,7 @@ func Host(name, prebuilt string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			_, sources, err := hostSources(ctx, env)
+			_, sources, err := hostSources(ctx, env, graph)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -73,8 +73,16 @@ func Host(name, prebuilt string) task.Task {
 			if err != nil {
 				return identity.Inputs{}, err
 			}
+			// The manifest is what the host reads of the declarations: the
+			// modules the library reaches on Android, with their settings
+			// there. It is rendered against no checkout, so every machine
+			// derives the same key.
+			manifest, err := hostManifest(graph, "")
+			if err != nil {
+				return identity.Inputs{}, err
+			}
 			return identity.Inputs{
-				Arguments: []string{product, triple, sdk.Archive.SHA256},
+				Arguments: []string{product, triple, sdk.Archive.SHA256, manifest},
 				Sources:   sources,
 				Consumed:  map[string]string{"skia": skiaDigest},
 			}, nil
@@ -83,7 +91,7 @@ func Host(name, prebuilt string) task.Task {
 			if err := checkLocalPackages(ctx, env.Workspace); err != nil {
 				return nil, err
 			}
-			pkg, _, err := hostSources(ctx, env)
+			pkg, _, err := hostSources(ctx, env, graph)
 			if err != nil {
 				return nil, err
 			}
@@ -192,16 +200,18 @@ type hostPackage struct {
 	sources  sdk.SourcePackage
 }
 
+// hostManifest renders the host's package manifest, with its local
+// packages read from workspace.
+func hostManifest(graph framework.Graph, workspace string) (string, error) {
+	return sdk.RootPackage(graph, framework.Android, []string{target}, product, workspace)
+}
+
 // hostSources renders the host's package and returns its key's sources:
 // every module the library reaches on Android, the pins, the Kotlin
 // contract, and the local packages' commits.
-func hostSources(ctx context.Context, env *task.Env) (hostPackage, []identity.Source, error) {
-	graph, err := framework.Declared()
-	if err != nil {
-		return hostPackage{}, nil, err
-	}
+func hostSources(ctx context.Context, env *task.Env, graph framework.Graph) (hostPackage, []identity.Source, error) {
 	roots := []string{target}
-	manifest, err := sdk.RootPackage(graph, framework.Android, roots, product, env.Workspace)
+	manifest, err := hostManifest(graph, env.Workspace)
 	if err != nil {
 		return hostPackage{}, nil, err
 	}

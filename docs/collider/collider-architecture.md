@@ -93,24 +93,64 @@ A key is the SHA-256 of a canonical description of:
 `collider plan` shows each task's key, state, and canonical inputs, and
 `--results` writes them as JSON.
 
-The framework catalog currently lives in the framework recipe package.
-Its declarations therefore enter recipe hashes even for unrelated targets
-whose recipes import that package. The [build performance plan](collider-build-performance-plan.md)
-defines the transition to action-specific inputs and independent object reuse.
+A declaration is no part of a recipe. `internal/modules` holds what the
+checkout declares and nothing that runs; no recipe imports it. The catalog
+resolves the declarations: it hands each recipe the graph, and the recipe
+describes, for each task, exactly what that task reads of it on its role and
+in its configuration: its sources' membership, the settings that apply on
+its platform in declared order, the modules on its search paths, the units
+and system libraries it links, the programs a lane runs. That description
+is the task's argument, so the key hashes it, and it is the only thing of
+the declarations the task's run is given. A declaration therefore reaches
+exactly the tasks whose description it changes: an import on Linux alone
+leaves every macOS and Android key as it was. Sets are sorted, sequences
+keep their order, and a description names no path outside the checkout.
+`plan.Keys` derives every key of a catalog without a store, from assumed
+output digests; Collider's tests use it to hold the
+[invalidation matrix](collider-build-baseline.md#invalidation-matrix).
+
+Checks that read more than one task does run where they are read. The
+planner checks each module's Swift imports against the whole graph when it
+resolves the module, once for each state of its sources, whether or not a
+product exists for its key. The check that a public framework's interface
+imports no implementation module is a task of its own over the interface
+the compile produced: its description lists the modules that framework can
+reach that are not public, so a change of policy runs the check again over
+cached evidence and rebuilds nothing.
 
 ## Frameworks
 
-`internal/framework` declares every Nucleus module in Go: its sources, imports,
+`internal/modules` declares every Nucleus module in Go: its sources, imports,
 settings, platforms, system libraries, resources, executables, tests, and
-benchmarks (`nucleus.go`, `module.go`), and the pinned third-party packages
-whose modules Nucleus imports (`packages.go`). No SwiftPM manifest describes
-Nucleus's own build. For each configuration (debug, release, address,
-thread, undefined) Collider compiles each Nucleus Swift module once with library
-evolution and `-package-name Nucleus` into a framework product of its
-interfaces, binary module, and shared library, and checks Swift imports against the union of the declared transitive
-closures for macOS, Linux and Android. This permits an import through an
-intermediate framework. The [module dependency plan](../architecture/module-dependency-plan.md)
-defines the transition to direct checks per target. Test suites, benchmarks, and
+benchmarks (`nucleus.go`), the libraries Nucleus ships, and the pinned
+third-party packages whose modules Nucleus imports (`packages.go`), in the
+vocabulary `internal/framework` defines (`module.go`). No SwiftPM manifest
+describes Nucleus's own build. For each configuration (debug, release,
+address, thread, undefined) Collider compiles each Nucleus Swift module once
+with library evolution and `-package-name Nucleus` into a framework product
+of its interfaces, binary module, and shared library, and checks Swift
+imports against the union of the declared transitive closures for macOS,
+Linux and Android. This permits an import through an intermediate
+framework. The [module dependency plan](../architecture/module-dependency-plan.md)
+defines the transition to direct checks per target.
+
+A framework's compile writes four outputs. Its clients' compiles key on its
+`interface`, which library evolution makes a complete description of what
+they may depend on, and load its binary `module`. Where its declarations
+sit in its sources is the separate `locations` output, which only an editor
+reads: it changes with any edit above a declaration, and no client's
+objects depend on it. An executable or a test suite builds in two tasks.
+Its `objects` task compiles its sources, each into its own object, against
+the binary modules of what it imports, which a `@testable` import needs, and
+keys on those. Its link reads the objects, the libraries, and the
+executables a test launches, and nothing of the sources. A private edit to
+a framework changes its objects and its library and leaves its interface
+and binary module as they were, so the programs above it link again, their
+tests run again, and none of their sources recompile. A lane's key reads
+its programs and every library they load, so a changed library reaches its
+tests whether or not a program's bytes changed.
+
+Test suites, benchmarks, and
 sanitizer workloads run as lanes (`lanes.go`, `internal/catalog`) over
 those frameworks, and the development runtime installs their libraries and
 executables. Every Linux lane renders on one GPU: the render node
@@ -172,7 +212,11 @@ fills the cache, idle entries are reclaimed least recently used first toward
 a 32 GiB budget. `collider cache usage` and `collider cache prune` show and
 reclaim it. Each entry stages in its own directory, so concurrent commands
 never collide and a killed one leaves nothing the next install or prune does
-not remove.
+not remove. `COLLIDER_CACHE` names a directory a command uses as its cache
+instead, so a measurement starts from a store it controls and never clears
+the account's; the machine's holds stay the account's, so an isolated
+command still takes its turn on a seat. The
+[build baseline](collider-build-baseline.md) defines the trial procedure.
 
 Each checkout keeps its own build trees under `.nucleus/`: SwiftPM scratch
 trees in `.nucleus/swiftpm` for the packages SwiftPM builds (the Android host
@@ -257,7 +301,9 @@ through its producers to the sources, recipe files, arguments, and tools
 that changed first. The run's trace times each kind of work a task's
 resolution does, from waiting for prerequisites to publication, and each
 action by class; `collider report` totals it, reconstructs the critical
-path, and joins several jobs' records by the products they exchanged. The
+path, and joins several jobs' records by the products they exchanged;
+`collider report --trials` reads repeated runs of one selection as samples
+and prints each measure's median, range, and spread. The
 [diagnostic contract](ci-diagnostic-artifacts-contract.md) defines the
 record. None of it enters a key: a task's `Configuration`, an action's
 `Class`, and the job's name describe work and identify nothing.

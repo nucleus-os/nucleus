@@ -66,11 +66,11 @@ func TestSourcesListEveryFileAndEncodeEmptyListsAsArrays(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	graph, err := framework.NewGraph([]framework.Module{
+	graph, err := framework.NewGraph(framework.Declarations{Modules: []framework.Module{
 		{Name: "Lib", Kind: framework.Library, Path: "lib"},
 		{Name: "Empty", Kind: framework.Library, Path: "empty"},
 		{Name: "LibTests", Kind: framework.TestSuite, Path: "tests", Imports: []framework.Import{{Name: "Lib"}, {Name: "Empty"}}},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,10 @@ func TestEverySourceIndexesUnderItsOwnOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	graph, err := framework.NewGraph([]framework.Module{{Name: "Lib", Kind: framework.Library, Path: "lib"}})
+	graph, err := framework.NewGraph(framework.Declarations{
+		Modules:  []framework.Module{{Name: "Lib", Kind: framework.Library, Path: "lib"}},
+		Products: []framework.Import{{Name: "Lib"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

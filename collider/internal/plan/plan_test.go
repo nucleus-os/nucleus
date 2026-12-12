@@ -41,13 +41,16 @@ func TestKeysFollowRecipeImportsAndDeclaredTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &planner{Options: Options{Workspace: root}, env: &task.Env{Workspace: root, Baseline: baseline}}
+	// A resolution reads each recipe's sources once, so each key comes from
+	// a resolution of its own, as each command's does.
+	var p *planner
 	recipe := task.Task{
 		Name: "recipe", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
 		Outputs: []string{"out"}, Tools: []string{"clang-21"},
 	}
 	key := func() string {
 		t.Helper()
+		p = &planner{Options: Options{Workspace: root}, env: &task.Env{Workspace: root, Baseline: baseline}}
 		inputs, err := p.inputs(context.Background(), recipe, p.env)
 		if err != nil {
 			t.Fatal(err)

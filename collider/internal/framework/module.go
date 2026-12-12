@@ -1,6 +1,9 @@
 package framework
 
-import "slices"
+import (
+	"fmt"
+	"slices"
+)
 
 // Platform is an operating system a module builds for.
 type Platform string
@@ -116,8 +119,8 @@ func on(platforms []Platform, platform Platform) bool {
 	return len(platforms) == 0 || slices.Contains(platforms, platform)
 }
 
-// imports are unconditional imports, in order.
-func imports(names ...string) []Import {
+// Imports are unconditional imports, in order.
+func Imports(names ...string) []Import {
 	result := make([]Import, len(names))
 	for i, name := range names {
 		result[i] = Import{Name: name}
@@ -125,17 +128,33 @@ func imports(names ...string) []Import {
 	return result
 }
 
-// only conditions an import on platforms.
-func only(name string, platforms ...Platform) Import {
+// Only conditions an import on platforms.
+func Only(name string, platforms ...Platform) Import {
 	return Import{Name: name, Platforms: platforms}
 }
 
-// all is a setting on every platform.
-func all(values ...string) Setting { return Setting{Values: values} }
+// All is a setting on every platform.
+func All(values ...string) Setting { return Setting{Values: values} }
 
-// when conditions a setting on platforms.
-func when(platforms []Platform, values ...string) Setting {
+// When conditions a setting on platforms.
+func When(platforms []Platform, values ...string) Setting {
 	return Setting{Values: values, Platforms: platforms}
+}
+
+// kinds name each kind in a key's canonical inputs, so a key never depends
+// on the order the kinds are declared in.
+var kinds = map[Kind]string{
+	Library: "library", CLibrary: "c-library", SystemLibrary: "system-library",
+	Executable: "executable", TestSuite: "test-suite",
+}
+
+// MarshalText names the kind.
+func (kind Kind) MarshalText() ([]byte, error) {
+	name, ok := kinds[kind]
+	if !ok {
+		return nil, fmt.Errorf("unknown module kind %d", int(kind))
+	}
+	return []byte(name), nil
 }
 
 // Plugin is a SwiftPM build plugin from a package.

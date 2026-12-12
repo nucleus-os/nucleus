@@ -5,18 +5,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
 func TestImportsMustBeDeclaredAndBelow(t *testing.T) {
-	graph, err := NewGraph([]Module{
+	graph, err := NewGraph(Declarations{Modules: []Module{
 		{Name: "Base", Kind: Library, Path: "base"},
 		{Name: "Middle", Kind: Library, Path: "middle", Imports: []Import{{Name: "Base"}}},
 		{Name: "LinuxOnly", Kind: Library, Path: "linux", Platforms: []Platform{Linux}},
-		{Name: "Top", Kind: Library, Path: "top", Imports: []Import{{Name: "Middle"}, only("LinuxOnly", Linux)}},
+		{Name: "Top", Kind: Library, Path: "top", Imports: []Import{{Name: "Middle"}, Only("LinuxOnly", Linux)}},
 		{Name: "Aside", Kind: Library, Path: "aside"},
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,28 +38,17 @@ func TestImportsMustBeDeclaredAndBelow(t *testing.T) {
 	}
 }
 
-// Every first-party module's sources import only what its declaration
-// reaches.
-func TestDeclaredModulesImportWhatTheyDeclare(t *testing.T) {
-	graph, err := Declared()
-	if err != nil {
-		t.Fatal(err)
-	}
-	workspace, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	build := Build{Graph: graph, Role: role.MacOS}
-	for _, module := range graph.Modules {
-		if module.Package != "" {
-			continue
-		}
-		files, err := build.sourceFiles(filepath.Join(workspace, module.Path), module, ".swift")
-		if err != nil {
-			t.Fatalf("%s: %v", module.Name, err)
-		}
-		if err := graph.checkImports(module, files); err != nil {
-			t.Error(err)
+func TestDeclarationsMustNameWhatIsDeclared(t *testing.T) {
+	for name, declared := range map[string]Declarations{
+		"is declared twice":           {Modules: []Module{{Name: "A"}, {Name: "A"}}},
+		"which is not below it":       {Modules: []Module{{Name: "A", Imports: Imports("B")}, {Name: "B"}}},
+		"which is not declared":       {Modules: []Module{{Name: "A", Imports: Imports("B")}}},
+		"product B is not a declared": {Modules: []Module{{Name: "A"}}, Products: []Import{{Name: "B"}}},
+		"package p, which is not":     {Modules: []Module{{Name: "A", Package: "p"}}},
+		"package p is declared twice": {Packages: []Package{{Name: "p"}, {Name: "p"}}},
+	} {
+		if _, err := NewGraph(declared); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

@@ -8,29 +8,33 @@ import (
 	"strings"
 )
 
-// Graph is every declared module, each after the modules it imports.
+// Graph is the declarations indexed: every module after the modules it
+// imports. It is what the planner resolves each task's inputs from; a task's
+// run reads only what was resolved for it.
 type Graph struct {
-	Modules []Module
-	index   map[string]int
+	Declarations
+	index map[string]int
+	// checks remembers the import checks made of the graph's modules.
+	checks *importChecks
 }
 
-// Products are the libraries Nucleus ships, the roots every platform builds
-// beside its tests and executables.
-var Products = []Import{
-	{Name: "Nucleus"}, {Name: "NucleusEngine"}, {Name: "NucleusFoundation"},
-	only("NucleusDesktop", Linux), only("NucleusSessionProtocol", Linux),
-}
-
-// Declared is the graph of Nucleus and the third-party modules it imports.
-func Declared() (Graph, error) {
-	return NewGraph(append(slices.Clone(thirdParty), Nucleus...))
-}
-
-// NewGraph indexes modules after checking that names are unique and that
-// every module imports only modules declared before it.
-func NewGraph(modules []Module) (Graph, error) {
-	graph := Graph{Modules: modules, index: map[string]int{}}
+// NewGraph indexes declarations after checking that module names are
+// unique, that every module imports only modules declared before it, and
+// that every product and package a module names is declared.
+func NewGraph(declared Declarations) (Graph, error) {
+	modules := declared.Modules
+	graph := Graph{Declarations: declared, index: map[string]int{}, checks: &importChecks{state: map[string]*importCheck{}}}
+	packages := map[string]bool{}
+	for _, pkg := range declared.Packages {
+		if packages[pkg.Name] {
+			return Graph{}, fmt.Errorf("package %s is declared twice", pkg.Name)
+		}
+		packages[pkg.Name] = true
+	}
 	for i, module := range modules {
+		if module.Package != "" && !packages[module.Package] {
+			return Graph{}, fmt.Errorf("%s comes from package %s, which is not declared", module.Name, module.Package)
+		}
 		if _, ok := graph.index[module.Name]; ok {
 			return Graph{}, fmt.Errorf("%s is declared twice", module.Name)
 		}
@@ -44,7 +48,27 @@ func NewGraph(modules []Module) (Graph, error) {
 		}
 		graph.index[module.Name] = i
 	}
+	for _, product := range declared.Products {
+		if _, ok := graph.index[product.Name]; !ok {
+			return Graph{}, fmt.Errorf("product %s is not a declared module", product.Name)
+		}
+	}
 	return graph, nil
+}
+
+// Declared reports whether a module is named name.
+func (graph Graph) Declared(name string) bool {
+	_, ok := graph.index[name]
+	return ok
+}
+
+// Package returns the declared package named name.
+func (graph Graph) Package(name string) (Package, bool) {
+	index := slices.IndexFunc(graph.Packages, func(pkg Package) bool { return pkg.Name == name })
+	if index < 0 {
+		return Package{}, false
+	}
+	return graph.Packages[index], true
 }
 
 // Module returns the declaration named name.
@@ -119,7 +143,7 @@ func (graph Graph) Roots(platform Platform) []string {
 			roots = append(roots, module.Name)
 		}
 	}
-	for _, product := range Products {
+	for _, product := range graph.Products {
 		if on(product.Platforms, platform) {
 			roots = append(roots, product.Name)
 		}

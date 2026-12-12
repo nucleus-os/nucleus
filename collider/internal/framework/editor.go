@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -32,14 +33,12 @@ func (build Build) EditorDependencies(module Module) []string {
 // EditorNeeds are the tasks an editor resolves before analyzing module's
 // sources: its dependencies' compiles and what they read.
 func (build Build) EditorNeeds(module Module) []string {
-	dependencies := build.dependencies(module)
-	skia := build.usesSkia(append([]string{module.Name}, dependencies...)...)
-	return build.needs(module, dependencies, skia)
+	return build.compilation(module).needs()
 }
 
 // EditorSources are module's source files, absolute.
 func (build Build) EditorSources(workspace string, module Module) ([]string, error) {
-	return build.sourceFiles(filepath.Join(workspace, module.Path), module, ".swift", ".c", ".cpp", ".cc", ".m", ".mm", ".h", ".hpp")
+	return build.compilation(module).sourceFiles(filepath.Join(workspace, module.Path), ".swift", ".c", ".cpp", ".cc", ".m", ".mm", ".h", ".hpp")
 }
 
 // EditorArguments are the compiler arguments an editor analyzes module's
@@ -56,13 +55,34 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 		return nil, nil, err
 	}
 	root := filepath.Join(env.Workspace, module.Path)
-	dependencies := build.dependencies(module)
-	skia := build.usesSkia(append([]string{module.Name}, dependencies...)...)
-	paths, err := search(ctx, env, build.moduleSlots(dependencies), directory)
+	c := build.compilation(module)
+	paths, err := search(ctx, env, c.loaded(), directory)
 	if err != nil {
 		return nil, nil, err
 	}
-	files, err := build.sourceFiles(root, module, ".swift")
+	// An editor also shows where a dependency declares what the cursor is
+	// on, which its binary module finds beside itself.
+	for _, dependency := range c.Dependencies {
+		if dependency.Kind != Library {
+			continue
+		}
+		producer := c.compileTask(dependency.Module)
+		locations, err := env.Fetch(ctx, producer, "locations")
+		if err != nil {
+			return nil, nil, err
+		}
+		extracted := filepath.Join(directory, "locations", producer)
+		if err := os.MkdirAll(filepath.Dir(extracted), 0755); err != nil {
+			return nil, nil, err
+		}
+		if err := archive.Extract(locations, extracted); err != nil {
+			return nil, nil, err
+		}
+		if err := os.CopyFS(filepath.Join(directory, "imports", producer), os.DirFS(extracted)); err != nil {
+			return nil, nil, err
+		}
+	}
+	files, err := c.sourceFiles(root, ".swift")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -74,14 +94,14 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 		swift = []string{"-module-name", strings.ReplaceAll(module.Name, "-", "_"), "-parse-as-library",
 			"-module-cache-path", filepath.Join(directory, "module-cache")}
 		swift = append(swift, chain.swiftTarget...)
-		swift = append(swift, build.swiftFlags(module, chain, env.Workspace)...)
+		swift = append(swift, c.swiftFlags(env.Workspace)...)
 		if module.Kind == Library && module.Package == "" {
 			swift = append(swift, "-enable-library-evolution")
 		}
 		if testing {
 			swift = append(swift, chain.testing...)
 		}
-		importer, err := build.clangImporter(ctx, chain, env, dependencies, skia)
+		importer, err := c.clangImporter(ctx, chain, env)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -91,11 +111,11 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 		}
 		swift = append(swift, files...)
 	}
-	sources, err := build.sourceFiles(root, module, ".c", ".cpp", ".cc", ".m", ".mm")
+	sources, err := c.sourceFiles(root, ".c", ".cpp", ".cc", ".m", ".mm")
 	if err != nil || len(sources) == 0 {
 		return swift, nil, err
 	}
-	flags, err := build.cFlags(ctx, env, chain, module, root, dependencies, paths, skia)
+	flags, err := c.cFlags(ctx, env, chain, root, paths)
 	if err != nil {
 		return nil, nil, err
 	}

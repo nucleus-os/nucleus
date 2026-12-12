@@ -67,8 +67,8 @@ task's spans are:
 | `publish`, `sign` | pushing the product and its proof |
 | `share` | handing the product to the run's other jobs |
 
-An action's class is `compile`, `link`, `compile-link`, `package`, `test`,
-`generate`, `acquire`, or `other`. Retries are counted by class: throttled,
+An action's class is `compile`, `link`, `package`, `test`, `generate`,
+`acquire`, or `other`. Retries are counted by class: throttled,
 transient, and restarted. An `execute` span records how many tasks were
 executing when it began.
 

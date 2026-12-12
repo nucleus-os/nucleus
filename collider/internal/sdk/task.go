@@ -86,14 +86,14 @@ func (platform Platform) localBinary() string {
 // derives the same bytes. Its outputs are the package with the binary in
 // place, as a consumer of an unpublished build resolves it; the binary's
 // download; and the platform's manifest section as the release declares it.
-func Slice(name string, platform Platform) task.Task {
+func Slice(graph framework.Graph, name string, platform Platform) task.Task {
 	return task.Task{
 		Name:    name,
 		Needs:   []string{platform.Binary},
 		Recipe:  recipe,
 		Outputs: []string{"package", "asset", "section"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			graph, source, err := platform.sources(ctx, env)
+			source, err := platform.sources(ctx, env, graph)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
@@ -105,7 +105,7 @@ func Slice(name string, platform Platform) task.Task {
 			return identity.Inputs{Arguments: []string{platform.Name, section}, Sources: source.Sources, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			graph, source, err := platform.sources(ctx, env)
+			source, err := platform.sources(ctx, env, graph)
 			if err != nil {
 				return nil, err
 			}
@@ -146,13 +146,8 @@ func Slice(name string, platform Platform) task.Task {
 	}
 }
 
-func (platform Platform) sources(ctx context.Context, env *task.Env) (framework.Graph, SourcePackage, error) {
-	graph, err := framework.Declared()
-	if err != nil {
-		return framework.Graph{}, SourcePackage{}, err
-	}
-	source, err := ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, Products, []string{"sdk-package"})
-	return graph, source, err
+func (platform Platform) sources(ctx context.Context, env *task.Env, graph framework.Graph) (SourcePackage, error) {
+	return ResolveSourcePackage(ctx, env.Workspace, graph, platform.Platform, Products, []string{"sdk-package"})
 }
 
 // placeBinary puts the binary in the package and writes its download: the

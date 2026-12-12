@@ -14,6 +14,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/fixture"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/generated"
+	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/release"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/sdk"
@@ -32,10 +33,27 @@ var Generators = []generated.Generator{
 	{Name: "swift-cxx-interop", Producer: "swift-cxx-interop.generate", Roots: []string{cxxinterop.Root}},
 }
 
-// Tasks returns the catalog in dependency order, with the test lanes and
-// the default development runtime built in test: Release, which CI
-// publishes, or Debug for a developer debugging locally.
-func Tasks(test framework.Configuration) []task.Task {
+// Graph is the graph of the checkout's declarations. They are constants,
+// so an error in them is a programming error the catalog's tests catch.
+func Graph() framework.Graph {
+	graph, err := framework.NewGraph(modules.Declared())
+	if err != nil {
+		panic(err)
+	}
+	return graph
+}
+
+// Tasks returns the catalog of the checkout's declarations in dependency
+// order, with the test lanes and the default development runtime built in
+// test: Release, which CI publishes, or Debug for a developer debugging
+// locally.
+func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test) }
+
+// From returns the catalog of graph. The catalog is where declarations are
+// resolved: each recipe is handed the graph and describes, for each task,
+// what that task reads of it, so no recipe holds the declarations and a
+// task's key changes exactly when its own description does.
+func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	linuxPrebuilt := skia.Prebuilt(skia.Linux)
 	macOSPrebuilt := skia.Prebuilt(skia.MacOS)
 	androidPrebuilt := skia.Prebuilt(skia.Android)
@@ -46,13 +64,13 @@ func Tasks(test framework.Configuration) []task.Task {
 		macOSPrebuilt,
 		skiasdk.LinuxBundle(sdk.Linux.Binary, linuxPrebuilt.Name),
 		skiasdk.MacOSFramework(sdk.MacOS.Binary, macOSPrebuilt.Name),
-		sdk.Slice(macOSSlice.Task, sdk.MacOS),
-		sdk.Slice(linuxSlice.Task, sdk.Linux),
+		sdk.Slice(graph, macOSSlice.Task, sdk.MacOS),
+		sdk.Slice(graph, linuxSlice.Task, sdk.Linux),
 		fixture.Consumer("sdk.consumer.macos-arm64", role.MacOS, macOSSlice.Task),
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
 		docc.Site("sdk.docs", macOSSlice.Task),
 		androidPrebuilt,
-		android.Host("android.host", androidPrebuilt.Name),
+		android.Host(graph, "android.host", androidPrebuilt.Name),
 		android.Project("android.project", "android.host"),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
@@ -68,21 +86,16 @@ func Tasks(test framework.Configuration) []task.Task {
 		Generators[2].Check(),
 		wayland.Current("wayland.libwayland-current"),
 	}
-	lanes, err := Lanes(test, linuxPrebuilt.Name, macOSPrebuilt.Name)
-	if err != nil {
-		// The declarations are constants, so an error in them is a
-		// programming error the catalog's tests catch.
-		panic(err)
-	}
+	lanes := Lanes(graph, test, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	// The builds the lanes run, then the default development runtime, so a
 	// change that breaks it fails before anyone runs it (collider run adds
 	// the other selections), then the lanes, one of which runs the runtime.
-	laneTasks := framework.Tasks(lanes)
+	laneTasks := framework.Tasks(graph, lanes)
 	isLane := func(t task.Task) bool {
 		return slices.ContainsFunc(lanes, func(lane framework.Lane) bool { return lane.Name == t.Name })
 	}
 	tasks = Merge(tasks, slices.DeleteFunc(slices.Clone(laneTasks), isLane))
-	runtime, err := devruntime.Tasks(devruntime.Selection{Debug: test.Name == framework.Debug.Name}, linuxPrebuilt.Name, LinuxTools)
+	runtime, err := devruntime.Tasks(graph, devruntime.Selection{Debug: test.Name == framework.Debug.Name}, linuxPrebuilt.Name, LinuxTools)
 	if err != nil {
 		panic(err)
 	}
@@ -156,11 +169,7 @@ var sessionTests = []string{"NucleusSessionTests"}
 // EditorBuild is the build an editor on a host of the role works against:
 // the role's release frameworks, which CI publishes.
 func EditorBuild(name string) (framework.Build, error) {
-	graph, err := framework.Declared()
-	if err != nil {
-		return framework.Build{}, err
-	}
-	build := framework.Build{Graph: graph, Configuration: framework.Release, Role: name}
+	build := framework.Build{Graph: Graph(), Configuration: framework.Release, Role: name}
 	switch name {
 	case role.MacOS:
 		build.Skia = skia.Prebuilt(skia.MacOS).Name
@@ -174,11 +183,7 @@ func EditorBuild(name string) (framework.Build, error) {
 
 // Lanes are every test, benchmark, and sanitizer run on both roles, with
 // the tests built in test: Release, or Debug for a developer debugging.
-func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framework.Lane, error) {
-	graph, err := framework.Declared()
-	if err != nil {
-		return nil, err
-	}
+func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOSSkia string) []framework.Lane {
 	macOS := framework.Build{Graph: graph, Configuration: test, Role: role.MacOS, Skia: macOSSkia}
 	linux := func(configuration framework.Configuration) framework.Build {
 		return framework.Build{Graph: graph, Configuration: configuration, Role: role.Linux, Skia: linuxSkia, Tools: LinuxTools}
@@ -277,7 +282,7 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		}
 		lanes = append(lanes, lane)
 	}
-	return lanes, nil
+	return lanes
 }
 
 // suites are the test suites platform builds, in declaration order.

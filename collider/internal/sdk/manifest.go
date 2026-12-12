@@ -24,12 +24,12 @@ func closure(graph framework.Graph, platform framework.Platform, roots []string)
 			modules = append(modules, module)
 			continue
 		}
-		index := slices.IndexFunc(framework.Packages, func(pkg framework.Package) bool { return pkg.Name == module.Package })
-		if index < 0 {
+		pkg, ok := graph.Package(module.Package)
+		if !ok {
 			return nil, nil, fmt.Errorf("%s comes from undeclared package %s", name, module.Package)
 		}
-		if !slices.Contains(packages, framework.Packages[index]) {
-			packages = append(packages, framework.Packages[index])
+		if !slices.Contains(packages, pkg) {
+			packages = append(packages, pkg)
 		}
 	}
 	return modules, packages, nil

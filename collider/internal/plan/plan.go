@@ -211,7 +211,9 @@ type planner struct {
 	// fetching serializes the fetches of one task's outputs.
 	fetching map[string]*sync.Mutex
 	trees    map[string]*sync.Mutex
-	session  *execution.Session
+	// recipes holds each recipe's sources, read once.
+	recipes map[string]*recipeRead
+	session *execution.Session
 	// record streams each settled result into the run's directory.
 	record *resultStream
 	// poll is how often an awaited product is looked up again.
@@ -299,6 +301,11 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	selected, err := p.selectTasks(catalog, patterns)
 	if err != nil {
 		return session, err
+	}
+	if options.DryRun {
+		// A plan executes nothing, so it reads each selection of sources
+		// once, however many tasks select it.
+		ctx = identity.WithSnapshot(ctx)
 	}
 	if !options.DryRun {
 		// A run that executes nothing still leaves its record.
@@ -712,6 +719,7 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 		local:    make(map[string]map[string]string),
 		fetching: make(map[string]*sync.Mutex),
 		trees:    make(map[string]*sync.Mutex),
+		recipes:  make(map[string]*recipeRead),
 		poll:     20 * time.Second,
 	}
 	if options.Run != nil {
@@ -720,8 +728,9 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
 		return options.Verifier.Lookup(ctx, options.Repository, key)
 	}
+	installed := new(packages)
 	p.observe = func(ctx context.Context, t task.Task, declared map[string]string) (map[string]string, []string, error) {
-		return observe(ctx, baseline, t, declared)
+		return observe(ctx, baseline, t, declared, installed.installed)
 	}
 	p.env = p.environment("", nil)
 	return p
@@ -903,6 +912,7 @@ func (p *planner) settle(ctx context.Context, t task.Task, waited float64) {
 	result.Timing.PrerequisiteSeconds = waited
 	settled := *result
 	settled.Outputs = maps.Clone(result.Outputs)
+	results := p.record
 	p.mu.Unlock()
 	state := settled.State
 	if state == StateFailed && ctx.Err() != nil {
@@ -914,7 +924,7 @@ func (p *planner) settle(ctx context.Context, t task.Task, waited float64) {
 		State: state, Miss: settled.Miss, Cause: settled.Cause, Local: settled.Local, Awaited: settled.Awaited,
 		Needs: t.Needs, Reads: settled.Reads, Outputs: settled.Outputs, Error: settled.Error,
 	}})
-	if err := p.record.add(settled); err != nil {
+	if err := results.add(settled); err != nil {
 		fmt.Fprintf(p.Log, "%s: record the result: %v\n", t.Name, err)
 	}
 	if p.DryRun || settled.Key == "" {
@@ -1129,7 +1139,7 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 			return inputs, err
 		}
 	}
-	recipe, err := identity.RecipeSources(ctx, p.Workspace, t.Recipe)
+	recipe, err := p.recipeSources(ctx, t.Recipe)
 	if err != nil {
 		return inputs, err
 	}
@@ -1177,6 +1187,30 @@ func (p *planner) inputs(ctx context.Context, t task.Task, env *task.Env) (ident
 	inputs.Task, inputs.Role, inputs.Outputs, inputs.Tools = t.Name, t.Role, slices.Sorted(slices.Values(t.Outputs)), tools
 	inputs.Sources = append(inputs.Sources, recipe...)
 	return inputs, nil
+}
+
+// recipeSources reads a recipe's sources once for the resolution: every task
+// of a recipe is keyed by the same code, the code this command was built
+// from.
+func (p *planner) recipeSources(ctx context.Context, recipe string) ([]identity.Source, error) {
+	p.mu.Lock()
+	read := p.recipes[recipe]
+	if read == nil {
+		if p.recipes == nil {
+			p.recipes = map[string]*recipeRead{}
+		}
+		read = new(recipeRead)
+		p.recipes[recipe] = read
+	}
+	p.mu.Unlock()
+	read.once.Do(func() { read.sources, read.err = identity.RecipeSources(ctx, p.Workspace, recipe) })
+	return slices.Clone(read.sources), read.err
+}
+
+type recipeRead struct {
+	once    sync.Once
+	sources []identity.Source
+	err     error
 }
 
 // execute runs actions as the work of the task owner.

@@ -1,0 +1,393 @@
+package framework_test
+
+import (
+	"context"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/explain"
+	. "github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+)
+
+// The invalidation matrix: each row changes one thing about a checkout and
+// states which keys it reaches and which it leaves. The checkout is a
+// fixture holding Collider's own recipes beside a small product, so the
+// keys are the ones the recipes derive, without a compiler.
+
+// fixture is a checkout: Collider's recipe sources, the toolchain
+// declarations, and the product's sources.
+type fixture struct {
+	t        *testing.T
+	root     string
+	declared Declarations
+	release  Configuration
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := &fixture{t: t, root: t.TempDir(), release: Release}
+	// Collider's own sources are the recipes' identity.
+	collider, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = filepath.WalkDir(collider, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := entry.Name()
+		if entry.IsDir() {
+			if strings.HasPrefix(name, ".") && path != collider {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		recipe := filepath.Ext(name) == ".go" && !strings.HasSuffix(name, "_test.go")
+		if !recipe && name != "go.mod" && name != "go.sum" && name != "roles.json" {
+			return nil
+		}
+		relative, err := filepath.Rel(collider, path)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		f.write(filepath.Join("collider", relative), string(data))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := os.ReadFile(filepath.Join(collider, "..", "swift-sdk", "toolchain-inputs.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write("swift-sdk/toolchain-inputs.json", string(inputs))
+	f.write("swift-sdk/pkgconfig/sys.pc", "Name: sys\n")
+	f.write("tools/lsan-suppressions.txt", "")
+	f.write("docs/readme.md", "A product.\n")
+	f.write("sys/module.modulemap", "module SysC {}\n")
+	f.write("base/Base.swift", "public func base() {}\n")
+	f.write("core/Core.swift", "import Base\npublic func core() { base() }\n")
+	f.write("other/Other.swift", "public func other() {}\n")
+	f.write("tool/main.swift", "import Core\ncore()\n")
+	f.write("core-tests/CoreTests.swift", "import Testing\n@testable import Core\n")
+	f.write("other-tests/OtherTests.swift", "import Testing\n@testable import Other\n")
+	f.git("init", "-q")
+	f.git("add", ".")
+	f.declared = Declarations{
+		Modules: []Module{
+			{Name: "SysC", Kind: SystemLibrary, Path: "sys", PkgConfig: "sys"},
+			{Name: "Base", Kind: Library, Public: true, Path: "base"},
+			{Name: "Core", Kind: Library, Public: true, Path: "core", Imports: []Import{{Name: "Base"}, Only("SysC", Linux)}},
+			{Name: "Other", Kind: Library, Path: "other"},
+			{Name: "Tool", Kind: Executable, Path: "tool", Imports: Imports("Core")},
+			{Name: "CoreTests", Kind: TestSuite, Path: "core-tests", Imports: Imports("Core", "Tool")},
+			{Name: "OtherTests", Kind: TestSuite, Path: "other-tests", Imports: Imports("Other")},
+		},
+		Products: []Import{{Name: "Core"}},
+	}
+	return f
+}
+
+func (f *fixture) write(path, contents string) {
+	f.t.Helper()
+	full := filepath.Join(f.root, path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(contents), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// edit appends to a file of the checkout.
+func (f *fixture) edit(path, addition string) {
+	f.t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.root, path))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(path, string(data)+addition)
+}
+
+func (f *fixture) git(args ...string) {
+	f.t.Helper()
+	command := exec.Command("git", args...)
+	command.Dir = f.root
+	if output, err := command.CombinedOutput(); err != nil {
+		f.t.Fatalf("git %v: %v: %s", args, err, output)
+	}
+}
+
+// tasks resolves the declarations into the product's tasks: its tests on
+// both roles, and one suite under AddressSanitizer.
+func (f *fixture) tasks() []task.Task {
+	f.t.Helper()
+	graph, err := NewGraph(f.declared)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	linux := func(configuration Configuration) Build {
+		return Build{Graph: graph, Configuration: configuration, Role: role.Linux}
+	}
+	macOS := Build{Graph: graph, Configuration: f.release, Role: role.MacOS}
+	return Tasks(graph, []Lane{
+		{Name: "test.CoreTests.linux", Build: linux(f.release), Suites: []string{"CoreTests"}},
+		{Name: "test.OtherTests.linux", Build: linux(f.release), Suites: []string{"OtherTests"}},
+		{Name: "sanitize.core.linux", Build: linux(Address), Suites: []string{"CoreTests"}},
+		{Name: "test.CoreTests.macos", Build: macOS, Suites: []string{"CoreTests"}},
+		{Name: "test.OtherTests.macos", Build: macOS, Suites: []string{"OtherTests"}},
+	})
+}
+
+// keys derives every key under a model of what the compiler would write.
+func (f *fixture) keys(assume plan.Assume) explain.Set {
+	f.t.Helper()
+	keys, err := plan.Keys(context.Background(), f.root, f.tasks(), assume)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return keys
+}
+
+// compilerInputsUnchanged models an edit the compiler's clients cannot see,
+// such as a private function's body: every interface and binary module is
+// what it was, and everything else follows its producer's key.
+func compilerInputsUnchanged(producer, key, slot string) string {
+	if slot == "interface" || slot == "module" {
+		return plan.EveryOutputFollowsItsKey(producer, "", slot)
+	}
+	return plan.EveryOutputFollowsItsKey(producer, key, slot)
+}
+
+// changed are the tasks whose keys differ, and the tasks only one side has.
+func changed(before, after explain.Set) []string {
+	var names []string
+	for name, record := range before {
+		if other, ok := after[name]; !ok || other.Key != record.Key {
+			names = append(names, name)
+		}
+	}
+	for name := range after {
+		if _, ok := before[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// expect checks a row: every changed task matches one of reaches, each of
+// reaches matches a changed task, and no changed task matches one of
+// preserves.
+func expect(t *testing.T, row string, names []string, reaches, preserves []string) {
+	t.Helper()
+	matches := func(name string, patterns []string) bool {
+		return slices.ContainsFunc(patterns, func(pattern string) bool {
+			ok, err := filepath.Match(pattern, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ok
+		})
+	}
+	for _, name := range names {
+		if matches(name, preserves) {
+			t.Errorf("%s: %s changed, and it must be preserved", row, name)
+		} else if !matches(name, reaches) {
+			t.Errorf("%s: %s changed, which the row does not expect", row, name)
+		}
+	}
+	for _, pattern := range reaches {
+		if !slices.ContainsFunc(names, func(name string) bool { return matches(name, []string{pattern}) }) {
+			t.Errorf("%s: nothing matching %s changed; changed: %v", row, pattern, names)
+		}
+	}
+}
+
+func TestInvalidationMatrix(t *testing.T) {
+	everything := []string{"*"}
+	rows := []struct {
+		name   string
+		assume plan.Assume
+		change func(f *fixture)
+		// reaches are patterns the changed keys match, each matched by
+		// one at least; preserves are patterns no changed key matches.
+		reaches, preserves []string
+	}{
+		{name: "no change", change: func(*fixture) {}},
+		{name: "documentation only", change: func(f *fixture) { f.edit("docs/readme.md", "More.\n") }},
+		{
+			// The implementation and its library refresh, the programs
+			// relink and the tests run again against the changed library,
+			// and no client's objects are recompiled.
+			name: "private body, compiler inputs unchanged for clients", assume: compilerInputsUnchanged,
+			change: func(f *fixture) { f.edit("core/Core.swift", "func detail() {}\n") },
+			reaches: []string{
+				"framework.Core.release.linux-x86_64", "framework.Core.address.linux-x86_64", "framework.Core.release.macos-arm64",
+				"framework.Core.library.*", "framework.Tool.release.*", "framework.Tool.address.*",
+				"framework.CoreTests.release.*", "framework.CoreTests.address.*",
+				"test.CoreTests.*", "sanitize.core.linux",
+			},
+			preserves: []string{"framework.*.objects.*", "framework.Base.*", "framework.Other*", "test.OtherTests.*", "framework.Core.public.*"},
+		},
+		{
+			// A changed interface or serialized body reaches every
+			// compilation that consumes it.
+			name:   "public interface",
+			change: func(f *fixture) { f.edit("core/Core.swift", "public func more() {}\n") },
+			reaches: []string{
+				"framework.Core.*", "framework.Tool.*", "framework.CoreTests.*", "test.CoreTests.*", "sanitize.core.linux",
+			},
+			preserves: []string{"framework.Base.*", "framework.Other*", "test.OtherTests.*", "framework.SysC.*"},
+		},
+		{
+			name:    "test source",
+			change:  func(f *fixture) { f.edit("core-tests/CoreTests.swift", "func helper() {}\n") },
+			reaches: []string{"framework.CoreTests.objects.*", "framework.CoreTests.release.*", "framework.CoreTests.address.*", "test.CoreTests.*", "sanitize.core.linux"},
+			preserves: []string{
+				"framework.Core.*", "framework.Base.*", "framework.Tool.*", "framework.Other*", "framework.SysC.*", "test.OtherTests.*",
+			},
+		},
+		{
+			// A native dependency's definition reaches the Linux tasks that
+			// ask pkg-config about it, and no macOS task: macOS reads none.
+			name:   "native dependency",
+			change: func(f *fixture) { f.edit("swift-sdk/pkgconfig/sys.pc", "Libs: -lsys\n") },
+			reaches: []string{
+				"framework.Core.*.linux-x86_64", "framework.Tool.*.linux-x86_64", "framework.CoreTests.*.linux-x86_64",
+				"test.CoreTests.linux", "sanitize.core.linux",
+			},
+			preserves: []string{"*.macos-arm64", "test.*.macos", "framework.Base.*", "framework.Other*", "framework.SysC.*", "test.OtherTests.*"},
+		},
+		{
+			name:      "sanitizer runtime policy",
+			change:    func(f *fixture) { f.edit("tools/lsan-suppressions.txt", "leak:known\n") },
+			reaches:   []string{"sanitize.core.linux"},
+			preserves: []string{"framework.*", "test.*"},
+		},
+		{
+			name:    "recipe",
+			change:  func(f *fixture) { f.edit("collider/internal/framework/link.go", "\n// Edited.\n") },
+			reaches: everything,
+		},
+		{
+			// The planner, the catalog, and the declarations are no part of
+			// a recipe: they decide which tasks exist and what each is
+			// given, and a task's key holds what it was given.
+			name: "planner, catalog, and declaration sources",
+			change: func(f *fixture) {
+				for _, path := range []string{"internal/plan/plan.go", "internal/catalog/catalog.go", "internal/modules/nucleus.go", "internal/modules/packages.go", "cmd/collider/main.go"} {
+					f.edit(filepath.Join("collider", path), "\n// Edited.\n")
+				}
+			},
+		},
+		{
+			// A toolchain reaches the role that builds with it.
+			name: "toolchain",
+			change: func(f *fixture) {
+				data, err := os.ReadFile(filepath.Join(f.root, "swift-sdk/toolchain-inputs.json"))
+				if err != nil {
+					f.t.Fatal(err)
+				}
+				f.write("swift-sdk/toolchain-inputs.json", strings.Replace(string(data), "RELEASE", "RELEASE-next", 1))
+			},
+			reaches:   []string{"*linux*"},
+			preserves: []string{"*macos*"},
+		},
+		{
+			name:      "configuration flags",
+			change:    func(f *fixture) { f.release.Swift = append(slices.Clone(f.release.Swift), "-DMEASURED") },
+			reaches:   []string{"framework.*.release.*", "test.*"},
+			preserves: []string{"framework.*.address.*", "sanitize.*"},
+		},
+		{
+			// A Linux-only import changes what Linux reads of the module and
+			// nothing macOS reads of it.
+			name: "platform-conditional import",
+			change: func(f *fixture) {
+				f.declared.Modules = slices.Clone(f.declared.Modules)
+				f.declared.Modules[3].Imports = []Import{Only("Base", Linux)}
+			},
+			reaches:   []string{"framework.Other.*linux-x86_64", "framework.Other.library.*linux-x86_64", "framework.OtherTests.*linux-x86_64", "test.OtherTests.linux"},
+			preserves: []string{"*macos*", "framework.Core*", "framework.Base.*", "framework.Tool.*", "test.CoreTests.*", "sanitize.*"},
+		},
+		{
+			name: "portable import",
+			change: func(f *fixture) {
+				f.declared.Modules = slices.Clone(f.declared.Modules)
+				f.declared.Modules[3].Imports = Imports("Base")
+			},
+			reaches:   []string{"framework.Other.*linux-x86_64", "framework.Other.*macos-arm64", "framework.OtherTests.*", "test.OtherTests.*"},
+			preserves: []string{"framework.Core*", "framework.Base.*", "framework.Tool.*", "test.CoreTests.*", "sanitize.*"},
+		},
+		{
+			// Policy alone: the check of each public framework that can
+			// import the module runs again over the interface it already
+			// has. The module's own compile changes with its declaration,
+			// and its unchanged interface stops the change there.
+			name: "policy alone", assume: compilerInputsUnchanged,
+			change: func(f *fixture) {
+				f.declared.Modules = slices.Clone(f.declared.Modules)
+				f.declared.Modules[1].Public = false
+			},
+			reaches: []string{"framework.Core.public.*", "framework.Base.public.*", "framework.Base.release.*", "framework.Base.address.*", "framework.Base.library.*",
+				"framework.Tool.release.*", "framework.Tool.address.*", "framework.CoreTests.release.*", "framework.CoreTests.address.*",
+				"framework.Core.library.*", "test.CoreTests.*", "sanitize.core.linux"},
+			preserves: []string{"framework.Core.release.*", "framework.Core.address.*", "framework.*.objects.*", "framework.Other*", "test.OtherTests.*"},
+		},
+		{
+			// A moved module is a different input to its own tasks and to
+			// nothing that does not consume them.
+			name: "module move",
+			change: func(f *fixture) {
+				if err := os.Rename(filepath.Join(f.root, "other"), filepath.Join(f.root, "moved")); err != nil {
+					f.t.Fatal(err)
+				}
+				f.declared.Modules = slices.Clone(f.declared.Modules)
+				f.declared.Modules[3].Path = "moved"
+			},
+			reaches:   []string{"framework.Other.*", "framework.OtherTests.*", "test.OtherTests.*"},
+			preserves: []string{"framework.Core*", "framework.Base.*", "framework.Tool.*", "framework.SysC.*", "test.CoreTests.*", "sanitize.*"},
+		},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			assume := row.assume
+			if assume == nil {
+				assume = plan.EveryOutputFollowsItsKey
+			}
+			before := f.keys(assume)
+			row.change(f)
+			expect(t, row.name, changed(before, f.keys(assume)), row.reaches, row.preserves)
+		})
+	}
+}
+
+// A key is derived from the description its run is given: two resolutions
+// of the same declarations agree on every key, wherever they run.
+func TestResolutionsAgree(t *testing.T) {
+	f := newFixture(t)
+	first := f.keys(plan.EveryOutputFollowsItsKey)
+	if names := changed(first, f.keys(plan.EveryOutputFollowsItsKey)); len(names) > 0 {
+		t.Fatalf("a second resolution changed %v", names)
+	}
+	for name, record := range first {
+		if strings.Contains(string(record.Inputs), f.root) {
+			t.Errorf("%s's key holds the checkout's path:\n%s", name, record.Inputs)
+		}
+	}
+}

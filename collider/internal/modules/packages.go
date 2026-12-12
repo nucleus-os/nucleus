@@ -1,18 +1,6 @@
-package framework
+package modules
 
-// Package is a third-party Swift package pinned to one release. Its modules
-// build as frameworks like Nucleus's, from that release's sources, without
-// library evolution: no client outlives the pin.
-type Package struct {
-	Name, URL string
-	// Version is the release tag a manifest requires exactly: SwiftPM lets a
-	// versioned package, such as the published SDK, depend only on
-	// versions. Revision is that tag's commit, which fetching checks.
-	Version, Revision string
-	// Local is the checkout of a package the repository carries as a
-	// submodule, which SwiftPM reads by path; it has no URL or revision.
-	Local string
-}
+import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 // Packages are the third-party packages Nucleus imports modules from.
 var Packages = []Package{
@@ -51,15 +39,15 @@ var collectionsFeatures = append(availability("SwiftStdlib",
 
 func collections(name string, dependencies ...string) Module {
 	return Module{
-		Name: name, Package: "swift-collections", Path: "Sources/" + name, Imports: imports(dependencies...),
+		Name: name, Package: "swift-collections", Path: "Sources/" + name, Imports: Imports(dependencies...),
 		Experimental: collectionsFeatures, Upcoming: []string{"MemberImportVisibility"},
-		SwiftDefines: []Setting{all("COLLECTIONS_RANDOMIZED_TESTING")}, Flags: []string{"-strict-memory-safety"},
+		SwiftDefines: []Setting{All("COLLECTIONS_RANDOMIZED_TESTING")}, Flags: []string{"-strict-memory-safety"},
 	}
 }
 
-// thirdParty declares the packages' modules Nucleus imports, each after its
+// ThirdParty declares the packages' modules Nucleus imports, each after its
 // own imports.
-var thirdParty = []Module{
+var ThirdParty = []Module{
 	// swift-java builds only where SwiftPM builds the Android host, which
 	// runs its JNI extraction plugin.
 	{Name: "SwiftJava", Kind: Library, Package: "swift-java", Platforms: []Platform{Android}},
@@ -70,8 +58,8 @@ var thirdParty = []Module{
 	{Name: "CSystem", Kind: CLibrary, Package: "swift-system", Path: "Sources/CSystem"},
 	{Name: "CSystemStatFS", Kind: SystemLibrary, Package: "swift-system", Path: "Sources/CSystemStatFS"},
 	{
-		Name: "SystemPackage", Package: "swift-system", Path: "Sources/System", Exclude: []Setting{when([]Platform{MacOS}, "IORing")},
-		Imports: imports("CSystem", "CSystemStatFS"),
+		Name: "SystemPackage", Package: "swift-system", Path: "Sources/System", Exclude: []Setting{When([]Platform{MacOS}, "IORing")},
+		Imports: Imports("CSystem", "CSystemStatFS"),
 		Experimental: append(availability("System",
 			"0.0.1:macOS 10.10, iOS 8.0, watchOS 2.0, tvOS 9.0, visionOS 1.0",
 			"0.0.2:macOS 10.10, iOS 8.0, watchOS 2.0, tvOS 9.0, visionOS 1.0",
@@ -89,10 +77,10 @@ var thirdParty = []Module{
 			"199:macOS 10.10, iOS 8.0, watchOS 2.0, tvOS 9.0, visionOS 1.0",
 		), "Lifetimes"),
 		Upcoming:     []string{"MemberImportVisibility"},
-		SwiftDefines: []Setting{all("SYSTEM_PACKAGE"), when([]Platform{MacOS}, "SYSTEM_PACKAGE_DARWIN")},
+		SwiftDefines: []Setting{All("SYSTEM_PACKAGE"), When([]Platform{MacOS}, "SYSTEM_PACKAGE_DARWIN")},
 	},
 	{Name: "ArgumentParserToolInfo", Package: "swift-argument-parser", Path: "Sources/ArgumentParserToolInfo"},
-	{Name: "ArgumentParser", Package: "swift-argument-parser", Path: "Sources/ArgumentParser", Imports: imports("ArgumentParserToolInfo")},
+	{Name: "ArgumentParser", Package: "swift-argument-parser", Path: "Sources/ArgumentParser", Imports: Imports("ArgumentParserToolInfo")},
 	{
 		Name: "BinaryParsing", Package: "swift-binary-parsing", Path: "Sources/BinaryParsing",
 		Experimental: []string{"Lifetimes"}, Flags: []string{"-strict-memory-safety"},

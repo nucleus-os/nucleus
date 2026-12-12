@@ -107,11 +107,7 @@ func (s Selection) arguments() []string {
 // Tasks are the runtime for s, as a "runtime" tree in the prefix layout,
 // and the framework builds it installs; skia is the Linux Skia prebuilt and
 // tools the role's declarations the builds read.
-func Tasks(s Selection, skia string, tools []string) ([]task.Task, error) {
-	graph, err := framework.Declared()
-	if err != nil {
-		return nil, err
-	}
+func Tasks(graph framework.Graph, s Selection, skia string, tools []string) ([]task.Task, error) {
 	configuration, err := s.configuration()
 	if err != nil {
 		return nil, err

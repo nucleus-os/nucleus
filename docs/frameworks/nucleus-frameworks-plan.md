@@ -94,7 +94,7 @@ that applications, engine users, and third-party developers build against.
 
 ## Frameworks
 
-Use the [current graph](../../collider/internal/framework/nucleus.go) for
+Use the [current graph](../../collider/internal/modules/nucleus.go) for
 builds and the [system plan](../architecture/nucleus-system-architecture-plan.md) for
 target boundaries. Foundation, graphics, application and desktop domains
 own their contracts. Hosts and native adapters implement them. Products

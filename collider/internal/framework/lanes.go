@@ -148,15 +148,61 @@ func (lane Lane) selection(env *task.Env) task.TestSelection {
 	}
 }
 
-// Task runs the lane's runners or executables. Its key reads their trees,
-// so it reruns exactly when something they link changed.
+// run is one program a lane runs.
+type run struct {
+	Root string `json:"root"`
+	// Product is the program's file in its tree's bin/.
+	Product string `json:"product"`
+	// Suite runs it as a Swift Testing runner, which takes the selection.
+	Suite bool `json:"suite,omitempty"`
+	// StartsSessions lets the run start Nucleus sessions.
+	StartsSessions bool `json:"startsSessions,omitempty"`
+}
+
+// execution is the canonical description of a lane's runs: everything they
+// read of the declarations. The programs and the libraries they load are
+// consumed outputs beside it, so a changed library reaches the runs whether
+// or not it changed a program's bytes.
+type execution struct {
+	variant
+	Lane           string   `json:"lane"`
+	Runs           []run    `json:"runs"`
+	Libraries      []string `json:"libraries,omitempty"`
+	Sanitizer      string   `json:"sanitizer,omitempty"`
+	Measure        bool     `json:"measure,omitempty"`
+	RenderNode     bool     `json:"renderNode,omitempty"`
+	VirtualDisplay int      `json:"virtualDisplay,omitempty"`
+	OwnSeat        bool     `json:"ownSeat,omitempty"`
+}
+
+func (lane Lane) execution() execution {
+	build := lane.Build
+	e := execution{
+		variant: build.variant(), Lane: lane.Name, Libraries: lane.libraries(), Sanitizer: build.Configuration.Sanitizer,
+		Measure: lane.Measure, RenderNode: lane.RenderNode, VirtualDisplay: lane.VirtualDisplay, OwnSeat: lane.OwnSeat,
+	}
+	for _, root := range lane.Roots() {
+		module := build.Graph.Module(root)
+		product := module.Product
+		if product == "" {
+			product = module.Name
+		}
+		e.Runs = append(e.Runs, run{Root: root, Product: product, Suite: module.Kind == TestSuite, StartsSessions: module.StartsSessions})
+	}
+	return e
+}
+
+// Task runs the lane's runners or executables. Its key reads their trees
+// and the libraries they load, so it reruns exactly when something they
+// link or load changed.
 func (lane Lane) Task() task.Task {
 	build := lane.Build
+	described := lane.execution()
+	libraries := described.Libraries
 	var needs []string
 	for _, root := range lane.Roots() {
 		needs = append(needs, build.ProductTask(root))
 	}
-	libraries := lane.libraries()
 	for _, unit := range libraries {
 		needs = append(needs, build.LinkTask(unit))
 	}
@@ -187,7 +233,12 @@ func (lane Lane) Task() task.Task {
 			consumed := map[string]string{}
 			var err error
 			for _, root := range lane.Roots() {
-				if consumed[root], err = env.Digest(build.ProductTask(root), "tree"); err != nil {
+				if err := consume(env, consumed, "tree", build.ProductTask(root)); err != nil {
+					return identity.Inputs{}, err
+				}
+			}
+			for _, unit := range libraries {
+				if err := consume(env, consumed, "tree", build.LinkTask(unit)); err != nil {
 					return identity.Inputs{}, err
 				}
 			}
@@ -208,7 +259,11 @@ func (lane Lane) Task() task.Task {
 				}
 			}
 			selection, err := json.Marshal(lane.selection(env))
-			arguments := []string{string(selection), fmt.Sprintf("measure=%t render-node=%t virtual-display=%d", lane.Measure, lane.RenderNode, lane.VirtualDisplay)}
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			runs, err := json.Marshal(described)
+			arguments := []string{string(runs), string(selection)}
 			if lane.OwnSeat {
 				// An attended run also runs the checks that ask the user to act.
 				arguments = append(arguments, fmt.Sprintf("own-seat attended=%t", env.Attended))
@@ -282,19 +337,15 @@ func (lane Lane) Task() task.Task {
 			results := filepath.Join(directory, "results")
 			var actions []task.Action
 			previous := []string{}
-			for _, root := range lane.Roots() {
+			for _, run := range described.Runs {
+				root, product := run.Root, run.Product
 				tree, err := env.Tree(ctx, build.ProductTask(root))
 				if err != nil {
 					return nil, err
 				}
-				module := build.Graph.Module(root)
-				product := module.Product
-				if product == "" {
-					product = module.Name
-				}
 				var args []string
 				var succeeds []int
-				if module.Kind == TestSuite {
+				if run.Suite {
 					for _, filter := range selection.Filters {
 						args = append(args, "--filter", filter)
 					}
@@ -317,7 +368,7 @@ func (lane Lane) Task() task.Task {
 					Command: process.Command{
 						Path: filepath.Join(tree, "bin", product), Args: args, Dir: env.Workspace,
 						Env: variables, Isolated: chain.isolated, DeviceEvents: lane.Runtime != "",
-						Delegated: build.Graph.Module(root).StartsSessions, Succeeds: succeeds,
+						Delegated: run.StartsSessions, Succeeds: succeeds,
 					},
 				})
 				previous = []string{lane.Name + "." + root}
@@ -532,8 +583,8 @@ func readWritable(node string) error {
 
 // Tasks declares every lane's runs and the builds they need, each build
 // once however many lanes share it.
-func Tasks(lanes []Lane) []task.Task {
-	tasks := PackageTasks()
+func Tasks(graph Graph, lanes []Lane) []task.Task {
+	tasks := PackageTasks(graph.Packages)
 	seen := map[string]bool{}
 	type key struct{ configuration, role string }
 	roots := map[key][]string{}

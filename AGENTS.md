@@ -43,7 +43,7 @@ implementation and qualification records.
   owns the future split.
 - `swift-wayland/`, `swift-vulkan/`, `swift-tracy/` and `cef/` hold
   integrations. `third-party/` holds pinned dependencies.
-- `collider/` is the Go build tool. Its `internal/framework/` declarations
+- `collider/` is the Go build tool. Its `internal/modules/` declarations
   own the module graph. `swift-sdk/` pins toolchain inputs and pkg-config
   definitions.
 - `integration-tests/` exercises consumers and cross-product contracts.

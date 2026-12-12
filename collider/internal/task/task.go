@@ -99,16 +99,14 @@ type TestSelection struct {
 	Trace string `json:"trace,omitempty"`
 }
 
-// The classes of action. CompileLink is one compiler invocation that both
-// compiles and links, whose parts no record can separate.
+// The classes of action.
 const (
-	Compile     = "compile"
-	Link        = "link"
-	CompileLink = "compile-link"
-	Package     = "package"
-	Test        = "test"
-	Generate    = "generate"
-	Acquire     = "acquire"
+	Compile  = "compile"
+	Link     = "link"
+	Package  = "package"
+	Test     = "test"
+	Generate = "generate"
+	Acquire  = "acquire"
 )
 
 // Action is one step of a task's run: a command, or a Go function that writes

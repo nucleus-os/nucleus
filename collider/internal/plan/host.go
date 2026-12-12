@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
@@ -16,8 +17,8 @@ import (
 // observe returns the facts of this host for the tools t reads, in the form
 // declared carries them, and the tools whose facts differ. A fact that
 // matches its declaration keeps the declared value, so a conforming host
-// derives the declared key.
-func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared map[string]string) (map[string]string, []string, error) {
+// derives the declared key. installed reads a Debian package's version.
+func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared map[string]string, installed func(ctx context.Context, name string) (string, bool)) (map[string]string, []string, error) {
 	if runtime.Version() != baseline.Go {
 		return nil, nil, fmt.Errorf("Collider runs on %s, the checkout declares %s", runtime.Version(), baseline.Go)
 	}
@@ -55,13 +56,13 @@ func observe(ctx context.Context, baseline role.Baseline, t task.Task, declared 
 		default:
 			// A missing package is a difference like any other: the plan
 			// before installation reports what this host would execute.
-			installed, ok := installedPackage(ctx, name)
+			found, ok := installed(ctx, name)
 			if !ok {
 				differ(name, name+" (not installed)")
 				continue
 			}
-			if version := strings.TrimPrefix(declared[name], name+"="); !matches(version, installed) {
-				differ(name, name+"="+installed)
+			if version := strings.TrimPrefix(declared[name], name+"="); !matches(version, found) {
+				differ(name, name+"="+found)
 			}
 		}
 	}
@@ -94,6 +95,36 @@ func observedMetalToolchain(ctx context.Context) string {
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(string(output)), "\n")
 	return first
+}
+
+// packages reads each Debian package's installed version once for a
+// resolution: every task that names a package compares the same fact, and
+// asking the package database once per task is most of what a resolution
+// that reuses everything would otherwise do.
+type packages struct {
+	mu   sync.Mutex
+	read map[string]*packageRead
+}
+
+type packageRead struct {
+	once      sync.Once
+	version   string
+	installed bool
+}
+
+func (packages *packages) installed(ctx context.Context, name string) (string, bool) {
+	packages.mu.Lock()
+	if packages.read == nil {
+		packages.read = map[string]*packageRead{}
+	}
+	read := packages.read[name]
+	if read == nil {
+		read = new(packageRead)
+		packages.read[name] = read
+	}
+	packages.mu.Unlock()
+	read.once.Do(func() { read.version, read.installed = installedPackage(ctx, name) })
+	return read.version, read.installed
 }
 
 // installedPackage returns the installed version of a Debian package. A

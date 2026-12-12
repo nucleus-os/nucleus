@@ -42,7 +42,16 @@ func TestEffectiveSourceKeySurvivesCommit(t *testing.T) {
 	run("add", ".")
 	run("commit", "-qm", "base")
 	before := key()
+	// A snapshot reads a selection once; without one, every read is current.
+	held := WithSnapshot(ctx)
+	first, err := GitSources(held, root, []string{"."})
+	if err != nil {
+		t.Fatal(err)
+	}
 	write("source", "after")
+	if again, err := GitSources(held, root, []string{"."}); err != nil || len(again) != 1 || again[0] != first[0] {
+		t.Fatalf("a snapshot read the checkout twice: %v, %v", again, err)
+	}
 	if err := os.Chmod(filepath.Join(root, "source"), 0755); err != nil {
 		t.Fatal(err)
 	}
