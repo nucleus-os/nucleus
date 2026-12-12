@@ -833,12 +833,14 @@ import WaylandServerDispatch
             applyLatch(update)
             return
         }
-        contentQueue.append(update)
-        // A client that queues past the limit makes no forward progress on
-        // its own; the oldest update applies whatever it waits for.
-        while contentQueue.count > Self.contentQueueLimit {
-            applyLatch(contentQueue.removeFirst())
+        // Admission pressure cannot satisfy a latch dependency, including
+        // one held by a synchronized descendant.
+        guard contentQueue.count < Self.contentQueueLimit else {
+            discardUnapplied(update)
+            resourceHandle?.postNoMemory()
+            return
         }
+        contentQueue.append(update)
         compositor.trackTimedSurface(self)
     }
 

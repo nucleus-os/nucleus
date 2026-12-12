@@ -106,3 +106,54 @@ extension WaylandResourceOwnershipTests {
         #expect(delivered == [3])
     }
 }
+
+extension WaylandResourceOwnershipTests {
+    @Test func shmPoolSurvivesResourcesThroughLastAccess() throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(ShmWorkers(scheduler: scheduler))
+        let accounts = WaylandAccounts(parent: WaylandAccounts(), limits: [.pools: 16])
+        var order: [Int] = []
+        var image: ShmWorkers.Image?
+        let fd = unsafe memfd_create("shm-pool", UInt32(MFD_CLOEXEC))
+        try #require(fd >= 0)
+        do {
+            let pool = try ShmPool(
+                accounts: accounts, descriptor: WaylandOwnedFileDescriptor(fd), size: 8)
+            try #require(ftruncate(fd, 16) == 0)
+            #expect(throws: ShmPool.Failure.invalidSize) { try pool.resize(7) }
+            #expect(throws: ShmPool.Failure.exhausted) { try pool.resize(17) }
+            #expect(pool.extent == 8)
+            try pool.resize(16)
+            let validation = pool.validate(on: workers) { result in
+                if case .success = result { order.append(1) }
+            }
+            try #require(validation != nil)
+            let buffer = try ShmBuffer(
+                pool: pool, format: 1, offset: 8, width: 2, height: 1, stride: 8)
+            let write = buffer.capture(on: workers, pixels: Array(1...8)) { result in
+                if case .success = result { order.append(2) }
+            }
+            try #require(write != nil)
+            let read = buffer.snapshot(on: workers) { result in
+                image = try? result.get()
+                order.append(3)
+            }
+            try #require(read != nil)
+        }
+        #expect(accounts.used[.pools] == 16)
+        #expect(accounts.used[.rights] == 1)
+        #expect(accounts.used[.snapshots] == 16)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while order.count < 3 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            usleep(100)
+        }
+        #expect(order == [1, 2, 3])
+        #expect(image?.pixels == Array(1...8))
+        #expect(accounts.used[.pools] == 0)
+        #expect(accounts.used[.rights] == 0)
+        #expect(accounts.used[.snapshots] == 8)
+        image = nil
+        #expect(accounts.used[.snapshots] == 0)
+    }
+}

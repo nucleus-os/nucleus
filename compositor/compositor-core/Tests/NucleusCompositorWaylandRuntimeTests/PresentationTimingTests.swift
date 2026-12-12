@@ -444,18 +444,20 @@ struct PresentationTimingTests {
         #expect(scene.compositor.nextContentDeadlineNs == nil)
     }
 
-    @Test func aQueuePastItsLimitAppliesItsOldestUpdates() throws {
+    @Test func queueExhaustionNeverForcesAnUnreadyLatch() throws {
         let scene = try TimingScene()
         let (wire, surface) = try scene.makeSurface()
         scene.mapWindow(surface)
         let timer = scene.timer(for: wire)
         let limit = WlSurface.contentQueueLimit
 
-        for marker in 0..<(limit + 2) {
+        for marker in 0..<limit {
             scene.commit(wire, marker: Int32(2 + marker), timer: timer, timestamp: .max)
         }
         #expect(surface.contentQueue.count == limit)
-        #expect(surface.bufferScale == 3)
+        let overflow = scene.commit(wire, marker: 99, timer: timer, timestamp: .max)
+        #expect(protocolError(overflow.events)?.code == 2)  // wl_display.error.no_memory
+        #expect(surface.bufferScale == 1)
     }
 
     @Test func destroyingASurfaceDiscardsItsQueuedUpdates() throws {
