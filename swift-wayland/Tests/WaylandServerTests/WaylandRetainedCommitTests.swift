@@ -264,10 +264,11 @@ extension WaylandResourceOwnershipTests {
 }
 
 extension WaylandResourceOwnershipTests {
-    @Test func disconnectDuringShmCaptureRetiresAfterWriteWhilePeerPresents() throws {
-        // Force the callback and delete_id into separate scheduler turns.
+    @Test(arguments: [false, true])
+    func disconnectDuringShmCaptureRetiresAfterWriteWhilePeerPresents(splitReply: Bool) throws {
         var limits = WaylandScheduler.Limits()
-        limits.writeBytes = 12
+        // Force the callback and delete_id into separate scheduler turns.
+        if splitReply { limits.writeBytes = 12 }
         let scheduler = try #require(WaylandScheduler(limits: limits))
         let workers = try #require(scheduler.shmWorkers())
         let display = WaylandAccounts()
