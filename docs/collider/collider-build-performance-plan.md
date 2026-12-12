@@ -1,8 +1,9 @@
 # Collider build performance and reuse
 
-Status: active. Phase 1 is complete; Phases 2–4 are next. Use the frozen
-[Wayland Phase 5 inputs](../desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use).
-Return to Wayland for Phases 6–7. Complete Collider Phases 5–7
+Status: active. Phases 1–4 are complete on the frozen
+[Wayland Phase 5 inputs](../desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use);
+the [build qualification](collider-build-qualification.md#open) lists
+what they left open. Wayland Phases 6–7 are next. Complete Collider Phases 5–7
 after [module enforcement](../architecture/module-dependency-plan.md) in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
 before the first domain moves.
@@ -127,6 +128,24 @@ Gate on reproducible positive and negative controls. Keep a small deterministic
 matrix in ordinary checks and run full paired measurements on matched idle
 hosts. Never clear a developer's shared cache for a trial.
 
+Complete, without recorded budgets. The [build qualification](collider-build-qualification.md)
+owns the [invalidation matrix](collider-build-qualification.md#invalidation-matrix),
+the trial procedure and the excess work the first trials exposed.
+`COLLIDER_CACHE` gives a trial a cache of its own, and
+`collider report --trials` reports each measure's sample count, median,
+range and spread, with a tail estimate only from twenty samples.
+`plan.Keys` derives every key of a catalog without a store, which is what
+lets the matrix run with Collider's Go tests.
+
+Gate evidence: every row of the matrix is a positive and a negative
+control that Collider's Go tests derive on every change, and the private
+edit, interface edit and restore rows repeat on the real compiler.
+Isolated cold and warm trials of the frozen selection ran on Linux with
+the original and the revised recipes and exposed the excess work the
+qualification lists. Their timings are not recorded as budgets, and no
+trial covered Android, SDK consumption or the debug configuration: Phases
+5–7 measure the graph they change with the same procedure.
+
 ## Phase 3 — Bound recipe identity
 
 Move catalog construction outside the import closure of executable recipes.
@@ -149,6 +168,28 @@ Gate on the isolated Wayland import leaving Android and unrelated framework
 keys unchanged, a portable dependency changing the Android projection,
 and a recipe logic change invalidating all users. Verify planner and
 producer agreement across roles and reproduce clean outputs.
+
+Complete, except that clean outputs do not yet all reproduce. Declarations
+live in `internal/modules`, which no recipe imports. The catalog resolves
+them into a graph, and each framework task carries the canonical
+description of what it reads on its role and in its configuration: its
+key hashes that description and its run receives nothing else. Import
+checks run when the planner resolves a module, the public-interface check
+is a task over the compiled interface, and the Android host keys on the
+manifest it generates. The [architecture](collider-architecture.md#tasks-and-keys)
+describes the result.
+
+Gate evidence: on the real catalog a Wayland import on Linux alone leaves
+every macOS key, the Android host and unrelated Linux frameworks as they
+were, and an import on every platform changes the Android host. In the
+[matrix](collider-build-qualification.md#invalidation-matrix) a recipe source
+change reaches every task of the recipe, and planner, catalog, command and
+declaration sources reach none. Planner and producer agree because the
+key and the run read one description, which `TestResolutionsAgree` holds
+for both roles. A
+resolution now works in one directory, so every interface and binary
+module reproduces across clean builds; 47 of 146 object outputs still
+differ, which the qualification records as [open](collider-build-qualification.md#open).
 
 ## Phase 4 — Reuse compiled objects independently
 
@@ -180,6 +221,26 @@ byte differences and prove equivalence before proceeding. Repeat the
 Phase 5 correctness checks and paired desktop workloads within the existing
 noise allowances. Resolve build-induced differences before the cutover.
 Preserve the original references for Wayland Phase 7.
+
+Complete, with the paired desktop workloads open. An executable, benchmark
+or test suite compiles into objects in one task and links in another, and
+a lane keys on the libraries its runs load. A framework's source locations
+are an output of their own, so a private edit leaves its binary module and
+every client's key as they were. The combined action and its class are
+gone. The split adds eight tasks to the 333 of the frozen selection.
+
+Gate evidence: on the frozen sources a private edit to a `WaylandWire`
+function body recompiled no program's objects, relinked the programs
+above it and reran their lanes, 13 of 47 tasks; a new `package` member
+recompiled every consumer, 19 of 47; restoring the source resolved all 47
+from the cache. The release and AddressSanitizer selection passes in three
+of three cold builds, and the macOS test lanes pass with the split link.
+The original and revised builds of the Wayland benchmark product have
+byte-identical code and data in the executable and its 66 libraries, as
+the [qualification](collider-build-qualification.md#equivalence-of-the-split-build)
+records. The paired desktop workloads were not repeated; the Wayland
+handoff repeats them on the builds it compares. The original references
+remain checked in beside the benchmarks and the session tests.
 
 ## Phase 5 — Verify dependency scope and schedule the critical path
 

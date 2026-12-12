@@ -107,7 +107,7 @@ leaves every macOS and Android key as it was. Sets are sorted, sequences
 keep their order, and a description names no path outside the checkout.
 `plan.Keys` derives every key of a catalog without a store, from assumed
 output digests; Collider's tests use it to hold the
-[invalidation matrix](collider-build-baseline.md#invalidation-matrix).
+[invalidation matrix](collider-build-qualification.md#invalidation-matrix).
 
 Checks that read more than one task does run where they are read. The
 planner checks each module's Swift imports against the whole graph when it
@@ -216,7 +216,8 @@ not remove. `COLLIDER_CACHE` names a directory a command uses as its cache
 instead, so a measurement starts from a store it controls and never clears
 the account's; the machine's holds stay the account's, so an isolated
 command still takes its turn on a seat. The
-[build baseline](collider-build-baseline.md) defines the trial procedure.
+[build qualification](collider-build-qualification.md#measuring-a-build)
+defines the trial procedure.
 
 Each checkout keeps its own build trees under `.nucleus/`: SwiftPM scratch
 trees in `.nucleus/swiftpm` for the packages SwiftPM builds (the Android host
@@ -244,7 +245,10 @@ cache, so commands that wait for each other never deadlock. A task's actions
 run in owned process groups (`internal/supervise`) that bound silence and total
 time and record each action's output. On Linux every build action runs in a
 bubblewrap sandbox with no network (`--unshare-net`) that otherwise sees the
-host at its real paths. Acquisition (`internal/acquire`) runs before, on the
+host at its real paths. A sandboxed test run also has an empty `/tmp` of its
+own, so lanes that run at once never take each other's machine-wide names
+there, such as an X display's lock; a measurement lane keeps the host's, as
+its references were taken. Acquisition (`internal/acquire`) runs before, on the
 host, and fetches only pinned inputs: a download checked against its SHA-256,
 or a Git commit exported by hash.
 

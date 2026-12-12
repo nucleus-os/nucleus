@@ -1,11 +1,12 @@
 # Swift-native Wayland server plan
 
 Status: active. Phases 1–5 passed. The production server still uses
-libwayland-server. Pause before the switch for
-[Collider build performance](../../collider/collider-build-performance-plan.md) Phases 1–4.
-Resume Phase 6 with the [SHM performance work](#shm-performance-before-cutover)
-only after equivalent builds and runtime behavior are verified
-on the frozen Phase 5 inputs. [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
+libwayland-server. [Collider build performance](../../collider/collider-build-performance-plan.md)
+Phases 1–4 are complete on the frozen Phase 5 inputs: the revised recipes
+build the same code and pass the same checks. Resume Phase 6 with the
+[SHM performance work](#shm-performance-before-cutover); the
+[handoff's](#handoff) workloads were not repeated on the revised build and
+remain its first step. [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
 

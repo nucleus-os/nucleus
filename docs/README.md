@@ -75,10 +75,11 @@ verification below.
 
 ### Compositor responsiveness and display correctness
 
-1. Run [Collider build performance](collider/collider-build-performance-plan.md)
-   Phases 1–4. Verify equivalent builds and runtime behavior on the frozen
+1. [Collider build performance](collider/collider-build-performance-plan.md)
+   Phases 1–4 are complete on the frozen
    [Swift-native Wayland Phase 5](desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use)
-   inputs. Begin Wayland Phase 6 with [SHM performance](desktop/wayland/swift-native-wayland-server-plan.md#shm-performance-before-cutover).
+   inputs; the [build qualification](collider/collider-build-qualification.md#open)
+   lists what they left open. Begin Wayland Phase 6 with [SHM performance](desktop/wayland/swift-native-wayland-server-plan.md#shm-performance-before-cutover).
    Verify the integrated server before cutover, validate build reuse and
    qualify the desktop against independent clients in Phase 7.
 2. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
@@ -328,4 +329,5 @@ current behavior before using one to change a requirement or claim support.
 - [Nvidia DRM observations](desktop/compositor/drm-scanout-nvidia.md)
 - [Linux build toolchain faults](platforms/linux/linux-build-toolchain-faults.md)
 - [Compositor hardware qualification](desktop/compositor/compositor-hardware-qualification.md)
+- [Collider build qualification](collider/collider-build-qualification.md)
 - [CEF](../cef/README.md) states how the official distributions are acquired, packaged, and moved to a new release.
