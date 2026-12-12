@@ -47,6 +47,48 @@ func TestUseInstallsOnceAcrossConcurrentUsers(t *testing.T) {
 	}
 }
 
+// Users that all found an entry missing each get it while the others still
+// hold it: none waits for a moment when nobody uses the entry.
+func TestUsersOfANewEntryHoldItTogether(t *testing.T) {
+	store := At(t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	const users = 8
+	var looked, holding, done sync.WaitGroup
+	looked.Add(users)
+	holding.Add(users)
+	missing, everyone := make(chan struct{}), make(chan struct{})
+	go func() { looked.Wait(); close(missing) }()
+	go func() { holding.Wait(); close(everyone) }()
+	for range users {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			// Every user looks before any installs, so each finds the
+			// entry missing.
+			first := true
+			valid := func(path string) bool {
+				if first {
+					first = false
+					looked.Done()
+					<-missing
+				}
+				return exists(path)
+			}
+			lease, err := store.Use(ctx, "entry", valid, write("payload"))
+			holding.Done()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer lease.Release()
+			// Each user keeps its lease until every user has one.
+			<-everyone
+		}()
+	}
+	done.Wait()
+}
+
 func TestPruneReclaimsIdleEntriesOldestFirstAndSkipsLeased(t *testing.T) {
 	store := At(t.TempDir())
 	ctx := context.Background()

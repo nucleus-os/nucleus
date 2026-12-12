@@ -124,15 +124,52 @@ func (s Store) Use(ctx context.Context, name string, valid func(path string) boo
 			file.Close()
 			return Lease{}, err
 		}
-		if err := flock(ctx, file, syscall.LOCK_EX); err != nil {
+		installing, err := installer(ctx, file)
+		if err != nil {
 			file.Close()
 			return Lease{}, err
 		}
-		if !valid(path) {
+		if installing && !valid(path) {
 			if err := s.install(path, install); err != nil {
 				file.Close()
 				return Lease{}, err
 			}
+		}
+	}
+}
+
+// installer waits until file is this user's alone, to install its entry, or
+// until other users share it, and reports which. Users share an entry once
+// one of them has installed it, and they may hold it for as long as they
+// use it, with new users joining all the while: a user that waited for the
+// entry to itself would wait for a moment when nobody uses it. It holds
+// file exclusively when it reports true and shared when false; the caller
+// checks the entry again either way.
+func installer(ctx context.Context, file *os.File) (bool, error) {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return false, err
+		}
+		// Whoever holds the entry is installing it or using it. The wait
+		// comes before sharing it, so users that share an entry none of
+		// them finds valid take turns asking for it alone.
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-ticker.C:
+		}
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+		if err == nil {
+			return false, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return false, err
 		}
 	}
 }
