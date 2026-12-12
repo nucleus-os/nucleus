@@ -71,6 +71,144 @@ for delivery, the [physical seat](../desktop/compositor/compositor-hardware-qual
 for scanout and hardware conclusions, and the appropriate host fixtures
 for application claims. Report untested combinations explicitly.
 
+## 4K SHM upload and display copy
+
+Separate three transfers. The Swift server candidate reads the client's
+file into a charged immutable snapshot on a worker. The
+[frame recorder](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
+drains the latest queued generations after validating the output target.
+The [Graphite bridge](../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
+borrows those rows during `updateBGRA`. It creates a sampled Vulkan image
+with transfer destination usage. At Skia `8545bf8ac90e` this excludes
+host image copy. `Recorder::updateBackendTexture` stages the full image
+in a mapped transfer buffer and records a buffer-to-texture copy. A
+reused texture still incurs that work. On vkms the
+[PRIME copy](../../core/swift/Sources/NucleusRendererVulkan/DmaBufImageCopy.swift)
+then moves the rendered output into linear memory. Its semaphore signals
+the KMS fence. Capture after presentation has a separate readback and
+worker write.
+
+### Paired uploads
+
+Repeat the [resident and fresh comparison](render-benchmarking.md#resident-images-fresh-uploads-and-capture-at-4k)
+with sequential capture, alternating opacity and full damage. Keep the
+same populated XRGB buffer. Only the fresh case reattaches it. Run three
+sessions per GPU at 3840 × 2160, 16,671,946 ns per refresh, NVIDIA
+620.73.04. Alternate eight-frame groups AB and BA. Discard the first
+pair in each session and keep 12 pairs, including late sends. Match
+the client feedback to the compositor page flip, then the output and
+submission serial to the GPU statistics. Check the capture pixel and
+the staged byte count on every cycle.
+
+On the RTX 4070 Ti, all 288 fresh frames staged 33,177,600 bytes each.
+All 288 resident frames staged zero. The median worker read took 4.65 ms
+and finished 9.30 ms before composition began. Even the smallest gap
+was 8.83 ms. A late read can still change which target a commit reaches.
+The [serial import benchmark](render-benchmarking.md#wayland-protocol-measurements)
+includes the wait for storage and exercises a different limit.
+
+Each time is a median in ms. The difference column takes the median of
+36 within-pair differences of group medians. Every pair increased in
+each row.
+
+| Interval | Resident | Fresh | Paired increase |
+| --- | ---: | ---: | ---: |
+| Drain pending SHM uploads on the actor | <0.001 | 1.99 | 1.98 |
+| Composition start to display commit, including drain | 0.37 | 2.41 | 2.04 |
+| Graphite GPU timestamps across the recording | 2.02 | 7.01 | 4.99 |
+| Display commit to KMS fence readiness | 7.13 | 12.15 | 5.05 |
+| Composition start to readiness | 7.52 | 14.61 | 7.08 |
+
+The GPU interval includes dependent drawing. It can overlap CPU work.
+Do not sum these rows or assign the entire GPU increase to the transfer
+command. All 16 fresh misses were late at readiness. No resident frame
+missed and no frame compiled pipelines.
+
+### Measuring the display copy
+
+In a separate run, write Vulkan timestamps at the transfer stage after
+acquiring the destination and at bottom of pipe after releasing it.
+Use one query pair per output slot. Read it without waiting on the
+matching page flip, before slot reuse. Convert ticks with the device's
+timestamp period. Record unavailable results separately. Never infer
+queue delay by subtracting GPU time from fence latency.
+
+On the same RTX 4070 Ti the copy took 4.89 ms at the median for both
+96 resident and 96 freshly attached frames. In the separate
+[changing-image session](render-benchmarking.md#diagnosing-full-output-misses)
+all 500 frames supplied timestamps, including eight misses. Median worker
+read, staging, Graphite GPU time and display copy were 3.66, 1.97, 6.47
+and 4.89 ms respectively. The read finished at least 3.33 ms before
+composition. The eight misses spent 7.93 ms in Graphite and 5.67 ms in
+the display copy at the median. A subsequent run without the temporary
+probes missed 22 of 500 targets. Keep both counts as diagnostics. Compare
+on a native output before applying this cost to a device without PRIME.
+
+### Input and GPU performance
+
+The delivery client sends a key each cycle. The resident comparison
+normally sends none. The [GPU performance lease](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+can change the hardware state between these workloads. Repeat the
+sequential comparison for 18 measured pairs per session. Send one
+virtual key before pair five, keep drawing and observe the service
+reply and release after five seconds of quiet. Run three sessions per
+GPU. Record PCIe speed from sysfs every 20 ms and match the nearest
+sample to display commit within 12 ms. Verify the device in each session
+log. Collider can reuse a passing test selection across render nodes.
+
+These are fresh frames only. Split by composition start relative to
+the observed acknowledgement and release. Times are medians in ms.
+
+| GPU and interval | Worker read | Stage | Graphite GPU | PRIME copy | Start to ready | Misses / frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| RTX 4090 before key | 4.69 | 2.02 | 11.48 | 4.94 | 19.33 | 89 / 96 |
+| RTX 4090 lease acknowledged | 4.67 | 2.02 | 2.56 | 1.29 | 6.35 | 0 / 165 |
+| RTX 4090 after release | 4.68 | 2.05 | 11.50 | 4.94 | 19.43 | 168 / 168 |
+| RTX 4070 Ti before key | 4.66 | 2.01 | 6.99 | 4.89 | 14.51 | 1 / 96 |
+| RTX 4070 Ti lease acknowledged | 4.66 | 2.01 | 6.98 | 4.89 | 14.62 | 7 / 149 |
+| RTX 4070 Ti after release | 4.67 | 2.00 | 7.14 | 4.89 | 15.41 | 20 / 184 |
+
+The first frame after each key started before acknowledgement. Two of
+those three missed on the RTX 4090 and none on the RTX 4070 Ti. The
+RTX 4090 ran at 16 GT/s across 16 lanes for every acknowledged fresh
+frame and 2.5 or 5 GT/s after release. The RTX 4070 Ti stayed at
+16 GT/s across four lanes throughout the measured frames. The test
+cannot separate link speed from GPU and memory clocks. Even resident
+frames missed on the RTX 4090 before input and after release. All 432
+resident frames on the RTX 4070 Ti met their targets.
+
+### Decisions and evidence
+
+Keep the safe worker snapshot. For sparse updates, measure whether
+the renderer can stage only damage since the **last accepted texture
+generation**. CPU snapshot repair can refer to a different generation.
+Union changes across coalesced commits and failed submissions. Fall
+back to a full upload on uncertain history. Validate against complete
+images and preserve transition captures, release and rollback.
+
+For fully changing images compare bounded preparation before the latch
+with the current single recording. Charge storage until the last GPU
+reader retires. Measure discarded work, input latency and presentation
+together. For [GPU policy](../desktop/compositor/display-composition-plan.md#phase-6--raise-gpu-clocks-for-work-that-needs-them)
+include sustained client updates without input, the first frame and
+lease expiry. Require power and idle measurements before changing policy.
+Backend replacement and desktop qualification still require their
+controlled comparisons.
+
+Local archives in `.nucleus/wayland-reference/upload-attribution-1`
+retain the temporary probes and logs. The copy and lease archives include
+link samples. Restore the matching probe sources only in an isolated
+replay of the integrated candidate. Select `residentVersusUpload` with
+`--repeat 3` for the staging and lease runs. Select it together with
+`WaylandFrameTimingTests` once for the copy run. Keep the two clients'
+results separate.
+
+| Archive | SHA-256 |
+| --- | --- |
+| staging.tar.gz | `fb9acb9b1f9f060e73b1257269365b2f85cd2b1998cca94cf7498b94813ece2a` |
+| copy.tar.gz | `cb72f3316a60b4d9e9621a18f7cc42dace40de0586124f94501836ad099878e9` |
+| lease.tar.gz | `bb8cf5cd778034c4396651edcaac3532b728c7be54c3aabda945672cac5bdb1b` |
+
 ## Adoption record
 
 Keep a decision per operation and backend with artifact identities, tested
