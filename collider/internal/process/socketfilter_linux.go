@@ -65,6 +65,10 @@ func RunSocketFiltered(args []string) error {
 	if err != nil {
 		return err
 	}
+	// no_new_privs applies to the calling thread. Keep the goroutine on
+	// that thread through seccomp and exec, including across Go syscalls.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return fmt.Errorf("set no_new_privs: %w", err)
 	}
@@ -72,9 +76,16 @@ func RunSocketFiltered(args []string) error {
 	program := unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}
 	// TSYNC applies the filter to every thread of the Go runtime, not only
 	// the one making the call.
-	if _, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER,
-		unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&program))); errno != 0 {
+	result, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER,
+		unix.SECCOMP_FILTER_FLAG_TSYNC, uintptr(unsafe.Pointer(&program)))
+	runtime.KeepAlive(filter)
+	if errno != 0 {
 		return fmt.Errorf("install the socket filter: %w", errno)
+	}
+	// TSYNC can report a thread that could not synchronize as a
+	// positive result with no errno. Only zero installed the filter.
+	if result != 0 {
+		return fmt.Errorf("install the socket filter: thread %d did not synchronize", result)
 	}
 	return syscall.Exec(path, args, os.Environ())
 }
