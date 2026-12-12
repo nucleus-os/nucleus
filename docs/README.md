@@ -64,8 +64,10 @@ verification below.
 2. Complete Phases 1 through 10 of the [system architecture plan](nucleus-system-architecture-plan.md).
    Complete the [module dependency plan](module-dependency-plan.md) within
    the first two phases. Establish ownership and direct import rules, move
-   each domain with its consumers and review the SDK. Phase 11 lands with
-   frameworks Phase 6 in the SDK sequence below.
+   each domain with its consumers and review the SDK. Phase 9 completes
+   [product boundary](nucleus-engine-product-boundary-plan.md) Phases 1–3
+   and [GPU Phase 1](nucleus-gpu-plan.md) before the Phase 10 SDK audit.
+   Phase 11 lands with frameworks Phase 6 in the SDK sequence below.
 3. Start [desktop concurrency and scheduling](desktop-concurrency-plan.md).
    Phases 1 and 2 establish the responsiveness baseline, ownership and
    bounded handoff rules. Complete the matching phases of
@@ -99,7 +101,8 @@ verification below.
    Publish the macOS binary and Linux source SDK slices. Qualify the
    staged Linux payload before publication. Complete the published-tag
    checks in the [SDK distribution plan](swift-sdk-distribution-plan.md)
-   before NitroUI consumes that version.
+   before NitroUI consumes that version. Requalify the GPU consumers
+   against the published SDK and update downstream pins.
 
 ### macOS application host
 
@@ -192,8 +195,8 @@ Detailed engine and tool plans live in the private engine repository.
 The following handoffs preserve the existing engineering sequence.
 Public builds require only platform sources and independent fixtures.
 
-1. Complete the [product boundary](nucleus-engine-product-boundary-plan.md)
-   and [GPU plan](nucleus-gpu-plan.md) Phase 1 together at the source split.
+1. Start downstream engine core work on the published NucleusGPU surface
+   established by system architecture Phase 9.
 2. Complete GPU Phase 2 with engine core Phase 6. The private roadmap
    retains the core, scripting and typed shader sequence.
 3. After those stages, complete [game input](nucleus-game-input-plan.md)

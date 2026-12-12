@@ -76,8 +76,8 @@ that applications, engine users, and third-party developers build against.
   - Where SwiftPM cannot consume a binary Swift module, as on Linux, the
     SDK's slice ships the frameworks' sources, built from the same
     declarations.
-  - Games and plugins build against the binary `NucleusEngine`, so an engine
-    update does not rebuild them.
+  - GPU consumers build against `NucleusGPU` after the Phase 9 split.
+    Engine-specific code stays outside the platform SDK.
 - **A shared module cache.** Every compile shares its toolchain's module
   cache in the account cache: the Clang modules and the Swift modules built
   from SDK interfaces that it imports. A framework that recompiles after an
@@ -288,8 +288,8 @@ same in each of three runs.
   approved interfaces visible. Include a headless Foundation program,
   an ordinary app, desktop and session clients on Linux and a GPU client.
   Record removals and source migrations against the last published SDK.
-  Do not publish a baseline for an accidental leak. Recheck the engine
-  replacement separately at [product separation](nucleus-engine-product-boundary-plan.md).
+  Do not publish a baseline for an accidental leak. Confirm the [source split](nucleus-engine-product-boundary-plan.md)
+  removed the engine facade and shader modules before baselining NucleusGPU.
 - **Baselines.** Collider's release check generates each public framework's API
   and ABI descriptor with `swift-api-digester`, commits it under
   the SDK payload’s `abi/` directory, and diagnoses every change against the last released
@@ -348,6 +348,10 @@ body-only edit to a framework rebuilds that framework alone, while an
 interface edit rebuilds the frameworks that import it.
 
 ## Phase 7 — Ship the SDK's frameworks as binaries and publish it
+
+Repeat the Phase 9 staged GPU checks against the published version.
+Verify the public sample against its updated pin. Downstream consumers
+verify their pins independently without introducing private CI inputs.
 
 The macOS SDK slice carries the public frameworks, each as an XCFramework of
 its release build with its public `.swiftinterface` and debug symbols, and

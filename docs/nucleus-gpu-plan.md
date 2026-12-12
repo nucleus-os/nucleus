@@ -1,6 +1,6 @@
 # Nucleus GPU platform plan
 
-Status: active. Phase 1 lands with the [source split](nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform).
+Status: active. Phase 1 lands in system architecture Phase 9 with the [source split](nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform).
 Phase 2 supplies the backend for engine core Phase 6 after its frame-loop
 work. Preserve the [system architecture review](nucleus-system-architecture-plan.md)
 and the existing engineering order.
@@ -13,7 +13,7 @@ devices, queues, synchronization, memory accounting, profiling, external
 images and shader tooling. Keep application passes, shader schemas and
 content outside the platform.
 
-## Phase 1 — Publish the general GPU surface
+## Phase 1 — Establish the general GPU surface
 
 Migrate math, GPU interfaces, Metal and profiling as part of the source
 split. Keep native queue capabilities explicit. Make library selection
@@ -21,8 +21,9 @@ the caller's responsibility. Test a standalone consumer with its own
 small shader library and no checkout access. Exercise missing libraries,
 resource retirement, device failure and image exchange with the UI.
 
-Gate on the published SDK consumer, Cutaway on macOS and the public
-dependency and interface checks in the product boundary plan.
+Gate on a staged SDK consumer, Cutaway on macOS and the dependency
+and interface checks in the product boundary plan. Repeat against the
+published SDK in frameworks Phase 7.
 
 ## Phase 2 — Supply Vulkan and Slang
 

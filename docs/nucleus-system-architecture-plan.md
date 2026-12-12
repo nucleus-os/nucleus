@@ -222,7 +222,13 @@ client loss, service disconnect and reconnection, rejected unauthorized
 operations, and lock and capture revocation. Exercise the same host
 lifecycle with an ordinary application.
 
-## Phase 9 — Define the GPU and engine boundary
+## Phase 9 — Separate the public GPU platform from the engine
+
+Complete [product boundary](nucleus-engine-product-boundary-plan.md)
+Phases 1 and 2 in order, then its Phase 3 together with
+[GPU Phase 1](nucleus-gpu-plan.md). Require the licensing and dependency
+evidence before moving sources. Finish the split before the Phase 10
+inventory and the first ABI baseline.
 
 Separate general device discovery, memory accounting, external images,
 synchronization, profiling and presentation contracts from game-specific
@@ -243,11 +249,16 @@ working composited viewport and no engine-specific dependency in the
 general GPU closure. Preserve ordering and exactly-once release under
 consumer and device loss.
 
-The [engine product boundary plan](nucleus-engine-product-boundary-plan.md)
-owns the repository, license and product transition. Keep the current
-engine product until that cut. Record the pending product replacement
-in the SDK review. No external repository or unpublished product is a
-prerequisite for this phase.
+Replace the public NucleusEngine product with NucleusGPU and migrate
+every platform caller. Move engine shaders, layout types and their tests
+to the private consumer. Remove bundled shader defaults, old module names
+and engine-specific dependencies from the platform and SDK export.
+
+Use a staged SDK from the same revision for independent public fixtures
+and separate downstream shader qualification. Record the artifact identity
+and results on each side. Public builds never require private access.
+Require both results to close the migration. Repeat consumer qualification
+against the published version in frameworks Phase 7.
 
 ## Phase 10 — Finish the hierarchy and audit the SDK
 
@@ -268,8 +279,9 @@ GPU profiling and shaders individually. Move accidental exposure behind
 owned values and capabilities. Preserve documented behavior, record
 intentional breaks and migrate all in-tree consumers together.
 
-Gate on the five current product fixtures where supported, verified Swift
-interfaces, SDK export and third-party consumption without checkout access.
+Run the five post-split product fixtures, including NucleusGPU, on each
+supported target. Gate on verified Swift interfaces, SDK export and
+third-party consumption without checkout access.
 Compare clean and incremental builds, startup, loaded libraries, memory,
 interaction and frame costs against Phase 1 under matched conditions.
 Resolve regressions before acceptance. Remove all temporary edge exceptions.
@@ -281,8 +293,8 @@ concurrency. Recheck every pending plan against the resulting paths and API.
 As part of frameworks Phase 6, regenerate the approved surface after any
 intervening changes. Require review of each difference from Phase 10.
 Exercise API and ABI diagnostics, availability, cross-compiler consumption
-and release performance before accepting the baseline. A later product
-replacement requires its own recorded break and consumer migration.
+and release performance before accepting the baseline. Verify that the baseline contains NucleusGPU and excludes the retired
+engine facade and shader modules.
 
 Gate on the [frameworks Phase 6 evidence](nucleus-frameworks-plan.md#phase-6--set-the-abi-and-performance-policy).
 Move permanent graph rules into Collider architecture, ownership into

@@ -1,7 +1,8 @@
 # Nucleus engine product boundary plan
 
-Status: active. Private planning is established. The three engineering
-phases below remain pending in the [existing order](README.md#engine).
+Status: active. Private planning is established. Complete Phases 1 through 3
+in order within [system architecture](nucleus-system-architecture-plan.md)
+Phase 9. Phase 3 includes [GPU Phase 1](nucleus-gpu-plan.md).
 
 ## Invariant
 
@@ -72,8 +73,8 @@ Gate:
 
 Complete the [GPU plan](nucleus-gpu-plan.md) Phase 1 as part of this
 phase. Preserve the [system architecture](nucleus-system-architecture-plan.md)
-Phase 9 ownership review. Record the intentional product replacement in
-API and ABI diagnostics. Align the SDK skill, public documentation,
+Phase 9 ownership review. Record the intentional product replacement
+against the last published SDK before establishing ABI baselines. Align the SDK skill, public documentation,
 consumer fixtures, Collider declarations, CI and agent guide.
 
 - The platform portion of `engine/` moves to `frameworks/gpu/`, and the `NucleusEngine` product becomes
@@ -96,7 +97,9 @@ defaults and replace the SDK's EngineConsumer with a general GPU client
 that supplies a shader library. Migrate Cutaway and downstream consumers.
 Keep the public samples independent of private products.
 
-Gate on a clean platform build without engine modules, verified SDK
-interfaces, the published GPU consumer and Cutaway. Confirm downstream
-adoption through independent consumer results without requiring access
-to private dependencies in public CI. Engine delivery stays private.
+Gate on a clean platform build without engine modules, verified staged SDK
+interfaces and a standalone GPU consumer. Qualify Cutaway and downstream
+shader tests separately against that export. Keep existing published
+consumer pins until [frameworks](nucleus-frameworks-plan.md) Phase 7
+publishes the replacement. Then update pins with the callers and retest.
+Engine delivery stays private.

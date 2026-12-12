@@ -318,12 +318,13 @@ repository as macOS.
   declares it as a remote binary target, so the package repository holds only
   sources.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
-  with `NucleusLinuxHost` as the default host. `NucleusEngine` on Linux
-  carries engine math, GPU, and profiling; its Vulkan backend joins with
+  with `NucleusLinuxHost` as the default host. `NucleusGPU` on Linux
+  carries math, GPU interfaces and profiling after system architecture
+  Phase 9. Its Vulkan backend joins with
   Phase 2 of the [GPU plan](nucleus-gpu-plan.md).
 - **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
   on the host against the Linux slice, then builds it offline in the Linux
-  role's sandbox with the host's toolchain and runs the engine client.
+  role's sandbox with the host's toolchain and runs the GPU client.
 - **Samples.** After each publication, `check-samples-linux` builds every
   sample that declares Linux support directly on GitHub-hosted Ubuntu 26.04
   x86_64 runners, with the pinned official toolchain
