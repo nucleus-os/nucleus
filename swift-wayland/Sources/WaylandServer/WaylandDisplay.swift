@@ -64,7 +64,7 @@ import WaylandServerC
     }
 
     /// libwayland acquires the socket only when wl_client_create succeeds.
-    func createClient(fd: consuming WaylandOwnedFileDescriptor) -> OpaquePointer? {
+    private func createClient(fd: consuming WaylandOwnedFileDescriptor) -> OpaquePointer? {
         guard let client = unsafe wl_client_create(display, fd.rawValue) else { return nil }
         _ = fd.take()
         return unsafe client
@@ -145,21 +145,46 @@ import WaylandServerC
         unsafe wl_display_flush_clients(display)
     }
 
-    /// The process of the live client `id`, from its socket's credentials;
-    /// nil when no live client has that identity.
-    package func processID(of id: WaylandClientID) -> Int32? {
+    private func client(_ id: WaylandClientID) -> OpaquePointer? {
         guard let clients = unsafe wl_display_get_client_list(display) else { return nil }
         var link = unsafe clients.pointee.next
         while let current = unsafe link, unsafe current != clients {
             guard let client = unsafe wl_client_from_link(current) else { return nil }
-            if unsafe WaylandClientID(client) == id {
-                var pid: pid_t = 0
-                unsafe wl_client_get_credentials(client, &pid, nil, nil)
-                return pid
-            }
+            if unsafe WaylandClientID(client) == id { return unsafe client }
             unsafe link = wl_client_get_link(client)?.pointee.next
         }
         return nil
+    }
+
+    package func processID(of id: WaylandClientID) -> Int32? {
+        guard let client = unsafe client(id) else { return nil }
+        var pid: pid_t = 0
+        unsafe wl_client_get_credentials(client, &pid, nil, nil)
+        return pid
+    }
+
+    /// Bind a request-scoped new ID to the selected live connection.
+    func withNewID<Interface: WaylandServerInterface, Result>(
+        on identity: WaylandClientID, id: UInt32, interface: Interface.Type,
+        version: Int32, _ body: (WlNewId<Interface>) -> Result?
+    ) -> Result? {
+        guard id > 1, id < 0xff00_0000, version > 0, version <= Interface.maximumVersion,
+            let client = unsafe client(identity),
+            unsafe wl_client_get_object(client, id) == nil
+        else { return nil }
+        return unsafe body(WlNewId(client: client, id: id, version: version))
+    }
+
+    func reference<Interface: WaylandServerInterface>(
+        on identity: WaylandClientID, id: UInt32, interface: Interface.Type,
+        retaining owner: AnyObject? = nil
+    ) -> WaylandResourceReference<Interface>? {
+        guard let client = unsafe client(identity),
+            let resource = unsafe wl_client_get_object(client, id),
+            let name = unsafe wl_resource_get_class(resource),
+            unsafe String(cString: name) == Interface.descriptor.wireName
+        else { return nil }
+        return unsafe WaylandResourceReference(resource, retaining: owner)
     }
 
     package func nextSerial() -> UInt32 {

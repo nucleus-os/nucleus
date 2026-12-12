@@ -121,10 +121,11 @@ recover an owner only after this identity check succeeds. Foreign resources,
 resources of another interface, and libwayland-owned objects cannot be mistaken
 for first-party resources.
 
-Handler conformance is established at resource creation. A non-conforming owner
-fails immediately instead of silently dropping every future request. The
-runtime maintains no global dictionary keyed by resource addresses, and request
-dispatch performs no existential cast.
+Generated factories constrain request handlers at creation. Destroy-only
+interfaces allow a default destructor. Construction, binding, publication
+and installation each recheck the original handle after calling user code.
+A destroyed child cannot reach later callbacks. Dispatch never casts the
+handler or consults a global dictionary keyed by resource addresses.
 
 ## Isolation Boundary
 
@@ -133,14 +134,21 @@ of generated callback types rather than asserted dynamically in every callback.
 Generated dispatch contains no `MainActor.assumeIsolated` wrapper and no
 `nonisolated(unsafe)` argument rebinding.
 
-The compositor continues to use real `wl_display`, `wl_surface`, `wl_resource`,
-and `wl_proxy` objects. This dispatch architecture does not replace libwayland;
-Other clients' Vulkan WSI and libwayland's own proxies require those native
-identities.
+The compositor and its tests use typed resources. The current server
+implementation still routes through libwayland. Application-side native
+proxies remain independent of the server and communicate over the socket.
 
 ## Verification
 
-`collider test wayland` covers generator determinism, server and client
-dispatch, loopback delivery, creation-time handler rejection, interface
-identity rejection, resource destruction, and owner recovery. Tests exercise
-runtime behavior rather than declaration shape.
+Run the host suites and the pinned peer lane with Collider.
+
+```sh
+collider test 'wayland-generator.*' 'WaylandWireTests.*' 'WaylandServerTests.*' \
+  'WaylandLoopbackTests.*' 'NucleusCompositorWaylandRuntimeTests.*' 'libwayland-current.*'
+collider build 'sanitize.address.wayland-wire.*' 'sanitize.address.wayland-resource-failure.*'
+```
+
+The dispatch fixtures drive requests through socketpairs. Ownership tests
+cover failed construction, nested destruction, ID reuse, semantic storage
+lifetime and typed owner recovery. Generated output verification runs
+separately against the declared Linux scanner.

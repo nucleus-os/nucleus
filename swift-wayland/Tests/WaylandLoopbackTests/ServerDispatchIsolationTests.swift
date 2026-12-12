@@ -2,7 +2,7 @@ import Glibc
 import Testing
 import WaylandProtocolTypes
 @testable import WaylandServer
-import WaylandServerC
+import WaylandTestSupport
 import WaylandServerDispatch
 
 @MainActor
@@ -128,6 +128,7 @@ private final class TypedDataOfferOwner: WlDataOfferRequests {
     var acceptedMimeTypes: [String?] = []
     var receivedMimeType: String?
     var receivedDescriptorWasOpen = false
+    var receivedDescriptor: Int32 = -1
     var actionRawValues: (UInt32, UInt32)?
 
     func accept(
@@ -144,6 +145,7 @@ private final class TypedDataOfferOwner: WlDataOfferRequests {
         fd: consuming WaylandOwnedFileDescriptor
     ) {
         receivedMimeType = mime_type
+        receivedDescriptor = fd.rawValue
         receivedDescriptorWasOpen = fcntl(fd.rawValue, F_GETFD) >= 0
     }
 
@@ -287,277 +289,163 @@ private final class OverrideReleaseCompositor: WlCompositorRequests {
 @MainActor
 @Suite
 struct ServerDispatchIsolationTests {
-    @Test
-    func generatedRequestTrampolinesMarshalTypedValues() throws {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
-        var sockets: [Int32] = [0, 0]
-        try #require(
-            unsafe socketpair(
-                AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
-            "socketpair")
-        defer { _ = close(sockets[1]) }
+    private func connect(_ display: WaylandDisplay) throws -> (WaylandTestClient, WaylandClientID) {
+        var identity: WaylandClientID?
+        let peer = WaylandTestClient(display: display) {
+            (socket: consuming WaylandOwnedFileDescriptor) in
+            identity = display.adoptClient(fd: socket)
+            return identity != nil
+        }
+        return (try #require(peer), try #require(identity))
+    }
 
-        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        let hasClient = unsafe createdClient != nil
-        try #require(hasClient, "wl_client_create")
-        let client = unsafe createdClient!
-
+    @Test func generatedRequestTrampolinesMarshalTypedValues() throws {
+        let display = try #require(WaylandDisplay())
+        let (peer, client) = try connect(display)
+        defer { peer.destroy() }
         let offerOwner = TypedDataOfferOwner()
-        let createdOfferResource = unsafe WaylandResource.create(
-            client: client,
-            interface: WlDataOfferServer.self,
-            version: WlDataOfferServer.maximumVersion,
-            id: 2,
-            owner: offerOwner)
-        let hasOfferResource = unsafe createdOfferResource != nil
-        try #require(hasOfferResource)
-        let offerResource = unsafe createdOfferResource!
-        let offerVtable = unsafe WlDataOfferServer.descriptor
-            .nativeRequestVtable!.assumingMemoryBound(
-                to: swift_wayland_wl_data_offer_requests.self
-            ).pointee
-
-        unsafe offerVtable.accept!(client, offerResource, 1, nil)
-        "".withCString { empty in
-            unsafe offerVtable.accept!(client, offerResource, 2, empty)
+        let viewportOwner = TypedViewportOwner()
+        let child = TestSurfaceOwner()
+        let parent = TestSurfaceOwner()
+        let buffer = DestroyOnlyFallbackOwner(tracker: DispatchTracker())
+        child.expectedBufferOwner = buffer
+        let subcompositor = TypedSubcompositorOwner(expectedSurface: child, expectedParent: parent)
+        let offer = display.withNewID(
+            on: client, id: 2, interface: WlDataOfferServer.self, version: 3
+        ) {
+            $0.create { _ in offerOwner }
         }
-        #expect(offerOwner.acceptedMimeTypes.count == 2)
-        #expect(offerOwner.acceptedMimeTypes[0] == nil)
-        #expect(offerOwner.acceptedMimeTypes[1] == "")
-
-        let descriptor = dup(STDIN_FILENO)
-        try #require(descriptor >= 0)
-        "text/plain".withCString { mimeType in
-            unsafe offerVtable.receive!(
-                client, offerResource, mimeType, descriptor)
+        let viewport = display.withNewID(
+            on: client, id: 3, interface: WpViewportServer.self, version: 1
+        ) {
+            $0.create { _ in viewportOwner }
         }
+        let first = display.withNewID(
+            on: client, id: 4, interface: WlSurfaceServer.self, version: 1
+        ) {
+            $0.create { _ in child }
+        }
+        let second = display.withNewID(
+            on: client, id: 5, interface: WlSurfaceServer.self, version: 1
+        ) {
+            $0.create { _ in parent }
+        }
+        let storage = display.withNewID(
+            on: client, id: 6, interface: WlBufferServer.self, version: 1
+        ) {
+            $0.create { _ in buffer }
+        }
+        let sub = display.withNewID(
+            on: client, id: 7, interface: WlSubcompositorServer.self, version: 1
+        ) {
+            $0.create { _ in subcompositor }
+        }
+        try #require(
+            offer != nil && viewport != nil && first != nil && second != nil && storage != nil
+                && sub != nil)
+        var wire = WireBuilder()
+        wire.message(object: 2, opcode: 0) {
+            $0.uint(1); $0.uint(0)
+        }
+        wire.message(object: 2, opcode: 0) {
+            $0.uint(2); $0.string("")
+        }
+        wire.message(object: 2, opcode: 1) { $0.string("text/plain") }
+        wire.message(object: 2, opcode: 4) {
+            $0.uint(0x8000_0001); $0.uint(0x4000_0000)
+        }
+        wire.message(object: 3, opcode: 1) {
+            $0.int(320)
+            $0.int(-640)
+            $0.int(163968)
+            $0.int(123072)
+        }
+        for id: UInt32 in [0, 6] {
+            wire.message(object: 4, opcode: 1) {
+                $0.object(id); $0.int(0); $0.int(0)
+            }
+        }
+        wire.message(object: 7, opcode: 1) {
+            $0.newId(8); $0.object(4); $0.object(5)
+        }
+        let fd = dup(STDIN_FILENO)
+        try #require(fd >= 0)
+        try peer.send(wire, fds: OwnedTestFD(fd))
+        peer.pump(1)
+        #expect(offerOwner.acceptedMimeTypes == [nil, ""])
         #expect(offerOwner.receivedMimeType == "text/plain")
         #expect(offerOwner.receivedDescriptorWasOpen)
-        #expect(fcntl(descriptor, F_GETFD) == -1)
+        #expect(fcntl(offerOwner.receivedDescriptor, F_GETFD) == -1)
         #expect(errno == EBADF)
-
-        unsafe offerVtable.set_actions!(
-            client, offerResource, 0x8000_0001, 0x4000_0000)
         #expect(offerOwner.actionRawValues?.0 == 0x8000_0001)
         #expect(offerOwner.actionRawValues?.1 == 0x4000_0000)
-
-        let viewportOwner = TypedViewportOwner()
-        let createdViewportResource = unsafe WaylandResource.create(
-            client: client,
-            interface: WpViewportServer.self,
-            version: WpViewportServer.maximumVersion,
-            id: 3,
-            owner: viewportOwner)
-        let hasViewportResource = unsafe createdViewportResource != nil
-        try #require(hasViewportResource)
-        let viewportResource = unsafe createdViewportResource!
-        let viewportVtable = unsafe WpViewportServer.descriptor
-            .nativeRequestVtable!
-            .assumingMemoryBound(
-                to: swift_wayland_wp_viewport_requests.self
-            ).pointee
-        unsafe viewportVtable.set_source!(
-            client,
-            viewportResource,
-            swift_wayland_fixed_from_double(1.25),
-            swift_wayland_fixed_from_double(-2.5),
-            swift_wayland_fixed_from_double(640.5),
-            swift_wayland_fixed_from_double(480.75))
         #expect(viewportOwner.source?.0 == 1.25)
         #expect(viewportOwner.source?.1 == -2.5)
         #expect(viewportOwner.source?.2 == 640.5)
         #expect(viewportOwner.source?.3 == 480.75)
-
-        let childSurfaceOwner = TestSurfaceOwner()
-        let parentSurfaceOwner = TestSurfaceOwner()
-        let createdChildSurface = unsafe WaylandResource.create(
-            client: client,
-            interface: WlSurfaceServer.self,
-            version: WlSurfaceServer.maximumVersion,
-            id: 4,
-            owner: childSurfaceOwner)
-        let hasChildSurface = unsafe createdChildSurface != nil
-        try #require(hasChildSurface)
-        let childSurface = unsafe createdChildSurface!
-        let createdParentSurface = unsafe WaylandResource.create(
-            client: client,
-            interface: WlSurfaceServer.self,
-            version: WlSurfaceServer.maximumVersion,
-            id: 5,
-            owner: parentSurfaceOwner)
-        let hasParentSurface = unsafe createdParentSurface != nil
-        try #require(hasParentSurface)
-        let parentSurface = unsafe createdParentSurface!
-
-        let bufferOwner = DestroyOnlyFallbackOwner(
-            tracker: DispatchTracker())
-        let createdBufferResource = unsafe WaylandResource.create(
-            client: client,
-            interface: WlBufferServer.self,
-            version: WlBufferServer.maximumVersion,
-            id: 6,
-            owner: bufferOwner,
-            handler: nil)
-        let hasBufferResource = unsafe createdBufferResource != nil
-        try #require(hasBufferResource)
-        let bufferResource = unsafe createdBufferResource!
-        childSurfaceOwner.expectedBufferOwner = bufferOwner
-        let surfaceVtable = unsafe WlSurfaceServer.descriptor
-            .nativeRequestVtable!
-            .assumingMemoryBound(
-                to: swift_wayland_wl_surface_requests.self
-            ).pointee
-        unsafe surfaceVtable.attach!(
-            client, childSurface, nil, 0, 0)
-        unsafe surfaceVtable.attach!(
-            client, childSurface, bufferResource, 0, 0)
-        #expect(childSurfaceOwner.attachedBufferWasNil == [true, false])
-        #expect(childSurfaceOwner.attachedExpectedBufferOwner)
-
-        let subcompositorOwner = TypedSubcompositorOwner(
-            expectedSurface: childSurfaceOwner,
-            expectedParent: parentSurfaceOwner)
-        let createdSubcompositorResource = unsafe WaylandResource.create(
-            client: client,
-            interface: WlSubcompositorServer.self,
-            version: WlSubcompositorServer.maximumVersion,
-            id: 7,
-            owner: subcompositorOwner)
-        let hasSubcompositorResource =
-            unsafe createdSubcompositorResource != nil
-        try #require(hasSubcompositorResource)
-        let subcompositorResource = unsafe createdSubcompositorResource!
-        let subcompositorVtable = unsafe WlSubcompositorServer.descriptor
-            .nativeRequestVtable!
-            .assumingMemoryBound(
-                to: swift_wayland_wl_subcompositor_requests.self
-            ).pointee
-        unsafe subcompositorVtable.get_subsurface!(
-            client, subcompositorResource, 8,
-            childSurface, parentSurface)
-        #expect(subcompositorOwner.receivedExpectedObjects)
+        #expect(child.attachedBufferWasNil == [true, false])
+        #expect(child.attachedExpectedBufferOwner)
+        #expect(subcompositor.receivedExpectedObjects)
     }
 
-    @Test
-    func generatedServerTrampolineIsolatesNewIDAndDestructorRequests()
-        throws
-    {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
-        var sockets: [Int32] = [0, 0]
-        let socketResult = unsafe socketpair(
-            AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets)
-        try #require(socketResult == 0, "socketpair")
-        defer { _ = close(sockets[1]) }
-
-        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        let hasClient = unsafe createdClient != nil
-        try #require(hasClient, "wl_client_create")
-        let client = unsafe createdClient!
+    @Test func generatedServerTrampolineIsolatesNewIDAndDestructorRequests() throws {
+        let display = try #require(WaylandDisplay())
+        let (peer, client) = try connect(display)
+        defer { peer.destroy() }
         let tracker = DispatchTracker()
-        let requestTable = unsafe WlCompositorServer.descriptor
-            .nativeRequestVtable!
-            .assumingMemoryBound(
-                to: swift_wayland_wl_compositor_requests.self
-            ).pointee
-        let createSurfaceEntry = unsafe requestTable.create_surface
-        let hasCreateSurface = unsafe createSurfaceEntry != nil
-        try #require(
-            hasCreateSurface,
-            "generated create_surface trampoline")
-        let createSurface = unsafe createSurfaceEntry!
-        let releaseEntry = unsafe requestTable.release
-        let hasRelease = unsafe releaseEntry != nil
-        try #require(hasRelease, "generated release trampoline")
-        let release = unsafe releaseEntry!
-
-        var defaultOwner: DefaultReleaseCompositor? =
-            DefaultReleaseCompositor(tracker: tracker)
-        let createdDefaultResource = unsafe WaylandResource.create(
-            client: client,
-            interface: WlCompositorServer.self,
-            version: 6,
-            id: 2,
-            owner: defaultOwner!)
-        let hasDefaultResource = unsafe createdDefaultResource != nil
-        try #require(
-            hasDefaultResource,
-            "default compositor resource")
-        let defaultResource = unsafe createdDefaultResource!
-        defaultOwner = nil
-
-        unsafe createSurface(client, defaultResource, 3)
+        let version = WlCompositorServer.maximumVersion
+        let first = display.withNewID(
+            on: client, id: 2, interface: WlCompositorServer.self, version: version
+        ) {
+            $0.create { _ in DefaultReleaseCompositor(tracker: tracker) }.map { _ in true }
+        }
+        try #require(first == true)
+        var create = WireBuilder()
+        create.message(object: 2, opcode: 0) { $0.newId(3) }
+        try #require(peer.send(create))
+        peer.pump(1)
         #expect(tracker.createCount == 1)
-        #expect(tracker.createdVersion == 6)
-
-        unsafe release(client, defaultResource)
-        #expect(tracker.defaultOwnerDeinitCount == 1)
-
-        var overrideOwner: OverrideReleaseCompositor? =
-            OverrideReleaseCompositor(tracker: tracker)
-        let createdOverrideResource = unsafe WaylandResource.create(
-            client: client,
-            interface: WlCompositorServer.self,
-            version: 6,
-            id: 4,
-            owner: overrideOwner!)
-        let hasOverrideResource = unsafe createdOverrideResource != nil
-        try #require(
-            hasOverrideResource,
-            "override compositor resource")
-        let overrideResource = unsafe createdOverrideResource!
-        overrideOwner = nil
-
-        unsafe release(client, overrideResource)
-        #expect(tracker.overrideReleaseCount == 1)
-        #expect(tracker.overrideOwnerDeinitCount == 1)
-
-        let bufferRequestTable = unsafe WlBufferServer.descriptor
-            .nativeRequestVtable!
-            .assumingMemoryBound(
-                to: swift_wayland_wl_buffer_requests.self
-            ).pointee
-        let destroyBufferEntry = unsafe bufferRequestTable.destroy
-        let hasDestroyBuffer = unsafe destroyBufferEntry != nil
-        try #require(hasDestroyBuffer, "generated destroy-only trampoline")
-        let destroyBuffer = unsafe destroyBufferEntry!
-
-        var fallbackOwner: DestroyOnlyFallbackOwner? =
-            DestroyOnlyFallbackOwner(tracker: tracker)
-        let createdFallbackResource = unsafe WaylandResource.create(
-            client: client,
-            interface: WlBufferServer.self,
-            version: WlBufferServer.maximumVersion,
-            id: 5,
-            owner: fallbackOwner!,
-            handler: nil)
-        let hasFallbackResource = unsafe createdFallbackResource != nil
-        try #require(hasFallbackResource, "destroy-only fallback resource")
-        let fallbackResource = unsafe createdFallbackResource!
-        let fallbackHandle = try #require(
-            unsafe WaylandResourceHandle<WlBufferServer>(fallbackResource))
-        fallbackOwner = nil
-
-        unsafe destroyBuffer(client, fallbackResource)
+        #expect(tracker.createdVersion == min(version, WlSurfaceServer.maximumVersion))
+        let second = display.withNewID(
+            on: client, id: 4, interface: WlCompositorServer.self, version: version
+        ) {
+            $0.create { _ in OverrideReleaseCompositor(tracker: tracker) }.map { _ in true }
+        }
+        try #require(second == true)
+        var fallback: WaylandResourceHandle<WlBufferServer>?
+        let buffer = display.withNewID(
+            on: client, id: 5, interface: WlBufferServer.self, version: 1
+        ) {
+            $0.create { handle in
+                fallback = handle
+                return DestroyOnlyFallbackOwner(tracker: tracker)
+            }.map { _ in true }
+        }
+        try #require(buffer == true)
+        let override = display.withNewID(
+            on: client, id: 6, interface: WlBufferServer.self, version: 1
+        ) {
+            $0.create { _ in DestroyOnlyOverrideOwner(tracker: tracker) }.map { _ in true }
+        }
+        try #require(override == true)
+        var destroy = WireBuilder()
+        // wl_compositor.release first exists at v7. The pinned lane always runs it.
+        if version >= 7 {
+            destroy.message(object: 2, opcode: 2) { _ in }
+            destroy.message(object: 4, opcode: 2) { _ in }
+        }
+        for id: UInt32 in [5, 6] {
+            destroy.message(object: id, opcode: 0) { _ in }
+        }
+        try #require(peer.send(destroy))
+        peer.pump(1)
+        if version >= 7 {
+            #expect(tracker.defaultOwnerDeinitCount == 1)
+            #expect(tracker.overrideReleaseCount == 1)
+            #expect(tracker.overrideOwnerDeinitCount == 1)
+        }
         #expect(tracker.destroyOnlyFallbackDeinitCount == 1)
-        #expect(!fallbackHandle.sendRelease())
-
-        var destroyOverrideOwner: DestroyOnlyOverrideOwner? =
-            DestroyOnlyOverrideOwner(tracker: tracker)
-        let createdDestroyOverrideResource = unsafe WaylandResource.create(
-            client: client,
-            interface: WlBufferServer.self,
-            version: WlBufferServer.maximumVersion,
-            id: 6,
-            owner: destroyOverrideOwner!)
-        let hasDestroyOverrideResource =
-            unsafe createdDestroyOverrideResource != nil
-        try #require(
-            hasDestroyOverrideResource,
-            "destroy-only override resource")
-        let destroyOverrideResource = unsafe createdDestroyOverrideResource!
-        destroyOverrideOwner = nil
-
-        unsafe destroyBuffer(client, destroyOverrideResource)
+        #expect(fallback?.sendRelease() == false)
         #expect(tracker.destroyOnlyOverrideCount == 1)
         #expect(tracker.destroyOnlyOverrideDeinitCount == 1)
     }

@@ -8,31 +8,10 @@ package import WaylandServerC
 
 @MainActor
 package enum WaylandResource {
-    /// Create a resource and bind an owner that conforms to the generated
-    /// request contract. Conformance is resolved once before native allocation;
-    /// a non-conforming owner fails creation rather than silently dropping every
-    /// request for the resource's lifetime.
-    package static func create<Interface: WaylandServerInterface>(
-        client: OpaquePointer,
-        interface _: Interface.Type,
-        version: Int32,
-        id: UInt32,
-        owner: AnyObject
-    ) -> UnsafeMutablePointer<wl_resource>? {
-        guard let handler = owner as? Interface.Requests else { return nil }
-        let resource = unsafe wl_resource_create(
-            client, Interface.descriptor.nativeInterface, version, id)
-        return unsafe installCreatedResource(
-            resource,
-            interface: Interface.self,
-            owner: owner,
-            handler: handler)
-    }
-
     /// Create, construct, install, and publish a typed resource owner as one
     /// transaction. Generated `WlNewId` factories supply the interface and
     /// request vtable so policy code cannot mismatch either value.
-    package static func create<
+    static func create<
         Interface: WaylandServerInterface, Owner: AnyObject
     >(
         client: OpaquePointer,
@@ -86,10 +65,8 @@ package enum WaylandResource {
             publish: publish)
     }
 
-    /// Complete owner installation for a native allocation result. Tests pass
-    /// `nil` to cover allocation failure without replacing the allocator used by
-    /// production creation paths.
-    static func installCreatedResource<
+    /// Finish both client-created and server-created resources in the same order.
+    private static func installCreatedResource<
         Interface: WaylandServerInterface, Owner: AnyObject
     >(
         _ resource: UnsafeMutablePointer<wl_resource>?,
@@ -124,21 +101,6 @@ package enum WaylandResource {
         return handle.isLive ? owner : nil
     }
 
-    static func installCreatedResource<Interface: WaylandServerInterface>(
-        _ resource: UnsafeMutablePointer<wl_resource>?,
-        interface _: Interface.Type,
-        owner: AnyObject,
-        handler: Interface.Requests
-    ) -> UnsafeMutablePointer<wl_resource>? {
-        guard let resource = unsafe resource else { return nil }
-        let box = WaylandDispatchBox<Interface>(owner: owner, handler: handler)
-        let retained = unsafe Unmanaged.passRetained(box).toOpaque()
-        unsafe wl_resource_set_implementation(
-            resource, Interface.descriptor.nativeRequestVtable, retained,
-            swiftWaylandResourceDestroy)
-        return unsafe resource
-    }
-
     /// Complete a server-created child transaction from the native allocation
     /// result. A missing allocation reports no-memory on the still-live parent;
     /// later owner or publication failures destroy the allocated child.
@@ -167,33 +129,9 @@ package enum WaylandResource {
             })
     }
 
-    /// Explicit binding seam for destroy-only resources whose owner may choose
-    /// not to override the generated fallback handler.
-    package static func create<
-        Interface: WaylandServerInterface, Owner: AnyObject
-    >(
-        client: OpaquePointer,
-        interface _: Interface.Type,
-        version: Int32,
-        id: UInt32,
-        owner: Owner,
-        handler: Interface.Requests?
-    ) -> UnsafeMutablePointer<wl_resource>? {
-        guard
-            let resource = unsafe wl_resource_create(
-                client, Interface.descriptor.nativeInterface, version, id)
-        else { return nil }
-        let box = WaylandDispatchBox<Interface>(owner: owner, handler: handler)
-        let retained = unsafe Unmanaged.passRetained(box).toOpaque()
-        unsafe wl_resource_set_implementation(
-            resource, Interface.descriptor.nativeRequestVtable, retained,
-            swiftWaylandResourceDestroy)
-        return unsafe resource
-    }
-
     /// Borrow the Swift owner bound to a resource created by this runtime.
     /// Foreign resources return nil without interpreting their user data.
-    package static func owner<
+    static func owner<
         Interface: WaylandServerInterface, Owner: AnyObject
     >(
         of resource: UnsafeMutablePointer<wl_resource>,

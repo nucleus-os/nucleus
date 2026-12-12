@@ -188,13 +188,17 @@ consumer would accept a prefix or uninterpreted bytes.
 
 ## Phase 3 — Close the typed boundary and define resource lifetime
 
-Keep libwayland underneath while migrating every consumer. Replace pointer
-access in `WaylandDisplay`, `WlNewId`, `WaylandRequest`, borrowed objects,
-handles and global filters. Make socket adoption consume an owned descriptor
-on every outcome. Replace both direct destroys in `SyntheticInput.swift` with
-typed destruction. Migrate test creation and teardown, including loopback
-and integration tests. Delete `NucleusCompositorWaylandCTests` and its
-Collider declaration once its sole C import check is obsolete.
+The compositor, loopback fixtures and ownership tests use typed server
+operations. Only the runtime and generated dispatch import `WaylandServerC`
+in Swift. The independent C echo peer links libwayland for interoperability.
+The obsolete import-only suite is gone. Synthetic input and generated
+destructors call `request.destroy()`. Socket adoption consumes the descriptor
+on every outcome. The lifecycle suite covers display teardown with a live
+managed client, destruction at every installation callback and stale handles
+across ID reuse. The dispatch tests send actual requests over socketpairs.
+
+Keep libwayland underneath until the Phase 6 switch. Complete the typed
+resource lifetime model before attaching the Swift transport.
 
 Define the following behavior in executable lifecycle tests.
 

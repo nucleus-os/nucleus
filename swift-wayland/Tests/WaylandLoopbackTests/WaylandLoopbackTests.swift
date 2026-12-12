@@ -13,7 +13,6 @@ import WaylandClientC
 import WaylandClientDispatch
 import WaylandProtocolTypes
 @testable import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 // SOCK_NONBLOCK: reads never block, so the pump can advance both peers without deadlocking.
@@ -509,7 +508,7 @@ private func drainWaylandMessages(
                 0,
                 &ordinarySockets) == 0)
         try #require(
-            unsafe server.createClient(fd: WaylandOwnedFileDescriptor(ordinarySockets[0])) != nil)
+            server.adoptClient(fd: WaylandOwnedFileDescriptor(ordinarySockets[0])) != nil)
         let ordinary = try #require(
             WaylandConnection(fd: ordinarySockets[1]))
         let ordinaryRegistry = try #require(
@@ -595,8 +594,8 @@ private func drainWaylandMessages(
         let socketResult = unsafe socketpair(
             AF_UNIX, Int32(SOCK_STREAM.rawValue) | sockNonblock, 0, &sv)
         try #require(socketResult == 0, "socketpair")
-        let createdClient = unsafe server.createClient(fd: WaylandOwnedFileDescriptor(sv[0]))
-        let didCreateClient = unsafe createdClient != nil
+        let createdClient = server.adoptClient(fd: WaylandOwnedFileDescriptor(sv[0]))
+        let didCreateClient = createdClient != nil
         try #require(didCreateClient, "createClient")  // server adopts sv[0]
         // client owns sv[1]
         let client = try #require(WaylandConnection(fd: sv[1]), "connect_to_fd")
@@ -681,10 +680,10 @@ private func drainWaylandMessages(
                 0,
                 &sockets)
             try #require(socketResult == 0, "socketpair")
-            let serverClient = unsafe server.createClient(
+            let serverClient = server.adoptClient(
                 fd: WaylandOwnedFileDescriptor(sockets[0]))
             try #require(
-                unsafe serverClient != nil,
+                serverClient != nil,
                 "wl_client_create")
             let connection = try #require(
                 WaylandConnection(fd: sockets[1]),
@@ -763,7 +762,7 @@ private func drainWaylandMessages(
                 0,
                 &sockets) == 0)
         try #require(
-            unsafe server.createClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
+            server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
             "wl_client_create")
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
@@ -821,7 +820,7 @@ private func drainWaylandMessages(
                 0,
                 &sockets) == 0)
         try #require(
-            unsafe server.createClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
+            server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
             "wl_client_create")
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
@@ -972,7 +971,7 @@ private func drainWaylandMessages(
         try #require(observer >= 0)
         defer { _ = close(observer) }
         try #require(
-            unsafe server.createClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
+            server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
             "wl_client_create")
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
@@ -1173,7 +1172,7 @@ private func drainWaylandMessages(
                 0,
                 &sockets) == 0)
         try #require(
-            unsafe server.createClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
+            server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
             "wl_client_create")
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
@@ -1220,11 +1219,11 @@ private func drainWaylandMessages(
                 0,
                 &sockets) == 0)
         let createdServerClient =
-            unsafe server.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
+            server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(
-            unsafe createdServerClient != nil,
+            createdServerClient != nil,
             "wl_client_create")
-        let serverClient = unsafe createdServerClient!
+        let serverClient = createdServerClient!
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
             "connect_to_fd")
@@ -1280,14 +1279,10 @@ private func drainWaylandMessages(
             server.dispatch()
             server.flushClients()
         }
-        let argbNative =
-            unsafe wl_client_get_object(serverClient, argbID)
-        let xrgbNative =
-            unsafe wl_client_get_object(serverClient, xrgbID)
         let argbReference = try #require(
-            unsafe WaylandResourceReference<WlBufferServer>(argbNative))
+            server.reference(on: serverClient, id: argbID, interface: WlBufferServer.self))
         let xrgbReference = try #require(
-            unsafe WaylandResourceReference<WlBufferServer>(xrgbNative))
+            server.reference(on: serverClient, id: xrgbID, interface: WlBufferServer.self))
 
         #expect(
             argbReference.shmMetadata

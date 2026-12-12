@@ -1,270 +1,134 @@
 import Glibc
 import Testing
-import WaylandServerC
+import WaylandServerDispatch
 
 @testable import WaylandServer
-
-private enum TestCallbackServer: WaylandServerInterface {
-    typealias Requests = AnyObject
-
-    nonisolated(unsafe) static let nativeRequestVtable: UnsafeRawPointer = {
-        let storage = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
-        unsafe storage.initialize(to: 0)
-        return UnsafeRawPointer(storage)
-    }()
-    nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
-        nativeInterface: swift_wayland_iface_wl_callback(),
-        nativeRequestVtable: nativeRequestVtable)
-    nonisolated static let maximumVersion: Int32 = 1
-}
-
-private protocol TestRequestHandler: AnyObject {}
-
-private enum TestDispatchingCallbackServer: WaylandServerInterface {
-    typealias Requests = any TestRequestHandler
-
-    nonisolated(unsafe) static let nativeRequestVtable: UnsafeRawPointer = {
-        let storage = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
-        unsafe storage.initialize(to: 0)
-        return UnsafeRawPointer(storage)
-    }()
-    nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
-        nativeInterface: swift_wayland_iface_wl_callback(),
-        nativeRequestVtable: nativeRequestVtable)
-    nonisolated static let maximumVersion: Int32 = 1
-}
-
-private enum TestSurfaceServer: WaylandServerInterface {
-    typealias Requests = AnyObject
-
-    nonisolated(unsafe) static let nativeRequestVtable: UnsafeRawPointer = {
-        let storage = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
-        unsafe storage.initialize(to: 0)
-        return UnsafeRawPointer(storage)
-    }()
-    nonisolated static let descriptor = unsafe WaylandServerInterfaceDescriptor(
-        nativeInterface: swift_wayland_iface_wl_surface(),
-        nativeRequestVtable: nativeRequestVtable)
-    nonisolated static let maximumVersion: Int32 = 1
-}
 
 @MainActor
 @Suite
 struct WaylandResourceOwnershipTests {
     private final class Owner {}
     private final class ChildOwner {
-        let resource: WaylandResourceHandle<TestCallbackServer>
-
-        init(resource: WaylandResourceHandle<TestCallbackServer>) {
-            self.resource = resource
-        }
-    }
-    private final class TypedOwner {
-        let resource: WaylandResourceHandle<TestCallbackServer>
-
-        init(resource: WaylandResourceHandle<TestCallbackServer>) {
+        let resource: WaylandResourceHandle<WlCallbackServer>
+        init(resource: WaylandResourceHandle<WlCallbackServer>) {
             self.resource = resource
         }
     }
 
-    @Test
-    func nonconformingOwnerFailsBeforeNativeAllocation() {
-        let resourceWasCreated =
-            unsafe WaylandResource.create(
-                client: OpaquePointer(bitPattern: 1)!,
-                interface: TestDispatchingCallbackServer.self,
-                version: 1,
-                id: 1,
-                owner: Owner()) != nil
+    @MainActor private final class Fixture {
+        let display: WaylandDisplay
+        let client: WaylandClientID
+        let peer: Int32
 
-        #expect(!resourceWasCreated)
+        init() throws {
+            let display = try #require(WaylandDisplay())
+            var sockets: [Int32] = [-1, -1]
+            try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0)
+            guard let identity = display.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
+            else {
+                close(sockets[1])
+                throw Failure.adoption
+            }
+            self.display = display
+            client = identity
+            peer = sockets[1]
+        }
+
+        enum Failure: Error { case adoption }
+
+        deinit { close(peer) }
+
+        func callback(_ id: UInt32 = 2) throws -> WaylandResourceReference<WlCallbackServer> {
+            let created = display.withNewID(
+                on: client, id: id,
+                interface: WlCallbackServer.self, version: 1
+            ) { $0.createBare() }
+            return try #require(created)
+        }
+
+        func create(
+            _ id: UInt32 = 2, owner: (WaylandResourceHandle<WlCallbackServer>) -> ChildOwner?,
+            installed: (ChildOwner) -> Void = { _ in }
+        ) -> ChildOwner? {
+            display.withNewID(on: client, id: id, interface: WlCallbackServer.self, version: 1) {
+                $0.create(owner: owner, installed: installed)
+            }
+        }
     }
 
-    @Test
-    func ownerRecoveryRequiresExactInterfaceAndImplementationIdentity() throws {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
-        var sockets: [Int32] = [0, 0]
-        try #require(
-            unsafe socketpair(
-                AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
-            "socketpair")
-        defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        try #require(unsafe createdClient != nil, "wl_client_create")
-        let client = unsafe createdClient!
-
-        let owner = Owner()
-        let createdOwnedResource = unsafe WaylandResource.create(
-            client: client,
-            interface: TestCallbackServer.self,
-            version: 1,
-            id: 2,
-            owner: owner)
-        try #require(
-            unsafe createdOwnedResource != nil,
-            "WaylandResource.create")
-        let ownedResource = unsafe createdOwnedResource!
-        let ownedObject = unsafe WaylandBorrowedObject<TestCallbackServer>(
-            ownedResource)
-        #expect(ownedObject.owner(as: Owner.self) === owner)
-
-        let wrongInterfaceObject = unsafe WaylandBorrowedObject<TestSurfaceServer>(
-            ownedResource)
-        #expect(wrongInterfaceObject.owner(as: Owner.self) == nil)
-
-        let createdForeignResource = unsafe wl_resource_create(
-            client,
-            TestCallbackServer.descriptor.nativeInterface,
-            1,
-            3)
-        try #require(
-            unsafe createdForeignResource != nil,
-            "wl_resource_create")
-        let foreignResource = unsafe createdForeignResource!
-        unsafe wl_resource_set_user_data(
-            foreignResource,
-            UnsafeMutableRawPointer(bitPattern: 1))
-        let foreignObject = unsafe WaylandBorrowedObject<TestCallbackServer>(
-            foreignResource)
-        #expect(foreignObject.owner(as: Owner.self) == nil)
-
-        unsafe wl_resource_destroy(foreignResource)
-        unsafe wl_resource_destroy(ownedResource)
+    @Test func ownerRecoveryRequiresExactInterfaceAndImplementationIdentity() throws {
+        let fixture = try Fixture()
+        let owner = try #require(fixture.create { ChildOwner(resource: $0) })
+        #expect(owner.resource.owner(as: ChildOwner.self) === owner)
+        #expect(owner.resource.owner(as: Owner.self) == nil)
+        let wrong = fixture.display.reference(
+            on: fixture.client, id: 2, interface: WlSurfaceServer.self)
+        #expect(wrong == nil)
+        let bare = try fixture.callback(3)
+        #expect(bare.handle.owner(as: AnyObject.self) == nil)
     }
 
-    @Test
-    func failedNativeCreationDoesNotConsumeTheSwiftOwner() throws {
-        var owner: Owner? = Owner()
-        weak let observedOwner = owner
-
-        let resourceWasCreated =
-            unsafe WaylandResource.installCreatedResource(
-                nil,
-                interface: TestCallbackServer.self,
-                owner: owner!,
-                handler: owner!) != nil
-
-        #expect(!resourceWasCreated)
-        #expect(observedOwner === owner)
-        owner = nil
-        #expect(observedOwner == nil)
-    }
-
-    @Test
-    func typedNativeFailureDoesNotConstructOrInstallOwner() {
+    @Test func failedCreationPreservesOwnerAndDoesNotInstall() throws {
+        let fixture = try Fixture()
+        let live = try fixture.callback()
+        let owner = ChildOwner(resource: live.handle)
         var constructed = false
         var installed = false
-
-        let owner: TypedOwner? = unsafe WaylandResource.installCreatedResource(
-            nil,
-            owner: { handle in
+        let conflict = fixture.create(
+            owner: { _ in
                 constructed = true
-                return TypedOwner(resource: handle)
-            },
-            handler: { $0 },
-            installed: { _ in installed = true })
-
-        #expect(owner == nil)
-        #expect(!constructed)
-        #expect(!installed)
+                return owner
+            }, installed: { _ in installed = true })
+        #expect(conflict == nil)
+        #expect(!constructed && !installed)
+        #expect(owner.resource.isLive)
+        fixture.display.destroyClients()
+        let afterDisconnect = fixture.create(
+            owner: { _ in
+                constructed = true
+                return owner
+            }, installed: { _ in installed = true })
+        #expect(afterDisconnect == nil)
+        #expect(!constructed && !installed)
     }
 
-    @Test
-    func typedOwnerFailureDestroysNativeResourceWithoutInstalling() throws {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
-        var sockets: [Int32] = [0, 0]
-        try #require(
-            unsafe socketpair(
-                AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
-            "socketpair")
-        defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        try #require(unsafe createdClient != nil, "wl_client_create")
-        let client = unsafe createdClient!
-        var observedHandle: WaylandResourceHandle<TestCallbackServer>?
+    @Test func rejectedOwnerLeavesNoLiveHandle() throws {
+        let fixture = try Fixture()
+        var observed: WaylandResourceHandle<WlCallbackServer>?
         var installed = false
-
-        let owner: TypedOwner? = unsafe WaylandResource.create(
-            client: client,
-            interface: TestCallbackServer.self,
-            version: 1,
-            id: 2,
-            owner: { handle in
-                observedHandle = handle
+        let owner = fixture.create(
+            owner: {
+                observed = $0
                 return nil
-            },
-            handler: { $0 },
-            installed: { _ in installed = true })
-
+            }, installed: { _ in installed = true })
         #expect(owner == nil)
         #expect(!installed)
-        #expect(unsafe observedHandle?.resource == nil)
+        #expect(observed?.isLive == false)
     }
 
-    @Test
-    func nativeDestructionClearsTypedHandleAndReleasesOwner() throws {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
-        var sockets: [Int32] = [0, 0]
-        try #require(
-            unsafe socketpair(
-                AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
-            "socketpair")
-        defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        try #require(unsafe createdClient != nil, "wl_client_create")
-        let client = unsafe createdClient!
-        var installed = false
-        var handle: WaylandResourceHandle<TestCallbackServer>?
-        var owner: TypedOwner? = unsafe WaylandResource.create(
-            client: client,
-            interface: TestCallbackServer.self,
-            version: 1,
-            id: 2,
-            owner: { resource in
-                handle = resource
-                return TypedOwner(resource: resource)
-            },
-            handler: { $0 },
-            installed: { _ in installed = true })
-        weak let observedOwner = owner
-        let createdResource = unsafe handle?.resource
-        try #require(unsafe createdResource != nil, "wl_resource_create")
-        let resource = unsafe createdResource!
-
-        #expect(installed)
+    @Test func oldHandleStaysDeadWhenIDIsReused() throws {
+        let fixture = try Fixture()
+        var owner = fixture.create { ChildOwner(resource: $0) }
+        weak let observed = owner
+        let old = try #require(owner?.resource)
         owner = nil
-        #expect(observedOwner != nil)
-
-        unsafe wl_resource_destroy(resource)
-
-        #expect(unsafe handle?.resource == nil)
-        #expect(observedOwner == nil)
+        #expect(observed != nil)
+        #expect(old.destroy())
+        #expect(observed == nil)
+        let replacement = try fixture.callback()
+        #expect(!old.isLive)
+        #expect(!old.destroy())
+        #expect(!old.sendDone(callback_data: 1))
+        #expect(replacement.isLive)
     }
 
-    @Test
-    func typedReferenceDestructionIsIdempotent() throws {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
-        var sockets: [Int32] = [0, 0]
-        try #require(
-            unsafe socketpair(
-                AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
-            "socketpair")
-        defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        try #require(unsafe createdClient != nil, "wl_client_create")
-        let client = unsafe createdClient!
-        let createdResource = unsafe wl_resource_create(
-            client, TestCallbackServer.descriptor.nativeInterface, 1, 2)
-        try #require(unsafe createdResource != nil, "wl_resource_create")
-        let resource = unsafe createdResource!
-        let reference = try #require(
-            unsafe WaylandResourceReference<TestCallbackServer>(resource),
-            "WaylandResourceReference")
-
+    @Test func typedReferenceDestructionIsIdempotent() throws {
+        let fixture = try Fixture()
+        let reference = try fixture.callback()
         #expect(reference.isLive)
         #expect(reference.version == 1)
         #expect(reference.objectID == 2)
-        #expect(reference.clientID != nil)
+        #expect(reference.clientID == fixture.client)
         #expect(reference.destroy())
         #expect(!reference.destroy())
         #expect(!reference.isLive)
@@ -273,39 +137,21 @@ struct WaylandResourceOwnershipTests {
         #expect(reference.clientID == nil)
     }
 
-    @Test
-    func semanticOwnerSurvivesWireDestructionUntilReferenceRelease() throws {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
-        var sockets: [Int32] = [0, 0]
-        try #require(
-            unsafe socketpair(
-                AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
-            "socketpair")
-        defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        try #require(unsafe createdClient != nil, "wl_client_create")
-        let client = unsafe createdClient!
-        let createdResource = unsafe wl_resource_create(
-            client, TestCallbackServer.descriptor.nativeInterface, 1, 2)
-        try #require(unsafe createdResource != nil, "wl_resource_create")
-        let resource = unsafe createdResource!
+    @Test func semanticOwnerSurvivesWireDestructionUntilReferenceRelease() throws {
+        let fixture = try Fixture()
+        _ = try fixture.callback()
         var owner: Owner? = Owner()
         weak let observedOwner = owner
-        var reference: WaylandResourceReference<TestCallbackServer>? =
-            unsafe WaylandResourceReference(
-                resource, retaining: owner)
-        try #require(reference != nil, "WaylandResourceReference")
-
+        var reference = fixture.display.reference(
+            on: fixture.client, id: 2,
+            interface: WlCallbackServer.self, retaining: owner)
+        try #require(reference != nil)
         owner = nil
         #expect(observedOwner != nil)
-        #expect(
-            reference?.retainedSemanticOwner(as: Owner.self)
-                === observedOwner)
-
-        unsafe wl_client_destroy(client)
+        #expect(reference?.retainedSemanticOwner(as: Owner.self) === observedOwner)
+        fixture.display.destroyClients()
         #expect(reference?.isLive == false)
         #expect(observedOwner != nil)
-
         reference = nil
         #expect(observedOwner == nil)
     }
@@ -335,27 +181,13 @@ struct WaylandResourceOwnershipTests {
 
     @Test
     func parentScopedChildCreationIsTransactional() throws {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
-        var sockets: [Int32] = [0, 0]
-        try #require(
-            unsafe socketpair(
-                AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
-            "socketpair")
-        defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        try #require(unsafe createdClient != nil, "wl_client_create")
-        let client = unsafe createdClient!
-        let createdParent = unsafe wl_resource_create(
-            client, TestCallbackServer.descriptor.nativeInterface, 1, 2)
-        try #require(unsafe createdParent != nil, "wl_resource_create")
-        let parent = try #require(
-            unsafe WaylandResourceHandle<TestCallbackServer>(
-                createdParent))
-
+        let fixture = try Fixture()
+        defer { fixture.display.destroyClients() }
+        let parent = try fixture.callback().handle
         var order: [String] = []
         let child: ChildOwner? = WaylandResource.createChild(
             parent: parent,
-            interface: TestCallbackServer.self,
+            interface: WlCallbackServer.self,
             version: 99,
             owner: {
                 order.append("owner")
@@ -375,11 +207,11 @@ struct WaylandResourceOwnershipTests {
         #expect(liveChild.resource.objectID != nil)
         #expect(liveChild.resource.destroy())
 
-        var ownerFailureHandle: WaylandResourceHandle<TestCallbackServer>?
+        var ownerFailureHandle: WaylandResourceHandle<WlCallbackServer>?
         let ownerFailure: ChildOwner? =
             WaylandResource.createChild(
                 parent: parent,
-                interface: TestCallbackServer.self,
+                interface: WlCallbackServer.self,
                 version: 1,
                 owner: {
                     ownerFailureHandle = $0
@@ -396,13 +228,13 @@ struct WaylandResourceOwnershipTests {
         #expect(ownerFailure == nil)
         #expect(ownerFailureHandle?.isLive == false)
 
-        var publicationFailureHandle: WaylandResourceHandle<TestCallbackServer>?
+        var publicationFailureHandle: WaylandResourceHandle<WlCallbackServer>?
         weak var publicationFailureOwner: ChildOwner?
         var publicationFailureInstalled = false
         let publicationFailure: ChildOwner? =
             WaylandResource.createChild(
                 parent: parent,
-                interface: TestCallbackServer.self,
+                interface: WlCallbackServer.self,
                 version: 1,
                 owner: {
                     publicationFailureHandle = $0
@@ -425,7 +257,7 @@ struct WaylandResourceOwnershipTests {
             var visited: [Stage] = []
             let destroyed: ChildOwner? = WaylandResource.createChild(
                 parent: parent,
-                interface: TestCallbackServer.self,
+                interface: WlCallbackServer.self,
                 version: 1,
                 owner: { handle in
                     visited.append(.construct)
@@ -455,7 +287,7 @@ struct WaylandResourceOwnershipTests {
             unsafe WaylandResource.installCreatedChild(
                 nil,
                 parent: parent,
-                interface: TestCallbackServer.self,
+                interface: WlCallbackServer.self,
                 owner: {
                     allocationConstructedOwner = true
                     return ChildOwner(resource: $0)
@@ -470,7 +302,7 @@ struct WaylandResourceOwnershipTests {
         let afterParentDestruction: ChildOwner? =
             WaylandResource.createChild(
                 parent: parent,
-                interface: TestCallbackServer.self,
+                interface: WlCallbackServer.self,
                 version: 1,
                 owner: { ChildOwner(resource: $0) },
                 handler: { $0 },

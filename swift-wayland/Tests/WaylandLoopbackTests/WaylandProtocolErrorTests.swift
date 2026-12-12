@@ -1,7 +1,6 @@
 import Glibc
 import Testing
 import WaylandProtocolTypes
-import WaylandServerC
 import WaylandServerDispatch
 
 @testable import WaylandServer
@@ -25,7 +24,6 @@ private func littleEndianUInt32(
 }
 
 @MainActor
-@unsafe
 private func captureProtocolError<
     Interface: WaylandServerInterface
 >(
@@ -44,24 +42,13 @@ private func captureProtocolError<
         "socketpair")
     defer { _ = close(sockets[1]) }
 
-    let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-    try #require(unsafe createdClient != nil, "wl_client_create")
-    let client = unsafe createdClient!
-    let createdResource = unsafe wl_resource_create(
-        client,
-        Interface.descriptor.nativeInterface,
-        Interface.maximumVersion,
-        objectID)
-    try #require(
-        unsafe createdResource != nil,
-        "wl_resource_create")
-    let nativeResource = unsafe createdResource!
-    let createdHandle =
-        unsafe WaylandResourceHandle<Interface>(nativeResource)
-    try #require(
-        createdHandle != nil,
-        "WaylandResourceHandle")
-    let handle = createdHandle!
+    let adopted = display.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
+    let client = try #require(adopted)
+    let reference = display.withNewID(
+        on: client, id: objectID, interface: interface,
+        version: Interface.maximumVersion
+    ) { $0._createBare() }
+    let handle = try #require(reference?.handle)
 
     let didPost = post(handle)
     #expect(didPost)
@@ -103,23 +90,13 @@ struct WaylandProtocolErrorTests {
                 &sockets) == 0,
             "socketpair")
         defer { _ = close(sockets[1]) }
-        let createdClient =
-            unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        try #require(
-            unsafe createdClient != nil,
-            "wl_client_create")
-        let client = unsafe createdClient!
-        let createdParent = unsafe wl_resource_create(
-            client,
-            WlCallbackServer.descriptor.nativeInterface,
-            1,
-            2)
-        try #require(
-            unsafe createdParent != nil,
-            "wl_resource_create")
-        let parent = try #require(
-            unsafe WaylandResourceHandle<WlCallbackServer>(
-                createdParent))
+        let adopted = display.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
+        let client = try #require(adopted)
+        let reference = display.withNewID(
+            on: client, id: 2, interface: WlCallbackServer.self,
+            version: 1
+        ) { $0.createBare() }
+        let parent = try #require(reference?.handle)
 
         let child: NoMemoryChildOwner? =
             unsafe WaylandResource.installCreatedChild(
@@ -151,7 +128,7 @@ struct WaylandProtocolErrorTests {
 
     @Test
     func sameInterfaceErrorCarriesResourceIDAndCode() throws {
-        let posted = try unsafe captureProtocolError(
+        let posted = try captureProtocolError(
             interface: WlSurfaceServer.self,
             objectID: 2
         ) {
@@ -171,7 +148,7 @@ struct WaylandProtocolErrorTests {
     func decorationManagerExceptionCarriesDecorationErrorCode()
         throws
     {
-        let posted = try unsafe captureProtocolError(
+        let posted = try captureProtocolError(
             interface: ZxdgDecorationManagerV1Server.self,
             objectID: 2
         ) {
@@ -191,7 +168,7 @@ struct WaylandProtocolErrorTests {
     func layerSurfaceExceptionCarriesLayerShellErrorCode()
         throws
     {
-        let posted = try unsafe captureProtocolError(
+        let posted = try captureProtocolError(
             interface: ZwlrLayerSurfaceV1Server.self,
             objectID: 2
         ) {
@@ -220,49 +197,25 @@ struct WaylandProtocolErrorTests {
                 &sockets) == 0,
             "socketpair")
         defer { _ = close(sockets[1]) }
-        let createdClient =
-            unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
-        try #require(
-            unsafe createdClient != nil,
-            "wl_client_create")
-        let client = unsafe createdClient!
-
-        let createdDecorationResource =
-            unsafe wl_resource_create(
-                client,
-                ZxdgDecorationManagerV1Server.descriptor.nativeInterface,
-                1,
-                2)
-        try #require(unsafe createdDecorationResource != nil)
-        let decorationResource =
-            unsafe createdDecorationResource!
-        let createdDecoration =
-            unsafe WaylandResourceHandle<
-                ZxdgDecorationManagerV1Server
-            >(decorationResource)
-        try #require(createdDecoration != nil)
-        let decoration = createdDecoration!
-        unsafe wl_resource_destroy(decorationResource)
+        let adopted = display.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
+        let client = try #require(adopted)
+        let createdDecoration = display.withNewID(
+            on: client, id: 2,
+            interface: ZxdgDecorationManagerV1Server.self, version: 1
+        ) { $0._createBare() }
+        let decoration = try #require(createdDecoration?.handle)
+        #expect(decoration.destroy())
         #expect(
             !decoration
                 .postToplevelDecorationAlreadyConstructedError(
                     message: "must not post"))
 
-        let createdLayerResource =
-            unsafe wl_resource_create(
-                client,
-                ZwlrLayerSurfaceV1Server.descriptor.nativeInterface,
-                1,
-                3)
-        try #require(unsafe createdLayerResource != nil)
-        let layerResource = unsafe createdLayerResource!
-        let createdLayer =
-            unsafe WaylandResourceHandle<
-                ZwlrLayerSurfaceV1Server
-            >(layerResource)
-        try #require(createdLayer != nil)
-        let layer = createdLayer!
-        unsafe wl_resource_destroy(layerResource)
+        let createdLayer = display.withNewID(
+            on: client, id: 3,
+            interface: ZwlrLayerSurfaceV1Server.self, version: 1
+        ) { $0._createBare() }
+        let layer = try #require(createdLayer?.handle)
+        #expect(layer.destroy())
         #expect(
             !layer.postLayerShellInvalidLayerError(
                 message: "must not post"))
