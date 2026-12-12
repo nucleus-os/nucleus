@@ -75,10 +75,7 @@ final class PointerCursorSurface {
     func applyCommittedImage(_ surface: WlSurface) {
         guard surface.objectId == surfaceId, surfaceId != 0 else { return }
         cancelPendingCapture()
-        if let buffer = surface.currentBuffer,
-            let shm = Self.cursorImageFromShm(buffer)
-        {
-            surface.releaseCurrentBufferImmediately()
+        if let shm = surface.committedCursorImage() {
             server.cursor.setImage(
                 pixels: shm.pixels,
                 width: shm.width,

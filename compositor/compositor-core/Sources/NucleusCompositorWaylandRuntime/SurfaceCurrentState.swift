@@ -10,6 +10,7 @@ struct SurfaceCurrentState {
     var buffer: WaylandResourceReference<WlBufferServer>?
     var bufferPixelSize = BufferPixelSize()
     var bufferUse: SurfaceBufferUse?
+    var cursorImage: (pixels: [UInt8], width: UInt32, height: UInt32)?
 
     var bufferScale: Int32 = 1
     var bufferTransform: Int32 = 0

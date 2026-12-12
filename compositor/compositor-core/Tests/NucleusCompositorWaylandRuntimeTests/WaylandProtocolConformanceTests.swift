@@ -2465,6 +2465,56 @@ struct WaylandProtocolConformanceTests {
     /// A buffer rejected before renderer ownership is immediately reusable, but its
     /// later replacement must not emit a second wl_buffer.release. This exercises the
     /// exact-once failure transition independently of any hardware import backend.
+    @Test func reapplyingCursorUsesCommittedPixelsUntilNextAttachment() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        let globals = client.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_shm", 3, globals)
+        try bind(&setup, "wl_compositor", 4, globals)
+        setup.message(object: 4, opcode: 0) { $0.newId(5) }
+        let fd = try appendShmBuffer(
+            &setup, shmId: 3, poolId: 6, bufId: 7,
+            width: 1, height: 2, stride: 8, format: 0)
+        func paint(_ byte: UInt8) throws {
+            let pixels = [UInt8](repeating: byte, count: 16)
+            let count = pixels.withUnsafeBytes { unsafe pwrite(fd.rawValue, $0.baseAddress, 16, 0) }
+            try #require(count == 16)
+        }
+        try paint(17)
+        try client.send(setup, fds: fd)
+        client.pump()
+        let target = try #require(surface(in: compositor, withWireObjectID: 5))
+        let cursor = graph.model.pointerCursorSurface
+        cursor.bind(surfaceId: target.objectId, hotspotX: 0, hotspotY: 0)
+        var attach = WireBuilder()
+        attach.message(object: 5, opcode: 1) {
+            $0.object(7)
+            $0.int(0)
+            $0.int(0)
+        }
+        attach.message(object: 5, opcode: 6) { _ in }
+        #expect(client.send(attach))
+        client.pump()
+        cursor.applyCommittedImage(target)
+        router.flushClients()
+        try #require(WireMessage.first(client.drainEvents(), object: 7, opcode: 0) != nil)
+        let original = [UInt8](repeating: 17, count: 8)
+        #expect(graph.server.cursor.pixels == original)
+        try paint(42)
+        cursor.clear()
+        cursor.bind(surfaceId: target.objectId, hotspotX: 0, hotspotY: 1)
+        #expect(cursor.reapplyCurrent(from: compositor))
+        #expect(graph.server.cursor.pixels == original)
+        #expect(graph.server.cursor.hotSpotY == 1)
+        #expect(client.send(attach))
+        client.pump()
+        cursor.applyCommittedImage(target)
+        #expect(graph.server.cursor.pixels == [UInt8](repeating: 42, count: 8))
+    }
+
     @Test func overlappingUsesReleaseTheBufferOnlyAfterBothCommitsFinish() throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()

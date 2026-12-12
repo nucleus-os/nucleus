@@ -155,7 +155,20 @@ import WaylandServerDispatch
         current.bufferUse = nil
     }
 
+    /// The client can overwrite the storage as soon as it sees release.
+    /// Rebinding a cursor changes the hotspot without attaching new pixels.
+    func committedCursorImage() -> (pixels: [UInt8], width: UInt32, height: UInt32)? {
+        if let image = current.cursorImage { return image }
+        guard current.bufferUse != nil, let buffer = current.buffer,
+            let image = PointerCursorSurface.cursorImageFromShm(buffer)
+        else { return nil }
+        current.cursorImage = image
+        releaseCurrentBufferImmediately()
+        return image
+    }
+
     private func retireCurrentBuffer() {
+        current.cursorImage = nil
         guard let use = current.bufferUse else { return }
         current.bufferUse = nil
         if let compositor, renderIosurfaceId != 0,

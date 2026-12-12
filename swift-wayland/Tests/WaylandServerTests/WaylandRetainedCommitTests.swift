@@ -14,11 +14,19 @@ extension WaylandResourceOwnershipTests {
             let callback: WaylandObjectIdentity?
             let charges: [WaylandCharge]
             let children: [Commit]
+            let read: WaylandShmRead?
+
+            @MainActor var ready: Bool {
+                (read?.isReady ?? true) && children.allSatisfy { $0.ready }
+            }
         }
 
         private var pending: WaylandObjectIdentity?
         private var callbackCharge: WaylandCharge?
+        var nextRead: WaylandShmRead?
         private var cached: [Commit] = []
+        private var waiting: [Commit] = []
+        private(set) var firstPixels: [UInt8] = []
         private let child: Surface?
         private let synchronized: Bool
         private(set) var presented: [UInt32] = []
@@ -48,6 +56,8 @@ extension WaylandResourceOwnershipTests {
             pending = nil
             callbackCharge = nil
             cached = []
+            nextRead = nil
+            waiting = []
         }
 
         private func invoke(
@@ -76,17 +86,28 @@ extension WaylandResourceOwnershipTests {
                 let state = Commit(
                     serial: key.id, callback: pending,
                     charges: [commit, feedback, bytes] + [callbackCharge].compactMap { $0 },
-                    children: child?.cached ?? [])
+                    children: child?.cached ?? [], read: nextRead)
+                nextRead = nil
                 child?.cached = []
                 pending = nil
                 callbackCharge = nil
-                if synchronized { cached.append(state) } else { present(state, to: connection) }
+                if synchronized {
+                    cached.append(state)
+                } else {
+                    waiting.append(state)
+                    latch(connection)
+                }
             default: connection.fail(.protocolError)
             }
         }
 
+        func latch(_ connection: WaylandServerConnection) {
+            while waiting.first?.ready == true { present(waiting.removeFirst(), to: connection) }
+        }
+
         private func present(_ commit: Commit, to connection: WaylandServerConnection) {
             for state in commit.children { present(state, to: connection) }
+            if let pixel = commit.read?.withPixels({ $0[0] }) { firstPixels.append(pixel) }
             presented.append(commit.serial)
             if let callback = commit.callback {
                 connection.send(
@@ -313,5 +334,66 @@ extension WaylandResourceOwnershipTests {
         for item: WaylandAccounts.Item in [.operations, .snapshots, .pools, .rights] {
             #expect(display.used[item] == 0)
         }
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test func synchronizedSnapshotHoldsTheRootAndLaterStateUntilDelivery() throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(scheduler.shmWorkers())
+        let client = try Client(scheduler, display: WaylandAccounts())
+        let connection = client.connection
+        let accounts = connection.accounts
+        let child = try Surface(connection, id: 2, synchronized: true)
+        let root = try Surface(connection, id: 3, child: child)
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        let preceding = workers.submit(
+            accounts: accounts, bytes: 0,
+            work: {
+                _ = gate.wait(timeout: .now() + 5)
+                return .success([])
+            }, finish: { _ in })
+        try #require(preceding != nil)
+        var releases = 0
+        do {
+            let fd = unsafe memfd_create("shm-synchronized", UInt32(MFD_CLOEXEC))
+            try #require(fd >= 0)
+            let pool = try ShmPool(
+                accounts: accounts, descriptor: WaylandOwnedFileDescriptor(fd), size: 4)
+            var pixel: UInt32 = 42
+            let written = unsafe write(fd, &pixel, 4)
+            try #require(written == 4)
+            let buffer = try ShmBuffer(
+                pool: pool, format: 1, offset: 0, width: 1, height: 1, stride: 4)
+            child.nextRead = WaylandShmRead(
+                buffer: buffer, on: workers, retire: { releases += 1 },
+                failed: { _ in Issue.record("Snapshot failed") })
+            try #require(child.nextRead != nil)
+        }
+        try client.send(submit(2, callback: 4) + submit(3, callback: 5) + submit(3, callback: 6))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while accounts.used[.commits] != 3 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+        }
+        #expect(accounts.used[.commits] == 3)
+        #expect(root.presented.isEmpty)
+        #expect(client.receive().isEmpty)
+        #expect(releases == 0)
+        gate.signal()
+        while releases == 0 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            usleep(100)
+        }
+        #expect(releases == 1)
+        #expect(accounts.used[.snapshots] == 4)
+        #expect(accounts.used[.pools] == 0)
+        root.latch(connection)
+        try scheduler.dispatch()
+        #expect(root.firstPixels == [42])
+        #expect(root.presented == [2, 3, 3])
+        let expected = try answer(2, callback: 4) + answer(3, callback: 5) + answer(3, callback: 6)
+        #expect(client.receive() == expected)
+        #expect(accounts.used[.snapshots] == 0)
     }
 }
