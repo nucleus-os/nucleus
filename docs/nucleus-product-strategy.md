@@ -33,10 +33,12 @@ everyday interactions. Qualify both the independent compositor and the
 integrated desktop. A stable compositor can be recommended before a shell
 UI migration. Describe the shell actually tested in every demonstration.
 
-The [NitroUI shell plan](nitroui-shell-plan.md) evaluates React and
-TypeScript over the same native controls and rendering used by applications.
-Keep the existing Swift shell until the candidate proves equivalent
-behavior, security, recovery and performance. Feed reusable improvements
+The [shell plan](nitroui-shell-plan.md) targets a primarily React and
+TypeScript shell. NitroUI exposes native Swift NucleusUI views. React
+orchestrates the experience and composes routine UI alongside specialized
+Swift views in the same tree. Everyday shell use exercises both NucleusUI
+and its NitroUI integration. Require equivalent behavior, security, recovery
+and performance before switching the installed shell. Feed reusable improvements
 back into the SDK through independent examples. A downstream engine can
 use those improvements without acquiring desktop dependencies.
 

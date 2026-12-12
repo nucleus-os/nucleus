@@ -28,9 +28,9 @@ SDK publication is paused until [frameworks Phase 7](docs/nucleus-frameworks-pla
 The Linux compositor and its desktop experience are the intended first
 flagship of Nucleus. [NuComp](docs/nucleus-brand-architecture.md) is a
 working name. The replaceable first-party shell currently uses Swift and
-NucleusUI. The [NitroUI shell plan](docs/nitroui-shell-plan.md) evaluates
-React and TypeScript for its ordinary views while keeping the compositor
-independent. The [product strategy](docs/nucleus-product-strategy.md)
+NucleusUI. The [shell plan](docs/nitroui-shell-plan.md) targets React and
+TypeScript for most of the shell. NitroUI exposes native NucleusUI views,
+including specialized Swift components, in one hierarchy per surface. The [product strategy](docs/nucleus-product-strategy.md)
 describes a longer-term commercial engine for games and applications built on
 the public SDK. The
 [launch plan](docs/compositor-launch-plan.md) evaluates readiness without

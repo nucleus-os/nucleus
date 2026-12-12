@@ -8,17 +8,35 @@ waits for the result.
 
 ## Invariant
 
-The first-party shell is a replaceable Wayland client. Aim to author its
-ordinary product views in React and TypeScript through the same NitroUI,
-Hermes and NucleusUI stack available to applications. Preserve Swift
+Build the first-party shell primarily in React and TypeScript through
+NitroUI. NucleusUI remains its native Swift UI framework throughout.
+React owns product composition, navigation, ordinary interactions and
+presentation state. Every NitroUI host view on Nucleus is backed by a
+native NucleusUI view, just as the other NitroUI hosts use their platform
+views. A React component can compose many views or none.
+
+Use Swift directly for specialized NucleusUI views where native ownership
+improves interaction, latency or clarity. Expose them through typed Nitro
+properties, events and commands. A React launcher can compose a search
+field, filters and results around a Swift-authored live preview. React
+selects the item. The native preview owns frame delivery and retirement
+without a React update for every frame. Keep a single owner for each
+piece of state.
+
+Follow the [NitroUI platform contract](nitro-ui-platform-plan.md#invariant).
+Within each surface, Swift-authored and React-composed views share one
+NucleusUI hierarchy and one Starlight layout pass. Use the same native
+input routing, focus, accessibility, rendering and teardown. Keep Swift
 ownership of native resources, service integration and trusted operations.
-Keep the compositor independently installable and usable with another
-shell. Never require a JavaScript runtime, private shell protocol or
-first-party shell process to manage windows or present client frames.
+
+The shell is a replaceable Wayland client. Keep the compositor independently
+installable and usable with another shell. Never require a JavaScript
+runtime, private shell protocol or first-party shell process to manage
+windows or present client frames.
 
 Use [shell architecture](shell-architecture.md) for the current Swift
 implementation and the [compositor boundary](shell-agnostic-compositor-architecture.md)
-for authority. The decision concerns first-party product views only.
+for authority. Qualify the change in how the shell is authored.
 Keep one installed implementation. Evaluate candidates in isolated
 qualification builds without runtime selection or fallback.
 
@@ -89,9 +107,15 @@ adapters. Package only the reviewed first-party bundle. Exclude development
 servers, remote code loading, arbitrary extensions and production inspector
 access. No browser is required.
 
-Gate on equivalent semantics and the Phase 1 bounds. If the slice passes,
-extend the candidate to all ordinary product views, including notifications,
-quick settings, workspace presentation and output-specific surfaces.
+Gate on equivalent semantics and the Phase 1 bounds. Exercise a Swift
+view composed through NitroUI beside React-authored controls. Verify
+layout under scale changes, focus traversal, accessibility order, gesture
+delivery and disposal during removal and remount. Reproduce failures in
+a Swift-only NucleusUI fixture and through NitroUI to locate the defect.
+
+Extend React orchestration to notifications, quick settings, workspace
+presentation and output-specific surfaces. Keep specialized Swift views
+where they best serve the interaction.
 Repeat every supported native workflow against the complete candidate.
 
 ## Phase 4 — Decide and converge
@@ -102,10 +126,10 @@ feature and accessibility parity, all security and recovery checks, all
 predeclared performance bounds and demonstrated reuse in an independent
 application. A gain in one workload cannot excuse a failed requirement.
 
-On success, replace the ordinary Swift product views and their build
-dependencies together. Retain trusted native UI, native controls and host
+On success, retire superseded Swift orchestration and duplicate views.
+Keep NucleusUI, specialized Swift components, trusted native UI and host
 mechanisms. Remove the qualification-only assembly. On failure, retain
-the Swift shell, remove the candidate and record the failed requirement
+the current Swift-authored shell, remove the candidate and record the failed requirement
 and evidence needed to reopen it. Keep reusable behavioral tests.
 
 Gate on a single installed first-party shell, a clean compositor-only

@@ -191,8 +191,9 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 
 ### First-party shell qualification
 
-After NitroUI SDK Phase 4 and platform Phase 9, use the completed Swift
-shell as the baseline for the [NitroUI shell decision](nitroui-shell-plan.md).
+After NitroUI SDK Phase 4 and platform Phase 9, qualify the
+[React-led shell](nitroui-shell-plan.md) against the Swift-authored baseline.
+Both use NucleusUI. Exercise specialized Swift views inside NitroUI layouts.
 This consumer track adds no gate to the remaining SDK phases, the engine
 sequence or compositor qualification. Preserve a single installed shell.
 

@@ -6,7 +6,8 @@
 imports public `NucleusUI`; the runtime owns Wayland roles, platform services,
 input translation, scene publication, Vulkan presentation, and lifecycle. The
 shell contains no JavaScript execution path. The [NitroUI evaluation](nitroui-shell-plan.md)
-describes a proposed change to ordinary product views.
+proposes React orchestration over these same native NucleusUI views,
+including specialized components authored directly in Swift.
 
 ## Ownership graph
 
