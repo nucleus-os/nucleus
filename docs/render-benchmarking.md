@@ -102,6 +102,42 @@ range from 0.5% to 1.7%. Short exchanges have more variable tails. Inspect
 the paired raw observations for descriptors and input even when the p99
 comparison passes.
 
+### Full-image SHM reference
+
+After the original seven workloads, run the same socket peer and CPU endpoint
+at [800 × 600](../compositor/compositor-core/Benchmarks/Reference/wayland-shm-800x600.json)
+and [3840 × 2160](../compositor/compositor-core/Benchmarks/Reference/wayland-shm-3840x2160.json).
+Each side uses 256 warmup and 2,048 measured exchanges at 800 × 600 and
+32 warmup and 256 measured exchanges at 3840 × 2160. Both use three
+iterations of ten pairs. Preserve separate distributions and verify every
+trial's pixels, response count and cleanup. The 276,480 timed exchanges
+on CPU 2 measure the full copy in each direction, excluding GPU work.
+
+| Size | Operation | Exchanges/s | Median trial p99 round trip (µs) | CPU ns/exchange |
+| --- | --- | ---: | ---: | ---: |
+| 800 × 600 | Import | 14,952 | 78.9 | 67,121 |
+| 800 × 600 | Capture | 14,739 | 79.4 | 68,004 |
+| 3840 × 2160 | Import | 752 | 1,674.5 | 1,328,839 |
+| 3840 × 2160 | Capture | 416 | 2,854.4 | 2,415,299 |
+
+The 128-sample pilot put the 800 × 600 p99 at the second-slowest exchange
+and showed up to 25% same-build variation. The longer series reduced that
+allowance below 1%. At 3840 × 2160 the import p99 remains sensitive to
+outliers. Pair eight moved from 1.60 to 1.84 ms while the throughput
+allowance was 1.2%. Inspect the individual tails alongside CPU and throughput
+before accepting a candidate. Keep worker wait time in the round trip and
+exclude it from actor occupancy. The desktop session below separately
+measures commit-to-presentation latency and a region capture.
+
+The release archive at `.nucleus/wayland-reference/shm-2` includes all 66
+library trees verified against the manifest.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Executable tree | `8d1408247f980cc5c2795d1437998a5344f1b180cd1f787a714d5f80350f2784` |
+| Input manifest | `f30db7c12d36bc2ab1a3183e528e85a0064680c6cfe679d9b827480b0af71870` |
+| Raw results | `48f8ea1a46bd101f37d499cf543d967ca450dea34c0dc935e6833d8c79a8728c` |
+
 ## Wayland session delivery
 
 Run the [external peer](../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)

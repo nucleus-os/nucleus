@@ -97,13 +97,12 @@ extension Server {
             replyBytes: events.reduce(0) { $0 + 8 + $1.body.count })
     }
 
-    func run(_ workload: Workload, pair: Int, second: Bool) throws -> Trial {
+    func run(_ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int) throws -> Trial
+    {
         let connection = workload == .registries ? nil : try connect()
         defer { connection?.destroy() }
         let focus = try connection.map { try prepare($0, for: workload) }
         let request = workload.requests()
-        let warmup = 256
-        let count = 2048
         var samples: [Sample] = []
         samples.reserveCapacity(count)
         try preparePixels(for: workload)
@@ -150,19 +149,38 @@ struct WaylandBenchmarks {
             let count = Int(args[iterations + 1]), count > 0
         else { throw BenchmarkFailure.argument("expected --output DIRECTORY --iterations COUNT") }
         let directory = URL(fileURLWithPath: args[index + 1], isDirectory: true)
+        try series(
+            directory: directory, cpu: cpu, iterations: count, width: 640, height: 360,
+            workloads: Workload.allCases, prefix: "", warmup: 256, samples: 2048)
+        for (width, height) in [(800, 600), (3840, 2160)] {
+            try series(
+                directory: directory, cpu: cpu, iterations: count, width: width, height: height,
+                workloads: [.shmImport, .screencopy], prefix: "shm-\(width)x\(height)-",
+                warmup: width == 800 ? 256 : 32,
+                samples: width == 800 ? 2048 : 256)
+        }
+    }
+
+    @MainActor private static func series(
+        directory: URL, cpu: Int32, iterations count: Int,
+        width: Int, height: Int, workloads: [Workload], prefix: String, warmup: Int, samples: Int
+    ) throws {
         let pairCount = 10
         var observations: [Workload: [[Distribution.Observation]]] = [:]
-        for workload in Workload.allCases {
+        for workload in workloads {
             observations[workload] = Array(repeating: [], count: pairCount)
         }
         for iteration in 0..<count {
             var trials: [Trial] = []
-            let server = try Server()
+            let server = try Server(width: width, height: height)
             for pair in 0..<pairCount {
-                for workload in Workload.allCases {
+                for workload in workloads {
                     let before = try BenchmarkResourceSnapshot.capture()
                     for second in [false, true] {
-                        trials.append(try server.run(workload, pair: pair, second: second))
+                        trials.append(
+                            try server.run(
+                                workload, pair: pair, second: second, warmup: warmup, count: samples
+                            ))
                     }
                     let after = try BenchmarkResourceSnapshot.capture()
                     guard before.openFileDescriptors == after.openFileDescriptors,
@@ -174,11 +192,13 @@ struct WaylandBenchmarks {
                 observations[trial.workload]?[trial.pair].append(Distribution.Observation(trial))
             }
             let data = try JSONEncoder().encode(trials)
-            try data.write(to: directory.appendingPathComponent("wayland-\(iteration).json"))
+            try data.write(
+                to: directory.appendingPathComponent(prefix + "wayland-\(iteration).json"))
         }
         let summary = Distribution(cpu: cpu, iterations: count, observations: observations)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(summary).write(to: directory.appendingPathComponent("distribution.json"))
+        try encoder.encode(summary).write(
+            to: directory.appendingPathComponent(prefix + "distribution.json"))
     }
 }

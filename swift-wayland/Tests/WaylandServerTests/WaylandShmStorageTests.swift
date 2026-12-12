@@ -169,3 +169,66 @@ extension WaylandResourceOwnershipTests {
         #expect(accounts.used[.snapshots] == 0)
     }
 }
+
+extension WaylandResourceOwnershipTests {
+    @Test func shmRejectsUnsuitableFilesAndAccessModes() throws {
+        let layout = try ShmLayout(format: 1, offset: 0, width: 1, height: 1, stride: 4, extent: 4)
+        let device = unsafe open("/dev/zero", O_RDWR | O_CLOEXEC)
+        try #require(device >= 0)
+        let zero = ShmFile(WaylandOwnedFileDescriptor(device))
+        #expect(throws: ShmFailure.backing) { _ = try zero.snapshot(layout) }
+        var ends = [Int32](repeating: -1, count: 2)
+        let status = unsafe pipe(&ends)
+        try #require(status == 0)
+        let stream = ShmFile(WaylandOwnedFileDescriptor(ends[0]))
+        defer { _ = close(ends[1]) }
+        #expect(throws: ShmFailure.backing) { _ = try stream.snapshot(layout) }
+
+        let name = "/nucleus-shm-\(getpid())-\(UInt64.random(in: 0 ... .max))"
+        let fd = unsafe shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0o600)
+        try #require(fd >= 0)
+        defer { _ = unsafe shm_unlink(name) }
+        let file = ShmFile(WaylandOwnedFileDescriptor(fd))
+        try #require(ftruncate(fd, 4) == 0)
+        let readFD = unsafe shm_open(name, O_RDONLY, 0)
+        try #require(readFD >= 0)
+        let reader = ShmFile(WaylandOwnedFileDescriptor(readFD))
+        let writeFD = unsafe shm_open(name, O_WRONLY, 0)
+        try #require(writeFD >= 0)
+        let writer = ShmFile(WaylandOwnedFileDescriptor(writeFD))
+        let pixels: [UInt8] = [1, 2, 3, 4]
+        try file.capture(layout, pixels: pixels)
+        let result = try reader.snapshot(layout)
+        #expect(result == pixels)
+        #expect(throws: ShmFailure.backing) { try reader.capture(layout, pixels: pixels) }
+        #expect(throws: ShmFailure.backing) { _ = try writer.snapshot(layout) }
+    }
+
+    @Test func shmTruncationDuringEachReadAndPermanentWriteFailure() throws {
+        let fd = unsafe memfd_create("shm-shrink", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
+        try #require(fd >= 0)
+        let file = ShmFile(WaylandOwnedFileDescriptor(fd))
+        let layout = try ShmLayout(format: 1, offset: 0, width: 1, height: 3, stride: 8, extent: 24)
+        for stop in 0..<12 {
+            try #require(ftruncate(fd, 24) == 0)
+            try file.validate(extent: 24, writing: false)
+            var completed = 0
+            var byte: UInt8 = 0
+            var truncated = false
+            let success = layout.transfer { _, _, position in
+                if completed == stop { truncated = ftruncate(fd, position) == 0 }
+                let count = unsafe pread(fd, &byte, 1, position)
+                completed += count
+                return count
+            }
+            #expect(truncated)
+            #expect(!success)
+            #expect(completed == stop)
+        }
+        try #require(ftruncate(fd, 24) == 0)
+        try #require(fcntl(fd, F_ADD_SEALS, Int32(F_SEAL_WRITE)) == 0)
+        #expect(throws: ShmFailure.interruptedTransfer) {
+            try file.capture(layout, pixels: [UInt8](repeating: 1, count: 24))
+        }
+    }
+}

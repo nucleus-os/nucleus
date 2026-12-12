@@ -283,6 +283,30 @@ the main actor and Swift's cooperative executor. Do not install a SIGBUS
 handler. Keep the final storage implementation independently testable with
 owned descriptors before registering the Swift SHM global.
 
+### Implemented and verified
+
+The storage fixture owns its descriptor, pool charge and pixel storage.
+Four worker slots admit one active operation per connection. An eventfd
+returns completions to the scheduler. Canceling a queued job retires its
+use immediately. Canceling an active job suppresses delivery and retires
+the use only when I/O stops. Release and AddressSanitizer tests cover
+ordered pool validation, capture and snapshot after resource destruction,
+short transfers, zeroed padding, pressure and independent client progress.
+The backing tests exercise POSIX SHM access modes, pipes, devices, sealed
+writes and truncation before each byte of a padded read. The
+[full-image reference](render-benchmarking.md#full-image-shm-reference)
+records 276,480 exchanges through the current server.
+
+The compositor tracks each committed use through replacement, discard and
+renderer retirement. A second attachment shares the live buffer's release
+count and keeps independent callbacks. The distribution and pinned runtime
+suites cover overlapping surfaces, repeated DMA-BUF attachment and destruction
+before renderer retirement. The v7 peer requests multiple callbacks on one
+commit. Exhausting the content queue fails the connection without forcing a
+latch. Production SHM access still uses the library until Phase 6.
+
+### Remaining qualification
+
 1. Validate descriptor kind, access mode, backing and extent on the I/O
    path. Admit regular shared-memory files on tmpfs, including ordinary
    memfds and POSIX SHM. Verify backing coverage against Phase 1 clients.
@@ -322,7 +346,12 @@ pool destruction before use, short writes, stalled workers, reverse completion
 order, queue overflow and disconnect during capture. Check pixels, padding,
 release order, error routing, cancellation and retained bytes. Show a second
 client continues presenting while the first has delayed I/O. Compare 800×600
-and 3840×2160 snapshots and capture against the Phase 1 session baseline.
+and 3840×2160 snapshots and capture against same-size runs of the Phase 1
+protocol driver. Preserve the separate 640×360 desktop workload and its
+64×64 region capture for end-to-end comparison. Report each resolution
+independently. Repeat the session measurements with same-size source
+buffers and full-frame captures on a matching output before accepting
+desktop performance at either size.
 Resolve regressions before switching the desktop.
 
 ## Phase 6 — Switch the compositor and remove the C server

@@ -73,7 +73,7 @@ final class Server {
     let transfer: PixelTransfer
     let memory: OwnedTestFD
 
-    init() throws {
+    init(width: Int, height: Int) throws {
         guard let router = NucleusWaylandRouter() else {
             throw BenchmarkFailure.semantic("display")
         }
@@ -82,14 +82,14 @@ final class Server {
         let model = RouterModel(server: server, windowManager: WindowManager(server: server))
         compositor = WlCompositor(model: model)
         compositor.register(in: router)
-        transfer = PixelTransfer(compositor: compositor)
+        transfer = PixelTransfer(compositor: compositor, width: width, height: height)
         compositor.sceneDelegate = transfer
         seat = WlSeat(model: model, display: router.display)
         seat.updateCapabilities(pointer: true, keyboard: false, touch: false)
         seat.register(in: router)
         var mode = DisplayMode()
-        mode.pixelWidth = UInt32(PixelTransfer.width)
-        mode.pixelHeight = UInt32(PixelTransfer.height)
+        mode.pixelWidth = UInt32(transfer.width)
+        mode.pixelHeight = UInt32(transfer.height)
         mode.refreshMhz = 60_000
         let output = WlOutput(state: OutputState(id: 1, name: "DP-1", mode: mode))
         guard output.register(in: router) else { throw BenchmarkFailure.semantic("output") }
@@ -99,7 +99,7 @@ final class Server {
         let fd = unsafe memfd_create("wayland-benchmark", 0)
         guard fd >= 0 else { throw WaylandWireError.systemCall("memfd_create", errno) }
         memory = OwnedTestFD(fd)
-        guard ftruncate(fd, off_t(PixelTransfer.byteCount)) == 0 else {
+        guard ftruncate(fd, off_t(transfer.byteCount)) == 0 else {
             throw WaylandWireError.systemCall("ftruncate", errno)
         }
     }
@@ -112,8 +112,8 @@ final class Server {
         guard workload == .shmImport || workload == .screencopy else { return }
         let bytes =
             workload == .shmImport
-            ? PixelTransfer.pattern
-            : [UInt8](repeating: 0, count: PixelTransfer.byteCount)
+            ? transfer.pattern
+            : [UInt8](repeating: 0, count: transfer.byteCount)
         let count = bytes.withUnsafeBytes {
             unsafe pwrite(memory.rawValue, $0.baseAddress, $0.count, 0)
         }
@@ -121,15 +121,15 @@ final class Server {
     }
 
     func verifyPixels(for workload: Workload) throws {
-        if workload == .shmImport && transfer.pixels != PixelTransfer.pattern {
+        if workload == .shmImport && transfer.pixels != transfer.pattern {
             throw BenchmarkFailure.semantic("imported pixels")
         }
         guard workload == .screencopy else { return }
-        var bytes = [UInt8](repeating: 0, count: PixelTransfer.byteCount)
+        var bytes = [UInt8](repeating: 0, count: transfer.byteCount)
         let count = bytes.withUnsafeMutableBytes {
             unsafe pread(memory.rawValue, $0.baseAddress, $0.count, 0)
         }
-        guard count == bytes.count, bytes == PixelTransfer.pattern else {
+        guard count == bytes.count, bytes == transfer.pattern else {
             throw BenchmarkFailure.semantic("captured pixels")
         }
     }
@@ -166,15 +166,15 @@ final class Server {
         setup.message(object: 5, opcode: 0) { $0.newId(9) }
         setup.message(object: 4, opcode: 0) {
             $0.newId(10)
-            $0.int(Int32(PixelTransfer.byteCount))
+            $0.int(Int32(transfer.byteCount))
         }
         if workload == .shmImport || workload == .screencopy {
             setup.message(object: 10, opcode: 0) {
                 $0.newId(11)
                 $0.int(0)
-                $0.int(Int32(PixelTransfer.width))
-                $0.int(Int32(PixelTransfer.height))
-                $0.int(Int32(PixelTransfer.stride))
+                $0.int(Int32(transfer.width))
+                $0.int(Int32(transfer.height))
+                $0.int(Int32(transfer.stride))
                 $0.uint(1)
             }
         }
