@@ -581,6 +581,109 @@ misses fall between the original 121 and the post-Collider replay's 680.
 Keep the reference provisional and repeat on matched builds before
 attributing the change to an upload path.
 
+### Virtual KMS replay after SHM overlap
+
+The [overlap work](../desktop/wayland/swift-native-wayland-server-plan.md#shm-performance-before-cutover)
+changed the Swift candidate and shared readback handling. Both replays
+used the production libwayland server. The second build checked the
+length of the borrowed rows through Swift's span for Android portability.
+Each row pools three sessions of 500 delivery cycles.
+
+| Build and workload | Keyboard median ms | Presentation median / p99 ms | Capture median / p99 ms | Misses by session |
+| --- | ---: | ---: | ---: | --- |
+| `5bd4c317` idle region | 0.189 | 18.52 / 20.86 | 14.04 / 15.09 | 0, 1, 0 |
+| Loaded region | 0.607 | 17.78 / 20.08 | 14.17 / 15.05 | 0, 0, 0 |
+| 800 × 600 | 0.183 | 17.95 / 19.33 | 14.46 / 15.96 | 0, 0, 1 |
+| 3840 × 2160 | 0.205 | 30.68 / 47.11 | 12.58 / 30.46 | 7, 30, 20 |
+| `5c50c3f2` idle region | 0.185 | 18.49 / 21.91 | 14.15 / 15.23 | 0, 0, 0 |
+| Loaded region | 0.623 | 17.59 / 20.02 | 14.30 / 15.03 | 0, 0, 0 |
+| 800 × 600 | 0.173 | 17.73 / 19.24 | 14.66 / 15.42 | 0, 0, 0 |
+| 3840 × 2160 | 0.212 | 30.57 / 47.57 | 12.62 / 30.28 | 53, 76, 75 |
+
+The first build's slowest idle presentation took 33.921 ms. Preserve
+the unexplained idle miss against the zero-miss gate. The 4K output
+counters recorded 57 misses in 1,501 presentations and 204 in 1,502.
+Keep the reference provisional. These runs cannot establish the effect
+of the candidate's asynchronous SHM access.
+
+In the separate timing sessions the first build missed 49, 137 and 19
+of 500 matched compositions. The second missed 91, 18 and 50. Every
+miss committed before target. Readiness was late on 200 of 205 misses
+and 156 of 159 respectively. Neither run compiled pipelines.
+
+### Resident images, fresh uploads and capture at 4K
+
+On `5c50c3f2` a temporary variant of the [delivery client](../../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)
+held one populated 3840 × 2160 XRGB buffer constant. Alternate the
+surface alpha multiplier between `0xf0000000` and `0xb0000000` and
+damage the full surface every commit. Either leave the texture resident
+or reattach the released buffer to force a fresh import. Exclude client
+pixel generation. Send 35 ms after the previous presentation. For
+capture, negotiate the buffer first and send the copy in the commit
+batch. Require equal presentation and capture timestamps. All 576
+captures returned the same center pixel for each opacity across both
+paths.
+
+Use the table order A through D. Rotate eight-frame groups through
+ABDC, BCAD, CDBA and DACB. Discard one warmup block of four groups,
+then record 12 blocks per session for three sessions. Match by output
+and presentation timestamp. Each row contains 288 frames. Times are
+independent medians from the compositor clock, except the indicated
+nearest-rank p99. Commit marks display submission.
+
+| Case | Start to commit ms | Commit to ready ms | Start to ready median / p99 ms | Misses by session |
+| --- | ---: | ---: | ---: | --- |
+| A. Resident | 0.505 | 9.251 | 9.769 / 13.802 | 0, 0, 0 |
+| B. Fresh | 2.664 | 15.004 | 17.838 / 23.777 | 92, 88, 89 |
+| C. Resident with capture | 0.515 | 9.407 | 9.993 / 14.400 | 0, 0, 0 |
+| D. Fresh with capture | 2.676 | 16.130 | 18.968 / 24.364 | 96, 94, 90 |
+
+All 1,152 frames had 15.672 ms of scheduled lead. All 549 misses
+committed before target and 548 became ready late. No pipelines compiled.
+Compare group medians within each block. A fresh attachment increased
+start-to-ready time in all 36 blocks with and without capture. The median
+increase was 7.764 ms without capture and 8.577 ms with it. Adding
+capture increased the same interval by 0.493 ms on resident frames
+and 0.682 ms on fresh ones. These differences measure the effect on
+presentation readiness. Capture delivery can finish later.
+
+Repeat with capture **after** presentation as in the delivery workload.
+Alternate AB and BA with one warmup block. Aim to send 19.3 ms after
+presentation, waiting for the preceding capture when necessary. Keep
+all 24 sends that started over 0.5 ms late. In three sessions, resident
+frames missed 0 of 288 and fresh attachments missed 59, 48 and 42 of
+96 per session. The start-to-ready medians were 7.505 and 15.553 ms.
+The paired increase was 8.022 ms and positive in all 36 blocks. Even
+among sends within 0.5 ms, fresh frames missed 140 of 269 and resident
+frames missed 0 of 283.
+
+The [router](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RouterSurfaceSceneDriver.swift)
+copies newly attached rows before queueing the image.
+[Frame recording](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
+stages coalesced uploads after target validation, on the drawing recorder.
+In the sequential comparison the paired increase was 2.095 ms from
+composition start to display commit and 5.953 ms from commit to readiness.
+Investigate staging, queue wait, transfer and dependent drawing separately
+before moving work earlier. The test changes the whole attachment path.
+It cannot isolate GPU transfer time or predict gains from a new backend.
+Opacity, pacing and capture order affect the workload. Keep these miss
+rates separate from the opaque delivery reference.
+
+The local archive at `.nucleus/wayland-reference/overlap-1` retains both
+replays and the temporary test sources with their logs. Run each variant
+with `collider test 'session-kms.*' --filter residentVersusUpload --repeat 3`.
+Each `probe_ns` row records zero-based case, high opacity, desired and
+actual send, presentation, capture observation and center pixel, then
+the scheduled, start, scene, commit, ready and target times and pipeline
+count. The sequential variant records capture duration in place of the
+observation timestamp and checks the pixel inside the delivery client.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| virtual-kms.tar.gz | `491ef49b2cf78a85227d45ee2fb42b281031043c45012efcc0b9bb1dfbe746d8` |
+| comparison.tar.gz | `5fe3632c06edaab4de8560b22227127604f6ae1dd58ee8d89a9a039c943cc236` |
+| sequential.tar.gz | `477f69d012f8125a46e58e2a23175987b88b2ca73756af2973a41c248de7d0e3` |
+
 ### Diagnosing full-output misses
 
 Run `collider test 'session-kms.*' --filter WaylandFrameTimingTests`

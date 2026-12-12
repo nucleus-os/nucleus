@@ -55,8 +55,9 @@ execution. A late ready signal alone cannot attribute time to Graphite.
 
 Freeze the [comparison procedure](native-render-qualification.md) on the
 existing implementation. Preserve the [SHM observations](render-benchmarking.md#snapshot-reuse-and-native-upload)
-as context. Measure an already resident client image separately from a
-fresh upload. Identify which cost grows with pixels, layers, changed
+as context. Repeat the [resident and fresh image comparison](render-benchmarking.md#resident-images-fresh-uploads-and-capture-at-4k)
+with per-stage timings. Separate staging, queue delay, transfer and
+dependent draws. Identify which cost grows with pixels, layers, changed
 properties or new paint.
 
 **Gate.** Reproduce and distinguish an expensive producer, an unnecessary

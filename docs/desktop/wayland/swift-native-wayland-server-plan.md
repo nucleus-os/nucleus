@@ -406,7 +406,11 @@ a second image or a renderer lock. Compare the Tracy plot
 `Wayland SHM commit to pixels (ns)` with the separate
 [post-submission diagnostic](../../graphics/render-benchmarking.md#diagnosing-full-output-misses)
 on matched builds before attributing misses to SHM. The production server
-still uses libwayland's mapped buffer access.
+still uses libwayland's mapped buffer access. In the
+[4K comparison](../../graphics/render-benchmarking.md#resident-images-fresh-uploads-and-capture-at-4k)
+fresh attachments added about 8 ms from composition start to readiness
+even with capture after presentation. Keep the full-upload control when
+measuring sparse work.
 
 **4. Qualify sparse updates separately.** The legacy socket import attaches
 without damage. The KMS client rewrites and damages every pixel. Keep both
