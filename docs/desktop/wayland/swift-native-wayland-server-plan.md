@@ -3,8 +3,9 @@
 Status: active. Phases 1–5 passed. The production server still uses
 libwayland-server. [Collider build performance](../../collider/collider-build-performance-plan.md)
 Phases 1–4 are complete on the frozen Phase 5 inputs: the revised recipes
-build the same code and pass the same checks. Phase 6 has started with
-the [handoff replay](#handoff). Continue with [SHM stall attribution](#shm-performance-before-cutover).
+build the same code and pass the same checks. Phase 6 has completed the
+[handoff replay](#handoff) and [SHM stall attribution](../../graphics/render-benchmarking.md#4k-destination-page-faults).
+Continue with [bounded storage and pixel conversion](#shm-performance-before-cutover).
 [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
@@ -357,28 +358,17 @@ frame that misses presentation. Complete these steps in order on the
 candidate. Preserve the frozen Phase 5 inputs and the single production
 server throughout.
 
-**1. Attribute the alternating stalls.** Reproduce the
-[4K import outliers](../../graphics/render-benchmarking.md#4k-import-outliers)
-before tuning. Keep the pinned run, then repeat on separate physical
-cores and with normal desktop placement. Record actual placement.
-Keep cold process starts separate from repeated iterations. Correlate
-each transfer by generation with queue delay, worker start, allocation,
-validation, positional I/O, wakeup, delivery and last release. Measure
-thread CPU, minor faults, allocation capacity, actual bytes and peak live
-storage. Use opaque allocation IDs. Keep tracing outside acceptance runs.
-
-In the isolated driver vary one factor at a time. Hold the previous
-image through delivery as today, release it before admission, then retain
-the same overlap with two preallocated destinations. Compare first touch
-with steady reuse. Run the same read into an already resident destination
-on the worker to separate file cost from allocation and actor handoff.
-Keep the file, data, access checks and request sizes fixed. Verify bytes
-and accounting after every trial. Require a controlled reproduction and
-an explanation of the excess CPU and elapsed time before choosing a fix.
-Retain the smallest reproducer in Collider.
+**1. Attribute the alternating stalls.** Complete. The
+[frozen replay and isolated probe](../../graphics/render-benchmarking.md#4k-destination-page-faults)
+identified repeated first touch of the second 4K destination. On shared
+and separate cores and under desktop scheduling, every slow odd read
+incurred 8,099 minor faults. Touching pages first moved the faults and
+extra CPU to that loop. Reusing two destinations preserved overlap and
+removed steady read faults. Keep `benchmark.shm.linux-x86_64` separate
+from acceptance runs. The library server's 4K misses remain independent.
 
 **2. Bound storage and remove redundant passes.** A tight 3840 × 2160
-image occupies 33,177,600 bytes. If reuse removes the stalls, give each
+image occupies 33,177,600 bytes. Give each
 writable allocation an exclusive owner. Return it only after the final
 scene, cursor, pending upload or worker consumer retires. Reuse within
 one connection under both snapshot budgets. Charge actual retained

@@ -79,7 +79,7 @@ verification below.
    Phases 1–4 are complete on the frozen
    [Swift-native Wayland Phase 5](desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use)
    inputs; the [build qualification](collider/collider-build-qualification.md#open)
-   lists what they left open. Begin Wayland Phase 6 with [SHM performance](desktop/wayland/swift-native-wayland-server-plan.md#shm-performance-before-cutover).
+   lists what they left open. Continue Wayland Phase 6 with [bounded SHM storage](desktop/wayland/swift-native-wayland-server-plan.md#shm-performance-before-cutover).
    Verify the integrated server before cutover, validate build reuse and
    qualify the desktop against independent clients in Phase 7.
 2. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).

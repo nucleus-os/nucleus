@@ -248,8 +248,9 @@ The [driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmark
 holds the previous image until the next delivery. The [worker](../../swift-wayland/Sources/WaylandServer/WaylandShmStorage.swift)
 allocates a fresh array for each read. Alternating allocation and last
 release are plausible contributors. The samples lack page-fault counts,
-allocation identities and worker timestamps, so they cannot establish
-the cause. Preserve the per-iteration split whenever replaying this case.
+allocation identities and worker timestamps. The
+[isolated probe](#4k-destination-page-faults) separates the costs.
+Preserve the per-iteration split whenever replaying this case.
 
 The Phase 5 archive at `.nucleus/wayland-reference/workers-9` includes
 66 library trees verified against the input manifest.
@@ -278,6 +279,111 @@ includes all 66 library trees verified against the input manifest.
 | Input manifest | `00ef58522e137813d661794b27a74632003e51a95d1ea52014179044e7b00551` |
 | Raw results | `cd80ea5fb3460c59d69d959dc7f4d793eeb16ff2b8d42e8cea23ef73475203f6` |
 | Virtual KMS log, plan and results | `f85f2afa1e76d89f1da36d0935618320419f4fcbba2115b9f76b1aff8c6e09bf` |
+
+#### 4K destination page faults
+
+The alternating slowdown comes from repeatedly losing and faulting in
+the pages of the second destination. On this Linux x86_64 host with
+glibc 2.44, two tight 33,177,600-byte images leave only 736 KiB in a
+64 MiB heap before allocator overhead. When both fit, fresh arrays
+settle onto two resident regions. When the second needs a separate
+heap, releasing it can return those pages every other generation.
+The same virtual address can come back without its resident pages.
+
+An external observer sampled the frozen executable's process minor
+faults and anonymous writable mappings aligned to 64 MiB during the
+4K storage series. The executable and all 66 library digests matched
+the [replay](#post-collider-replay). In iteration 0 a 33,312,768-byte
+region repeatedly appeared and disappeared beside a 35,102,720-byte
+region. Process faults rose by 23.35 million. The 20 trials including
+warmup request 5,760 imports. Faulting 8,100 pages on half predicts
+23.33 million faults. The later iterations had one 66,359,296-byte
+region and about 31,000 further faults combined. The observed run had
+2,570, 0 and 0 imports over 8⅓ ms. Sampling does not identify the earlier
+allocation that left less room. Keep these diagnostics out of acceptance.
+
+Run the [probe](../../swift-wayland/Benchmarks/WaylandShmProbe/Probe.swift)
+alone on hardware with two physical cores. The lane requires local
+placement control. Hosted CI builds the program. A cached lane returns
+the existing measurements. Check the run record before counting a trial.
+
+```sh
+out=.nucleus/wayland-reference/new-shm-probe
+mkdir "$out"
+collider build benchmark.shm.linux-x86_64 \
+  --results "$out/inputs.json" \
+  --output "benchmark.shm.linux-x86_64:results=$out/results.tar" \
+  --output "framework.WaylandShmProbe.release.linux-x86_64:tree=$out/executable.tar"
+tar -xOf "$out/results.tar" WaylandShmProbe/shared.csv
+```
+
+Each placement starts a fresh process. Each of its three iterations
+uses one seeded memfd, the same access checks and tight layout, and
+64 reads per mode. The control pins both threads to CPU 2. The other
+processes hold another 1,920,000 bytes on the worker to cross the
+boundary. This models the size of an 800 × 600 image without assuming
+that the original benchmark retained one.
+
+Results below use generations 8–63, 168 reads per row per mode. Split
+even and odd within each iteration. Times are medians in milliseconds
+for the read itself. The last column gives nearest-rank p99 with
+fresh overlapping arrays and with two reusable arrays.
+
+| Actor / worker CPU | Overlap even / odd | Early release | Reusable pair | Resident worker | Overlap / pair p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 / 2 control | 4.17 / 4.11 | 4.02 | 4.15 | 4.03 | 5.85 / 5.74 |
+| 2 / 2 | 4.22 / 10.63 | 3.94 | 4.25 | 3.93 | 12.43 / 4.94 |
+| 2 / 0 | 4.24 / 11.10 | 3.94 | 4.24 | 3.94 | 12.64 / 5.95 |
+| Desktop scheduling | 4.32 / 11.48 | 4.03 | 4.26 | 3.99 | 13.64 / 5.77 |
+
+On cold start, both CPU 2 cases incurred 8,100 and 8,099 read faults
+on the first two overlapping destinations. Only the control then settled
+to zero on both. With the extra allocation held in each iteration the
+odd median was 10.84 ms in the first iteration and 10.59 ms in both
+repeats. The stall follows available heap space across iterations.
+
+Under desktop scheduling the overlap samples observed actor CPUs 6–8
+and worker CPUs 4, 6–8, 10, 12, 20 and 28. With the extra allocation,
+every odd overlap read incurred 8,099 minor faults and every even one
+incurred zero. On CPU 2 odd reads used 10.63 ms of worker CPU versus
+4.22 ms even. Queue, wake and delivery together took 39 µs at p99.
+Releasing the odd image at the next delivery used 0.88 ms of actor
+CPU and reduced allocator arena bytes by 33,312,768. This explains
+why even samples had longer actor service.
+
+Touching one byte per page before the identical read moved all 8,099
+faults to that loop. On CPU 2 the loop used 6.44 ms of CPU and the odd
+read took 4.51 ms. Early release, the pair and the resident worker had
+zero steady read faults across placements. The pair still paid 8,099
+faults on its second destination's first read in the first shared trial.
+Both overlapping modes peaked at 66,355,216 bytes of destination capacity.
+Preserve overlap and test bounded reuse through final consumer retirement.
+This does not establish a desktop speedup or explain the library server's
+post-submission misses.
+
+CSV times are monotonic or thread CPU nanoseconds. IDs index addresses
+within an iteration. Use generation to distinguish successive lifetimes.
+The arena and mapped byte counts sample glibc before posting and after
+replacing the previous image. Release times follow the image's own
+generation, including when a reusable slot keeps its allocation. Resident
+reads run in one job, with queue time on the first row and delivery and
+release on the last. Each trial checks the final image, retained slots
+and both accounts. Each iteration drains all charges.
+
+Local archives under `.nucleus/wayland-reference` include the probe
+from `62f0ad7e` and its nine library trees. The frozen observation used
+a temporary Collider measurement lane to run the cached executable
+again. Each compressed log row contains monotonic nanoseconds, process
+minor faults, system CPU ticks and opaque region IDs paired with sizes.
+The samples cover the storage memfd's 4K lifetime.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| probe-8/executable.tar | `b1f798eb34bc250521b57cd40bffb1f9fd57e3d5ee631a4c1852b5337bc05964` |
+| probe-8/inputs.json | `9c2428ef9d27d497b90a29b09f50d2f964b926d68395bbfa5689e3ff241976ff` |
+| probe-8/results.tar | `7aaca8eaa99b3c5644c692df5f5a7c471fbc8cda1b82a8eb7bcc146a2a70f97e` |
+| probe-frozen/results.tar | `9cf6c632b80c3aae39ad4c10dcf2aff9cc7a9dca0d2612f2c63ca857ed993392` |
+| probe-frozen/samples.gz | `0ecc7ffcb5fe315cbbbceb7c9fcab5b08189ca4b5fded7da3af6bd5eb7ab5208` |
 
 ## Wayland session delivery
 
