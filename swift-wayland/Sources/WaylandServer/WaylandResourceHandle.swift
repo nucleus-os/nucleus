@@ -35,7 +35,8 @@ package import WaylandServerC
 
     func owner<Owner: AnyObject>(as type: Owner.Type) -> Owner? {
         guard let resource = unsafe resource else { return nil }
-        return unsafe WaylandResource.owner(of: resource, interface: Interface.self, as: type)
+        return unsafe WaylandResource.binding(of: resource, interface: Interface.self)?.owner
+            as? Owner
     }
 
     package var isLive: Bool {

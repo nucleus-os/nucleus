@@ -14,19 +14,34 @@
 
 import WaylandServerC
 
-/// A request-scoped carrier of borrowed libwayland pointers. The client and
-/// interface must remain valid until one create method returns.
+/// Copies of the same request argument share one claim. A rejected
+/// constructor must not allow a second attempt to bind the ID.
+@MainActor
+private final class NewIDClaim {
+    private var connection: WaylandClientLifetime?
+
+    init(_ connection: WaylandClientLifetime) { self.connection = connection }
+
+    func take() -> Bool {
+        guard let connection else { return false }
+        self.connection = nil
+        return !connection.disconnected
+    }
+}
+
+@MainActor
 @safe package struct WlNewId<Interface: WaylandServerInterface>: ~Escapable {
     @unsafe private let client: OpaquePointer
+    private let claim: NewIDClaim
     package let id: UInt32
     package let version: Int32
-
-    package var clientID: WaylandClientID {
-        unsafe WaylandClientID(client)!
-    }
+    package let clientID: WaylandClientID
 
     @_lifetime(borrow client)
     @unsafe package init(client: borrowing OpaquePointer, id: UInt32, version: Int32) {
+        let state = unsafe WaylandClientLifetime.state(of: client)!
+        claim = NewIDClaim(state)
+        clientID = state.identity
         unsafe self.client = copy client
         self.id = id
         self.version = version
@@ -40,7 +55,8 @@ import WaylandServerC
         handler: (Owner) -> Interface.Requests?,
         installed: (Owner) -> Void
     ) -> Owner? {
-        unsafe WaylandResource.create(
+        guard claim.take() else { return nil }
+        return unsafe WaylandResource.create(
             client: client,
             interface: Interface.self,
             version: version,
@@ -55,8 +71,14 @@ import WaylandServerC
     @discardableResult
     @MainActor
     package func _createBare() -> WaylandResourceReference<Interface>? {
-        let resource = unsafe wl_resource_create(
-            client, Interface.descriptor.nativeInterface, version, id)
-        return unsafe WaylandResourceReference<Interface>(resource)
+        guard claim.take(),
+            let resource = unsafe wl_resource_create(
+                client, Interface.descriptor.nativeInterface, version, id)
+        else { return nil }
+        guard let reference = unsafe WaylandResourceReference<Interface>(resource) else {
+            unsafe wl_resource_destroy(resource)
+            return nil
+        }
+        return reference
     }
 }

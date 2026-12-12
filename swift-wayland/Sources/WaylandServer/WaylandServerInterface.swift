@@ -75,13 +75,16 @@ protocol WaylandDispatchBoxOwning: AnyObject {
 }
 
 package final class WaylandDispatchBox<Interface: WaylandServerInterface> {
-    package let owner: AnyObject
+    let nativeHandle: WaylandResourceHandle<Interface>?
+    let owner: AnyObject
     package let handler: Interface.Requests?
 
-    package init<Owner: AnyObject>(
+    init<Owner: AnyObject>(
         owner: Owner,
-        handler: Interface.Requests?
+        handler: Interface.Requests?,
+        nativeHandle: WaylandResourceHandle<Interface>? = nil
     ) {
+        self.nativeHandle = nativeHandle
         self.owner = owner
         self.handler = handler
     }

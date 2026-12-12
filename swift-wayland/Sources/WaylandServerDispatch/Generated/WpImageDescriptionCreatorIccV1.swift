@@ -34,8 +34,9 @@ package enum WpImageDescriptionCreatorIccV1Server: WaylandServerInterface {
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.create(WaylandRequest<WpImageDescriptionCreatorIccV1Server>(res), image_description: WlNewId<WpImageDescriptionV1Server>(client: client, id: image_description, version: Swift::min(wl_resource_get_version(res), Int32(3))))
-        unsafe wl_resource_destroy(res)
+        let target = unsafe WaylandRequest<WpImageDescriptionCreatorIccV1Server>(res)
+        unsafe h.create(target, image_description: WlNewId<WpImageDescriptionV1Server>(client: client, id: image_description, version: Swift::min(wl_resource_get_version(res), Int32(3))))
+        target.destroy()
     }
     private static let setIccFile_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?, Int32, UInt32, UInt32) -> Void = { _, res, icc_profile, offset, length in
         guard let res = unsafe res, let h = unsafe handler(res) else {

@@ -41,7 +41,13 @@ private final class DestroyOnlyOverrideOwner: WlBufferRequests {
     func destroy(_ request: WaylandRequest<WlBufferServer>) {
         MainActor.preconditionIsolated()
         tracker.destroyOnlyOverrideCount += 1
+        let client = request.clientID
+        let id = request.objectID
         request.destroy()
+        request.destroy()
+        request.postNoMemory()
+        let sameIdentity = request.clientID == client && request.objectID == id
+        #expect(sameIdentity)
     }
 
     isolated deinit {
@@ -201,6 +207,12 @@ private final class TypedSubcompositorOwner: WlSubcompositorRequests {
         receivedExpectedObjects =
             surface.owner(as: AnyObject.self) === expectedSurface
             && parent.owner(as: AnyObject.self) === expectedParent
+        _ = id._createBare()
+        let original = surface.retainedReference()
+        #expect(original?.destroy() == true)
+        let owner = surface.owner(as: AnyObject.self)
+        let retained = surface.retainedReference()
+        #expect(owner == nil && retained == nil)
     }
 }
 

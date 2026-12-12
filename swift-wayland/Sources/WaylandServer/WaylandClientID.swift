@@ -24,6 +24,7 @@ package struct WaylandClientID: Hashable, Sendable {
 /// earlier destroy signal fires while resource owners still need the identity.
 @MainActor final class WaylandClientLifetime {
     let identity: WaylandClientID
+    var disconnected = false
     var retirements: [@MainActor (WaylandClientID) -> Void] = []
     var onDisconnect: (@MainActor (WaylandClientID) -> Void)?
 

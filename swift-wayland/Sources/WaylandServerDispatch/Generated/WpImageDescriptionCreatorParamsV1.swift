@@ -50,8 +50,9 @@ package enum WpImageDescriptionCreatorParamsV1Server: WaylandServerInterface {
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.create(WaylandRequest<WpImageDescriptionCreatorParamsV1Server>(res), image_description: WlNewId<WpImageDescriptionV1Server>(client: client, id: image_description, version: Swift::min(wl_resource_get_version(res), Int32(3))))
-        unsafe wl_resource_destroy(res)
+        let target = unsafe WaylandRequest<WpImageDescriptionCreatorParamsV1Server>(res)
+        unsafe h.create(target, image_description: WlNewId<WpImageDescriptionV1Server>(client: client, id: image_description, version: Swift::min(wl_resource_get_version(res), Int32(3))))
+        target.destroy()
     }
     private static let setTfNamed_impl: @MainActor @Sendable @convention(c) (OpaquePointer?, UnsafeMutablePointer<wl_resource>?, UInt32) -> Void = { _, res, tf in
         guard let res = unsafe res, let h = unsafe handler(res) else {

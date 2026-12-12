@@ -88,7 +88,8 @@ package enum WaylandResource {
         }
         let handler = bindHandler(owner)
         guard let live = unsafe handle.resource else { return nil }
-        let box = WaylandDispatchBox<Interface>(owner: owner, handler: handler)
+        let box = WaylandDispatchBox<Interface>(
+            owner: owner, handler: handler, nativeHandle: handle)
         let retained = unsafe Unmanaged.passRetained(box).toOpaque()
         unsafe wl_resource_set_implementation(
             live, Interface.descriptor.nativeRequestVtable, retained,
@@ -129,15 +130,12 @@ package enum WaylandResource {
             })
     }
 
-    /// Borrow the Swift owner bound to a resource created by this runtime.
-    /// Foreign resources return nil without interpreting their user data.
-    static func owner<
-        Interface: WaylandServerInterface, Owner: AnyObject
-    >(
+    /// A foreign resource may have arbitrary user data. Only inspect a box
+    /// after validating both the interface and implementation identity.
+    static func binding<Interface: WaylandServerInterface>(
         of resource: UnsafeMutablePointer<wl_resource>,
-        interface _: Interface.Type,
-        as _: Owner.Type
-    ) -> Owner? {
+        interface _: Interface.Type
+    ) -> WaylandDispatchBox<Interface>? {
         guard let requestVtable = unsafe Interface.descriptor.nativeRequestVtable,
             unsafe wl_resource_instance_of(
                 resource,
@@ -146,7 +144,7 @@ package enum WaylandResource {
             let userData = unsafe wl_resource_get_user_data(resource)
         else { return nil }
         return unsafe Unmanaged<WaylandDispatchBox<Interface>>
-            .fromOpaque(userData).takeUnretainedValue().owner as? Owner
+            .fromOpaque(userData).takeUnretainedValue()
     }
 }
 
@@ -186,12 +184,6 @@ package enum WaylandResource {
         if let listener = unsafe listener {
             unsafe swift_wayland_resource_lifetime_listener_destroy(listener)
         }
-    }
-
-    package func typedHandle<Interface: WaylandServerInterface>(
-        as _: Interface.Type
-    ) -> WaylandResourceHandle<Interface>? {
-        unsafe WaylandResourceHandle(resource)
     }
 
     fileprivate func resourceDestroyed(

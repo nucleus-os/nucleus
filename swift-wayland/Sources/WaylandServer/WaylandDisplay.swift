@@ -236,6 +236,7 @@ private let waylandClientReleased: @convention(c) (UnsafeMutableRawPointer?) -> 
     guard let data = unsafe data else { return }
     let state = unsafe Unmanaged<WaylandClientLifetime>.fromOpaque(data).takeRetainedValue()
     MainActor.assumeIsolated {
+        state.disconnected = true
         state.onDisconnect?(state.identity)
         for retire in state.retirements { retire(state.identity) }
     }

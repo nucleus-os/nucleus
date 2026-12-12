@@ -92,6 +92,20 @@ struct WaylandResourceOwnershipTests {
         #expect(!constructed && !installed)
     }
 
+    @Test func newIDIsSingleUseEvenWhenConstructionFails() throws {
+        let fixture = try Fixture()
+        let duplicate = fixture.display.withNewID(
+            on: fixture.client, id: 2,
+            interface: WlCallbackServer.self, version: 1
+        ) { argument in
+            let other = argument
+            let rejected: ChildOwner? = argument.create { _ in nil }
+            #expect(rejected == nil)
+            return other.createBare()
+        }
+        #expect(duplicate == nil)
+    }
+
     @Test func rejectedOwnerLeavesNoLiveHandle() throws {
         let fixture = try Fixture()
         var observed: WaylandResourceHandle<WlCallbackServer>?

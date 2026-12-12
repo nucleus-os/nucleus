@@ -992,19 +992,19 @@ package enum SwiftWaylandGenerator {
                                     call.append(requestArgumentExpression(a, in: iface))
                                 }
                             }
-                            let args = (["WaylandRequest<\(P)Server>(res)"] + call)
-                                .joined(separator: ", ")
                             lines.append(
                                 "    guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else { return }"
                             )
-                            lines.append(contentsOf: [
-                                "    unsafe h.\(esc(lowerCamel(r.name)))(\(args))"
-                            ])
-                            // A destructor that creates an object: tear the request resource down after the
-                            // handler has taken the new id (mirrors the client-side destructor semantics).
+                            let request = "WaylandRequest<\(P)Server>(res)"
                             if r.isDestructor {
-                                lines.append(
-                                    "    unsafe wl_resource_destroy(res)")
+                                // The handler can destroy the target before returning.
+                                lines.append("    let target = unsafe \(request)")
+                            }
+                            let args = ([r.isDestructor ? "target" : request] + call)
+                                .joined(separator: ", ")
+                            lines.append("    unsafe h.\(esc(lowerCamel(r.name)))(\(args))")
+                            if r.isDestructor {
+                                lines.append("    target.destroy()")
                             }
                         } else {
                             let call = r.args.map { requestArgumentExpression($0, in: iface) }

@@ -1,6 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phases 1 and 2 passed. Phase 3 is underway. [Desktop concurrency](desktop-concurrency-plan.md) follows Phase 7.
+Status: active. Phases 1–3 passed. Phase 4 is underway. [Desktop concurrency](desktop-concurrency-plan.md) follows Phase 7.
 
 ## Invariant
 
@@ -197,39 +197,27 @@ on every outcome. The lifecycle suite covers display teardown with a live
 managed client, destruction at every installation callback and stale handles
 across ID reuse. The dispatch tests send actual requests over socketpairs.
 
-Keep libwayland underneath until the Phase 6 switch. Complete the typed
-resource lifetime model before attaching the Swift transport.
+Each request snapshots its client's identity and its target's ID and version.
+A borrowed object observes the original resource through a checked handle.
+All copies of a new ID share a single claim, even after failed construction.
+Generated requests that create a child and destroy their target use the same
+checked destruction path when the handler has already destroyed the target.
 
-Define the following behavior in executable lifecycle tests.
+The Swift object table reserves dense client IDs starting at 1 and server IDs
+starting at `0xff000000`. A rejected reservation leaves charged storage without
+advancing the client namespace. A live slot owns the binding. Handles observe
+one creation and cannot revive across reuse. Retirement invalidates lookup
+before cleanup and queues `delete_id` only for live connections' client IDs.
+Disconnect stops dispatch immediately. After the outermost callback returns,
+teardown visits client then server IDs in ascending order without sending.
 
-- Each connection owns dense client and server tables. ID 1 is the display.
-  A client ID below `0xff000000` must fill a free slot or append exactly one
-  slot. Allocate server IDs from that boundary. Bound capacity before growth.
-  A checked reservation belongs to one request. Reject duplicates, gaps,
-  wrong namespaces and conflicting reservations. Resolve every reservation
-  exactly once or unwind it on failure.
-- A live entry strongly owns the handler and owner. Handles observe a distinct
-  identity per creation without retaining the owner. An old handle stays dead
-  across ID reuse. Validate connection, identity, interface, version and
-  liveness before owner recovery. No global pointer map or dynamic handler
-  cast participates in dispatch.
-- Transition live to destroying before callbacks. Detach the owner into a
-  local strong reference, invalidate external lookup, run cleanup once and
-  free the slot. Queue one `delete_id` for a client ID on a live connection
-  before subsequent reuse events. Server IDs never receive it. Keep immutable
-  identity available to cleanup such as `WlSurface.willDestroyResourceOwner`.
-- End table, queue and connection mutations before entering user code.
-  Dispatch from a locally owned receive batch. A handler can send, destroy
-  itself or another object, or fail a connection. Defer final teardown until
-  the outermost callback returns. Stop dispatch immediately on failure.
-  During teardown forbid creation, visit remaining client then server IDs in
-  ascending order, skip already destroyed entries and suppress new events.
-
-**Gate.** Retained stale handles, cyclic peer references, nested destruction,
-failed creation and disconnect inside dispatch all release their owners and
-descriptors exactly once. The same tests will run unchanged on Swift.
-Only the server implementation and generated server dispatch still import
-`WaylandServerC`. Client-side native handles retain their existing ABI.
+**Gate passed.** The lifecycle and AddressSanitizer suites exercised stale
+handles, cyclic peers, nested destruction, rejected construction, disconnect
+inside dispatch and descriptor release. Socketpair tests exercised handler
+destruction and immutable request identity. Host and pinned compositor tests
+passed, including split Xwayland display readiness. The Swift tables run
+independently until Phase 4 attaches the transport. Production dispatch
+continues through libwayland until Phase 6.
 
 ## Phase 4 — Prove bounded transport, scheduling and registry behavior
 

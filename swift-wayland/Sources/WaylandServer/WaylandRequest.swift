@@ -1,86 +1,63 @@
 package import WaylandServerC
 
-/// The typed resource on which one generated server request arrived.
-///
-/// A request view is nonescapable: the native resource and its borrowed argument
-/// storage are valid only for the synchronous generated dispatch call.
+/// A handler may destroy its target or another argument before returning.
+/// Immutable identity survives that transition. Operations consult the
+/// original resource lifetime so they cannot reach a replacement.
 @MainActor
 @safe
-package struct WaylandRequest<
-    Interface: WaylandServerInterface
->: ~Escapable {
-    @unsafe private let resource: UnsafeMutablePointer<wl_resource>
+package struct WaylandRequest<Interface: WaylandServerInterface>: ~Escapable {
+    private let handle: WaylandResourceHandle<Interface>?
+    package let version: Int32
+    package let clientID: WaylandClientID?
+    package let objectID: UInt32
 
     @_lifetime(borrow resource)
     package init(_ resource: UnsafeMutablePointer<wl_resource>) {
-        unsafe self.resource = copy resource
+        version = unsafe wl_resource_get_version(resource)
+        clientID = unsafe WaylandClientID(wl_resource_get_client(resource))
+        objectID = unsafe wl_resource_get_id(resource)
+        handle = unsafe WaylandResource.binding(of: resource, interface: Interface.self)?
+            .nativeHandle
     }
 
-    package var version: Int32 {
-        unsafe wl_resource_get_version(resource)
-    }
+    package func destroy() { handle?.destroy() }
 
-    package var clientID: WaylandClientID? {
-        unsafe WaylandClientID(wl_resource_get_client(resource))
-    }
-
-    package var objectID: UInt32 {
-        unsafe wl_resource_get_id(resource)
-    }
-
-    package func destroy() {
-        unsafe wl_resource_destroy(resource)
-    }
-
-    package func postNoMemory() {
-        unsafe wl_resource_post_no_memory(resource)
-    }
+    package func postNoMemory() { handle?.postNoMemory() }
 
     package func postError(code: UInt32, message: String) {
-        unsafe swift_wayland_resource_post_error(
-            resource, code, message)
+        handle?.postError(code: code, message: message)
     }
 }
 
 /// A request-scoped, interface-typed reference to another Wayland resource.
-///
-/// The view never retains the native resource. Policy explicitly resolves the
-/// domain owner it expects, while the phantom interface prevents cross-protocol
-/// object arguments from being mixed.
 @MainActor
 @safe
-package struct WaylandBorrowedObject<
-    Interface: WaylandServerInterface
->: ~Escapable {
-    @unsafe private let resource: UnsafeMutablePointer<wl_resource>
+package struct WaylandBorrowedObject<Interface: WaylandServerInterface>: ~Escapable {
+    private let handle: WaylandResourceHandle<Interface>?
+    package let version: Int32
+    package let clientID: WaylandClientID?
 
     @_lifetime(borrow resource)
     package init(_ resource: UnsafeMutablePointer<wl_resource>) {
-        unsafe self.resource = copy resource
+        version = unsafe wl_resource_get_version(resource)
+        clientID = unsafe WaylandClientID(wl_resource_get_client(resource))
+        // Foreign objects such as libwayland's SHM buffers have no Swift
+        // binding. Only these need a new lifetime listener.
+        handle =
+            unsafe WaylandResource.binding(of: resource, interface: Interface.self)?.nativeHandle
+            ?? WaylandResourceHandle(resource)
+        if handle == nil { unsafe wl_resource_post_no_memory(resource) }
     }
 
-    package func owner<Owner: AnyObject>(
-        as _: Owner.Type
-    ) -> Owner? {
-        unsafe WaylandResource.owner(
-            of: resource,
-            interface: Interface.self,
-            as: Owner.self)
-    }
-
-    package var version: Int32 {
-        unsafe wl_resource_get_version(resource)
-    }
-
-    package var clientID: WaylandClientID? {
-        unsafe WaylandClientID(wl_resource_get_client(resource))
+    package func owner<Owner: AnyObject>(as type: Owner.Type) -> Owner? {
+        handle?.owner(as: type)
     }
 
     package func retainedReference(
         retaining semanticOwner: AnyObject? = nil
     ) -> WaylandResourceReference<Interface>? {
-        unsafe WaylandResourceReference<Interface>(
-            resource,
-            retaining: semanticOwner)
+        guard let handle, handle.isLive else { return nil }
+        guard let semanticOwner else { return handle.referenceValue }
+        return unsafe WaylandResourceReference(handle.resource, retaining: semanticOwner)
     }
 }

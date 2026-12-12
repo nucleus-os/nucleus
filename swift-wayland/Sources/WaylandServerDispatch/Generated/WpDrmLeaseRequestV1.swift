@@ -40,8 +40,9 @@ package enum WpDrmLeaseRequestV1Server: WaylandServerInterface {
         guard let res = unsafe res, let client = unsafe client, let h = unsafe handler(res) else {
             return
         }
-        unsafe h.submit(WaylandRequest<WpDrmLeaseRequestV1Server>(res), id: WlNewId<WpDrmLeaseV1Server>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(1))))
-        unsafe wl_resource_destroy(res)
+        let target = unsafe WaylandRequest<WpDrmLeaseRequestV1Server>(res)
+        unsafe h.submit(target, id: WlNewId<WpDrmLeaseV1Server>(client: client, id: id, version: Swift::min(wl_resource_get_version(res), Int32(1))))
+        target.destroy()
     }
 }
 package extension WaylandRequest where Interface == WpDrmLeaseRequestV1Server {
