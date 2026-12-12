@@ -156,8 +156,10 @@ GPU. Record PCIe speed from sysfs every 20 ms and match the nearest
 sample to display commit within 12 ms. Verify the device in each session
 log. Collider can reuse a passing test selection across render nodes.
 
-These are fresh frames only. Split by composition start relative to
-the observed acknowledgement and release. Times are medians in ms.
+Niri rendered and drove a 4K 120 Hz monitor on the RTX 4070 Ti during
+these vkms tests. These are fresh frames only. Split by composition
+start relative to the observed acknowledgement and release. Times are
+medians in ms.
 
 | GPU and interval | Worker read | Stage | Graphite GPU | PRIME copy | Start to ready | Misses / frames |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -176,6 +178,35 @@ frame and 2.5 or 5 GT/s after release. The RTX 4070 Ti stayed at
 cannot separate link speed from GPU and memory clocks. Even resident
 frames missed on the RTX 4090 before input and after release. All 432
 resident frames on the RTX 4070 Ti met their targets.
+
+### Moving the physical output
+
+Move the monitor to the RTX 4090 while keeping Niri's renderer on the
+RTX 4070 Ti. Verify the same physical mode and scale. Repeat the same
+three sessions per GPU with the same probes and virtual output. The
+physical desktop now spans both GPUs.
+
+| GPU and interval | Worker read | Stage | Graphite GPU | PRIME copy | Start to ready | Misses / frames |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| RTX 4090 before key | 5.05 | 2.28 | 2.35 | 1.38 | 6.75 | 3 / 96 |
+| RTX 4090 lease acknowledged | 4.82 | 2.27 | 2.57 | 1.41 | 7.04 | 1 / 167 |
+| RTX 4090 after release | 4.96 | 2.30 | 2.35 | 1.38 | 7.78 | 18 / 166 |
+| RTX 4070 Ti before key | 4.88 | 2.63 | 6.37 | 5.05 | 17.37 | 60 / 96 |
+| RTX 4070 Ti lease acknowledged | 4.99 | 2.56 | 6.49 | 5.08 | 16.95 | 76 / 122 |
+| RTX 4070 Ti after release | 5.10 | 2.51 | 6.62 | 5.08 | 16.85 | 120 / 211 |
+
+Before input and after release, the RTX 4090 missed 21 of 23 fresh
+frames sampled at 5 GT/s and zero of 239 at 16 GT/s. The RTX 4070 Ti
+held 16 GT/s throughout. Including the first frame after each key,
+the RTX 4070 Ti missed 258 of 432 fresh frames, up from 28. Of those
+258 misses, 254 were late at fence readiness. All resident frames on
+that GPU still met their targets.
+
+Record both the desktop render GPU and the physical connector for each
+comparison. Moving the cable changed the RTX 4090's link behavior and
+introduced cross-GPU desktop traffic. These runs cannot isolate their
+individual costs or predict native scanout performance. Repeat on an
+exclusive physical seat before drawing hardware conclusions.
 
 ### Decisions and evidence
 
@@ -196,10 +227,11 @@ Backend replacement and desktop qualification still require their
 controlled comparisons.
 
 Local archives in `.nucleus/wayland-reference/upload-attribution-1`
-retain the temporary probes and logs. The copy and lease archives include
-link samples. Restore the matching probe sources only in an isolated
-replay of the integrated candidate. Select `residentVersusUpload` with
-`--repeat 3` for the staging and lease runs. Select it together with
+retain the temporary probes and logs. The copy, lease and monitor swap
+archives include link samples. Restore the matching probe sources only
+in an isolated replay of the integrated candidate. Select
+`residentVersusUpload` with `--repeat 3` for the staging, lease and
+monitor swap runs. Select it together with
 `WaylandFrameTimingTests` once for the copy run. Keep the two clients'
 results separate.
 
@@ -208,6 +240,7 @@ results separate.
 | staging.tar.gz | `fb9acb9b1f9f060e73b1257269365b2f85cd2b1998cca94cf7498b94813ece2a` |
 | copy.tar.gz | `cb72f3316a60b4d9e9621a18f7cc42dace40de0586124f94501836ad099878e9` |
 | lease.tar.gz | `bb8cf5cd778034c4396651edcaac3532b728c7be54c3aabda945672cac5bdb1b` |
+| monitor-swap.tar.gz | `c02a54ff184d73f717969dc9228c603b993f4acb746e037a83dd2ccd2fd0b4d7` |
 
 ## Adoption record
 
