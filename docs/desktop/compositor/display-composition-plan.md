@@ -59,6 +59,11 @@ drag after idle. Record the actual surface tree and candidate rejection
 reason. A video flattened into a client's image has no separate surface
 to promote. Use independent RGB fixtures for each separable case.
 
+Establish a [same-GPU baseline](compositor-hardware-qualification.md#gpu-placement)
+before forcing a split. Record which GPU rendered, which drove the
+connector and where each buffer crossed devices. Include input dispatch
+delays during continuous updates even when the output keeps its mode.
+
 **Gate.** Reconcile every displayed image with its actual sources,
 submissions, copies and releases. Demonstrate that the trace distinguishes
 zero composition from zero setup work. Freeze timing, power, storage,
@@ -207,6 +212,15 @@ lock transitions with full composition under the hardware procedure.
 
 ## Phase 5 — Avoid the cross-device copy where it pays
 
+Prefer composition on the GPU driving each output when it supports the
+scene and meets the deadline. Today [device discovery](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmDevice.swift)
+chooses one pair at session startup and pairs a physical display with
+its own GPU by default. Reevaluate placement when a connector moves
+between GPUs. Respect explicit device selections. If a move changes
+the renderer, apply Phase 3's resource and lifetime rules. Compare the
+cost of importing client buffers locally with transferring the completed
+output, including contention on the other GPU.
+
 Keep the [qualified PRIME copy](../../graphics/swift-vulkan-bindings-plan.md#phase-5--prove-command-encoding-on-a-real-copy)
 as the control. Today [output setup](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererTopology.swift)
 withholds direct scanout when render and display devices differ.
@@ -220,10 +234,11 @@ each candidate. Keep handles local to their device. Revoke stale feedback
 on topology changes and avoid reallocating client pools for transient
 overlay changes. Preserve independent display and copy retirement.
 
-**Gate.** On a physical device pair compare the same fullscreen workload
-through PRIME and direct import. Require zero compositor transfer copies
-and composition submissions on eligible uncaptured frames. Measure remote
-reads, client rendering, power and latency where observable. Reject a
+**Gate.** On a physical device pair compare local composition, the PRIME
+copy and direct import for the same fullscreen workload. Require zero
+compositor transfer copies and composition submissions when an eligible
+uncaptured frame scans out directly. Measure remote reads, client
+rendering, power and latency where observable. Reject a
 route that shifts a greater cost elsewhere. Exercise a rejected modifier,
 late fence, capture, return to composition, hot unplug and loss of either
 device. Keep virtual KMS evidence separate from physical savings.
@@ -243,6 +258,11 @@ expensive frame. Preserve that lead where measurements require it. Compare
 hold times and avoid repeated wake and release during short gaps. Release
 on idle, revocation and device replacement. Preserve service when a lease
 is unavailable. Never poll or retain raw input for prediction.
+
+Repeat [sustained updates without input](../../graphics/native-render-qualification.md#input-and-gpu-performance)
+on each placement through lease expiry. Correlate readiness with link
+speed and clocks. A faster link can coincide with higher GPU clocks,
+and a busy link can still run at full speed.
 
 **Gate.** Reduce energy beyond noise against the existing policy on a
 supported device. Aim for idle render clocks during continuous hardware

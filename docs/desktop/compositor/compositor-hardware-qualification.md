@@ -14,8 +14,8 @@ Run the applicable Collider fixture and GPU suites, then
 `collider test 'session-seat.*'` cases. Use the shipped session and its
 normal control, capture, input and trace interfaces. Coordinate seat use
 before taking the display and arrange a recovery path before unplugging
-the last output or suspending. The RTX 4090 is reserved for AI work.
-Never select or open it for qualification.
+the last output or suspending. Check which GPU owns the connector and
+which devices are reserved for other workloads before selecting a pair.
 
 Start each case from a known visible pattern with a focused input client.
 Record an idle interval, exercise the transition with a frame in flight,
@@ -66,12 +66,13 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    available. Force a shared-plane conflict, exhaustion and real commit
    rejection after a successful test in fixtures. Verify removal of
    every obsolete plane on fallback, lock and output replacement.
-4. **Separate devices.** Use a physical render and display pair with
-   known import capabilities. Compare the qualified PRIME copy with direct
-   import under the same client workload. Check the negotiated tranche,
-   actual device handles, synchronization and release through a rejected
-   import and display removal. Repeat with capture on a second output.
-   A virtual display exercises the copy and rejection paths only.
+4. **Separate devices.** Run the [GPU placement comparison](#gpu-placement)
+   on a physical pair with known import capabilities. Compare the qualified
+   PRIME copy with direct import under the same client workload. Check the
+   negotiated tranche, actual device handles, synchronization and release
+   through a rejected import and display removal. Repeat with capture on
+   a second output. A virtual display exercises the copy and rejection
+   paths only.
 5. **Power.** Fix brightness, mode, cooling and measurement boundary.
    After ten seconds idle, move only the hardware cursor over a static
    client. Follow with a drag, a shortcut starting motion, scrolling and
@@ -79,6 +80,24 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    Add direct scanout, capture and unexpected plane rejection. Record
    the first frame, whole-task energy and return to idle after each case.
    Repeat on battery and with an unavailable performance service.
+
+## GPU placement
+
+Keep the monitor on one GPU. Render first on that GPU, then on the
+other GPU, then repeat the first run. Repeat with the cable on the
+other GPU where supported. Hold mode, scale, client placement, scene
+and power policy fixed. Verify the actual render node, connector owner
+and scanout path in each run. Test a live cable move separately from a
+fresh session. Preserving the monitor's mode and scale says nothing
+about where composition runs.
+
+On an exclusive seat, compare cursor motion, dragging and typing during
+continuous full-output updates. Trace input dispatch, composition, copy
+and fence completion through the flip. Record missed refreshes and tail
+latency alongside PCIe width, negotiated speed, traffic in each direction
+and GPU clocks. Repeat through idle, wake and lease expiry. For vkms,
+also record the host desktop's GPU pair and activity. Both workloads
+can compete for the same link even on separate seats.
 
 ## Evidence record
 
@@ -113,6 +132,19 @@ considering that optimization.
 These measurements predate the next qualification. Bind new results to
 the actual revision and hardware before making product claims.
 
+- Niri `79d58912` rendered on an RTX 4070 Ti with a four-lane PCIe link.
+  Moving the monitor to an RTX 4090 preserved 3840 × 2160 at 120 Hz and
+  1.5× scale. The renderer stayed on the 4070 Ti. Its session logged one
+  libinput dispatch delay in the preceding 38 hours and nine delays of
+  22–62 ms in the first eight minutes after the move. Warnings began five
+  seconds after hotplug and recurred after the [vkms runs](../../graphics/native-render-qualification.md#moving-the-physical-output)
+  ended. Logging was rate limited. These warnings measure late event
+  processing, not input-to-display latency.
+  Both GPUs showed Niri activity. Moving a full four-byte image each
+  refresh would carry 3.98 GB/s in one direction. Actual traffic depends
+  on damage, buffer placement and scanout. Transfers and synchronization
+  could delay dispatch. Repeat with rendering on the 4090 and the cable
+  unchanged to test that explanation. Native Nucleus results remain open.
 - The ten-case seat run on an RTX 4070 Ti with a 4K 120 Hz VRR display
   covered VT return, formats and modifiers, fullscreen kitty scanout,
   slow-client VRR, delegated session ownership, supervision and plain

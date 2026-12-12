@@ -504,15 +504,13 @@ participates, and the publication surface contains no beta or stable channel.
 
 Status: deferred until Nucleus is distributed to Linux users, after Phase 7.
 
-Run the already-qualified artifact, installed from its signed cohort, on the
-developer's Linux machine. The hand-run session checks, on the RTX 4070 Ti that
-drives the desktop and never the RTX 4090, are those of Phase 3 of the
-[Wayland compositor residual qualification plan](../desktop/wayland/wayland-compositor-residual-qualification-plan.md),
-which owns physical DRM and session qualification; this phase binds that
-record to the exact package cohort. The record names the graphics driver,
-kernel, seat provider, and distribution, none of which becomes an artifact
-selector: a driver-specific failure is fixed at the Vulkan or kernel boundary
-and requalified under the same runtime contract.
+Run the artifact installed from its signed cohort on physical Linux hardware.
+Follow Phase 3 of the [Wayland compositor residual qualification plan](../desktop/wayland/wayland-compositor-residual-qualification-plan.md#phase-3--qualify-physical-drm-behavior).
+Bind the [hardware record](../desktop/compositor/compositor-hardware-qualification.md#evidence-record)
+to the exact package cohort and distribution, including the actual render
+and display devices. Keep artifact selection independent of these details.
+Fix driver-specific failures at the Vulkan or kernel boundary and requalify
+under the same runtime contract.
 
 Gate: the installed artifact passes physical session qualification without
 distribution-specific Nucleus code or build outputs.

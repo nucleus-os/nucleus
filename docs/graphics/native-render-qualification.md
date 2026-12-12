@@ -202,11 +202,14 @@ the RTX 4070 Ti missed 258 of 432 fresh frames, up from 28. Of those
 258 misses, 254 were late at fence readiness. All resident frames on
 that GPU still met their targets.
 
-Record both the desktop render GPU and the physical connector for each
-comparison. Moving the cable changed the RTX 4090's link behavior and
-introduced cross-GPU desktop traffic. These runs cannot isolate their
-individual costs or predict native scanout performance. Repeat on an
-exclusive physical seat before drawing hardware conclusions.
+The RTX 4090's median worker read and staging times both increased
+before the key even as readiness improved from 19.33 to 6.75 ms.
+Graphite and the display copy account for the largest timing changes.
+The RTX 4070 Ti regressed at full link speed while the host desktop
+spanned both GPUs. These runs cannot separate clock changes from
+contention or establish the cause of the host's input delays. Repeat
+the [GPU placement comparison](../desktop/compositor/compositor-hardware-qualification.md#gpu-placement)
+on an exclusive physical seat before drawing hardware conclusions.
 
 ### Decisions and evidence
 
