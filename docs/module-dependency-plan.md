@@ -1,9 +1,9 @@
 # Module dependency enforcement in Collider
 
 Status: active. Phase 1 lands with [system architecture](nucleus-system-architecture-plan.md)
-Phase 1 during [Collider performance](collider-build-performance-plan.md)
-Phase 2. Complete the remaining phases after Collider Phase 4 and before
-Collider Phase 5 in system architecture Phase 2.
+Phase 1 after Wayland qualification. Complete Phases 2–4 in system
+architecture Phase 2 before [Collider performance](collider-build-performance-plan.md)
+Phase 5.
 
 ## Invariant
 

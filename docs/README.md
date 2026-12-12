@@ -58,14 +58,16 @@ verification below.
 
 ### Compositor responsiveness and display correctness
 
-1. Complete the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md).
-   Qualify the server against independent clients and retain the measured
-   limits and desktop workloads.
+1. Complete [Swift-native Wayland](swift-native-wayland-server-plan.md)
+   through Phase 5 and preserve the qualification baselines. Run
+   [Collider build performance](collider-build-performance-plan.md)
+   Phases 1–4 and verify equivalent builds and runtime behavior on the
+   unchanged Phase 5 sources. Resume Wayland Phases 6–7, validate reuse
+   during cutover and qualify the desktop against independent clients.
 2. Complete Phases 1 through 10 of the [system architecture plan](nucleus-system-architecture-plan.md).
-   In Phase 1 run [Collider build performance](collider-build-performance-plan.md)
-   Phases 1–4, including [module dependency](module-dependency-plan.md)
-   Phase 1 during baseline measurement. In Phase 2 finish module enforcement,
-   then Collider Phases 5–7. Establish ownership and direct import rules, move
+   Measure the post-cutover graph in Phase 1. In Phase 2 finish
+   [module dependency enforcement](module-dependency-plan.md), then
+   Collider Phases 5–7. Establish ownership and direct import rules, move
    each domain with its consumers and review the SDK. Phase 9 completes
    [product boundary](nucleus-engine-product-boundary-plan.md) Phases 1–3
    and [GPU Phase 1](nucleus-gpu-plan.md) before the Phase 10 SDK audit.

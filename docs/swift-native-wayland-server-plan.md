@@ -1,6 +1,10 @@
 # Swift-native Wayland server plan
 
-Status: active. Phases 1–4 passed. Phase 5 is underway. [System architecture](nucleus-system-architecture-plan.md) follows Phase 7.
+Status: active. Phases 1–4 passed. Phase 5 is underway.
+After all Phase 5 gates pass, pause before the production switch for
+[Collider build performance](collider-build-performance-plan.md) Phases 1–4.
+Resume Phase 6 only after equivalent builds and runtime behavior are verified
+on the frozen Phase 5 inputs. [System architecture](nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
 
@@ -355,6 +359,12 @@ desktop performance at either size.
 Resolve regressions before switching the desktop.
 
 ## Phase 6 — Switch the compositor and remove the C server
+
+Use the cutover to validate Collider reuse. Compare predicted and observed
+rebuilds for generated sources, linkage, tests and SDK consumers. Explain
+unexpected misses, verify unrelated products retain their keys and compare
+clean and incremental outputs. Keep the original Phase 1 references for
+Phase 7 and report build costs separately from desktop measurements.
 
 Switch all three SHM consumers to Phase 5 completion and delete the borrowed
 client mapping API. Connect the tested machinery and generate the Swift server

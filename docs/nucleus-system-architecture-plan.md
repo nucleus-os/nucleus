@@ -64,11 +64,12 @@ unavailable hardware evidence as outstanding.
 
 ## Phase 1 — Measure the existing graph
 
-Complete [Collider build performance](collider-build-performance-plan.md)
-Phases 1–4. Run [module dependency](module-dependency-plan.md) Phase 1
-during Collider Phase 2. Preserve that initial baseline separately from
-the optimized pre-migration baseline so later comparisons isolate the
-effect of moving modules.
+Run [module dependency Phase 1](module-dependency-plan.md) on the qualified
+Swift server. Repeat the [Collider fixtures](collider-build-performance-plan.md#phase-2--establish-the-baseline-and-invalidation-fixtures)
+against this graph. Record the cutover's effect on invalidation separately
+from the earlier build-tool changes. Preserve this post-cutover baseline
+for comparison with the optimized graph at the end of Phase 2.
+
 Record the products each host actually builds, their active dependencies
 and the current external API. Trace a headless tool, an application on
 each host, a shell panel, a compositor client frame and an engine viewport

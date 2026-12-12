@@ -1,8 +1,9 @@
 # Collider build performance and reuse
 
-Status: active. Begin after Wayland qualification. Complete Phases 1–4
-in [system architecture Phase 1](nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph).
-Complete Phases 5–7 after direct dependency enforcement in system Phase 2,
+Status: active. Start Phases 1–4 after every [Wayland Phase 5](swift-native-wayland-server-plan.md)
+gate passes. Return to Wayland for Phases 6–7. Complete Collider Phases 5–7
+after [module enforcement](module-dependency-plan.md) in
+[system architecture Phase 2](nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
 before the first domain moves. Implementation has yet to start.
 
 ## Invariant
@@ -63,8 +64,9 @@ the generated skill and diagnostic contract with shipped changes.
 
 ## Phase 2 — Establish the baseline and invalidation fixtures
 
-Run [module dependency Phase 1](module-dependency-plan.md#phase-1--establish-evidence)
-here. Use isolated stores and fixtures through Collider. Cover both host
+Freeze the Phase 5 source and workload inputs. Retain the original Wayland
+Phase 1 references separately. Use isolated stores and fixtures through
+Collider. Cover both host
 roles, Linux-built Android, representative debug, release and sanitizer
 variants, SDK consumption and the Wayland workloads above. Separate cold
 execution, local warm reuse, verified remote restore and identical replans.
@@ -140,12 +142,23 @@ relinking and retesting, required recompilation for a changed visible
 surface, and equivalent clean and incremental results across the matrix.
 Retain conservative dependency closures until direct edges are verified.
 
+Before returning to Wayland, rebuild the same Phase 5 inputs with the
+original and revised Collider on matched toolchains. Compare generated
+sources, binary contents, linkage and installed resources. Explain any
+byte differences and prove equivalence before proceeding. Repeat the
+Phase 5 correctness checks and paired desktop workloads within the existing
+noise allowances. Resolve build-induced differences before the cutover.
+Preserve the original references for Wayland Phase 7.
+
 ## Phase 5 — Verify dependency scope and schedule the critical path
 
 After [module enforcement](module-dependency-plan.md), audit compile,
 link, installation and test closures against actual consumers. Tighten
 conservative inputs only with clean-build and mutation evidence. Compare
-the original baseline after each change. Identify the Android host cost
+the post-cutover system Phase 1 baseline after each change. Replay the
+frozen Phase 5 fixture separately to isolate build-tool effects.
+
+Identify the Android host cost
 by separating manifest generation, Swift and native compilation, JNI
 generation, Gradle work, packaging and proof delivery. Check warm Android
 assembly for regenerated inputs, path sensitivity and missed task reuse.
