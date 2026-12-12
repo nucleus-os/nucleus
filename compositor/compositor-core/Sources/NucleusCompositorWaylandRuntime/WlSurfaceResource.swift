@@ -18,7 +18,7 @@ extension WlSurface: WlSurfaceRequests {
                 .invalidOffset, message: "non-zero attach offset is invalid at wl_surface v5+")
             return
         }
-        attach(buffer: buffer, x: x, y: y)
+        attach(buffer: buffer?.retainBuffer(), x: x, y: y)
     }
 
     func damage(

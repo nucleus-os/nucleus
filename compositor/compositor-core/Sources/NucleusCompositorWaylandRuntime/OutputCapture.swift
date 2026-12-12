@@ -48,8 +48,9 @@ struct OutputCaptureResult {
 
 extension RouterRenderDriver {
     /// Copy `request.outputID`'s frame into `request.buffer`: a DMA-BUF in
-    /// the frame's own GPU submission, or `wl_shm` from the GPU's readback on
-    /// the main actor, under libwayland's access guard. `completion` gets the
+    /// the frame's own GPU submission, or SHM from the GPU's readback.
+    /// The Swift buffer starts writing on copy completion. Only libwayland
+    /// requires the actor's mapped access guard. `completion` gets the
     /// result, or nil when the copy fails; it is never called from this call.
     /// Returns an id for `cancelOutputCapture`, or nil when refused.
     func captureOutput(
@@ -73,6 +74,7 @@ extension RouterRenderDriver {
         }
         guard let destination = Self.captureDestination(request.buffer) else { return nil }
         let buffer = request.buffer
+        let shm = buffer.retainedSemanticOwner(as: WaylandShmBuffer.self)
         let previous = request.previous
         let width = request.width
         let height = request.height
@@ -82,10 +84,10 @@ extension RouterRenderDriver {
                 outputID: outputID, sourceRegion: sourceRegion, width: width, height: height,
                 destination: destination, cursor: cursor?(),
                 waitsForChange: request.waitsForChange),
-            cursor: cursor
+            writeTo: shm, cursor: cursor
         ) { delivered in
             guard let delivered else { return completion(nil) }
-            if case .pixels = destination {
+            if case .pixels = destination, shm == nil {
                 guard let pixels = delivered.pixels, Self.write(pixels, toShmResource: buffer)
                 else { return completion(nil) }
             }
@@ -117,37 +119,34 @@ extension RouterRenderDriver {
         _ layers: WindowCaptureLayers, into buffer: WaylandResourceReference<WlBufferServer>,
         completion: @escaping @MainActor (UInt64?) -> Void
     ) -> UInt64? {
-        guard buffer.isLive, let service = server.renderService,
+        guard buffer.isLive,
             let destination = Self.captureDestination(buffer)
         else { return nil }
         let takenNs = LinuxMonotonicClock.nowNanoseconds()
-        return service.requestLayerCopy(
+        let shm = buffer.retainedSemanticOwner(as: WaylandShmBuffer.self)
+        return frameCopies.copyLayers(
             RenderLayerCopy(
                 contextID: layers.contextID, rootLayerID: layers.rootLayerID,
                 outputID: layers.outputID, logicalX: layers.x, logicalY: layers.y,
                 logicalWidth: layers.width, logicalHeight: layers.height,
-                width: layers.pixelWidth, height: layers.pixelHeight, destination: destination)
-        ) { event in
-            switch event {
-            case .copied(let pixels):
-                if case .pixels = destination {
-                    guard let pixels, Self.write(pixels, toShmResource: buffer) else {
-                        return completion(nil)
-                    }
-                }
-                completion(takenNs)
-            case .failed: completion(nil)
-            case .presented, .unchanged: break
+                width: layers.pixelWidth, height: layers.pixelHeight, destination: destination),
+            writeTo: shm
+        ) { delivered in
+            guard let delivered else { return completion(nil) }
+            if case .pixels = destination, shm == nil {
+                guard let pixels = delivered.pixels, Self.write(pixels, toShmResource: buffer)
+                else { return completion(nil) }
             }
+            completion(takenNs)
         }
     }
 
     func cancelWindowCapture(_ id: UInt64) {
-        server.renderService?.cancelFrameCopy(id)
+        frameCopies.cancel(id)
     }
 
     /// How a capture writes `buffer`: a DMA-BUF the GPU renders into, or
-    /// `wl_shm` rows the main actor writes; nil for any other buffer.
+    /// SHM rows for the worker or the library access guard.
     private static func captureDestination(
         _ buffer: WaylandResourceReference<WlBufferServer>
     ) -> RenderFrameCopyDestination? {

@@ -202,6 +202,7 @@ extension WlCompositor {
     var nextContentDeadlineNs: UInt64? {
         liveTimedSurfaces().compactMap { surface -> UInt64? in
             guard let head = surface.contentQueue.first,
+                head.buffersAreReady,
                 displaysShowing(surface).isEmpty
             else { return nil }
             if head.constraints.waitsForBarrier, let setNs = surface.fifoBarrierSetNs {

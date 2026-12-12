@@ -2,7 +2,7 @@ package import WaylandServer
 
 extension WaylandResourceReference where Interface == WlBufferServer {
     package var shmMetadata: WaylandShmMetadata? {
-        _shmMetadata
+        retainedSemanticOwner(as: WaylandShmBuffer.self)?.metadata ?? _shmMetadata
     }
 
     package func withShmBytes<Result: ~Copyable>(

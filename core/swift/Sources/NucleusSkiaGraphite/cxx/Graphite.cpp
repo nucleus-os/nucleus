@@ -2889,12 +2889,18 @@ uint64_t GraphiteContext::failedSubmissionCallbackCount() const noexcept {
     });
 }
 
-struct SurfaceReadback::Impl {
+struct ReadbackResult {
     std::atomic<bool> done{false};
     int32_t width = 0;
     int32_t height = 0;
-    std::mutex mutex;
     std::unique_ptr<const SkImage::AsyncReadResult> result;
+};
+
+struct SurfaceReadback::Impl {
+    // The mapped result dies before its context. Only the result enters
+    // the callback, so pending work cannot retain its own context.
+    std::shared_ptr<GraphiteContext::Impl> context;
+    std::shared_ptr<ReadbackResult> state;
 };
 
 SurfaceReadback::SurfaceReadback(std::shared_ptr<Impl> impl) noexcept
@@ -2903,7 +2909,27 @@ SurfaceReadback::SurfaceReadback(std::shared_ptr<Impl> impl) noexcept
 bool SurfaceReadback::isValid() const noexcept { return impl_ != nullptr; }
 
 bool SurfaceReadback::isComplete() const noexcept {
-    return impl_ && impl_->done.load(std::memory_order_acquire);
+    return impl_ && impl_->state->done.load(std::memory_order_acquire);
+}
+
+size_t SurfaceReadback::rowBytes() const noexcept {
+    return interopOr(size_t{0}, [&]() -> size_t {
+        if (!isComplete() || !impl_->state->result || impl_->state->result->count() < 1) return 0;
+        return impl_->state->result->rowBytes(0);
+    });
+}
+
+std::span<const uint8_t> SurfaceReadback::rows() const noexcept {
+    return interopOr(std::span<const uint8_t>{}, [&]() -> std::span<const uint8_t> {
+        const size_t stride = rowBytes();
+        if (!stride || impl_->state->width <= 0 || impl_->state->height <= 0) return {};
+        const size_t tight = static_cast<size_t>(impl_->state->width) * 4;
+        const size_t height = static_cast<size_t>(impl_->state->height);
+        if (stride < tight || height > std::numeric_limits<size_t>::max() / stride) return {};
+        const auto *data = static_cast<const uint8_t *>(impl_->state->result->data(0));
+        if (!data) return {};
+        return {data, (height - 1) * stride + tight};
+    });
 }
 
 Status SurfaceReadback::copyPixels(
@@ -2911,11 +2937,11 @@ Status SurfaceReadback::copyPixels(
     int32_t rowBytes) const noexcept {
     return interopOr(Status::submitFailed, [&] {
     if (!isComplete() || destination.empty()) return Status::invalidArgument;
-    if (impl_->width <= 0 || impl_->height <= 0) {
+    if (impl_->state->width <= 0 || impl_->state->height <= 0) {
         return Status::invalidArgument;
     }
-    const size_t width = static_cast<size_t>(impl_->width);
-    const size_t height = static_cast<size_t>(impl_->height);
+    const size_t width = static_cast<size_t>(impl_->state->width);
+    const size_t height = static_cast<size_t>(impl_->state->height);
     if (width > std::numeric_limits<size_t>::max() / 4) {
         return Status::invalidArgument;
     }
@@ -2926,16 +2952,11 @@ Status SurfaceReadback::copyPixels(
         destination.size() < stride * height) {
         return Status::invalidArgument;
     }
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    if (!impl_->result || impl_->result->count() < 1) {
-        return Status::submitFailed;
-    }
-    const auto *src = static_cast<const uint8_t *>(impl_->result->data(0));
-    const size_t srcStride = impl_->result->rowBytes(0);
-    if (src == nullptr || srcStride < tightStride) {
-        return Status::submitFailed;
-    }
-    for (int y = 0; y < impl_->height; ++y) {
+    const auto source = rows();
+    if (source.empty()) return Status::submitFailed;
+    const auto *src = source.data();
+    const size_t srcStride = this->rowBytes();
+    for (int y = 0; y < impl_->state->height; ++y) {
         std::memcpy(destination.data() + static_cast<size_t>(y) * stride,
                     src + static_cast<size_t>(y) * srcStride,
                     tightStride);
@@ -2946,14 +2967,15 @@ Status SurfaceReadback::copyPixels(
 
 namespace {
 SurfaceReadback beginSurfaceReadback(
-    skgpu::graphite::Context *context,
+    const std::shared_ptr<GraphiteContext::Impl> &ownerContext,
     const Surface &surface,
     SkColorType colorType,
     int32_t x = 0,
     int32_t y = 0,
     int32_t requestedWidth = 0,
     int32_t requestedHeight = 0) {
-    if (context == nullptr) return SurfaceReadback(nullptr);
+    auto *context = ownerContext ? ownerContext->context.get() : nullptr;
+    if (!context) return SurfaceReadback(nullptr);
     Surface::Impl *s = GraphiteInternalAccess::get(surface);
     if (s == nullptr || !s->surface) return SurfaceReadback(nullptr);
 
@@ -2967,19 +2989,18 @@ SurfaceReadback beginSurfaceReadback(
     }
     const SkImageInfo info = SkImageInfo::Make(
         w, h, colorType, kPremul_SkAlphaType, workingColorSpace());
-    auto state = std::make_shared<SurfaceReadback::Impl>();
+    auto state = std::make_shared<ReadbackResult>();
     state->width = w;
     state->height = h;
-    auto *box = new std::shared_ptr<SurfaceReadback::Impl>(state);
+    auto *box = new std::shared_ptr<ReadbackResult>(state);
     auto callback = [](SkImage::ReadPixelsContext context,
                        std::unique_ptr<const SkImage::AsyncReadResult> result) noexcept {
         interopVoid([&] {
-            std::unique_ptr<std::shared_ptr<SurfaceReadback::Impl>> owner(
-                static_cast<std::shared_ptr<SurfaceReadback::Impl> *>(context));
-            {
-                std::lock_guard<std::mutex> lock((*owner)->mutex);
-                (*owner)->result = std::move(result);
-            }
+            std::unique_ptr<std::shared_ptr<ReadbackResult>> owner(
+                static_cast<std::shared_ptr<ReadbackResult> *>(context));
+            // One callback publishes once. Readers acquire done before
+            // borrowing immutable rows, including on worker threads.
+            (*owner)->result = std::move(result);
             (*owner)->done.store(true, std::memory_order_release);
         });
     };
@@ -2990,7 +3011,7 @@ SurfaceReadback beginSurfaceReadback(
     if (!context->submit(skgpu::graphite::SyncToCpu::kNo)) {
         return SurfaceReadback(nullptr);
     }
-    return SurfaceReadback(std::move(state));
+    return SurfaceReadback(std::make_shared<SurfaceReadback::Impl>(ownerContext, std::move(state)));
 }
 }  // namespace
 
@@ -2998,7 +3019,7 @@ SurfaceReadback GraphiteContext::beginSurfaceReadbackRGBA(
     const Surface &surface) const noexcept {
     return interopOr(SurfaceReadback(nullptr), [&] {
         return beginSurfaceReadback(
-            isValid() ? impl_->context.get() : nullptr,
+            impl_,
             surface,
             kRGBA_8888_SkColorType);
     });
@@ -3008,7 +3029,7 @@ SurfaceReadback GraphiteContext::beginSurfaceReadbackBGRA(
     const Surface &surface) const noexcept {
     return interopOr(SurfaceReadback(nullptr), [&] {
         return beginSurfaceReadback(
-            isValid() ? impl_->context.get() : nullptr,
+            impl_,
             surface,
             kBGRA_8888_SkColorType);
     });
@@ -3019,7 +3040,7 @@ SurfaceReadback GraphiteContext::beginSurfaceReadbackBGRARegion(
     int32_t width, int32_t height) const noexcept {
     return interopOr(SurfaceReadback(nullptr), [&] {
         return beginSurfaceReadback(
-            isValid() ? impl_->context.get() : nullptr,
+            impl_,
             surface,
             kBGRA_8888_SkColorType,
             x, y, width, height);

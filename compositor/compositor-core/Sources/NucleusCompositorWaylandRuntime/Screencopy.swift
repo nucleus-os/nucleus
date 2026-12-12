@@ -312,11 +312,7 @@ extension ScreencopyBinding: ZwlrScreencopyManagerV1Requests {
             resource.sendFailed()
             return
         }
-        let semanticOwner = buffer.owner(as: DmabufBuffer.self)
-        guard
-            let bufferReference = buffer.retainedReference(
-                retaining: semanticOwner)
-        else {
+        guard let bufferReference = buffer.retainBuffer() else {
             resource.sendFailed()
             return
         }

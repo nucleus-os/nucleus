@@ -42,6 +42,26 @@ requires the same connection and byte count. Admission reclaims idle
 slots under pressure. Disconnect and scheduler shutdown drop idle slots
 and prevent later returns from repopulating the cache.
 
+The compositor starts a Swift buffer read when it accepts the attachment
+at commit. Synchronized children can finish before their parent commits.
+The update and its descendants apply together at the head of that surface's
+queue. A failed read discards the whole update. Replacing a cached use
+cancels delivery while active I/O retains the release obligation. The
+scene and cursor consume the same immutable snapshot.
+
+Each Swift buffer uses its connection's ordered worker stream for both
+reads and positional writes. An output capture starts its write at GPU
+copy completion. It completes only after the write succeeds and the
+matching presentation settles. Unchanged frames keep the previously
+shown timestamp. Window copies keep their request time. A cancelled
+request cannot report ready. A failure that returns the buffer waits
+for active writes to retire. The readback retains its Graphite context
+and lends immutable rows without a lock over client I/O.
+
+The production library server still accesses mapped rows under
+libwayland's actor-scoped guard. The candidate tests supply the Swift
+buffer owner on a retained wire reference until the server switch.
+
 ## Generated Surface
 
 `SwiftWaylandGen`, the standalone package in `swift-wayland/generator`,

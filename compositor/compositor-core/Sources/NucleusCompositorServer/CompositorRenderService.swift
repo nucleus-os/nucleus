@@ -250,10 +250,11 @@ package struct RenderLayerCopy: Equatable, Sendable {
 }
 
 /// A finished frame copy's BGRA rows, premultiplied.
-@MainActor
-package protocol RenderFrameCopyPixels: AnyObject {
+package protocol RenderFrameCopyPixels: AnyObject, Sendable {
     var width: Int { get }
     var height: Int { get }
+    var rowBytes: Int { get }
+    func withRows(_ body: (borrowing Span<UInt8>) -> Bool) -> Bool
     /// Copy the rows into `destination`, `stride` bytes apart. False when
     /// they do not fit.
     func copy(into destination: UnsafeMutableRawBufferPointer, stride: Int) -> Bool

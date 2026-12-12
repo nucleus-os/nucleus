@@ -146,7 +146,12 @@ struct SurfaceTransaction {
     /// Whether every buffer the update and its synchronized descendants
     /// attach may be shown.
     @MainActor var buffersAreReady: Bool {
-        subtree.allSatisfy { $0.readiness?.isReady ?? true }
+        (bufferUse?.read?.isReady ?? true) && (readiness?.isReady ?? true)
+            && descendants.allSatisfy { $0.update.buffersAreReady }
+    }
+
+    @MainActor var hasFailedRead: Bool {
+        bufferUse?.read?.failed == true || descendants.contains { $0.update.hasFailedRead }
     }
 }
 

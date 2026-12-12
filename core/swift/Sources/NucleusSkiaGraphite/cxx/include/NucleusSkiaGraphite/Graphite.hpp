@@ -736,6 +736,9 @@ public:
     explicit SurfaceReadback(std::shared_ptr<Impl> impl) noexcept;
     bool isValid() const noexcept;
     bool isComplete() const noexcept;
+    /// Immutable after completion. The last row ends at its last pixel.
+    size_t rowBytes() const noexcept;
+    std::span<const uint8_t> rows() const noexcept [[clang::lifetimebound]];
     Status copyPixels(
         std::span<uint8_t> destination [[clang::noescape]], int32_t rowBytes) const noexcept;
 

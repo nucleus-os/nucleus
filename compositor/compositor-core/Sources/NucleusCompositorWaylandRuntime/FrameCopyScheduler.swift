@@ -1,5 +1,6 @@
 import NucleusDiagnostics
 package import NucleusCompositorServer
+package import WaylandServer
 
 /// The presentation that showed a copied frame.
 package struct FrameCopyPresentation: Equatable, Sendable {
@@ -67,6 +68,8 @@ package final class FrameCopyScheduler {
         /// presentation has no usable time.
         var presentation: FrameCopyPresentation??
         var copied = false
+        var writeTo: WaylandShmBuffer?
+        var cancelWrite: (@MainActor () -> Void)?
         var pixels: (any RenderFrameCopyPixels)?
 
         init(
@@ -120,6 +123,7 @@ package final class FrameCopyScheduler {
     @discardableResult
     package func copy(
         _ request: RenderFrameCopy,
+        writeTo: WaylandShmBuffer? = nil,
         cursor: (@MainActor () -> RenderCaptureCursor?)? = nil,
         taken: (@MainActor () -> Void)? = nil,
         completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
@@ -135,16 +139,45 @@ package final class FrameCopyScheduler {
         let copy = Copy(
             outputID: request.outputID, waitsForChange: request.waitsForChange,
             cursor: request.cursor == nil ? nil : cursor, taken: taken, completion: completion)
+        copy.writeTo = writeTo
         guard
             let id = service.requestFrameCopy(
                 request,
-                onEvent: { [weak self, copy] event in
-                    self?.handle(event, of: copy)
+                onEvent: { [weak self, weak copy] event in
+                    if let copy { self?.handle(event, of: copy) }
                 })
         else { return nil }
         copy.id = id
         copies[id] = copy
         if !request.waitsForChange { display.requestRedraw(.screencopy) }
+        return id
+    }
+
+    /// A window is sampled now. Its timestamp belongs to the request and
+    /// there is no output submission to pair, even if the write finishes later.
+    func copyLayers(
+        _ request: RenderLayerCopy, writeTo: WaylandShmBuffer?,
+        completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
+    ) -> UInt64? {
+        let copy = Copy(
+            outputID: request.outputID, waitsForChange: false, cursor: nil,
+            taken: nil, completion: completion)
+        copy.writeTo = writeTo
+        copy.presentation = .some(nil)
+        guard
+            let id = server.renderService?.requestLayerCopy(
+                request,
+                onEvent: {
+                    [weak self, weak copy] event in
+                    guard let copy else { return }
+                    switch event {
+                    case .copied, .failed: self?.handle(event, of: copy)
+                    case .unchanged, .presented: break
+                    }
+                })
+        else { return nil }
+        copy.id = id
+        copies[id] = copy
         return id
     }
 
@@ -167,6 +200,7 @@ package final class FrameCopyScheduler {
     /// Drop the copy `id`: its completion is not called.
     package func cancel(_ id: UInt64) {
         guard let copy = copies.removeValue(forKey: id) else { return }
+        copy.cancelWrite?()
         server.renderService?.cancelFrameCopy(id)
         forget(copy)
     }
@@ -245,6 +279,23 @@ package final class FrameCopyScheduler {
             copy.presentation = .some(latest[copy.outputID])
             if let taken = copy.taken { takenCallbacks.append(taken) }
         case .copied(let pixels):
+            guard !copy.copied, copy.cancelWrite == nil else { return }
+            if let destination = copy.writeTo {
+                guard let pixels,
+                    let cancel = destination.write(
+                        width: pixels.width, height: pixels.height, sourceStride: pixels.rowBytes,
+                        rows: { pixels.withRows($0) },
+                        finished: { [weak self, weak copy] success in
+                            guard let self, let copy, self.copies[copy.id] === copy else { return }
+                            copy.cancelWrite = nil
+                            guard success else { self.fail(copy); return }
+                            copy.copied = true
+                            self.deliverIfDone(copy)
+                        })
+                else { fail(copy); return }
+                copy.cancelWrite = cancel
+                return
+            }
             copy.copied = true
             copy.pixels = pixels
         case .failed:
@@ -262,7 +313,14 @@ package final class FrameCopyScheduler {
     }
 
     private func deliverIfDone(_ copy: Copy) {
-        guard copy.copied, let presentation = copy.presentation else { return }
+        guard copies[copy.id] === copy, copy.copied, let presentation = copy.presentation else {
+            return
+        }
+        // Disconnect can fall between write retirement and presentation.
+        guard copy.writeTo?.disconnected != true else {
+            fail(copy)
+            return
+        }
         copies[copy.id] = nil
         copy.completion(
             DeliveredFrameCopy(
@@ -271,7 +329,13 @@ package final class FrameCopyScheduler {
     }
 
     private func fail(_ copy: Copy) {
-        guard copies.removeValue(forKey: copy.id) != nil else { return }
+        guard copies[copy.id] === copy else { return }
+        if let cancel = copy.cancelWrite {
+            // A failure also hands the buffer back. Wait until active I/O retires.
+            cancel()
+            return
+        }
+        copies[copy.id] = nil
         forget(copy)
         copy.completion(nil)
     }

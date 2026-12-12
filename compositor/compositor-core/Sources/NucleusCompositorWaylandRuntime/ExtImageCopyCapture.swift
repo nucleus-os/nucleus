@@ -422,7 +422,7 @@ private struct WeakImageCopyCaptureSession {
             request.postError(.alreadyCaptured, message: "the frame was already captured")
             return
         }
-        self.buffer = buffer.retainedReference(retaining: buffer.owner(as: DmabufBuffer.self))
+        self.buffer = buffer.retainBuffer()
     }
 
     func damageBuffer(

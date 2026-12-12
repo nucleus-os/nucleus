@@ -1,6 +1,15 @@
 import WaylandServer
 import WaylandServerDispatch
 
+extension WaylandBorrowedObject where Interface == WlBufferServer {
+    func retainBuffer() -> WaylandResourceReference<WlBufferServer>? {
+        if let shm = owner(as: WaylandShmBuffer.self) {
+            return retainedReference(retaining: shm)
+        }
+        return retainedReference(retaining: owner(as: DmabufBuffer.self))
+    }
+}
+
 /// One live wl_buffer can be attached on several surfaces, including
 /// synchronized children whose updates have not reached their parent yet.
 @MainActor
@@ -47,6 +56,7 @@ final class SurfaceBufferUses {
 /// A commit owns its callbacks even after destruction of the buffer.
 @MainActor
 final class SurfaceBufferUse {
+    private(set) var read: WaylandShmRead?
     private var callbacks: [WaylandResourceReference<WlCallbackServer>]
     private var release: (() -> Void)?
 
@@ -57,7 +67,22 @@ final class SurfaceBufferUse {
         self.release = release
     }
 
+    /// Transfer release to the job before entering a synchronized cache.
+    /// A superseded use can silence delivery but cannot release active I/O.
+    func startRead(_ buffer: WaylandShmBuffer, completed: @escaping @MainActor () -> Void) -> Bool {
+        read = buffer.read(retire: { [self] in releaseClient() }, completed: completed)
+        return read != nil
+    }
+
     func finish() {
+        if let read {
+            read.discard()
+            return
+        }
+        releaseClient()
+    }
+
+    private func releaseClient() {
         guard let release else { return }
         self.release = nil
         release()

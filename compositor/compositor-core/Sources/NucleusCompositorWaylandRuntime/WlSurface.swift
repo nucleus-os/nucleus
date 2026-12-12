@@ -39,6 +39,7 @@ import WaylandServerDispatch
 
     private var pending = SurfacePendingState()
     private var current = SurfaceCurrentState()
+    private(set) var currentShmSnapshot: WaylandShmSnapshot?
     /// Content updates committed before they were ready, oldest first. Each
     /// applies once its `wp_fifo_v1` barrier clears and its
     /// `wp_commit_timer_v1` timestamp comes, and none overtakes another.
@@ -159,16 +160,19 @@ import WaylandServerDispatch
     /// Rebinding a cursor changes the hotspot without attaching new pixels.
     func committedCursorImage() -> (pixels: [UInt8], width: UInt32, height: UInt32)? {
         if let image = current.cursorImage { return image }
-        guard current.bufferUse != nil, let buffer = current.buffer,
-            let image = PointerCursorSurface.cursorImageFromShm(buffer)
-        else { return nil }
-        current.cursorImage = image
+        if let snapshot = currentShmSnapshot {
+            current.cursorImage = PointerCursorSurface.cursorImage(from: snapshot)
+        } else if current.bufferUse != nil, let buffer = current.buffer {
+            current.cursorImage = PointerCursorSurface.cursorImageFromShm(buffer)
+        }
+        guard let image = current.cursorImage else { return nil }
         releaseCurrentBufferImmediately()
         return image
     }
 
     private func retireCurrentBuffer() {
         current.cursorImage = nil
+        currentShmSnapshot = nil
         guard let use = current.bufferUse else { return }
         current.bufferUse = nil
         if let compositor, renderIosurfaceId != 0,
@@ -359,14 +363,12 @@ import WaylandServerDispatch
     // MARK: request application (called from the shared surface vtable)
 
     func attach(
-        buffer: WaylandBorrowedObject<WlBufferServer>?,
+        buffer: WaylandResourceReference<WlBufferServer>?,
         x: Int32,
         y: Int32
     ) {
         pending.bufferAttached = true
-        let dmabufOwner = buffer?.owner(as: DmabufBuffer.self)
-        pending.buffer = buffer?.retainedReference(
-            retaining: dmabufOwner)
+        pending.buffer = buffer
         // attach x/y is superseded by the offset request in v5+; record either way.
         pending.offsetX = x
         pending.offsetY = y
@@ -653,6 +655,24 @@ import WaylandServerDispatch
             discardUnapplied(latch)
             return commitID
         }
+        if attachedBufferIsNonNull,
+            let shm = latch.buffer?.retainedSemanticOwner(as: WaylandShmBuffer.self)
+        {
+            // Read at commit, even when this update must wait for its
+            // parent, a FIFO barrier, or an earlier update on this surface.
+            guard let use,
+                use.startRead(
+                    shm,
+                    completed: { [weak compositor] in
+                        guard let compositor else { return }
+                        compositor.serviceContentUpdates(nowNs: compositor.contentClockNow())
+                    })
+            else {
+                discardUnapplied(latch)
+                resourceHandle?.postNoMemory()
+                return commitID
+            }
+        }
 
         if isEffectivelySync {
             var next = latch
@@ -685,7 +705,7 @@ import WaylandServerDispatch
         }
         let willHaveBuffer =
             latch.bufferAttached
-            ? latch.buffer?.isLive == true
+            ? latch.bufferUse?.read?.image != nil || latch.buffer?.isLive == true
             : hasCurrentBuffer
         let roleBufferPixelSize =
             latch.bufferAttached
@@ -714,6 +734,7 @@ import WaylandServerDispatch
                 ? BufferPixelSize()
                 : roleBufferPixelSize
             current.bufferUse = latch.bufferUse
+            currentShmSnapshot = latch.bufferUse?.read?.image
             offsetX = latch.offsetX
             offsetY = latch.offsetY
             if roleIdentity == .cursor {
@@ -801,6 +822,12 @@ import WaylandServerDispatch
     /// Applies `update` now when nothing is queued ahead of it and it is
     /// ready, and queues it otherwise.
     private func submitContentUpdate(_ update: SurfaceTransaction) {
+        // A synchronized child may already have failed before the parent
+        // committed. There will be no second completion to wake this queue.
+        guard !update.hasFailedRead else {
+            discardUnapplied(update)
+            return
+        }
         guard let compositor else {
             applyLatch(update)
             return
@@ -830,9 +857,12 @@ import WaylandServerDispatch
     func applyReadyContentUpdates(at latch: ContentLatch?) -> Bool {
         guard let compositor else { return false }
         var applied = false
-        while let head = contentQueue.first,
-            compositor.contentUpdateIsReady(head, of: self, at: latch)
-        {
+        while let head = contentQueue.first {
+            if head.hasFailedRead {
+                discardUnapplied(contentQueue.removeFirst())
+                continue
+            }
+            guard compositor.contentUpdateIsReady(head, of: self, at: latch) else { break }
             contentQueue.removeFirst()
             applyLatch(head)
             applied = true

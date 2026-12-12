@@ -112,7 +112,8 @@ final class RouterSurfaceSceneDriver {
             answerXwaylandTransaction(surface)
             requestRedraw(for: surface)
         }
-        guard let buffer = commit.buffer, buffer.isLive
+        let snapshot = surface.currentShmSnapshot
+        guard let buffer = commit.buffer, snapshot != nil || buffer.isLive
         else {
             // The scene departs over a snapshot taken before the renderer
             // texture is released. The role callback that follows this scene
@@ -134,22 +135,30 @@ final class RouterSurfaceSceneDriver {
             return
         }
 
-        if buffer.shmMetadata != nil {
-            let newId: UInt32 =
-                (try? buffer.withShmBytes {
-                    metadata, bytes -> UInt32 in
-                    guard let renderService = server.renderService,
-                        let format = metadata.renderFormat,
-                        let rows = bytes.copiedRows(
-                            rowBytes: metadata.width * 4,
-                            rowCount: metadata.height, sourceStride: metadata.stride),
-                        let image = ClientShmImage(
-                            width: metadata.width, height: metadata.height,
-                            drmFormat: format, copiedRows: rows)
-                    else { return UInt32(0) }
-                    return renderService.importShm(
-                        previousIOSurfaceID: surface.renderIosurfaceId, image: image)
-                }) ?? 0
+        if let metadata = snapshot?.metadata ?? buffer.shmMetadata {
+            let newId: UInt32
+            if let snapshot {
+                guard let image = snapshot.renderImage else { importFailed(surface); return }
+                newId =
+                    server.renderService?.importShm(
+                        previousIOSurfaceID: surface.renderIosurfaceId, image: image) ?? 0
+            } else {
+                newId =
+                    (try? buffer.withShmBytes {
+                        metadata, bytes -> UInt32 in
+                        guard let renderService = server.renderService,
+                            let format = metadata.renderFormat,
+                            let rows = bytes.copiedRows(
+                                rowBytes: metadata.width * 4,
+                                rowCount: metadata.height, sourceStride: metadata.stride),
+                            let image = ClientShmImage(
+                                width: metadata.width, height: metadata.height,
+                                drmFormat: format, copiedRows: rows)
+                        else { return UInt32(0) }
+                        return renderService.importShm(
+                            previousIOSurfaceID: surface.renderIosurfaceId, image: image)
+                    }) ?? 0
+            }
             guard newId != 0 else {
                 importFailed(surface)
                 return
@@ -159,19 +168,15 @@ final class RouterSurfaceSceneDriver {
             applyColorSpace(surface, commit: commit)
             // The render service owns the copy. No client mapping escapes.
             surface.releaseCurrentBufferImmediately()
-            if reportedImports.insert(surfaceId).inserted,
-                let metadata = buffer.shmMetadata
-            {
+            if reportedImports.insert(surfaceId).inserted {
                 diagnostic(
                     "surface=\(surfaceId) shm=\(metadata.width)x\(metadata.height) texture=\(newId) generation=\(surface.renderContentGeneration)"
                 )
             }
-            if let metadata = buffer.shmMetadata {
-                recordBufferSize(
-                    surfaceId: surfaceId,
-                    width: UInt32(metadata.width),
-                    height: UInt32(metadata.height))
-            }
+            recordBufferSize(
+                surfaceId: surfaceId,
+                width: UInt32(metadata.width),
+                height: UInt32(metadata.height))
             publishContent(surface, commit: commit)
             return
         }

@@ -147,6 +147,24 @@ final class PointerCursorSurface {
         }) ?? nil
     }
 
+    static func cursorImage(from snapshot: WaylandShmSnapshot)
+        -> (pixels: [UInt8], width: UInt32, height: UInt32)
+    {
+        let metadata = snapshot.metadata
+        let rowBytes = metadata.width * 4
+        var pixels = snapshot.withPixels { bytes in
+            var result = [UInt8]()
+            result.reserveCapacity(rowBytes * metadata.height)
+            for row in 0..<metadata.height {
+                let start = row * metadata.stride
+                for index in start..<(start + rowBytes) { result.append(bytes[index]) }
+            }
+            return result
+        }
+        if metadata.format == 1 { forceOpaque(&pixels) }
+        return (pixels, UInt32(metadata.width), UInt32(metadata.height))
+    }
+
     /// The cursor plane samples ARGB directly, including XRGB's unused byte.
     nonisolated static func forceOpaque(_ pixels: inout [UInt8]) {
         for index in stride(from: 3, to: pixels.count, by: 4) { pixels[index] = 255 }

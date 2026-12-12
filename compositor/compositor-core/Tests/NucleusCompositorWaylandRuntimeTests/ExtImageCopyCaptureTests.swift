@@ -10,7 +10,6 @@ import WaylandTestSupport
 @testable import NucleusCompositorWaylandRuntime
 
 /// BGRA rows of one color, standing in for a finished copy.
-@MainActor
 private final class SolidPixels: RenderFrameCopyPixels {
     let width: Int
     let height: Int
@@ -18,6 +17,13 @@ private final class SolidPixels: RenderFrameCopyPixels {
     init(width: Int, height: Int) {
         self.width = width
         self.height = height
+    }
+
+    var rowBytes: Int { width * 4 }
+
+    func withRows(_ body: (borrowing Span<UInt8>) -> Bool) -> Bool {
+        let bytes = [UInt8](repeating: 0x7f, count: rowBytes * height)
+        return body(bytes.span)
     }
 
     func copy(into destination: UnsafeMutableRawBufferPointer, stride: Int) -> Bool {

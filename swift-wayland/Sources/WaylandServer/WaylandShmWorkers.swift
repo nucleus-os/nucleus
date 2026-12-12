@@ -60,6 +60,7 @@ private final class ShmThread: Sendable {
 final class ShmWorkers: WaylandScheduler.Source {
     @MainActor final class Ticket {
         fileprivate var cancelled = false
+        var cancelledRetirement: (@MainActor () -> Void)?
         fileprivate weak var workers: ShmWorkers?
 
         func cancel() {
@@ -185,7 +186,12 @@ final class ShmWorkers: WaylandScheduler.Source {
             Job(
                 client: client, ticket: ticket,
                 reservation: Reservation(
-                    operation: operation, storage: storage, pool: pool, retire: retire),
+                    operation: operation, storage: storage, pool: pool,
+                    retire: {
+                        retire()
+                        if ticket.cancelled { ticket.cancelledRetirement?() }
+                        ticket.cancelledRetirement = nil
+                    }),
                 work: work, finish: finish))
         pump()
         return ticket
@@ -253,9 +259,15 @@ final class ShmWorkers: WaylandScheduler.Source {
         pending.removeAll()
         for worker in idle { worker.stop() }
         idle.removeAll()
-        for entry in active.values { entry.worker.stop() }
+        for entry in active.values {
+            entry.job.ticket.cancel()
+            entry.worker.stop()
+        }
         active.removeAll()
-        for job in queued { job.reservation.retire() }
+        for job in queued {
+            job.ticket.cancel()
+            job.reservation.retire()
+        }
         mailbox.closeDelivery()
     }
 }

@@ -166,6 +166,19 @@ package enum FrameCopyEvent {
         self.height = height
     }
 
+    /// Completed readbacks publish immutable rows and retain their Graphite
+    /// context. Only the scoped borrow crosses into worker I/O.
+    package var rowBytes: Int { unsafe readback.rowBytes() }
+
+    package func withRows(_ body: (borrowing Span<UInt8>) -> Bool) -> Bool {
+        withExtendedLifetime(self) {
+            // Graphite bounds the borrowed span to the last visible byte.
+            let rows = unsafe readback.rows()
+            guard rows.size() > 0 else { return false }
+            return unsafe body(Span(_unsafeStart: rows.__dataUnsafe(), count: rows.size()))
+        }
+    }
+
     /// Copy the rows into `destination`, `stride` bytes apart. False when
     /// they do not fit or the readback failed.
     package func copy(into destination: UnsafeMutableRawBufferPointer, stride: Int) -> Bool {

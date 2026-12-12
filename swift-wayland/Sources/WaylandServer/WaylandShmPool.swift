@@ -50,6 +50,7 @@ final class ShmPool {
 struct ShmBuffer {
     private let pool: ShmPool
     let layout: ShmLayout
+    var disconnected: Bool { pool.accounts.disconnected }
 
     init(pool: ShmPool, format: UInt32, offset: Int32, width: Int32, height: Int32, stride: Int32)
         throws(ShmFailure)
@@ -85,13 +86,34 @@ struct ShmBuffer {
         finish: @escaping @MainActor @Sendable (Result<Void, ShmFailure>) -> Void
     ) -> ShmWorkers.Ticket? {
         guard pixels.count == layout.metadata.byteCount else { return nil }
+        return capture(
+            on: workers, sourceStride: layout.metadata.stride,
+            rows: { $0(pixels.span) }, retire: retire, finish: finish)
+    }
+
+    func capture(
+        on workers: ShmWorkers, sourceStride: Int,
+        rows: @escaping @Sendable ((borrowing Span<UInt8>) -> Bool) -> Bool,
+        retire: @escaping @MainActor () -> Void = {},
+        finish: @escaping @MainActor @Sendable (Result<Void, ShmFailure>) -> Void
+    ) -> ShmWorkers.Ticket? {
+        guard sourceStride >= layout.rowBytes, sourceStride <= Int.max / layout.metadata.height
+        else { return nil }
         return workers.submit(
-            accounts: pool.accounts, bytes: pixels.count, pool: pool, retire: retire,
+            accounts: pool.accounts, bytes: sourceStride * layout.metadata.height, pool: pool,
+            retire: { withExtendedLifetime(rows) { retire() } },
             work: { [file = pool.file, layout] in
-                do throws(ShmFailure) {
-                    try file.capture(layout, pixels: pixels)
-                    return .success([])
-                } catch { return .failure(error) }
+                var failure = ShmFailure.geometry
+                let written = rows { pixels in
+                    do throws(ShmFailure) {
+                        try file.capture(layout, pixels: pixels, sourceStride: sourceStride)
+                        return true
+                    } catch {
+                        failure = error
+                        return false
+                    }
+                }
+                return written ? .success([]) : .failure(failure)
             },
             finish: { result in
                 finish(result.map { _ in () })
@@ -107,20 +129,27 @@ package final class WaylandShmRead {
     private var ticket: ShmWorkers.Ticket?
     package private(set) var image: WaylandShmSnapshot?
     package var isReady: Bool { image != nil }
+    package private(set) var failed = false
 
     init?(
         buffer: ShmBuffer, on workers: ShmWorkers,
         retire: @escaping @MainActor () -> Void,
+        completed: @escaping @MainActor () -> Void = {},
         failed: @escaping @MainActor (ShmFailure) -> Void
     ) {
         metadata = buffer.layout.metadata
+        let start = ContinuousClock.now
         ticket = buffer.snapshot(on: workers, retire: retire) { [weak self] result in
             guard let self, ticket != nil else { return }
             ticket = nil
+            WaylandDiagnostics.snapshotWait(start.duration(to: .now))
             switch result {
             case .success(let snapshot): image = snapshot
-            case .failure(let reason): failed(reason)
+            case .failure(let reason):
+                self.failed = true
+                failed(reason)
             }
+            completed()
         }
         if ticket == nil { return nil }
     }

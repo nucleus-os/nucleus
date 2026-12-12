@@ -4,9 +4,10 @@ Status: active. Phases 1–5 passed. The production server still uses
 libwayland-server. [Collider build performance](../../collider/collider-build-performance-plan.md)
 Phases 1–4 are complete on the frozen Phase 5 inputs: the revised recipes
 build the same code and pass the same checks. Phase 6 has completed the
-[handoff replay](#handoff), [SHM stall attribution](../../graphics/render-benchmarking.md#4k-destination-page-faults)
-and [bounded snapshot reuse and native upload](../../graphics/render-benchmarking.md#snapshot-reuse-and-native-upload).
-Continue with [overlapping SHM work](#shm-performance-before-cutover).
+[handoff replay](#handoff), [SHM stall attribution](../../graphics/render-benchmarking.md#4k-destination-page-faults),
+[bounded snapshot reuse and native upload](../../graphics/render-benchmarking.md#snapshot-reuse-and-native-upload)
+and [overlapping SHM work](#shm-performance-before-cutover) on the candidate.
+Continue with sparse update qualification.
 [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
@@ -386,25 +387,26 @@ checks padded rows, premultiplied channels and ignored X across format
 changes. Preserve transition captures, color space, release ordering and
 per-commit callbacks when moving submission earlier.
 
-**3. Overlap useful work.** Start a snapshot once its committed use is
-validated. Let unrelated ready surfaces and outputs proceed. Keep the
-synchronized subtree atomic and the per-connection I/O order intact.
-Record time waiting for pixels separately from time after GPU submission.
-The [library-backed misses](../../graphics/render-benchmarking.md#diagnosing-full-output-misses)
-already occur predominantly after submission. Repeat that diagnostic on
-both builds before attributing a change to SHM.
+**3. Overlap useful work.** Complete on the candidate.
+[Committed uses](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceBufferUse.swift)
+start reads before synchronized caching or queueing. The entire subtree
+waits for its pixels. The scene and cursor use the same snapshot. The
+[overlap tests](../../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/ShmOverlapTests.swift)
+hold a write ahead of a child read while another surface commits.
+They exercise independent outputs, both write and presentation orders,
+failed reads, sealed destinations, cancellation, removal, disconnect
+and unchanged, discarded and window timestamps.
 
-For [output and window capture](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/OutputCapture.swift),
-retain completed [readback](../../../core/swift/Sources/NucleusRenderer/render/FrameCopy.swift)
-storage through the positional write. Avoid materializing an intermediate
-array just to call the worker. Verify the readback lifetime, stride and
-thread access contract before lending rows. Never hold a renderer lock
-across client I/O. Start the write at copy completion when protocol
-semantics permit. For outputs join write success with the existing
-[presentation pairing](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/FrameCopyScheduler.swift).
-Preserve unchanged-frame and window timestamps. Test both completion
-orders, discarded submissions, cancellation, output removal, sealed
-destinations and disconnect. Emit one terminal result and no early ready.
+The [scheduler](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/FrameCopyScheduler.swift)
+starts a Swift buffer write at copy completion and joins success with
+the matching presentation. A [GPU test](../../../compositor/compositor-core/Tests/NucleusCompositorRendererLinuxTests/ReadbackRowsTests.swift)
+reads the immutable, strided result on a worker after its originating
+surface and renderer leave scope. The worker borrows the rows without
+a second image or a renderer lock. Compare the Tracy plot
+`Wayland SHM commit to pixels (ns)` with the separate
+[post-submission diagnostic](../../graphics/render-benchmarking.md#diagnosing-full-output-misses)
+on matched builds before attributing misses to SHM. The production server
+still uses libwayland's mapped buffer access.
 
 **4. Qualify sparse updates separately.** The legacy socket import attaches
 without damage. The KMS client rewrites and damages every pixel. Keep both
@@ -424,13 +426,11 @@ pixels or delaying full-frame work. A sparse win cannot pass the 4K gate.
 
 ### Production integration
 
-Delete the borrowed client mapping API. Give each committed SHM attachment a
-`WaylandShmRead`. Gate the entire synchronized subtree on its readiness.
-Keep the snapshot charged through its final scene or cursor use.
-`RouterSurfaceSceneDriver` and `PointerCursorSurface` consume the same
-committed image. `RouterRenderDriver` signals capture success only after
-the final write. Cancel by use identity and preserve retirement through
-disconnect. Never wait on the actor or suspend a borrowed request frame.
+Bind the Swift [buffer owner](../../../swift-wayland/Sources/WaylandServer/WaylandShmBuffer.swift)
+to each SHM resource with its connection's workers and failure policy.
+Delete the borrowed client mapping API. Preserve the tested
+[snapshot and capture lifetimes](swift-wayland-architecture.md#shm-snapshot-ownership).
+Never wait on the actor or suspend a borrowed request frame.
 
 Advertise only implemented formats. Qualify any additional local backing
 against the Phase 5 blocking, truncation and error tests before admitting it.

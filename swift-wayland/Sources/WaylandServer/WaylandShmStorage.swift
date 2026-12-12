@@ -56,9 +56,19 @@ final class ShmFile: Sendable {
 
     func capture(_ layout: ShmLayout, pixels: [UInt8]) throws(ShmFailure) {
         guard pixels.count == layout.metadata.byteCount else { throw .geometry }
+        try capture(layout, pixels: pixels.span, sourceStride: layout.metadata.stride)
+    }
+
+    func capture(_ layout: ShmLayout, pixels: borrowing Span<UInt8>, sourceStride: Int)
+        throws(ShmFailure)
+    {
+        let height = layout.metadata.height
+        guard sourceStride >= layout.rowBytes, sourceStride <= Int.max / height,
+            pixels.count >= (height - 1) * sourceStride + layout.rowBytes
+        else { throw .geometry }
         try validate(extent: layout.end, writing: true)
         let ok = pixels.withUnsafeBytes { bytes in
-            layout.transfer { index, count, position in
+            layout.transfer(sourceStride: sourceStride) { index, count, position in
                 // F_SETFL on another copy of this file description can
                 // enable append after validation. Override it per syscall.
                 var vector = unsafe iovec(
@@ -75,21 +85,24 @@ final class ShmFile: Sendable {
 extension ShmLayout {
     /// Contiguous images take one syscall in the common case. Never read
     /// client padding or overwrite bytes outside the capture rectangle.
-    func transfer(_ step: (Int, Int, Int) -> Int) -> Bool {
+    func transfer(sourceStride: Int? = nil, _ step: (Int, Int, Int) -> Int) -> Bool {
         let stride = metadata.stride
-        let size = rowBytes == stride ? metadata.byteCount : rowBytes
+        let memoryStride = sourceStride ?? stride
+        let size = rowBytes == stride && memoryStride == stride ? metadata.byteCount : rowBytes
         var row = 0
+        var memoryRow = 0
         while row < metadata.byteCount {
             var index = row
             while index < row + size {
                 let remaining = row + size - index
-                let n = step(index, remaining, offset + index)
+                let n = step(memoryRow + (index - row), remaining, offset + index)
                 if n == -1 && errno == EINTR { continue }
                 guard n > 0, n <= remaining else { return false }
                 index += n
             }
             if size == metadata.byteCount { break }
             row += stride
+            memoryRow += memoryStride
         }
         return true
     }

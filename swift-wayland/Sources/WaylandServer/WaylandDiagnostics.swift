@@ -23,6 +23,11 @@ enum WaylandDiagnostics {
         return overflow || additionOverflow ? .max : result
     }
 
+    static func snapshotWait(_ duration: Duration) {
+        guard Trace.enabled else { return }
+        Trace.plot("Wayland SHM commit to pixels (ns)", nanoseconds(duration))
+    }
+
     static func peak(_ item: WaylandAccounts.Item, _ count: Int, aggregate: Bool) {
         guard Trace.enabled else { return }
         let scope = aggregate ? "display" : "client"
