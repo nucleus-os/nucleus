@@ -142,7 +142,13 @@ Separate layout, collections, controls, styling, navigation, presentation,
 text editing, interaction and accessibility where their dependency sets
 differ. Adapt semantic accessibility nodes to native APIs at the edge.
 Keep layout provider selection compatible with the [NitroUI plan](nitro-ui-platform-plan.md).
-Retain one implementation of each feature.
+Retain one implementation of each feature. Make the view responsible
+for native child order and layout membership. Define explicit child slots,
+native root attachment, intrinsic invalidation and collection snapshots
+with stable item identity, versions and reuse. Exercise move, resize,
+recycle and detach in Swift alone. The later [native integration](nitro-ui-native-integration-plan.md)
+binds these behaviors to NitroUI. This phase requires no new renderer,
+layout provider or JavaScript runtime.
 
 Application owns launch, scenes and termination. Windowing owns lifecycle,
 coordinates and event contracts. Hosts implement those contracts. The

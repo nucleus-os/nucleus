@@ -145,6 +145,16 @@ assertions on real handoffs. Carry this contract into [client isolation](composi
 
 ## Phase 3 — Schedule competing work
 
+Keep native scheduling independent of JavaScript. When [NitroUI](nitro-ui-native-integration-plan.md)
+lands, reuse the same tracing and contention fixtures for the shared UI
+runtime. Attribute tasks, synchronous commits, gesture callbacks, microtask
+drains, layout and frame publication to their roots. Measure time until
+other roots and native event sources progress. Coalesce superseded resize
+work and bound admission at producer boundaries. Preserve microtask ordering
+and commit atomicity. Schedule fair work between turns. Test slow callbacks,
+a self-replenishing queue and runtime failure under supervision. Record
+same-actor stalls separately from independent compositor progress.
+
 After client isolation, derive an execution budget from the measured service
 costs, the process's allowed CPUs and quota, current refresh intervals and
 observed scheduling delay. Include Graphite, decoding, process services

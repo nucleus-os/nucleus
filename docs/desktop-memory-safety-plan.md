@@ -90,6 +90,18 @@ replay, a completed rotating run and passing applicable sanitizer lanes.
 Each later migration extends the inventory, fixtures and lane selection
 in the same change.
 
+### Later NitroUI consumers
+
+Apply these checks as [native integration](nitro-ui-native-integration-plan.md)
+lands, without waiting for it to complete this plan. Inventory generated
+layout bindings, borrowed node identities, unretained callback contexts,
+hybrid references, retained JavaScript functions and external GPU leases.
+Test wrong-runtime access, generation reuse, callback reentry, abandoned
+render, unmount during measurement and late results after runtime shutdown.
+Exercise prompt and delayed garbage collection. Require deterministic
+native cleanup and wait for final GPU use independently of collector timing.
+Repeat on generator and runtime upgrades.
+
 ## Phase 3 — Qualify the integrated desktop
 
 Combine client churn, slow consumers, resource pressure, output removal,

@@ -23,16 +23,11 @@ selects the item. The native preview owns frame delivery and retirement
 without a React update for every frame. Keep a single owner for each
 piece of state.
 
-Follow the [NitroUI platform contract](nitro-ui-platform-plan.md#invariant).
-Within each surface, Swift-authored and React-composed views share one
-NucleusUI hierarchy and one Starlight layout pass. Use the same native
-input routing, focus, accessibility, rendering and teardown. Keep Swift
-ownership of native resources, service integration and trusted operations.
-
-The shell is a replaceable Wayland client. Keep the compositor independently
-installable and usable with another shell. Never require a JavaScript
-runtime, private shell protocol or first-party shell process to manage
-windows or present client frames.
+Follow the [NitroUI platform contract](nitro-ui-platform-plan.md#invariant)
+and [native integration](nitro-ui-native-integration-plan.md). Swift
+and React share one native hierarchy per connected root. Native controls
+participate in the same input, focus, accessibility and rendering system.
+A detached popup or independent surface can have its own layout root.
 
 Use [shell architecture](shell-architecture.md) for the current Swift
 implementation and the [compositor boundary](shell-agnostic-compositor-architecture.md)
@@ -76,8 +71,12 @@ leases on teardown. Rebuild from authoritative state after reconnection.
 Keep handles, credentials, unrestricted IPC and privileged clients outside
 JavaScript. Validate authority at the receiving service or compositor.
 
-React commits on the shell main actor. A blocked callback can stall that
-entire process. Keep lock acquisition, secure input, authentication UI,
+React commits on the shell main actor. Start with one shared UI runtime
+per shell process. Mount disposable roots into Swift-owned panel, dock,
+launcher and notification containers. Share typed state and isolate root
+subscriptions. Distinguish local component errors from runtime loss.
+Recreate only affected roots on output changes and all roots on runtime
+replacement. A blocked callback can stall the entire UI process. Keep lock acquisition, secure input, authentication UI,
 session recovery and revocation operable in trusted native owners outside
 that failure domain. The compositor owns lock enforcement. Preserve secure
 coverage on every output during runtime loss, restart and hotplug. Never
@@ -119,6 +118,15 @@ where they best serve the interaction.
 Repeat every supported native workflow against the complete candidate.
 
 ## Phase 4 — Decide and converge
+
+Run a multi-week unattended session with periodic mount, unmount,
+notification, hotplug, lock, runtime restart and idle cycles. Include
+an uninterrupted interval without restarts to expose gradual retention.
+Record the duration, cycle counts, callback backlog, live roots, native
+allocations, GPU leases, heap and resident memory after each steady-state
+recovery. Compare against the Phase 1 limits and equivalent Swift workload.
+Reject sustained unexplained growth or registrations surviving teardown.
+Keep shorter deterministic churn cases in regular verification.
 
 Publish matched results for every workload and configuration, including
 regressions, uncertainty and the operational cost of the runtime. Require

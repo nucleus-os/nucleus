@@ -1,6 +1,6 @@
 # NitroUI SDK plan
 
-Status: active. Phase 1 follows Phase 3 of the
+Status: active. Phase 1 follows Phase 9 of the
 [NitroUI platform plan](nitro-ui-platform-plan.md) and the Linux SDK of
 Phase 7 of the [Swift SDK distribution plan](swift-sdk-distribution-plan.md).
 Phases 2 through 4 follow it in order and publish the platform with a sample.
@@ -91,6 +91,14 @@ Swift package is its `nucleus/` project.
 
 ## Phase 1 — Export the NitroUI platform
 
+Expose the [native integration](nitro-ui-native-integration-plan.md)
+contract for custom Swift views and embedded React roots. Document
+typed props, commands, event cancellation, slots, intrinsic measurement,
+focus, accessibility, error reporting and asynchronous unmount completion.
+Keep raw layout identities and unchecked entry points private. Document
+capability discovery and unsupported operations. Include matching layout
+bindings and generator inputs in the [compatibility set](nitro-ui-upstream-compatibility-plan.md).
+
 `NucleusNitroUI` and `NitroModules` join the SDK's products and the supported
 public products in `AGENTS.md`. The export carries Hermes, Nitro, Starlight,
 and Worklets as binary targets, their public headers in the header tree, and
@@ -136,6 +144,12 @@ builds and runs it on macOS and on Linux x86_64.
 `ios/`, `android/`, and `nucleus/` projects. Its `nucleus/` local package
 declares a Nitro module and a Nitro view in its own Swift, and it installs a
 packed library that ships a Swift and a C++ hybrid object for Nucleus.
+
+Mount a Swift-authored view inside React and a React root inside a
+Swift-owned scene. Resize, close and recreate them independently. Verify
+deterministic resource release even while wrappers remain reachable.
+Run native integration Phase 5 and compatibility Phase 4 on the staged
+and published packages.
 
 Gate: the sample's tests call a synchronous method, await a promise, pass a
 callback, observe a thrown Swift error as a JavaScript `Error`, observe a

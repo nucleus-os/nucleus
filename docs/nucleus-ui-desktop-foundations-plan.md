@@ -38,6 +38,16 @@ view never moves between contexts. Content that moves between windows is a
 model object that builds a new view in its destination window's context, so
 its state lives in the model and never in the view.
 
+## Shared native behavior
+
+Keep Swift-only fixtures for command routing, gesture competition, tab
+order, accessibility, text composition, window closure and collection
+reuse. Include a focused row that moves during a snapshot and a popup
+whose anchor disappears. Require stable identity, one event delivery and
+predictable focus restoration. Reuse these cases with Swift inside React
+and React inside Swift in [native integration](nitro-ui-native-integration-plan.md)
+Phase 4. Earlier native phases have no dependency on a React host.
+
 ## Phase 1 — Dispatch commands and bind keys
 
 A command is a named operation: a `CommandID`, a dotted name such as

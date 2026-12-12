@@ -149,6 +149,13 @@ Nucleus is a NitroUI platform: a NitroUI application builds against the
 published SDK and npm packages on macOS and Linux, shown by a sample in
 `nucleus-os/samples`. It follows the Linux SDK packaging above.
 
+Two plans land inside this sequence. [Upstream compatibility](nitro-ui-upstream-compatibility-plan.md)
+opens platform Phase 1, then reaches its remaining gates in platform
+Phases 3 and 9 and SDK Phase 4. [Native integration](nitro-ui-native-integration-plan.md)
+lands in platform Phases 1, 2, 3 and 5 and SDK Phase 4. Run the native
+ownership cases before comparing renderer behavior and the staged
+consumer before verifying published packages.
+
 1. Phases 1 and 2 of the [NitroUI platform plan](nitro-ui-platform-plan.md):
    NucleusUI laid out by Lynx Starlight through NitroUI's layout provider
    contract, with its flex, stack, and grid layout views deleted; then the

@@ -1,6 +1,6 @@
 # NitroUI platform plan
 
-Status: active. Phases 1 and 2 are next and follow no other plan. Phase 3
+Status: active. Start in the [SDK sequence](README.md#nitroui-sdk). Phase 3
 follows Phase 7 of the [macOS Metal app host plan](macos-metal-app-host-plan.md)
 and Phase 2 of the [Linux application host plan](linux-app-host-plan.md),
 which supply text input. Phase 4 follows Phase 2 of the
@@ -18,6 +18,11 @@ capabilities after release compilation and SDK bundling qualify. Keep
 shell roles and service privileges out of the shared application runtime.
 The compositor has no dependency on NitroUI or Hermes.
 
+Follow [native integration](nitro-ui-native-integration-plan.md) for
+ownership and embedding and [upstream compatibility](nitro-ui-upstream-compatibility-plan.md)
+for the pin, conformance suite and extension policy. Their gates land
+inside the phases below.
+
 ## Invariant
 
 Nucleus is a [NitroUI](https://github.com/margelo/nitro-ui) platform. A
@@ -32,27 +37,23 @@ hierarchy exists.
   and a gesture recognizer calls its JavaScript callback synchronously. An
   application's main runtime is one Hermes runtime whose event loop is the
   main actor's.
-- **One view tree, one layout.** A NitroUI view on Nucleus is a NucleusUI
-  view. NucleusUI lays out with Lynx Starlight through NitroUI's layout
-  provider contract, so a NitroUI subtree inside a window composed in Swift,
-  and a Swift view inside a NitroUI tree, lay out in one solve, and an
-  application's frames match the Starlight frames NitroUI computes on iOS
-  and Android.
-- **Nitro is the only binding layer.** Nucleus builds Nitro from
-  `nucleus-os/nitro`, which adds the `@Nucleus` platform. Every interface
-  JavaScript calls (Nucleus's modules, NitroUI's, an application's, a
-  library's, and the engine's) is a Nitro spec with a `@Nucleus`
-  implementation in Swift or C++, compiled for macOS and Linux. Each runtime
-  has its own Nitro registry and dispatcher.
+- **One native hierarchy per connected root.** NucleusUI owns each
+  participating view and its Starlight node. A hybrid host instance
+  borrows the node. An embedded Swift or React subtree joins the same
+  layout. Detached portals and separately hosted surfaces can solve
+  independently. Match upstream frames under equivalent constraints.
+- **Bindings.** Nitro binds hybrid objects, services and native views.
+  Generated layout FFI calls the provider through checked host handles.
+  Build Nitro from `nucleus-os/nitro`. Each hybrid API has a Nitro
+  spec with a `@Nucleus` implementation in Swift or C++ for macOS and
+  Linux. Give each runtime its own registry and dispatcher.
 - **NitroUI's specs, Nucleus's implementations.** `nucleus-os/nitro-ui`
   forks NitroUI to add `@Nucleus` to its specs and the `nucleus` platform to
-  its bundler and CLI; the rest of its JavaScript is upstream's. The Swift
-  implementations of those specs live in this repository, in the `nitro-ui/`
-  workspace beside NucleusUI, because they change with NucleusUI. What a
-  desktop needs and NitroUI's specs lack, such as hover, mouse buttons,
-  scroll wheels, keys and focus, accessibility, pinch, rotation, and
-  gesture relations, the fork adds to NitroUI's specs for every platform,
-  never as Nucleus-only props.
+  its bundler and CLI. Keep upstream JavaScript except for the reviewed
+  host hooks for native hierarchy mutation, layout and root disposal.
+  Implement Swift specs beside NucleusUI in the `nitro-ui/` workspace.
+  Separate common semantics, optional desktop capabilities and Nucleus
+  services according to the compatibility plan.
 - **Forks track upstream.** Each fork carries its Nucleus changes as commits
   on the upstream release it adopts and offers them upstream. The Nitro fork
   follows the `nitro-core` revision NitroUI pins, so NitroUI's generated code
@@ -113,7 +114,8 @@ hierarchy exists.
   thread, so on every host input reaches views through the main actor. A
   long main-actor task delays new input but not the animations and momentum
   already moving. React work that may run long renders in a transition,
-  which React time-slices.
+  which React can time-slice. Measure synchronous commits, callbacks and
+  microtask checkpoints separately. Transitions cannot interrupt them.
 - **Bundling is NitroUI's.** NitroUI's Rolldown bundler, with the React
   Compiler and Fast Refresh, runs on Bun. Worklets' Babel plugin runs as a
   Rolldown plugin through NitroUI's bundler plugin list.
@@ -125,8 +127,10 @@ hierarchy exists.
   Linux, and Starlight reaches protected main as a prebuilt task, keyed and
   published like Skia's, under Phase 6 of the
   [Collider Go rebuild](collider-go-rebuild-plan.md).
-- **Nodes.** Every NucleusUI `View` owns one Starlight node through the
-  provider contract. Its layout style sets the node's: display, direction,
+- **Nodes.** Each participating NucleusUI view owns one node. Apply
+  [native Phase 1](nitro-ui-native-integration-plan.md) to child mutations,
+  intrinsic invalidation and node destruction. Its style reaches the node
+  through the provider contract, including display, direction,
   wrap, justification, alignment, gaps, grid tracks and placement, position
   and insets, margins, padding, borders, sizes with their minimums and
   maximums, aspect ratio, and overflow. `measure(_:)` becomes the node's
@@ -165,6 +169,9 @@ tree solves only its dirty path, timed in the render benchmarks.
   SwiftPM accepts. `nitro-core` gains `@Nucleus`, taking `swift` or `c++`,
   and Nitrogen generates each spec's Nucleus interface: Swift protocols
   bridged as on Apple, compiled for macOS and Linux.
+- **Layout FFI.** Generate and validate the layout adapter under native
+  Phase 2. Keep provider pointers native. Test invalidation and runtime
+  isolation before the renderer uses the interface.
 - **Registries.** `HybridClassRegistry` stops being a static map filled at
   load time: generated registration returns its classes as a table, and
   installing Nitro takes the runtime's registry beside its dispatcher.
@@ -186,7 +193,8 @@ in a `JavaScriptRuntime` against its C++ test objects and `@Nucleus` Swift
 test objects; timers, microtasks, and animation frames run in the order the
 HTML event loop specifies; a runtime whose registry omits a class fails to
 look it up exactly as for an unregistered name, while an object of that class
-created natively and handed to the runtime works there.
+explicitly approved for transfer works there. Reject a UI-owned instance
+passed to a worker even if its creator retained the wrapper.
 
 ## Phase 3 — Render NitroUI views with NucleusUI
 
@@ -203,20 +211,20 @@ created natively and handed to the runtime works there.
   NucleusUI's image pipeline; `TextInput` to `TextField` and `TextView` over
   the host's text input; and `MaskedView`, `Screen`, `Appearance`, `Fonts`,
   and `Keyboard`, whose inset is zero for a hardware keyboard.
-- **Layout.** Every view's layout node is its Phase 1 Starlight node, so a
-  hybrid view from another package, such as an application's own or the
-  engine's `EngineView`, measures and lays out in the same tree.
-- **Windows.** `registerApp` opens a window for each scene, and an
-  application that registers its own root builds its windows from
-  `Application.registerRoot`.
+- **Layout.** Route child mutations through NucleusUI once. Adapt the
+  host configuration to avoid repeating them through layout FFI. Test
+  speculative creation, reordering, hide, detach and stale callbacks.
+- **Windows.** Keep `registerApp` for ordinary scenes. Use disposable
+  `renderRoot` registrations for native containers, including multiple
+  roots on one runtime. Run native Phase 3 before accepting the renderer.
 
 Gate: on macOS and Linux x86_64, NitroUI's renderer tests pass in a Nucleus
 application through `nitro-ui-harness`, which the fork extends to the
 `nucleus` platform; a counter, image, input, list, and text application mount,
 update, and unmount; a
-10,000-row list scrolls with only its visible rows mounted; a text input
-edits through an input method; a prop update reaches the screen in the frame
-whose commit made it.
+10,000-row list scrolls with bounded visible and prefetched cells; a text input
+edits through an input method; a prop update reaches the first eligible scene revision after its
+commit, with no partial frame.
 
 ## Phase 4 — Recognize gestures and animate views
 
@@ -244,6 +252,9 @@ and reports completion; stopping an animator leaves the view where it was.
 
 ## Phase 5 — Complete the desktop
 
+Apply native Phase 4 to mixed interaction and virtualized collections.
+Use optional capability contracts for hardware-dependent features.
+
 - **Pointer.** The fork adds hover enter and leave, mouse buttons, scroll
   wheels and trackpad scrolling with their phases, and cursor shape to
   NitroUI's `View`.
@@ -265,7 +276,7 @@ and reports completion; stopping an animator leaves the view where it was.
 - **Platform services.** Appearance, clipboard, and opening URLs reach their
   NucleusUI services.
 - **Accessibility.** The fork adds accessibility props (label, role, value,
-  state, actions, and hidden) to NitroUI's `View` for every platform, and
+  state, actions, and hidden) to the common view contract where semantics agree, and
   Nucleus projects them into the NucleusUI accessibility tree.
 
 Gate: on macOS and Linux x86_64, a test application hovers, right-clicks for
@@ -338,17 +349,19 @@ props.
   render thread does. Each is a `JavaScriptRuntime` with NitroUI's globals
   and is an inspector target.
 - **Nitro.** Nitro installs into every Worklets runtime with that runtime's
-  dispatcher and the registry of the runtime that created it, or a subset its
-  creator chooses, so promises and callbacks settle on the runtime that made
+  dispatcher and a registry limited to classes approved for that runtime, so promises and callbacks settle on the runtime that made
   the call. Nitro registers a serializer for hybrid objects with Worklets'
-  custom serializables, so a hybrid object a worklet captures arrives as the
-  same native object. A `Sync` callback created in a Worklets runtime runs
+  custom serializables. Preserve native identity only for objects whose
+  contract explicitly allows cross-runtime access. Exclude UI constructors
+  from worker registries and reject capture of views, root registrations
+  and layout handles before scheduling. Test both permitted transfer and
+  controlled rejection. A `Sync` callback created in a Worklets runtime runs
   synchronously when native code calls it on that runtime's thread.
   Destroying a runtime releases the references native code holds into it,
   and a later call to one of its callbacks fails with an error naming it.
 
 Gate: on macOS and Linux x86_64, a worker runtime computes a result while the
-main actor keeps presenting; a hybrid object created in the main runtime is
+main actor keeps presenting; a shareable hybrid object created in the main runtime is
 captured by a worklet, called in a runtime driven by its creator's queue, and
 its promise settles there; a `Sync` callback from that runtime returns its
 value to native code synchronously; a callback whose runtime was destroyed
@@ -356,6 +369,9 @@ fails with an error, not a crash; `js-debug` stops at a breakpoint in a
 worklet.
 
 ## Phase 9 — Compile release builds with Static Hermes
+
+Complete the upstream upgrade rehearsal, including release FFI generation
+and comparison against development behavior.
 
 Release builds compile React, its reconciler, NitroUI's renderer, and the
 NitroUI packages an application imports to C with `shermes`, as NitroUI's
