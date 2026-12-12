@@ -4,7 +4,7 @@
 final class WaylandCharge {
     private let accounts: WaylandAccounts
     private let item: WaylandAccounts.Item
-    private let amount: Int
+    private var amount: Int
 
     init?(_ accounts: WaylandAccounts, _ item: WaylandAccounts.Item, _ amount: Int = 1) {
         guard accounts.reserve(item, amount) else { return nil }
@@ -12,6 +12,9 @@ final class WaylandCharge {
         self.item = item
         self.amount = amount
     }
+
+    /// The receiver assumes the reserved capacity in its own ledger.
+    func transfer() { amount = 0 }
 
     isolated deinit { accounts.release(item, amount) }
 }

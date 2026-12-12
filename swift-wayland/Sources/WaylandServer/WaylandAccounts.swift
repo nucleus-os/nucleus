@@ -6,7 +6,7 @@ final class WaylandAccounts {
         case connections, input, output, terminalBytes, rights, listeners, registries,
             advertisements
         case callbacks, pools, snapshots, operations
-        case configures, fragments, feedback, commits, transfers, payloadBytes
+        case batches, configures, fragments, feedback, commits, transfers, payloadBytes
 
         var limits: (client: Int, display: Int) {
             switch self {
@@ -21,6 +21,7 @@ final class WaylandAccounts {
             case .pools: (512 << 20, 2 << 30)
             case .snapshots: (256 << 20, 1 << 30)
             case .operations: (8, 64)
+            case .batches: (256, 4096)
             case .configures: (1024, 16384)
             case .fragments: (16384, 262144)
             case .feedback: (2048, 32768)

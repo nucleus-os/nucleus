@@ -27,7 +27,7 @@ final class WaylandDirectory {
     private var last: UInt32 = 0
     private var names: [UInt32] = []
     private(set) var globals: [UInt32: Global] = [:]
-    private var registries: [ObjectIdentifier: WaylandServerRegistry] = [:]
+    private var registries: [WaylandClientID: [WaylandServerRegistry]] = [:]
     var visible: (WaylandClientID, String) -> Bool = { _, _ in true }
 
     func publish(_ live: WaylandGlobalBinding, retired: WaylandGlobalBinding) -> UInt32? {
@@ -38,18 +38,39 @@ final class WaylandDirectory {
         let name = last
         names.append(name)
         globals[name] = Global(live: live, retired: retired)
-        for registry in registries.values { registry.advertise(name) }
+        deliver(name, binding: retired, removed: false)
         return name
     }
 
     func withdraw(_ name: UInt32) {
         guard let global = globals.removeValue(forKey: name) else { return }
         names.removeAll { $0 == name }
-        for registry in registries.values { registry.withdraw(name, binding: global.retired) }
+        deliver(name, binding: global.retired, removed: true)
+    }
+
+    /// One ordered job per connection. The list is shared until a registry
+    /// changes, and only inert metadata survives a withdrawal.
+    private func deliver(_ name: UInt32, binding: WaylandGlobalBinding, removed: Bool) {
+        for recipients in registries.values {
+            guard let connection = recipients.first?.connection else { continue }
+            var index = 0
+            connection.enqueueBatch {
+                let end = min(index + 16, recipients.count)
+                for registry in recipients[index..<end] {
+                    if removed {
+                        registry.withdraw(name, binding: binding)
+                    } else {
+                        registry.advertise(name, metadata: binding)
+                    }
+                }
+                index = end
+                return index == recipients.count
+            }
+        }
     }
 
     func attach(_ registry: WaylandServerRegistry) {
-        registries[ObjectIdentifier(registry)] = registry
+        registries[registry.key.client, default: []].append(registry)
         registry.start(through: last)
     }
 
@@ -66,7 +87,9 @@ final class WaylandDirectory {
     }
 
     func detach(_ registry: WaylandServerRegistry) {
-        registries.removeValue(forKey: ObjectIdentifier(registry))
+        let id = registry.key.client
+        registries[id]?.removeAll { $0 === registry }
+        if registries[id]?.isEmpty == true { registries[id] = nil }
     }
 }
 
@@ -78,9 +101,9 @@ final class WaylandServerRegistry: WaylandResourceOwnerLifetime {
         let binding: WaylandGlobalBinding
     }
 
-    private weak var connection: WaylandServerConnection?
+    fileprivate weak var connection: WaylandServerConnection?
     private weak var directory: WaylandDirectory?
-    private let key: WaylandObjectIdentity
+    fileprivate let key: WaylandObjectIdentity
     private let accounts: WaylandAccounts
     private var active: Set<UInt32> = []
     private var retired: [RangeRecord] = []
@@ -111,7 +134,7 @@ final class WaylandServerRegistry: WaylandResourceOwnerLifetime {
 
     fileprivate func start(through last: UInt32) {
         through = last
-        connection?.startAnnouncements(self)
+        connection?.enqueueBatch { self.announceBatch() }
     }
 
     func announceBatch() -> Bool {
@@ -123,9 +146,9 @@ final class WaylandServerRegistry: WaylandResourceOwnerLifetime {
         return cursor == through
     }
 
-    fileprivate func advertise(_ name: UInt32) {
+    fileprivate func advertise(_ name: UInt32, metadata: WaylandGlobalBinding? = nil) {
         guard let connection, connection.end == nil, let directory,
-            let binding = directory.globals[name]?.live,
+            let binding = metadata ?? directory.globals[name]?.live,
             directory.visible(connection.client, binding.interface),
             key.isLive, !active.contains(name)
         else { return }

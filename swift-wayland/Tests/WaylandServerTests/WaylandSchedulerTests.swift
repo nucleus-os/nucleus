@@ -606,3 +606,53 @@ extension WaylandResourceOwnershipTests {
         #expect(budget.peak == 257)
     }
 }
+
+extension WaylandResourceOwnershipTests {
+    @Test func liveFanoutPreservesExternalEventAndSyncOrderAcrossTurns() throws {
+        var limits = WaylandScheduler.Limits()
+        limits.operations = 1
+        limits.turn = .seconds(1)
+        limits.round = .seconds(2)
+        let scheduler = try #require(WaylandScheduler(limits: limits))
+        let core = Core()
+        let accounts = WaylandAccounts()
+        let peer = try Client(scheduler, display: accounts, core: core)
+        var requests: [UInt8] = []
+        for id: UInt32 in 2...21 {
+            requests += try frame(1, 1, [.newID], [.newID(id)])
+        }
+        try peer.send(requests)
+        for _ in 0..<96 where ready(scheduler.descriptor) {
+            try scheduler.dispatch()
+            _ = peer.receive()
+        }
+        try #require(accounts.used[.registries] == 20)
+        let output = WaylandGlobalBinding(WlOutputServer.self, version: 4) { _, _, _ in }
+        let name = try #require(core.directory.publish(output, retired: output))
+        peer.connection.send(sender: 1, opcode: 1, signature: [.uint], values: [.uint(99)])
+        core.directory.withdraw(name)
+        try peer.send(frame(1, 0, [.newID], [.newID(22)]))
+        try scheduler.dispatch()
+        #expect(accounts.used[.advertisements] == 36)
+        var observed = peer.receive()
+        for _ in 0..<32 where ready(scheduler.descriptor) {
+            try scheduler.dispatch()
+            observed += peer.receive()
+        }
+        var expected: [UInt8] = []
+        for id: UInt32 in 2...21 {
+            expected += try frame(
+                id, 0, [.uint, .string(nullable: false), .uint],
+                [.uint(name), .string("wl_output"), .uint(4)])
+        }
+        expected += try frame(1, 1, [.uint], [.uint(99)])
+        for id: UInt32 in 2...21 {
+            expected += try frame(id, 1, [.uint], [.uint(name)])
+        }
+        expected += try frame(22, 0, [.uint], [.uint(0)]) + frame(1, 1, [.uint], [.uint(22)])
+        #expect(observed == expected)
+        #expect(accounts.used[.batches] == 0)
+        #expect(accounts.used[.output] == 0)
+        #expect(!ready(scheduler.descriptor))
+    }
+}

@@ -24,7 +24,20 @@ final class WaylandServerConnection: WaylandScheduler.Source {
     let accounts: WaylandAccounts
     let credentials: WaylandCredentials
     let objects: WaylandObjectTable
-    private var announcing: WaylandServerRegistry?
+    /// Fan-out continuations and events produced while a continuation is
+    /// pending share a FIFO. A sync request cannot pass either kind of work.
+    private var batches: [() -> Bool] = []
+    private var delivering = false
+    private var delayedRights = 0
+
+    @MainActor private final class DelayedFrame {
+        let batch: WireBatch
+        var rights: WaylandRights
+        init(_ batch: WireBatch, _ rights: consuming WaylandRights) {
+            self.batch = batch
+            self.rights = rights
+        }
+    }
     private var input = WaylandInputQueue()
     private var output = WaylandOutputQueue()
     private(set) var end: End?
@@ -93,6 +106,43 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         rights: consuming WaylandRights
     ) throws(WireFailure) {
         let credit = min(accounts.credit(.rights), rightsPerTurn)
+        if !delivering && !batches.isEmpty {
+            let batch = try WireCodec.encode(
+                sender: sender, opcode: opcode, signature: signature,
+                values: values, byteCredit: accounts.credit(.output), descriptorCredit: credit)
+            guard batch.descriptorCount == rights.count,
+                let charge = WaylandCharge(accounts, .output, batch.bytes.count),
+                accounts.reserve(.rights, rights.count)
+            else { throw .capacity }
+            delayedRights += rights.count
+            let frame = DelayedFrame(batch, rights)
+            enqueueBatch { [weak self, charge] in
+                guard let self else { return true }
+                withExtendedLifetime(charge) {
+                    // Keep the charge until the bytes have moved to the
+                    // ordinary queue. Reserve its capacity before copying.
+                    let count = frame.batch.bytes.count
+                    let available = self.outputReservation - self.output.byteCount
+                    if count > available {
+                        self.output.reserve(self.outputReservation + count)
+                        self.outputReservation += count
+                        charge.transfer()
+                    }
+                    self.delayedRights -= frame.rights.count
+                    let rights = frame.rights.takePrefix(frame.rights.count)
+                    do {
+                        try self.output.append(
+                            frame.batch, rights: rights, byteCredit: count,
+                            rightCredit: frame.batch.descriptorCount)
+                    } catch {
+                        self.accounts.release(.rights, frame.batch.descriptorCount)
+                        self.fail(.capacity)
+                    }
+                }
+                return true
+            }
+            return
+        }
         let available = outputReservation - output.byteCount
         let batch = try WireCodec.encode(
             sender: sender, opcode: opcode, signature: signature,
@@ -157,15 +207,21 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         }
     }
 
-    func startAnnouncements(_ registry: WaylandServerRegistry) {
-        announcing = registry
+    func enqueueBatch(_ body: @escaping () -> Bool) {
+        guard end == nil else { return }
+        guard let charge = WaylandCharge(accounts, .batches) else { fail(.capacity); return }
+        batches.append { [charge] in withExtendedLifetime(charge, body) }
+        wake()
     }
 
     private func receive(turn: inout WaylandScheduler.Turn) {
-        while end == nil && !turn.expired && (turn.requests > 0 || announcing != nil) {
+        while end == nil && !turn.expired && (turn.requests > 0 || !batches.isEmpty) {
             turn.operations -= 1
-            if let registry = announcing {
-                if registry.announceBatch() { announcing = nil }
+            if let batch = batches.first {
+                delivering = true
+                let done = batch()
+                delivering = false
+                if done && !batches.isEmpty { batches.removeFirst() }
                 if output.byteCount >= 16384 { return }
                 continue
             }
@@ -239,7 +295,7 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         defer { active = false }
         if writable { wantsWrite = false }
         if end == nil && !wantsWrite { flush(turn: &turn) }
-        if end == nil && (readable || input.hasWork || announcing != nil) { receive(turn: &turn) }
+        if end == nil && (readable || input.hasWork || !batches.isEmpty) { receive(turn: &turn) }
         if end == nil && !wantsWrite { flush(turn: &turn) }
         if end != nil {
             if output.byteCount > 0 {
@@ -252,7 +308,7 @@ final class WaylandServerConnection: WaylandScheduler.Source {
             }
             return .closed
         }
-        if announcing != nil || input.hasWork || (!wantsWrite && output.byteCount > 0) {
+        if !batches.isEmpty || input.hasWork || (!wantsWrite && output.byteCount > 0) {
             return .runnable
         }
         return wantsWrite ? .output : .input
@@ -264,8 +320,9 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         if end == nil { end = .local }
         WaylandDiagnostics.disconnected(end ?? .local)
         socket = nil
-        announcing = nil
-        accounts.release(.rights, input.rightCount + output.rightCount)
+        batches = []
+        accounts.release(.rights, input.rightCount + output.rightCount + delayedRights)
+        delayedRights = 0
         input = WaylandInputQueue()
         output = WaylandOutputQueue()
         accounts.release(.output, outputReservation)
