@@ -9,7 +9,6 @@ import NucleusLayers
 import Testing
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 import WaylandTestSupport
 
@@ -252,9 +251,9 @@ struct WaylandProtocolConformanceTests {
         let trusted = try #require(
             WaylandTestClient(
                 display: runtime.router.display,
-                adoptServerEndpoint: {
+                adoptServerEndpoint: { (endpoint: consuming WaylandOwnedFileDescriptor) in
                     graph.host.installTrustedSyntheticInputClient(
-                        fileDescriptor: $0)
+                        fileDescriptor: endpoint.take())
                 }))
 
         let globals = Dictionary(

@@ -16,7 +16,6 @@
 internal import NucleusCompositorServer
 import struct NucleusTypes.BufferPixelSize
 import WaylandServer
-import WaylandServerC
 
 /// The dmabuf attributes of a fullscreen root's committed buffer, neutral of the
 /// DRM module's `ScanoutDmabufInfo`.

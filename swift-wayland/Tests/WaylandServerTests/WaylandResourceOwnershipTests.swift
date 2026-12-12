@@ -89,7 +89,7 @@ struct WaylandResourceOwnershipTests {
                 AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
             "socketpair")
         defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: sockets[0])
+        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(unsafe createdClient != nil, "wl_client_create")
         let client = unsafe createdClient!
 
@@ -178,7 +178,7 @@ struct WaylandResourceOwnershipTests {
                 AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
             "socketpair")
         defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: sockets[0])
+        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(unsafe createdClient != nil, "wl_client_create")
         let client = unsafe createdClient!
         var observedHandle: WaylandResourceHandle<TestCallbackServer>?
@@ -210,7 +210,7 @@ struct WaylandResourceOwnershipTests {
                 AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
             "socketpair")
         defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: sockets[0])
+        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(unsafe createdClient != nil, "wl_client_create")
         let client = unsafe createdClient!
         var installed = false
@@ -250,7 +250,7 @@ struct WaylandResourceOwnershipTests {
                 AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
             "socketpair")
         defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: sockets[0])
+        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(unsafe createdClient != nil, "wl_client_create")
         let client = unsafe createdClient!
         let createdResource = unsafe wl_resource_create(
@@ -282,7 +282,7 @@ struct WaylandResourceOwnershipTests {
                 AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
             "socketpair")
         defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: sockets[0])
+        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(unsafe createdClient != nil, "wl_client_create")
         let client = unsafe createdClient!
         let createdResource = unsafe wl_resource_create(
@@ -342,7 +342,7 @@ struct WaylandResourceOwnershipTests {
                 AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &sockets) == 0,
             "socketpair")
         defer { _ = close(sockets[1]) }
-        let createdClient = unsafe display.createClient(fd: sockets[0])
+        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(unsafe createdClient != nil, "wl_client_create")
         let client = unsafe createdClient!
         let createdParent = unsafe wl_resource_create(

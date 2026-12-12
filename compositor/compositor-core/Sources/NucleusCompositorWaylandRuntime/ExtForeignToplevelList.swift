@@ -6,7 +6,6 @@
 
 internal import NucleusCompositorServer
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The list's global, shared by every client's projection.

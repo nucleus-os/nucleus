@@ -10,7 +10,6 @@
 
 import NucleusCompositorServerTypes
 import WaylandServer
-import WaylandServerC
 
 @MainActor
 final class SeatDelivery {

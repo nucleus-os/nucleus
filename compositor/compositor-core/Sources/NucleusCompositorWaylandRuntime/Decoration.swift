@@ -7,7 +7,6 @@
 
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// mode enum: client_side=1, server_side=2.

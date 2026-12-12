@@ -9,7 +9,6 @@
 // export/import request names are C++ keywords the importer cannot parse.)
 
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 @MainActor

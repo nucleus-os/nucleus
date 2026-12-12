@@ -1,6 +1,5 @@
 import NucleusTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The applied core content state of one wl_surface. Surface-adjacent protocol

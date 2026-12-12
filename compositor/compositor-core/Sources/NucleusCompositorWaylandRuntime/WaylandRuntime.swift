@@ -15,7 +15,6 @@ package import NucleusCompositorWindowScene
 import NucleusLinuxPrimitives
 import WaylandServer
 import WaylandProtocolTypes
-import WaylandServerC
 
 package struct WaylandRuntimeDiagnostics: Sendable, Equatable {
     package var traceProtocolEffects: Bool
@@ -86,7 +85,7 @@ package final class WaylandRuntime {
     }
 
     /// Add the listen socket and export WAYLAND_DISPLAY/XDG_SESSION_TYPE. Returns true on success.
-    /// (Xwayland's parent socket fd is adopted directly through `router.display.createClient(fd:)`.)
+    /// (Xwayland's parent socket fd is adopted directly through `router.display.createManagedClient(fd:)`.)
     package func addSocket() -> Bool {
         let runtime = host.runtime
         let name: String

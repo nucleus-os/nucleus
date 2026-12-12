@@ -22,7 +22,6 @@
 
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
-import WaylandServerC
 
 /// How far outside the frame edge the invisible resize-grab band reaches (the macOS
 /// all-edge resize border). Mirrors the substrate `chrome_grab_outset`.

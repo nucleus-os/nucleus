@@ -16,7 +16,6 @@
 
 internal import NucleusCompositorServer
 import WaylandServer
-import WaylandServerC
 
 @MainActor
 final class RouterDataDeviceDriver {

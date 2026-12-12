@@ -13,7 +13,6 @@
 internal import NucleusCompositorServer
 import WaylandProtocolTypes
 @unsafe import WaylandServer
-@unsafe import WaylandServerC
 @unsafe import WaylandServerDispatch
 
 /// The compositor-policy seam for data-device. Focus decides selection delivery;

@@ -90,6 +90,12 @@ The client owns the record through the last resource destructor. Security
 contexts attach before dispatch and expire in the client user-data destructor.
 A recycled address or file descriptor never restores authority.
 
+Adoption consumes a move-only socket on every outcome. Ownership passes
+to libwayland once client creation succeeds. If later listener installation
+fails, destroying that client closes the socket. A managed client observes
+disconnect through its listener. Display teardown detaches each managed
+client before destroying it so cleanup works after weak references clear.
+
 The display sets a 32 KiB connection buffer limit. A paused peer can resume
 after the 24 KiB reply burst in the conformance suite. The maximum individual
 message remains 4 KiB. A peer that fills its socket and queue loses its

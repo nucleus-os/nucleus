@@ -212,15 +212,15 @@ final class XwaylandProcess {
         // Adopt only after spawn succeeds. This keeps every file-action failure
         // descriptor-only and prevents a failed launch from leaving a live
         // server-side Wayland client behind.
+        ownedDescriptors.relinquish(wlPair[0])
         guard
             let waylandClient = display.createManagedClient(
-                fd: wlPair[0])
+                fd: WaylandOwnedFileDescriptor(wlPair[0]))
         else {
             terminateFailedSpawn(child)
             return false
         }
         self.waylandClient = waylandClient
-        ownedDescriptors.relinquish(wlPair[0])
 
         // Parent: close child-only ends, keep the WM parent + readiness read.
         ownedDescriptors.close(wlChild)

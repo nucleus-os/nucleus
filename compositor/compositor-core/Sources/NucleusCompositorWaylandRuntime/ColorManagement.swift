@@ -12,7 +12,6 @@ import NucleusLinuxPrimitives
 import NucleusRenderer
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 // MARK: - Image description records

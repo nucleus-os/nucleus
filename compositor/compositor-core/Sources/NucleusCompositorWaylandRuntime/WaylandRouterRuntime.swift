@@ -416,10 +416,10 @@ package final class WaylandRouterRuntime {
 
     /// Adopt one already-connected Wayland client endpoint.
     ///
-    /// The runtime owns the descriptor after this succeeds. This is also the
+    /// This consumes the descriptor on every outcome. This is also the
     /// deterministic connection seam used by in-process protocol fixtures.
     package func attachClient(fileDescriptor: Int32) -> Bool {
-        unsafe router.display.createClient(fd: fileDescriptor) != nil
+        router.display.adoptClient(fd: WaylandOwnedFileDescriptor(fileDescriptor)) != nil
     }
 
     /// Process all currently-ready client requests and flush queued events

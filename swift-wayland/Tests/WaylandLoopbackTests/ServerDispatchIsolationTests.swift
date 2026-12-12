@@ -1,7 +1,7 @@
 import Glibc
 import Testing
 import WaylandProtocolTypes
-import WaylandServer
+@testable import WaylandServer
 import WaylandServerC
 import WaylandServerDispatch
 
@@ -39,10 +39,9 @@ private final class DestroyOnlyOverrideOwner: WlBufferRequests {
     }
 
     func destroy(_ request: WaylandRequest<WlBufferServer>) {
-        let resource = unsafe request.resource
         MainActor.preconditionIsolated()
         tracker.destroyOnlyOverrideCount += 1
-        unsafe wl_resource_destroy(resource)
+        request.destroy()
     }
 
     isolated deinit {
@@ -279,10 +278,9 @@ private final class OverrideReleaseCompositor: WlCompositorRequests {
     }
 
     func release(_ request: WaylandRequest<WlCompositorServer>) {
-        let resource = unsafe request.resource
         MainActor.preconditionIsolated()
         tracker.overrideReleaseCount += 1
-        unsafe wl_resource_destroy(resource)
+        request.destroy()
     }
 }
 
@@ -299,7 +297,7 @@ struct ServerDispatchIsolationTests {
             "socketpair")
         defer { _ = close(sockets[1]) }
 
-        let createdClient = unsafe display.createClient(fd: sockets[0])
+        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         let hasClient = unsafe createdClient != nil
         try #require(hasClient, "wl_client_create")
         let client = unsafe createdClient!
@@ -451,7 +449,7 @@ struct ServerDispatchIsolationTests {
         try #require(socketResult == 0, "socketpair")
         defer { _ = close(sockets[1]) }
 
-        let createdClient = unsafe display.createClient(fd: sockets[0])
+        let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         let hasClient = unsafe createdClient != nil
         try #require(hasClient, "wl_client_create")
         let client = unsafe createdClient!

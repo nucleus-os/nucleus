@@ -17,7 +17,6 @@ internal import NucleusCompositorServer
 import NucleusLinuxPrimitives
 import WaylandProtocolTypes
 @unsafe import WaylandServer
-@unsafe import WaylandServerC
 import WaylandServerDispatch
 
 /// Owner bound to each wl_seat resource (Rule 9). Routes get_pointer / get_keyboard

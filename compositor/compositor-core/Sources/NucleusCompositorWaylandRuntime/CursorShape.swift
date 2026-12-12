@@ -6,7 +6,6 @@
 
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The seam to the cursor renderer. Returns false for an unknown shape, which

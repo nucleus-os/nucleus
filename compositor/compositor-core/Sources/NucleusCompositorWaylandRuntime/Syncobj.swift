@@ -14,7 +14,6 @@ import Glibc
 import NucleusCompositorServer
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The DRM seam. importTimeline turns a syncobj fd into the renderer's

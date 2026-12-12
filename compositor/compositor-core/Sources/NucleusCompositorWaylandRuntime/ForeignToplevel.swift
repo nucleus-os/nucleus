@@ -20,7 +20,6 @@
 
 internal import NucleusCompositorServer
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The window-action seam the taskbar drives, by model window id. Implemented by the

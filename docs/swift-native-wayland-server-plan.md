@@ -1,6 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phase 1 passed. Phase 2 is underway. The [Swift-native Wayland client plan](swift-native-wayland-client-plan.md) starts after Phase 7 passes.
+Status: active. Phases 1 and 2 passed. Phase 3 is underway. The [Swift-native Wayland client plan](swift-native-wayland-client-plan.md) starts after Phase 7 passes.
 
 ## Invariant
 
@@ -178,10 +178,13 @@ point, concatenation, EOF at every prefix, oversized lengths, invalid strings,
 unknown opcodes and nonzero padding. Generate coverage from the XML inventory.
 Keep raw malformed vectors outside the production writer.
 
-**Gate.** All vectors agree or assert a named difference. Seeded mutation
-and arbitrary byte streams under AddressSanitizer terminate within input and
-allocation bounds. Retain each discovered counterexample. Strict memory
-safety passes without unsafe code in the codec.
+**Gate passed.** All 105 distinct XML layouts round-tripped through the
+independent vectors and libwayland echo peer in the host and pinned lanes.
+The AddressSanitizer suite passed every split point, malformed vectors,
+per-byte mutations and 2,048 seeded streams. The codec built under strict
+memory safety with no unsafe operations. Unknown opcodes have no schema.
+An interior NUL or malformed UTF-8 is rejected even when a C string
+consumer would accept a prefix or uninterpreted bytes.
 
 ## Phase 3 — Close the typed boundary and define resource lifetime
 

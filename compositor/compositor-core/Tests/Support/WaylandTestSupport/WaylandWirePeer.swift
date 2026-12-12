@@ -153,13 +153,13 @@ package final class WaylandTestClient: WaylandSocketPeer {
 
     package convenience init?(display: WaylandDisplay) {
         self.init(display: display) { serverEndpoint in
-            unsafe display.createClient(fd: serverEndpoint) != nil
+            display.adoptClient(fd: serverEndpoint) != nil
         }
     }
 
     package init?(
         display: WaylandDisplay,
-        adoptServerEndpoint: (Int32) -> Bool
+        adoptServerEndpoint: (consuming WaylandOwnedFileDescriptor) -> Bool
     ) {
         var sv: [Int32] = [0, 0]
         guard
@@ -168,8 +168,7 @@ package final class WaylandTestClient: WaylandSocketPeer {
         else {
             return nil
         }
-        guard adoptServerEndpoint(sv[0]) else {
-            close(sv[0])
+        guard adoptServerEndpoint(WaylandOwnedFileDescriptor(sv[0])) else {
             close(sv[1])
             return nil
         }

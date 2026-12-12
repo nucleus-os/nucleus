@@ -4,7 +4,6 @@
 // Binds reach Swift through libwayland's own vtables directly.
 
 import WaylandServer
-import WaylandServerC
 
 @MainActor
 final class NucleusWaylandRouter {

@@ -1,7 +1,6 @@
 // ConfigurePolicy by the production router.
 
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 @MainActor

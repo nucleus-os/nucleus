@@ -7,7 +7,6 @@
 
 import NucleusRenderModel
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 @MainActor

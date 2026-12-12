@@ -14,7 +14,6 @@
 
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 @MainActor

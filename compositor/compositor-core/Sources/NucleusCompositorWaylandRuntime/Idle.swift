@@ -13,7 +13,6 @@
 // notifications (get_input_idle_notification, v2) ignore inhibitors.
 
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 @MainActor

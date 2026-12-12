@@ -133,9 +133,8 @@ package final class RouterHost {
         revokeTrustedSyntheticInputClient()
         guard
             let client = runtime.router.display.createManagedClient(
-                fd: fileDescriptor)
+                fd: WaylandOwnedFileDescriptor(fileDescriptor))
         else {
-            _ = close(fileDescriptor)
             return false
         }
         trustedSyntheticInputClient = client

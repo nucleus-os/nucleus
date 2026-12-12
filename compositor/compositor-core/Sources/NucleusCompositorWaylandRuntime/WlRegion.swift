@@ -8,7 +8,6 @@
 
 import NucleusRenderModel
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// A wire rectangle. Shared by region ops and surface damage.

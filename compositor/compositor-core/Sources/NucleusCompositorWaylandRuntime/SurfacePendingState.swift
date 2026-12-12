@@ -3,7 +3,6 @@ import NucleusCompositorServerTypes
 import NucleusRenderer
 import NucleusTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// A rectangle in fractional buffer coordinates (wp_viewport source is fixed-point).

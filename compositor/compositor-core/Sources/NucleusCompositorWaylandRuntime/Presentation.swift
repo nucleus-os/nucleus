@@ -9,7 +9,6 @@
 
 import Glibc
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The presentation seam. The clock id is the CLOCK_* domain the compositor stamps

@@ -1,6 +1,5 @@
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 struct TextInputServerRectangle: Sendable, Equatable {

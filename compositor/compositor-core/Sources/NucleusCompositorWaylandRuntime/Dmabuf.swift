@@ -14,7 +14,6 @@ import NucleusCompositorServer
 import NucleusLinuxPrimitives
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// One advertised format + DRM modifier the compositor can import.

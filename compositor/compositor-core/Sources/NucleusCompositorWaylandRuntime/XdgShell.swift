@@ -16,7 +16,6 @@
 
 internal import NucleusCompositorWindowManager
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 // MARK: - WindowManager / ConfigurePolicy / PopupPolicy seam

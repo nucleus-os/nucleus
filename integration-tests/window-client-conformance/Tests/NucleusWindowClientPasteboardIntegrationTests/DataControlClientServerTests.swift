@@ -31,7 +31,6 @@ struct DataControlClientServerTests {
                 &sockets)
             try #require(socketResult == 0)
             guard runtime.attachClient(fileDescriptor: sockets[0]) else {
-                close(sockets[0])
                 close(sockets[1])
                 throw PasteboardFailure.transport(
                     "server could not adopt fixture client")

@@ -1,7 +1,6 @@
 import NucleusCompositorServerTypes
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 @MainActor
@@ -107,7 +106,7 @@ import WaylandServerDispatch
 
     func destroy(_ request: WaylandRequest<ZwpVirtualKeyboardV1Server>) {
         retire()
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 
     private func requireKeymap(
@@ -342,7 +341,7 @@ import WaylandServerDispatch
 
     func destroy(_ request: WaylandRequest<ZwlrVirtualPointerV1Server>) {
         retire()
-        unsafe wl_resource_destroy(request.resource)
+        request.destroy()
     }
 
     private func dispatchAxis(

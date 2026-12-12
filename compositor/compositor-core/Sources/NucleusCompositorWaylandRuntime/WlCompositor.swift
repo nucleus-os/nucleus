@@ -11,7 +11,6 @@ import NucleusCompositorServerTypes
 internal import NucleusCompositorWindowManager
 import WaylandServer
 import WaylandProtocolTypes
-import WaylandServerC
 import WaylandServerDispatch
 
 struct PresentedSurfaceCommit: Sendable, Equatable {

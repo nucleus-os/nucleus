@@ -1,7 +1,6 @@
 import NucleusRenderModel
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// Wire request decoding for `wl_surface`. Validation that depends only on the

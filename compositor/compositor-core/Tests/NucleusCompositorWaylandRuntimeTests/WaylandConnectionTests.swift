@@ -169,12 +169,14 @@ extension WaylandProtocolConformanceTests {
 
     /// Force backpressure independently of the host socket buffer defaults.
     private func slowReader(on display: WaylandDisplay) throws -> WaylandTestClient {
-        let client = WaylandTestClient(display: display) { fd in
+        let client = WaylandTestClient(display: display) {
+            (fd: consuming WaylandOwnedFileDescriptor) in
             var size: Int32 = 4096
             let result = unsafe setsockopt(
-                fd, SOL_SOCKET, SO_SNDBUF, &size, socklen_t(MemoryLayout.size(ofValue: size)))
+                fd.rawValue, SOL_SOCKET, SO_SNDBUF, &size,
+                socklen_t(MemoryLayout.size(ofValue: size)))
             guard result == 0 else { return false }
-            return unsafe display.createClient(fd: fd) != nil
+            return display.adoptClient(fd: fd) != nil
         }
         return try #require(client)
     }

@@ -22,7 +22,6 @@ internal import NucleusCompositorServer
 internal import NucleusCompositorWindowManager
 import NucleusCompositorXcbC
 internal import NucleusLayers
-import WaylandServerC
 
 @MainActor
 final class RouterXwaylandDriver {

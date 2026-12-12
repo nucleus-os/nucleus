@@ -14,7 +14,6 @@ import NucleusDiagnostics
 import NucleusRenderModel
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 // MARK: - Delegate seam

@@ -1,7 +1,6 @@
 import NucleusCompositorServer
 import NucleusRenderer
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// One field's double-buffered mutation. `set(nil)` is an explicit clear.

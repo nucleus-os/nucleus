@@ -10,7 +10,6 @@ import NucleusRenderer
 import NucleusCompositorServer
 import NucleusRenderModel
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// Owner bound to each wl_output resource (Rule 9). Back-links to its WlOutput so

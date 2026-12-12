@@ -1,6 +1,5 @@
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// A surface's two presentation contracts. Frame callbacks follow visibility:

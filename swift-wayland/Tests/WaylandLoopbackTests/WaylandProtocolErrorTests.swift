@@ -44,7 +44,7 @@ private func captureProtocolError<
         "socketpair")
     defer { _ = close(sockets[1]) }
 
-    let createdClient = unsafe display.createClient(fd: sockets[0])
+    let createdClient = unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
     try #require(unsafe createdClient != nil, "wl_client_create")
     let client = unsafe createdClient!
     let createdResource = unsafe wl_resource_create(
@@ -104,7 +104,7 @@ struct WaylandProtocolErrorTests {
             "socketpair")
         defer { _ = close(sockets[1]) }
         let createdClient =
-            unsafe display.createClient(fd: sockets[0])
+            unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(
             unsafe createdClient != nil,
             "wl_client_create")
@@ -221,7 +221,7 @@ struct WaylandProtocolErrorTests {
             "socketpair")
         defer { _ = close(sockets[1]) }
         let createdClient =
-            unsafe display.createClient(fd: sockets[0])
+            unsafe display.createClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(
             unsafe createdClient != nil,
             "wl_client_create")

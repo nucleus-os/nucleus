@@ -8,7 +8,6 @@
 
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 extension WlSubcompositor: WlSubcompositorRequests {

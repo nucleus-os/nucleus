@@ -8,7 +8,6 @@
 // libwayland owns the resource mechanics; this owns the delivery semantics.
 
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// Non-owning handle to a live relative-pointer binding (the binding is owned by

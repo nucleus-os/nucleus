@@ -9,8 +9,8 @@ import WaylandServerC
 /// operation is serialized by the caller on the Wayland event-loop thread.
 @MainActor
 @safe package final class WaylandDisplay {
-    package let display: OpaquePointer
-    package let eventLoop: OpaquePointer
+    let display: OpaquePointer
+    private let eventLoop: OpaquePointer
     private let creationListener: UnsafeMutablePointer<wl_listener>
     private var managedClients: [WaylandManagedClient] = []
     private var globalFilter: WaylandGlobalFilter?
@@ -63,18 +63,19 @@ import WaylandServerC
         }
     }
 
-    /// Adopt an externally created client socket (e.g. Xwayland's) as a wl_client.
-    package func createClient(fd: Int32) -> OpaquePointer? {
-        unsafe wl_client_create(display, fd)
+    /// libwayland acquires the socket only when wl_client_create succeeds.
+    func createClient(fd: consuming WaylandOwnedFileDescriptor) -> OpaquePointer? {
+        guard let client = unsafe wl_client_create(display, fd.rawValue) else { return nil }
+        _ = fd.take()
+        return unsafe client
     }
 
     /// Associate cleanup before the first dispatch on an adopted socket.
     package func adoptClient(
         fd: consuming WaylandOwnedFileDescriptor,
-        onDisconnect: @escaping @MainActor (WaylandClientID) -> Void
+        onDisconnect: (@MainActor (WaylandClientID) -> Void)? = nil
     ) -> WaylandClientID? {
-        guard let client = unsafe createClient(fd: fd.rawValue) else { return nil }
-        _ = fd.take()
+        guard let client = unsafe createClient(fd: fd) else { return nil }
         guard let state = unsafe WaylandClientLifetime.state(of: client) else {
             unsafe wl_client_destroy(client)
             return nil
@@ -87,11 +88,13 @@ import WaylandServerC
     /// explicitly revocable while the display remains alive.
     @MainActor
     package func createManagedClient(
-        fd: Int32
+        fd: consuming WaylandOwnedFileDescriptor
     ) -> WaylandManagedClient? {
-        guard let client = unsafe wl_client_create(display, fd),
-            let identity = unsafe WaylandClientID(client)
-        else { return nil }
+        guard let client = unsafe createClient(fd: fd) else { return nil }
+        guard let identity = unsafe WaylandClientID(client) else {
+            unsafe wl_client_destroy(client)
+            return nil
+        }
         guard
             let managed = unsafe WaylandManagedClient(
                 display: self,
@@ -164,15 +167,17 @@ import WaylandServerC
     }
 
     /// Destroy every client: the managed ones, then those adopted with
-    /// `createClient(fd:)`, which `wl_display_destroy` would leave allocated.
+    /// `adoptClient(fd:onDisconnect:)`, which `wl_display_destroy` would leave allocated.
     /// Destroying a client runs its resources' destroy handlers, so the owner
     /// of the objects those handlers reach calls this first in its own
     /// teardown, while they are alive. The display's deinit calls it again
     /// for any client created since, which finds none in an ordered teardown.
     @MainActor
     package func destroyClients() {
-        while let client = managedClients.last {
-            client.destroy()
+        // During display deinit the managed clients' weak back-reference
+        // has already cleared. Detach the list before running callbacks.
+        while let client = managedClients.popLast() {
+            destroyManagedClient(client)
         }
         unsafe wl_display_destroy_clients(display)
     }

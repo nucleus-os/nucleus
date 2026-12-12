@@ -12,7 +12,6 @@ import Dispatch
 import Glibc
 internal import NucleusSynchronization
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 private struct GammaRamp: Sendable {

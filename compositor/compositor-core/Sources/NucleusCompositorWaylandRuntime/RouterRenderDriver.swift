@@ -12,7 +12,6 @@ import NucleusCompositorServerTypes
 import NucleusLinuxPrimitives
 import NucleusRenderModel
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 @MainActor

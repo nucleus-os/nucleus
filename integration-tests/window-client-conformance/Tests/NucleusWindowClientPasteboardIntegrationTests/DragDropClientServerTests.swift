@@ -8,7 +8,6 @@ import NucleusWindowClientWayland
 import Testing
 import WaylandClientC
 import WaylandClientDispatch
-import WaylandServerC
 
 @testable import NucleusCompositorWaylandRuntime
 @testable import NucleusWindowClientPasteboard
@@ -60,7 +59,6 @@ struct DragDropClientServerTests {
                 &sockets)
             try #require(socketResult == 0)
             guard runtime.attachClient(fileDescriptor: sockets[0]) else {
-                close(sockets[0])
                 close(sockets[1])
                 throw DataTransferFailure.transport(
                     "server could not adopt fixture client")

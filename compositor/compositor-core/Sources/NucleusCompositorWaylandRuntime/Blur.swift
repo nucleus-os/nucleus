@@ -7,7 +7,6 @@
 // published region into the renderer's backdrop-effect pass.
 
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The render seam for KDE blur. `wholeSurface` true means blur behind the entire

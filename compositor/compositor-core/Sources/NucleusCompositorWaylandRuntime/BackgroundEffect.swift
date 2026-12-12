@@ -8,7 +8,6 @@
 
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The render seam for ext-background-effect. `region` nil = no blur.

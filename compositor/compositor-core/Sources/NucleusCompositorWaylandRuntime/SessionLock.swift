@@ -11,7 +11,6 @@ import NucleusRenderModel
 import NucleusTypes
 import WaylandProtocolTypes
 import WaylandServer
-import WaylandServerC
 import WaylandServerDispatch
 
 /// The security-gate seam. begin arms the gate (false denies the lock → finished);

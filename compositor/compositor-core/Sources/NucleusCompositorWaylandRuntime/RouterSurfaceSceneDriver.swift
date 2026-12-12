@@ -23,7 +23,6 @@ internal import NucleusLayers
 import NucleusRenderModel
 import NucleusTypes
 import WaylandServer
-import WaylandServerC
 
 @MainActor
 final class RouterSurfaceSceneDriver {

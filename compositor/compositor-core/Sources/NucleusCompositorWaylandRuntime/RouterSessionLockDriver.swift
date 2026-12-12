@@ -13,8 +13,6 @@
 // Generated request dispatch enters the main actor before the protocol object calls
 // this typed policy seam.
 
-import WaylandServerC
-
 @MainActor
 final class RouterSessionLockDriver {
     private let gate: SessionLockGate
