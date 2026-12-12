@@ -6,6 +6,13 @@ Architecture and contract documents describe the current system. An implementati
 
 ## Product direction
 
+The [product strategy](nucleus-product-strategy.md) describes the compositor
+as the first flagship, community participation and the longer-term engine
+opportunity. The [brand architecture](nucleus-brand-architecture.md) records
+NuComp as a working name. The deferred [compositor launch plan](compositor-launch-plan.md)
+evaluates release evidence separately from engineering. Commercial milestones
+and announcement timing have no effect on the technical order below.
+
 The [Nucleus desktop vision](nucleus-desktop-vision.md) defines the intended
 experience, the trade-offs that guide desktop architecture and the evidence
 required for quality claims. Start there for desktop design decisions.

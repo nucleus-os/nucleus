@@ -14,6 +14,11 @@ today. The [execution order](README.md#active-execution-plans) describes
 how to close the gaps. A target here becomes a supported claim only with
 evidence for the relevant applications, devices and workloads.
 
+The [product strategy](nucleus-product-strategy.md) makes this desktop
+the intended first flagship. The [launch plan](compositor-launch-plan.md)
+uses evidence from everyday work to judge which configurations people can
+rely on. The long-term quality bar applies independently of launch scope.
+
 ## Reference experiences
 
 Use macOS to judge visual continuity, Windows to judge how much hardware

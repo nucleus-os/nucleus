@@ -25,6 +25,14 @@ SDK publication is paused until [frameworks Phase 7](docs/nucleus-frameworks-pla
 
 ## Direction
 
+The Linux compositor and its desktop experience are the intended first
+flagship of Nucleus. [NuComp](docs/nucleus-brand-architecture.md) is a
+working name. The [product strategy](docs/nucleus-product-strategy.md)
+describes a longer-term commercial engine for games and applications,
+potentially introduced alongside a first-party production. The
+[launch plan](docs/compositor-launch-plan.md) evaluates readiness without
+changing the engineering sequence.
+
 The [desktop vision](docs/nucleus-desktop-vision.md) sets the goals for
 responsiveness, visual coherence, compatibility, memory safety and power.
 The [system architecture plan](docs/nucleus-system-architecture-plan.md)

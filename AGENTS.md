@@ -43,6 +43,13 @@ implementation and qualification records.
 
 ## Engineering posture
 
+- Order engineering work solely by technical dependencies, correctness,
+  architecture and maintainability. Keep the [product strategy](docs/nucleus-product-strategy.md)
+  and [launch readiness](docs/compositor-launch-plan.md) separate from
+  that decision. Launch goals, audience growth and fundraising never
+  reorder engineering work. [NuComp](docs/nucleus-brand-architecture.md)
+  is provisional. Keep existing installed identifiers and commands.
+
 - Declare each direct import for its actual platforms. Check both the
   source and Collider graph. Today's import check accepts transitive
   reachability. Keep build tools, tests and link-only inputs distinct.
