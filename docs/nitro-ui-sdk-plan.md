@@ -60,8 +60,7 @@ Swift package is its `nucleus/` project.
   prerequisite beside Swift.
 - **One bundling contract.** TypeScript becomes a release build one way:
   NitroUI's bundler for the `nucleus` platform, then the SDK's `hermesc` for
-  the application's code and `shermes` for the framework. Projects of the
-  [engine projects plan](nucleus-engine-projects-and-editor-plan.md) bundle
+  the application's code and `shermes` for the framework. Downstream projects bundle
   through the same command.
 - **Versions match exactly.** The SDK's packages declare `react`, the NitroUI
   packages, Nitro, and Worklets as exact peer dependencies, the versions the
@@ -161,9 +160,7 @@ and three.js's `WebGPURenderer` run on Nucleus.
   NucleusUI composites it as an external image in the view's frame,
   synchronized with the frame it belongs to.
 
-The engine's rendering stays on Slang through the
-[typed shaders plan](nucleus-engine-typed-shaders-plan.md); WebGPU is for
-applications.
+WebGPU complements the native [GPU and Slang toolkit](nucleus-gpu-plan.md).
 
 Gate: on macOS and Linux x86_64, `nitro-ui-basics` runs a TypeGPU compute
 shader whose result it renders and a three.js scene on `WebGPURenderer`, and

@@ -17,8 +17,7 @@ three modules Collider declares, `NucleusTerminalCore`, `NucleusPTY`, and
 libghostty-vt's archives as a binary target, so any Nucleus application
 consumes it, the proprietary engine editor included. Its first consumer is
 the game engine's debug console, and it lands with game engine development.
-In the engine editor, terminals are items of the workspace windows of the
-[Nucleus code editor](nucleus-code-editor-plan.md).
+Workspace applications can embed terminal sessions alongside editors.
 
 The terminal grid is the sole authority on where text is drawn. libghostty-vt
 places every grapheme in a cell, and a wide grapheme in the cells it assigns,
@@ -100,8 +99,7 @@ snapshot's changed rows with the Nucleus text stack: one monospaced font with
 fallback, graphemes at their cell origins, wide and combining characters,
 ligatures, colours and attributes, the cursor, and selection. It draws through
 a positioned glyph-run command that `GraphicsContext` gains in this phase,
-recording glyphs the text backend shaped at explicit origins, which the
-[code editor](nucleus-code-editor-plan.md) also draws through. Only changed rows redraw.
+recording glyphs the text backend shaped at explicit origins. Only changed rows redraw.
 
 The terminal font is a monospaced font of its own setting, apart from the
 code editor's, with the OpenType features the user names: programming

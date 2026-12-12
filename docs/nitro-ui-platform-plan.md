@@ -303,8 +303,7 @@ peers, and teardown with requests and sockets in flight.
   application embeds no server. The dev server's inspector proxy lists the
   targets through the DevTools discovery endpoints (`/json/list` and
   `/json/version`) and serves several sessions to a target at once, so
-  Chrome DevTools, the [code editor](nucleus-code-editor-plan.md)'s
-  `js-debug`, and the [engine developer tools](nucleus-engine-devtools-plan.md)
+  Chrome DevTools, `js-debug` and independent inspector clients
   attach side by side.
 - **Pausing.** A paused main runtime runs the nested loop of the invariant.
 - **React DevTools.** The renderer registers with

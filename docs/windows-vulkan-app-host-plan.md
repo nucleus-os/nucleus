@@ -1,6 +1,6 @@
 # Windows Vulkan app host plan
 
-Status: deferred until the [Nucleus engine core plan](nucleus-engine-core-plan.md)
+Status: deferred until the downstream engine core milestones
 and the [hosted CI plan](hosted-ci-plan.md) are complete.
 
 ## Invariant

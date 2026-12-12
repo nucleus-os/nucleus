@@ -7,9 +7,7 @@ its commands. Phase 2 follows Phase 2 of the
 trackpad gesture events it recognizes, and precedes Phase 4 of the
 [NitroUI platform plan](nitro-ui-platform-plan.md).
 Phases 3 through 5 follow Phase 7 of the macOS plan and Phase 2 of the Linux
-plan. The
-[Nucleus terminal plan](nucleus-terminal-plan.md) and the
-[Nucleus code editor plan](nucleus-code-editor-plan.md) build on this plan.
+plan. The [Nucleus terminal](nucleus-terminal-plan.md) and downstream editors build on this plan.
 
 ## Invariant
 

@@ -188,88 +188,23 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 
 ### Engine
 
-1. Complete Phases 1 through 3 of the
-   [engine product boundary plan](nucleus-engine-product-boundary-plan.md):
-   the platform relicensed under Apache-2.0 with its third-party notices, no
-   copyleft code in what applications link, and the engine split into the
-   private `nucleus-os/nucleus-engine` repository, with the GPU layer kept
-   here as `NucleusGPU`. Its Phase 4, delivering the engine to licensees,
-   lands with projects and editor Phase 1.
-2. Complete the [engine core](nucleus-engine-core-plan.md): the scene,
-   asset, bake, and renderer port, the native frame loop, the Vulkan backend
-   with Slang, and physics.
-   Phases 1 and 2 of the [platform reach plan](nucleus-platform-reach-plan.md)
-   land with its Phases 3 and 4: cooking per export target, and the
-   renderer's desktop and mobile tiers.
-3. Complete [engine scripting](nucleus-engine-scripting-plan.md): games as
-   NitroUI applications over the engine's Nitro objects and `EngineView`,
-   each engine's render thread with its Worklets runtime and frame
-   listeners, bindings driven by gestures and input, physics objects, plain
-   React components, project native modules, and application surfaces such
-   as three.js minigames embedded in the world.
-4. Complete [engine typed shaders](nucleus-engine-typed-shaders-plan.md): GPU
-   layouts derived from schemas, TypeScript shader functions
-   translated to Slang, and declarative compute passes, materials, and post
-   effects with shader reload.
-5. Complete [Nucleus game input](nucleus-game-input-plan.md): controllers in
-   the standard gamepad layout with rumble and directional focus, pointer
-   lock with relative motion, and their `@nucleus-os` modules, read from any
-   thread so a frame listener polls them.
-6. Complete the [Nucleus terminal](nucleus-terminal-plan.md): the pinned
-   libghostty-vt core and Zig toolchain, the Swift PTY, and `TerminalView`
-   with programming ligatures, for the game engine's debug console.
-7. Complete the [Nucleus code editor](nucleus-code-editor-plan.md): a rope
-   buffer, a display map drawn in retained bands with ligatures, proportional
-   fonts, and a minimap, tree-sitter syntax, project search, workspace
-   windows of code editors and terminals, version control,
-   each language's own server for Swift, C++, TypeScript, Slang, and JSON,
-   build and test diagnostics, and lldb-dap and `js-debug` debugging, in a
-   NitroUI application whose text, terminals, and viewport are native views.
-   Its buffer and syntax phases need no UI; its workspace windows follow
-   Phases 5 through 9 of the NitroUI platform plan. Phases 1 through 6 depend
-   on no engine phase; Phase 7 follows projects and editor Phase 1, and Phases 8
-   and 9 follow its Phase 4.
-8. Complete [engine projects and editor](nucleus-engine-projects-and-editor-plan.md):
-   projects as NitroUI applications built without a Nucleus checkout,
-   headless runs with captures and tests, an
-   editor that hosts the running application and writes scene edits back to
-   source, addons, export, and published tools, with Cutaway and Homo
-   Infinitus as projects.
-9. Complete the [engine developer tools](nucleus-engine-devtools-plan.md):
-   native panels over the Chrome DevTools Protocol and React DevTools'
-   bridge, in the editor and as an overlay on development builds: the React
-   tree, a console, frame counters, and one timeline of engine, GPU,
-   JavaScript, and React events. Its Phase 1 lands with projects and editor
-   Phase 3.
-10. The [Windows Vulkan app host plan](windows-vulkan-app-host-plan.md),
-    whose deferral ends with the engine core and hosted CI plans, then Phase 3
-    of the [platform reach plan](nucleus-platform-reach-plan.md): the engine,
-    the engine's tools, and the editor on Windows x86_64, with ConPTY
-    terminals and Authenticode-signed exports.
-11. Complete [engine gameplay foundations](nucleus-engine-gameplay-foundations-plan.md):
-    skeletal animation and its control with first-person view models, piloted
-    walking machines, driven vehicles, and buoyant aircraft; navigation and
-    crowds; combat queries and abilities; visual effects; a wind field and
-    environment, streamed terrain, cloud, translucent growth, and
-    thermal view rendering; HRTF spatial audio on Web Audio; and seeded stage
-    generation with sweeps over seeds, proven in a playable generated run.
-12. Complete [engine content authoring](nucleus-engine-content-authoring-plan.md):
-    procedural modeling in TypeScript, look-development captures and metrics,
-    spatial queries and rule placement, scene checks, variant contact sheets,
-    and art direction.
-13. Phases 4 through 6 of the platform reach plan: iOS and iPadOS through a
-    UIKit host, Android on the mobile tier, and Windows and Linux on arm64. Its
-    console phases are deferred (see Deferred product plans).
+Detailed engine and tool plans live in the private engine repository.
+The following handoffs preserve the existing engineering sequence.
+Public builds require only platform sources and independent fixtures.
 
-### Asset forge
-
-1. Complete the [asset forge](nucleus-engine-asset-forge-plan.md): the
-   `nucleus-forge` control plane and its model-server protocol, installable
-   model server packages on any enrolled machine, evaluation and the qualified
-   reference set, declarative pipelines, GPU scheduling, vision-model and human
-   review, and publishing into projects.
-   Phases 1 through 6 depend on no engine phase; Phase 7 follows engine core
-   Phase 3, projects and editor Phases 1 and 3, and content authoring Phase 2.
+1. Complete the [product boundary](nucleus-engine-product-boundary-plan.md)
+   and [GPU plan](nucleus-gpu-plan.md) Phase 1 together at the source split.
+2. Complete GPU Phase 2 with engine core Phase 6. The private roadmap
+   retains the core, scripting and typed shader sequence.
+3. After those stages, complete [game input](nucleus-game-input-plan.md)
+   and then the [terminal](nucleus-terminal-plan.md). Their public
+   interfaces support independent applications.
+4. Preserve the editor and tools stages before the
+   [Windows Vulkan host](windows-vulkan-app-host-plan.md). Its prerequisites
+   remain engine core completion and hosted CI qualification.
+5. After the intervening downstream stages, extend
+   [platform reach](nucleus-platform-reach-plan.md) to mobile and arm64
+   desktops. Private product qualification stays with the consumer.
 
 ### Developer workflows
 
@@ -362,11 +297,6 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
   requires qualified CEF and the completed native shell.
 
 - [Multi-channel release promotion](multi-channel-release-promotion-plan.md)
-- Phases 7 through 9 of the
-  [platform reach plan](nucleus-platform-reach-plan.md), console access,
-  proof, and shipping on Xbox, Switch 2, and PlayStation 5, wait until a game
-  built on the engine is viable: Homo Infinitus playable as an engine project,
-  with a build that can serve as each console maker's concept pitch.
 - [Windows Vulkan app host](windows-vulkan-app-host-plan.md) waits until the
   engine core and hosted CI plans are complete; a native Windows build role
   then builds and tests Windows on GitHub-hosted Windows runners, and the user

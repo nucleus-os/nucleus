@@ -43,6 +43,12 @@ implementation and qualification records.
 
 ## Engineering posture
 
+- Keep proprietary engine features, editor and asset tooling, commercial
+  strategy and unreleased product plans in the separate private repository.
+  Public code and CI must build without private dependencies. Use independent
+  fixtures for shared SDK capabilities. Preserve existing shader sources
+  here until the coordinated [source split](docs/nucleus-engine-product-boundary-plan.md).
+
 - Order engineering work solely by technical dependencies, correctness,
   architecture and maintainability. Keep the [product strategy](docs/nucleus-product-strategy.md)
   and [launch readiness](docs/compositor-launch-plan.md) separate from

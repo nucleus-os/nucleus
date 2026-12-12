@@ -255,7 +255,7 @@ site root redirecting to the newest version.
   compiler-synthesized members; coverage is reported, never a gate. New or
   changed public API is documented in the same change, and a dedicated pass
   over the engine and app basics, with a getting-started article, follows
-  Phase 3 of the [engine core plan](nucleus-engine-core-plan.md).
+  the first downstream scene integration after the [GPU split](nucleus-engine-product-boundary-plan.md).
 - **The package carries an agent skill.** `sdk-package/` holds the files the
   generated package carries at its root: its README, a hand-written
   `nucleus-sdk` skill for agents building on the SDK, and the Claude Code
@@ -320,7 +320,7 @@ repository as macOS.
 - **Products.** `Nucleus` and `NucleusFoundation` carry their Linux closure,
   with `NucleusLinuxHost` as the default host. `NucleusEngine` on Linux
   carries engine math, GPU, and profiling; its Vulkan backend joins with
-  Phase 6 of the [engine core plan](nucleus-engine-core-plan.md).
+  Phase 2 of the [GPU plan](nucleus-gpu-plan.md).
 - **Consumer.** The consumer fixture builds on Linux too. Collider resolves it
   on the host against the Linux slice, then builds it offline in the Linux
   role's sandbox with the host's toolchain and runs the engine client.
