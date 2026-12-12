@@ -78,8 +78,9 @@ verification below.
 1. Run [Collider build performance](collider/collider-build-performance-plan.md)
    Phases 1–4. Verify equivalent builds and runtime behavior on the frozen
    [Swift-native Wayland Phase 5](desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use)
-   inputs. Resume Wayland Phases 6–7, validate reuse
-   during cutover and qualify the desktop against independent clients.
+   inputs. Begin Wayland Phase 6 with [SHM performance](desktop/wayland/swift-native-wayland-server-plan.md#shm-performance-before-cutover).
+   Verify the integrated server before cutover, validate build reuse and
+   qualify the desktop against independent clients in Phase 7.
 2. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Measure the post-cutover graph in Phase 1. In Phase 2 finish
    [module dependency enforcement](architecture/module-dependency-plan.md), then

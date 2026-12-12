@@ -3,7 +3,8 @@
 Status: active. Phases 1–5 passed. The production server still uses
 libwayland-server. Pause before the switch for
 [Collider build performance](../../collider/collider-build-performance-plan.md) Phases 1–4.
-Resume Phase 6 only after equivalent builds and runtime behavior are verified
+Resume Phase 6 with the [SHM performance work](#shm-performance-before-cutover)
+only after equivalent builds and runtime behavior are verified
 on the frozen Phase 5 inputs. [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
@@ -341,6 +342,103 @@ unexpected misses, verify unrelated products retain their keys and compare
 clean and incremental outputs. Keep the original Phase 1 references for
 Phase 7 and report build costs separately from desktop measurements.
 
+### SHM performance before cutover
+
+Keep input responsive while a client replaces a 4K image and another
+captures the output. A fast return to the actor cannot compensate for a
+frame that misses presentation. Complete these steps in order on the
+candidate. Preserve the frozen Phase 5 inputs and the single production
+server throughout.
+
+**1. Attribute the alternating stalls.** Reproduce the
+[4K import outliers](../../graphics/render-benchmarking.md#4k-import-outliers)
+before tuning. Keep the pinned run, then repeat on separate physical
+cores and with normal desktop placement. Record actual placement.
+Keep cold process starts separate from repeated iterations. Correlate
+each transfer by generation with queue delay, worker start, allocation,
+validation, positional I/O, wakeup, delivery and last release. Measure
+thread CPU, minor faults, allocation capacity, actual bytes and peak live
+storage. Use opaque allocation IDs. Keep tracing outside acceptance runs.
+
+In the isolated driver vary one factor at a time. Hold the previous
+image through delivery as today, release it before admission, then retain
+the same overlap with two preallocated destinations. Compare first touch
+with steady reuse. Run the same read into an already resident destination
+on the worker to separate file cost from allocation and actor handoff.
+Keep the file, data, access checks and request sizes fixed. Verify bytes
+and accounting after every trial. Require a controlled reproduction and
+an explanation of the excess CPU and elapsed time before choosing a fix.
+Retain the smallest reproducer in Collider.
+
+**2. Bound storage and remove redundant passes.** A tight 3840 × 2160
+image occupies 33,177,600 bytes. If reuse removes the stalls, give each
+writable allocation an exclusive owner. Return it only after the final
+scene, cursor, pending upload or worker consumer retires. Reuse within
+one connection under both snapshot budgets. Charge actual retained
+capacity, including idle slots. Reclaim idle capacity before rejecting
+work, on disconnect and under display pressure. Never expose previous
+pixels or padding. Test resize, cancellation during I/O, reuse after a
+short read, simultaneous cursors and surfaces, and slow renderer retirement.
+Reject a pool that only moves allocation cost into startup or teardown.
+
+The socket [pixel fixture](../../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/PixelTransfer.swift)
+copies bytes. The desktop [registration path](../../../core/swift/Sources/NucleusRenderer/render/RenderCoreClientResources.swift)
+first [converts](../../../core/swift/Sources/NucleusRenderer/render/ClientShmConversion.swift)
+the entire BGRA image into a new tight RGBA array and only then coalesces
+pending uploads. [FrameDriver](../../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
+already reuses matching GPU textures. Feeding a snapshot through the
+current conversion would add a second full CPU image before GPU staging.
+
+Carry one owned pixel allocation with checked layout, alpha semantics
+and a lifetime charge through the render service. Keep Wayland types out
+of the portable renderer. Compare native BGRA staging with in-place worker
+conversion before publication. Select one path from measured total CPU,
+GPU staging, memory and frame latency. Preserve premultiplied ARGB, force
+opaque XRGB even with arbitrary high bytes, and verify channel order,
+color space, padded rows and cursor pixels. Count copies inside the
+[Graphite bridge](../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
+as well as Swift allocations. Gate on no second full-size CPU conversion
+allocation and no full-frame conversion on the actor. Coalescing must
+preserve transition captures, release order and per-commit callbacks.
+
+**3. Overlap useful work.** Start a snapshot once its committed use is
+validated. Let unrelated ready surfaces and outputs proceed. Keep the
+synchronized subtree atomic and the per-connection I/O order intact.
+Record time waiting for pixels separately from time after GPU submission.
+The [library-backed misses](../../graphics/render-benchmarking.md#diagnosing-full-output-misses)
+already occur predominantly after submission. Repeat that diagnostic on
+both builds before attributing a change to SHM.
+
+For [output and window capture](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/OutputCapture.swift),
+retain completed [readback](../../../core/swift/Sources/NucleusRenderer/render/FrameCopy.swift)
+storage through the positional write. Avoid materializing an intermediate
+array just to call the worker. Verify the readback lifetime, stride and
+thread access contract before lending rows. Never hold a renderer lock
+across client I/O. Start the write at copy completion when protocol
+semantics permit. For outputs join write success with the existing
+[presentation pairing](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/FrameCopyScheduler.swift).
+Preserve unchanged-frame and window timestamps. Test both completion
+orders, discarded submissions, cancellation, output removal, sealed
+destinations and disconnect. Emit one terminal result and no early ready.
+
+**4. Qualify sparse updates separately.** The legacy socket import attaches
+without damage. The KMS client rewrites and damages every pixel. Keep both
+workloads intact and require a real full read in the storage comparison.
+Add changing full-frame patterns and sparse scrolling, caret and disjoint
+rectangle cases with alternating buffers. Compare each against a full
+image oracle. Never infer unchanged content from a file or buffer ID.
+
+Only reuse pixels from a proven predecessor of the same surface. Resolve
+surface and buffer damage at commit using the final scale, transform and
+viewport. Clip and round outwards. Include every intervening generation
+when commits merge. Fall back to a full read for missing history, changed
+layout, uncertain mapping or excessive fragmentation. Bound region work
+and syscall count. Measure bytes read, copied and staged separately.
+Keep partial updates only if they reduce end-to-end cost without changing
+pixels or delaying full-frame work. A sparse win cannot pass the 4K gate.
+
+### Production integration
+
 Delete the borrowed client mapping API. Give each committed SHM attachment a
 `WaylandShmRead`. Gate the entire synchronized subtree on its readiness.
 Keep the snapshot charged through its final scene or cursor use.
@@ -390,6 +488,20 @@ commit tests with another client presenting. Confirm the provisional limits
 against observed bursts before the switch. Replace the compositor's security
 listener drain with the single scheduled accept budget. Carry wait reasons
 for acquire, storage and CPU service into the desktop measurements.
+
+### Cutover decision
+
+Run the Phase 7 paired comparison on the integrated candidate and frozen
+server using identical socket peers and KMS workloads at both full sizes
+and on the original region workload. Include a second interactive client
+during continuous import and capture. Preserve every iteration, pooled
+p99, alternating-sample split, CPU, peak charged bytes, input latency,
+release latency, missed deadlines and recovery after teardown. Require
+the Phase 7 thresholds, no extra misses under matched load, and no
+unexplained slow iteration or sustained increase in CPU or retained memory.
+Repeat from fresh processes. If the reference is unstable, isolate the
+cause and repeat both sides. Never widen the allowance to absorb a stall.
+Block cutover on failure and keep the failing workload as a regression test.
 
 **Gate.** Regeneration is deterministic. Run `collider generate wayland`, the
 Wayland generator, wire, server and loopback suites,

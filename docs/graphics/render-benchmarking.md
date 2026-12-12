@@ -179,6 +179,35 @@ risk. Review raw tails before drawing conclusions. The worker's 4K capture
 round-trip p99 varied by 17.2% and the socket's 4K import p99 by 65.5%.
 Keep the original protocol allowances. These diagnostics cannot relax them.
 
+#### 4K import outliers
+
+The 4.36 ms worker figure above summarizes trial p99s. Pooling all 15,360
+imports gives a nearest-rank p99 of **11.17 ms**. The first iteration alone
+accounts for all 2,564 samples over 8⅓ ms, half a nominal 60 Hz refresh.
+This threshold describes elapsed storage time. It does not count missed
+presentations.
+
+| Iteration | Even / odd median ms | Pooled p99 ms | Mean process CPU ms per import | Even / odd samples over 8⅓ ms |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 5.20 / 10.63 | 11.39 | 7.98 | 4 / 2,560 |
+| 1 | 3.95 / 4.06 | 4.41 | 4.02 | 0 / 0 |
+| 2 | 3.91 / 4.03 | 4.28 | 3.98 | 0 / 0 |
+
+To reproduce, read `NucleusWaylandBenchmarks/storage-3840x2160-wayland-{0,1,2}.json`
+from the raw archive below. Select `shmImport` on both sides of all ten
+pairs. Restart zero-based sample indices in each 256-sample trial. Split
+`roundTripNS` by index parity and divide summed trial `cpuNS` by 5,120
+per iteration. In iteration 0 the median service interval was 914 µs on
+even samples and 17 µs on odd ones. The larger time outside service on
+odd samples includes worker execution, scheduling and wakeup.
+
+The [driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/StorageMeasurements.swift)
+holds the previous image until the next delivery. The [worker](../../swift-wayland/Sources/WaylandServer/WaylandShmStorage.swift)
+allocates a fresh array for each read. Alternating allocation and last
+release are plausible contributors. The samples lack page-fault counts,
+allocation identities and worker timestamps, so they cannot establish
+the cause. Preserve the per-iteration split whenever replaying this case.
+
 The Phase 5 archive at `.nucleus/wayland-reference/workers-9` includes
 66 library trees verified against the input manifest.
 
