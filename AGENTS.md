@@ -20,6 +20,14 @@ that owns the change. Use the vision to identify the user-visible outcome
 and the evidence needed to judge it. Check current behavior against the
 implementation and qualification records.
 
+## Local environment
+
+- Before starting work, read `AGENTS.local.md` at the repository root if
+  it exists and has not already been loaded. Its machine-specific
+  instructions supplement this guide.
+- Keep machine-specific configuration and instructions out of tracked
+  repository files.
+
 ## Repository map
 
 - `foundation/` owns shared types, synchronization, diagnostics and the

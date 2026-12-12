@@ -15,6 +15,8 @@ Desktop.ini
 *.swp
 
 # Repository-local state and logs
+/AGENTS.local.md
+/CLAUDE.local.md
 /.install
 /.nucleus/
 /.sourcekit-lsp/
