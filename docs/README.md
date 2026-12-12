@@ -85,7 +85,8 @@ verification below.
    Measure the post-cutover graph in Phase 1. In Phase 2 finish
    [module dependency enforcement](architecture/module-dependency-plan.md), then
    Collider Phases 5–7. Establish ownership and direct import rules, move
-   each domain with its consumers and review the SDK. Phase 9 completes
+   each domain with its consumers and review the SDK. Phases 4 and 5 define
+   the visual and presentation contracts used below. Phase 9 completes
    [product boundary](engine/nucleus-engine-product-boundary-plan.md) Phases 1–3
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md) before the Phase 10 SDK audit.
    Phase 11 lands with frameworks Phase 6 in the SDK sequence below.
@@ -98,18 +99,23 @@ verification below.
 5. Complete desktop concurrency Phase 3. Establish service classes, CPU
    budgets and the overload policy.
 6. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
-   Publish incremental immutable revisions and separate the scene, GPU
-   and display owners.
+   Establish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces).
+   With render Phase 2 complete Phase 1 of both [incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
+   and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md).
+   Publish immutable revisions and separate the scene, GPU and display owners.
 7. Complete desktop concurrency Phases 4 and 5. Bound input acquisition
    and qualify the cursor plane independently of frame recording.
-8. Complete render concurrency Phases 4 through 7. Schedule outputs
-   independently, advance animation, bound frame age and measure the
-   benefit of sampling eligible interaction state near submission.
+8. Complete render concurrency Phases 4 through 7. In Phase 4 complete
+   incremental rendering Phases 2 and 3, then visual primitives Phase 2.
+   Evaluate presentation relationships per target in Phase 5. In Phase 6
+   finish incremental rendering Phase 4, then visual primitives Phase 3.
+   Qualify delegated continuous interaction and late sampling in Phase 7.
 9. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
    revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
    Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
 10. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
     Complete painted layers, Xwayland, cursors, capture and view alignment.
+    Complete visual primitives Phase 4 with pixel alignment Phase 9.
 11. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
     Retain the physical scenarios as repeatable acceptance tests for later
     changes to presentation, input, capture and session ownership.
@@ -270,7 +276,8 @@ Public builds require only platform sources and independent fixtures.
 2. [Android Swift/Java end-to-end qualification](platforms/android/android-swift-java-qualification.md)
 3. [Android render stack](platforms/android/android-render-stack-plan.md)
 4. Complete Phases 8 and 9 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
-   Decide parallel recording from measured producer costs and repeat
+   Compare avoided recording, native GPU draws and parallel recording
+   against the remaining measured costs. Repeat
    desktop qualification with the expanded application workloads.
 5. Phase 5 of the
    [GPU driver capability adoption plan](graphics/gpu-driver-capability-adoption-plan.md)

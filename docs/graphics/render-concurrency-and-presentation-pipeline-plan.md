@@ -31,9 +31,10 @@ submissions or latency.
 
 `RetainedTreeStore`, `DRMOutputBackend`, `RenderCore`, presentation backends, frame
 planning, Graphite recording, Vulkan submission, and DRM event handling are
-main-actor-isolated today. `FrameDriver.renderFrame` performs plan construction,
-resource resolution, producer rasterization, damage calculation, ordered
-composition, recording snap, and submission as one synchronous call. The GPU
+main-actor-isolated today. `RenderCore.planFrame` snapshots the tree and
+plans before target acquisition. `FrameDriver.renderFrame` resolves producers
+before calculating damage, then performs ordered composition, recording
+snap and submission on the synchronous frame path. The GPU
 submission is asynchronous and image decoding already has a worker boundary,
 but a CPU-heavy frame delays the same compositor loop that dispatches Wayland,
 input, policy, and presentation events.
@@ -44,6 +45,16 @@ runs on its owner. Use the same scheduling model on the neutral render core
 with platform-specific presentation adapters.
 
 ## Phase 1 — Establish complete frame-stage evidence
+
+Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
+with native fixtures. Freeze the workload inputs, image references and
+allowances before changing the renderer. Add React spans when the runtime
+exists. Keep the compositor baseline reproducible without a shell.
+Deliver the trace inspector here. Inject a long UI callback, a cold pipeline
+and a delayed buffer release independently. Require the trace to identify
+the affected owner and the first displayed response in each case. Extend
+the inspector with graph dependencies and damage decisions in Phase 4 and
+the actual input sample and grant outcome in Phase 7.
 
 Keep the existing frame telemetry for tree snapshot, plan construction,
 resource-summary construction, resolution, accumulator preparation, damage,
@@ -85,6 +96,11 @@ baseline evidence in the render benchmarking contract before changing executor
 ownership.
 
 ## Phase 2 — Publish an immutable render snapshot
+
+Complete [incremental scene compilation](incremental-scene-rendering-plan.md)
+Phase 1 and [retained visuals](visual-primitives-and-materials-plan.md)
+Phase 1 here. Keep the published revision authoritative and its persistent
+compiled representation disposable. Measure both sides of publication.
 
 Replace the renderer's direct access to the live `RetainedTreeStore` with an
 immutable `RenderSnapshot` published by the main-actor scene owner. The snapshot
@@ -257,6 +273,11 @@ before continuing.
 
 ## Phase 4 — Schedule outputs independently and split frame stages
 
+Complete [incremental rendering](incremental-scene-rendering-plan.md)
+Phases 2 and 3 here, then [visual primitives](visual-primitives-and-materials-plan.md)
+Phase 2. Derive the ordered operations from the required execution graph.
+Keep resource versions and destination repair distinct from scene damage.
+
 Replace the monolithic frame call with three explicit contracts:
 
 1. `PreparedFrame` is an immutable CPU result containing scene and resource
@@ -325,6 +346,21 @@ shared-GPU saturation separately from cross-output CPU blocking.
 
 ## Phase 5 — Animate and scroll on the render executor
 
+Compile presentation relationships into a typed acyclic graph. Admit
+bounded interpolation, arithmetic, clamps, springs and mappings from
+scroll or transition progress to transforms, opacity, geometry, clips
+and material parameters. Reject cycles, invalid values and excessive work
+at publication. Evaluate changed dependencies once per target. Keep arbitrary
+callbacks, layout, reflow, recognizer decisions and semantic mutations on
+their owners. Reduced motion resolves the graph and its obligations together.
+
+Keep a window's single animated root frame and its dependent chrome.
+Exercise dock displacement, dismissing one notification while its neighbors
+move, a sticky header and an interrupted panel transition in native fixtures.
+Require no per-sample UI transaction, reshaping or unrelated paint replay.
+Verify the sampled values, their velocities and one terminal outcome across
+replacement, removal and independent output clocks.
+
 Animations and scroll physics advance on the render executor, so they keep
 moving while the main actor is busy, as Core Animation's render server and a
 browser's compositor thread move them. React renders on the main actor under
@@ -352,6 +388,12 @@ an application's motion smooth while it renders.
   revocation rules before targeting a surface. A hidden or destroyed target
   cannot regain input through an old snapshot. Reconcile interrupted
   animations with the last presented position and velocity.
+  Replace the [current destination-based rule](../desktop/compositor/shell-agnostic-compositor-architecture.md)
+  for pointer targeting in this phase. Keep layout, configure and protocol
+  geometry on the model. Preserve active capture and immediate exclusion
+  on minimize or removal. Test clicks at the old, visible and destination
+  positions during reversal and delayed feedback. Update the architecture
+  and input qualification together when the change lands.
 - **Completion capacity.** During a UI stall keep the latest presented
   geometry per output and bound pending animation results by admitted
   animations. Retire display and GPU uses locally. Preserve every required
@@ -369,6 +411,10 @@ the same animations evaluated before this phase. Run the applicable
 runtime and GPU headless lanes in Collider.
 
 ## Phase 6 — Add deadline-driven scheduling and bounded back pressure
+
+Complete [residency and scheduling](incremental-scene-rendering-plan.md)
+Phase 4, then [materials](visual-primitives-and-materials-plan.md) Phase 3.
+Include filter dependencies and admitted storage in late update coverage.
 
 Every output presentation request carries its clock's `FrameTarget` (the
 target presentation, submission deadline, and refresh interval or variable
@@ -420,6 +466,29 @@ entry points in the phase that moves each caller.
 
 ## Phase 7 — Sample eligible interaction state near submission
 
+Extend Phase 5's UI-driven drag path to continuous native interaction after
+gesture arbitration. Focus, capture, constraints, permitted axes, scroll
+chaining and semantic actions stay with the interaction owner. Grant a
+specific property and bounded input sequence to presentation. Route accepted
+samples directly from the existing input owner. Serialize begin, takeover,
+end and cancellation. Return the consumed sequence and presented value to
+the model so delayed UI delivery cannot apply movement twice.
+
+Prove a window drag, a scroll viewport and a slider with a delayed or
+rejected service response. Keep service intents ordered and reconcile
+feedback to the authoritative value. Predict upcoming viewport coverage
+and cancel obsolete preparation on reversal. At an unprepared edge or a
+layout-dependent resize, hold the last valid coverage and request a new
+revision. Revoke immediately on lost capture, detach or generation change.
+During a 500 ms UI stall, measure continuous response within the grant
+separately from new gestures and decisions that require the UI owner.
+
+For minimize and restore, exercise the existing taskbar destination and
+compositor-owned motion. Reverse midway, remove the destination and exit
+the shell. Require completion without a shell response. Justify any new
+cross-surface timing contract with a measured mismatch and an independent
+shell consumer before changing the protocol.
+
 Measure the gap between input arrival, preparation and the last point
 where a change can affect the intended frame. Start with a translated
 window drag and an independent scroll offset. Keep hardware cursor updates
@@ -452,6 +521,15 @@ before moving to pixel alignment. Resume at Phase 8 after the Android
 render stack.
 
 ## Phase 8 — Record independent producer work concurrently
+
+Use the remaining cost after incremental compilation and batching. Compare
+eliminating recording through persistent geometry and GPU property tables
+with parallel recording. Evaluate native GPU primitives for measured hot
+operations against Graphite on both backends, including small scenes, cold
+pipelines, cancellation and pressure. Use available device facilities and
+keep later GPU platform work independent. Require pixel and lifetime parity
+and a gain beyond noise. Retain one production implementation per operation,
+remove experiments and record rejected cases and reopening conditions.
 
 Add a bounded Graphite recording pool only after the stage evidence identifies
 producer recording as material. Create one Graphite recorder per worker and

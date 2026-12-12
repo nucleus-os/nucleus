@@ -1,0 +1,148 @@
+# Incremental scene rendering
+
+Status: active. Establish the contracts in [system architecture](../architecture/nucleus-system-architecture-plan.md)
+Phases 4 and 5. Implement the four phases in order within
+[render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
+Phases 2, 4, 4 and 6 respectively. Freeze the Phase 1 measurements of
+that plan before changing the execution path.
+
+## Invariant
+
+Preserve the locality of a mutation through GPU execution. The scene owner
+publishes facts once. The renderer retains the derived information needed
+to draw them. Every presentation target accounts for its own progress.
+Charge work to changed inputs, affected dependencies, newly visible content
+and destination repair. Record the reason whenever work spreads further.
+
+The shell compiles its own NucleusUI content. The compositor sees the
+committed surface, its metadata and its synchronization obligations. Share
+algorithms across these processes. Each owns its scene, resources, scheduling
+and caches. Keep shell roles, authorization and display policy outside the
+compiler. An eligible direct frame can bypass drawing and GPU submission.
+
+## Phase 1 — Compile immutable revisions incrementally
+
+Keep four distinct responsibilities within the existing owners.
+
+| Representation | Owner and update |
+| --- | --- |
+| Views and application state | UI actor mutates retained objects and publishes one transaction |
+| Visual revision | Scene owner publishes stable identities, local drawing, property relationships, ordering and changed roots |
+| Compiled scene | Renderer updates persistent indices, dependency edges, ordered drawing ranges and reusable preparation |
+| Frame execution graph | Scheduler selects work for one target, sample and destination. Device owner binds physical resources |
+
+Build the compiled scene first on the existing executor. Move it with
+render ownership in render concurrency Phase 3. Keep native handles out
+of pure compilation. Use the existing transaction lowering and semantic
+values. The compiled scene is derived state that can be rebuilt from a
+revision. It has no independent authority to mutate a view or layer.
+
+Store transforms and scroll spaces, clips, and effect groups independently.
+Refer to shared properties from local geometry. Retain child order in
+chunked drawing ranges. Index bounds in the owning coordinate space so
+moving a container leaves its descendants' local records intact. Use small
+ordered ranges directly where an index costs more. Track reverse references
+from images, text, materials and output-dependent properties to consumers.
+Keep device-specific residency separate from reusable geometry.
+
+Carry insertions, removals, moves, resource changes and property edits
+through supersession. A delta names its base. If the renderer skipped
+revisions, merge changes since its base or rebuild the affected roots from
+the complete revision. Preserve old coverage until each target has advanced.
+Bound storage for old indices and reclaim it under the snapshot credits.
+
+**Gate.** Replay randomized edits, including high fanout, reparenting,
+resource replacement under a stable handle and skipped revisions. Compare
+order, geometry, resource dependencies and pixels with a fresh evaluation.
+At fixed depth and dependency count, increase unrelated elements tenfold.
+Require flat copied payload and no whole-scene walk for one leaf edit or
+one group translation. Report index updates separately from visible draws.
+
+## Phase 2 — Derive visible work and sparse damage
+
+Replace the per-frame union of layer snapshot keys with a per-target record
+of changed coverage. Project both old and new footprints, including clips,
+antialiasing and filter outsets. For reorderings revisit overlapping ranges
+whose relative order changed. Query newly exposed content after motion.
+Keep visibility conservative under partial opacity, rounded edges, masks,
+destination reads and unknown coverage.
+
+Propagate changes forward through effect dependencies in drawing order.
+Walk required samples backward from the destination to find contributors,
+including covered content read by a backdrop. A backdrop reads precisely
+the prefix before its position. Include the sampling halo even outside the
+damaged destination. Continue through dependent backdrops. An unknown
+sampling footprint expands to the complete affected group.
+
+Select required producers before resolving their physical resources.
+Distinguish visibility, actual sampling, acquire waits and outstanding
+client obligations. Skipping an occluded draw cannot discard a release,
+capture use, animation completion or required feedback outcome.
+
+Track three histories independently.
+
+- Scene damage accumulates from each target's acknowledged revision.
+- Cached images and tiles record the content they actually contain.
+- Each acquired destination needs repair from its own last valid contents.
+  Unknown contents, incompatible format or missing history require full
+  initialization. A rejected offer cannot advance displayed state.
+
+Preserve disjoint regions through producer replay, composition, copies and
+presentation. Compare scissors, tiles and broader redraw by measured cost.
+Bound region complexity and report every promotion to broader work.
+
+**Gate.** Compare with complete redraw for two opposite-corner edits, an
+opaque cover revealing a changing client, overlapping translucent siblings,
+nested blurs, target rotation through three buffers, lost contents, rejected
+presentation and independent outputs. Verify the actual repaired pixels,
+sampled resources and releases. On the sparse fixture, require unrelated
+middle content to escape replay and report the pixels actually written.
+
+## Phase 3 — Compile the target execution graph
+
+Build the graph inside pure frame preparation. Each operation names its
+input versions, read footprints, destination writes, ordering, precision,
+estimated cost and last cancellable stage. Determine content range before
+acquisition. Bind the acquired target with its generation and repair
+requirements before recording. Reject stale plans at the ownership boundary.
+
+Start from required presentation and authorized copy results. Eliminate
+unreachable producers, merge compatible passes and preserve blend order,
+group isolation and prefix reads. Compare direct destination drawing,
+regional intermediates and a persistent accumulator on the same workloads.
+Use an accumulator where preservation, effects or capture require it.
+Keep output conversion and capture at their contracted positions.
+
+The GPU owner resolves leases, barriers and recording order. Alias transient
+storage only across proven disjoint uses, including in-flight submissions.
+Keep external producer waits, copy completion, presentation and consumer
+release distinct. Preserve the single completion authority on cancellation,
+allocation failure, device loss and revocation. Never wait for an application
+callback during recording. Keep Graphite behind this boundary.
+
+**Gate.** Exercise direct scanout, overlay appearing and disappearing,
+composed and direct capture, HDR conversion, mixed refresh, teardown and
+memory pressure. Require zero composition passes on eligible direct frames,
+equivalent pixels and capture, and exactly one terminal outcome per use.
+Compare pass count, intermediate bytes, copies and GPU time with the baseline.
+
+## Phase 4 — Bound residency and schedule useful work
+
+Account per process and device for scene storage, glyphs, images, geometry,
+tiles, target pools, snapshots, intermediates, uploads and pending retirement.
+Distinguish imported references from unique allocations in session totals.
+Reserve required uses first. Prioritize visible work, then predicted exposure
+from motion. Cancel obsolete prefetch after reversal. Evict reconstructible
+content by cost and expected reuse before admitting speculative work.
+
+Feed measured preparation, allocation, queue and GPU costs to the deadline
+scheduler. Compare the shell, compositor and demanding independent client
+under shared GPU load. Preserve independent progress without assuming one
+process controls another's device queue.
+
+**Gate.** Repeat overview, panel, output and snapshot churn under pressure.
+Require bounded peaks, return to a stable idle footprint, no stale reads and
+no added misses beyond the frozen allowances. Record budgets, invalidation
+rules and the accepted execution strategies in the runtime architecture
+and [benchmarking contract](render-benchmarking.md). Recheck later recording
+experiments against the remaining work.

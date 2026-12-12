@@ -125,6 +125,14 @@ backends and desktop protocols.
 
 ## Phase 4 — Separate graphics, composition and presentation
 
+Define the boundaries for [incremental scene rendering](../graphics/incremental-scene-rendering-plan.md)
+and [visual primitives and materials](../graphics/visual-primitives-and-materials-plan.md).
+Distinguish immutable local visuals, shared presentation properties, derived
+indices and target-specific work. Keep draw order, sampling scope, resource
+identity and completion obligations explicit. Leave physical storage and
+pass selection to rendering. Exercise the contracts on the existing frame
+loop before the later rendering phases change execution.
+
 Give graphics immutable image descriptions, drawing and color vocabulary.
 Give typography font resolution contracts, shaping and glyph layout.
 Put text editing above them. Put interpolation and timeline sampling in
@@ -149,6 +157,12 @@ loop until the [render plan](../graphics/render-concurrency-and-presentation-pip
 changes scheduling.
 
 ## Phase 5 — Separate UI and application hosting
+
+Allow a view to contribute independently changing visuals without requiring
+a layer backing per element. Keep semantic gesture decisions, layout and
+accessibility with the UI owner. Define the handoff of presentation intent,
+viewport coverage and revisioned results for [native motion](../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-5--animate-and-scroll-on-the-render-executor).
+Test detach and reuse while a result for an earlier identity is pending.
 
 Keep view identity, environment, invalidation and lifetime together.
 Separate layout, collections, controls, styling, navigation, presentation,

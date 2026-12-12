@@ -243,6 +243,18 @@ commit, with no partial frame.
   them, on the render executor under Phase 5 of the render concurrency plan.
   User and React callbacks stay on their UI owner. Deliver completion for
   the presented revision once, even if React replaces the view meanwhile.
+- **Presentation relationships.** Bind the [native presentation graph](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-5--animate-and-scroll-on-the-render-executor)
+  through typed properties, commands and terminal events. Exercise a shared
+  progress value driving geometry, opacity and material strength. Establish
+  gesture authority on the UI actor before delegating a bounded property.
+  Revoke on cancellation or unmount. Keep JavaScript out of per-sample
+  evaluation. Preserve the final semantic event through coalescing.
+
+Compare an independent Swift and NitroUI control under a 500 ms UI stall.
+Verify an admitted drag and spring continue within prepared coverage with
+no per-frame React commit. A new recognizer decision waits for its owner.
+Reverse motion and replace the target during delivery. Require one terminal
+result and no mutation of a recycled view.
 
 Gate: on macOS and Linux x86_64, each recognizer recognizes its gesture from
 a mouse, a trackpad, and touch; a `gestureRecognizerShouldBegin` that returns

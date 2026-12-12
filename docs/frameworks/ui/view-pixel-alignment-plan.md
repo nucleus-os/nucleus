@@ -236,6 +236,10 @@ a scale-2 client's text at 1.25 shows no aliasing on a fine-line pattern.
 
 ## Phase 9 — Views on the backing store's pixels
 
+Complete [visual primitives and materials](../../graphics/visual-primitives-and-materials-plan.md)
+Phase 4 here. Compare direct, batched, isolated and cached representations
+on the same backing grid, including a moving group that settles at rest.
+
 When a window publishes its layers, it converts each view's frame to backing
 pixels through `WindowSurfaceTransform` and rounds the frame's absolute edges
 (not its size), so adjacent views still meet without gaps or overlaps. A

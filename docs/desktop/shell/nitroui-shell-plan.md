@@ -37,6 +37,11 @@ qualification builds without runtime selection or fallback.
 
 ## Phase 1 — Establish independent baselines
 
+Reuse the [application and shell traces](../../graphics/render-benchmarking.md#application-and-shell-traces)
+from native shell qualification. Add Hermes pauses and React commits to
+the same timeline. Keep cold pipeline preparation, GPU contention and
+Wayland buffer waits distinguishable from runtime stalls.
+
 Reproduce the native shell's daily workflows with the intended release
 toolchain. Save the revision, workload, data set, loaded libraries, hardware,
 display configuration and power policy. Capture cold start to first
@@ -91,6 +96,20 @@ native recovery and no dependency on the stalled actor. Repeat the
 callbacks, object lifetimes and teardown paths.
 
 ## Phase 3 — Exercise the shared application stack
+
+Drive panel motion and material strength from one native progress value.
+Exercise notification displacement, a virtualized launcher with sticky
+content, dock hover geometry and a slider with delayed, rejected and
+reordered replies. React owns the requested product state. Native controls
+own granted visual movement. Services own accepted values. Verify that
+an older reply cannot rewind a newer interaction.
+
+Stall React during admitted motion and again before gesture arbitration.
+Verify only authorized movement continues, new decisions wait, and removal
+or runtime replacement revokes grants without duplicate callbacks. Compare
+the displayed geometry, accessibility bounds and actual sampled sequence.
+Change content behind a translucent panel with the shell idle. Require
+correct compositor updates without a React commit or access to client pixels.
 
 Build a representative panel, launcher and settings interaction in an
 isolated candidate using the SDK bundler and release runtime. Use React

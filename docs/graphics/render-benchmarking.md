@@ -18,6 +18,49 @@ the [competitive benchmarking plan](../desktop/desktop-competitive-benchmarking-
 A same-build regression allowance establishes repeatability for one stack.
 It cannot establish a lead over another desktop.
 
+## Application and shell traces
+
+Extend the [input correlation procedure](#follow-an-input-through-a-displayed-frame)
+with one native application and a Swift shell fixture. Run the same inputs
+through NitroUI when available. Use a known visual response, join client
+commit and presentation feedback to the compositor's surface generation,
+commit order and output outcome, and verify the displayed result in a
+matched pixel run. Mark ambiguous joins unresolved. Keep correlation in
+diagnostics without a private shell protocol.
+
+Trace native event dispatch, optional Hermes execution, collection pauses
+and React commit, layout, drawing, publication, compilation, producer work,
+GPU execution and buffer availability in the client. Continue through
+compositor latch, visibility, effects, queue delay and presentation. Show
+the critical path and overlap. Distinguish a presentation-only sample
+from an application mutation and a service acknowledgement.
+
+Provide an inspector over captured traces. Select an input, frame or visual
+identity and explain its invalidation, dependencies, cache misses, passes,
+target repair and terminal outcome. Visualize sparse damage, occlusion,
+sampling halos, overdraw, pixel alignment and model versus displayed bounds.
+Report why scanout was ineligible. Measure instrumentation overhead and
+trace loss. Keep overlays out of timed runs. Bound trace storage, omit text,
+credentials and protected pixels, and exercise teardown during recording.
+
+| Fixture | Vary independently and verify |
+| --- | --- |
+| Stable tree and dense bar | Vary unrelated nodes and fanout at fixed edits. Count visited, copied, compiled and drawn elements, shaped runs and uploaded bytes. |
+| Opposite corners and translucent panel | Change a clock, caret and content inside and outside the filter footprint. Record damaged, sampled, repaired and written pixels. |
+| Launcher and notification stack | Vary result count, viewport, scroll reversal and notification bursts. Measure first interactive frame, missed targets, preparation waste and retained resources. |
+| Continuous control | Stall the UI actor for 500 ms during an admitted interaction. Delay and reject a service reply. Trace presented samples, cancellation and final semantic state. |
+| Overview and mixed outputs | Reverse motion with live clients, change scale, remove an output and replace a surface. Check chrome, hit targets, capture and completion. |
+| Fullscreen and overlay | Verify eligible direct presentation, composition when required and prompt return to direct presentation. Repeat with sharing and an active second output. |
+
+Apply the [desktop protocol](#desktop-responsiveness) to cold, warm,
+contended and recovery runs. Record first-use compilations, peak and idle
+memory, transient bytes, wakeups and energy alongside latency distributions.
+Separate process costs and whole-session totals. Count shared allocations
+once where identity permits and identify unknowns. Preserve raw evidence,
+workload inputs, reference pixels and rejected strategies with reopening
+conditions. Repeat matched runs with no shell, an independent shell and
+the installed shell where applicable.
+
 ## Wayland protocol measurements
 
 Keep the reference executable, task inputs and raw measurements together.

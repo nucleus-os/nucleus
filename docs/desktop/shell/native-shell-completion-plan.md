@@ -154,6 +154,13 @@ after changes to output handling, capture, lock or session ownership.
 | Lock and recovery | Lock during input, sharing and a pending privileged request. Restart the shell while locked, fail authentication, then unlock successfully. Verify no desktop exposure, stale grant, credential residue or input delivered to the inactive surface. |
 | Idle and shutdown | After repeated open, dismiss and restart cycles, return to the measured idle wakeup and frame baseline. Close the session with requests in flight and verify resource recovery. |
 
+Record the [application and shell traces](../../graphics/render-benchmarking.md#application-and-shell-traces)
+for the Swift baseline. Exercise panel reveal over moving content, launcher
+navigation, notification dismissal and a continuous control with a delayed
+service response. Use native fixtures for interactions outside the installed
+feature set. Keep the input sequences, presentation identities and resource
+counts reproducible for the NitroUI comparison.
+
 Run the [foreground delivery probe](../../graphics/render-benchmarking.md#wayland-session-delivery)
 during service churn. Repeat the [UI stall and contention cases](../../graphics/render-benchmarking.md#desktop-responsiveness)
 with a configured shell animation, a pending panel resize and a lock
