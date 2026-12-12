@@ -395,10 +395,17 @@ and full pixel checks. Each iteration measured 5,120 imports at 4K.
 | Storage | Round trip p99 ms by iteration | Process CPU ms per image | Reads above 8⅓ ms |
 | --- | --- | --- | --- |
 | Frozen replay | 10.620, 4.209, 4.235 | 7.604, 3.942, 3.946 | 2,560, 0, 0 |
-| Reused destinations | 4.250, 4.234, 4.199 | 3.877, 3.866, 3.858 | 0, 0, 0 |
+| Reused destinations alone | 4.250, 4.234, 4.199 | 3.877, 3.866, 3.858 | 0, 0, 0 |
+| Reuse and renderer changes (`96ee4e14`) | 4.953, 5.041, 4.755 | 4.099, 4.082, 3.954 | 0, 1, 0 |
 
 First-iteration even and odd medians went from 4.868 and 10.326 ms to
-3.876 ms each. A separate release test ran three fresh worker groups
+3.876 ms each with reuse alone. The final build measured 4.042 and
+4.053 ms. Its one sample above 8⅓ ms took 8.981 ms. The later iterations'
+p99s increased relative to the frozen replay. The alternating pattern
+disappeared, but small differences between runs remain unexplained.
+This driver exercises storage alone on each build.
+
+A separate release test ran three fresh worker groups
 in one process. Each read a populated memfd 102 times through the
 scheduler, retaining the previous snapshot. Peak charge was 66,355,200
 bytes each time. Time the last release and disconnect together and
@@ -440,6 +447,16 @@ controls and logs separately from the storage replay.
 | results.tar | `91f052135d7a65e98f02e9f29a4890e1e4e7e2fc1544a931b16d9ba38207d085` |
 | boundary.tar.gz | `665fdcd12f59691f30dfea0ad220679a426c4ab38e4cd9bb9b0475d07a0af42a` |
 | upload-comparison.tar.gz | `ae0d05299aa531634cd9414e257230edbabe856ad5b2d2052f873f88a6aed378` |
+
+The final replay in `.nucleus/wayland-reference/snapshot-reuse-2`
+retains all 66 library trees verified against the manifest.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| executable.tar | `6acd60aa3280cb61d2d30fe9dee769cf3af31e570d174c41ccfac800e3bab18e` |
+| inputs.json | `1a52f587e707bc9bc75be7be81fd9046e2cdf3bc26e6f6d56b27026e55826fe9` |
+| results.tar | `c290c41a004eb3d0d03cea987175ee7526ceb8cde73c7c588a9cb4ff1fd56694` |
+| virtual-kms.tar.gz | `3588fc99a17bc22c72daf16035925e810deec6e44cb361ac2839256d8bf852c4` |
 
 ## Wayland session delivery
 
@@ -530,6 +547,35 @@ matched compositions, 259, 275 and 241 missed in successive sessions.
 All 775 misses committed before target and 753 became ready after it.
 None compiled pipelines. This reproduces the post-submission variation
 independently of the Swift server's isolated import stalls.
+
+### Virtual KMS replay with native BGRA
+
+On `96ee4e14` the production server still used libwayland. The
+[native upload](#snapshot-reuse-and-native-upload) changed the renderer.
+The Swift worker cache ran only in the separate storage measurements.
+Each row pools the client samples from three sessions of 500 cycles.
+The output counters include incidental presentations.
+
+| Workload | Keyboard median ms | Presentation median / p99 ms | Capture median / p99 ms | Misses by session |
+| --- | ---: | ---: | ---: | --- |
+| Idle region | 0.206 | 18.51 / 19.77 | 14.11 / 14.98 | 0, 0, 0 |
+| Loaded region | 0.593 | 17.95 / 20.25 | 14.06 / 15.60 | 1, 0, 0 |
+| 800 × 600 | 0.186 | 18.03 / 19.36 | 14.39 / 15.64 | 0, 0, 0 |
+| 3840 × 2160 | 0.200 | 30.37 / 47.39 | 12.53 / 30.04 | 69, 74, 92 |
+
+The loaded region missed once in 1,501 output presentations. The slowest
+cycle took 0.587 ms for input, 34.816 ms for presentation and 13.092 ms
+for capture. A separate repeat with `--filter inputPresentationAndCapture
+--repeat 3` had no misses in 1,500 idle and 1,500 loaded presentations.
+The first miss remains unexplained. Keep it visible against the zero-miss
+gate. The [archive](#snapshot-reuse-and-native-upload) includes both logs.
+
+The separate timing suite matched 1,500 compositions at 4K, with 27,
+81 and 87 misses. All 195 committed before target. Of those, 188 became
+ready after target and none compiled pipelines. The delivery run's 235
+misses fall between the original 121 and the post-Collider replay's 680.
+Keep the reference provisional and repeat on matched builds before
+attributing the change to an upload path.
 
 ### Diagnosing full-output misses
 
