@@ -11,6 +11,7 @@ import WaylandServerC
 @safe package final class WaylandDisplay {
     package let display: OpaquePointer
     package let eventLoop: OpaquePointer
+    private let creationListener: UnsafeMutablePointer<wl_listener>
     private var managedClients: [WaylandManagedClient] = []
     private var globalFilter: WaylandGlobalFilter?
 
@@ -31,6 +32,11 @@ import WaylandServerC
         }
         unsafe self.display = display
         unsafe self.eventLoop = loop
+        let listener = UnsafeMutablePointer<wl_listener>.allocate(capacity: 1)
+        unsafe listener.initialize(to: wl_listener())
+        unsafe listener.pointee.notify = waylandClientCreated
+        unsafe wl_display_add_client_created_listener(display, listener)
+        unsafe creationListener = listener
     }
 
     /// The aggregate epoll FD libwayland multiplexes every client and event
@@ -56,6 +62,21 @@ import WaylandServerC
     /// Adopt an externally created client socket (e.g. Xwayland's) as a wl_client.
     package func createClient(fd: Int32) -> OpaquePointer? {
         unsafe wl_client_create(display, fd)
+    }
+
+    /// Associate cleanup before the first dispatch on an adopted socket.
+    package func adoptClient(
+        fd: consuming WaylandOwnedFileDescriptor,
+        onDisconnect: @escaping @MainActor (WaylandClientID) -> Void
+    ) -> WaylandClientID? {
+        guard let client = unsafe createClient(fd: fd.rawValue) else { return nil }
+        _ = fd.take()
+        guard let state = unsafe WaylandClientLifetime.state(of: client) else {
+            unsafe wl_client_destroy(client)
+            return nil
+        }
+        state.onDisconnect = onDisconnect
+        return state.identity
     }
 
     /// Adopt a supervisor-provisioned connection whose lifetime must be
@@ -156,7 +177,32 @@ import WaylandServerC
         destroyClients()
         unsafe wl_display_set_global_filter(display, nil, nil)
         globalFilter = nil
+        unsafe wl_list_remove(&creationListener.pointee.link)
+        unsafe creationListener.deinitialize(count: 1)
+        unsafe creationListener.deallocate()
         unsafe wl_display_destroy(display)
+    }
+}
+
+private let waylandClientCreated:
+    @convention(c) (UnsafeMutablePointer<wl_listener>?, UnsafeMutableRawPointer?) -> Void = {
+        _, data in
+        guard let data = unsafe data else { return }
+        guard let identity = MainActor.assumeIsolated({ WaylandClientID() }) else {
+            unsafe wl_client_post_no_memory(OpaquePointer(data))
+            return
+        }
+        unsafe wl_client_set_user_data(
+            OpaquePointer(data),
+            Unmanaged.passRetained(WaylandClientLifetime(identity)).toOpaque(),
+            waylandClientReleased)
+    }
+
+private let waylandClientReleased: @convention(c) (UnsafeMutableRawPointer?) -> Void = { data in
+    guard let data = unsafe data else { return }
+    let state = unsafe Unmanaged<WaylandClientLifetime>.fromOpaque(data).takeRetainedValue()
+    MainActor.assumeIsolated {
+        state.onDisconnect?(state.identity)
     }
 }
 

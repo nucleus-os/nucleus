@@ -1,5 +1,6 @@
 import Glibc
 import Testing
+import WaylandServer
 
 @testable import NucleusCompositorWaylandRuntime
 
@@ -125,6 +126,39 @@ import Testing
             listenFD: listen,
             closeFD: closePipe[0])
         return (listener, path, closePipe[1])
+    }
+
+    @Test func confinementEndsWithTheConnection() throws {
+        let display = try #require(WaylandDisplay())
+        let manager = SecurityContextManager(display: display)
+        let (listener, path, closeWrite) = makeListener()
+        defer {
+            _ = Glibc.close(closeWrite)
+            _ = unsafe unlink(path)
+        }
+        manager.activate(listener)
+        var observed: WaylandClientID?
+        display.setGlobalFilter { id, interface in
+            observed = id
+            return manager.allows(client: id, interface: interface)
+        }
+        defer { display.setGlobalFilter { _, _ in true } }
+        let client = connect(to: path)
+        try #require(client >= 0)
+        defer { _ = Glibc.close(client) }
+        try #require(manager.acceptPendingClients())
+        var registry = WireBuilder()
+        registry.message(object: 1, opcode: 1) { $0.newId(2) }
+        let written = registry.bytes.withUnsafeBytes {
+            unsafe Glibc.send(client, $0.baseAddress, $0.count, Int32(MSG_NOSIGNAL))
+        }
+        try #require(written == registry.bytes.count)
+        display.dispatch()
+        let identity = try #require(observed)
+        #expect(manager.identity(of: identity) == listener.identity)
+        display.destroyClients()
+        #expect(manager.identity(of: identity) == nil)
+        #expect(display.processID(of: identity) == nil)
     }
 
     @Test func acceptingReturnsNilWhenNothingIsQueued() {

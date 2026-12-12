@@ -3,10 +3,6 @@ import WaylandServer
 
 @testable import NucleusCompositorWaylandRuntime
 
-private func clientID(_ value: UInt) -> WaylandClientID {
-    unsafe WaylandClientID(OpaquePointer(bitPattern: value))!
-}
-
 private func seatSerial(_ value: UInt32) -> SeatInputSerial {
     SeatInputSerial(rawValue: value)
 }
@@ -20,11 +16,11 @@ private func seatSerial(_ value: UInt32) -> SeatInputSerial {
     }
 }
 
-@Suite struct SeatSerialLedgerTests {
+@MainActor @Suite struct SeatSerialLedgerTests {
     @Test func authorizationIsScopedToKindClientSurfaceAndConsumption() {
         let ledger = SeatSerialLedger()
-        let client7 = clientID(7)
-        let client8 = clientID(8)
+        let client7 = WaylandClientID()!
+        let client8 = WaylandClientID()!
         ledger.record(
             serial: seatSerial(41),
             kind: .pointerButton,
@@ -57,7 +53,7 @@ private func seatSerial(_ value: UInt32) -> SeatInputSerial {
     /// show the user acted, which is all a selection or an activation asks.
     @Test func aReleasedPressAuthorizesAnActionButNotAGrab() {
         let ledger = SeatSerialLedger()
-        let client = clientID(7)
+        let client = WaylandClientID()!
         ledger.record(
             serial: seatSerial(10), kind: .keyboardKey, clientKey: client, surfaceID: 3)
         ledger.release(
@@ -83,8 +79,8 @@ private func seatSerial(_ value: UInt32) -> SeatInputSerial {
 
     @Test func sessionAndFocusInvalidationRejectStaleAuthority() {
         let ledger = SeatSerialLedger()
-        let client10 = clientID(10)
-        let client20 = clientID(20)
+        let client10 = WaylandClientID()!
+        let client20 = WaylandClientID()!
         ledger.record(
             serial: seatSerial(1), kind: .pointerButton,
             clientKey: client10, surfaceID: 100)
@@ -111,7 +107,7 @@ private func seatSerial(_ value: UInt32) -> SeatInputSerial {
 
     @Test func boundedLedgerEvictsOldestAuthority() {
         let ledger = SeatSerialLedger(capacity: 2)
-        let client1 = clientID(1)
+        let client1 = WaylandClientID()!
         for serial in UInt32(1)...3 {
             ledger.record(
                 serial: seatSerial(serial), kind: .keyboardKey,

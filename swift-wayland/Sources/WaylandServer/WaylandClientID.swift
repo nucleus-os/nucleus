@@ -1,15 +1,37 @@
-/// Opaque identity for one live libwayland client.
-///
-/// The value is suitable only for equality and hashing. It cannot be converted
-/// back into a client pointer and grants no access to libwayland state.
+import WaylandServerC
+
+/// A connection identity remains distinct after the socket and client allocation
+/// have both been reused. Only the main actor admits new connections.
 package struct WaylandClientID: Hashable, Sendable {
-    private let rawValue: UInt
+    @MainActor private static var last: UInt = 0
+    package let opaqueValue: UInt
 
-    package var opaqueValue: UInt { rawValue }
+    @MainActor package init?() {
+        guard Self.last < .max else { return nil }
+        Self.last += 1
+        opaqueValue = Self.last
+    }
 
-    @unsafe
-    package init?(_ client: OpaquePointer?) {
-        guard let client = unsafe client else { return nil }
-        rawValue = UInt(bitPattern: client)
+    @unsafe package init?(_ client: OpaquePointer?) {
+        guard let client = unsafe client,
+            let state = unsafe WaylandClientLifetime.state(of: client)
+        else { return nil }
+        self = state.identity
+    }
+}
+
+/// The client owns this record through its final resource destructor. The
+/// earlier destroy signal fires while resource owners still need the identity.
+@MainActor final class WaylandClientLifetime {
+    let identity: WaylandClientID
+    var onDisconnect: (@MainActor (WaylandClientID) -> Void)?
+
+    nonisolated init(_ identity: WaylandClientID) {
+        self.identity = identity
+    }
+
+    @unsafe nonisolated static func state(of client: OpaquePointer) -> WaylandClientLifetime? {
+        guard let data = unsafe wl_client_get_user_data(client) else { return nil }
+        return unsafe Unmanaged<WaylandClientLifetime>.fromOpaque(data).takeUnretainedValue()
     }
 }

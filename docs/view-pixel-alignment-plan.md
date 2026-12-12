@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. It runs first: fractional-scale defects precede every other plan.
+Status: active. Resume at Phase 5 after the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md).
 
 ## Invariant
 

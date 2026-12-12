@@ -45,20 +45,16 @@ The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
 verification below.
 
-### Fractional scales
-
-Every surface is crisp at every scale an output can have, 1.25 and 1.5
-included, before anything else proceeds.
-
-1. Complete the [view pixel alignment plan](view-pixel-alignment-plan.md):
-   surfaces on whole output pixels, then views on their backing store's
-   pixels, with every other fractional-scale defect it records.
-
 ### Wayland server
 
-1. Complete the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md)
-   immediately after pixel alignment. Establish the wire and resource contracts
-   on the current server, then replace libwayland-server and qualify the desktop.
+1. Complete the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md).
+   Establish the wire and resource contracts on the current server, then
+   replace libwayland-server and qualify the desktop.
+
+### Fractional scales
+
+1. Resume the [view pixel alignment plan](view-pixel-alignment-plan.md)
+   at Phase 5 for drawn layers at the exact scale.
 
 ### macOS application host
 

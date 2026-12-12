@@ -143,6 +143,56 @@ private final class RecordingSyncobjDelegate: DrmSyncobjDelegate {
 struct WaylandProtocolConformanceTests {
     private let graph = WaylandTestGraph()
 
+    @Test func fragmentedSyncAndCallbackReuse() throws {
+        let display = try #require(WaylandDisplay())
+        let client = try #require(WaylandTestClient(display: display))
+        defer { client.destroy() }
+        var sync = WireBuilder()
+        sync.message(object: 1, opcode: 0) { $0.newId(2) }
+        for split in 1..<sync.bytes.count {
+            try #require(client.sendFragment(sync.bytes.prefix(split)))
+            client.pump()
+            #expect(client.drainEvents().isEmpty)
+            try #require(client.sendFragment(sync.bytes.dropFirst(split)))
+            client.pump()
+            let events = client.drainEvents()
+            try #require(events.count == 2)
+            #expect(events[0].objectId == 2)
+            #expect(events[0].opcode == 0)
+            #expect(events[0].body.count == 4)
+            #expect(events[1].objectId == 1)
+            #expect(events[1].opcode == 1)
+            #expect(events[1].body == [2, 0, 0, 0])
+        }
+    }
+
+    @Test func eofDuringSyncIsLocalToItsConnection() throws {
+        let display = try #require(WaylandDisplay())
+        let survivor = try #require(WaylandTestClient(display: display))
+        defer { survivor.destroy() }
+        var sync = WireBuilder()
+        sync.message(object: 1, opcode: 0) { $0.newId(2) }
+        for split in 1..<sync.bytes.count {
+            let client = try #require(WaylandTestClient(display: display))
+            defer { client.destroy() }
+            try #require(client.sendFragment(sync.bytes.prefix(split)))
+            client.pump()
+            try #require(client.finishSending())
+            client.pump()
+            #expect(client.drainEvents().isEmpty)
+            // libwayland 1.26 returns the buffered prefix again at EOF.
+            // Remove the known issue at Swift transport cutover.
+            withKnownIssue(
+                "libwayland can retain an incomplete request at EOF", isIntermittent: true
+            ) {
+                #expect(client.serverClosedConnection())
+            }
+            try #require(survivor.send(sync))
+            survivor.pump()
+            #expect(survivor.drainEvents().map(\.objectId) == [2, 1])
+        }
+    }
+
     /// A decoded `wl_display.error` (object 1, opcode 0): offending object id, code, message.
     private struct WireError {
         let objectID: UInt32

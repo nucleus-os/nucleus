@@ -1,6 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phase 1 is next after the [view pixel alignment plan](view-pixel-alignment-plan.md).
+Status: active. Phase 1 is underway. The [view pixel alignment plan](view-pixel-alignment-plan.md) resumes after this plan.
 No implementation phase has passed its gate.
 
 ## Invariant

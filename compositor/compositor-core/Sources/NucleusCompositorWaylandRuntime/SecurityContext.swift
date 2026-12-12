@@ -145,7 +145,7 @@ package enum PrivilegedGlobals {
         return result == 0 && accepting != 0
     }
 
-    fileprivate func activate(_ listener: SecurityContextListener) {
+    func activate(_ listener: SecurityContextListener) {
         listeners.append(listener)
     }
 
@@ -159,12 +159,11 @@ package enum PrivilegedGlobals {
         var adopted = false
         for listener in listeners {
             while let connection = listener.acceptOne() {
-                guard let client = unsafe display.createClient(fd: connection),
-                    let clientID = unsafe WaylandClientID(client)
-                else {
-                    _ = Glibc.close(connection)
-                    continue
-                }
+                guard
+                    let clientID = display.adoptClient(
+                        fd: WaylandOwnedFileDescriptor(connection),
+                        onDisconnect: { [weak self] id in self?.identities[id] = nil })
+                else { continue }
                 identities[clientID] = listener.identity
                 adopted = true
             }
@@ -174,10 +173,6 @@ package enum PrivilegedGlobals {
         // keep their identity for as long as they live.
         listeners.removeAll { $0.isClosedByPeer() }
         return adopted
-    }
-
-    func clientDisconnected(_ client: WaylandClientID) {
-        identities[client] = nil
     }
 
     /// Whether a client may see a global. Installed as the display filter.

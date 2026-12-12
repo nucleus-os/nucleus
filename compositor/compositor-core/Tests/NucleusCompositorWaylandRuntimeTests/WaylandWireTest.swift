@@ -95,7 +95,7 @@ struct WireMessage {
     }
 
     /// Split a byte stream into messages by their framed size.
-    static func parse(_ bytes: [UInt8]) -> [WireMessage] {
+    static func parse(_ bytes: inout [UInt8]) -> [WireMessage] {
         func word(_ o: Int) -> UInt32 {
             UInt32(bytes[o]) | (UInt32(bytes[o + 1]) << 8)
                 | (UInt32(bytes[o + 2]) << 16) | (UInt32(bytes[o + 3]) << 24)
@@ -115,6 +115,7 @@ struct WireMessage {
                 ))
             off += size
         }
+        bytes.removeFirst(off)
         return out
     }
 
@@ -153,6 +154,7 @@ struct WireMessage {
 final class WaylandTestClient {
     let display: WaylandDisplay
     private let testFd: Int32  // our end; the server end (sv[0]) is owned by wl_client
+    private var pendingEvents: [UInt8] = []
     private var endpointClosed = false
 
     convenience init?(display: WaylandDisplay) {
@@ -183,11 +185,24 @@ final class WaylandTestClient {
 
     @discardableResult
     func send(_ builder: WireBuilder) -> Bool {
-        let bytes = builder.bytes
-        let n = bytes.withUnsafeBytes {
-            unsafe write(testFd, $0.baseAddress, $0.count)
+        sendFragment(builder.bytes[...])
+    }
+
+    func sendFragment(_ bytes: ArraySlice<UInt8>) -> Bool {
+        var remaining = bytes
+        while !remaining.isEmpty {
+            let count = remaining.withUnsafeBytes {
+                unsafe Glibc.send(testFd, $0.baseAddress, $0.count, Int32(MSG_NOSIGNAL))
+            }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { return false }
+            remaining = remaining.dropFirst(count)
         }
-        return n == bytes.count
+        return true
+    }
+
+    func finishSending() -> Bool {
+        shutdown(testFd, Int32(SHUT_WR)) == 0
     }
 
     /// Send a request stream with ancillary file descriptors (SCM_RIGHTS), the
@@ -236,16 +251,15 @@ final class WaylandTestClient {
     /// Flush server-queued events to the socket and decode everything available.
     func drainEvents() -> [WireMessage] {
         display.flushClients()
-        var all: [UInt8] = []
         var buf = [UInt8](repeating: 0, count: 8192)
         while true {
             let n = buf.withUnsafeMutableBytes {
                 unsafe read(testFd, $0.baseAddress, $0.count)
             }
             if n <= 0 { break }
-            all.append(contentsOf: buf[0..<Int(n)])
+            pendingEvents.append(contentsOf: buf[0..<Int(n)])
         }
-        return WireMessage.parse(all)
+        return WireMessage.parse(&pendingEvents)
     }
 
     /// Whether the server closed this client's connection, discarding any
