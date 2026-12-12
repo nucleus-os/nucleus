@@ -1,6 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phases 1–3 passed. Phase 4 is underway. [Desktop concurrency](desktop-concurrency-plan.md) follows Phase 7.
+Status: active. Phases 1–3 passed. Phase 4 is underway. [System architecture](nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
 

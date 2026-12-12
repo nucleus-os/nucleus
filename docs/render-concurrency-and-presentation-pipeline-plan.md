@@ -6,6 +6,12 @@ before desktop qualification. Phases 8 and 9 follow the [Android render stack](a
 
 ## Invariant
 
+Use the [system architecture](nucleus-system-architecture-plan.md) Phase 4
+contracts for revisions, frame plans, leases and presentation. Change
+executor assignments without moving backend handles into policy or scene
+models. Keep one completion authority for each lease across every path.
+Use the ownership map by responsibility when earlier phases move files.
+
 Scene authority publishes immutable revisions. Render scheduling chooses the
 work useful for each presentation target. The GPU owner serializes device work.
 The display owner controls the physical presentation. Each can make progress

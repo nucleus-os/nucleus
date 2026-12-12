@@ -1,10 +1,14 @@
 # Nucleus Agent Guide
 
-Nucleus is a Swift 6.4 monorepo: a portable render and UI core, a Wayland/DRM
-compositor and desktop shell, a real-time 3D engine, and Collider, the tool that builds, tests, and ships them. Before changing an area,
-read the document that owns it; [docs/README.md](docs/README.md) lists them all,
-and [the runtime architecture](docs/nucleus-runtime-architecture.md) and
-[Collider's architecture](docs/collider-architecture.md) are the starting points.
+Nucleus is a Swift 6.4 platform for native applications, a Linux desktop
+and real-time graphics. Read the owning document before changing an area.
+[The documentation index](docs/README.md) gives the execution order.
+[Runtime architecture](docs/nucleus-runtime-architecture.md) and
+[Collider architecture](docs/collider-architecture.md) describe current
+behavior. For module, platform, dependency or public API changes also read
+the [system architecture plan](docs/nucleus-system-architecture-plan.md)
+and [module dependency plan](docs/module-dependency-plan.md). Use current
+paths and build declarations until the owning migration moves them.
 
 Before desktop architecture work, read the
 [Nucleus desktop vision](docs/nucleus-desktop-vision.md) and the architecture
@@ -14,20 +18,42 @@ implementation and qualification records.
 
 ## Repository map
 
-- `core/`: the render and UI core (`Nucleus`, NucleusUI) and the app hosts.
-- `compositor/`, `shell/`, `session/`, `config/`, `platform-linux/`: the Linux desktop.
-- `engine/`: the real-time 3D engine (`NucleusEngine`).
-- `collider/`: Collider, the build tool, a Go module; `tools/collider` runs it.
-- `swift-sdk/`: the pinned Swift toolchain and the Linux host's build inputs.
-- `integration-tests/`: fixtures that consume Nucleus as a third party would.
-- `sdk-package/`: what the published `nucleus-sdk` package carries at its
-  root, including its agent skill.
+- `foundation/` owns shared types, synchronization, diagnostics and the
+  current host protocols. `core/` owns UI, rendering, application code,
+  native bridges and the macOS and Android hosts.
+- `window-client/` owns the Linux application host and shared Wayland
+  client stack. `desktop/` contains the NucleusDesktop facade.
+- `compositor/` and `shell/` own the Linux compositor and desktop UI.
+  `platform-linux/` includes system adapters and the session supervisor.
+  `session/`, `config/` and `ipc/` carry contracts and service code.
+- `engine/` contains the current NucleusEngine GPU, math, profiling and
+  shader modules. The [product boundary plan](docs/nucleus-engine-product-boundary-plan.md)
+  owns the future split.
+- `swift-wayland/`, `swift-vulkan/`, `swift-tracy/` and `cef/` hold
+  integrations. `third-party/` holds pinned dependencies.
+- `collider/` is the Go build tool. Its `internal/framework/` declarations
+  own the module graph. `swift-sdk/` pins toolchain inputs and pkg-config
+  definitions.
+- `integration-tests/` exercises consumers and cross-product contracts.
+  `sdk-package/` supplies the published SDK root and its agent skill.
 - Samples live in the separate public `nucleus-os/samples` repository and use
   Nucleus only through the published SDK; CI builds them against each new
   version.
 - `docs/`: every architecture, contract, plan, and research document.
 
 ## Engineering posture
+
+- Declare each direct import for its actual platforms. Check both the
+  source and Collider graph. Today's import check accepts transitive
+  reachability. Keep build tools, tests and link-only inputs distinct.
+- Give each change a domain owner. Keep platform details in adapters,
+  select implementations at product assembly and preserve explicit
+  state ownership, cancellation and lifetime rules. Document unchecked
+  operations at the boundary. Add a framework only for a concrete
+  boundary. Keep a focused test with its owner.
+- Review new public exposure and re-exports against an external consumer.
+  Update declarations, callers, SDK export, fixtures, editor and CI path
+  references together when moving a module.
 
 - Build the ideal long-term design. No compatibility shims, parallel old paths,
   feature flags, or deprecated wrappers: delete a replaced API and fix every

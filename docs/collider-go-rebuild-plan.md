@@ -583,7 +583,7 @@ cross-role consumer resolves its verified inputs on a fresh host, and new
 task keys get products through ordinary execution on the owning role.
 Protected main keeps publishing products to the product store. SDK
 publication does not return here: the release is assembled and checked on
-every sweep, and Phase 6 of the
+every sweep, and Phase 7 of the
 [Nucleus frameworks plan](nucleus-frameworks-plan.md) publishes it, with
 the samples' builds against each version, once the SDK ships frameworks.
 

@@ -1,6 +1,6 @@
 # Desktop concurrency and scheduling
 
-Status: active. Start after the [Wayland server](swift-native-wayland-server-plan.md).
+Status: active. Start after [system architecture](nucleus-system-architecture-plan.md) Phase 10.
 The [execution order](README.md#compositor-responsiveness-and-display-correctness)
 interleaves this plan with client isolation and rendering. Complete
 [desktop memory safety](desktop-memory-safety-plan.md) Phases 1, 2 and 3
@@ -46,6 +46,12 @@ the display owner without drawing it. No owner blocks waiting for a reply
 along a return edge.
 
 ## Phase 1 — Map ownership and establish the baseline
+
+Start with the accepted domain ownership map. Revalidate every handoff
+against the current graph, including native callbacks and service edges.
+Measure the post-restructuring baseline before changing execution. Compare
+with the earlier Wayland qualification to separate structural changes from
+scheduling effects. A framework boundary alone never requires a new queue.
 
 Trace one pointer movement, keyboard press, surface commit, output change,
 frame copy, lock and shutdown from readiness through final disposal. Map

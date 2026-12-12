@@ -36,18 +36,14 @@ pending work.
 
 ## Active execution plans
 
-Execute these phases in the declared order. Nucleus targets Apple Silicon
-Macs and x86_64 Linux. The engine's first layers are in `engine/` as
-`NucleusEngine`. SDK publication to `nucleus-os/nucleus-sdk` is paused
-until Phase 7 of the [Nucleus frameworks plan](nucleus-frameworks-plan.md)
-publishes the SDK as binary frameworks; until then Homo Infinitus and Cutaway,
-the first sample in `nucleus-os/samples`, build against the last published
-version. Linux product delivery --
-signed, versioned repositories and their publication -- waits until Nucleus is
-distributed to Linux users (see Deferred product plans). The
-[hosted CI plan](hosted-ci-plan.md) moves every CI job to GitHub-hosted
-runners, where products fetched by task identity carry warm state between
-machines.
+Execute these phases in the declared order. The build hosts are Apple
+silicon Macs and x86_64 Linux. Linux also builds for Android arm64.
+The engine's first layers are in `engine/` as `NucleusEngine`.
+SDK publication to `nucleus-os/nucleus-sdk` is paused until Phase 7 of
+the [Nucleus frameworks plan](nucleus-frameworks-plan.md) publishes
+macOS binaries and Linux sources. Until then Homo Infinitus and Cutaway
+use the last published SDK. Signed Linux repositories remain deferred.
+[Hosted CI](ci-architecture.md) shares attested products between machines.
 
 The [CI diagnostic artifact contract](ci-diagnostic-artifacts-contract.md)
 defines independently collected, attempt-scoped evidence for every
@@ -58,30 +54,45 @@ verification below.
 1. Complete the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md).
    Qualify the server against independent clients and retain the measured
    limits and desktop workloads.
-2. Start [desktop concurrency and scheduling](desktop-concurrency-plan.md).
+2. Complete Phases 1 through 10 of the [system architecture plan](nucleus-system-architecture-plan.md).
+   Complete the [module dependency plan](module-dependency-plan.md) within
+   the first two phases. Establish ownership and direct import rules, move
+   each domain with its consumers and review the SDK. Phase 11 lands with
+   frameworks Phase 6 in the SDK sequence below.
+3. Start [desktop concurrency and scheduling](desktop-concurrency-plan.md).
    Phases 1 and 2 establish the responsiveness baseline, ownership and
    bounded handoff rules. Complete the matching phases of
    [desktop memory safety](desktop-memory-safety-plan.md) with them.
-3. Complete [compositor client isolation](compositor-client-isolation-plan.md).
+4. Complete [compositor client isolation](compositor-client-isolation-plan.md).
    Bound file work, protocol completions and Xwayland replies.
-4. Complete desktop concurrency Phase 3. Establish service classes, CPU
+5. Complete desktop concurrency Phase 3. Establish service classes, CPU
    budgets and the overload policy.
-5. Complete Phases 1 through 3 of [render concurrency and presentation](render-concurrency-and-presentation-pipeline-plan.md).
+6. Complete Phases 1 through 3 of [render concurrency and presentation](render-concurrency-and-presentation-pipeline-plan.md).
    Publish incremental immutable revisions and separate the scene, GPU
    and display owners.
-6. Complete desktop concurrency Phases 4 and 5. Bound input acquisition
+7. Complete desktop concurrency Phases 4 and 5. Bound input acquisition
    and qualify the cursor plane independently of frame recording.
-7. Complete render concurrency Phases 4 through 7. Schedule outputs
+8. Complete render concurrency Phases 4 through 7. Schedule outputs
    independently, advance animation, bound frame age and measure the
    benefit of sampling eligible interaction state near submission.
-8. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
+9. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
    revocation and [responsiveness under contention](render-benchmarking.md#desktop-responsiveness).
    Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
-9. Resume [view pixel alignment](view-pixel-alignment-plan.md) at Phase 5.
-   Complete painted layers, Xwayland, cursors, capture and view alignment.
-10. Complete [Wayland compositor residual qualification](wayland-compositor-residual-qualification-plan.md).
+10. Resume [view pixel alignment](view-pixel-alignment-plan.md) at Phase 5.
+    Complete painted layers, Xwayland, cursors, capture and view alignment.
+11. Complete [Wayland compositor residual qualification](wayland-compositor-residual-qualification-plan.md).
     Retain the physical scenarios as repeatable acceptance tests for later
     changes to presentation, input, capture and session ownership.
+
+### Frameworks and SDK publication
+
+1. Complete [frameworks](nucleus-frameworks-plan.md) Phases 6 and 7.
+   Establish ABI baselines for the reviewed public surface with
+   [system architecture](nucleus-system-architecture-plan.md) Phase 11.
+   Publish the macOS binary and Linux source SDK slices. Qualify the
+   staged Linux payload before publication. Complete the published-tag
+   checks in the [SDK distribution plan](swift-sdk-distribution-plan.md)
+   before NitroUI consumes that version.
 
 ### macOS application host
 
@@ -255,27 +266,17 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
 
 ### Developer workflows
 
-1. Complete the [Collider Go rebuild](collider-go-rebuild-plan.md): Collider
-   becomes a Go program that every machine and CI job runs from its checkout
-   through Go's build cache, and it carries the hosted role jobs, the product
-   store, and Skia's prebuilts. The cutover removes the Swift Collider and
-   names the Go program simply Collider; SDK publication waits for the
-   frameworks plan. Gate cutover on crash evidence and measured unchanged and
-   changed-input sweeps; Linux packages return as tasks after it.
-2. Complete the [Nucleus frameworks plan](nucleus-frameworks-plan.md): Nucleus's
-   Swift becomes layered frameworks that Collider declares and builds as
-   products against each other's interfaces, so a change compiles only the
-   frameworks it touches on every machine. An explicit set of public frameworks becomes Nucleus's ABI, checked against each
-   release's baseline, and the macOS SDK ships them as binary XCFrameworks. The NitroUI SDK track follows it, starting with the Linux
-   SDK.
-3. Complete the [hosted CI plan](hosted-ci-plan.md): qualify hardware by
+1. Finish the gates of the [Collider Go rebuild](collider-go-rebuild-plan.md).
+   The Go implementation already runs locally and in hosted CI. Qualify
+   shared products, crash evidence and changed and unchanged input sweeps.
+2. Complete the [hosted CI plan](hosted-ci-plan.md): qualify hardware by
    hand.
-4. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
+3. Complete [contributor CI](contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products
    and handing its own between its jobs.
-5. Stage [npm native sources](npm-native-sources-plan.md) once NitroUI's
+4. Stage [npm native sources](npm-native-sources-plan.md) once NitroUI's
    Phase 2 brings the `nitro-ui/` workspace.
-6. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
+5. Complete [Linux distribution](linux-package-distribution-and-update-plan.md)
    Phase 9, development generations beside the installed session on the
    developer's Linux machine.
 

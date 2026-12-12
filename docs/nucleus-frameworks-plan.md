@@ -1,9 +1,9 @@
 # Nucleus frameworks plan
 
-Status: active. Phases 1 through 5 are complete on both roles; Phase 6 is
-next. React Native left the repository ahead of this
-plan, so no React Native target is declared. The NitroUI track follows this
-plan.
+Status: active. Phases 1 through 5 are complete on both roles. Phase 6
+requires the [system architecture](nucleus-system-architecture-plan.md)
+Phase 10 review and completes its Phase 11. Phase 7 resumes publication
+before the NitroUI track.
 
 ## Invariant
 
@@ -12,21 +12,13 @@ Apple structures macOS: each framework builds on its own against the
 frameworks below it, and an explicit set of public frameworks forms the contract
 that applications, engine users, and third-party developers build against.
 
-- **An explicit set of public frameworks is the ABI.** The five products
-  (`Nucleus`, `NucleusDesktop`, `NucleusEngine`, `NucleusFoundation`, and
-  `NucleusSessionProtocol`) and the modules they re-export or whose types
-  their interfaces use form the public frameworks, as SwiftUI and the
-  SwiftUICore it re-exports both ship public interfaces: `NucleusUI`,
-  `NucleusApp`, `NucleusTypes`, `NucleusDiagnostics`,
-  `NucleusAppHostProtocols`, `NucleusMetal`, `NucleusDmaBuf`,
-  `NucleusWindowClientContracts`, `NucleusWindowClientHost`, and
-  `NucleusWindowClientWayland` for the Linux host's windows, `NucleusConfig`
-  and `NucleusIPCTransport` for the session protocol's messages, and the
-  engine's `EngineGPU`, `EngineGPUMetal`, `EngineMath`,
-  `EngineProfile`, and `EngineShaders`. Collider declares the set. A public
-  framework's interface imports only public frameworks and the system; every
-  other module is implementation, imported with `internal import`, so it
-  never appears in a shipped interface.
+- **Public interfaces are deliberate commitments.** The current five
+  products and their re-exported or exposed modules are the input to
+  the SDK review. Collider declares the approved set by platform.
+  A public interface imports only supported public frameworks and the
+  system. Keep private dependencies internal even when the runtime
+  ships them beside the product. An exposed implementation type
+  requires redesign or an explicit decision to support it.
 - **Public interfaces are Swift and C only.** C++ (Skia, the text backend,
   the Vulkan bindings) stays in implementation modules, so every public
   `.swiftinterface` reloads from text, imports only public frameworks and
@@ -102,30 +94,13 @@ that applications, engine users, and third-party developers build against.
 
 ## Frameworks
 
-The layer order, lowest first; a framework imports only frameworks below it:
-
-1. **Bindings.** Tracy, Vulkan, Wayland (client, server, protocols), and the
-   Skia bridge (`NucleusSkiaGraphiteBridge`, the text backend's native and
-   rendering bridges). They wrap third-party products and generated
-   bindings and change only with their pins or generators.
-2. **Foundation.** `NucleusTypes`, `NucleusSynchronization`,
-   `NucleusDiagnostics`, `NucleusAppHostProtocols`, and `NucleusFoundation`.
-3. **Platform services.** Linux platform (`NucleusLinuxPrimitives`,
-   `NucleusLinuxReactor`, `NucleusLinuxDBus`, the session and theme modules),
-   IPC (transport, control protocol and client), configuration (model,
-   syntax, IO), and `NucleusSessionProtocol`.
-4. **Render.** `NucleusRenderModel`, `NucleusLayers`, `NucleusRenderHost`,
-   `NucleusRenderer`, `NucleusRendererVulkan`, `NucleusRendererMetal`, and
-   `NucleusAppHostBundle`.
-5. **UI.** `NucleusUI`, `NucleusTextBackend`, `NucleusUIEmbedder`, and
-   `NucleusApp`.
-6. **Hosts.** The macOS host, the Linux host and window client, the Android
-   host, the `Nucleus` umbrella, and `NucleusDesktop`.
-7. **Engine.** The engine's modules, over Foundation and the bindings.
-8. **System.** The compositor, shell, session supervisor, and control and
-   configuration services: frameworks for their libraries, and executables
-   that link them, as WindowServer, Dock, and loginwindow are clients of
-   macOS's frameworks.
+Use the [current graph](../collider/internal/framework/nucleus.go) for
+builds and the [system plan](nucleus-system-architecture-plan.md) for
+target boundaries. Foundation, graphics, application and desktop domains
+own their contracts. Hosts and native adapters implement them. Products
+select the implementations. The compiler's build order follows the
+evaluated graph for each target. The [dependency plan](module-dependency-plan.md)
+defines how Collider verifies each direct edge.
 
 Each framework's tests, benchmarks, and sanitizer harnesses belong to it and
 build against its own testable build and its dependencies' products.
@@ -307,9 +282,17 @@ same in each of three runs.
 
 ## Phase 6 — Set the ABI and performance policy
 
+- **Admission.** Reconcile every exported module, signature, re-export
+  and serialized dependency against the Phase 10 consumer inventory.
+  Run the supported product fixtures against a staged SDK with only
+  approved interfaces visible. Include a headless Foundation program,
+  an ordinary app, desktop and session clients on Linux and a GPU client.
+  Record removals and source migrations against the last published SDK.
+  Do not publish a baseline for an accidental leak. Recheck the engine
+  replacement separately at [product separation](nucleus-engine-product-boundary-plan.md).
 - **Baselines.** Collider's release check generates each public framework's API
   and ABI descriptor with `swift-api-digester`, commits it under
-  `sdk-package/abi/`, and diagnoses every change against the last released
+  the SDK payload’s `abi/` directory, and diagnoses every change against the last released
   descriptor.
 - **Availability.** Nucleus's versions become availability macros passed
   with `-define-availability`, and new public API is annotated with them.

@@ -91,8 +91,10 @@ whose modules Nucleus imports (`packages.go`). No SwiftPM manifest describes
 Nucleus's own build. For each configuration (debug, release, address,
 thread, undefined) Collider compiles each Nucleus Swift module once with library
 evolution and `-package-name Nucleus` into a framework product of its
-interfaces, binary module, and shared library, and checks that a module
-imports only declared modules below it. Test suites, benchmarks, and
+interfaces, binary module, and shared library, and checks Swift imports against the union of the declared transitive
+closures for macOS, Linux and Android. This permits an import through an
+intermediate framework. The [module dependency plan](module-dependency-plan.md)
+defines the transition to direct checks per target. Test suites, benchmarks, and
 sanitizer workloads run as lanes (`lanes.go`, `internal/catalog`) over
 those frameworks, and the development runtime installs their libraries and
 executables. Every Linux lane renders on one GPU: the render node

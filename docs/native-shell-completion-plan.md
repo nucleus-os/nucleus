@@ -4,6 +4,11 @@ Status: active. Phase 1 follows the [Linux application host plan](linux-app-host
 
 ## Invariant
 
+Use the shared host assembly and typed service projections established in
+[system architecture](nucleus-system-architecture-plan.md) Phase 8. Each
+feature must handle service loss without making views own protocol objects.
+Exercise permission failures and recovery through the product surface.
+
 `nucleus-shell` is the sole desktop shell: native Swift/NucleusUI, out of
 process, and shell-policy only. The compositor remains shell-agnostic. Typed
 service projections own system integration; views never own D-Bus, process, or

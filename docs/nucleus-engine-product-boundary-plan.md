@@ -210,9 +210,12 @@ Gate:
   export through a SwiftPM mirror, as the SDK plan's co-development decision
   describes. The engine commit that moves the pin fixes every caller.
 
-**The GPU layer.** In this repository, the GPU layer leaves the engine's name.
+**The GPU layer.** Apply the contract reviewed in [system architecture](nucleus-system-architecture-plan.md)
+Phase 9. Record the product replacement in the API and ABI diagnostics
+and migrate the consumer fixtures with the change. Keep shared device
+and image contracts free of engine-specific shader defaults.
 
-- `engine/` becomes `gpu/`, and the `NucleusEngine` product becomes
+- The platform portion of `engine/` moves to `frameworks/gpu/`, and the `NucleusEngine` product becomes
   `NucleusGPU`.
 - Its modules are renamed:
   - `EngineMath` becomes `GPUMath`;
@@ -226,7 +229,7 @@ Gate:
 - The engine core plan's Vulkan backend and its Slang compiler and plugin
   become a platform plan for `NucleusGPU`.
 - The agent guide's repository map and list of supported external products
-  replace `engine/` and `NucleusEngine` with `gpu/` and `NucleusGPU`.
+  replace `engine/` and `NucleusEngine` with `frameworks/gpu/` and `NucleusGPU`.
 
 **Engine code.** `EngineShaders` and `EngineShaderTypes`, with their tests,
 move to the engine repository as the first modules of its `NucleusEngine`,

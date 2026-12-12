@@ -1,38 +1,50 @@
 # Nucleus
 
-Nucleus is a Swift 6.4 platform for native applications and operating-system UI rendered with Skia Graphite over Vulkan.
+Nucleus is a Swift 6.4 platform for native applications, a Linux desktop
+and real-time graphics. This repository includes the application frameworks,
+the Wayland compositor and shell, the first layers of the 3D engine and
+Collider, the Go tool that builds and tests them.
 
-## Architecture
+## What runs today
 
-Collider declares every first-party Swift module and builds each as a framework with `swiftc` and `clang`; no SwiftPM manifest describes Nucleus's own build:
+- Applications use NucleusUI and the Swift application model. The macOS
+  host uses AppKit and Metal. Linux applications use the Wayland client
+  stack. The Linux build role also targets Android arm64.
+- The Linux desktop runs a Wayland compositor with DRM/KMS presentation,
+  a separate native shell and supervised services. The shell is a Wayland
+  client with typed channels for desktop operations.
+- The render stack uses Skia Graphite with Vulkan or Metal. The current
+  engine modules provide math, GPU interfaces, Metal support, profiling
+  and shaders.
 
-- `core/` owns the portable render and UI core plus the Android application host.
-- `compositor/compositor-core/` and `compositor/compositor/` own the Linux Wayland/DRM render server and executable.
-- `shell/` owns the out-of-process native Swift desktop shell.
-- `config/`, `session/`, and `platform-linux/` own shared runtime services and platform contracts.
-- `swift-vulkan/`, `swift-wayland/`, and `swift-tracy/` are binding frameworks in the same build, not separately selected build tiers.
+[Runtime architecture](docs/nucleus-runtime-architecture.md) maps the
+processes and source tree. [Collider](docs/collider-architecture.md)
+declares first-party modules and builds frameworks with Swift and Clang.
+External Swift applications consume the generated SDK through SwiftPM.
+SDK publication is paused until [frameworks Phase 7](docs/nucleus-frameworks-plan.md#phase-7--ship-the-sdks-frameworks-as-binaries-and-publish-it).
 
-The compositor links no React runtime. The shell is an ordinary Wayland client and communicates with compositor policy through typed session channels.
+## Direction
 
-`collider/` is Collider, the Go program that builds, tests, and runs the checkout and shares its products through an attested product store; [its architecture](docs/collider-architecture.md) describes it.
+The [desktop vision](docs/nucleus-desktop-vision.md) sets the goals for
+responsiveness, visual coherence, compatibility, memory safety and power.
+The [system architecture plan](docs/nucleus-system-architecture-plan.md)
+separates portable contracts, platform adapters and product assembly.
+It introduces [direct dependency checks](docs/module-dependency-plan.md)
+and requires a review of the public SDK before establishing ABI baselines.
 
-Swift modules that reach C++ compile with C++ interoperability. Swift/C++ seams carry opaque handles and scalars, and throwing C++ entry points are contained behind `noexcept` bridges.
+The [execution order](docs/README.md#active-execution-plans) starts with
+the Swift-native Wayland server. Module restructuring follows its
+interoperability checks and precedes the desktop scheduling changes.
 
 ## Toolchains and native SDKs
 
-Nucleus builds on and for Apple Silicon Macs and x86_64 Linux. It does
-not build the Swift compiler, Swift driver, LLVM, Clang, SwiftPM,
-SourceKit-LSP, DocC, or another host toolchain, and it compiles no Swift
-runtime: every platform uses its stock Swift toolchain and that toolchain's own
-C++ standard library.
-
-macOS development uses the Xcode `collider/roles.json` declares. Linux builds
-natively on an Ubuntu 26.04 or newer x86_64 host with swift.org's Swift 6.4
-and the Ubuntu packages `collider/roles.json` declares, and links against
-Ubuntu 26.04's packages. There is no cross-building, builder image, or Linux
-container. Android uses the official Android Swift SDK artifact. CI runs
-entirely on GitHub-hosted runners, as the
-[CI architecture](docs/ci-architecture.md) defines.
+Each host uses its stock Swift toolchain and C++ standard library.
+[Collider’s role configuration](collider/roles.json) declares the Xcode version for
+Apple silicon Macs and native packages for x86_64 Linux. Linux builds
+on Ubuntu 26.04 or newer with Swift 6.4 and links against Ubuntu 26.04
+packages. The Linux role cross-compiles for Android with the official
+Android Swift SDK. [CI](docs/ci-architecture.md) runs on GitHub-hosted
+runners.
 
 ## Setup and verification
 

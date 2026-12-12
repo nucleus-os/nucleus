@@ -4,6 +4,11 @@ Status: active. Phases 1 and 2 are complete. Resume at Phase 3 in the [desktop e
 
 ## Invariant
 
+Build on the [platform migration](nucleus-system-architecture-plan.md)
+from Phases 5 and 6. Keep window operations independent of Wayland dispatch.
+Test each new capability in both the application and embedded host paths
+where supported. Document any public Linux-specific types in the SDK audit.
+
 On Linux, `@main struct MyApp: App` launches a standard Wayland client with no
 host-installation code, exactly as it launches an AppKit application on macOS.
 The application runs under any compositor that implements xdg-shell, the

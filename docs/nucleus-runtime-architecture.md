@@ -97,7 +97,23 @@ that only separates responsibilities is a module boundary instead.
 
 ## Package graph
 
-`core/` owns portable render/UI code and the Android application host. `compositor/` owns Wayland/DRM policy and presentation. `shell/` owns first-party desktop product UI. `engine/` owns the real-time 3D engine behind `NucleusEngine`. `config/`, `session/`, and `platform-linux/` own shared service and platform contracts. Collider links no Nucleus module: it reaches product code only through executables' command-line interfaces, such as the session launcher's named options and the supervisor's text status file.
+[Collider's declarations](../collider/internal/framework/nucleus.go) own
+the current graph. The [system plan](nucleus-system-architecture-plan.md)
+describes the target hierarchy.
+
+| Current sources | Responsibility |
+| --- | --- |
+| `foundation/` | Types, synchronization, diagnostics and application host protocols |
+| `core/` | Layers, rendering, UI, app model, macOS and Android hosts and native bridges |
+| `window-client/`, `desktop/` | Linux application host, shared Wayland client stack and desktop facade |
+| `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
+| `platform-linux/` | Linux primitives, reactor, system services, accessibility and session supervisor |
+| `session/`, `ipc/`, `config/` | Session and control protocols, transport, configuration and services |
+| `engine/` | Math, GPU abstractions, Metal, profiling and shaders |
+| `swift-wayland/`, `swift-vulkan/`, `swift-tracy/` | Protocol, graphics and tracing integrations |
+
+Collider links no Nucleus module. It reaches product code through process
+contracts such as the session launcher's options and supervisor status file.
 
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
