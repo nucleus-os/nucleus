@@ -41,6 +41,12 @@ import (
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
+// HostedPlan resolves the declared products before any role installs its
+// toolchains. The planning job starts the run with no prior keys to check.
+func HostedPlan() Options {
+	return Options{DryRun: true, Expect: map[string]string{}}
+}
+
 // Options configure one resolution.
 type Options struct {
 	Workspace  string

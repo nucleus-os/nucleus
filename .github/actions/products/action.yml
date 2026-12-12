@@ -22,7 +22,7 @@ inputs:
     description: Registry token with packages write access, for publish mode
     default: ''
   keys:
-    description: The run's planned keys, which this job must derive alike
+    description: Base64-encoded gzip JSON of the run's planned keys
     default: ''
   await:
     description: How long a job waits for products other jobs publish or share
@@ -80,7 +80,7 @@ runs:
         git submodule update --init -- swift-tracy/third-party/tracy \
           third-party/swift-java third-party/swift-java-jni-core
         if [[ -n "$KEYS" ]]; then
-          printf '%s' "$KEYS" > "$RUNNER_TEMP/keys.json"
+          printf '%s' "$KEYS" | base64 --decode | gzip -dc > "$RUNNER_TEMP/keys.json"
           printf 'COLLIDER_EXPECT_KEYS=%s\n' "$RUNNER_TEMP/keys.json" >> "$GITHUB_ENV"
         fi
         # Only a task this host must execute needs the toolchain: plan says

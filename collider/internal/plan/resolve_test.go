@@ -82,6 +82,9 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	if local, err := withPublished(Options{}); err != nil || local.State != StateExecuted || !local.Local || executions != 1 {
 		t.Fatalf("a differing host took the declared product: %+v, %v, %d executions", local, err, executions)
 	}
+	if hit, err := withPublished(HostedPlan()); err != nil || hit.State != StateHit || hit.Local || executions != 1 {
+		t.Fatalf("the planning runner scheduled a published product: %+v, %v", hit, err)
+	}
 	// A CI job carries the planning job's keys and installs the declared
 	// toolchains before executing, so it takes the declared product.
 	if hit, err := withPublished(Options{Expect: map[string]string{}}); err != nil || hit.State != StateHit || hit.Local || executions != 1 {
@@ -89,7 +92,7 @@ func TestUnpublishedResultsAreKeptUnderTheHostsKey(t *testing.T) {
 	}
 	// Before installing, a CI job reports what it would execute.
 	{
-		p := testPlanner(t, root, baseline, role.Linux, Options{Expect: map[string]string{}, DryRun: true})
+		p := testPlanner(t, root, baseline, role.Linux, HostedPlan())
 		p.observe = func(_ context.Context, _ task.Task, declared map[string]string) (map[string]string, []string, error) {
 			return declared, []string{"swift: declared 6.4.3, this host has none"}, nil
 		}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -30,7 +32,9 @@ func jobsCommand() *cobra.Command {
 			"jobs and keys.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			options := plan.Options{Workspace: os.Getenv("NUCLEUS_WORKSPACE_ROOT"), Log: cmd.ErrOrStderr(), DryRun: true}
+			options := plan.HostedPlan()
+			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
+			options.Log = cmd.ErrOrStderr()
 			var err error
 			if options.Repository, err = productRepository("ghcr.io/nucleus-os/products", false); err != nil {
 				return err
@@ -80,22 +84,30 @@ func jobsCommand() *cobra.Command {
 	return command
 }
 
-// writeOutputs writes each output as one line of JSON.
+// The products action receives keys in one environment variable. The
+// full JSON exceeds Linux's per-string limit, so compress it for transit.
 func writeOutputs(output io.Writer, jobs []cijobs.Job, keys map[string]string) error {
 	if jobs == nil {
 		jobs = []cijobs.Job{}
 	}
 	var text strings.Builder
-	for _, value := range []struct {
-		name  string
-		value any
-	}{{"jobs", jobs}, {"keys", keys}} {
-		data, err := json.Marshal(value.value)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(&text, "%s=%s\n", value.name, data)
+	text.WriteString("jobs=")
+	if err := json.NewEncoder(&text).Encode(jobs); err != nil {
+		return err
 	}
+	text.WriteString("keys=")
+	encoded := base64.NewEncoder(base64.StdEncoding, &text)
+	compressed := gzip.NewWriter(encoded)
+	if err := json.NewEncoder(compressed).Encode(keys); err != nil {
+		return err
+	}
+	if err := compressed.Close(); err != nil {
+		return err
+	}
+	if err := encoded.Close(); err != nil {
+		return err
+	}
+	text.WriteByte('\n')
 	_, err := io.WriteString(output, text.String())
 	return err
 }

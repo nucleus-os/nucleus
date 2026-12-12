@@ -80,7 +80,10 @@ defines the trust and recovery checks for sharing work across revisions.
 - `plan` runs `collider ci jobs`: it derives every key without building and
   divides the tasks that are not hits among jobs by role and build group, so
   every task falls in exactly one job and only jobs with work run. An
-  unchanged push ends here.
+  unchanged push ends here. Plan against declared toolchains even on a
+  runner missing those tools. Pass the key map as gzip JSON encoded in
+  base64 to fit the role job's environment. Each job decodes it before
+  checking its own keys.
 - `build` is the matrix of those jobs. Each starts at once, executes its own
   tasks, and awaits every other job's products: on the store in a protected
   run, through the run's artifacts in a pull request. Each must derive the
