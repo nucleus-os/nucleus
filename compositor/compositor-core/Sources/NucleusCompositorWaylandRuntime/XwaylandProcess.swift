@@ -21,6 +21,7 @@ final class XwaylandProcess {
     private(set) var wmFd: Int32 = -1
     private(set) var displayPipeRd: Int32 = -1
     private(set) var tracePipeRd: Int32 = -1
+    private var readiness = XwaylandReadiness(display: 0)
     private var traceSink: XwaylandTraceSink?
     private var waylandClient: WaylandManagedClient?
 
@@ -73,7 +74,7 @@ final class XwaylandProcess {
         }
         ownedDescriptors.insert(contentsOf: wmPair)
         var pipeFds: [Int32] = [-1, -1]
-        if unsafe pipe2(&pipeFds, O_CLOEXEC) != 0 {
+        if unsafe pipe2(&pipeFds, O_CLOEXEC | O_NONBLOCK) != 0 {
             return false
         }
         ownedDescriptors.insert(contentsOf: pipeFds)
@@ -229,6 +230,7 @@ final class XwaylandProcess {
         pid = child
         wmFd = wmPair[0]
         ownedDescriptors.relinquish(wmFd)
+        readiness = XwaylandReadiness(display: displayNum)
         displayPipeRd = pipeFds[0]
         ownedDescriptors.relinquish(displayPipeRd)
         if useTrace {
@@ -261,12 +263,11 @@ final class XwaylandProcess {
     /// transferred). Returns -1 if not ready.
     func takeWmFdOnReady() -> Int32 {
         guard displayPipeRd >= 0 else { return -1 }
-        var buf = [UInt8](repeating: 0, count: 16)
-        _ = buf.withUnsafeMutableBytes {
-            unsafe read(displayPipeRd, $0.baseAddress, $0.count)
-        }
+        let result = readiness.read(from: displayPipeRd)
+        guard result != .pending else { return -1 }
         close(displayPipeRd)
         displayPipeRd = -1
+        guard result == .ready else { return -1 }
         let fd = wmFd
         wmFd = -1
         return fd
@@ -401,5 +402,27 @@ final class XwaylandOwnedFileDescriptors {
         for descriptor in descriptors {
             _ = Glibc.close(descriptor)
         }
+    }
+}
+
+/// Xwayland writes the digits and newline separately. Closing the read end
+/// on the first wake can make its second write fail and abort startup.
+struct XwaylandReadiness {
+    enum Result { case pending, ready, failed }
+    private var remaining: ArraySlice<UInt8>
+
+    init(display: UInt8) {
+        remaining = Array("\(display)\n".utf8)[...]
+    }
+
+    mutating func read(from fd: Int32) -> Result {
+        var bytes = [UInt8](repeating: 0, count: 5)
+        let count = bytes.withUnsafeMutableBytes {
+            unsafe Glibc.read(fd, $0.baseAddress, $0.count)
+        }
+        if count < 0 && (errno == EAGAIN || errno == EINTR) { return .pending }
+        guard count > 0, remaining.starts(with: bytes.prefix(count)) else { return .failed }
+        remaining.removeFirst(count)
+        return remaining.isEmpty ? .ready : .pending
     }
 }

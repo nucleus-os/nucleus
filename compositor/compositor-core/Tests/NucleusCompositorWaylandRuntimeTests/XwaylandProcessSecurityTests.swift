@@ -6,6 +6,21 @@ import Testing
 
 @Suite(.serialized)
 struct XwaylandProcessSecurityTests {
+    @Test func displayReadinessRequiresTheTerminatingNewline() throws {
+        var ends: [Int32] = [-1, -1]
+        try #require(unsafe pipe2(&ends, O_CLOEXEC | O_NONBLOCK) == 0)
+        defer { _ = close(ends[0]) }
+        var readiness = XwaylandReadiness(display: 12)
+        #expect(readiness.read(from: ends[0]) == .pending)
+        for (part, expected) in [("12", XwaylandReadiness.Result.pending), ("\n", .ready)] {
+            #expect(unsafe Glibc.write(ends[1], part, part.utf8.count) == part.utf8.count)
+            #expect(readiness.read(from: ends[0]) == expected)
+        }
+        _ = close(ends[1])
+        var truncated = XwaylandReadiness(display: 0)
+        #expect(truncated.read(from: ends[0]) == .failed)
+    }
+
     @Test func productionLaunchUsesAbsoluteExecutableAndMinimalContract() {
         let launch = XwaylandLaunchConfiguration(
             executablePath: "/usr/bin/Xwayland",
