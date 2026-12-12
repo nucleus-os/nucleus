@@ -363,16 +363,20 @@ final class CompositorRuntime {
             .controlService,
             fileDescriptor: controlChannel.fileDescriptor,
             to: &interests)
-        appendInterest(
-            .shellPolicyAttachment,
-            fileDescriptor:
-                shellPolicyAttachments?.fileDescriptor ?? -1,
-            to: &interests)
-        appendInterest(
-            .shellPolicy,
-            fileDescriptor:
-                shellPolicyChannel?.fileDescriptor ?? -1,
-            to: &interests)
+        // During DRM retirement a closed supervisor socket stays readable.
+        // No shell can be installed once shutdown has started.
+        if !exitRequested {
+            appendInterest(
+                .shellPolicyAttachment,
+                fileDescriptor:
+                    shellPolicyAttachments?.fileDescriptor ?? -1,
+                to: &interests)
+            appendInterest(
+                .shellPolicy,
+                fileDescriptor:
+                    shellPolicyChannel?.fileDescriptor ?? -1,
+                to: &interests)
+        }
         appendInterest(
             .udev,
             fileDescriptor: desktop.wayland.drmHotplugFileDescriptor,
@@ -663,11 +667,12 @@ final class CompositorRuntime {
                 logRuntime("control service channel closed")
             }
         case .shellPolicyAttachment:
-            if result.isReadable {
-                receiveShellPolicyAttachment()
-            } else if result.isTerminal {
+            guard !exitRequested else { return }
+            if result.isTerminal {
                 logRuntime("shell policy attachment channel closed")
                 requestExit()
+            } else if result.isReadable {
+                receiveShellPolicyAttachment()
             }
         case .shellPolicy:
             if result.isReadable {

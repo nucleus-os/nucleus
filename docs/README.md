@@ -75,11 +75,10 @@ verification below.
 
 ### Compositor responsiveness and display correctness
 
-1. Complete [Swift-native Wayland](desktop/wayland/swift-native-wayland-server-plan.md)
-   through Phase 5 and preserve the qualification baselines. Run
-   [Collider build performance](collider/collider-build-performance-plan.md)
-   Phases 1–4 and verify equivalent builds and runtime behavior on the
-   unchanged Phase 5 sources. Resume Wayland Phases 6–7, validate reuse
+1. Run [Collider build performance](collider/collider-build-performance-plan.md)
+   Phases 1–4. Verify equivalent builds and runtime behavior on the frozen
+   [Swift-native Wayland Phase 5](desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use)
+   inputs. Resume Wayland Phases 6–7, validate reuse
    during cutover and qualify the desktop against independent clients.
 2. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Measure the post-cutover graph in Phase 1. In Phase 2 finish

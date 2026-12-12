@@ -138,6 +138,56 @@ library trees verified against the manifest.
 | Input manifest | `f30db7c12d36bc2ab1a3183e528e85a0064680c6cfe679d9b827480b0af71870` |
 | Raw results | `48f8ea1a46bd101f37d499cf543d967ca450dea34c0dc935e6833d8c79a8728c` |
 
+### Swift SHM storage measurements
+
+The [worker driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/StorageMeasurements.swift)
+runs after the socket workloads with the same dimensions, warmups, pair
+counts, iterations and byte patterns. Each exchange admits one job and
+waits for the scheduler to deliver its result. Only this isolated driver
+waits. Include the poll in round-trip time and exclude it from the sum of
+admission and delivery intervals stored as `dispatchAndFlushNS`. Measure
+process CPU over the entire sample loop. Verify pixels, outstanding snapshot
+and operation charges, and descriptor counts outside the timed interval.
+
+On this host the driver and active worker threads shared CPU 2. A worker
+can preempt the driver inside the measured service interval. Treat that
+interval as elapsed time, including preemption. The socket peer measures
+the library server with transport and synchronous copies. The worker
+measures owned storage and asynchronous handoff without protocol traffic.
+Use these results to diagnose cost. Require matched socket and session
+comparisons on the integrated Swift server before accepting the switch.
+
+The table compares the two endpoints in one release invocation. Each
+endpoint completed 245,760 exchanges at [800 × 600](../../compositor/compositor-core/Benchmarks/Reference/wayland-storage-800x600.json)
+and 30,720 at [3840 × 2160](../../compositor/compositor-core/Benchmarks/Reference/wayland-storage-3840x2160.json).
+The links contain the worker distributions. Each cell gives the socket
+result first and the worker result second.
+
+| Size | Operation | Exchanges/s | Service p99 µs | Round trip p99 µs | Process CPU ns/exchange |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 800 × 600 | Import | 13,987 / 11,134 | 112.8 / 7.4 | 125.9 / 102.0 | 71,694 / 89,816 |
+| 800 × 600 | Capture | 13,764 / 11,623 | 93.9 / 7.2 | 108.2 / 104.2 | 72,988 / 86,231 |
+| 3840 × 2160 | Import | 740 / 249 | 1,770.4 / 21.1 | 1,774.4 / 4,357.4 | 1,355,662 / 4,021,153 |
+| 3840 × 2160 | Capture | 405 / 283 | 3,161.3 / 18.6 | 3,166.4 / 3,863.5 | 2,474,460 / 3,533,577 |
+
+With global dispatch, serial reads spread over more than a dozen threads.
+Four dedicated threads with reuse of the most recently idle worker reduced
+800 × 600 import throughput variation from 40.8% to 2.0%. Actor service
+fell in every workload. Single-client throughput remained lower and process
+CPU higher in every workload. At 4K, total import latency remains a cutover
+risk. Review raw tails before drawing conclusions. The worker's 4K capture
+round-trip p99 varied by 17.2% and the socket's 4K import p99 by 65.5%.
+Keep the original protocol allowances. These diagnostics cannot relax them.
+
+The Phase 5 archive at `.nucleus/wayland-reference/workers-9` includes
+66 library trees verified against the input manifest.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Executable tree | `779f2565dc53fa28240ccc855ac3c9f1220f2d81fcf6978f7a1deaf302ffc7cd` |
+| Input manifest | `2655f9bb2cd843498bb17384cdcbe9a5e7744a93dc9ac7df04158af1cd492e94` |
+| Raw results | `7a571d8b62116eeb461ccbdc7e7503747803b9b5f7a013d69967e3e6cad25254` |
+
 ## Wayland session delivery
 
 Run the [external peer](../../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)
@@ -149,7 +199,7 @@ collider test 'session-kms.*' --filter WaylandDeliveryTests --repeat 3
 ```
 
 Each session runs three warmup cycles, then ten pairs of 25 cycles per side.
-One cycle measures an evdev key strike to receipt of the corresponding
+The original workload measures an evdev key strike to receipt of the corresponding
 `wl_keyboard.key` press, a populated 640 × 360 XRGB8888 memfd commit to the
 monotonic timestamp in its presentation feedback, and a 64 × 64 output-region
 capture from request to receipt of `ready`. Verify the center pixel after
@@ -183,6 +233,65 @@ replaced 50 blocked peers including warmup. Median keyboard latency rose
 from 0.173 ms at idle to 0.601 ms under load. Compare each condition with
 its own distribution. Keep deadline counts separate from latency because
 the input interval changes where the next commit falls within the refresh.
+
+### Full-output SHM session reference
+
+The `WaylandDeliveryTests/fullImage` cases use the same warmup, pairs and
+aggregation. Each requests a scale-one virtual output with a custom 60 Hz
+mode and verifies the actual dimensions. The client commits a full-size
+XRGB8888 image, waits for presentation and release, requests the entire
+output and checks the returned extent and alternating center color. These
+are end-to-end measurements of the library-backed server. They include
+renderer work and virtual display pacing.
+
+| Source and output | Refresh ns | Keyboard median ms | Presentation median / p99 ms | Capture median / p99 ms | Missed deadlines by session |
+| --- | ---: | ---: | ---: | ---: | --- |
+| [800 × 600 samples](../../integration-tests/session/Reference/wayland-full-800x600.csv) · [distribution](../../integration-tests/session/Reference/wayland-full-800x600.json) | 16,579,074 | 0.195 | 17.97 / 19.26 | 14.41 / 15.70 | 0, 0, 0 |
+| [3840 × 2160 samples](../../integration-tests/session/Reference/wayland-full-3840x2160.csv) · [distribution](../../integration-tests/session/Reference/wayland-full-3840x2160.json) | 16,671,946 | 0.198 | 30.51 / 47.43 | 12.60 / 30.22 | 36, 47, 38 |
+
+The 4K reference is provisional. The first three sessions missed 121
+deadlines across 1,502 output presentations. A subsequent library-backed
+session missed 233 of 500. Ten consecutive groups of 25 commits took
+roughly 47 ms at the median instead of 30 ms, while median capture stayed
+near 13 ms. Do not use the initial 4K noise allowance for acceptance until
+a matched run accounts for that extra refresh.
+The frame counter includes cursor-only flips. Match the output mode and
+count every miss on both sides. Investigate the 4K tail independently of
+the median and keep the original zero-miss region workload as a separate
+gate. The 800 × 600 keyboard pairs varied by up to 36.9%. Review the raw
+input observations alongside the paired limit before accepting a change.
+
+### Diagnosing full-output misses
+
+Run `collider test 'session-kms.*' --filter WaylandFrameTimingTests`
+separately. Control event recording adds work. Match each presentation
+feedback timestamp to the same output and timestamp in the compositor's
+frame events. Keep the eight values from each `Wayland composition ns=`
+record in [column order](../../integration-tests/session/Reference/wayland-composition-3840x2160.csv).
+Zero denotes an absent optional timestamp. Count a miss when presentation
+falls more than half a refresh after the target. Compare target minus
+ready time separately from target minus commit time.
+
+At 3840 × 2160 the [clock](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
+scheduled all 500 compositions at its maximum lead of 15.672 ms. All
+committed before target and none compiled pipelines. Of 209 misses, 204
+became ready after target. Of 291 hits, one became ready after target.
+Median commit-to-ready time was 13.302 ms on misses and 11.735 ms on
+hits. Median ready time shifted from 1.084 ms before target to 0.593 ms
+after it. Crossing this boundary costs a refresh. The observations locate
+the variation after submission on this virtual output. They do not isolate
+a GPU or driver cause. Repeat this diagnostic when the miss distribution
+changes and retain matched idle runs for any desktop decision.
+
+The [verification run](../../integration-tests/session/Reference/wayland-full-verification.csv)
+recorded zero misses in 500 presentations each at idle and under pressure,
+one in 500 at 800 × 600 and 191 in 501 at 3840 × 2160. Its separate
+[diagnostic session](../../integration-tests/session/Reference/wayland-composition-verification.csv)
+recorded 79 misses in 500 presentations. All 79 were late at readiness.
+Keep the measurements from `WaylandDeliveryTests` separate from
+`WaylandFrameTimingTests` when both suites appear in the same log. Both
+print the 4K workload label. The verification CSV calls the latter
+`timing`. Never pool the diagnostic samples with the reference.
 
 ## Desktop responsiveness
 

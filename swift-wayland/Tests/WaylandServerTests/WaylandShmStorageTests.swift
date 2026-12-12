@@ -232,3 +232,135 @@ extension WaylandResourceOwnershipTests {
         }
     }
 }
+
+extension WaylandResourceOwnershipTests {
+    @Test func eachDeliveredTransferRestoresCreditWithoutYieldingTheMainActor() throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(scheduler.shmWorkers())
+        let accounts = WaylandAccounts(
+            parent: WaylandAccounts(), limits: [.operations: 1, .snapshots: 4])
+        let deadline = ContinuousClock.now + .seconds(5)
+        for sequence in 0..<1000 {
+            var done = false
+            let job = workers.submit(
+                accounts: accounts, bytes: 4, work: { .success([1, 2, 3, 4]) },
+                finish: { _ in done = true })
+            try #require(job != nil)
+            while !done && ContinuousClock.now < deadline { try scheduler.dispatch() }
+            try #require(done)
+            try #require(
+                accounts.used[.operations] == 0,
+                "operation still charged after delivery \(sequence)")
+            try #require(
+                accounts.used[.snapshots] == 0, "pixels still charged after delivery \(sequence)")
+        }
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test func schedulerShutdownRetiresQueuedAndActiveUsesExactlyOnce() async throws {
+        var scheduler = WaylandScheduler()
+        let workers = try #require(scheduler?.shmWorkers())
+        let accounts = WaylandAccounts(parent: WaylandAccounts())
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        var retired: [Int] = []
+        for number in 1...2 {
+            let ticket = workers.submit(
+                accounts: accounts, bytes: 4, retire: { retired.append(number) },
+                work: {
+                    _ = gate.wait(timeout: .now() + 5)
+                    return .success([1, 2, 3, 4])
+                },
+                finish: { _ in Issue.record("Delivered after scheduler shutdown") })
+            try #require(ticket != nil)
+        }
+        scheduler = nil
+        #expect(retired == [2])
+        #expect(accounts.used[.snapshots] == 4)
+        gate.signal()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while retired.count < 2 && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(retired == [2, 1])
+        #expect(accounts.used[.operations] == 0)
+        #expect(accounts.used[.snapshots] == 0)
+        withExtendedLifetime(workers) {}
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test func schedulerShutdownRetiresPostedTransferWithoutDelivery() throws {
+        var scheduler = WaylandScheduler()
+        let workers = try #require(scheduler?.shmWorkers())
+        let accounts = WaylandAccounts(parent: WaylandAccounts())
+        var retired = 0
+        let ticket = workers.submit(
+            accounts: accounts, bytes: 4, retire: { retired += 1 },
+            work: { .success([1, 2, 3, 4]) },
+            finish: { _ in Issue.record("Delivered after scheduler shutdown") })
+        try #require(ticket != nil)
+        var wakeup = pollfd(fd: workers.descriptor, events: Int16(POLLIN), revents: 0)
+        let ready = unsafe poll(&wakeup, 1, 3000)
+        try #require(ready == 1)
+        #expect(retired == 0)
+        scheduler = nil
+        #expect(retired == 1)
+        #expect(accounts.used[.operations] == 0)
+        #expect(accounts.used[.snapshots] == 0)
+        withExtendedLifetime(workers) {}
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test(arguments: [false, true])
+    func captureRechecksBackingAfterPoolValidation(seal: Bool) throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(scheduler.shmWorkers())
+        let accounts = WaylandAccounts(parent: WaylandAccounts())
+        let fd = unsafe memfd_create("capture-failure", UInt32(MFD_CLOEXEC | MFD_ALLOW_SEALING))
+        try #require(fd >= 0)
+        let pool = try ShmPool(
+            accounts: accounts, descriptor: WaylandOwnedFileDescriptor(fd), size: 4)
+        try #require(ftruncate(fd, 4) == 0)
+        let buffer = try ShmBuffer(
+            pool: pool, format: 1, offset: 0, width: 1, height: 1, stride: 4)
+        var validated = false
+        let validation = pool.validate(on: workers) { result in
+            if case .success = result { validated = true }
+        }
+        try #require(validation != nil)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !validated && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            usleep(100)
+        }
+        try #require(validated)
+        if seal {
+            try #require(fcntl(fd, F_ADD_SEALS, Int32(F_SEAL_WRITE)) == 0)
+        } else {
+            try #require(ftruncate(fd, 3) == 0)
+        }
+        var retired = 0
+        var failures: [ShmFailure] = []
+        let ticket = buffer.capture(
+            on: workers, pixels: [1, 2, 3, 4], retire: { retired += 1 },
+            finish: { result in
+                #expect(retired == 1)
+                switch result {
+                case .failure(let error): failures.append(error)
+                case .success: Issue.record("Failed destination reported ready")
+                }
+            })
+        try #require(ticket != nil)
+        while retired == 0 && ContinuousClock.now < deadline {
+            try scheduler.dispatch()
+            usleep(100)
+        }
+        #expect(retired == 1)
+        #expect(failures == [seal ? .interruptedTransfer : .backing])
+        #expect(accounts.used[.operations] == 0)
+        #expect(accounts.used[.snapshots] == 0)
+    }
+}

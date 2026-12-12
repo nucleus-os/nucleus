@@ -43,9 +43,10 @@ separates portable contracts, platform adapters and product assembly.
 It introduces [direct dependency checks](docs/architecture/module-dependency-plan.md)
 and requires a review of the public SDK before establishing ABI baselines.
 
-The [execution order](docs/README.md#active-execution-plans) starts with
-Swift-native Wayland through Phase 5. [Collider build performance and reuse](docs/collider/collider-build-performance-plan.md)
-Phases 1–4 precede the server cutover and desktop qualification. Direct
+The [execution order](docs/README.md#active-execution-plans) continues with
+[Collider build performance and reuse](docs/collider/collider-build-performance-plan.md)
+Phases 1–4 on the frozen Wayland Phase 5 inputs. The Swift server cutover
+and desktop qualification follow those checks. Direct
 dependency enforcement and Collider Phases 5–7 follow qualification before
 modules move. Desktop scheduling follows the restructuring.
 

@@ -1,7 +1,8 @@
 # Collider build performance and reuse
 
-Status: active. Start Phases 1–4 after every [Wayland Phase 5](../desktop/wayland/swift-native-wayland-server-plan.md)
-gate passes. Return to Wayland for Phases 6–7. Complete Collider Phases 5–7
+Status: active. Phases 1–4 are next. Use the frozen
+[Wayland Phase 5 inputs](../desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use).
+Return to Wayland for Phases 6–7. Complete Collider Phases 5–7
 after [module enforcement](../architecture/module-dependency-plan.md) in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
 before the first domain moves. Implementation has yet to start.

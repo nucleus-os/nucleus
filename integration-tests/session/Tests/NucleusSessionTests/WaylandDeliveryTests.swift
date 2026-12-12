@@ -21,11 +21,16 @@ private final class DeliveryClient {
     private var image: OwnedTestFD?
     private var capture: OwnedTestFD?
     private var frameNumber = 0
-    private static let stride = 640 * 4
-    private static let bytes = stride * 360
+    private(set) var lastPresentation: UInt64 = 0
+    private let width: Int
+    private let height: Int
+    private var stride: Int { width * 4 }
+    private var bytes: Int { stride * height }
     static let title = "Wayland delivery"
 
-    init(_ session: TestSession) throws {
+    init(_ session: TestSession, width: Int, height: Int) throws {
+        self.width = width
+        self.height = height
         peer = try WaylandSocketPeer(path: session.runtimeDirectory + "/wayland-0")
         var registry = WireBuilder()
         registry.message(object: 1, opcode: 1) { $0.newId(2) }
@@ -60,7 +65,7 @@ private final class DeliveryClient {
         let clock = try event(6, 0)
         try #require(clock.u32(0) == UInt32(CLOCK_MONOTONIC))
         _ = try event(11, 0)
-        image = try makeBuffer(pool: 14, width: 640, height: 360, stride: Self.stride, format: 1)
+        image = try makeBuffer(pool: 14, width: width, height: height, stride: stride, format: 1)
         _ = try present()
     }
 
@@ -149,11 +154,11 @@ private final class DeliveryClient {
         let image = try #require(image)
         frameNumber += 1
         let color: UInt32 = frameNumber.isMultiple(of: 2) ? 0xff_22_cc_22 : 0xff_cc_22_22
-        let pixels = [UInt32](repeating: color, count: Self.bytes / 4)
+        let pixels = [UInt32](repeating: color, count: bytes / 4)
         let written = pixels.withUnsafeBytes {
             unsafe pwrite(image.rawValue, $0.baseAddress, $0.count, 0)
         }
-        try #require(written == Self.bytes)
+        try #require(written == bytes)
         var commit = WireBuilder()
         commit.message(object: 10, opcode: 1) {
             $0.object(15)
@@ -163,8 +168,8 @@ private final class DeliveryClient {
         commit.message(object: 10, opcode: 2) {
             $0.int(0)
             $0.int(0)
-            $0.int(640)
-            $0.int(360)
+            $0.int(Int32(width))
+            $0.int(Int32(height))
         }
         commit.message(object: 6, opcode: 1) {
             $0.object(10)
@@ -180,6 +185,7 @@ private final class DeliveryClient {
         try deleted(16)
         inbox.removeAll()
         try #require(presented >= start)
+        lastPresentation = presented
         return presented - start
     }
 
@@ -192,16 +198,18 @@ private final class DeliveryClient {
         return elapsed
     }
 
-    func captureCenter(_ frame: ControlRect) throws -> UInt64 {
+    func capture(_ frame: ControlRect, fullOutput: Bool) throws -> UInt64 {
         var request = WireBuilder()
-        request.message(object: 8, opcode: 1) {
+        request.message(object: 8, opcode: fullOutput ? 0 : 1) {
             $0.newId(17)
             $0.int(0)
             $0.object(9)
-            $0.int(Int32(frame.x + frame.width / 2) - 32)
-            $0.int(Int32(frame.y + frame.height / 2) - 32)
-            $0.int(64)
-            $0.int(64)
+            if !fullOutput {
+                $0.int(Int32(frame.x + frame.width / 2) - 32)
+                $0.int(Int32(frame.y + frame.height / 2) - 32)
+                $0.int(64)
+                $0.int(64)
+            }
         }
         let start = monotonicNS()
         try send(request)
@@ -211,7 +219,9 @@ private final class DeliveryClient {
         let height = Int(layout.u32(8))
         let stride = Int(layout.u32(12))
         try #require(format == 0 || format == 1)
-        try #require(width == 64 && height == 64 && stride >= 256)
+        try #require(width == (fullOutput ? self.width : 64))
+        try #require(height == (fullOutput ? self.height : 64))
+        try #require(stride >= width * 4)
         _ = try event(17, 6)
         if capture == nil {
             capture = try makeBuffer(
@@ -224,7 +234,8 @@ private final class DeliveryClient {
         let elapsed = monotonicNS() - start
         let memory = try #require(capture)
         var pixel: UInt32 = 0
-        let count = unsafe pread(memory.rawValue, &pixel, 4, off_t(32 * stride + 32 * 4))
+        let count = unsafe pread(
+            memory.rawValue, &pixel, 4, off_t(height / 2 * stride + width / 2 * 4))
         try #require(count == 4)
         let red = (pixel >> 16) & 255
         let green = (pixel >> 8) & 255
@@ -342,22 +353,49 @@ extension SessionTests {
     struct WaylandDeliveryTests {
         @Test(arguments: [false, true])
         func inputPresentationAndCapture(loaded: Bool) async throws {
-            try await TestSession.run { session in
-                let client = try DeliveryClient(session)
+            try await Self.measure(loaded: loaded, width: 640, height: 360, fullOutput: false)
+        }
+
+        @Test(arguments: [800, 3840])
+        func fullImage(width: Int) async throws {
+            try await Self.measure(
+                loaded: false, width: width, height: width == 800 ? 600 : 2160, fullOutput: true)
+        }
+
+        fileprivate static func measure(
+            loaded: Bool, width: Int, height: Int, fullOutput: Bool,
+            recordTiming: Bool = false
+        )
+            async throws
+        {
+            let configuration = """
+                {"config_version": 1, "outputs": [{"name": "@CONNECTOR-1@",
+                 "scale": 1, "mode": {"width": \(width), "height": \(height), "refresh": 60, "custom": true}}]}
+                """
+            try await TestSession.run(configuration: fullOutput ? configuration : nil) { session in
+                if fullOutput {
+                    let mode = try #require(try session.outputs().first?.mode)
+                    try #require(Int(mode.width) == width && Int(mode.height) == height)
+                }
+                let client = try DeliveryClient(session, width: width, height: height)
                 let window = try await session.awaitWindow {
                     $0.title == DeliveryClient.title && $0.focused && !$0.animating
                 }
                 let output = try #require(window.output)
                 try await session.awaitQuiet(output)
                 let pressure = loaded ? try DeliveryPressure(session) : nil
-                let label = loaded ? "pressure" : "delivery"
+                let label =
+                    fullOutput ? "full-\(width)x\(height)" : (loaded ? "pressure" : "delivery")
                 for _ in 0..<3 {
                     try pressure?.begin()
                     _ = try client.input(session)
                     _ = try client.present()
-                    _ = try client.captureCenter(window.frame)
+                    _ = try client.capture(window.frame, fullOutput: fullOutput)
                     try pressure?.finish()
                 }
+                let recorder = recordTiming ? TestEventRecorder(session.client) : nil
+                try await recorder?.awaitWatching()
+                var presentations: [UInt64] = []
                 let before = try #require(try session.frames().first { $0.output == output })
                 let pairs = 10
                 let perSide = 25
@@ -368,11 +406,37 @@ extension SessionTests {
                             try pressure?.begin()
                             let key = try client.input(session)
                             let present = try client.present()
-                            let capture = try client.captureCenter(window.frame)
+                            let capture = try client.capture(window.frame, fullOutput: fullOutput)
                             try pressure?.finish()
                             samples.append([key, present, capture])
+                            if recordTiming { presentations.append(client.lastPresentation) }
                         }
                         print("Wayland \(label) pair=\(pair) side=\(side) ns=\(samples)")
+                    }
+                }
+                if let recorder {
+                    let last = try #require(presentations.last)
+                    _ = try await recorder.awaitEvent {
+                        $0.kind == .framePresented && $0.output == output
+                            && $0.presentation?.presentationNanoseconds == last
+                    }
+                    var timings: [UInt64: ControlComposition] = [:]
+                    for event in recorder.stop()
+                    where event.kind == .framePresented && event.output == output {
+                        if let shown = event.presentation, let composition = shown.composition {
+                            timings[shown.presentationNanoseconds] = composition
+                        }
+                    }
+                    for stamp in presentations {
+                        let frame = try #require(timings[stamp])
+                        #expect(frame.scheduledNanoseconds <= frame.targetNanoseconds)
+                        let timeline = [
+                            frame.scheduledNanoseconds, frame.startNanoseconds,
+                            frame.sceneNanoseconds ?? 0, frame.commitNanoseconds ?? 0,
+                            frame.readyNanoseconds ?? 0, frame.targetNanoseconds, stamp,
+                            frame.compiledPipelines,
+                        ]
+                        print("Wayland composition ns=\(timeline)")
                     }
                 }
                 if let pressure {
@@ -386,6 +450,19 @@ extension SessionTests {
                     "Wayland \(label) refresh_ns=\(after.refreshNanoseconds) presented=\(after.presentedFrames - before.presentedFrames) missed=\(after.missedDeadlines - before.missedDeadlines)"
                 )
             }
+        }
+    }
+}
+
+extension SessionTests {
+    /// Observe composition in a separate session so control event delivery
+    /// does not change the latency reference. Match by output and timestamp.
+    @MainActor @Suite(.kmsTier)
+    struct WaylandFrameTimingTests {
+        @Test func fullImageComposition() async throws {
+            try await WaylandDeliveryTests.measure(
+                loaded: false, width: 3840,
+                height: 2160, fullOutput: true, recordTiming: true)
         }
     }
 }

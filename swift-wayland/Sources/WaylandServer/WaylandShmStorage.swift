@@ -51,13 +51,24 @@ final class ShmFile: Sendable {
 
     func snapshot(_ layout: ShmLayout) throws(ShmFailure) -> [UInt8] {
         try validate(extent: layout.end, writing: false)
-        var pixels = [UInt8](repeating: 0, count: layout.metadata.byteCount)
-        let ok = pixels.withUnsafeMutableBytes { bytes in
-            layout.transfer { index, count, position in
-                unsafe pread(fd, bytes.baseAddress!.advanced(by: index), count, position)
+        let size = layout.metadata.byteCount
+        // A successful tight transfer initializes every byte. For padded
+        // images initialize the gaps here, never from client storage.
+        let pixels = unsafe [UInt8](unsafeUninitializedCapacity: size) { bytes, initialized in
+            let base = bytes.baseAddress!
+            if layout.rowBytes < layout.metadata.stride {
+                for row in stride(from: 0, to: size, by: layout.metadata.stride) {
+                    unsafe base.advanced(by: row + layout.rowBytes).initialize(
+                        repeating: 0, count: layout.metadata.stride - layout.rowBytes)
+                }
+            }
+            if layout.transfer({ index, count, position in
+                unsafe pread(fd, base.advanced(by: index), count, position)
+            }) {
+                initialized = size
             }
         }
-        guard ok else { throw .interruptedTransfer }
+        guard pixels.count == size else { throw .interruptedTransfer }
         return pixels
     }
 

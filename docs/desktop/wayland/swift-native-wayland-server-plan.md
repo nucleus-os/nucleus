@@ -1,7 +1,7 @@
 # Swift-native Wayland server plan
 
-Status: active. Phases 1–4 passed. Phase 5 is underway.
-After all Phase 5 gates pass, pause before the production switch for
+Status: active. Phases 1–5 passed. The production server still uses
+libwayland-server. Pause before the switch for
 [Collider build performance](../../collider/collider-build-performance-plan.md) Phases 1–4.
 Resume Phase 6 only after equivalent builds and runtime behavior are verified
 on the frozen Phase 5 inputs. [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
@@ -280,83 +280,58 @@ handler accounting and measured application limits remain cutover gates.
 
 ## Phase 5 — Make SHM access safe through the last buffer use
 
-Replace borrowed client mappings with owned pixel snapshots and explicit
-write completion. Never map client storage in the compositor. A shrink seal
-addresses truncation alone. Use positional I/O on bounded workers outside
-the main actor and Swift's cooperative executor. Do not install a SIGBUS
-handler. Keep the final storage implementation independently testable with
-owned descriptors before registering the Swift SHM global.
+The [storage adapter](../../../swift-wayland/Sources/WaylandServer/WaylandShmStorage.swift)
+uses positional I/O on regular tmpfs files. The Phase 1 socket, loopback
+and KMS clients use memfds. POSIX SHM also passes. The worker checks access
+mode and extent at use, rejects append destinations and preserves shared
+descriptor flags. Checked XRGB8888 and ARGB8888 layouts bound each row.
+Only defined pixels cross the file boundary. Snapshot padding is zero.
+A partial read never publishes an image. A failed write never signals ready.
+The Swift path requires neither a client mapping nor a signal handler.
 
-### Implemented and verified
+Four dedicated [worker threads](../../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+serve at most one operation per connection. The actor owns reservations
+through delivery. The transaction retains the snapshot charge while it can
+lend pixels. Queued cancellation retires the use immediately. Active I/O
+retains the use and backing until it stops, even across scheduler shutdown.
+A completion posted before shutdown retires exactly once without delivery.
 
-The storage fixture owns its descriptor, pool charge and pixel storage.
-Four worker slots admit one active operation per connection. An eventfd
-returns completions to the scheduler. Canceling a queued job retires its
-use immediately. Canceling an active job suppresses delivery and retires
-the use only when I/O stops. Release and AddressSanitizer tests cover
-ordered pool validation, capture and snapshot after resource destruction,
-short transfers, zeroed padding, pressure and independent client progress.
-The backing tests exercise POSIX SHM access modes, pipes, devices, sealed
-writes and truncation before each byte of a padded read. The
-[full-image reference](../../graphics/render-benchmarking.md#full-image-shm-reference)
-records 276,480 exchanges through the current server.
+### Phase 5 gate passed
 
-The compositor tracks each committed use through replacement, discard and
-renderer retirement. A second attachment shares the live buffer's release
-count and keeps independent callbacks. The distribution and pinned runtime
-suites cover overlapping surfaces, repeated DMA-BUF attachment and destruction
-before renderer retirement. The v7 peer requests multiple callbacks on one
-commit. Exhausting the content queue fails the connection without forcing a
-latch. Production SHM access still uses the library until Phase 6.
+- [Storage tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmStorageTests.swift)
+  cover resize, destroyed pools, descriptor modes, short transfers, truncation
+  before each pixel byte, sealed writes, padding, reverse completion across
+  clients, queue pressure and 1,000 deliveries with one operation credit.
+  [Failure transcripts](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmFailureTests.swift)
+  check versions 1–3 and prevent errors targeting reused IDs.
+- [Transaction tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandRetainedCommitTests.swift)
+  hold a synchronized child, its parent and the next update until the image
+  arrives. Another client presents during blocked capture. Disconnect
+  suppresses delivery and returns all charges after the last write.
+- The distribution and pinned [runtime suites](../../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests)
+  exercise overlapping attachments, discarded commits, repeated DMA-BUF use,
+  destroyed resources and renderer retirement. Each commit retains its own
+  release callbacks. The live buffer releases after its last use. At 16
+  queued updates the next commit fails without forcing a latch. Reapplying
+  a cursor retains committed pixels after the client rewrites released storage.
+- [Storage measurements](../../graphics/render-benchmarking.md#swift-shm-storage-measurements)
+  compare 276,480 worker exchanges with the same number of protocol exchanges.
+  Six [full-output sessions](../../graphics/render-benchmarking.md#full-output-shm-session-reference)
+  cover 3,000 cycles at 800 × 600 and 3840 × 2160. The separate 640 × 360
+  workload retains its 64 × 64 region capture. In the [4K diagnostic](../../graphics/render-benchmarking.md#diagnosing-full-output-misses)
+  204 of 209 misses became ready after target on the library server.
+  The worker reduces actor service while increasing process CPU and reducing
+  serial throughput. Its 4K snapshot p99 was 4.36 ms versus 1.77 ms for the
+  library socket workload. Require the integrated comparison before cutover.
 
-### Remaining qualification
+### Handoff
 
-1. Validate descriptor kind, access mode, backing and extent on the I/O
-   path. Admit regular shared-memory files on tmpfs, including ordinary
-   memfds and POSIX SHM. Verify backing coverage against Phase 1 clients.
-   Qualify any additional required local backing with the same fault and
-   blocking tests before admitting it. Reject devices, streams, remote
-   and userspace filesystems, and append-mode capture destinations.
-   Keep descriptor flags shared with the client unchanged.
-2. Advertise only supported formats. Validate positive dimensions, format
-   row width, stride, offset, pool extent and transfer sizes with checked
-   arithmetic. Require positive pool size and forbid shrinking. Retain the
-   backing independently of the pool resource, including through resize,
-   buffer destruction and pending jobs. Never trust an earlier size check
-   to guarantee a later transfer.
-3. Copy only defined pixel rows into owned storage. Initialize any exposed
-   padding. Write only the intended destination ranges. Handle interruption,
-   partial transfers, EOF and permanent errors explicitly. Report failures
-   on the correct live protocol object using version-appropriate XML errors.
-   If no valid target survives, fail the affected operation or connection
-   without addressing a reused ID. Never publish a partial image or successful
-   capture after a failed write.
-4. Define and test completion with surface transactions, synchronized subsurfaces,
-   cursor updates and screencopy. Prepare the migration from synchronous `try?` access in
-   `RouterSurfaceSceneDriver`, `PointerCursorSurface` and `RouterRenderDriver`.
-   Sequence jobs by buffer use and commit identity. Preserve commit order,
-   make readiness a latch dependency and ensure queue pressure cannot force
-   an unfinished read to latch. Audit `WlSurface.contentQueueLimit`.
-   Never wait on the actor or suspend a borrowed dispatch frame.
-5. Hold each use until its last read or write ends. Honor `wl_buffer.release`
-   and per-commit `wl_surface.get_release` independently, including discarded
-   updates, repeated attachment and destroyed resources. A canceled job still
-   owns its storage and budget until it stops. Drop stale completions by
-   identity. Limit in-flight work per client, reserve independent progress
-   for other clients and bound outstanding bytes through delivery.
-
-**Gate.** Exercise truncation between validation and every transfer, resize,
-pool destruction before use, short writes, stalled workers, reverse completion
-order, queue overflow and disconnect during capture. Check pixels, padding,
-release order, error routing, cancellation and retained bytes. Show a second
-client continues presenting while the first has delayed I/O. Compare 800×600
-and 3840×2160 snapshots and capture against same-size runs of the Phase 1
-protocol driver. Preserve the separate 640×360 desktop workload and its
-64×64 region capture for end-to-end comparison. Report each resolution
-independently. Repeat the session measurements with same-size source
-buffers and full-frame captures on a matching output before accepting
-desktop performance at either size.
-Resolve regressions before switching the desktop.
+Freeze these sources, workload inputs and results for Collider Phases 1–4.
+Replay release and AddressSanitizer coverage with the server, loopback,
+compositor runtime, render server runtime and pinned library suites.
+Keep the original Phase 1 references. Repeat both full-output sessions
+and the region workload on matched builds. Reestablish the provisional 4K
+distribution before using it to judge a change.
 
 ## Phase 6 — Switch the compositor and remove the C server
 
@@ -366,8 +341,20 @@ unexpected misses, verify unrelated products retain their keys and compare
 clean and incremental outputs. Keep the original Phase 1 references for
 Phase 7 and report build costs separately from desktop measurements.
 
-Switch all three SHM consumers to Phase 5 completion and delete the borrowed
-client mapping API. Connect the tested machinery and generate the Swift server
+Delete the borrowed client mapping API. Give each committed SHM attachment a
+`WaylandShmRead`. Gate the entire synchronized subtree on its readiness.
+Keep the snapshot charged through its final scene or cursor use.
+`RouterSurfaceSceneDriver` and `PointerCursorSurface` consume the same
+committed image. `RouterRenderDriver` signals capture success only after
+the final write. Cancel by use identity and preserve retirement through
+disconnect. Never wait on the actor or suspend a borrowed request frame.
+
+Advertise only implemented formats. Qualify any additional local backing
+against the Phase 5 blocking, truncation and error tests before admitting it.
+Reject devices, streams, remote and userspace filesystems. Preserve shared
+flags and use the originating live object for versioned errors.
+
+Connect the tested machinery and generate the Swift server
 path in one change. Implement display sync and registry ordering, callbacks,
 fixes, SHM and buffer services. Keep the shared `wl_buffer` interface usable
 by SHM and DMA-BUF owners without confusing their backing. Generate typed
@@ -410,16 +397,21 @@ Wayland generator, wire, server and loopback suites,
 suites and the address, undefined behavior and
 thread sanitizer lanes. Run `collider --go-tool test ./...` from `collider/`.
 Verify the linked compositor has no direct libwayland-server dependency or
-unresolved server calls. Review unsafe operations at Linux adapters. All
-prior gates run against the production server. No alternate backend remains.
+unresolved server calls. Review unsafe operations at Linux adapters. Run
+the prior gates against the integrated server, including matched protocol
+and full-output comparisons using the Phase 7 acceptance rule. Resolve
+regressions before switching the desktop. No alternate backend remains.
 
 ## Phase 7 — Qualify the desktop and close the plan
 
 Repeat Phase 1 on the same Linux hardware, build mode, refresh rates and
-workloads. Use paired runs with identical warmup and sample counts. Phase 1
-establishes repeatability from at least ten baseline pairs
-and freezes the one-sided 95th percentile of same-build differences per
-metric as the noise allowance. Compare at least ten paired candidate runs.
+workloads. Use paired runs with identical warmup and sample counts. Use
+the [reference procedure](../../graphics/render-benchmarking.md#wayland-protocol-measurements)
+for both the Phase 6 decision and final qualification. For each workload,
+resolution and load condition, freeze the one-sided 95th percentile of
+adverse same-build differences from at least ten reference pairs. Compare
+at least ten pairs of reference and candidate runs. Alternate which runs
+first. Keep both sides on the same output mode and CPU placement.
 Require the median regression to stay within that allowance for throughput,
 p99 actor occupancy, input latency, SHM commit-to-presentation and capture
 latency. Investigate unstable baselines before accepting a comparison.
@@ -448,5 +440,8 @@ without claiming unrelated DRM or hardware gates.
 
 **Gate.** Every row has observed evidence and no unexplained divergence from
 the reference scenarios. Keep reproducible regressions in Collider. Move
-final limits and ownership rules into the architecture, mark this plan
-complete and remove it from the active order in [the inventory](../../README.md).
+final limits and ownership rules into [Swift Wayland architecture](swift-wayland-architecture.md).
+Keep the measurement procedure and results in [render benchmarking](../../graphics/render-benchmarking.md)
+and publish the client matrix as a dedicated Wayland qualification document.
+Update downstream prerequisites and [the inventory](../../README.md), verify
+local links and headings, then delete this plan.

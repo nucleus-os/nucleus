@@ -6,7 +6,7 @@ import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 
-private func now(_ clock: clockid_t = CLOCK_MONOTONIC) -> UInt64 {
+func now(_ clock: clockid_t = CLOCK_MONOTONIC) -> UInt64 {
     var time = timespec()
     precondition(unsafe clock_gettime(clock, &time) == 0)
     return UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_nsec)
@@ -131,6 +131,19 @@ extension Server {
     }
 }
 
+@MainActor
+protocol MeasurementEndpoint: AnyObject {
+    static var label: String { get }
+    init(width: Int, height: Int) throws
+    var drained: Bool { get }
+    func run(_ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int) throws -> Trial
+}
+
+extension Server: MeasurementEndpoint {
+    static let label = "shm"
+    var drained: Bool { compositor.liveSurfaceIDs.isEmpty }
+}
+
 @main
 struct WaylandBenchmarks {
     @MainActor static func main() {
@@ -150,18 +163,23 @@ struct WaylandBenchmarks {
         else { throw BenchmarkFailure.argument("expected --output DIRECTORY --iterations COUNT") }
         let directory = URL(fileURLWithPath: args[index + 1], isDirectory: true)
         try series(
-            directory: directory, cpu: cpu, iterations: count, width: 640, height: 360,
+            Server.self, directory: directory, cpu: cpu, iterations: count, width: 640, height: 360,
             workloads: Workload.allCases, prefix: "", warmup: 256, samples: 2048)
-        for (width, height) in [(800, 600), (3840, 2160)] {
-            try series(
-                directory: directory, cpu: cpu, iterations: count, width: width, height: height,
-                workloads: [.shmImport, .screencopy], prefix: "shm-\(width)x\(height)-",
-                warmup: width == 800 ? 256 : 32,
-                samples: width == 800 ? 2048 : 256)
+        for endpoint: any MeasurementEndpoint.Type in [Server.self, StorageMeasurement.self] {
+            for (width, height) in [(800, 600), (3840, 2160)] {
+                try series(
+                    endpoint, directory: directory, cpu: cpu, iterations: count, width: width,
+                    height: height,
+                    workloads: [.shmImport, .screencopy],
+                    prefix: "\(endpoint.label)-\(width)x\(height)-",
+                    warmup: width == 800 ? 256 : 32, samples: width == 800 ? 2048 : 256)
+            }
         }
+
     }
 
     @MainActor private static func series(
+        _ endpoint: any MeasurementEndpoint.Type,
         directory: URL, cpu: Int32, iterations count: Int,
         width: Int, height: Int, workloads: [Workload], prefix: String, warmup: Int, samples: Int
     ) throws {
@@ -172,7 +190,7 @@ struct WaylandBenchmarks {
         }
         for iteration in 0..<count {
             var trials: [Trial] = []
-            let server = try Server(width: width, height: height)
+            let server = try endpoint.init(width: width, height: height)
             for pair in 0..<pairCount {
                 for workload in workloads {
                     let before = try BenchmarkResourceSnapshot.capture()
@@ -184,8 +202,12 @@ struct WaylandBenchmarks {
                     }
                     let after = try BenchmarkResourceSnapshot.capture()
                     guard before.openFileDescriptors == after.openFileDescriptors,
-                        server.compositor.liveSurfaceIDs.isEmpty
-                    else { throw BenchmarkFailure.semantic("resources after \(workload)") }
+                        server.drained
+                    else {
+                        throw BenchmarkFailure.semantic(
+                            "resources after \(workload), drained=\(server.drained), fds=\(before.openFileDescriptors)->\(after.openFileDescriptors)"
+                        )
+                    }
                 }
             }
             for trial in trials {
