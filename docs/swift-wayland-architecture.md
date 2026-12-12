@@ -8,6 +8,25 @@ Every owned server resource binds one typed handler box at creation. Dispatch
 performs no isolation laundering, dynamic handler cast, or global resource-table
 lookup.
 
+## Wire codec
+
+`WaylandWire` is a pure Swift module shared by both wire directions. It
+borrows host-endian bytes through `Span` and retains at most one incomplete
+or undispatched frame. The transport keeps any suffix. A complete header
+requires a nonzero sender and an aligned size from 8 to 4,096 bytes. The
+decoder returns owned values only after validating the entire payload.
+Descriptor arguments are ordered indices into transport-owned rights.
+Encoding checks the whole signature and both queue credits first.
+Strings require valid UTF-8, one final NUL and no interior NUL. Incoming
+padding is ignored and outbound padding is zero.
+
+Collider independently enumerates argument layouts from the same XML for
+`WaylandWireTests`. A test-only libwayland server receives each encoded
+request on a socketpair and echoes its arguments as an event. The Swift
+decoder checks the reply. Distinct memfd contents verify descriptor order.
+The AddressSanitizer lane also exercises arbitrary fragments and mutations.
+The desktop still dispatches through libwayland during the migration.
+
 ## Generated Surface
 
 `SwiftWaylandGen`, the standalone package in `swift-wayland/generator`,
@@ -49,7 +68,7 @@ carries them. No raw-resource sender exists.
 
 Every version path runs in CI. The default Linux tests run against Ubuntu's
 libwayland. The `collider test 'libwayland-current.*'` lane repeats the
-loopback and compositor Wayland runtime suites with the
+wire, loopback and compositor Wayland runtime suites with the
 [pinned release](../collider/internal/wayland/current.go) loaded in its place,
 and the verification sweep includes it. Moving the vendored `wayland.xml` to a
 new release moves that pin with it.

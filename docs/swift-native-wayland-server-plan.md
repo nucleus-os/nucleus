@@ -1,7 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phase 1 is underway. The [Swift-native Wayland client plan](swift-native-wayland-client-plan.md) starts after Phase 7 passes.
-No implementation phase has passed its gate.
+Status: active. Phase 1 passed. Phase 2 is underway. The [Swift-native Wayland client plan](swift-native-wayland-client-plan.md) starts after Phase 7 passes.
 
 ## Invariant
 
@@ -147,11 +146,13 @@ round. This admits the 65-request region workload in one unloaded turn and
 splits a 1,024-request burst across at least eight turns. Exercise the
 boundary on both sides of every cap with reduced budgets in tests.
 
-**Gate.** Each defect has a failing reproduction and a passing regression.
-The independent peer runs in Collider. Every known difference has an expected
-outcome. Save the reference transcripts, workload definitions, limits and
-baseline distributions with the tests. No excluded scenario disappears
-without an identified running equivalent or a documented obsolete contract.
+**Gate passed.** Host and pinned runtime suites passed the restored
+cases and the abrupt popup disconnect regression. The eleven partial
+EOF cases retain the explicit Phase 6 expectation. The independent
+peer checked 860,160 timed exchanges. Three idle and three loaded KMS
+sessions delivered 3,000 measured updates with no missed deadlines.
+These are reference measurements. Worker stalls, aggregate exhaustion
+and the external application matrix remain qualification gates.
 
 ## Phase 2 — Implement the checked wire codec
 

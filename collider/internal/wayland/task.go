@@ -32,6 +32,7 @@ const (
 
 // The committed roots generation writes.
 const (
+	wireVectors    = "swift-wayland/Tests/WaylandWireTests/Generated"
 	serverC        = "swift-wayland/Sources/WaylandServerC"
 	clientC        = "swift-wayland/Sources/WaylandClientC"
 	protocolsC     = "swift-wayland/protocol-runtime/Sources/WaylandProtocolsC"
@@ -41,7 +42,7 @@ const (
 )
 
 // Roots are the committed directories the generated tree covers.
-var Roots = []string{serverC, clientC, protocolsC, protocolTypes, serverDispatch, clientDispatch}
+var Roots = []string{serverC, clientC, protocolsC, protocolTypes, serverDispatch, clientDispatch, wireVectors}
 
 // Generator is the generator's own package: its manifest, pins, sources,
 // and tests.
@@ -107,6 +108,9 @@ func Generate(name string) task.Task {
 			xml := []string{filepath.Join(env.Workspace, core)}
 			for _, record := range records {
 				xml = append(xml, filepath.Join(env.Workspace, record.path))
+			}
+			if err := writeSignatures(xml, filepath.Join(at(wireVectors), "Signatures.swift")); err != nil {
+				return nil, err
 			}
 			server := append(append([]string{"--mode", "server", "--module", "WaylandServerC"}, search...),
 				append([]string{"--types", at(protocolTypes), "--dispatch", at(serverDispatch), at(serverC)}, xml...)...)

@@ -112,6 +112,7 @@ var sanitized = []struct {
 	sanitizer, name, product, suite string
 	executables, tools              []string
 }{
+	{sanitizer: "address", name: "wayland-wire", product: "WaylandWireTests", suite: "WaylandWireTests"},
 	{sanitizer: "address", name: "wayland-resource-failure", product: "WaylandServerTests", suite: "WaylandResourceOwnershipTests"},
 	{sanitizer: "address", name: "core-runtime-graph", product: "NucleusRuntimeGraphTests", suite: "NucleusRuntimeGraphTests"},
 	{sanitizer: "address", name: "core-publication-lifetime", product: "NucleusUITests", suite: "NucleusFoundationPublicationStressTests"},
@@ -249,7 +250,7 @@ func Lanes(test framework.Configuration, linuxSkia, macOSSkia string) ([]framewo
 		// the pinned library, including requests newer than the distribution.
 		framework.Lane{
 			Name: "test.libwayland-current." + role.Linux, Build: linux(test),
-			Suites:    []string{"WaylandLoopbackTests", "NucleusCompositorWaylandRuntimeTests"},
+			Suites:    []string{"WaylandLoopbackTests", "WaylandWireTests", "NucleusCompositorWaylandRuntimeTests"},
 			Tools:     []string{"xwayland", "libegl1", "libegl-mesa0"},
 			Libraries: "wayland.libwayland-current",
 		},
