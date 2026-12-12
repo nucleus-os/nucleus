@@ -1,6 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phases 1–3 passed. Phase 4 is underway. [System architecture](nucleus-system-architecture-plan.md) follows Phase 7.
+Status: active. Phases 1–4 passed. Phase 5 is underway. [System architecture](nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
 
@@ -123,6 +123,7 @@ with the client matrix and stress results before cutover.
 | Received and queued rights combined | 64 | 512 |
 | Object slots, including tombstones | 16,384 | 262,144 |
 | Registries | 64 | 1,024 |
+| Ordered fan-out and delayed event batches | 256 | 4,096 |
 | Retained registry and global pairs | 4,096 | 65,536 |
 | Pending callbacks | 2,048 | 32,768 |
 | Presentation feedback | 2,048 | 32,768 |
@@ -245,131 +246,33 @@ wrap, layer remap and exact region coverage up to 256 fragments per region.
 The limit is provisional. A rejected edit preserves the old region. The
 render-model suite compares 300 edits against independent pixel coverage.
 
-**Remaining gate.** Complete retained-state and cross-client presentation
-tests, descriptor reuse and exhaustion, revocable security listeners,
-bounded live fan-out and Tracy observations. Qualify the provisional limits
-against real workloads before the switch. Verify every requirement below
-against the integrated implementation again in Phase 6.
+Named and automatic sockets use exclusive locks, private runtime directories
+and inode-checked cleanup. Accepted sockets retain their own credentials and
+lifetime. A security listener watches hangup independently of listen readiness.
+Monotonic tokens reject stale readiness. A deferred listener leads the next
+round. Reads and writes use nonblocking ancillary I/O. A positive send retires
+its attached rights once, including a partial write. A first failure freezes
+dispatch, permits one ordered terminal error and bounds the final flush.
 
-### Admission and scheduling
+Live global changes and subsequent events share a per-connection FIFO.
+Registries retain only eligible names. Removal ranges hold inert binding
+behavior and split on individual acknowledgements. A legacy registry consumes
+credit for every outstanding pair even when the ranges compact. The scheduler
+reports service delay, duration, runnable work and wait state. Tracy records
+these metrics, high-water marks and disconnect reasons without client data.
+Process descriptor admission samples the Linux open descriptor count against
+the soft file limit with 256 slots reserved.
 
-Own named and automatic display sockets, runtime directory validation,
-exclusive lock files, stale socket recovery and cleanup of owned paths only.
-Preserve peer credentials, serial wrap behavior, managed socket lifetimes,
-security listeners and adopted Xwayland sockets. Test two competing displays,
-failed setup, restart, descriptor reuse and a closed security listener whose
-accepted clients remain alive.
-
-Use nonblocking sockets and level-triggered epoll behind the existing reactor
-boundary. Associate readiness with connection identity so stale events cannot
-target reused descriptors. Bound accepts across all listeners, including
-`SecurityContextManager.acceptPendingClients`. Rotate runnable clients once
-per round. Charge bytes, messages, descriptor operations and elapsed work.
-Bound the work inside a single request too. Split large fan-out into ordered
-batches. Preserve per-client event order across batches.
-
-Maintain a userspace ready queue. If a turn ends with dispatchable bytes still
-in memory, signal the aggregate descriptor through eventfd for the next turn.
-Arm write interest only while blocked. Incomplete frames wait for input.
-Worker completions use the same wakeup path. Test a single write containing
-several turns of requests with no subsequent kernel read readiness.
-
-Keep transport and server object mutation on the compositor actor. Give
-each poll turn a finite service budget even when every client is readable.
-Record readiness, service start, runnable work left at yield and the reason
-a source waits. Distinguish a client blocked on acquire or storage from
-one waiting for CPU service. Preserve the same observations for the later
-[desktop baseline](render-benchmarking.md#desktop-responsiveness).
-
-### Descriptor and error ownership
-
-Use `recvmsg` for every socket read with close-on-exec reception. Keep byte
-and SCM_RIGHTS order independently. A descriptor can accompany an earlier
-byte than its argument. Consume exactly the signature's descriptor count
-in order. Reject a complete message missing required descriptors. Keep
-ahead-of-message descriptors within budget. On malformed ancillary data,
-control truncation, EOF or failure, close every delivered descriptor still
-owned. Make transfer to handlers consuming and move-only.
-
-Queue owned outbound descriptors with their bytes. Use `sendmsg` without
-SIGPIPE. Retry interruption within budget. On would-block retain the batch.
-After any positive send retire the attached rights exactly once, even when
-bytes remain. Never send descriptors with zero bytes. Preserve the order of
-partially sent frames. Flush before sleeping, including events produced
-outside request dispatch. Never coalesce protocol events in transport.
-
-On first fatal error freeze dispatch and event production. If safe, append
-one error in stream order using reserved capacity. Make one bounded
-nonblocking flush attempt, then close even if the peer never reads. Never
-splice an error into a partial frame. Reclaim queued rights and cancel work
-on every exit, including failure while reporting an error.
-
-### Limits
-
-Charge before accepting work. Set per-connection and aggregate caps on
-connections, listeners, bytes in both directions, rights, table capacity,
-registry records, pending callbacks, pool bytes, snapshots, jobs and
-retained completions. Account for resources after protocol destruction until
-their last use ends. Reserve process capacity for the reactor, renderer,
-input and error handling. Refuse admission at the aggregate limit. Reject
-an over-budget operation at its origin without evicting unrelated clients.
-Use the applicable protocol error when feasible. Never wait for capacity on
-the main actor. Expose high-water marks, turn duration and disconnect reason
-to Tracy and tests.
-
-### Protocol state retained beyond dispatch
-
-Include handler-owned state in the connection and display accounts. Measure
-outstanding XDG and layer-shell configures, region fragments, pending frame
-callbacks and presentation feedback, synchronized subsurface commits and
-queued selection transfers. Account for capacity and referenced storage,
-including shared payloads through their final consumer. Set finite limits
-from observed application bursts before the Phase 6 switch. Bound traversal
-and cleanup per turn as well as storage.
-
-Reserve a configure record before emitting its serial. Release the acknowledged
-prefix and retain any state needed by the next commit. Never drop a still
-acknowledgeable serial to make space. Coalesce only unsent equivalent state.
-If a required event cannot be retained, fail its connection coherently.
-A client that keeps reading events but never acknowledges them must reach
-a finite limit even with an empty socket queue. Reserve enough capacity to
-complete admitted work. Track blocked external work separately so the
-[client isolation plan](compositor-client-isolation-plan.md) can extend
-these accounts to ICC profiles, keymaps, gamma and Xwayland.
-
-Exercise withheld and delayed acknowledgements across serial wrap, unmap,
-role destruction and disconnect. Verify the oldest valid acknowledgement,
-out-of-order rejection, region fragmentation and nested synchronized commits.
-Run the same cases below and above per-client and aggregate limits, with a
-healthy peer presenting. Prove recovery after the last retained use. Phase 4
-uses typed fixture handlers and Phase 6 repeats these cases in production.
-
-### Registry retirement
-
-Validate the global name, exact interface, nonzero supported version and
-current visibility at bind time. Track advertisements per registry. Withdraw
-once, stop new advertisements and send removal only to recipients. Retain
-only the name, interface, version and inert binding behavior needed for
-racing binds. Never retain a removed display device or recycle a live name.
-
-Implement [wl_fixes v2](../swift-wayland/Protocols/wayland/wayland.xml#L3377)
-including registry destruction and `ack_global_remove`. Track each outstanding
-registry/name pair, including unbound advertisements. Validate acknowledgements
-and exercise `invalid_ack_remove`. Release obligations on acknowledgement,
-registry destruction or disconnect. Older clients can keep a registry forever.
-Compact retired output names into ranges with identical eligibility and
-binding behavior. Charge retained state per registry and connection. At
-the hard bound terminate the connection retaining excess history before
-discarding its obligations. Never infer receipt from a timer or a server flush.
-Test hotplug churn with multiple registries, hidden globals, delayed binds,
-legacy peers and clients that acknowledge only one registry.
-
-**Gate.** Inject every short-send boundary, interruption, would-block,
-ancillary truncation, descriptor exhaustion and stalled reader. Assert exact
-bytes and rights at the peer, baseline descriptor counts after teardown and
-bounded queue high-water marks. A continuously runnable peer gets service
-each round. A budget yield neither strands work nor spins on incomplete
-input. Exhaust each individual and aggregate budget with small test limits.
+**Fixture gate passed.** The socket tests checked each short send of a
+descriptor-bearing frame, interruption, blocked writes, truncation and
+descriptor pressure. Witness peers observed EOF at final release. Two
+continuously runnable clients shared every round. A 20-registry hotplug
+sequence preserved byte order across forced yields. Reduced budgets exercised
+both limits for every account. Nested synchronized commits, withheld
+acknowledgements and queued transfers retained their charges until final use.
+A second client reached presentation callbacks on the in-memory target.
+This evidence covers the Swift fixtures. Physical delivery, production
+handler accounting and measured application limits remain cutover gates.
 
 ## Phase 5 — Make SHM access safe through the last buffer use
 
@@ -448,6 +351,19 @@ Remove transitional reference-server setup from production and keep the
 independent transcripts. Update the package README, Swift Wayland architecture
 and the socket-read recommendation in [Linux kernel leverage](linux-kernel-leverage.md)
 with the cutover. Recheck remaining qualification work against the result.
+
+Apply the Phase 4 accounts to every production owner. Measure outstanding
+XDG and layer-shell configures, region fragments, frame callbacks, presentation
+feedback, synchronized subsurface commits and queued selection transfers.
+Charge capacity and shared payloads through the final consumer. Reserve
+before sending a configure, retain every valid serial through acknowledgement
+and carry the selected state through its commit. Bound traversal and cleanup
+as well as storage. Exercise withheld and delayed acknowledgements across
+wrap, unmap, role destruction and disconnect. Repeat fragmentation and nested
+commit tests with another client presenting. Confirm the provisional limits
+against observed bursts before the switch. Replace the compositor's security
+listener drain with the single scheduled accept budget. Carry wait reasons
+for acquire, storage and CPU service into the desktop measurements.
 
 **Gate.** Regeneration is deterministic. Run `collider generate wayland`, the
 Wayland generator, wire, server and loopback suites,

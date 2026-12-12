@@ -6,7 +6,7 @@ import WaylandWire
 
 @MainActor
 extension WaylandResourceOwnershipTests {
-    @MainActor private final class Handler: WaylandResourceOwnerLifetime {
+    @MainActor final class Handler: WaylandResourceOwnerLifetime {
         var configures: WaylandConfigures<UInt32>?
         func willDestroyResourceOwner() { configures?.reset() }
         var received: [UInt32] = []
@@ -41,7 +41,7 @@ extension WaylandResourceOwnershipTests {
         }
     }
 
-    @MainActor private final class Client {
+    @MainActor final class Client {
         let connection: WaylandServerConnection
         let peer: WaylandOwnedFileDescriptor
         let handler: Handler
@@ -264,11 +264,11 @@ extension WaylandResourceOwnershipTests {
 }
 
 extension WaylandResourceOwnershipTests {
-    private typealias Core = WaylandCore<
+    typealias Core = WaylandCore<
         WlDisplayServer, WlRegistryServer, WlCallbackServer, WlFixesServer
     >
 
-    private func frame(
+    func frame(
         _ sender: UInt32, _ opcode: UInt16, _ kinds: [WireKind], _ values: [WireValue]
     ) throws -> [UInt8] {
         try WireCodec.encode(

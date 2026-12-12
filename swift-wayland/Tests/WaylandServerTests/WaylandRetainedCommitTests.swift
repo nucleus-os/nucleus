@@ -1,0 +1,242 @@
+import Glibc
+import Testing
+import WaylandServerDispatch
+import WaylandWire
+@testable import WaylandServer
+
+extension WaylandResourceOwnershipTests {
+    /// A synchronized child caches commits until its parent commits. The
+    /// fixture presents to an in-memory target, with one callback per use.
+    @MainActor private final class Surface: WaylandResourceOwnerLifetime {
+        struct Commit {
+            let serial: UInt32
+            let callback: WaylandObjectIdentity?
+            let charges: [WaylandCharge]
+            let children: [Commit]
+        }
+
+        private var pending: WaylandObjectIdentity?
+        private var callbackCharge: WaylandCharge?
+        private var cached: [Commit] = []
+        private let child: Surface?
+        private let synchronized: Bool
+        private(set) var presented: [UInt32] = []
+
+        init(
+            _ connection: WaylandServerConnection, id: UInt32, child: Surface? = nil,
+            synchronized: Bool = false
+        ) throws {
+            self.child = child
+            self.synchronized = synchronized
+            _ = try connection.objects.create(id: id, interface: WlSurfaceServer.self, version: 1) {
+                _ in
+                WaylandDispatchBox(
+                    owner: self, handler: nil,
+                    methods: WaylandMethods(
+                        signature: { op, _ in
+                            switch op {
+                            case 0, 6: []
+                            case 3: [.newID]
+                            default: nil
+                            }
+                        }, invoke: self.invoke))
+            }
+        }
+
+        func willDestroyResourceOwner() {
+            pending = nil
+            callbackCharge = nil
+            cached = []
+        }
+
+        private func invoke(
+            _ connection: WaylandServerConnection, _ key: WaylandObjectIdentity,
+            _ request: consuming WaylandInputQueue.Request
+        ) {
+            switch request.header.opcode {
+            case 0: key.destroy()
+            case 3:
+                guard case .newID(let id) = request.values.first, pending == nil,
+                    let charge = WaylandCharge(connection.accounts, .callbacks)
+                else { connection.fail(.capacity); return }
+                do {
+                    pending = try connection.objects.create(
+                        id: id, interface: WlCallbackServer.self, version: 1
+                    ) { identity in
+                        WaylandDispatchBox(owner: identity, handler: nil)
+                    }
+                    callbackCharge = charge
+                } catch { connection.fail(.protocolError) }
+            case 6:
+                guard let commit = WaylandCharge(connection.accounts, .commits),
+                    let feedback = WaylandCharge(connection.accounts, .feedback),
+                    let bytes = WaylandCharge(connection.accounts, .payloadBytes, 4)
+                else { connection.fail(.capacity); return }
+                let state = Commit(
+                    serial: key.id, callback: pending,
+                    charges: [commit, feedback, bytes] + [callbackCharge].compactMap { $0 },
+                    children: child?.cached ?? [])
+                child?.cached = []
+                pending = nil
+                callbackCharge = nil
+                if synchronized { cached.append(state) } else { present(state, to: connection) }
+            default: connection.fail(.protocolError)
+            }
+        }
+
+        private func present(_ commit: Commit, to connection: WaylandServerConnection) {
+            for state in commit.children { present(state, to: connection) }
+            presented.append(commit.serial)
+            if let callback = commit.callback {
+                connection.send(
+                    sender: callback.id, opcode: 0, signature: [.uint],
+                    values: [.uint(commit.serial)])
+                callback.destroy()
+            }
+        }
+    }
+
+    private func submit(_ surface: UInt32, callback: UInt32) throws -> [UInt8] {
+        try frame(surface, 3, [.newID], [.newID(callback)]) + frame(surface, 6, [], [])
+    }
+
+    private func answer(_ surface: UInt32, callback: UInt32) throws -> [UInt8] {
+        try frame(callback, 0, [.uint], [.uint(surface)]) + frame(1, 1, [.uint], [.uint(callback)])
+    }
+
+    @Test func nestedCommitKeepsItsChargesAndCallbackUntilTheRootPresents() throws {
+        var limits = WaylandScheduler.Limits()
+        limits.turn = .seconds(1)
+        let scheduler = try #require(WaylandScheduler(limits: limits))
+        let display = WaylandAccounts()
+        let peer = try Client(scheduler, display: display)
+        let leaf = try Surface(peer.connection, id: 2, synchronized: true)
+        let parent = try Surface(peer.connection, id: 3, child: leaf, synchronized: true)
+        let root = try Surface(peer.connection, id: 4, child: parent)
+        try peer.send(submit(2, callback: 5) + submit(3, callback: 6))
+        try scheduler.dispatch()
+        #expect(peer.receive().isEmpty)
+        #expect(display.used[.commits] == 2)
+        #expect(display.used[.callbacks] == 2)
+        #expect(display.used[.payloadBytes] == 8)
+        try peer.send(submit(4, callback: 7))
+        try scheduler.dispatch()
+        #expect(root.presented == [2, 3, 4])
+        let expected = try answer(2, callback: 5) + answer(3, callback: 6) + answer(4, callback: 7)
+        #expect(peer.receive() == expected)
+        for item: WaylandAccounts.Item in [.commits, .feedback, .callbacks, .payloadBytes] {
+            #expect(display.used[item] == 0)
+        }
+    }
+
+    @Test(
+        arguments: [WaylandAccounts.Item.callbacks, .commits, .feedback, .payloadBytes],
+        [true, false])
+    func stalledSubsurfaceCannotPreventIndependentPresentation(
+        item: WaylandAccounts.Item, aggregate: Bool
+    ) throws {
+        var limits = WaylandScheduler.Limits()
+        limits.turn = .seconds(1)
+        limits.round = .seconds(2)
+        let scheduler = try #require(WaylandScheduler(limits: limits))
+        let threshold = item == .payloadBytes ? 8 : 2
+        let display = WaylandAccounts(limits: aggregate ? [item: threshold] : [:])
+        let blocked = try Client(
+            scheduler, display: display, limits: aggregate ? [:] : [item: threshold])
+        let healthy = try Client(scheduler, display: display)
+        _ = try Surface(blocked.connection, id: 2, synchronized: true)
+        let other = try Surface(healthy.connection, id: 2)
+        try blocked.send(submit(2, callback: 3) + submit(2, callback: 4))
+        try scheduler.dispatch()
+        #expect(display.used[item] == threshold)
+        try blocked.send(submit(2, callback: 5))
+        try scheduler.dispatch()
+        #expect(blocked.connection.end == .capacity)
+        #expect(display.used[item] == 0)
+        try healthy.send(submit(2, callback: 3))
+        try scheduler.dispatch()
+        #expect(other.presented == [2])
+        let expected = try answer(2, callback: 3)
+        #expect(healthy.receive() == expected)
+        #expect(display.used[item] == 0)
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @MainActor private final class Offers: WaylandResourceOwnerLifetime {
+        @MainActor final class Transfer {
+            let charge: WaylandCharge
+            let fd: WaylandOwnedFileDescriptor
+            init(_ charge: WaylandCharge, _ fd: consuming WaylandOwnedFileDescriptor) {
+                self.charge = charge
+                self.fd = fd
+            }
+        }
+        var pending: [Transfer] = []
+        func willDestroyResourceOwner() { pending = [] }
+
+        func receive(
+            _ connection: WaylandServerConnection, _ key: WaylandObjectIdentity,
+            _ request: consuming WaylandInputQueue.Request
+        ) {
+            guard let charge = WaylandCharge(connection.accounts, .transfers),
+                let fd = request.rights.take()
+            else { connection.fail(.capacity); return }
+            pending.append(Transfer(charge, fd))
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func queuedTransfersReleaseDescriptorsAndCreditAtFinalUse(aggregate: Bool) throws {
+        var limits = WaylandScheduler.Limits()
+        limits.turn = .seconds(1)
+        limits.round = .seconds(2)
+        let scheduler = try #require(WaylandScheduler(limits: limits))
+        let display = WaylandAccounts(limits: aggregate ? [.transfers: 2] : [:])
+        let peer = try Client(
+            scheduler, display: display, limits: aggregate ? [:] : [.transfers: 2])
+        let healthy = try Client(scheduler, display: display)
+        let other = try Surface(healthy.connection, id: 2)
+        let offers = Offers()
+        _ = try peer.connection.objects.create(id: 2, interface: WlDataOfferServer.self, version: 1)
+        { _ in
+            WaylandDispatchBox(
+                owner: offers, handler: nil,
+                methods: WaylandMethods(
+                    signature: { op, _ in op == 1 ? [.string(nullable: false), .descriptor] : nil },
+                    invoke: offers.receive))
+        }
+        let request = try WireCodec.encode(
+            sender: 2, opcode: 1, signature: [.string(nullable: false), .descriptor],
+            values: [.string("text/plain"), .descriptor(0)], byteCredit: 4096, descriptorCredit: 1)
+        var witnesses: [Int32] = []
+        defer { for fd in witnesses { _ = close(fd) } }
+        var inFlight: Offers.Transfer?
+        for index in 0..<3 {
+            var pair: [Int32] = [-1, -1]
+            try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &pair) == 0)
+            witnesses.append(pair[0])
+            var rights = WaylandRights()
+            rights.append(WaylandOwnedFileDescriptor(pair[1]))
+            let result = WaylandSocket.send(
+                peer.peer.rawValue, bytes: request.bytes[...], rights: rights)
+            try #require(result == .progress(request.bytes.count))
+            try scheduler.dispatch()
+            if index == 1 {
+                try #require(offers.pending.count == 2)
+                inFlight = offers.pending.removeFirst()
+            }
+        }
+        #expect(peer.connection.end == .capacity)
+        #expect(display.used[.transfers] == 1)
+        #expect(inFlight != nil)
+        var byte: UInt8 = 0
+        #expect(unsafe recv(witnesses[0], &byte, 1, Int32(MSG_DONTWAIT)) == -1)
+        try healthy.send(submit(2, callback: 3))
+        try scheduler.dispatch()
+        #expect(other.presented == [2])
+        inFlight = nil
+        for fd in witnesses { #expect(unsafe recv(fd, &byte, 1, Int32(MSG_DONTWAIT)) == 0) }
+        #expect(display.used[.transfers] == 0)
+    }
+}
