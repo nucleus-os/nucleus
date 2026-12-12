@@ -1,24 +1,25 @@
 # Render concurrency and presentation pipeline
 
-Status: active. Phases 1 through 6 follow [compositor client isolation](compositor-client-isolation-plan.md). Phases 7 through 9 follow the [Android render stack](android-render-stack-plan.md).
+Status: active. Start after Phase 3 of [desktop concurrency](desktop-concurrency-plan.md).
+Pause after Phase 3 for desktop input and cursor work. Resume through Phase 7
+before desktop qualification. Phases 8 and 9 follow the [Android render stack](android-render-stack-plan.md).
 
 ## Invariant
 
-Scene authority and render authority are separate single-owner domains. The
-compositor main actor owns Wayland objects, input, policy, scene transactions,
-and animation intent. A dedicated render executor owns Graphite recorders and
-contexts, Vulkan queues and synchronization objects, imported images, GPU
-caches, scanout targets, submission, and retirement. The boundary carries only
-immutable `Sendable` values with explicit scene revisions and presentation
-deadlines. It never shares a recorder, Vulkan handle owner, mutable retained
-tree, or C++ RAII value across executors.
+Scene authority publishes immutable revisions. Render scheduling chooses the
+work useful for each presentation target. The GPU owner serializes device work.
+The display owner controls the physical presentation. Each can make progress
+without calling another owner synchronously. Preserve the
+[desktop handoff rules](desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules)
+and [presentation contract](nucleus-runtime-architecture.md#presentation-clocks).
 
-The renderer keeps CPU preparation ahead of GPU execution without permitting
-unbounded latency. At most one unpublished scene revision and the bounded
-per-output frames-in-flight contract are retained. A newer scene revision
-coalesces or supersedes preparation that has not begun recording. GPU queue
-submission remains deliberately sparse and ordered; CPU parallelism does not
-multiply render passes or submissions.
+Keep one unclaimed scene revision and bounded per-output work. A newer
+revision can supersede preparation. A submitted buffer stays alive through
+every GPU, scanout and copy use. Give each Graphite recorder one owner.
+Keep mutable trees, native handles and C++ RAII values on their owner.
+Use immutable Sendable values, typed capabilities and owned synchronization
+transfers between them. More CPU concurrency cannot justify extra GPU
+submissions or latency.
 
 ## Current constraint
 
@@ -31,16 +32,12 @@ submission is asynchronous and image decoding already has a worker boundary,
 but a CPU-heavy frame delays the same compositor loop that dispatches Wayland,
 input, policy, and presentation events.
 
-This plan preserves the single-owner lifetime model, which the
-[structural resource lifetime plan](structural-resource-lifetime-plan.md)
-makes structural before Phase 3 moves the render owner: every GPU child
-retains its device, so a resource's lifetime no longer depends on which
-executor releases it last. It moves the render owner off the compositor loop,
-then introduces concurrency only at immutable and independently recordable
-boundaries. Its deadlines take their platform frame source from the
-presentation clocks of the [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks).
+Preserve [structural resource lifetime](nucleus-runtime-architecture.md#resource-lifetime)
+as ownership moves. A parent outlives its children and final native disposal
+runs on its owner. Use the same scheduling model on the neutral render core
+with platform-specific presentation adapters.
 
-## Phase 1: Establish complete frame-stage evidence
+## Phase 1 — Establish complete frame-stage evidence
 
 Keep the existing frame telemetry for tree snapshot, plan construction,
 resource-summary construction, resolution, accumulator preparation, damage,
@@ -60,6 +57,13 @@ deadlines, input/Wayland dispatch stalls, and memory high-water marks. Preserve
 the existing direct-scanout baseline so an architectural change cannot make a
 scanout-only pass perform composition work.
 
+Apply the [desktop measurement protocol](render-benchmarking.md#desktop-responsiveness)
+after isolation work. Vary total retained nodes independently of changed
+nodes. Include cursor-only motion, a one-window drag, one dirty leaf in
+a large stable tree, full invalidation, output replacement and multi-device
+PRIME copies. Attribute cost to queue wait, computation, allocation, lock
+contention, scheduler delay or external waits. Include cold and warm runs.
+
 Use [Wayland delivery](render-benchmarking.md#wayland-session-delivery)
 as a simultaneous foreground probe. Measure input to handler, handler to
 snapshot, snapshot to submit and submit to presentation separately. Also
@@ -67,14 +71,14 @@ trace the longest interval ready input waits for the compositor actor.
 Report p50, p95, p99 and worst case per output and workload. Pair ten or
 more same-build trials on fixed hardware to freeze the noise allowances
 before moving ownership. Retain raw samples, dropped frames, CPU time
-and peak memory. Compare matched candidate pairs at Phases 3, 6 and 9.
+and peak memory. Compare matched candidate pairs at Phases 3, 4, 6, 7, 8 and 9.
 
 Gate this phase with focused telemetry and benchmark tests plus the applicable
 `collider test 'gpu-headless.*' 'gpu-drm.*'` selections. Record the
 baseline evidence in the render benchmarking contract before changing executor
 ownership.
 
-## Phase 2: Publish an immutable render snapshot
+## Phase 2 — Publish an immutable render snapshot
 
 Replace the renderer's direct access to the live `RetainedTreeStore` with an
 immutable `RenderSnapshot` published by the main-actor scene owner. The snapshot
@@ -83,6 +87,21 @@ lock-composition authority, immutable resource identities, and the state needed
 to calculate presentation damage. Its complete stored closure is checked
 `Sendable`; do not make the live tree or arbitrary C++-backed values
 `@unchecked Sendable`.
+
+Use persistent subtrees or chunked copy-on-write storage. Copy changed
+records and their affected paths once per transaction. Share unchanged
+geometry, text, image and effect data. Keep identities stable through
+unrelated changes. Store changed roots and dependency invalidations so
+publication never scans the entire tree to discover a small edit. Chunk
+large child lists and maps so changing one element cannot copy every
+sibling. A cursor-plane movement alone publishes no scene snapshot.
+
+Charge unique retained storage across published, preparing and submitted
+revisions. Bound live revisions and pending reclamation bytes. Reclaim
+in bounded batches on the responsible owner. Avoid recursive destruction
+of a superseded tree on the interaction actor. When capacity runs out,
+coalesce further edits in the authoritative model, preserve obligations
+and request publication again on returned credit.
 
 Make snapshot publication transactional. The main actor applies all commits for
 one scene revision, advances animation presentation state once for the target
@@ -102,21 +121,76 @@ the last output, capture or in-flight submission retires. On lock or device
 revocation invalidate queued work before the next submit and prevent stale
 unlocked content from being presented or captured.
 
+Measure copied nodes, bytes, allocations and publication and reclamation
+time. Increase unrelated tree size tenfold at fixed changed paths and depth.
+Require flat copied payload and no linear publication or disposal cost for
+the isolated edit. Check a high-fanout parent, deep nesting, reparenting,
+a held old revision and a burst of replacements with no renderer progress.
+Compare pixels and damage with a complete rebuild in a fixture.
+
 Gate this phase with retained-tree transaction, animation completion, damage,
 multi-output acknowledgement, lock transition, and stale-completion tests. The
 existing renderer still consumes the snapshot synchronously on the main actor
 until Phase 3, which isolates the semantic change from the executor move.
 
-## Phase 3: Move render authority to a dedicated executor
+## Phase 3 — Separate rendering, GPU submission and display ownership
 
-Introduce one dedicated render executor for each render device. Move
-`RenderCore`, `FrameDriver`, the Graphite context, the submission queue,
-presentation backends, imported client images, cache registries, scanout
-targets, and GPU retirement state onto it. The compositor, the macOS and Linux
-application hosts, and the Android host submit typed snapshot, output,
-resource, capture, session, and shutdown messages; completions return typed
-`Sendable` results through the existing thread-safe wake mechanism and are
-applied on the main actor.
+Move frame scheduling and GPU execution off the main actor. Use one GPU
+owner per render device for the Graphite context, imported images, cache
+registries, queue submission and GPU retirement. Start with the scheduler
+and serial recording on the render executor. Keep scheduling decisions
+independent of mutable GPU state. Phase 4 hands pure preparation to bounded
+workers. Phase 8 decides where independent recording pays for itself.
+
+On Linux give each DRM display device a presentation owner with a dedicated
+reactor. Compare wakeup cost, cursor and input tails, CPU and idle power
+against the baseline. Require independent flip service during recording
+and keep one production topology. A shared queue behind a blocked recorder
+cannot satisfy that gate.
+
+The display owner controls the DRM event stream, clocks, plane resources,
+framebuffer and GEM lifetimes, pending atomic requests, page flips and
+scanout retirement. It services cursor changes and revocation even when frame
+recording stalls. The compositor retains seat authorization, layout policy,
+Wayland resources and transaction decisions. Transfer display readiness
+registration once. Remove the main actor's DRM event registration.
+Keep hotplug discovery and topology policy on the compositor. Send the
+display owner a generation-tagged proposal. Publish the applied layout
+only after successful reconciliation. A rejected modeset leaves the
+previous coherent configuration or a reported device-loss transition.
+
+### Present one frame
+
+1. The display owner issues an output target with device, topology and
+   output generation, available credit and submission deadline. A clock
+   stays armed for outstanding work and sleeps once quiescent. Feed targets
+   to scene and render owners without waiting for their replies.
+2. The scene actor publishes complete eligible transactions at the latch.
+   Preserve synchronized subsurfaces, configure and buffer pairing, FIFO,
+   commit timers and acquire readiness. Until Phase 5 moves animation,
+   advance animation on the scene owner at each applicable target.
+3. The renderer returns a presentation offer identifying the scene, actual
+   sampled content, damage, synchronization and scanout or composition
+   resources. Use typed handles to owned allocations. A direct frame skips
+   composition and can bypass GPU submission entirely. A copy adds a
+   separate GPU use. For PRIME, track the render image, transferred image
+   and display import separately.
+4. The display owner validates authorization and generations immediately
+   before commit. Serialize cursor, primary plane, writeback, VRR and
+   modeset changes on the same CRTC. Keep atomic topology changes coherent
+   across CRTCs. Report rejection, acceptance and actual presentation
+   separately. An accepted commit is irrevocable for lifetime accounting.
+5. Retire each use on its evidence. A GPU completion cannot retire the
+   displayed front buffer. A flip cannot retire an unfinished copy. Return
+   release only when all uses end. Discard invalid feedback without losing
+   completion credit. Preserve a pending use through pause or replacement
+   until the device has relinquished it.
+
+Give each offer exactly one terminal outcome. Recheck lock and device
+generations across CPU preparation, GPU submission and atomic acceptance.
+A revocation observed after kernel acceptance must drain or supersede
+that frame securely before lock acknowledgement. Retain independent
+control and retirement capacity even when normal queues are saturated.
 
 Make owner-thread checks explicit at the Swift/C++ façade in debug and
 sanitizer configurations. Every Graphite recorder and every C++ RAII value is
@@ -126,15 +200,7 @@ values are released outside seam locks. Shutdown stops publication, drains or
 cancels outstanding requests, waits for GPU retirement, destroys child GPU
 resources, then destroys the Graphite context and Vulkan owners.
 
-DRM readiness remains reactor-driven, but the compositor loop forwards the
-readiness event without executing renderer work. The render executor drains DRM
-events and reports pageflips without accessing Wayland objects. Transfer
-each readiness notification once, suppress duplicate forwarding until the
-drain completes and rearm without losing events. Recheck the session and
-device generation before acting. Reserve capacity for revocation, lock,
-retirement and shutdown independently of replaceable scene submissions.
-An actor waiting for queue capacity or for a synchronous render reply
-violates this boundary.
+### Platform clocks and application connections
 
 Presentation clocks move with render authority, so a surface keeps presenting
 while its main actor is busy:
@@ -175,41 +241,15 @@ resume, capture, Android surface attach and detach, and compositor thread-
 sanitizer tests. Exercise repeated bring-up and shutdown and device-loss failure
 paths. Use Collider's runtime, GPU and Android lanes for the affected hosts.
 
-## Phase 4: Animate and scroll on the render executor
+Require page-flip processing, owner-local retirement and cursor service
+while the UI actor or recording is stalled. Test one render device driving
+two outputs and a distinct display device importing via PRIME. Exercise
+rejection before commit, accepted commit followed by unplug and late
+completion after replacement. Verify no duplicate reactor registration
+or synchronous return path. Complete desktop concurrency Phases 4 and 5
+before continuing.
 
-Animations and scroll physics advance on the render executor, so they keep
-moving while the main actor is busy, as Core Animation's render server and a
-browser's compositor thread move them. React renders on the main actor under
-the [NitroUI platform plan](nitro-ui-platform-plan.md), so this is what keeps
-an application's motion smooth while it renders.
-
-- **Animations evaluate on the render executor.** An animation is intent, as
-  the [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks)
-  defines it: its property, its from and to values, its curve or analytic
-  spring, and its begin time, evaluated at each surface's target. The
-  snapshot carries that intent, and the render executor evaluates it. The
-  main actor's views hold model values, as Core Animation's model layers do.
-  Completion, and the presented value and velocity of an interrupted
-  animation, return as revision-bearing messages applied on the main actor.
-- **Momentum is presentation state.** Input that drags or wheels a scroll view
-  reaches it through the main actor, which publishes the new offset and
-  velocity. Deceleration, bounce, and snapping then run on the render
-  executor, which reports the settled offset back. A drag that interrupts
-  momentum starts from the presented offset.
-- **Scroll-linked effects follow the presented offset.** Sticky headers and
-  transforms bound to a scroll offset evaluate on the render executor.
-- **Every host.** The compositor, the macOS and Linux application hosts, and
-  Android present this way.
-
-Gate: with the main actor blocked for 500 ms by a synthetic task, a running
-spring animation and a fling's deceleration keep presenting at the display's
-rate with no missed deadline, and their completions arrive once the main
-actor resumes; a drag that interrupts momentum begins from the presented
-offset; a sticky header holds its position during momentum; pixel tests match
-the same animations evaluated before this phase. Run the applicable
-runtime and GPU headless lanes in Collider.
-
-## Phase 5: Split preparation, recording, and submission
+## Phase 4 — Schedule outputs independently and split frame stages
 
 Replace the monolithic frame call with three explicit contracts:
 
@@ -241,7 +281,88 @@ semantics and `PreparedFrame`, stale-work cancellation tests, backdrop and
 vibrancy ordering tests, direct-scanout tests, multi-output tests, and pixel
 comparisons for representative scenes.
 
-## Phase 6: Add deadline-driven scheduling and bounded back pressure
+### Independent presentation targets
+
+Share one immutable revision across outputs. Sample it at each output's
+own target. Never make a faster output wait for a global frame boundary.
+Keep scene publication separate from per-output progress. Until Phase 5
+retain the scene owner's animation sampling at the appropriate targets.
+Give each output distinct prepared-frame state,
+recording ownership, deadline, frames-in-flight ledger, accepted layer
+snapshots, and presentation acknowledgement. Serialize only the device-global
+operations that require it: shared-resource mutation, context insertion, Vulkan
+queue submission, and retirement.
+
+One output's target acquisition failure, flip-pending state, capture request,
+or retirement cannot block unrelated ready outputs. Shared client surfaces and
+producer textures carry explicit read dependencies and device submission
+serials so their lifetime is not inferred from the order in which output loops
+happen to execute.
+
+Use the bounded CPU pool for independent pure preparation. Keep a limited
+share for the next urgent target. Choose runnable work by remaining margin
+after measured cost, with deterministic tie breaking and starvation bounds.
+Serialize device operations only on the owning device. A cross-output
+transaction carries one logical revision, with separate presentation
+outcomes on displays that cannot physically flip together. Keep damage
+for a skipped output until it presents the required revision.
+
+Gate this phase with mixed-refresh multi-output rendering, output hotplug,
+session pause and resume, lock transitions, shared-surface replacement,
+simultaneous capture, direct scanout on one output with composition on another,
+and device retirement. The two-output benchmark must demonstrate overlapping
+CPU preparation while preserving deterministic queue and pageflip accounting
+on a machine with spare parallel capacity. With one available CPU require
+bounded service. Include a 60 Hz and 144 Hz pair and a 240 Hz target in
+virtual time, then repeat on available mixed-refresh hardware. Report
+shared-GPU saturation separately from cross-output CPU blocking.
+
+## Phase 5 — Animate and scroll on the render executor
+
+Animations and scroll physics advance on the render executor, so they keep
+moving while the main actor is busy, as Core Animation's render server and a
+browser's compositor thread move them. React renders on the main actor under
+the [NitroUI platform plan](nitro-ui-platform-plan.md), so this is what keeps
+an application's motion smooth while it renders.
+
+- **Animations evaluate on the render executor.** An animation is intent, as
+  the [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks)
+  defines it: its property, its from and to values, its curve or analytic
+  spring, and its begin time, evaluated at each surface's target. The
+  snapshot carries that intent, and the render executor evaluates it. The
+  main actor's views hold model values, as Core Animation's model layers do.
+  Completion, and the presented value and velocity of an interrupted
+  animation, return as revision-bearing messages applied on the main actor.
+- **Momentum is presentation state.** Input that drags or wheels a scroll view
+  reaches it through the main actor, which publishes the new offset and
+  velocity. Deceleration, bounce, and snapping then run on the render
+  executor, which reports the settled offset back. A drag that interrupts
+  momentum starts from the presented offset.
+- **Scroll-linked effects follow the presented offset.** Sticky headers and
+  transforms bound to a scroll offset evaluate on the render executor.
+- **Interaction follows presented state.** Publish immutable, revisioned
+  geometry with the frame outcome. Hit test against the latest confirmed
+  visible geometry for the target output. Apply current focus, lock and
+  revocation rules before targeting a surface. A hidden or destroyed target
+  cannot regain input through an old snapshot. Reconcile interrupted
+  animations with the last presented position and velocity.
+- **Completion capacity.** During a UI stall keep the latest presented
+  geometry per output and bound pending animation results by admitted
+  animations. Retire display and GPU uses locally. Preserve every required
+  callback with its own reservation. Never manufacture a Wayland frame
+  callback for a scene tick without an eligible client update.
+- **Every host.** The compositor, the macOS and Linux application hosts, and
+  Android present this way.
+
+Gate: with the main actor blocked for 500 ms by a synthetic task, a running
+spring animation and a fling's deceleration keep presenting at the display's
+rate with no missed deadline, and their completions arrive once the main
+actor resumes; a drag that interrupts momentum begins from the presented
+offset; a sticky header holds its position during momentum; pixel tests match
+the same animations evaluated before this phase. Run the applicable
+runtime and GPU headless lanes in Collider.
+
+## Phase 6 — Add deadline-driven scheduling and bounded back pressure
 
 Every output presentation request carries its clock's `FrameTarget` (the
 target presentation, submission deadline, and refresh interval or variable
@@ -251,6 +372,17 @@ compositor's repaint deadline. This phase schedules the render
 executor's stages against them: preparation starts early enough to meet the
 deadline using measured stage costs, and submission latency stays bounded to
 one or two frames as the presentation policy declares.
+
+Calculate the latest useful preparation start by subtracting measured
+preparation, recording, queue delay and a safety margin from the submission
+deadline. Use a separate estimate per output and path, including PRIME and
+capture. Track prediction error. Define a bounded cold-start estimate,
+reset stale samples after a mode or device change and avoid counting
+the same margin twice. Respect a variable-refresh target's actual window.
+Finish speculative work only if it cannot delay a more urgent eligible
+frame. Preserve the existing commit latch even if preparation starts
+earlier. Incorporate a newly eligible commit by invalidating affected work
+at the latch. Never silently advance the client cutoff.
 
 Coalesce unpublished snapshots and reject obsolete prepared frames. When work
 cannot meet its deadline, prefer the newest semantically complete frame and
@@ -272,7 +404,7 @@ animation, and two outputs with different refresh rates. Benchmark evidence
 must show bounded prepared-frame age and queue depth and no regression in
 commit-to-present or input/Wayland dispatch latency.
 
-Before resuming pixel alignment, require zero extra missed deadlines and
+Before admitting late updates, require zero extra missed deadlines and
 no regression outside the Phase 1 allowances for p99 input latency, actor
 occupancy and commit-to-present latency. Exercise sustained overload too.
 Report dropped revisions separately, verify visible progress on the healthy
@@ -280,7 +412,40 @@ output and return to idle without replaying obsolete frames. Update the
 runtime ownership and clock contracts now. Remove replaced synchronous
 entry points in the phase that moves each caller.
 
-## Phase 7: Record independent producer work concurrently
+## Phase 7 — Sample eligible interaction state near submission
+
+Measure the gap between input arrival, preparation and the last point
+where a change can affect the intended frame. Start with a translated
+window drag and an independent scroll offset. Keep hardware cursor updates
+on the display owner. Freeze the latest useful sampling deadline from the
+remaining recording, submission and display cost. Never delay a ready
+frame just to wait for input.
+
+The scene owner grants a bounded update for a named property, revision,
+interaction sequence, clip and motion envelope. Only authorized samples
+from the same seat, surface, output, scale, topology and lock generation
+qualify. Apply the newest eligible sample once before its first dependent
+operation is recorded. Record the sequence actually presented. Never
+rewrite submitted commands or replay accumulated deltas. A sample arriving
+after the cutoff belongs to the next eligible frame.
+
+Prove the original plan covers the union of old and new bounds, exposed
+background, clip and damage. Invalidate the shortcut if occlusion, sampling,
+backdrop blur, shadows, input geometry, buffer selection, capture policy or
+scanout eligibility can change beyond the prepared coverage. Keep window
+content and chrome together. Unsupported changes follow normal scene
+publication. Security invalidations always take precedence over reuse.
+
+**Gate.** Compare an eligible update with an independent full render at
+the same sample. Check pixels, damage, capture, hit targets and feedback
+across reversals, crossed deadlines, focus loss and generation changes.
+Retain late sampling only for cases with a measured input-to-presentation
+gain above noise and no additional misses. Document rejected cases and
+remove experimental paths. Complete [desktop qualification](desktop-concurrency-plan.md)
+before moving to pixel alignment. Resume at Phase 8 after the Android
+render stack.
+
+## Phase 8 — Record independent producer work concurrently
 
 Add a bounded Graphite recording pool only after the stage evidence identifies
 producer recording as material. Create one Graphite recorder per worker and
@@ -291,12 +456,14 @@ context and Vulkan queue remain owned by the render executor.
 
 Configure Graphite's supported worker executor for pipeline compilation and
 other internal work. Move runtime-effect and pipeline precompilation off the
-deadline-critical recording path where Graphite's API permits it. Recheck the historical first-opaque-frame stall against the
+deadline-critical recording path where Graphite's API permits it.
+Recheck the historical first-opaque-frame stall against the
 [completed precompilation work](graphite-pipeline-precompilation-plan.md).
 Separate a cold compiler miss from recording overhead before adding
-workers. Require no extra late frame at the fade boundary. Establish
-explicit cache and memory budgets for every recorder so additional concurrency
-cannot multiply transient GPU memory without a bound.
+workers. If there is no material gain, record the evidence, retain the
+single recorder and proceed to Phase 9. Require no extra late frame at
+the fade boundary. Establish explicit cache and memory budgets for every
+recorder so concurrency cannot multiply transient GPU memory without a bound.
 
 Do not share one recorder across threads. Do not split ordered accumulator
 composition at arbitrary operation counts. Parallel work joins before any
@@ -311,28 +478,7 @@ device-loss and cancellation tests, thread-sanitizer coverage, GPU pixel tests,
 and memory-pressure benchmarks. Keep concurrency only where benchmark evidence
 improves the CPU-bound scenes without regressing simple or GPU-bound scenes.
 
-## Phase 8: Pipeline independent outputs
-
-Snapshot and tick the scene once per presentation epoch, then prepare damaged
-outputs independently. Give each output distinct prepared-frame state,
-recording ownership, deadline, frames-in-flight ledger, accepted layer
-snapshots, and presentation acknowledgement. Serialize only the device-global
-operations that require it: shared-resource mutation, context insertion, Vulkan
-queue submission, and retirement.
-
-One output's target acquisition failure, flip-pending state, capture request,
-or retirement cannot block unrelated ready outputs. Shared client surfaces and
-producer textures carry explicit read dependencies and device submission
-serials so their lifetime is not inferred from the order in which output loops
-happen to execute.
-
-Gate this phase with mixed-refresh multi-output rendering, output hotplug,
-session pause and resume, lock transitions, shared-surface replacement,
-simultaneous capture, direct scanout on one output with composition on another,
-and device retirement. The two-output benchmark must demonstrate overlapping
-CPU preparation while preserving deterministic queue and pageflip accounting.
-
-## Phase 9: Consolidate the public rendering API and durable contract
+## Phase 9 — Consolidate the public rendering API and durable contract
 
 Verify all hosts use the asynchronous render boundary under load, including
 the qualified Android scene. Recheck handoff costs after parallel recording
@@ -353,4 +499,8 @@ verification graph. Confirm through telemetry and sanitizer evidence that the
 compositor loop performs no Graphite recording, Vulkan submission, GPU wait, or
 renderer teardown; recorder workers never share a recorder; prepared work and
 frames in flight remain bounded; and every presented completion names the exact
-scene and resource revisions it acknowledges.
+scene and resource revisions it acknowledges. Repeat the
+[desktop responsiveness matrix](render-benchmarking.md#desktop-responsiveness)
+including slow consumers, UI stalls, saturation and mixed outputs. Publish
+the final scheduling and worker budgets. Mark this plan complete and
+remove its remaining execution entries.

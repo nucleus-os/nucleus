@@ -24,7 +24,10 @@ output removal during presentation, final-output removal, device loss, and
 resume with replaced DRM identities. Add diagnostics before changing behavior.
 
 Build an evidence table for the [hardware scenarios](compositor-followups.md).
-Reuse matching results from server, render and pixel qualification. Identify
+Reuse matching results from server, desktop concurrency, render and pixel
+qualification. Repeat the [contention matrix](render-benchmarking.md#desktop-responsiveness)
+for paths changed by pixel alignment. Attribute each miss to a specific
+owner and distinguish an unready buffer from delayed CPU service. Identify
 missing transitions and run the applicable fixtures with an outstanding
 commit, pending buffer release and active input. Record which assertions
 need a physical display. A missing observation is a coverage gap.

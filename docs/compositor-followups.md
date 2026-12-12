@@ -52,5 +52,15 @@ negative case. Its positive hardware case stays open. Repeat affected rows
 after changes to the renderer, protocol endpoint, shell, driver or package
 cohort. A prior run cannot qualify different binaries.
 
-Profile cursor-only atomic commits and DMA-BUF cursor readback before
-considering either optimization. Neither is required for correctness.
+## Cursor and presentation independence
+
+The compositor already [requests cursor-only updates](../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RenderBridge.swift)
+and [defers a busy plane to the flip](../compositor/compositor-core/Sources/NucleusRenderServerRuntime/Desktop.swift).
+Preserve both cases when ownership moves. Run the
+[responsiveness protocol](render-benchmarking.md#desktop-responsiveness)
+with idle content, during continuous composition, under GPU contention
+and while recording. Correlate input, authorized position, cursor-only or
+combined commit and observed flip. Record missed primary deadlines, plane
+fallback and hotspot error separately. Check that a cursor-only flip cannot
+complete a pending scene or capture. Profile DMA-BUF cursor readback before
+considering that optimization.

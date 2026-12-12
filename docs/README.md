@@ -50,15 +50,28 @@ verification below.
 1. Complete the [Swift-native Wayland server plan](swift-native-wayland-server-plan.md).
    Qualify the server against independent clients and retain the measured
    limits and desktop workloads.
-2. Complete [compositor client isolation](compositor-client-isolation-plan.md).
+2. Start [desktop concurrency and scheduling](desktop-concurrency-plan.md).
+   Phases 1 and 2 establish the responsiveness baseline, ownership and
+   bounded handoff rules.
+3. Complete [compositor client isolation](compositor-client-isolation-plan.md).
    Bound file work, protocol completions and Xwayland replies.
-3. Complete Phases 1 through 6 of [render concurrency and presentation](render-concurrency-and-presentation-pipeline-plan.md).
-   Move rendering off the main actor, then bound scheduling per output.
-4. Resume [view pixel alignment](view-pixel-alignment-plan.md) at Phase 5.
+4. Complete desktop concurrency Phase 3. Establish service classes, CPU
+   budgets and the overload policy.
+5. Complete Phases 1 through 3 of [render concurrency and presentation](render-concurrency-and-presentation-pipeline-plan.md).
+   Publish incremental immutable revisions and separate the scene, GPU
+   and display owners.
+6. Complete desktop concurrency Phases 4 and 5. Bound input acquisition
+   and qualify the cursor plane independently of frame recording.
+7. Complete render concurrency Phases 4 through 7. Schedule outputs
+   independently, advance animation, bound frame age and measure the
+   benefit of sampling eligible interaction state near submission.
+8. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
+   revocation and [responsiveness under contention](render-benchmarking.md#desktop-responsiveness).
+9. Resume [view pixel alignment](view-pixel-alignment-plan.md) at Phase 5.
    Complete painted layers, Xwayland, cursors, capture and view alignment.
-5. Complete [Wayland compositor residual qualification](wayland-compositor-residual-qualification-plan.md).
-   Retain the physical scenarios as repeatable acceptance tests for later
-   changes to presentation, input, capture and session ownership.
+10. Complete [Wayland compositor residual qualification](wayland-compositor-residual-qualification-plan.md).
+    Retain the physical scenarios as repeatable acceptance tests for later
+    changes to presentation, input, capture and session ownership.
 
 ### macOS application host
 
@@ -258,7 +271,9 @@ published SDK and npm packages on macOS and Linux, shown by a sample in
    for application bundles.
 2. [Android Swift/Java end-to-end qualification](android-swift-java-qualification.md)
 3. [Android render stack](android-render-stack-plan.md)
-4. Complete Phases 7 through 9 of [render concurrency and presentation](render-concurrency-and-presentation-pipeline-plan.md) using the expanded application workloads.
+4. Complete Phases 8 and 9 of [render concurrency and presentation](render-concurrency-and-presentation-pipeline-plan.md).
+   Decide parallel recording from measured producer costs and repeat
+   desktop qualification with the expanded application workloads.
 5. Phase 5 of the
    [GPU driver capability adoption plan](gpu-driver-capability-adoption-plan.md)
    once its entry condition holds.

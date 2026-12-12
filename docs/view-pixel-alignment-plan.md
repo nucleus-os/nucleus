@@ -1,6 +1,6 @@
 # View pixel alignment plan
 
-Status: active. Resume at Phase 5 after Phase 6 of [render concurrency](render-concurrency-and-presentation-pipeline-plan.md).
+Status: active. Resume at Phase 5 after Phase 7 of [desktop concurrency](desktop-concurrency-plan.md).
 
 ## Invariant
 
@@ -203,7 +203,9 @@ Theme cursors load at `24 × scale` pixels, rounded, for each output's
 scale, so the cursor is 24 points everywhere. Client cursor surfaces honor
 `buffer_scale` and the viewport, and their hotspot is surface-local logical
 points. The cursor plane and screen captures place the cursor by the same
-rounding.
+rounding. Carry image, hotspot, visibility and output scale in one
+generation-tagged update to the display owner. A pending movement cannot
+reintroduce the old scale after an output transition.
 
 Gate: on outputs at 1, 1.5, and 2 the cursor plane's image is `24 × scale`
 pixels and the hotspot lands on the pointer's pixel; a scale-2 client cursor
@@ -258,6 +260,9 @@ it does today, and frame time is unchanged within noise.
 Repeat at 1.75 and 160/120 with odd extents, negative origins and nested
 fractional translations. Compare a stationary window border at 1.5 against
 an independently rasterized two-pixel rule. Check the last moving frame,
-first resting frame and hit positions on both sides of the boundary. Run
+first resting frame and hit positions on both sides of the boundary.
+Repeat with [late interaction sampling](render-concurrency-and-presentation-pipeline-plan.md#phase-7--sample-eligible-interaction-state-near-submission)
+where qualified. Align once at rest and verify capture, presented geometry
+and pointer targeting refer to the same displayed revision. Run
 the GPU pixel suite and KMS transitions, then register physical cursor and
 scanout observations with [hardware qualification](compositor-followups.md).

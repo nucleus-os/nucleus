@@ -41,7 +41,8 @@ Nucleus object. Keep foreign clients independent through the socket.
 - **NucleusWindowClientWayland** and its input, pasteboard and presentation
   consumers own desktop policy. The connection owner delivers typed
   input and policy updates to the UI actor and timing and release messages
-  to the render executor. Keep transport internals package-scoped and out of SDK interfaces.
+  to the render scheduler and GPU owner respectively. Keep transport
+  internals package-scoped and out of SDK interfaces.
 
 Keep one production path. Exercise lower layers in isolated tests until
 the switch. Retain independent peers as permanent test dependencies.
@@ -183,6 +184,14 @@ Reserve a complete logical submission before exposing any part that
 requires atomic admission. On exhaustion apply backpressure or fail the
 connection explicitly. Never silently drop an accepted request.
 
+Apply the [bounded handoff contract](desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules)
+to UI, timing and release delivery. Reserve capacity for mandatory outcomes
+before admitting a commit. A full UI queue cannot prevent the connection
+owner from retiring in-flight work. Pause dependent submissions when UI
+state is required. Bound the backlog of non-coalescible events and terminate
+explicitly if it cannot be preserved. Never let a later event cross an
+earlier configure, input or object-lifetime barrier.
+
 Switch NucleusLinuxHost and the shell frame loop together. Preserve one
 ordered stream for UI and render requests. Reject superseded submissions
 before encoding. Keep proxies and mutable protocol state on the connection
@@ -240,6 +249,11 @@ external images, lock/unlock, suspend/resume and compositor loss. Check
 pixels, event order, release timing and cleanup. Repeat under a flooding
 peer, blocked writes and repeated connection churn. Require progress for
 other reactor sources, bounded queues and no leaked rights or callbacks.
+
+Repeat the [desktop contention cases](render-benchmarking.md#desktop-responsiveness)
+that exercise the connection owner. Compare UI stalls, withheld frame
+callbacks on one surface and GPU releases on another. Verify that a
+connection restart cannot deliver a prior generation's events.
 
 **Gate.** Demonstrate the specific benefit recorded in Phase 1 with
 independent peers. Repeat Phase 1 with at least ten matched candidate pairs.

@@ -85,7 +85,7 @@ hierarchy exists.
   reaches the screen in the frame that commits it, one copy of the UI
   exists, and the framework compiles ahead of time. Nucleus owns its
   renderer, so animations and momentum scrolling run on the render executor
-  (Phase 4 of the
+  (Phase 5 of the
   [render concurrency plan](render-concurrency-and-presentation-pipeline-plan.md))
   and keep moving while React renders on the main actor.
 - **Starlight is NucleusUI's layout.** Two layout engines in one window would
@@ -227,8 +227,9 @@ whose commit made it.
 - **Animators.** `animate` and `animateSpring` open a NucleusUI animation
   transaction in which property changes animate, and `Animator` starts,
   pauses, and stops it. NucleusUI evaluates animations wherever it presents
-  them, on the render executor once Phase 4 of the render concurrency plan
-  lands.
+  them, on the render executor under Phase 5 of the render concurrency plan.
+  User and React callbacks stay on their UI owner. Deliver completion for
+  the presented revision once, even if React replaces the view meanwhile.
 
 Gate: on macOS and Linux x86_64, each recognizer recognizes its gesture from
 a mouse, a trackpad, and touch; a `gestureRecognizerShouldBegin` that returns

@@ -1,6 +1,6 @@
 # Linux application host plan
 
-Status: active.
+Status: active. Phases 1 and 2 are complete. Resume at Phase 3 in the [desktop execution order](README.md#linux-applications-and-desktop).
 
 ## Invariant
 
@@ -111,7 +111,12 @@ macOS translator's tests observe `mayBegin` arriving as that phase.
 
 ## Phase 3 — External images over DMA-BUF
 
-Status: deferred until Phase 2 is complete.
+Use the [render and presentation owners](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership)
+for the shell and standalone host. Keep the main thread responsible for
+scene callbacks. The connection reactor exclusively services the Wayland
+socket and the GPU owner imports and retires external images. Dispatch
+release notifications asynchronously to the producer's declared owner.
+Bound outstanding imports and release reservations per producer.
 
 `ExternalImageView` presents frames a producer renders outside NucleusUI as
 DMA-BUF imports with explicit synchronization, the Linux counterpart of the
@@ -122,4 +127,7 @@ point the producer may reuse it.
 Gate: a test producer's frames composite between sibling views and are
 released after the composition that sampled them, as the macOS external-image
 tests require, read back from the producing application's window through the
-compositor fixture.
+compositor fixture. Hold one producer's acquire point while animating a
+second window. Replace a surface with an import outstanding, then deliver
+the old completion. Verify the healthy window progresses and each release
+belongs to the correct generation, including on disconnect.

@@ -21,6 +21,11 @@ callback and touch reaching the scene through `receiveInput`, as on the other
 hosts (the frame order of the
 [runtime architecture](nucleus-runtime-architecture.md#presentation-clocks)).
 Keep the Android framework wrapper limited to lifecycle and platform handles.
+Use the [render ownership boundary](render-concurrency-and-presentation-pipeline-plan.md#phase-3--separate-rendering-gpu-submission-and-display-ownership).
+The render looper receives each target once. Send the target to the UI
+actor for scene callbacks and layout when needed. Already published motion
+advances without waiting for UI work. Do not start a second frame clock
+when the NitroUI host attaches.
 
 Gate: the signed smoke APK renders a deterministic NitroUI scene with text and
 images through Vulkan Graphite.
@@ -29,7 +34,10 @@ images through Vulkan Graphite.
 
 Prove background/foreground, surface loss and recreation, rotation, density change, IME, touch, keys, and host teardown. Cancel callbacks before destroying runtime or swapchain state.
 
-Gate: repeated lifecycle transitions produce no duplicate frame source, stale surface access, lost input, or leaked GPU object.
+Gate: repeated lifecycle transitions produce no duplicate frame source,
+stale surface access, lost input or leaked GPU object. Recreate the surface
+while work is queued, submitted and awaiting retirement. Reject old targets
+and accept old completion records only for their original retirement.
 
 ## Phase 3 — Qualify devices
 

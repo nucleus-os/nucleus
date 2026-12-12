@@ -67,6 +67,12 @@ user qualifies an Xbox controller and a DualSense on both hosts.
   Nucleus compositor already implements. On macOS the host detaches the
   cursor with `CGAssociateMouseAndMouseCursorPosition` and reads `NSEvent`'s
   deltas.
+- **Ordering.** Follow the [seat input rules](desktop-concurrency-plan.md#phase-4--bound-input-acquisition-without-splitting-seat-policy).
+  Publish the accumulated movement with a lock generation and sample
+  sequence as one consistent snapshot. Each reader keeps its own previous
+  sample. Reset its baseline on a new generation, including after focus
+  loss, revocation or source replacement. Cursor-plane position coalescing
+  cannot change relative-motion totals.
 - **Movement.** Pointer events gain `movementX` and `movementY`, and while
   the pointer is locked the window accumulates them into a total that any
   thread reads, so a frame listener takes one frame's movement as the
@@ -78,7 +84,9 @@ Gate: under the headless compositor, a locked window receives relative motion
 while the pointer stays in place, another thread reads the accumulated total,
 and focus loss releases the lock; the macOS translator's tests turn AppKit
 deltas into movement; a view with `Cursor.hidden` shows no cursor on both
-hosts.
+hosts. Replay high-rate motion across lock, revoke and relock with two
+readers at different polling rates. Compare both totals with the ordered
+event stream within each generation.
 
 ## Phase 3 — Reach input from JavaScript
 

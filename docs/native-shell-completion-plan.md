@@ -146,7 +146,11 @@ after changes to output handling, capture, lock or session ownership.
 | Idle and shutdown | After repeated open, dismiss and restart cycles, return to the measured idle wakeup and frame baseline. Close the session with requests in flight and verify resource recovery. |
 
 Run the [foreground delivery probe](render-benchmarking.md#wayland-session-delivery)
-during service churn. Require no extra missed presentation deadlines against
+during service churn. Repeat the [UI stall and contention cases](render-benchmarking.md#desktop-responsiveness)
+with a configured shell animation, a pending panel resize and a lock
+transition. Service replies must never enter the display or GPU owner.
+Check that revocation takes priority over stale panel and cursor state.
+Require no extra missed presentation deadlines against
 the matched baseline and no regression beyond measured input latency noise.
 Retain failure traces with sensitive fields removed. Qualify the optional
 [media surface](shell-media-surface-plan.md) separately after CEF is available.

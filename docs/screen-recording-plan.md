@@ -144,7 +144,17 @@ mediates applications and grants each one only the node it was given.
   session bus and installs `nucleus.portal` and `nucleus-portals.conf`, which
   xdg-desktop-portal selects for `XDG_CURRENT_DESKTOP=Nucleus`. Interfaces the
   shell does not implement fall to the GTK backend.
-- **Streams.** The compositor runs PipeWire's loop on its reactor and creates
+- **Ownership.** Keep portal authorization on its policy owner and stream
+  callbacks on one PipeWire owner. Apply the
+  [desktop channel limits](desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules)
+  to outstanding copies, bytes, rights and retained results. The GPU owner
+  reports copy completion and the display owner reports presentation.
+  Correlate by output generation and submission. Preserve the distinct
+  release points for a consumer, the GPU and the plane. A blocked consumer
+  can exhaust only its admitted slots. Record dropped frames and carry
+  damage forward. Recheck capture authority before delivery and discard
+  stale results on lock, revocation or output replacement.
+- **Streams.** The compositor's PipeWire owner services its loop and creates
   one video source node per capture session, on a typed control request only
   the current shell generation's private connection may make; the reply is the
   node id the portal hands to xdg-desktop-portal. Sources are an output, a
@@ -184,7 +194,10 @@ renegotiated, and the presentation times of frames the display showed; a
 restored session starts without a picker; closing the portal session removes
 the node and the consumer's next frame fails at once. On the RTX 4070 Ti,
 a 4K output streamed at 60 Hz from a 120 Hz display costs the compositor no
-CPU copy and less than a millisecond of GPU time per frame.
+CPU copy and less than a millisecond of GPU time per frame. Stop one reader,
+move the cursor and continue a second stream on another output. Verify
+bounded retention, cursor metadata order and recovery without stale frames
+under the [responsiveness protocol](render-benchmarking.md#desktop-responsiveness).
 
 ## Phase 5 — Share picker, sharing indicator, and capture exclusion
 

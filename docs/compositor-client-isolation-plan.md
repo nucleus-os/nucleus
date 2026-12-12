@@ -1,6 +1,6 @@
 # Compositor client isolation
 
-Status: active. Start after Phase 7 of the [Wayland server plan](swift-native-wayland-server-plan.md).
+Status: active. Start after Phase 2 of [desktop concurrency](desktop-concurrency-plan.md). Its Phase 3 follows this plan.
 
 ## Invariant
 
@@ -22,6 +22,12 @@ properties, selections, cursor images, child readiness and diagnostic sinks.
 Record which operations wait, which allocate from client sizes, and which
 already run elsewhere. Include metadata queries, parsing, flushes and close.
 Trace operation identity, sizes and timing without payloads or keystrokes.
+
+Extend the [desktop baseline](render-benchmarking.md#desktop-responsiveness)
+without resetting the original allowances. For each external owner apply
+the [channel contract](desktop-concurrency-plan.md#phase-2--establish-bounded-handoffs-and-executor-rules).
+Separate CPU parsing cost from time waiting for a file or peer. Register
+worker demand and result storage for the process-wide scheduling budget.
 
 Use the [delivery workload](render-benchmarking.md#wayland-session-delivery)
 on the qualified server. Add deterministic fixtures that withhold the first

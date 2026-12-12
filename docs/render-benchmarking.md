@@ -141,3 +141,104 @@ replaced 50 blocked peers including warmup. Median keyboard latency rose
 from 0.173 ms at idle to 0.601 ms under load. Compare each condition with
 its own distribution. Keep deadline counts separate from latency because
 the input interval changes where the next commit falls within the refresh.
+
+## Desktop responsiveness
+
+Use this procedure for [desktop concurrency](desktop-concurrency-plan.md)
+and the [render pipeline](render-concurrency-and-presentation-pipeline-plan.md).
+It defines qualification work. The existing Wayland measurements above
+remain the protocol and session references. Their key-to-client interval
+ends at event receipt. A separately submitted image cannot establish how
+long a key took to become visible.
+
+### Follow an input through a displayed frame
+
+Use an independent client that changes a known pixel pattern in response
+to a numbered input. Record the kernel sample, acquisition, policy delivery,
+client observation, responding commit, latch, revision publication,
+preparation, queue wait, recording, GPU submission and completion, atomic
+acceptance, page flip and client feedback. Give each observation the
+relevant surface, output, generation and sequence identities. Record
+coalesced samples, cancelled revisions, skipped targets, discarded feedback
+and unpresented commits separately. A later unrelated frame cannot close
+the sample. Count every offered input, including those with no response.
+
+For the cursor, correlate the authorized position with the actual cursor
+or combined flip and confirm the hotspot in the displayed image. Report
+kernel input to flip separately from input to light. Physical input-to-light
+claims require a calibrated external sensor or synchronized camera and
+a reported uncertainty. Neither a submitted atomic request nor a client
+timestamp establishes visible light. Keep capture instrumentation out of
+timing runs when it changes the path. Use matched pixel verification runs.
+
+Use the [platform time base](nucleus-runtime-architecture.md#presentation-clocks).
+Record calibration and error before comparing clock domains. Compute
+ready-to-run delay separately from execution time and wall-clock waiting.
+Trace owner, source, admission and wake times, queue occupancy and oldest
+age, service rounds, lock waits, worker utilization, retained storage and
+outstanding obligations. Avoid raw keys, text, credentials and file content.
+Record trace drops. Repeat incomplete traces before drawing conclusions.
+
+### Workloads and expected progress
+
+Run deterministic interleavings with virtual time and controlled fixture
+dependencies first. Run the shipped session through the normal interfaces
+of the [session tiers](nucleus-runtime-architecture.md#session-testing).
+Inject internal stalls only in fixtures. Use external clients, CPU load,
+ordinary session transitions and system traces in the installed product.
+
+| Controlled condition | Required observation |
+| --- | --- |
+| UI actor busy for 500 ms | A published spring and fling keep moving on configured surfaces. No user callback runs off its owner. Resume delivers each completion once. |
+| Compositor policy stalled | Previously authorized output work and kernel event processing progress. No invented focus, lock acknowledgement or new client commit appears. |
+| Recording stopped | Healthy input and protocol service continue. Display events and eligible cursor-plane moves progress. |
+| GPU completion held | No premature reuse or feedback. Control and unrelated ready devices progress. A dependent output preserves the last permitted image. |
+| One flip withheld | Other ready outputs keep their cadence. The stalled CRTC accumulates bounded state and resumes with current content. |
+| X reply and file jobs held | A native foreground client continues. Worker and retained-result caps hold through delayed delivery and cancellation. |
+| Protocol burst and churn | Rotate healthy connections while another floods, stops reading or withholds acknowledgements. Measure per-source service gaps. |
+| CPU workers saturated | Fill preparation and background queues independently. Show reserved service for control and input under the qualified CPU allocation. |
+| External CPU and GPU contention | Run a foreground workload on the same GPU and saturate the permitted CPUs. Record both client and compositor progress, scheduling delay, deadline loss, power and thermal state. |
+| Scene replacement | Publish thousands of revisions with one changed leaf, then full invalidations. Bound copied payload, live bytes, retirement backlog and presentation age. |
+| Lock or device loss | Interrupt each handoff, including after kernel acceptance. Drain old uses, reject stale generations and verify secure coverage before lock acknowledgement. |
+| Idle after saturation | Stop all producers, drain accepted work, return to the expected cache and descriptor baseline and measure idle wakeups. |
+
+Combine the highest-cost scene, peer pressure, cursor motion, capture and
+mixed refresh. Include direct scanout and composition on different outputs,
+both shared and separate render and display devices where available.
+Repeat each overload through recovery. Separate driver or hardware limits
+from runnable work delayed on an owner. Preserve the evidence for both.
+
+### Acceptance and reporting
+
+1. Fix the runtime, hardware, CPU allowance, display modes, render and
+   display devices, driver, workload, offered rate, warmup, measurement
+   duration, tracing policy and seeds. Record any scheduler hints and
+   active GPU performance lease. Use optimized builds without sanitizers
+   for timings. Run race, ownership and memory checks separately.
+2. Capture at least ten matched same-build pairs before a migration. Freeze
+   the one-sided 95th percentile allowance per metric using the protocol
+   rule above. Alternate run order for at least ten matched candidate pairs.
+   Keep the original baseline and the immediate predecessor for cumulative
+   drift. Investigate unstable results before accepting a budget.
+3. Report p50, p95, p99, maximum, sample count and misses per workload,
+   output and path. Use a dedicated long run with at least 100,000 samples
+   per reported population for p99.9. Label smaller populations insufficient
+   for that percentile. Never pool a slow output with a fast one. Record
+   raw observations, dropped work and censored waits alongside percentiles.
+4. For supported load require no additional deadline misses, no missed
+   eligible service rounds and median paired regressions within allowance
+   for p99 input delivery, input to corresponding presentation, actor
+   occupancy, prepared-frame age and foreground throughput. Use absolute
+   differences for zero baselines. Set explicit service and memory ceilings
+   before testing. Compare idle wakeups, power, CPU, peak bytes and
+   foreground frame times before accepting scheduler tuning.
+5. For forced stalls, declare the affected resources and allowed degradation
+   beforehand. Require exact lifetime and security behavior, bounded queues,
+   forward progress on independent work and recovery without replaying stale
+   state. Report actual deadline misses on constrained resources. Never
+   count an omitted frame as a successful deadline. Recheck normal load
+   after saturation and retain the failure schedule as a regression.
+
+Store raw measurements and build inputs as Collider artifacts. Link a
+summary with the scenario, comparison, limitations and decision from the
+owning phase. Hardware claims use the [seat record](compositor-followups.md).

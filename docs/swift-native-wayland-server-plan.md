@@ -1,6 +1,6 @@
 # Swift-native Wayland server plan
 
-Status: active. Phases 1 and 2 passed. Phase 3 is underway. [Compositor client isolation](compositor-client-isolation-plan.md) follows Phase 7.
+Status: active. Phases 1 and 2 passed. Phase 3 is underway. [Desktop concurrency](desktop-concurrency-plan.md) follows Phase 7.
 
 ## Invariant
 
@@ -261,6 +261,13 @@ in memory, signal the aggregate descriptor through eventfd for the next turn.
 Arm write interest only while blocked. Incomplete frames wait for input.
 Worker completions use the same wakeup path. Test a single write containing
 several turns of requests with no subsequent kernel read readiness.
+
+Keep transport and server object mutation on the compositor actor. Give
+each poll turn a finite service budget even when every client is readable.
+Record readiness, service start, runnable work left at yield and the reason
+a source waits. Distinguish a client blocked on acquire or storage from
+one waiting for CPU service. Preserve the same observations for the later
+[desktop baseline](render-benchmarking.md#desktop-responsiveness).
 
 ### Descriptor and error ownership
 
