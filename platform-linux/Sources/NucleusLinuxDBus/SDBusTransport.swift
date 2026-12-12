@@ -666,7 +666,9 @@ struct SDBusEventLoopOperations {
     }
 
     @discardableResult
-    package func process() throws(DBusError) -> Bool {
+    package func process(
+        unhandled: (@MainActor (borrowing SDBusMessage) -> Void)? = nil
+    ) throws(DBusError) -> Bool {
         if let injectedEventLoop {
             var handled = false
             while true {
@@ -700,7 +702,19 @@ struct SDBusEventLoopOperations {
         defer { unsafe sd_bus_unref(processingBus) }
         var handled = false
         while true {
-            let result = unsafe sd_bus_process(processingBus, nil)
+            var message: OpaquePointer?
+            let result =
+                if unhandled != nil {
+                    unsafe sd_bus_process(processingBus, &message)
+                } else {
+                    unsafe sd_bus_process(processingBus, nil)
+                }
+            // sd-bus transfers this reference to us. The reader borrows
+            // it only for this callback, before the next dispatch.
+            if let raw = unsafe message {
+                unhandled?(unsafe SDBusMessage(raw))
+                unsafe sd_bus_message_unref(raw)
+            }
             if result < 0 {
                 throw DBusError(errno: result, while: "processing D-Bus")
             }

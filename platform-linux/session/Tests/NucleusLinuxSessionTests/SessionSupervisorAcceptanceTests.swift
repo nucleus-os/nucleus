@@ -28,9 +28,10 @@ private final class SupervisorFixture {
         else {
             throw CocoaError(.fileNoSuchFile)
         }
+        // Leave space in sockaddr_un for the session's nested sockets
+        // under the runner's per-test temporary directory.
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(
-                "nucleus-session-acceptance-\(UUID().uuidString)")
+            .appendingPathComponent("session-\(UUID().uuidString)")
         for path in ["home", "state/config/nucleus"] {
             try FileManager.default.createDirectory(
                 at: directory.appendingPathComponent(path),
@@ -1033,6 +1034,7 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         try #require(fields.count == 2, "\(launched.stdout)")
         let unit = String(fields[0])
         let processID = try #require(pid_t(fields[1]))
+        try #require(processID > 0, "the sleeper must still be running: \(launched.stdout)")
         #expect(unit.hasPrefix("app-nucleus-org.nucleus.Test\\x2dSleeper@"))
         #expect(unit.hasSuffix(".service"))
         let membership = try String(contentsOfFile: "/proc/\(processID)/cgroup", encoding: .utf8)
@@ -1048,6 +1050,23 @@ private func processIsGone(_ processID: pid_t) -> Bool {
             if !ended { usleep(10_000) }
         }
         #expect(ended, "the session's end ended the application")
+    }
+
+    @Test func aLaunchWithUnopenableOutputFails() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        try #require(fixture.waitForFile("shell-ready"))
+        // A directory cannot be opened for append. The manager may
+        // collect this failed unit before the next property read.
+        let failed = try fixture.runCLI([
+            "msg", "launch", "--log", fixture.directory.path, "--", "true",
+        ])
+        #expect(failed.status != 0)
+        #expect(failed.stdout.isEmpty)
+        let ended = try fixture.runCLI(["msg", "launch", "true"])
+        #expect(ended.status == 0, "\(ended.stderr)")
     }
 
     @Test func aLaunchOfAMissingExecutableFails() throws {

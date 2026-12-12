@@ -135,8 +135,20 @@ package final class SystemdUserManager {
 
     /// Read and dispatch what the manager sent; whether anything arrived.
     @discardableResult
-    package func process() throws(DBusError) -> Bool {
-        try connection.process()
+    package func process(
+        jobRemoved:
+            @escaping @MainActor (_ path: String, _ unit: String, _ result: String) -> Void = {
+                _, _, _ in
+            }
+    ) throws(DBusError) -> Bool {
+        try connection.process { message in
+            guard message.path == Self.managerPath, message.interface == Self.managerInterface,
+                message.member == "JobRemoved", message.signature == "uoss",
+                message.readUInt32() != nil, let path = message.readObjectPath(),
+                let name = message.readString(), let result = message.readString()
+            else { return }
+            jobRemoved(path, name, result)
+        }
     }
 
     /// The unit `processDescriptor`, a pidfd, belongs to.
@@ -198,14 +210,6 @@ package final class SystemdUserManager {
         }
     }
 
-    /// Why the service last ended: `success`, `exit-code`, `signal`, and so
-    /// on.
-    package func result(of unit: Unit) throws(DBusError) -> String {
-        try property(of: unit, interface: "org.freedesktop.systemd1.Service", "Result") {
-            $0.readVariantString()
-        }
-    }
-
     /// How the service's main process ended.
     package func exit(of unit: Unit) throws(DBusError) -> ServiceExit {
         let interface = "org.freedesktop.systemd1.Service"
@@ -227,10 +231,10 @@ package final class SystemdUserManager {
             decode: { _ in () })
     }
 
-    /// Start `service`. The manager keeps no reference for this connection:
-    /// it cannot watch a peer on its private socket.
-    package func start(_ service: TransientService) throws(DBusError) -> Unit {
-        _ = try connection.call(
+    /// Return the start job path. The unit may already be collected
+    /// before a subsequent GetUnit call reaches the manager.
+    package func start(_ service: TransientService) throws(DBusError) -> String {
+        try connection.call(
             service: Self.service, path: Self.managerPath,
             interface: Self.managerInterface, member: "StartTransientUnit",
             encode: { writer in
@@ -296,16 +300,15 @@ package final class SystemdUserManager {
                 return writer.container(type: arrayType, signature: "(sa(sv))") { _ in 0 }
             },
             decode: { $0.readObjectPath() })
-        return try unit(named: service.name)
     }
 
-    /// Ask the manager to stop `unit`, replacing any job it has.
-    package func stop(_ unit: Unit) throws(DBusError) {
+    /// Ask the manager to stop the named unit, replacing any job it has.
+    package func stop(_ name: String) throws(DBusError) {
         _ = try connection.call(
             service: Self.service, path: Self.managerPath,
             interface: Self.managerInterface, member: "StopUnit",
             encode: {
-                $0.string(unit.name)
+                $0.string(name)
                 return $0.string("replace")
             },
             decode: { $0.readObjectPath() })

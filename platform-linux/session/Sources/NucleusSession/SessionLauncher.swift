@@ -45,7 +45,8 @@ enum SessionLauncher {
         // A session of this ID that failed before stays loaded until reset.
         try? manager.resetFailed(service.name)
         try manager.subscribe()
-        let unit = try manager.start(service)
+        _ = try manager.start(service)
+        let unit = try manager.unit(named: service.name)
 
         var stopping = false
         while true {
@@ -76,7 +77,7 @@ enum SessionLauncher {
                 while nucleus_session_consume_signal(signals) >= 0 {}
                 if !stopping {
                     stopping = true
-                    try manager.stop(unit)
+                    try manager.stop(unit.name)
                 }
             }
             try manager.process()

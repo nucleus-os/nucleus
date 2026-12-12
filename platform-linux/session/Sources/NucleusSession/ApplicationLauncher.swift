@@ -20,7 +20,9 @@ final class ApplicationLauncher {
     private static let startTimeoutNanoseconds: UInt64 = 30_000_000_000
 
     private struct PendingLaunch {
-        let unit: SystemdUserManager.Unit
+        let name: String
+        let job: String
+        var result: String?
         let deadlineNanoseconds: UInt64
         let completion: @MainActor (ControlResponse) -> Void
     }
@@ -29,7 +31,7 @@ final class ApplicationLauncher {
     private let sessionUnit: String
     private var pending: [PendingLaunch] = []
     /// Every unit this session started, which ``stopAll()`` stops.
-    private var launched: [SystemdUserManager.Unit] = []
+    private var launched: [String] = []
     /// The X11 display the compositor serves, which applications get as
     /// `DISPLAY`.
     var x11Display: Int32?
@@ -38,8 +40,8 @@ final class ApplicationLauncher {
     init(manager: SystemdUserManager, sessionUnit: String) throws {
         self.manager = manager
         self.sessionUnit = sessionUnit
-        // Unit changes wake the session, which then reads each pending
-        // launch's state.
+        // Subscribe before starting any job. A failed service can be
+        // collected before we get a chance to read its properties.
         try manager.subscribe()
     }
 
@@ -74,13 +76,16 @@ final class ApplicationLauncher {
     /// Read everything the manager sent; whether anything arrived.
     @discardableResult
     private func drain() -> Bool {
-        var read = false
         do {
-            while try manager.process() { read = true }
+            return try manager.process { [self] path, name, result in
+                if let index = pending.firstIndex(where: { $0.job == path && $0.name == name }) {
+                    pending[index].result = result
+                }
+            }
         } catch {
             NucleusLogger(subsystem: "session").warning("reading the user manager failed: \(error)")
         }
-        return read
+        return false
     }
 
     /// Settle launches that ran out of time.
@@ -99,9 +104,10 @@ final class ApplicationLauncher {
             let name =
                 request.appId.flatMap { $0.isEmpty ? nil : $0 }
                 ?? (first as NSString).lastPathComponent
-            let unit = try manager.start(
+            let unit = Self.unitName(application: name)
+            let job = try manager.start(
                 SystemdUserManager.TransientService(
-                    name: Self.unitName(application: name),
+                    name: unit,
                     description: name,
                     role: .application(partOf: sessionUnit),
                     slice: "app-graphical.slice",
@@ -113,7 +119,8 @@ final class ApplicationLauncher {
             launched.append(unit)
             pending.append(
                 PendingLaunch(
-                    unit: unit, deadlineNanoseconds: Self.now() + Self.startTimeoutNanoseconds,
+                    name: unit, job: job,
+                    deadlineNanoseconds: Self.now() + Self.startTimeoutNanoseconds,
                     completion: completion))
             settle()
         } catch let failure as LaunchFailure {
@@ -137,21 +144,17 @@ final class ApplicationLauncher {
     private func settle() {
         let now = Self.now()
         pending = pending.filter { launch in
-            let unit = launch.unit
+            let name = launch.name
             do {
-                if try manager.hasPendingJob(unit) {
+                guard let result = launch.result else {
                     guard now >= launch.deadlineNanoseconds else { return true }
-                    try? manager.stop(unit)
-                    throw LaunchFailure(.rejected, "\(unit.name) did not start in time")
+                    try? manager.stop(name)
+                    throw LaunchFailure(.rejected, "\(name) did not start in time")
                 }
-                if try manager.activeState(of: unit) == "failed" {
-                    let exit = try manager.exit(of: unit)
-                    let reason =
-                        exit.code == CLD_EXITED && exit.status == 203
-                        ? "its executable could not run"
-                        : "it ended with \(try manager.result(of: unit)), status \(exit.status)"
-                    throw LaunchFailure(.rejected, "\(unit.name) failed: \(reason)")
+                guard result == "done" else {
+                    throw LaunchFailure(.rejected, "\(name) start job ended with \(result)")
                 }
+                let unit = try manager.unit(named: name)
                 launch.completion(
                     .launched(
                         ControlLaunched(
@@ -160,12 +163,12 @@ final class ApplicationLauncher {
                 launch.completion(
                     .error(ControlFailure(code: failure.code, message: failure.message)))
             } catch let error as DBusError where error.unitIsGone {
-                launch.completion(.launched(ControlLaunched(unit: unit.name, processId: 0)))
+                launch.completion(.launched(ControlLaunched(unit: name, processId: 0)))
             } catch {
                 launch.completion(
                     .error(
                         ControlFailure(
-                            code: .rejected, message: "\(unit.name) could not be read: \(error)")))
+                            code: .rejected, message: "\(name) could not be read: \(error)")))
             }
             return false
         }

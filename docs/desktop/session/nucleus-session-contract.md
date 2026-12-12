@@ -10,6 +10,15 @@ This keeps singleton applications from redirecting a Nucleus launch request to
 an already-running parent-session instance before the process ever connects to
 Nucleus's Wayland socket.
 
+## Application launch result
+
+The supervisor subscribes to the user manager before starting an
+application. It matches `JobRemoved` by the exact start job path and
+unit name. Only a completed start with result `done` reports success.
+An application that already exited can return PID zero after that
+confirmation. A failed start remains a failure even if the manager
+has collected the unit before the supervisor can read its properties.
+
 ## Required Environment
 
 | Key | Owner | Contract |
