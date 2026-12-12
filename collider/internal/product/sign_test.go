@@ -3,6 +3,7 @@ package product
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -16,20 +17,24 @@ func TestAttachedProofsAreAwaitedUntilVisible(t *testing.T) {
 	ctx := context.Background()
 	calls := 0
 	appearing := func() error {
-		if calls++; calls < 3 {
+		calls++
+		switch calls {
+		case 1:
+			return fmt.Errorf("resolve product by digest: %w", ErrMissing)
+		case 2:
 			return ErrUnproven
 		}
 		return nil
 	}
-	if err := waitVisible(ctx, time.Second, time.Millisecond, ErrUnproven, appearing); err != nil || calls != 3 {
+	if err := waitForProof(ctx, time.Second, time.Millisecond, appearing); err != nil || calls != 3 {
 		t.Fatalf("got %v after %d lookups", err, calls)
 	}
 	rejected := errors.New("certificate identity mismatch")
 	calls = 0
-	if err := waitVisible(ctx, time.Second, time.Millisecond, ErrUnproven, func() error { calls++; return rejected }); !errors.Is(err, rejected) || calls != 1 {
+	if err := waitForProof(ctx, time.Second, time.Millisecond, func() error { calls++; return rejected }); !errors.Is(err, rejected) || calls != 1 {
 		t.Fatalf("a rejection was retried: %v after %d lookups", err, calls)
 	}
-	if err := waitVisible(ctx, 20*time.Millisecond, 5*time.Millisecond, ErrUnproven, func() error { return ErrUnproven }); !errors.Is(err, ErrUnproven) {
+	if err := waitForProof(ctx, 20*time.Millisecond, 5*time.Millisecond, func() error { return ErrUnproven }); !errors.Is(err, ErrUnproven) {
 		t.Fatalf("waited past the limit: %v", err)
 	}
 }

@@ -45,11 +45,11 @@ func AttachProof(ctx context.Context, repository *remote.Repository, bundle []by
 	}
 	for _, subject := range subjects {
 		var descriptor oci.Descriptor
-		err := waitVisible(ctx, limit, poll, errdef.ErrNotFound, func() error {
+		err := waitVisible(ctx, limit, poll, func() error {
 			var err error
 			descriptor, err = repository.Resolve(ctx, subject.String())
 			return err
-		})
+		}, errdef.ErrNotFound)
 		if err != nil {
 			return fmt.Errorf("resolve proof subject %s: %w", subject, err)
 		}

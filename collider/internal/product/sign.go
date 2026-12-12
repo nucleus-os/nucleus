@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,21 +155,27 @@ func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, 
 	return signer.visible(ctx, repository, name, subject)
 }
 
-// visible waits until the registry serves the attached proof to consumers.
-// GHCR lists referrers through a tag that it caches, a miss included, so a
-// job that looked for the proof before it was attached can leave the
-// registry answering that there is none for a while.
 // Proven reports whether subject carries a proof every consumer accepts.
 func (signer *Signer) Proven(ctx context.Context, repository *remote.Repository, subject digest.Digest) (bool, error) {
-	_, err := signer.verify.Resolve(ctx, repository, subject.String())
+	// A tag may already resolve while a digest lookup still misses.
+	err := waitVisible(ctx, signer.propagation, signer.poll, func() error {
+		_, err := signer.verify.Resolve(ctx, repository, subject.String())
+		return err
+	}, ErrMissing)
 	if errors.Is(err, ErrUnproven) {
 		return false, nil
 	}
 	return err == nil, err
 }
 
+// A registry can serve the subject while attaching a proof and miss it
+// again on the next lookup. Wait for both the digest and its verified proof.
+func waitForProof(ctx context.Context, limit, poll time.Duration, resolve func() error) error {
+	return waitVisible(ctx, limit, poll, resolve, ErrMissing, ErrUnproven)
+}
+
 func (signer *Signer) visible(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) error {
-	err := waitVisible(ctx, signer.propagation, signer.poll, ErrUnproven, func() error {
+	err := waitForProof(ctx, signer.propagation, signer.poll, func() error {
 		_, err := signer.verify.Resolve(ctx, repository, subject.String())
 		return err
 	})
@@ -181,11 +188,11 @@ func (signer *Signer) visible(ctx context.Context, repository *remote.Repository
 // waitVisible calls resolve until it succeeds, fails with anything but
 // pending, or limit passes, every poll. The registry can answer pending for
 // something it has accepted for a while after a write.
-func waitVisible(ctx context.Context, limit, poll time.Duration, pending error, resolve func() error) error {
+func waitVisible(ctx context.Context, limit, poll time.Duration, resolve func() error, pending ...error) error {
 	deadline := time.Now().Add(limit)
 	for {
 		err := resolve()
-		if err == nil || !errors.Is(err, pending) || !time.Now().Add(poll).Before(deadline) {
+		if err == nil || !slices.ContainsFunc(pending, func(target error) bool { return errors.Is(err, target) }) || !time.Now().Add(poll).Before(deadline) {
 			return err
 		}
 		select {
