@@ -507,6 +507,15 @@ Each `SHMBAND` record gives workload index in table order, pair index,
 candidate bit, bytes read, then nanoseconds for worker round trip,
 stage, draw through completion, total and process CPU.
 
+Repeat on `e768c0ce` with the final read-attempt limit. All 1,056
+readbacks matched again. Median paired savings were 4.78 ms for the
+caret, 3.92 ms for scrolling and 4.66 ms for disjoint rectangles. All
+360 sparse pairs favored repair. The changing full frame favored the
+candidate in 61 of 120 pairs with a median saving of 0.03 ms. The sign
+changed between runs, so keep full-frame performance as an open gate.
+The same directory holds `verification.tar.gz` (SHA-256
+`52bb9aa1f65a61713b9582364f017ed07c69aef4bd86a61a933552c64dd467ae`).
+
 ## Wayland session delivery
 
 Run the [external peer](../../integration-tests/session/Tests/NucleusSessionTests/WaylandDeliveryTests.swift)
