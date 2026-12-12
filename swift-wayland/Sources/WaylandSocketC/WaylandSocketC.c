@@ -1,3 +1,7 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <sys/file.h>
 #include "WaylandSocketC.h"
 #include <errno.h>
 #include <limits.h>
@@ -75,4 +79,24 @@ int wayland_socket_send(int socket, const uint8_t *bytes, size_t size,
     }
     ssize_t result = sendmsg(socket, &message, MSG_DONTWAIT | MSG_NOSIGNAL);
     return result < 0 ? -errno : (int)result;
+}
+
+// GNU socket declarations are unavailable in the Swift Glibc overlay.
+int wayland_socket_peer(int socket, WaylandPeer *peer) {
+    struct ucred credentials;
+    socklen_t length = sizeof(credentials);
+    if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &credentials, &length) < 0)
+        return -errno;
+    if (length != sizeof(credentials)) return -EINVAL;
+    *peer = (WaylandPeer){credentials.pid, credentials.uid, credentials.gid};
+    return 0;
+}
+
+int wayland_socket_accept(int listener) {
+    int fd = accept4(listener, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    return fd < 0 ? -errno : fd;
+}
+
+int wayland_socket_lock(int fd) {
+    return flock(fd, LOCK_EX | LOCK_NB);
 }

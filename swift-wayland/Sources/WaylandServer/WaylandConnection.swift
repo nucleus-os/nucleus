@@ -21,6 +21,7 @@ final class WaylandConnection: WaylandScheduler.Source {
     private var token: UInt64?
     private var socket: WaylandOwnedFileDescriptor?
     let accounts: WaylandAccounts
+    let credentials: WaylandCredentials
     let objects: WaylandObjectTable
     private var input = WaylandInputQueue()
     private var output = WaylandOutputQueue()
@@ -40,10 +41,12 @@ final class WaylandConnection: WaylandScheduler.Source {
         let accounts = WaylandAccounts(parent: display, limits: limits)
         guard accounts.reserve(.connections),
             accounts.reserve(.input, WireHeader.maximumSize * 2),
+            let credentials = WaylandCredentials(socket.rawValue),
             let id = WaylandClientID()
         else { return nil }
         rightsPerTurn = scheduler.rightsPerTurn
         self.accounts = accounts
+        self.credentials = credentials
         self.socket = consume socket
         self.scheduler = scheduler
         let deletion = Deletion()
