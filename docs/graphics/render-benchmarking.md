@@ -188,6 +188,53 @@ range from 0.5% to 1.7%. Short exchanges have more variable tails. Inspect
 the paired raw observations for descriptors and input even when the p99
 comparison passes.
 
+### Wayland backend dispatch comparison
+
+Keep protocol service separate from [pixel access](native-render-qualification.md#reading-a-complete-4k-image).
+Run one minimal Rust frontend with `wayland-server` 0.31.14 and
+`wayland-backend` 0.3.17 in release mode. Build once with the pure Rust
+backend and once with the system feature linking libwayland-server
+1.26.0. Verify the loaded library in each process. Run Rust, system,
+system, Rust on logical CPU 2. Use ten pairs per process, 256 warmups
+and 2,048 measured exchanges per side. Report the median of the 40
+trial means for dispatch, pointer emission when applicable and flush.
+
+Use the five non-pixel [request batches](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/Workload.swift).
+Check reply size, callback and deletion order, pointer timestamps and
+registry groups. Give each of 16 registries seven globals including
+`wl_fixes`. This yields 4,288 reply bytes, matching the Swift candidate.
+The original library reference sent 3,776 bytes. Match advertisements
+before comparing registry throughput at cutover.
+
+| Exchange | Pure Rust µs | Rust with system library µs |
+| --- | ---: | ---: |
+| Sync | 1.15 | 1.14 |
+| Region churn | 20.79 | 24.94 |
+| Input | 1.62 | 1.57 |
+| Descriptors | 2.05 | 2.19 |
+| Registries | 9.47 | 17.17 |
+
+Both runs use the same minimal handlers. They accept and close the
+received descriptor, count surface commits and send pointer events.
+Nucleus also performs storage validation, service budgeting and scene
+work. Use the results to select experiments within Nucleus. A backend
+ranking cannot predict compositor latency from these controls.
+
+On the integrated Swift candidate, keep the same five workloads and
+run the standard three iterations. Storing the binding directly in each
+slot raised region batches per second from 18,509 to 18,916 at the cost
+of wider vacant slots. Moving it into the identity reached 19,159 but
+made owners holding handles depend on explicit cycle breaking. Discard
+both variants. Revisit binding storage when a profile isolates a larger
+cost while preserving independent handle and owner lifetimes.
+
+The local archive under `.nucleus/wayland-reference/access-1` retains
+the Rust source, lockfile, temporary offline Collider command and trial
+summaries in `controls.tar.gz`. The `baseline`, `inline` and `compact`
+directories retain the Swift input manifests, executables and samples.
+These sequential diagnostics exclude the pixel workloads and do not
+qualify the desktop.
+
 ### Full-image SHM reference
 
 After the original seven workloads, run the same socket peer and CPU endpoint

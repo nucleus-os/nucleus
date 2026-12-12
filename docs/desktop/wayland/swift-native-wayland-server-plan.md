@@ -413,6 +413,16 @@ fresh attachments added about 8 ms from composition start to readiness
 even with capture after presentation. Keep the full-upload control when
 measuring sparse work.
 
+The [SHM access comparison](../../graphics/native-render-qualification.md#isolating-snapshot-access-in-a-live-session)
+isolates the source read while preserving the owned image. Keep ordinary
+unsealed clients in the acceptance workload. Evaluate persistent mappings
+outside the compositor with the existing worker order and snapshot limits.
+Include descriptor handoff, pool growth, cancellation and recovery from a
+truncation during a copy. A partial destination must lose its repair history.
+Do not recycle it or release the source until the writer has stopped.
+Count worker CPU and memory, then compare actual flips and loaded input
+against positional I/O before choosing the storage implementation.
+
 **4. Qualify sparse updates separately.** Complete on the candidate.
 [Row repair](swift-wayland-architecture.md#shm-snapshot-ownership) uses
 the last successful contents of an idle slot. [Storage tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmDamageTests.swift)

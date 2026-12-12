@@ -365,9 +365,82 @@ the probe executable, manifest, placement CSVs and isolated controls.
 | results.tar | `772856a0d5c188af201c5259be47a8ddbf78b41c1bc7b233f4e87fd5423ca53e` |
 | controls.tar.gz | `9770b151a9bd1d8536a3436440f1d5d9e18d07e8a806661d2dd7a96db3ad26fe` |
 
+### Isolating snapshot access in a live session
+
+Use a fixed-size memfd with `F_SEAL_SHRINK` on both sides of this
+experiment. Set the seal before sending the pool. On the mapped side
+require the seal before checking extent, a tight full image at offset
+zero and no partial repair. Map the file once on the worker and copy
+into the existing owned snapshot. Keep the ordered worker handoff,
+capture writes, GPU upload and target selection unchanged. Remove
+the test-only reader after measurement. Ordinary clients can supply
+unsealed files and shrink them while a read is in progress.
+
+Set `NUCLEUS_TEST_DRM_RENDER_NODE` explicitly to the RTX 4090 render
+node. Run `collider test 'session-kms.*' --filter WaylandFrameTimingTests`
+with the same arm and snapshot probes as the
+[full-image comparison](#full-image-delivery-on-the-rtx-4090). Verify
+fresh execution, GPU selection and PRIME in the logs. Match one
+snapshot in the send-to-presentation interval and one arm for the
+selected target per cycle. Measure submission to completion on the
+actor. Each row is one 500-cycle session in run order. Latencies give
+median and nearest-rank p99 in ms.
+
+| Read | Snapshot | Presentation | Within one refresh | Misses |
+| --- | ---: | ---: | ---: | ---: |
+| Mapped | 2.08 / 3.89 | 17.79 / 33.14 | 196 | 2 |
+| Positional | 4.16 / 4.91 | 30.17 / 34.25 | 8 | 0 |
+
+The preceding target cutoff fell during the snapshot in 151 mapped
+and 470 positional cycles. Median completion to arming was 0.06 ms
+on both sides. The median selection lead moved from 11.48 to 10.13 ms
+between sessions. The clock covers the slowest of the last 64 frames
+plus a margin, subject to the refresh cap. Keep the lead and actual
+flip in the comparison. Snapshot duration alone cannot predict which
+refresh a commit reaches.
+
+Remove timing probes and run `WaylandDeliveryTests/fullImage` with the
+same sealed fixture. Use two control runs around two mapped repetitions.
+Verify the renderer in each session log. Each row covers 500 cycles
+per size. Misses count flips late relative to the selected target.
+Count presentation within one refresh from send independently.
+
+| RTX 4090 read | 800 × 600 presentation ms | 4K presentation ms | 4K capture ms | 4K within one refresh | 4K misses |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Positional | 17.62 / 18.79 | 29.85 / 34.70 | 13.44 / 16.47 | 5 | 2 |
+| Mapped | 17.46 / 18.78 | 12.87 / 28.47 | 14.00 / 16.07 | 447 | 2 |
+| Mapped | 17.46 / 18.68 | 13.10 / 28.57 | 13.64 / 16.15 | 443 | 1 |
+| Positional | 17.52 / 18.64 | 29.50 / 34.16 | 13.88 / 16.62 | 0 | 1 |
+
+The mapped reader reached presentation within one refresh in 890 of
+1,000 cycles and the positional reader in 5. Each recorded three late
+flips at 4K and none at 800 × 600. The sealed fixture establishes that
+source access can change the selected refresh. The earlier library
+reference used an unsealed file in separate sessions. Repeat the
+comparison with the unchanged client before claiming parity.
+
+The independent RTX 4070 Ti series used Collider's default boot GPU.
+Niri and the physical monitor remained on the RTX 4090. No 4K commit
+reached presentation within one refresh. Median presentation took
+30.10 ms with positional reads and 30.05 and 30.31 ms with mapped
+copies. The corresponding miss counts were 3, 6 and 3. Keep this GPU
+separate. Faster source access alone did not recover an earlier flip.
+
+The local archive `.nucleus/wayland-reference/access-1/sessions.tar.gz`
+(SHA-256 `867d6289c60aeef26dcc808e51ef1ab9fb3922a3cec33e4495571c09db9c559e`)
+retains the two timing fixtures, seven Collider run records and all
+16 session logs. Omit the clock and pool probes for the delivery runs.
+
 ### Decisions and evidence
 
-Keep the safe worker snapshot. For sparse updates, measure whether
+Keep the safe worker snapshot. The
+[Smithay SHM callback](https://docs.rs/smithay/0.7.0/smithay/wayland/shm/fn.with_buffer_contents.html)
+lets its GLES renderer upload borrowed bytes during access. Nucleus
+coalesces uploads until recording and can release the client buffer
+earlier. A borrowed pointer cannot survive that interval. Compare
+isolated copies with the unsealed workload before changing ownership.
+
+For sparse updates, measure whether
 the renderer can stage only damage since the **last accepted texture
 generation**. CPU snapshot repair can refer to a different generation.
 Union changes across coalesced commits and failed submissions. Fall
