@@ -174,8 +174,8 @@ package enum FrameCopyEvent {
         withExtendedLifetime(self) {
             // Graphite bounds the borrowed span to the last visible byte.
             let rows = unsafe readback.rows()
-            guard rows.size() > 0 else { return false }
-            return unsafe body(Span(_unsafeStart: rows.__dataUnsafe(), count: rows.size()))
+            let pixels = unsafe Span<UInt8>(_unsafeStart: rows.__dataUnsafe(), count: rows.size())
+            return !pixels.isEmpty && body(pixels)
         }
     }
 
