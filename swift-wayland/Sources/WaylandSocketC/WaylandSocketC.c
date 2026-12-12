@@ -83,6 +83,14 @@ int wayland_socket_send(int socket, const uint8_t *bytes, size_t size,
 
 // GNU socket declarations are unavailable in the Swift Glibc overlay.
 int wayland_socket_peer(int socket, WaylandPeer *peer) {
+    struct sockaddr_storage address;
+    socklen_t address_length = sizeof(address);
+    int type;
+    socklen_t type_length = sizeof(type);
+    if (getpeername(socket, (struct sockaddr *)&address, &address_length) < 0 ||
+        getsockopt(socket, SOL_SOCKET, SO_TYPE, &type, &type_length) < 0)
+        return -errno;
+    if (address.ss_family != AF_UNIX || type != SOCK_STREAM) return -EINVAL;
     struct ucred credentials;
     socklen_t length = sizeof(credentials);
     if (getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &credentials, &length) < 0)

@@ -30,8 +30,10 @@ final class WaylandServerConnection: WaylandScheduler.Source {
     private(set) var end: End?
     private(set) var wantsWrite = false
     private var active = false
+    private let descriptors: WaylandDescriptorBudget
     private let rightsPerTurn: Int
     private var outputReservation = 0
+    private static var terminalBytes: Int { 256 }
     var descriptor: Int32 { socket?.rawValue ?? -1 }
     var client: WaylandClientID { objects.client }
 
@@ -43,9 +45,11 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         let accounts = WaylandAccounts(parent: display, limits: limits)
         guard accounts.reserve(.connections),
             accounts.reserve(.input, WireHeader.maximumSize * 2),
+            accounts.reserve(.terminalBytes, Self.terminalBytes),
             let credentials = WaylandCredentials(socket.rawValue),
             let id = WaylandClientID()
         else { return nil }
+        descriptors = scheduler.descriptors
         rightsPerTurn = scheduler.rightsPerTurn
         self.accounts = accounts
         self.credentials = credentials
@@ -110,11 +114,20 @@ final class WaylandServerConnection: WaylandScheduler.Source {
     func fail(_ reason: End, object: UInt32 = 1, code: UInt32? = nil, message: String = "") {
         guard end == nil else { return }
         end = reason
-        if let code {
-            try? enqueue(
+        // The terminal frame has its own bounded reserve even if ordinary
+        // event credit ran out. Never overwrite a partially written frame.
+        if let code = code ?? (reason == .capacity ? 2 : nil) {
+            let text = reason == .capacity ? "Resource limit reached" : message
+            if let frame = try? WireCodec.encode(
                 sender: 1, opcode: 0,
                 signature: [.object(nullable: false), .uint, .string(nullable: false)],
-                values: [.object(object), .uint(code), .string(message)], rights: WaylandRights())
+                values: [.object(object), .uint(code), .string(text)],
+                byteCredit: Self.terminalBytes, descriptorCredit: 0)
+            {
+                output.reserve(output.byteCount + frame.bytes.count)
+                try? output.append(
+                    frame, rights: WaylandRights(), byteCredit: Self.terminalBytes, rightCredit: 0)
+            }
         }
         wake()
     }
@@ -173,10 +186,11 @@ final class WaylandServerConnection: WaylandScheduler.Source {
             let previous = input.rightCount
             let result = input.read(
                 descriptor, limit: turn.readBytes,
-                credit: min(turn.rights, accounts.credit(.rights), WaylandSocket.maximumRights))
+                credit: descriptors.credit(upTo: min(turn.rights, accounts.credit(.rights))))
             switch result {
             case .progress(let bytes):
                 let acquired = input.rightCount - previous
+                descriptors.acquired(acquired)
                 guard accounts.reserve(.rights, acquired) else { fail(.capacity); return }
                 turn.readBytes -= bytes
                 turn.rights -= acquired
@@ -230,9 +244,11 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         if end != nil {
             if output.byteCount > 0 {
                 let fd = descriptor
+                let before = output.rightCount
                 _ = output.write(limit: 16384) { bytes, rights in
                     WaylandSocket.send(fd, bytes: bytes, rights: rights)
                 }
+                accounts.release(.rights, before - output.rightCount)
             }
             return .closed
         }
@@ -254,6 +270,7 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         accounts.release(.output, outputReservation)
         outputReservation = 0
         accounts.release(.input, WireHeader.maximumSize * 2)
+        accounts.release(.terminalBytes, Self.terminalBytes)
         if let scheduler {
             scheduler.retire(objects, accounts: accounts)
         } else {

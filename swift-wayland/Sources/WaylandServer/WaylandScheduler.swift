@@ -61,6 +61,7 @@ final class WaylandScheduler {
         }
     }
 
+    let descriptors: WaylandDescriptorBudget
     private let poller: WaylandPoller
     private let limits: Limits
     var rightsPerTurn: Int { limits.rights }
@@ -73,12 +74,15 @@ final class WaylandScheduler {
     var observe: ((Observation) -> Void)?
     var descriptor: Int32 { poller.descriptor }
 
-    init?(limits: Limits = Limits()) {
+    init?(
+        limits: Limits = Limits(), descriptors: WaylandDescriptorBudget = WaylandDescriptorBudget()
+    ) {
         guard limits.requests > 0, limits.readBytes > 0, limits.writeBytes > 0,
             (1...WaylandSocket.maximumRights).contains(limits.rights), limits.accepts > 0,
             limits.operations > 0, limits.turn > .zero, limits.round > .zero,
             let poller = WaylandPoller()
         else { return nil }
+        self.descriptors = descriptors
         self.poller = poller
         self.limits = limits
     }
@@ -162,6 +166,7 @@ final class WaylandScheduler {
             entry.writable = entry.writable || event.writable
             enqueue(event.token, entry)
         }
+        if !queue.isEmpty { descriptors.refresh() }
         var accepts = limits.accepts
         generation &+= 1
         let count = queue.count

@@ -8,7 +8,11 @@ struct WaylandCredentials: Equatable {
 
     init?(_ socket: Int32) {
         var peer = WaylandPeer()
-        guard unsafe wayland_socket_peer(socket, &peer) == 0 else { return nil }
+        let flags = fcntl(socket, F_GETFL)
+        guard flags >= 0, fcntl(socket, F_SETFD, FD_CLOEXEC) == 0,
+            fcntl(socket, F_SETFL, flags | O_NONBLOCK) == 0,
+            unsafe wayland_socket_peer(socket, &peer) == 0
+        else { return nil }
         pid = peer.pid
         uid = peer.uid
         gid = peer.gid
@@ -202,7 +206,12 @@ final class WaylandListener: WaylandScheduler.Source {
             switch result {
             case 0...:
                 turn.accepts -= 1
-                admit(WaylandOwnedFileDescriptor(result))
+                let socket = WaylandOwnedFileDescriptor(result)
+                guard let scheduler else { return .closed }
+                // The accepted socket is already counted by the kernel.
+                scheduler.descriptors.refresh()
+                guard scheduler.descriptors.credit(upTo: 1) > 0 else { continue }
+                admit(socket)
                 if token == nil { return .closed }
             case -EINTR, -ECONNABORTED: continue
             case -EAGAIN: return .input

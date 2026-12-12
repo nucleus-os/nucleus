@@ -3,7 +3,8 @@
 @MainActor
 final class WaylandAccounts {
     enum Item: CaseIterable {
-        case connections, input, output, rights, listeners, registries, advertisements
+        case connections, input, output, terminalBytes, rights, listeners, registries,
+            advertisements
         case callbacks, pools, snapshots, operations
         case configures, fragments, feedback, commits, transfers, payloadBytes
 
@@ -11,6 +12,7 @@ final class WaylandAccounts {
             switch self {
             case .connections: (1, 256)
             case .input, .output: (32768, 4 << 20)
+            case .terminalBytes: (256, 65536)
             case .rights: (64, 512)
             case .listeners: (8, 64)
             case .registries: (64, 1024)

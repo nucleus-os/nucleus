@@ -486,7 +486,10 @@ extension WaylandResourceOwnershipTests {
         try healthy.send(messages(1))
         try scheduler.dispatch()
         #expect(peer.connection.end == .capacity)
-        #expect(peer.receive().isEmpty)
+        let terminal = try frame(
+            1, 0, [.object(nullable: false), .uint, .string(nullable: false)],
+            [.object(1), .uint(2), .string("Resource limit reached")])
+        #expect(peer.receive() == terminal)
         #expect(display.used[.configures] == 0)
         #expect(healthy.handler.received == [0])
         #expect(display.peak[.configures] == 3)
@@ -548,5 +551,58 @@ extension WaylandResourceOwnershipTests {
         second = nil
         #expect(aggregate.credit(item) == 5)
         #expect(aggregate.peak[item] == 5)
+    }
+}
+
+extension WaylandResourceOwnershipTests {
+    @Test func processPressureRefusesRightsButPreservesPlainRequests() throws {
+        let descriptors = WaylandDescriptorBudget(reserve: 256) {
+            WaylandDescriptorBudget.Sample(soft: 512, open: 256)
+        }
+        var limits = WaylandScheduler.Limits()
+        limits.turn = .seconds(1)
+        limits.round = .seconds(2)
+        let scheduler = try #require(WaylandScheduler(limits: limits, descriptors: descriptors))
+        let accounts = WaylandAccounts()
+        let sender = try Client(scheduler, display: accounts)
+        let healthy = try Client(scheduler, display: accounts)
+        let request = try WireCodec.encode(
+            sender: 1, opcode: 1, signature: [.descriptor],
+            values: [.descriptor(0)], byteCredit: 8, descriptorCredit: 1)
+        var witness: [Int32] = [-1, -1]
+        try #require(unsafe socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &witness) == 0)
+        defer { _ = close(witness[0]) }
+        do {
+            var rights = WaylandRights()
+            rights.append(WaylandOwnedFileDescriptor(witness[1]))
+            let sent = WaylandSocket.send(
+                sender.peer.rawValue, bytes: request.bytes[...], rights: rights)
+            try #require(sent == .progress(8))
+        }
+        try healthy.send(messages(1))
+        try scheduler.dispatch()
+        #expect(sender.connection.end == .transport(EMSGSIZE))
+        #expect(healthy.handler.received == [0])
+        var byte: UInt8 = 0
+        #expect(unsafe recv(witness[0], &byte, 1, Int32(MSG_DONTWAIT)) == 0)
+        #expect(accounts.used[.rights, default: 0] == 0)
+    }
+
+    @Test func descriptorCreditFollowsProcessUseIncludingNonWaylandOwners() {
+        let actual = WaylandDescriptorBudget()
+        actual.refresh()
+        #expect(actual.peak > 0)
+        var usage = 253
+        let budget = WaylandDescriptorBudget(reserve: 256) {
+            WaylandDescriptorBudget.Sample(soft: 512, open: usage)
+        }
+        budget.refresh()
+        #expect(budget.credit(upTo: 64) == 3)
+        usage = 257
+        budget.refresh()
+        #expect(budget.credit(upTo: 64) == 0)
+        usage = 220
+        #expect(budget.credit(upTo: 64) == 36)
+        #expect(budget.peak == 257)
     }
 }
