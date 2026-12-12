@@ -1069,6 +1069,22 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         #expect(ended.status == 0, "\(ended.stderr)")
     }
 
+    @Test func aLaunchWithAMissingInterpreterFails() throws {
+        let fixture = try SupervisorFixture()
+        defer { fixture.remove() }
+        let process = try fixture.launch()
+        defer { stop(process) }
+        try #require(fixture.waitForFile("shell-ready"))
+
+        // The executable passes path lookup. Only execve discovers the missing interpreter.
+        let script = fixture.path("broken-script")
+        try "#!/no-such-nucleus-interpreter\n".write(to: script, atomically: false, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        let failed = try fixture.runCLI(["msg", "launch", script.path])
+        #expect(failed.status != 0)
+        #expect(failed.stdout.isEmpty)
+    }
+
     @Test func aLaunchOfAMissingExecutableFails() throws {
         let fixture = try SupervisorFixture()
         defer { fixture.remove() }
