@@ -194,6 +194,7 @@ type planner struct {
 	baseline role.Baseline
 	host     string
 	work     string
+	leave    func()
 	tasks    map[string]task.Task
 	order    []string
 	named    map[string]bool
@@ -253,7 +254,11 @@ type RunStore interface {
 
 // Close removes the session's local outputs.
 func (session Session) Close() error {
-	return os.RemoveAll(session.planner.work)
+	err := os.RemoveAll(session.planner.work)
+	if session.planner.leave != nil {
+		session.planner.leave()
+	}
+	return err
 }
 
 // Results reports every selected task in dependency order, including fetch
@@ -284,14 +289,12 @@ func Run(ctx context.Context, options Options, catalog []task.Task, patterns []s
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Join(options.Workspace, ".nucleus"), 0700); err != nil {
-		return nil, err
-	}
-	work, err := os.MkdirTemp(filepath.Join(options.Workspace, ".nucleus"), "plan-*")
+	work, leave, err := claimWork(options.Workspace)
 	if err != nil {
 		return nil, err
 	}
 	p := newPlanner(options, host, baseline, work)
+	p.leave = leave
 	if os.Getenv("GITHUB_ACTIONS") != "true" {
 		p.producing = func(ctx context.Context) (cirun.Run, bool) {
 			return producingRevision(ctx, options.Workspace)

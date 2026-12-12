@@ -224,7 +224,12 @@ and the Wayland generator), extracted product trees in `.nucleus/trees` at
 paths fixed by their digests, so incremental builds that read them stay
 valid, run records in `.nucleus/runs`, and under `.nucleus/identity` the
 key and canonical inputs each declared task was last satisfied under, which
-is what a later miss is explained against. Build trees are never inputs: a
+is what a later miss is explained against. A resolution stages inputs and
+runs actions in `.nucleus/work/0`, which it empties when it claims it and
+removes when it ends. A compiler writes the paths it was given into its
+output, so one directory is what lets a clean build write the bytes the
+last one wrote; a resolution that overlaps another in the checkout takes
+the next numbered directory instead. Build trees are never inputs: a
 task's key decides whether it is current, and deleting them only costs time.
 
 ## Execution
