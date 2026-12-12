@@ -265,7 +265,10 @@ extension WaylandResourceOwnershipTests {
 
 extension WaylandResourceOwnershipTests {
     @Test func disconnectDuringShmCaptureRetiresAfterWriteWhilePeerPresents() throws {
-        let scheduler = try #require(WaylandScheduler())
+        // Force the callback and delete_id into separate scheduler turns.
+        var limits = WaylandScheduler.Limits()
+        limits.writeBytes = 12
+        let scheduler = try #require(WaylandScheduler(limits: limits))
         let workers = try #require(scheduler.shmWorkers())
         let display = WaylandAccounts()
         let slow = try Client(scheduler, display: display)
@@ -306,15 +309,17 @@ extension WaylandResourceOwnershipTests {
         }
         try #require(shutdown(slow.peer.rawValue, Int32(SHUT_RDWR)) == 0)
         try healthy.send(submit(2, callback: 3))
+        let expected = try answer(2, callback: 3)
+        var received: [UInt8] = []
         let deadline = ContinuousClock.now + .seconds(3)
-        while (slow.connection.end == nil || other.presented.isEmpty)
+        while (slow.connection.end == nil || received.count < expected.count)
             && ContinuousClock.now < deadline
         {
             try scheduler.dispatch()
+            received += healthy.receive()
         }
-        let expected = try answer(2, callback: 3)
         #expect(other.presented == [2])
-        #expect(healthy.receive() == expected)
+        #expect(received == expected)
         #expect(retired == 1)
         #expect(display.used[.operations] == 1)
         #expect(display.used[.snapshots] == 4)
