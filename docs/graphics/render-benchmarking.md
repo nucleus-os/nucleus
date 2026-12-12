@@ -18,6 +18,10 @@ the [competitive benchmarking plan](../desktop/desktop-competitive-benchmarking-
 A same-build regression allowance establishes repeatability for one stack.
 It cannot establish a lead over another desktop.
 
+Use [native render qualification](native-render-qualification.md) to
+separate changes in graph structure from changes in GPU encoding.
+Include the cost of sharing resources with Skia in both comparisons.
+
 ## Application and shell traces
 
 Extend the [input correlation procedure](#follow-an-input-through-a-displayed-frame)

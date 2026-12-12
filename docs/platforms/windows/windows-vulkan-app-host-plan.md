@@ -42,7 +42,7 @@ artifact, and they are not used.
 
 - **Vulkan, not Direct3D 12.** Windows is a new platform host on the existing
   Vulkan backend, not a new GPU backend.
-- **Hard requirements.** The device must support Vulkan 1.3 with dynamic
+- **Hard requirements.** Use the shared Vulkan 1.4 floor with dynamic
   rendering, synchronization2, timeline semaphores,
   `VK_KHR_win32_surface`, `VK_KHR_external_memory_win32`, and
   `VK_KHR_external_semaphore_win32`. Device creation fails without them.
@@ -116,6 +116,12 @@ CI; and on the dual-boot installation the same task is fetched unchanged when
 its toolchains match the role, and builds under a local key when they do not.
 
 ## Phase 2 — Build Skia for Windows
+
+Enable the shared Swift Vulkan binding on this target. Generate protected
+Win32 declarations from the same registry and import the matching platform
+header only on Windows. Run [binding qualification](../../graphics/swift-vulkan-qualification.md)
+against the Windows ABI and loader before using the offscreen backend.
+Keep surface and handle transfer policy with the Win32 adapter.
 
 `skia.prebuilt.windows-x86_64` builds Skia for `target_os="win"` with
 `clang-cl` and the MSVC toolset, from the same pinned checkout and the same

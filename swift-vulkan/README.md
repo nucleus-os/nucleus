@@ -15,13 +15,21 @@ generated from the Khronos registry (`vk.xml`).
   the package builds with no system Vulkan SDK. Only the loader (`libvulkan`) is
   linked. Android / Wayland surface extensions are behind platform guards.
 
-Root-manifest targets depend directly on `Vulkan` and import it normally.
+Declare direct imports of `Vulkan` and `VulkanC` in the
+[Collider catalog](../collider/internal/modules/nucleus.go) for each
+consuming target. The [binding plan](../docs/graphics/swift-vulkan-bindings-plan.md)
+owns the migration to scoped structures and typed command calls.
 
 ## Regenerating the bindings
 
-The generated `Sources/Vulkan/Vulkan.swift` is committed. After bumping
-the vendored headers (`Sources/VulkanC/vulkan` + `third-party/vk.xml`):
+The generated `Sources/Vulkan/Vulkan.swift` is committed. Update the
+vendored headers, `third-party/vk.xml` and `third-party/VULKAN_HEADERS_VERSION`
+together. Regenerate on the macOS build role.
 
 ```sh
 collider generate vulkan
 ```
+
+Follow [binding qualification](../docs/graphics/swift-vulkan-qualification.md)
+for generation, target ABI and runtime checks. Keep renderer device
+requirements and submission policy in the consuming adapter.

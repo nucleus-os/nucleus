@@ -118,7 +118,11 @@ storage only across proven disjoint uses, including in-flight submissions.
 Keep external producer waits, copy completion, presentation and consumer
 release distinct. Preserve the single completion authority on cancellation,
 allocation failure, device loss and revocation. Never wait for an application
-callback during recording. Keep Graphite behind this boundary.
+callback during recording. Keep Graphite and native encoders behind
+this boundary. Hand the same graph to [native execution Phase 2](native-render-execution-plan.md#phase-2--give-nucleus-control-of-execution)
+for device binding. Keep physical barriers, shader bindings and transient
+allocation out of the pure graph. Require every backend to preserve a
+trace from an encoded pass to its source operations and outstanding uses.
 
 **Gate.** Exercise direct scanout, overlay appearing and disappearing,
 composed and direct capture, HDR conversion, mixed refresh, teardown and

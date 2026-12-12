@@ -87,7 +87,9 @@ verification below.
    [module dependency enforcement](architecture/module-dependency-plan.md), then
    Collider Phases 5–7. Establish ownership and direct import rules, move
    each domain with its consumers and review the SDK. Phases 4 and 5 define
-   the visual and presentation contracts used below. Phase 9 completes
+   the visual and presentation contracts used below. With Phase 6
+   complete [Swift Vulkan bindings](graphics/swift-vulkan-bindings-plan.md)
+   Phases 1 and 2 before moving the binding. Phase 9 completes
    [product boundary](engine/nucleus-engine-product-boundary-plan.md) Phases 1–3
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md) before the Phase 10 SDK audit.
    Phase 11 lands with frameworks Phase 6 in the SDK sequence below.
@@ -100,17 +102,27 @@ verification below.
 5. Complete desktop concurrency Phase 3. Establish service classes, CPU
    budgets and the overload policy.
 6. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
-   Establish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces).
+   Establish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces)
+   and complete [native render execution](graphics/native-render-execution-plan.md)
+   Phase 1 with render Phase 1.
    With render Phase 2 complete Phase 1 of both [incremental scene rendering](graphics/incremental-scene-rendering-plan.md)
    and [visual primitives and materials](graphics/visual-primitives-and-materials-plan.md).
-   Publish immutable revisions and separate the scene, GPU and display owners.
+   After publishing immutable revisions, complete Swift Vulkan Phases 3
+   and 4 on the existing executor. Then separate the scene, GPU and
+   display owners in render Phase 3.
 7. Complete desktop concurrency Phases 4 and 5. Bound input acquisition
    and qualify the cursor plane independently of frame recording.
-8. Complete render concurrency Phases 4 through 7. In Phase 4 complete
-   incremental rendering Phases 2 and 3, then visual primitives Phase 2.
-   Evaluate presentation relationships per target in Phase 5. In Phase 6
-   finish incremental rendering Phase 4, then visual primitives Phase 3.
-   Qualify delegated continuous interaction and late sampling in Phase 7.
+8. Complete render concurrency Phases 4 through 7 in order.
+   - Open Phase 4 with Swift Vulkan Phase 5 on the cross-device copy.
+     Complete incremental rendering Phases 2 and 3, native render execution
+     Phase 2 and visual primitives Phase 2. Qualify draw encoding in
+     Swift Vulkan Phase 6, then run the native compositor experiment
+     in native execution Phase 3.
+   - Evaluate presentation relationships per target in Phase 5.
+   - In Phase 6 complete incremental rendering Phase 4, visual primitives
+     Phase 3 and native execution Phase 4. Calibrate scheduling on the
+     selected implementation.
+   - Qualify delegated continuous interaction and late sampling in Phase 7.
 9. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
    revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
    Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
@@ -240,8 +252,9 @@ Public builds require only platform sources and independent fixtures.
 
 1. Start downstream engine core work on the published NucleusGPU surface
    established by system architecture Phase 9.
-2. Complete GPU Phase 2 with engine core Phase 6. The private roadmap
-   retains the core, scripting and typed shader sequence.
+2. Complete GPU Phase 2 with engine core Phase 6. Reuse the qualified
+   Vulkan binding and test the general device contract independently.
+   The private roadmap retains the core, scripting and typed shader sequence.
 3. After those stages, complete [game input](engine/nucleus-game-input-plan.md)
    and then the [terminal](desktop/nucleus-terminal-plan.md). Their public
    interfaces support independent applications.
@@ -277,9 +290,10 @@ Public builds require only platform sources and independent fixtures.
 2. [Android Swift/Java end-to-end qualification](platforms/android/android-swift-java-qualification.md)
 3. [Android render stack](platforms/android/android-render-stack-plan.md)
 4. Complete Phases 8 and 9 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
-   Compare avoided recording, native GPU draws and parallel recording
-   against the remaining measured costs. Repeat
-   desktop qualification with the expanded application workloads.
+   Open render Phase 8 with native render execution Phase 5.
+   Qualify shared application draws on the expanded Android and desktop workloads
+   before considering parallel recording for remaining producers.
+   Repeat desktop qualification and consolidate ownership in Phase 9.
 5. Phase 5 of the
    [GPU driver capability adoption plan](graphics/gpu-driver-capability-adoption-plan.md)
    once its entry condition holds.
@@ -330,4 +344,6 @@ current behavior before using one to change a requirement or claim support.
 - [Linux build toolchain faults](platforms/linux/linux-build-toolchain-faults.md)
 - [Compositor hardware qualification](desktop/compositor/compositor-hardware-qualification.md)
 - [Collider build qualification](collider/collider-build-qualification.md)
+- [Native render qualification](graphics/native-render-qualification.md)
+- [Swift Vulkan qualification](graphics/swift-vulkan-qualification.md)
 - [CEF](../cef/README.md) states how the official distributions are acquired, packaged, and moved to a new release.

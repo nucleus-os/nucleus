@@ -138,8 +138,17 @@ Give typography font resolution contracts, shaping and glyph layout.
 Put text editing above them. Put interpolation and timeline sampling in
 animation. Composition owns layer identity, transactions and immutable
 revisions. Frame planning consumes revisions, output capabilities and
-damage. Backends own rasterization, native resources and submission.
-Presentation owns timing, eligibility, completion and storage release.
+damage. Rendering owns the execution graph, physical resource assignment
+and submission order. Backends encode operations and report actual uses
+and completions. Presentation owns timing, eligibility and display release.
+
+Establish the [native execution boundary](../graphics/native-render-execution-plan.md#invariant)
+on the existing Graphite implementation. Separate a paint producer's
+declared inputs and results from the recorder used to implement it.
+Exercise image, coverage mask and destination-dependent drawing in a
+device-free fixture. Require graph preparation without Skia, Vulkan or
+Metal imports and one retirement authority across all device operations.
+Keep encoder selection, shader bindings and pipeline keys out of the SDK.
 
 Move output color descriptions and external image layouts below the
 renderer. Keep UI image conveniences above the neutral import contract.
@@ -189,11 +198,20 @@ Compare public source examples with Phase 1. Explain every changed symbol.
 
 ## Phase 6 — Consolidate platforms and bindings
 
+Complete [Swift Vulkan Phases 1 and 2](../graphics/swift-vulkan-bindings-plan.md)
+in order before moving the binding. Reconcile the renderer's feature
+selection with device creation. Verify the registry model and C ABI on
+the original paths, then repeat regeneration and target checks after
+the move. Keep generator tools out of the target closure. The Vulkan
+adapter owns platform requirements. The binding describes the foreign
+API and structural resource ownership. GPU retirement belongs to the
+device owner. Defer changes in command encoding to the render sequence.
+
 Move the Linux reactor, device access, D-Bus, accessibility projections
 and Wayland client under their platform owners. Bring AppKit, Android
 host and platform graphics implementations into the same layout. Keep
-Vulkan's shared Linux and Android implementation single. Bindings expose
-the foreign API. Adapters enforce lifetimes and translate failures.
+Vulkan's shared Linux and Android implementation single. Adapters enforce
+use lifetimes and translate failures.
 Keep generated declarations, native shims and their regeneration inputs
 together. A platform-neutral contract never needs an OS implementation
 to compile.
@@ -277,6 +295,14 @@ shaders, frame loops, scene management and content. Share a mechanism
 only when both consumers require the same semantics. Preserve native
 queue and synchronization capabilities. Keep the engine renderer and
 desktop frame planner independent.
+
+Preserve the device and queue authority of the existing renderer.
+Review image exchange and synchronization with the renderer as a second
+consumer. The [draw fixture](../graphics/swift-vulkan-qualification.md#command-cost)
+preceding the compositor experiment introduces the internal
+[shader build](../graphics/nucleus-gpu-plan.md#renderer-shader-build).
+Keep its implementation with that fixture and preserve the Phase 10
+API review and the later public Vulkan backend milestone.
 
 Use a standalone GPU client and a composited image consumer to prove
 resource exchange, synchronization, resize, cancellation and retirement.

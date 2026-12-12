@@ -2,8 +2,9 @@
 
 Status: active. Define the visual vocabulary in [system architecture](../architecture/nucleus-system-architecture-plan.md)
 Phases 4 and 5. Complete Phase 1 with [incremental rendering](incremental-scene-rendering-plan.md)
-Phase 1, Phase 2 after its Phase 3 and Phase 3 after its Phase 4, before
-render concurrency Phase 7. Finish Phase 4 with view pixel alignment Phase 9.
+Phase 1. Complete Phase 2 after [native execution](native-render-execution-plan.md)
+Phase 2. Complete Phase 3 after incremental Phase 4 and before native
+execution Phase 4. Finish Phase 4 with view pixel alignment Phase 9.
 
 ## Invariant
 
@@ -48,8 +49,11 @@ exclusive ownership and proof that previous uses ended.
 Measure the cost of recording, rasterization, preserving old pixels, sampling
 and memory traffic. Bound cache creation and eviction under the device
 budget. Keep small controls cheap and avoid strategy churn during motion.
-Catalog every new pipeline shape in the existing warm-up path. Separate
-first use from steady state in the measurements.
+Catalog Graphite pipeline shapes in its warm-up path. Describe batches
+by semantic inputs so a native encoder can consume the same order and
+coverage. Preserve the optimized Graphite results for the [encoder
+comparison](native-render-qualification.md#controlled-comparison).
+Separate first use from steady state in the measurements.
 
 **Gate.** Compare a dense launcher, scrolling list, moving illustration and
 large clipped drawing on Metal and Vulkan. Verify draw order, tile seams,

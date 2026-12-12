@@ -18,6 +18,13 @@ What the compositor advertises to clients and what it accepts from clients come
 from one source of truth. An advertised format the acceptance path validates
 under different rules is a defect, not a conservative default.
 
+The renderer declares which capabilities its operations require.
+The binding resolves the legal commands for the negotiated device.
+Repeat [dispatch qualification](swift-vulkan-qualification.md#dispatch-and-borrowing)
+when promoting a requirement, changing its feature chain or exposing a
+new platform command. Verify the enabled bits and actual entry points
+before advertising the corresponding operation.
+
 Every buffer Nucleus allocates names its layout. Its modifier list is the
 intersection of what each consumer of the buffer accepts: the KMS plane that
 scans it out, and Vulkan's table for the use the renderer makes of it. A
@@ -197,10 +204,12 @@ Extend the fourcc table and probed format list to `NV12` and `P010`, validate
 each plane's offset and stride against that plane's subsampled dimensions and
 bytes per pixel, accept the plane counts the renderer already handles, create
 the `VkSamplerYcbcrConversion` matching the model and range the client declares,
-and carry it into the Graphite texture wrap. Direct scanout stays RGB. The
+and bind it in the [selected sampling implementation](native-render-execution-plan.md)
+for that image. Use the Graphite texture wrap for Graphite consumers and
+the matching sampler binding for native consumers. Direct scanout stays RGB. The
 `wp_color_representation_v1` advertisement grows by the coefficients, ranges,
 and chroma locations the conversion handles, and by the straight and
-premultiplied optical alpha modes, which the texture wrap applies.
+premultiplied optical alpha modes applied during sampling.
 
 Gate: import, sample, and release a planar buffer end to end, and reject every
 malformed planar layout with a named error. The `NucleusCompositor*` lanes and
@@ -222,8 +231,9 @@ is qualification evidence attached to a capture, not a runtime condition.
 The swapchain presenter, renderer submission, and renderer device are all main
 actor isolated, so there is no application-owned queue lock to remove.
 
-`VK_EXT_shader_long_vector` has no consumer. Nucleus authors no SPIR-V; shaders
-come from Graphite and from SkSL runtime effects, which cannot express it.
+`VK_EXT_shader_long_vector` has no consumer in the Graphite and SkSL
+workloads. Reopen only for a measured native shader requirement that
+meets the device capability contract.
 
 `VK_NV_push_constant_bank` and descriptor-heap binding target D3D12 translation.
 No Nucleus path emits either, and a vendor extension cannot enter a required

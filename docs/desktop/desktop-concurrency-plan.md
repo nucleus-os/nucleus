@@ -71,7 +71,7 @@ requirements permit it.
 | Input source | libinput context, device inventory, timestamps and source sequence | Owned samples and lifecycle barriers |
 | Display owner per DRM device | KMS state, output clocks, plane selection, atomic commits, page flips and scanout retirement | Frame targets, presentation offers, cursor state, generation-tagged outcomes |
 | Render scheduler | Per-output demand, selection of scene revisions, animation evaluation, damage and preparation | Immutable work and completed plans |
-| GPU owner per render device | Graphite context, queue access, imports, submission serials and GPU retirement | Opaque resource identities, synchronization transfers, completion records |
+| GPU owner per render device | Native encoders, Graphite context, physical resources, queue access, imports, submission serials and GPU retirement | Opaque resource identities, synchronization transfers, completion records |
 | CPU workers | One bounded preparation or recording job at a time | Immutable inputs and ordered results |
 | External I/O owners | File jobs, XCB connection and other potentially blocking operations | Admitted requests and charged results with cancellation identities |
 | Application or shell UI actor | Views, layout, user callbacks, model state | Input, configuration and immutable scene intent |

@@ -1,0 +1,106 @@
+# Swift Vulkan qualification
+
+## Invariant
+
+The vendored headers define the ABI. The pinned registry describes the
+API. Independent probes establish what the generated Swift actually calls.
+Keep generator correctness, encoding cost and renderer performance as
+separate results. Repeat the affected checks for each registry, header,
+toolchain, target or binding change.
+
+## Registry and ABI
+
+Pair the registry, version marker and complete header tree from one
+revision. Reject skew before regeneration. Use small independent registry
+fixtures with known values and availability. Include negative extension
+offsets, high 64-bit flags, aliases and promotions, conditional commands,
+platform guards and declarations outside the selected API. Inject unknown
+expressions, alias cycles, dangling references and conflicting Swift
+spellings. Verify the specific diagnostic and absence of partial output.
+
+Compile independent C probes against the pinned headers on each target.
+Compare sizes, alignment, offsets where addressable, handle representation,
+structure tags and bit patterns with imported values. Exercise unions,
+fixed arrays, callbacks and function pointers through C round trips.
+Check that an Android-only command can be called on Android without
+requiring its platform types on Linux. Distinguish cross-compilation
+evidence from execution on a device.
+
+## Generation and build cost
+
+Use [Collider generation](../collider/collider-architecture.md#generated-sources).
+The macOS role owns `collider generate vulkan`. Reproduce the committed
+tree twice from independent clean outputs. Check removal as well as
+addition of declarations. Exercise the generated-source check with stale
+output. Keep generated declarations free of host paths and timestamps.
+
+Compare planned and actual work against the
+[invalidation fixtures](../collider/collider-build-performance-plan.md#phase-2--establish-the-baseline-and-invalidation-fixtures).
+Measure generator time, output bytes, Swift frontend and module emission
+cost, peak memory, link time, artifact size and downstream retests.
+Compare a generator edit with identical output, one changed declaration,
+a header-only change and an unrelated renderer edit. Revalidate the
+matched inputs on a header change. Identical outputs preserve consumers
+whose other inputs are unchanged. Keep independent Metal work reusable.
+Split generated sources only for measured benefit. Update the catalog's
+output roots, regeneration, stale-file removal and checks together.
+
+## Dispatch and borrowing
+
+Use fake instance and device loaders that record the requested name,
+parent and call count. Supply distinct addresses for distinct devices.
+Vary API versions, enabled extensions, feature bits and missing symbols
+independently. Exercise core promotion, extension aliases, optional groups
+and a returned address for a disabled capability. Require a precise failure
+before first use, cleanup on partial creation and zero lookups in recording.
+
+Pass structures to an independent C sink that walks the chain, verifies
+tags, order, alignment, termination and counts, then populates writable
+outputs. Cover empty spans, parallel arrays, nested chains, overflow,
+invalid roots, prohibited duplicates and early exits. Exercise enumeration
+growth, shrinkage, `VK_INCOMPLETE`, hard failures, timeout and unknown
+result values. Keep driver-owned and callback-retained pointers out of
+scoped outputs. Use compile-failure fixtures for escaping a scoped borrow,
+mixing handle kinds and copying an owner. Check the corresponding valid
+calls in the same target configuration. Exercise address and undefined
+behavior checks separately from optimized measurements.
+
+## Ownership and retirement
+
+Test destruction with a counting dispatch and a controlled completion
+source. Inject failure after each successful acquisition, including a
+partially created batch. Exercise owner transfer, parent release first,
+pool reset, imported descriptor failure, abandoned recording, rejected
+submission, old-device completion after replacement and device loss.
+Require no destruction of borrowed handles, leaks or duplicate releases.
+
+Use the existing renderer and host fixtures with validation enabled.
+Hold render completion, copy completion, client release and scanout
+retirement independently. Verify that reuse waits for all relevant uses
+and unrelated targets progress. Include headless validation, Linux
+cross-device copy and Android swapchain replacement where applicable.
+Repeat owner movement and shutdown under thread sanitization.
+
+## Command cost
+
+Compare the generated Swift call with a direct C call through the same
+resolved function type. Use identical argument storage, compiler
+optimization, work counts and target. Keep the loop inside each language.
+Feed both a recording sink that consumes every argument and verify its
+observed command order and values. Time a separate run with an opaque
+minimal sink. Prevent dead-code elimination and measure harness overhead.
+
+Then record real barriers, copies and batches of draws on the same device.
+Compare empty, single and many-element workloads. Separate argument
+preparation, command encoding, driver work, submission and GPU time.
+Measure allocations, temporary bytes, reference traffic, loader lookups
+and cold initialization. Inspect optimized code when a difference persists.
+Require no binding-induced per-command heap allocation, intermediate
+command stream, lookup, implicit wait or extra submission.
+
+Use the [paired measurement rules](render-benchmarking.md#acceptance-and-reporting).
+Freeze the direct-call noise allowance before measuring candidates. Require
+equivalent commands, validation and pixels and no encoding regression
+beyond allowance. Retain build inputs, hardware, raw observations and
+unresolved cases. Use [native render qualification](native-render-qualification.md)
+for the separate decision to adopt a rendering operation.

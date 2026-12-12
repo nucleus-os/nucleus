@@ -1,9 +1,10 @@
 # Nucleus GPU platform plan
 
 Status: active. Phase 1 lands in system architecture Phase 9 with the [source split](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform).
-Phase 2 supplies the backend for engine core Phase 6 after its frame-loop
-work. Preserve the [system architecture review](../architecture/nucleus-system-architecture-plan.md)
-and the existing engineering order.
+The internal shader build first serves the [draw fixture](swift-vulkan-qualification.md#command-cost)
+immediately before [native render execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
+GPU Phase 2 supplies the public backend and shader tool distribution
+for engine core Phase 6 after its frame-loop work.
 
 ## Invariant
 
@@ -25,7 +26,36 @@ Gate on a staged SDK consumer, Cutaway on macOS and the dependency
 and interface checks in the product boundary plan. Repeat against the
 published SDK in frameworks Phase 7.
 
+## Renderer shader build
+
+With the first Vulkan draw fixture, supply only its required
+host build tools and device bindings. Use the existing renderer device
+and queue. Keep the desktop independent of a public Vulkan `GPUDevice`,
+an SDK plugin and any private product. The renderer owns its shader
+sources, binding schemas, pipeline inventory and qualification fixtures.
+
+Pin Slang in host acquisition. Compile to SPIR-V for Vulkan and generate
+MSL for Metal where needed. Use the host Metal toolchain for metallibs.
+Generate Swift binding layouts from reflection. Validate alignment,
+precision, entry points and device capabilities before encoding. Exercise
+both successful use and a mismatched binding. Ship only the required
+target resources with their owner.
+
+Declare compiler and toolchain identity, target features, flags, entry
+points, schema and transitive includes in Collider. Verify a shared
+include rebuilds its dependents, a body edit preserves unchanged binding
+interfaces and an unrelated host or shader remains reusable. Re-run the
+affected GPU and host checks. Keep compilers out of the runtime closure.
+Retain tooling only with a concrete consumer.
+
 ## Phase 2 — Supply Vulkan and Slang
+
+Use the same Swift Vulkan binding as the renderer. Declare the general
+device's capability set independently. Extend registry coverage for new
+commands at first use and repeat [binding qualification](swift-vulkan-qualification.md).
+Exercise the device with an independent shader workload and no renderer
+dependency. Keep renderer imports, presentation policy and Graphite
+outside the device implementation.
 
 Implement a second GPUDevice backend on Vulkan 1.4. Require dynamic
 rendering, synchronization2, timeline semaphores, buffer device address
@@ -34,14 +64,14 @@ Present application frames through the DMA-BUF external-image path of
 `ExternalImageView`. Verify producer completion, consumer release, resize
 and cancellation without a CPU readback.
 
-Pin the official Slang compiler binaries in host acquisition. Publish the
-tool as an SDK binary artifact. A consumer build plugin compiles shader
-inputs to SPIR-V or to MSL with the `metallib_4_0` capability, invokes the
-host Metal toolchain for metallibs and generates Swift binding layouts
-from reflection. Support native Metal sources that require Metal-specific
-features. Include compiler identity, target, flags and transitive shader
-inputs in build keys. Test layout, precision and binding behavior with
-independent public fixtures.
+Publish the pinned Slang compiler as an SDK binary artifact. Expose the
+[same shader build](#renderer-shader-build) through a consumer build
+plugin with SPIR-V and MSL targets and the `metallib_4_0` capability.
+Support native Metal sources that require Metal-specific features. Test
+layout, precision and binding behavior with independent public fixtures.
+Share low-level mechanisms with native rendering only where ownership,
+capability and synchronization requirements agree. Keep the general GPU
+dependency closure free of Skia, UI composition and renderer shaders.
 
 Gate on headless GPU parity tests, Cutaway on the Linux Wayland host and
 a clean external build on both desktop roles. Verify changes to included

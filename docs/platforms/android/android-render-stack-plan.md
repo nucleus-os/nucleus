@@ -2,7 +2,12 @@
 
 Status: active.
 
-**Invariant: Android uses the same retained Nucleus render core and Vulkan Graphite backend as every other platform. Android owns only lifecycle, input, `ANativeWindow`, swapchain presentation, and Choreographer integration.**
+## Invariant
+
+Android uses the shared retained render core and Vulkan execution path.
+Android owns lifecycle, input, `ANativeWindow`, swapchain presentation
+and Choreographer integration. The [native execution plan](../../graphics/native-render-execution-plan.md)
+qualifies application operations in Phase 5 after this baseline.
 
 ## Landed foundation
 
@@ -28,7 +33,8 @@ advances without waiting for UI work. Do not start a second frame clock
 when the NitroUI host attaches.
 
 Gate: the signed smoke APK renders a deterministic NitroUI scene with text and
-images through Vulkan Graphite.
+images through the shared Vulkan renderer. Record the Graphite baseline for
+the later comparison.
 
 ## Phase 2 — Close lifecycle and input
 
@@ -38,6 +44,9 @@ Gate: repeated lifecycle transitions produce no duplicate frame source,
 stale surface access, lost input or leaked GPU object. Recreate the surface
 while work is queued, submitted and awaiting retirement. Reject old targets
 and accept old completion records only for their original retirement.
+Repeat the [Vulkan retirement checks](../../graphics/swift-vulkan-qualification.md#ownership-and-retirement)
+on device with the Android surface dispatch and the native window held
+through its last surface use.
 
 ## Phase 3 — Qualify devices
 

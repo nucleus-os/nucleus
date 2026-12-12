@@ -21,7 +21,9 @@ and [presentation contract](../architecture/nucleus-runtime-architecture.md#pres
 
 Keep one unclaimed scene revision and bounded per-output work. A newer
 revision can supersede preparation. A submitted buffer stays alive through
-every GPU, scanout and copy use. Give each Graphite recorder one owner.
+every GPU, scanout and copy use. Give each native encoder and Graphite
+recorder one owner. Use the [native execution plan](native-render-execution-plan.md)
+to decide which operations the device owner encodes directly.
 Keep mutable trees, native handles and C++ RAII values on their owner.
 Use immutable Sendable values, typed capabilities and owned synchronization
 transfers between them. More CPU concurrency cannot justify extra GPU
@@ -45,6 +47,10 @@ runs on its owner. Use the same scheduling model on the neutral render core
 with platform-specific presentation adapters.
 
 ## Phase 1 — Establish complete frame-stage evidence
+
+Complete [native execution Phase 1](native-render-execution-plan.md#phase-1--attribute-the-existing-frame)
+in these traces. Preserve the same scene and workload identities through
+the later encoder comparisons.
 
 Establish the [application and shell traces](render-benchmarking.md#application-and-shell-traces)
 with native fixtures. Freeze the workload inputs, image references and
@@ -157,10 +163,16 @@ until Phase 3, which isolates the semantic change from the executor move.
 
 ## Phase 3 — Separate rendering, GPU submission and display ownership
 
+Before moving ownership, complete [Swift Vulkan](swift-vulkan-bindings-plan.md)
+Phases 3 and 4 in order. Verify dispatch, scoped borrows and handle
+ownership on the existing executor. Repeat the [retirement checks](swift-vulkan-qualification.md#ownership-and-retirement)
+after the move. Keep command selection constant across this comparison.
+
 Move frame scheduling and GPU execution off the main actor. Use one GPU
-owner per render device for the Graphite context, imported images, cache
-registries, queue submission and GPU retirement. Start with the scheduler
-and serial recording on the render executor. Keep scheduling decisions
+owner per render device for encoders, the Graphite context, imported
+images, cache registries, queue submission and GPU retirement. Give the
+owner one submission ledger independent of the recording API. Start
+with the scheduler and serial recording on the render executor. Keep scheduling decisions
 independent of mutable GPU state. Phase 4 hands pure preparation to bounded
 workers. Phase 8 decides where independent recording pays for itself.
 
@@ -273,9 +285,13 @@ before continuing.
 
 ## Phase 4 — Schedule outputs independently and split frame stages
 
+First complete [Swift Vulkan Phase 5](swift-vulkan-bindings-plan.md#phase-5--prove-command-encoding-on-a-real-copy)
+on the existing cross-device copy and refresh the measurement control.
+
 Complete [incremental rendering](incremental-scene-rendering-plan.md)
-Phases 2 and 3 here, then [visual primitives](visual-primitives-and-materials-plan.md)
-Phase 2. Derive the ordered operations from the required execution graph.
+Phases 2 and 3 here, then [native execution Phase 2](native-render-execution-plan.md#phase-2--give-nucleus-control-of-execution)
+and [visual primitives](visual-primitives-and-materials-plan.md) Phase 2.
+Derive the ordered operations from the required execution graph.
 Keep resource versions and destination repair distinct from scene damage.
 
 Replace the monolithic frame call with three explicit contracts:
@@ -284,9 +300,10 @@ Replace the monolithic frame call with three explicit contracts:
    revisions, output identity, ordered prepared operations, resource summary,
    damage, direct-scanout facts, target presentation time, submission deadline,
    and cancellation identity.
-2. Recording consumes one `PreparedFrame` and render-owned resolved resources to
-   produce one or more Graphite recordings without consulting scene authority.
-3. Submission inserts recordings in declared order, attaches platform acquire
+2. The device owner maps one `PreparedFrame` to physical resources and
+   ordered passes. Its adapters encode native commands or Graphite
+   recordings without consulting scene authority.
+3. Submission executes the declared dependencies, attaches platform acquire
    and release synchronization, submits the minimum command-buffer set, and
    returns a revision-bearing presentation token.
 
@@ -343,6 +360,11 @@ on a machine with spare parallel capacity. With one available CPU require
 bounded service. Include a 60 Hz and 144 Hz pair and a 240 Hz target in
 virtual time, then repeat on available mixed-refresh hardware. Report
 shared-GPU saturation separately from cross-output CPU blocking.
+
+Complete [Swift Vulkan Phase 6](swift-vulkan-bindings-plan.md#phase-6--supply-the-native-drawing-commands)
+on the batched fixture. Close this phase with [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
+Measure the compositor on the prepared graph before changing animation
+sampling or deadline policy. Carry the evidence into Phase 6.
 
 ## Phase 5 — Animate and scroll on the render executor
 
@@ -414,7 +436,11 @@ runtime and GPU headless lanes in Collider.
 
 Complete [residency and scheduling](incremental-scene-rendering-plan.md)
 Phase 4, then [materials](visual-primitives-and-materials-plan.md) Phase 3.
-Include filter dependencies and admitted storage in late update coverage.
+Select operations in [native execution Phase 4](native-render-execution-plan.md#phase-4--qualify-production-desktop-composition)
+on those workloads. Calibrate the following policy on the selected path
+and close native execution Phase 4 with the integrated comparison before
+render Phase 7. Include filter dependencies and admitted storage in
+late update coverage.
 
 Every output presentation request carries its clock's `FrameTarget` (the
 target presentation, submission deadline, and refresh interval or variable
@@ -522,21 +548,18 @@ render stack.
 
 ## Phase 8 — Record independent producer work concurrently
 
-Use the remaining cost after incremental compilation and batching. Compare
-eliminating recording through persistent geometry and GPU property tables
-with parallel recording. Evaluate native GPU primitives for measured hot
-operations against Graphite on both backends, including small scenes, cold
-pipelines, cancellation and pressure. Use available device facilities and
-keep later GPU platform work independent. Require pixel and lifetime parity
-and a gain beyond noise. Retain one production implementation per operation,
-remove experiments and record rejected cases and reopening conditions.
+Complete [native execution Phase 5](native-render-execution-plan.md#phase-5--extend-proven-operations-to-application-rendering)
+first. Compare eliminating recording through persistent geometry and GPU
+property tables with parallel recording. Reprofile the remaining producers
+on each backend. A gain in native composition alone cannot justify more
+recorders.
 
 Add a bounded Graphite recording pool only after the stage evidence identifies
 producer recording as material. Create one Graphite recorder per worker and
 confine it to that worker. Independent paint-layer cache misses, shadow masks,
 and other offscreen producer jobs record against immutable inputs; completed
 recordings return to the render executor for ordered insertion. The Graphite
-context and Vulkan queue remain owned by the render executor.
+context and device queue remain owned by the render executor.
 
 Configure Graphite's supported worker executor for pipeline compilation and
 other internal work. Move runtime-effect and pipeline precompilation off the
@@ -571,16 +594,17 @@ external supported product consumes them. Keep C++ and Vulkan types behind the
 render-owner boundary; host-facing values are opaque handles, scalars, and
 immutable Swift value types.
 
-Move the durable executor, snapshot, scheduling, frames-in-flight, Graphite
-recorder, synchronization, and shutdown invariants into the renderer and
-runtime architecture documents. Update render benchmarking with the final
+Move the durable executor, snapshot, scheduling, frames-in-flight, native
+encoder, Graphite recorder, synchronization and shutdown invariants into
+runtime architecture. Close the native execution plan and retain its
+[qualification record](native-render-qualification.md). Update render benchmarking with the final
 accepted baselines and qualification procedure. Re-audit the Android render
 stack, screen recording, direct scanout, shell, and compositor plans against the
 new API and rewrite or remove stale phases before continuing their work.
 
 Gate the final state with focused component tests and the protected-main full
 verification graph. Confirm through telemetry and sanitizer evidence that the
-compositor loop performs no Graphite recording, Vulkan submission, GPU wait, or
+compositor loop performs no GPU recording, queue submission, GPU wait, or
 renderer teardown; recorder workers never share a recorder; prepared work and
 frames in flight remain bounded; and every presented completion names the exact
 scene and resource revisions it acknowledges. Repeat the
