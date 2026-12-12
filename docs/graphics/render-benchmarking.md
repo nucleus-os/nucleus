@@ -223,8 +223,9 @@ after capture. Another offers the same burst without reading and is
 replaced on disconnection. A fresh connection sends a memfd with its
 registry request, waits through the foreground cycle, creates and destroys
 a 4 KiB SHM pool with that descriptor, synchronizes and disconnects.
-This measures delayed protocol delivery. Phase 5 separately needs storage
-worker delays after a complete request.
+This measures delayed protocol delivery. The [storage fixtures](../../swift-wayland/Tests/WaylandServerTests/WaylandRetainedCommitTests.swift)
+separately hold an admitted transfer while another client presents. Repeat
+that delay on the integrated server during desktop qualification.
 
 The [loaded samples](../../integration-tests/session/Reference/wayland-pressure.csv)
 and [paired distribution](../../integration-tests/session/Reference/wayland-pressure.json)
