@@ -267,6 +267,11 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Executables: []string{benchmark[1]}, Measure: true,
 		})
 	}
+	lanes = append(lanes, framework.Lane{
+		Name: "benchmark.shm." + role.Linux, Build: linux(framework.Release),
+		Executables: []string{"WaylandShmProbe"}, Measure: true,
+		Hardware: "two physical CPU cores for isolated SHM placement trials",
+	})
 	configurations := map[string]framework.Configuration{
 		"address": framework.Address, "undefined": framework.Undefined, "thread": framework.Thread,
 	}
