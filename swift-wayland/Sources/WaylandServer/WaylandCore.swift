@@ -21,7 +21,7 @@ final class WaylandCore<
         return serial
     }
 
-    func install(_ connection: WaylandConnection) throws {
+    func install(_ connection: WaylandServerConnection) throws {
         _ = try connection.objects.create(id: 1, interface: Display.self, version: 1) { _ in
             WaylandDispatchBox(
                 owner: self, handler: nil,
@@ -32,7 +32,7 @@ final class WaylandCore<
     }
 
     private func display(
-        _ connection: WaylandConnection, _ target: WaylandObjectIdentity,
+        _ connection: WaylandServerConnection, _ target: WaylandObjectIdentity,
         _ request: consuming WaylandInputQueue.Request
     ) {
         guard case .newID(let id) = request.values.first else {
@@ -48,11 +48,11 @@ final class WaylandCore<
                 connection.send(sender: id, opcode: 0, signature: [.uint], values: [.uint(serial)])
                 callback.destroy()
             } else {
-                var registry: WaylandRegistry?
+                var registry: WaylandServerRegistry?
                 _ = try connection.objects.create(id: id, interface: Registry.self, version: 1) {
                     key in
                     guard
-                        let owner = WaylandRegistry(
+                        let owner = WaylandServerRegistry(
                             connection: connection, directory: directory, key: key)
                     else { return nil }
                     registry = owner
@@ -74,7 +74,9 @@ final class WaylandCore<
 
     private final class FixesOwner {}
 
-    private static func bindFixes(_ connection: WaylandConnection, _ id: UInt32, _ version: Int32)
+    private static func bindFixes(
+        _ connection: WaylandServerConnection, _ id: UInt32, _ version: Int32
+    )
         throws
     {
         _ = try connection.objects.create(id: id, interface: Fixes.self, version: version) { _ in
@@ -93,7 +95,7 @@ final class WaylandCore<
     }
 
     private static func fixes(
-        _ connection: WaylandConnection, _ target: WaylandObjectIdentity,
+        _ connection: WaylandServerConnection, _ target: WaylandObjectIdentity,
         _ request: consuming WaylandInputQueue.Request
     ) {
         if request.header.opcode == 0 { target.destroy(); return }
@@ -101,7 +103,7 @@ final class WaylandCore<
             let key = connection.objects.identity(id),
             let registry = connection.objects.owner(
                 key, interface: Registry.self, since: 1,
-                as: WaylandRegistry.self)
+                as: WaylandServerRegistry.self)
         else {
             connection.fail(.protocolError, object: 1, code: 0, message: "Unknown registry")
             return

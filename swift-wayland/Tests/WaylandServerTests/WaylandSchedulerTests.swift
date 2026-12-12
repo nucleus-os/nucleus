@@ -12,7 +12,7 @@ extension WaylandResourceOwnershipTests {
         var stop = false
 
         func invoke(
-            _ connection: WaylandConnection, _ key: WaylandObjectIdentity,
+            _ connection: WaylandServerConnection, _ key: WaylandObjectIdentity,
             _ request: consuming WaylandInputQueue.Request
         ) {
             guard case .uint(let sequence) = request.values.first else {
@@ -33,7 +33,7 @@ extension WaylandResourceOwnershipTests {
     }
 
     @MainActor private final class Client {
-        let connection: WaylandConnection
+        let connection: WaylandServerConnection
         let peer: WaylandOwnedFileDescriptor
         let handler: Handler
 
@@ -46,7 +46,7 @@ extension WaylandResourceOwnershipTests {
                 unsafe socketpair(
                     AF_UNIX, Int32(SOCK_STREAM.rawValue | SOCK_CLOEXEC.rawValue), 0, &pair) == 0)
             peer = WaylandOwnedFileDescriptor(pair[0])
-            let adopted = WaylandConnection(
+            let adopted = WaylandServerConnection(
                 socket: WaylandOwnedFileDescriptor(pair[1]),
                 scheduler: scheduler, display: display, slots: WaylandObjectBudget(limit: 32),
                 limits: limits)
@@ -276,11 +276,13 @@ extension WaylandResourceOwnershipTests {
             [.uint(name), .string(interface), .uint(version), .newID(id)])
     }
 
-    private func registry(_ connection: WaylandConnection, _ id: UInt32) throws -> WaylandRegistry {
+    private func registry(_ connection: WaylandServerConnection, _ id: UInt32) throws
+        -> WaylandServerRegistry
+    {
         let key = try #require(connection.objects.identity(id))
         return try #require(
             connection.objects.owner(
-                key, interface: WlRegistryServer.self, since: 1, as: WaylandRegistry.self))
+                key, interface: WlRegistryServer.self, since: 1, as: WaylandServerRegistry.self))
     }
 
     @Test func twoRegistriesRetireIndependentlyAcrossRacingBinds() throws {

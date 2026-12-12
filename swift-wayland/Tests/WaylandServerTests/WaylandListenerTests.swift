@@ -89,12 +89,12 @@ extension WaylandResourceOwnershipTests {
         let scheduler = try #require(WaylandScheduler(limits: limits))
         let display = WaylandAccounts()
         let slots = WaylandObjectBudget(limit: 16)
-        var accepted: [String: WaylandConnection] = [:]
+        var accepted: [String: WaylandServerConnection] = [:]
         func listen(_ name: String) throws -> WaylandListener {
             let listener = WaylandListener.named(name, runtime: path, scheduler: scheduler) {
                 [weak scheduler] (fd: consuming WaylandOwnedFileDescriptor) in
                 guard let scheduler else { return }
-                accepted[name] = WaylandConnection(
+                accepted[name] = WaylandServerConnection(
                     socket: fd, scheduler: scheduler, display: display, slots: slots)
             }
             return try #require(listener)

@@ -4,7 +4,7 @@ import WaylandWire
 /// Keep the live bind closure exclusively in the directory.
 @MainActor
 final class WaylandGlobalBinding {
-    typealias Bind = (WaylandConnection, UInt32, Int32) throws -> Void
+    typealias Bind = (WaylandServerConnection, UInt32, Int32) throws -> Void
     let interface: String
     let version: Int32
     let bind: Bind
@@ -27,7 +27,7 @@ final class WaylandDirectory {
     private var last: UInt32 = 0
     private var names: [UInt32] = []
     private(set) var globals: [UInt32: Global] = [:]
-    private var registries: [ObjectIdentifier: WaylandRegistry] = [:]
+    private var registries: [ObjectIdentifier: WaylandServerRegistry] = [:]
     var visible: (WaylandClientID, String) -> Bool = { _, _ in true }
 
     func publish(_ live: WaylandGlobalBinding, retired: WaylandGlobalBinding) -> UInt32? {
@@ -48,7 +48,7 @@ final class WaylandDirectory {
         for registry in registries.values { registry.withdraw(name, binding: global.retired) }
     }
 
-    func attach(_ registry: WaylandRegistry) {
+    func attach(_ registry: WaylandServerRegistry) {
         registries[ObjectIdentifier(registry)] = registry
         registry.start(through: last)
     }
@@ -65,20 +65,20 @@ final class WaylandDirectory {
         return lo < names.count ? names[lo] : nil
     }
 
-    func detach(_ registry: WaylandRegistry) {
+    func detach(_ registry: WaylandServerRegistry) {
         registries.removeValue(forKey: ObjectIdentifier(registry))
     }
 }
 
 @MainActor
-final class WaylandRegistry: WaylandResourceOwnerLifetime {
+final class WaylandServerRegistry: WaylandResourceOwnerLifetime {
     private struct RangeRecord {
         var lower: UInt32
         var upper: UInt32
         let binding: WaylandGlobalBinding
     }
 
-    private weak var connection: WaylandConnection?
+    private weak var connection: WaylandServerConnection?
     private weak var directory: WaylandDirectory?
     private let key: WaylandObjectIdentity
     private let accounts: WaylandAccounts
@@ -89,7 +89,9 @@ final class WaylandRegistry: WaylandResourceOwnerLifetime {
     private var through: UInt32 = 0
     var rangeCount: Int { retired.count }
 
-    init?(connection: WaylandConnection, directory: WaylandDirectory, key: WaylandObjectIdentity) {
+    init?(
+        connection: WaylandServerConnection, directory: WaylandDirectory, key: WaylandObjectIdentity
+    ) {
         guard connection.accounts.reserve(.registries) else { return nil }
         self.connection = connection
         self.directory = directory

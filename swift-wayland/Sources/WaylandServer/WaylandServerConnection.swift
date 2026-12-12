@@ -7,11 +7,12 @@ import WaylandWire
 struct WaylandMethods {
     let signature: (UInt16, Int32) -> [WireKind]?
     let invoke:
-        (WaylandConnection, WaylandObjectIdentity, consuming WaylandInputQueue.Request) -> Void
+        (WaylandServerConnection, WaylandObjectIdentity, consuming WaylandInputQueue.Request) ->
+            Void
 }
 
 @MainActor
-final class WaylandConnection: WaylandScheduler.Source {
+final class WaylandServerConnection: WaylandScheduler.Source {
     enum End: Equatable {
         case peer, local, capacity, transport(Int32), wire(WireFailure), invalidObject,
             protocolError
@@ -23,7 +24,7 @@ final class WaylandConnection: WaylandScheduler.Source {
     let accounts: WaylandAccounts
     let credentials: WaylandCredentials
     let objects: WaylandObjectTable
-    private var announcing: WaylandRegistry?
+    private var announcing: WaylandServerRegistry?
     private var input = WaylandInputQueue()
     private var output = WaylandOutputQueue()
     private(set) var end: End?
@@ -60,7 +61,7 @@ final class WaylandConnection: WaylandScheduler.Source {
     }
 
     private final class Deletion {
-        weak var connection: WaylandConnection?
+        weak var connection: WaylandServerConnection?
     }
 
     private func wake() {
@@ -143,7 +144,7 @@ final class WaylandConnection: WaylandScheduler.Source {
         }
     }
 
-    func startAnnouncements(_ registry: WaylandRegistry) {
+    func startAnnouncements(_ registry: WaylandServerRegistry) {
         announcing = registry
     }
 
