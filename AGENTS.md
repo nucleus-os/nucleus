@@ -96,6 +96,25 @@ implementation and qualification records.
   when it alters what the skill teaches.
 - Scope work by files, dependencies, and risk. Never give wall-clock estimates.
 
+## File modifications
+
+- Use native file-editing tools for all manual edits so the interactive
+  UI can show each change as a reviewable diff.
+- Codex must invoke `apply_patch` directly for manual file creation,
+  modification, deletion and renaming. Never invoke it through a shell.
+- Never use shell commands, redirection, heredocs, inline scripts or
+  temporary scripts for manual edits. Agent-specific instructions may
+  permit deletion or renaming when native tools lack that operation.
+- If an edit fails, reread the relevant file and retry with corrected
+  context. Never fall back to shell-based edits. File size, complexity,
+  convenience and token savings do not justify bypassing native tools.
+- Exceptions cover standard formatters, repository generators, dependency
+  managers, semantic refactoring tools, binary asset utilities and
+  repetitive bulk transformations. Explain the exception before using
+  it and inspect the resulting diff afterward.
+- Shell commands remain appropriate for inspection, searching, builds,
+  tests, diagnostics and capturing command output.
+
 ## Working in the repository
 
 - The user edits concurrently. Never revert changes you did not make.

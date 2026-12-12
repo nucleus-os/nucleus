@@ -2,6 +2,10 @@
 
 ## Claude Code
 
+- Use `Edit` for existing files and `Write` for new files. Prefer targeted
+  edits over whole-file replacement.
+- For manual file changes, use `Bash` only to delete or rename a file
+  when no native editing tool supports the operation.
 - The repository's `nucleus-lsp` plugin starts SourceKit-LSP for Swift, C, and
   C++ and gopls for Collider's Go. Use the `LSP` tool for symbols:
   definitions, references, callers, implementations, and types on hover.
