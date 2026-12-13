@@ -25,6 +25,12 @@ and draws capsule and hover chrome in an underlay; the vertical axis and
 every setting are unused. The startup tracker requires a bar on every
 output and checks only the first matching bar.
 
+The [bar](../../../shell/shell-kit/Sources/NucleusShellRuntime/ShellLayerSurfacePolicy.swift)
+uses the top layer and reserves its height. [Fullscreen occlusion](../../../compositor/compositor-core/Sources/NucleusCompositorServer/Window.swift)
+covers that layer and leaves the overlay layer visible. A mapped
+overlay can [block direct scanout](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/ScanoutFacts.swift)
+even when it draws nothing.
+
 ## Phase 1 — Bars from configuration
 
 Add `shell.bars`: named bars, each with an edge, thickness, three lanes of
@@ -99,20 +105,55 @@ verify that both follow the same inhibitor through expiry.
   scroll directions. Map both common thumb-button pairs to back and forward.
   A bar-wide table and a widget's own table override the type's defaults.
   The empty area of a bar has its own table and can pass clicks through.
-- **Hiding.** Auto-hide with an edge reveal and delay, a brief reveal on
-  workspace change, and a mode that shows the bar only while the workspace
-  is empty. The exclusive zone follows visibility where configured.
+- **Hiding.** Outside fullscreen, support auto-hide with an edge reveal
+  and delay, a brief reveal on workspace change, and a mode that shows
+  the bar only while the workspace is empty. The exclusive zone follows
+  visibility where configured.
 - **Shape.** Floating margins, corner radii, background opacity,
   compositor blur through `ext-background-effect`, border and shadow.
 - **Capsules.** Capsule fill, radius and border per bar and widget, groups
   of widgets sharing one capsule, a group that unfolds on hover, and a
   widget that reveals its value on hover.
 
-Drive all nine gestures through the input stack and verify one action per
-gesture, including both thumb-button mappings. Hide and reveal across a
-fullscreen window and a panel. Verify the exclusive zone, input region
-and sharing indicator at each state on mixed-scale outputs. Repeat the
-startup gate with every bar initially hidden and reveal each on demand.
+### Reveal over fullscreen
+
+Hide the bar automatically on the output occupied by a fullscreen
+window, even with desktop auto-hide off. Dwell briefly at the top edge
+to reveal the top bar over the playing video. Follow the configured
+edge for other placements. Restore the normal visibility policy on exit.
+Use the compositor's fullscreen owner for that output. A maximized
+window or [windowed fullscreen](../compositor/compositor-navigation-plan.md#phase-2--keep-application-fullscreen-inside-a-window)
+leaves desktop behavior intact.
+
+The compositor detects dwell at a configured output edge and routes
+one [shell command](shell-configuration-and-control-plan.md#phase-3--command-table-and-control-route)
+for that output and edge. Keep pointer motion and hit testing with the
+application until the reveal is visible. Never park a transparent input
+strip over the video.
+Cancel a pending dwell on departure or output crossing. Suppress it
+during pointer lock, grabs and drags. Require a fresh approach after
+unlock. Cancel stale actions on fullscreen owner change, session lock,
+output removal or shell replacement.
+
+Present the bar on the overlay layer without reserving space. Keep the
+work area, client dimensions, fullscreen state and keyboard focus
+unchanged throughout hover and dismissal. Hit test the displayed bar
+as it moves. Keep the bar open as the pointer moves into a menu
+or Control Center. Use the [panel host](shell-surface-hosting-plan.md#phase-1--host-anchored-panels)
+for stacking above the video, explicit keyboard interaction and focus
+restoration. Hide after the pointer leaves and the last interaction
+ends. Reverse a dismissal on reentry. Remove the overlay when hidden.
+Preserve the sharing indicator and Stop action throughout.
+
+**Gate.** Drive all nine gestures through the input stack and verify one
+action per gesture, including both thumb-button mappings. Check exclusive
+zones, input regions and sharing indicators on mixed-scale outputs.
+Repeat startup with all bars hidden. Play fullscreen video with desktop
+auto-hide off and on. Reveal, adjust volume and dismiss without a
+resize, activation change on hover or playback interruption. Cross a
+shared edge, cancel a dwell, restart the shell mid-reveal and repeat
+with a pointer-locked game. Check [video presentation](../compositor/compositor-hardware-qualification.md#fullscreen-video-and-edge-reveal)
+through the first and last visible frames.
 
 ## Phase 5 — Extended widgets and per-widget styling
 

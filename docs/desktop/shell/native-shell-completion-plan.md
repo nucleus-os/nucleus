@@ -211,6 +211,7 @@ after changes to output handling, capture, lock or session ownership.
 | Workflow | Required outcome |
 | --- | --- |
 | Launch and switch | Search, launch, focus, switch workspaces and return by keyboard. Restore focus after dismissing a panel and after its output disappears. |
+| Fullscreen playback | [Reveal the bar and dock](../compositor/compositor-hardware-qualification.md#fullscreen-video-and-edge-reveal) over video, adjust volume in Control Center and dismiss a dock menu. Keep playback, fullscreen bounds and keyboard focus stable on hover. Verify neither edge interrupts a pointer-locked game. |
 | Service loss | Restart audio, network, tray and notification services during pending actions. Show unavailable state, reject stale replies and restore exactly one subscription and view per item. |
 | Mixed scales | Move panels and notifications between outputs, resize and remove the active output. Keep text crisp, placement constrained and controls reachable by keyboard and assistive technology. |
 | Lock and recovery | Lock during input, sharing and a pending privileged request. Restart the shell while locked, fail authentication, then unlock successfully. Verify no desktop exposure, stale grant, credential residue or input delivered to the inactive surface. |

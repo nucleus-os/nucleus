@@ -38,11 +38,17 @@ optional exclusive zone.
 - **Presentation.** Magnification under the pointer, labels on hover,
   auto-hide with a reveal delay, and a mode that hides while the workspace
   has windows. The icon row scrolls when it overflows.
+- **Fullscreen.** Reuse the bar's [fullscreen reveal](shell-bar-and-widgets-plan.md#reveal-over-fullscreen)
+  at the bottom edge or the configured dock edge. Hide even a normally
+  pinned dock. Keep it open through magnification, menus and reordering.
+  Hover leaves the player focused. An explicit application selection
+  still performs the requested switch.
 
-Gate: fixtures pin, launch, cycle, minimize into the icon and restore from
-it; reorder by drag; hide and reveal across a fullscreen window; and remove
-the dock's output with a menu open. The dock and taskbar agree on every
-window at every step.
+**Gate.** Pin, launch, cycle, minimize into the icon and restore from it.
+Reorder by drag and remove the dock's output with a menu open. The dock
+and taskbar agree on every window. Repeat the [fullscreen video case](../compositor/compositor-hardware-qualification.md#fullscreen-video-and-edge-reveal)
+from the bottom edge. Open and dismiss an icon menu, then deliberately
+switch applications. Check pointer lock suppresses both edge reveals.
 
 ## Phase 2 — Window switcher
 

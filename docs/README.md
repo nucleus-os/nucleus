@@ -241,7 +241,8 @@ after the [NitroUI decision](desktop/shell/nitroui-shell-plan.md).
      including manual idle inhibition, then notifications and OSD Phase 4.
    - [Control center](desktop/shell/shell-control-center-plan.md), then
      [launcher and clipboard](desktop/shell/shell-launcher-and-clipboard-plan.md).
-   - Bar and widgets Phases 3 and 4 against the completed modules.
+   - Bar and widgets Phases 3 and 4 against the completed modules,
+     including [edge reveal over fullscreen video](desktop/shell/shell-bar-and-widgets-plan.md#reveal-over-fullscreen).
 6. In native shell completion Phase 4, complete
    [window navigation](desktop/shell/shell-window-navigation-plan.md)
    Phases 1 through 3, [calendar and weather](desktop/shell/shell-calendar-and-weather-plan.md),

@@ -56,6 +56,9 @@ window keeps its tile or floating bounds, desktop decorations, neighbors
 and panels. Track the client state separately from output fullscreen.
 Keep the compositor's real fullscreen action available. Derive plane,
 VRR and obstruction decisions from actual visible coverage.
+Keep ordinary bar and dock settings in windowed fullscreen. Apply
+[fullscreen hiding and reveal](../shell/shell-bar-and-widgets-plan.md#reveal-over-fullscreen)
+only when the window takes over the output.
 
 **Gate.** Enter and leave video fullscreen in a browser beside a second
 window. Check initial and repeated requests, Escape, a compositor

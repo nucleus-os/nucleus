@@ -195,6 +195,30 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    the first frame, whole-task energy and return to idle after each case.
    Repeat on battery and with an unavailable performance service.
 
+### Fullscreen video and edge reveal
+
+Start with a fullscreen video fixture carrying a frame counter and
+audio time reference. Compare the same playback interval with and
+without a transient layer at the top or bottom edge. Use a layer-shell
+fixture during display composition. Repeat with a browser and a native
+player as the [bar](../shell/shell-bar-and-widgets-plan.md#reveal-over-fullscreen)
+and [dock](../shell/shell-window-navigation-plan.md#phase-1--dock) land.
+Open a menu, cross into it, dismiss it and move away. Repeat with an
+active second output and at fractional scale.
+
+Trace client size, fullscreen state, keyboard focus, video timestamps,
+audio progress and actual flips through reveal, steady display and
+dismissal. Require uninterrupted playback, no additional missed video
+deadlines or audio drift against the control and no stale frame or
+color jump. Compare uncovered pixels on SDR and supported HDR outputs.
+Check video cadence separately from the shell animation under VRR.
+
+Begin with eligible direct scanout. Confirm the hidden trigger costs
+no plane or composition work. Check a compatible hardware overlay,
+then force composition with a backdrop blur or rejected plane. Verify
+the first frame of each transition and prompt return to direct scanout
+once eligible. Report unsupported plane combinations separately.
+
 ## GPU placement
 
 Keep the monitor on one GPU. Render first on that GPU, then on the

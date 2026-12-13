@@ -282,8 +282,11 @@ full-output composition for the eligible pair
 and zero presentation GPU submissions when both images are ready for
 scanout. Verify the first and last overlay frames, game pacing and VRR,
 subtitle changes, browser child promotion and floating video without
-redrawing a static background. Compare forced rejection, capture and
-lock transitions with full composition under the hardware procedure.
+redrawing a static background. Exercise [fullscreen video and edge reveal](compositor-hardware-qualification.md#fullscreen-video-and-edge-reveal)
+with a transient layer fixture. Keep eligible video on its plane when
+the display can blend the layer correctly. Preserve playback timing and
+HDR through composition when it cannot. Compare forced rejection, capture
+and lock transitions with full composition under the hardware procedure.
 
 ## Phase 5 — Avoid the cross-device copy where it pays
 
