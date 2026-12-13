@@ -340,8 +340,13 @@ No frame waits on a GPU pipeline compile:
   user's cache directory (`$XDG_CACHE_HOME`, or the app's cache directory on
   Android). It stores the cache once its warm-up finishes and when it is
   released, writing a sibling file and renaming it over the cache, so
-  concurrent processes each read a whole cache. The driver discards a cache
-  another driver wrote. Metal keeps none.
+  concurrent processes each read a whole cache. A context loads its
+  program's own cache when the device's driver wrote it, and otherwise the
+  newest one that driver wrote for another program: every warm-up compiles
+  the same catalog, so on a first login or after a driver update only the
+  compositor compiles it, and the shell and each application's first run
+  load what it stored. The driver discards a cache another driver wrote.
+  Metal keeps none.
 - **Counted.** The context counts each compile a frame waited on and the
   renderer logs its label; the compositor reports the count with each
   presentation in `nucleus msg frames`.
@@ -738,7 +743,10 @@ than `tools/session-testing`, fails naming it.
   announcement of a device added later. Start `nucleus session` with a
   private runtime directory, home, and state root, and the Xwayland the
   role installs, as a developer's session has, and wait for the
-  `shellReady` milestone.
+  `shellReady` milestone. The state root starts with the GPU pipeline
+  caches the last session that stopped cleanly left, as a login starts with
+  the caches of the login before it; a session with none compiles for
+  about four seconds before it is ready.
 - **Stop.** Whether the test body returns or throws, send the supervisor
   SIGTERM, then require that nothing the session started survives and remove
   its display and input devices. A survivor or a remaining device fails the

@@ -78,6 +78,39 @@ package final class TestSession {
     private var stopped = false
     private(set) var clients: [TestClient] = []
 
+    /// The GPU pipeline caches the last session that stopped cleanly wrote.
+    /// A session starts with them, as a login starts with the caches the
+    /// login before it left, so it compiles only what its build changed: a
+    /// session with none spends about four seconds compiling before it is
+    /// ready. They live in the temporary directory, so the first session
+    /// after a restart of the machine starts without them.
+    private static let keptPipelineCaches = FileManager.default.temporaryDirectory
+        .appendingPathComponent("nucleus-session-pipelines")
+
+    /// Where a session whose state is in `directory` keeps its pipeline caches.
+    private static func pipelineCaches(in directory: URL) -> URL {
+        directory.appendingPathComponent("state/cache/nucleus/pipelines")
+    }
+
+    /// Copy every pipeline cache in `source` into `destination`, each
+    /// written beside its name and renamed onto it, so a reader never meets
+    /// part of one. A cache that cannot be copied is left out: the session
+    /// compiles what it lacks.
+    private static func copyPipelineCaches(from source: URL, to destination: URL, as id: String) {
+        let files = FileManager.default
+        guard let names = try? files.contentsOfDirectory(atPath: source.path) else { return }
+        try? files.createDirectory(at: destination, withIntermediateDirectories: true)
+        for name in names where name.hasSuffix(".vkpipelines") {
+            let staged = destination.appendingPathComponent(".\(name).\(id)")
+            try? files.removeItem(at: staged)
+            guard (try? files.copyItem(at: source.appendingPathComponent(name), to: staged)) != nil
+            else { continue }
+            if unsafe rename(staged.path, destination.appendingPathComponent(name).path) != 0 {
+                try? files.removeItem(at: staged)
+            }
+        }
+    }
+
     /// How the harness runs the session's supervisor.
     private enum Supervisor {
         /// A child of the test process.
@@ -149,6 +182,8 @@ package final class TestSession {
                 at: directory.appendingPathComponent(path), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
         }
+        Self.copyPipelineCaches(
+            from: Self.keptPipelineCaches, to: Self.pipelineCaches(in: directory), as: sessionID)
         let configurationFile = directory.appendingPathComponent(
             "state/config/nucleus/config.json")
         func write(_ configuration: String) throws {
@@ -361,6 +396,12 @@ package final class TestSession {
         try? FileManager.default.copyItem(
             at: directory.appendingPathComponent("session.log"), to: keptLog)
         print("session \(sessionID) log kept at \(keptLog.path)")
+        // A session that stopped cleanly wrote its pipeline caches whole.
+        if problems.isEmpty {
+            Self.copyPipelineCaches(
+                from: Self.pipelineCaches(in: directory), to: Self.keptPipelineCaches,
+                as: sessionID)
+        }
         // Read before the directory that holds it goes.
         let log = log
         try? FileManager.default.removeItem(at: directory)

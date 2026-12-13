@@ -70,12 +70,16 @@ struct VulkanContextDescriptor {
     uint32_t deviceExtensionCount = 0;
     const char *const * NUCLEUS_COUNTED_BY_OR_NULL(deviceExtensionCount)
         deviceExtensions = nullptr;
-    /// The file the context's pipeline cache loads from when it is created
-    /// and `GraphiteContext::syncPipelineData` stores to, so later contexts
-    /// on the same device skip the compiles this one made. Its directory
-    /// must exist. Null keeps nothing across contexts. Read during the make
-    /// call only.
+    /// The file `GraphiteContext::syncPipelineData` stores the context's
+    /// pipeline cache to, so later contexts on the same device skip the
+    /// compiles this one made. Its directory must exist. Null keeps nothing
+    /// across contexts. Read during the make call only.
     const char *pipelineCachePath = nullptr;
+    /// The file the context's pipeline cache loads when it is created: the
+    /// one it stores to, or one another program stored for the same device.
+    /// Null loads nothing. Read during the make call only, and only with
+    /// `pipelineCachePath`.
+    const char *pipelineCacheSourcePath = nullptr;
 };
 #endif
 

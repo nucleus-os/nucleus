@@ -18,6 +18,9 @@ package struct VulkanDeviceIdentity: Sendable, Equatable, CustomStringConvertibl
     package var driverVersion: UInt32
     package var conformanceVersion: String
     package var apiVersion: String
+    /// The sixteen bytes the driver writes into every pipeline cache it
+    /// makes; it loads nothing from a cache that carries others.
+    package var pipelineCacheUUID: [UInt8]
 
     /// The identity a device reports through its properties and driver properties.
     package init(
@@ -39,6 +42,9 @@ package struct VulkanDeviceIdentity: Sendable, Equatable, CustomStringConvertibl
             + "\(conformance.patch)"
         let api = VkVersion(raw: properties.apiVersion)
         apiVersion = "\(api.major).\(api.minor).\(api.patch)"
+        pipelineCacheUUID = withUnsafeBytes(of: properties.pipelineCacheUUID) {
+            unsafe Array($0)
+        }
     }
 
     package var description: String {

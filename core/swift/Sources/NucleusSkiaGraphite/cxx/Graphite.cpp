@@ -565,10 +565,12 @@ namespace {
 /// cache from another driver version is discarded rather than trusted.
 class FilePipelineStorage final : public skgpu::graphite::PersistentPipelineStorage {
 public:
-    explicit FilePipelineStorage(std::string path) : path_(std::move(path)) {}
+    FilePipelineStorage(std::string path, std::string source)
+        : path_(std::move(path)), source_(std::move(source)) {}
 
     sk_sp<SkData> load() override {
-        int fd = ::open(path_.c_str(), O_RDONLY | O_CLOEXEC);
+        if (source_.empty()) return nullptr;
+        int fd = ::open(source_.c_str(), O_RDONLY | O_CLOEXEC);
         if (fd < 0) return nullptr;
         struct stat info {};
         sk_sp<SkData> data;
@@ -612,6 +614,7 @@ public:
 
 private:
     std::string path_;
+    std::string source_;
 };
 
 }  // namespace
@@ -3019,8 +3022,10 @@ GraphiteContext makeGraphiteVulkanContext(
     skgpu::graphite::ContextOptions options;
     countOnDemandPipelines(options, *impl);
     if (descriptor.pipelineCachePath != nullptr) {
-        impl->pipelineStorage =
-            std::make_unique<FilePipelineStorage>(descriptor.pipelineCachePath);
+        impl->pipelineStorage = std::make_unique<FilePipelineStorage>(
+            descriptor.pipelineCachePath,
+            descriptor.pipelineCacheSourcePath != nullptr ? descriptor.pipelineCacheSourcePath
+                                                          : "");
         options.fPersistentPipelineStorage = impl->pipelineStorage.get();
     }
     impl->context = skgpu::graphite::ContextFactory::MakeVulkan(backend, options);

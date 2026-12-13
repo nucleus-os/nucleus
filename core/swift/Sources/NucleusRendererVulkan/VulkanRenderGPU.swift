@@ -89,18 +89,18 @@ import Android
     private var clientTransfers: ClientTransfers?
     #endif
 
-    /// The file the Graphite context's pipeline cache loads from and syncs
-    /// to; nil keeps none across runs.
-    private let pipelineCachePath: String?
+    /// Where the Graphite context's pipeline cache is kept between runs; nil
+    /// keeps none.
+    private let pipelineCache: VulkanPipelineCache?
 
     private init(
         device: VulkanDeviceLifetime, deviceIdentity: VulkanDeviceIdentity,
-        presentsAtAbsoluteTime: Bool, pipelineCachePath: String?,
+        presentsAtAbsoluteTime: Bool, pipelineCache: VulkanPipelineCache?,
         context: nucleus.skia.GraphiteContext, vulkanContract: VkRequirements.Contract
     ) {
         self.device = device
         self.deviceIdentity = deviceIdentity
-        self.pipelineCachePath = pipelineCachePath
+        self.pipelineCache = pipelineCache
         self.presentsAtAbsoluteTime = presentsAtAbsoluteTime
         self.vulkanContract = vulkanContract
         unsafe self.graphiteContext = unsafe context
@@ -155,24 +155,28 @@ import Android
                 selection: selection, instance: instance, contract: contract)
         else { return nil }
         let pipelineCachePath = bootstrap.pipelineCache?.path(for: selection.identity)
+        let pipelineCacheSource = bootstrap.pipelineCache?.source(for: selection.identity)
         let context = unsafe device.makeGraphiteContext(
-            contract: contract, pipelineCachePath: pipelineCachePath)
+            contract: contract, pipelineCachePath: pipelineCachePath,
+            pipelineCacheSource: pipelineCacheSource)
         guard unsafe context.isValid() else { return nil }
         NucleusLogger(subsystem: "vulkan-device").info(
             "selected \(selection.identity); pipeline cache "
-                + (pipelineCachePath.map {
-                    "\($0), \(unsafe context.loadedPipelineCacheBytes()) bytes loaded"
+                + (pipelineCachePath.map { path in
+                    "\(path), \(unsafe context.loadedPipelineCacheBytes()) bytes loaded"
+                        + (pipelineCacheSource.flatMap { $0 == path ? nil : " from \($0)" } ?? "")
                 } ?? "none"))
         return unsafe VulkanRenderGPU(
             device: device, deviceIdentity: selection.identity,
             presentsAtAbsoluteTime: !selection.presentTimingExtensions.isEmpty,
-            pipelineCachePath: pipelineCachePath,
+            pipelineCache: bootstrap.pipelineCache,
             context: context, vulkanContract: contract)
     }
 
     package func recreateGraphiteContext() -> Bool {
         unsafe graphiteContext = unsafe device.makeGraphiteContext(
-            contract: vulkanContract, pipelineCachePath: pipelineCachePath)
+            contract: vulkanContract, pipelineCachePath: pipelineCache?.path(for: deviceIdentity),
+            pipelineCacheSource: pipelineCache?.source(for: deviceIdentity))
         return unsafe graphiteContext.isValid()
     }
 
@@ -597,13 +601,14 @@ import Android
 
 extension VulkanDeviceLifetime {
     /// Build a Graphite context over the device, which the context retains for
-    /// as long as any of its objects lives, with its pipeline cache loaded
-    /// from and synced to `pipelineCachePath` when one is given. The
-    /// device-extension pointer and the path are needed only for the make
-    /// call, so the context is created inside their scopes and its value
-    /// copied out.
+    /// as long as any of its objects lives, with its pipeline cache synced
+    /// to `pipelineCachePath` when one is given, after loading
+    /// `pipelineCacheSource`. The device-extension pointer and the paths are
+    /// needed only for the make call, so the context is created inside
+    /// their scopes and its value copied out.
     package func makeGraphiteContext(
-        contract: VkRequirements.Contract, pipelineCachePath: String?
+        contract: VkRequirements.Contract, pipelineCachePath: String?,
+        pipelineCacheSource: String? = nil
     ) -> nucleus.skia.GraphiteContext {
         unsafe withCStringArray(contract.deviceExtensions) { extPtr, extCount in
             var descriptor = unsafe nucleus.skia.VulkanContextDescriptor()
@@ -625,7 +630,13 @@ extension VulkanDeviceLifetime {
             }
             return pipelineCachePath.withCString { path in
                 unsafe descriptor.pipelineCachePath = path
-                return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+                guard let pipelineCacheSource else {
+                    return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+                }
+                return pipelineCacheSource.withCString { source in
+                    unsafe descriptor.pipelineCacheSourcePath = source
+                    return unsafe nucleus.skia.makeGraphiteVulkanContext(descriptor)
+                }
             }
         }
     }
