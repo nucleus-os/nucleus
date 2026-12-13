@@ -13,6 +13,7 @@ package import NucleusCompositorServerTypes
 package import NucleusCompositorWindowManager
 package import NucleusCompositorWindowScene
 import NucleusLinuxPrimitives
+package import NucleusRenderer
 import WaylandServer
 import WaylandProtocolTypes
 
@@ -294,10 +295,9 @@ package final class WaylandRuntime {
         outputID: UInt64,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        sampledClientSurfaceIDs: [UInt64],
-        directScanout: Bool, lockGeneration: UInt64?
+        contributions: [FrameContribution], lockGeneration: UInt64?
     ) {
-        if !directScanout {
+        if contributions.first?.path != .direct {
             host.model.sessionLockGate.submitted(
                 outputID: outputID, binding: outputGeneration, submission: submissionID,
                 lockGeneration: lockGeneration)
@@ -306,9 +306,8 @@ package final class WaylandRuntime {
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
-            sampledClientSurfaceIDs: sampledClientSurfaceIDs,
-            shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
-            zeroCopy: directScanout)
+            contributions: contributions,
+            shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
         host.runtime.frameCopies.noteSubmitted(outputID: outputID, submissionID: submissionID)
     }
 

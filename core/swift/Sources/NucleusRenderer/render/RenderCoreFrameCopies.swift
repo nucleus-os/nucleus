@@ -358,8 +358,13 @@ extension RenderCore {
         let image: nucleus.skia.Image?
         if let direct {
             unsafe image = direct.source == nil ? nil : direct.image
+        } else if let accumulator = driver.accumulator(for: outputID), !accumulator.needsFullRedraw
+        {
+            unsafe image = accumulator.snapshotImage()
         } else {
-            unsafe image = driver.accumulator(for: outputID)?.snapshotImage()
+            // A rejected offer may already have overwritten the last
+            // composed image. Never deliver those unaccepted pixels.
+            unsafe image = nil
         }
         guard let source = unsafe image else {
             for copy in copies { copy.onEvent(.failed) }

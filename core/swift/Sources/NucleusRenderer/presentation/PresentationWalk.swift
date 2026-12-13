@@ -25,7 +25,8 @@ enum PresentationWalk {
     /// they live outside the allowed lock contexts. The opaque ground is the frame's
     /// black clear (`FrameDriver`). `nil` is the normal, unlocked composition.
     static func buildFramePlan(
-        tree: LayerTree, target: RenderTarget, frame: FrameInfo,
+        tree: LayerTree, damage: [UInt64: DamageState]? = nil,
+        target: RenderTarget, frame: FrameInfo,
         rootContexts: [ContextID] = [compositorContextId],
         rootLayerIDs: [UInt64]? = nil,
         lockContexts: Set<ContextID>? = nil
@@ -43,7 +44,7 @@ enum PresentationWalk {
             for rootId in entryRoots {
                 walk(
                     tree, rootId, .identity, 1.0, .none, nil, [], target, plan,
-                    &contextStack, lockContexts, atRest: true
+                    &contextStack, lockContexts, damage, atRest: true
                 )
             }
             _ = contextStack.popLast()
@@ -64,9 +65,11 @@ enum PresentationWalk {
         _ plan: FramePlan,
         _ contextStack: inout [ContextID],
         _ lockContexts: Set<ContextID>?,
+        _ damage: [UInt64: DamageState]?,
         atRest parentAtRest: Bool
     ) {
-        guard let layer = tree.get(layerId) else { return }
+        guard var layer = tree.get(layerId) else { return }
+        if let damage { layer.damage = damage[layerId] ?? DamageState() }
         let layerOpacity = layer.effectiveOpacity()
         // A layer is at rest while neither it nor anything containing it is
         // animating; only then does it align to the output's pixels.
@@ -85,7 +88,8 @@ enum PresentationWalk {
             expandRemoteHost(
                 tree, host: input, frame: frame, targetContextId: targetContextId,
                 vibrancyStack: vibrancyStack, target: target, plan: plan,
-                contextStack: &contextStack, lockContexts: lockContexts, atRest: atRest)
+                contextStack: &contextStack, lockContexts: lockContexts, damage: damage,
+                atRest: atRest)
             return
         }
 
@@ -151,7 +155,7 @@ enum PresentationWalk {
         for childId in layer.children {
             walk(
                 tree, childId, childMatrix, input.combinedOpacity, input.clip, frame, childStack,
-                target, plan, &contextStack, lockContexts, atRest: atRest)
+                target, plan, &contextStack, lockContexts, damage, atRest: atRest)
         }
     }
 
@@ -165,6 +169,7 @@ enum PresentationWalk {
         plan: FramePlan,
         contextStack: inout [ContextID],
         lockContexts: Set<ContextID>?,
+        damage: [UInt64: DamageState]?,
         atRest: Bool
     ) {
         guard targetContextId.raw != 0, !contextStack.contains(targetContextId) else { return }
@@ -181,7 +186,7 @@ enum PresentationWalk {
         for rootId in roots {
             walk(
                 tree, rootId, input.worldMatrix, input.combinedOpacity,
-                input.clip, frame, vibrancyStack, target, plan, &contextStack, lockContexts,
+                input.clip, frame, vibrancyStack, target, plan, &contextStack, lockContexts, damage,
                 atRest: atRest)
         }
     }

@@ -17,7 +17,7 @@ import NucleusDrm
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
-internal import NucleusRenderer
+package import NucleusRenderer
 package import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
@@ -88,7 +88,7 @@ internal import VulkanC
             @MainActor (
                 _ outputID: UInt64, _ outputGeneration: UInt64,
                 _ submissionID: UInt64, _ frameSerial: UInt64,
-                _ atomicCommitAcceptedNs: UInt64, _ sampledClientSurfaceIDs: [UInt64]
+                _ atomicCommitAcceptedNs: UInt64, _ contributions: [FrameContribution]
             ) -> Void
         )?
     /// A commit of the cursor plane alone flipped at the timestamp, as the

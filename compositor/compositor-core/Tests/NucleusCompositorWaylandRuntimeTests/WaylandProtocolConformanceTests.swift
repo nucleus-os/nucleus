@@ -3218,7 +3218,7 @@ struct WaylandProtocolConformanceTests {
         surface.renderClientSurfaceID = 100
         compositor.submitFrame(
             outputID: 1, outputGeneration: 2, submissionID: 2,
-            sampledClientSurfaceIDs: [99],
+            contributions: [.sampled(99)],
             shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
             outputID: 1, outputGeneration: 2, submissionID: 2,
@@ -3228,7 +3228,7 @@ struct WaylandProtocolConformanceTests {
 
         compositor.submitFrame(
             outputID: 1, outputGeneration: 2, submissionID: 3,
-            sampledClientSurfaceIDs: [100],
+            contributions: [.sampled(100), .sampled(100)],
             shownRootSurfaceIDs: [surface.objectId])
         compositor.presentSubmittedFrame(
             outputID: 1, outputGeneration: 2, submissionID: 3,
@@ -3319,13 +3319,13 @@ struct WaylandProtocolConformanceTests {
             outputID: 11,
             outputGeneration: 1,
             submissionID: 100,
-            sampledClientSurfaceIDs: [101],
+            contributions: [.sampled(101)],
             shownRootSurfaceIDs: [])
         compositor.submitFrame(
             outputID: 22,
             outputGeneration: 1,
             submissionID: 200,
-            sampledClientSurfaceIDs: [101],
+            contributions: [.sampled(101)],
             shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
             outputID: 11,
@@ -3404,9 +3404,8 @@ struct WaylandProtocolConformanceTests {
         surface.renderClientSurfaceID = 300
         compositor.submitFrame(
             outputID: 1, outputGeneration: 1, submissionID: 9,
-            sampledClientSurfaceIDs: [300],
-            shownRootSurfaceIDs: [],
-            zeroCopy: true)
+            contributions: [.direct(clientSurfaceID: 300, width: 640, height: 480)],
+            shownRootSurfaceIDs: [])
         let timed: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion, .fixedRate]
         compositor.presentSubmittedFrame(
             outputID: 1, outputGeneration: 1, submissionID: 9,

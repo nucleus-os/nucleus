@@ -3,10 +3,28 @@ import Testing
 @testable import NucleusRenderer
 
 @Suite struct FrameDamageTests {
+    @Test func movingOnlyTheFirstViewOfOneLayerRepairsBothBounds() {
+        func frame(firstX: Int32) -> FramePlan {
+            let plan = FramePlan()
+            for x: Int32 in [firstX, 80] {
+                plan.recordLayerSnapshot(
+                    7,
+                    LayerFrameSnapshot(
+                        rect: PhysicalRect(x: x, y: 0, width: 10, height: 10),
+                        visualSignature: 3, structural: false))
+            }
+            return plan
+        }
+        let damage = FrameDriver.planFrameDamage(
+            plan: frame(firstX: 20), previous: frame(firstX: 0).layerSnapshots,
+            forceFull: false, width: 100, height: 100)
+        #expect(damage.bounds == PhysicalRect(x: 0, y: 0, width: 30, height: 10))
+    }
+
     @Test func stableTextureHandleWithNewContentDamagesItsVisibleFootprint() {
         let rect = PhysicalRect(x: 40, y: 30, width: 320, height: 180)
         let previous = [
-            UInt64(7): LayerFrameSnapshot(
+            LayerAppearance(layer: 7): LayerFrameSnapshot(
                 rect: rect, visualSignature: 99,
                 structural: false, contentDamaged: false)
         ]
@@ -30,7 +48,7 @@ import Testing
     @Test func clearedContentDamageDoesNotRedamageAnUnchangedLayer() {
         let rect = PhysicalRect(x: 40, y: 30, width: 320, height: 180)
         let previous = [
-            UInt64(7): LayerFrameSnapshot(
+            LayerAppearance(layer: 7): LayerFrameSnapshot(
                 rect: rect, visualSignature: 99,
                 structural: false, contentDamaged: true)
         ]
@@ -67,7 +85,8 @@ import Testing
         }
         let structuralFrame = plan(structural: true)
         let previous = [
-            UInt64(1): LayerFrameSnapshot(rect: background, visualSignature: 1, structural: false)
+            LayerAppearance(layer: 1): LayerFrameSnapshot(
+                rect: background, visualSignature: 1, structural: false)
         ]
         #expect(
             FrameDriver.planFrameDamage(
@@ -95,7 +114,7 @@ import Testing
             width: 24,
             height: 18)
         let previous = [
-            UInt64(7): LayerFrameSnapshot(
+            LayerAppearance(layer: 7): LayerFrameSnapshot(
                 rect: footprint,
                 visualSignature: 100,
                 compositeSignature: 55,
@@ -131,7 +150,7 @@ import Testing
             width: 320,
             height: 180)
         let previous = [
-            UInt64(7): LayerFrameSnapshot(
+            LayerAppearance(layer: 7): LayerFrameSnapshot(
                 rect: footprint,
                 visualSignature: 100,
                 compositeSignature: 55,

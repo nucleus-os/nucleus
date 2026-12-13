@@ -2,11 +2,20 @@ import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusCompositorWindowScene
 import NucleusLayers
+import NucleusRenderer
 import Testing
 import WaylandProtocolTypes
 import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
+
+extension FrameContribution {
+    static func sampled(_ clientSurfaceID: UInt64) -> Self {
+        var view = Self.direct(clientSurfaceID: clientSurfaceID, width: 640, height: 480)
+        view.path = .sampled
+        return view
+    }
+}
 
 /// A router graph with two 640×480 outputs side by side, a wire client, and
 /// the frame loop a render server drives: author an output's scene, submit
@@ -161,7 +170,7 @@ private final class FrameCallbackScene {
         graph.host.runtime.latchScene(nowNs: clock, targets: [outputID: clock])
         runtime.compositor.submitFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
-            sampledClientSurfaceIDs: clientSurfaceIDs,
+            contributions: clientSurfaceIDs.map(FrameContribution.sampled),
             shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
         graph.host.runtime.finishContentLatch(nowNs: clock, targets: [outputID: clock])
         return submissionID

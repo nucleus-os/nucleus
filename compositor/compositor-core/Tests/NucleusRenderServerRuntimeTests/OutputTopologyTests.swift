@@ -526,8 +526,8 @@ private final class RecordingSink: OutputPresentationSink {
         #expect(results[2]?.outcome == .submitted)
         let byOutput = Dictionary(
             uniqueKeysWithValues: sink.submitted.map { ($0.outputID, $0) })
-        #expect(byOutput[1]?.sampledClientSurfaceIDs == [7])
-        #expect(byOutput[2]?.sampledClientSurfaceIDs == [])
+        #expect(byOutput[1]?.contributions.map(\.clientSurfaceID) == [7])
+        #expect(byOutput[2]?.contributions == [])
         // Every output presented the scene, so the tree has nothing pending.
         #expect(!topology.store.presentDirty)
 

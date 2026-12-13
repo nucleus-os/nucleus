@@ -72,6 +72,15 @@ through its own acquire. The DRM ownership tests independently reverse
 display and copy completion across two outputs. Physical direct scanout
 with a delayed copy and client-observed timeline still needs validation.
 
+Run `collider test gpu-drm.linux-x86_64 --filter gpuDRM_stalledAndRejectedOutputsRecoverStableHandlePixels`
+for the repair checks in cases 4 and 5. On 2026-12-13 an RTX 4090
+rendered two independent accumulators to one serial test target.
+The fast output repaired the changed half. After missing a revision
+the stalled output matched a fresh full redraw. The test presenter
+then rejected a composition. A copy of the invalid accumulator failed
+and both outputs matched a fresh redraw after the next update.
+The separate virtual clock fixture controls refresh and flip order.
+
 1. **Rejected replacement.** Display A from a two-slot pool. Acquire B
    and separately fail recording, fence export and atomic submission.
    Where submitted, hold B's GPU completion and any PRIME transfer.

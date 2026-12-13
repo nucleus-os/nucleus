@@ -257,8 +257,7 @@ extension Desktop: OutputPresentationSink {
             outputID: submission.outputID,
             outputGeneration: submission.outputGeneration,
             submissionID: submission.submissionID,
-            sampledClientSurfaceIDs: submission.sampledClientSurfaceIDs,
-            directScanout: submission.directScanout, lockGeneration: composingLock)
+            contributions: submission.contributions, lockGeneration: composingLock)
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {

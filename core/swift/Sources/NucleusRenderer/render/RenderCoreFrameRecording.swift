@@ -32,6 +32,8 @@ extension RenderCore {
             return nil
         }
         renderTarget.headroom = outputHeadroom(outputID)
+        outputPresentationLedger.publish(from: store)
+        let pending = outputPresentationLedger.entries[outputID]
         for mutation in resourceHost.images.takeMutations() {
             switch mutation {
             case .retry(let handle):
@@ -52,6 +54,7 @@ extension RenderCore {
             height: renderTarget.pixelSize.height,
             scale: renderTarget.scale, frameSerial: frameSerial,
             fullDamage: forceFullDamage
+                || pending?.fullRepair == true
                 || outputsNeedingInitialFrame.contains(outputID))
 
         let started = telemetryClock.now
@@ -64,6 +67,7 @@ extension RenderCore {
         let planned = driver.planFrame(
             FrameDriver.FramePlanRequest(
                 tree: tree,
+                damage: pending?.damage,
                 target: renderTarget,
                 frame: frame,
                 rootContexts: outputRootContexts[outputID] ?? [compositorContextId],
@@ -92,7 +96,7 @@ extension RenderCore {
     ) -> ([RecordedFrameCopy], [FrameCopyRegion]?)? {
         let renderStarted = telemetryClock.now
         lastFrameRenderStarted = renderStarted
-        lastFrameSampledSurfaceIDs.removeAll(keepingCapacity: true)
+        lastFrameContributions.removeAll(keepingCapacity: true)
         lastFrameAcquiredSurfaceIDs.removeAll(keepingCapacity: true)
         let outputID = planned.outputID
         guard let driver = frameDriver, planned.frameSerial == frameSerial else {
@@ -154,7 +158,7 @@ extension RenderCore {
             return nil
         }
         if !result.submitted { driver.abandonSubmissionScope() }
-        lastFrameSampledSurfaceIDs = result.referencedSurfaceIDs
+        lastFrameContributions = result.contributions
         lastFrameAcquiredSurfaceIDs = result.acquiredSurfaceIDs
         var telemetry = RenderFrameTelemetry()
         telemetry.generation = lastFrameTelemetry.generation &+ 1
@@ -281,10 +285,10 @@ extension RenderCore {
         // Locked outputs redraw continuously. The transition into or out of lock is
         // acknowledged independently by every output, so a flip-pending output can
         // never miss the one-shot composition filter change.
-        // Captured before the loop: `markPresented` clears damage per output. A
-        // structural change (layer removal) always damages the tree, so this gates
-        // producer-cache GC to passes where a layer may have gone away.
+        // Publish changes to every binding before any output can skip
+        // the pass, including a direct frame that needs no plan.
         let hadDamage = store.hasPendingDamage
+        outputPresentationLedger.publish(from: store)
         var any = false
         var acknowledgedUnchanged = false
         for outputID in outputIDs {
@@ -320,6 +324,9 @@ extension RenderCore {
             // primary plane, present it with no composition and skip the record pass.
             // Any miss falls through to compositing this output normally.
             if let scannedOut = backend.tryDirectScanout(outputID) {
+                // Direct frames bypass composition. Its old snapshot
+                // cannot prove the next replacement unchanged.
+                frameDriver?.discardSubmittedSnapshot(output: outputID)
                 let image = unsafe frameDriver?.registry.resolve(.clientSurface(scannedOut))
                 let source = gpu.scanoutSource(forClientSurface: scannedOut)
                 directFrames[outputID] = unsafe DirectFrame(image: image, source: source)
@@ -461,17 +468,7 @@ extension RenderCore {
         }
         if any { backend.didPresentFrame() }
         if any || acknowledgedUnchanged {
-            // Clear the shared tree flags only after every attached output has
-            // accepted this exact revision. Per-output revisions remain the render
-            // authority; the shared flag is producer bookkeeping and diagnostics.
-            if outputPresentationLedger.allPresented(treeRevision: targetRevision) {
-                store.markPresented()
-                for (id, presentedInstant) in presentedCommitsAwaitingRevisionAck
-                where clientCommitInstants[id] == presentedInstant {
-                    clientCommitInstants[id] = nil
-                }
-                presentedCommitsAwaitingRevisionAck.removeAll(keepingCapacity: true)
-            }
+            finishPresentedRevision(targetRevision)
         }
         if !backend.defersGpuResourceRetirement { releaseRetiredGpuResources() }
         // Reclaim producer cache textures for layers removed from the tree this pass.
@@ -482,6 +479,20 @@ extension RenderCore {
             driver.collectProducerGarbage(liveLayerIds: store.liveLayerIDs)
         }
         return any
+    }
+
+    /// Removing the last lagging binding can also finish the revision.
+    /// Removing every output cannot prove any frame was accepted.
+    func finishPresentedRevision(_ revision: UInt64) {
+        guard store.revision == revision, !outputPresentationLedger.entries.isEmpty,
+            outputPresentationLedger.allPresented(treeRevision: revision)
+        else { return }
+        store.markPresented()
+        for (id, instant) in presentedCommitsAwaitingRevisionAck
+        where clientCommitInstants[id] == instant {
+            clientCommitInstants[id] = nil
+        }
+        presentedCommitsAwaitingRevisionAck.removeAll(keepingCapacity: true)
     }
 
 }

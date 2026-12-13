@@ -455,7 +455,7 @@ extension DRMScanoutPresenter {
                 presentationSubmissionID,
                 sync.submissionSerial,
                 acceptedNs,
-                core.lastFrameSampledSurfaceIDs)
+                core.lastFrameContributions)
         } else {
             logScanout(
                 "output \(outputID): atomic scanout commit failed rc=\(result) errno=\(rendererErrno()) modeset=\(needsModeset)"
@@ -516,7 +516,11 @@ extension DRMScanoutPresenter {
             presentationSubmissionID,
             0,
             acceptedNs,
-            [clientSurfaceID])
+            [
+                .direct(
+                    clientSurfaceID: clientSurfaceID, width: binding.drm.width,
+                    height: binding.drm.height)
+            ])
         return clientSurfaceID
     }
 }

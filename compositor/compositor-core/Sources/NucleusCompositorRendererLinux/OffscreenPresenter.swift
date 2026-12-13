@@ -116,11 +116,11 @@ internal import VulkanC
 
     package func renderOutput(
         _ id: UInt64
-    ) -> (outcome: OutputRenderOutcome, sampledClientSurfaceIDs: [UInt64]) {
+    ) -> (outcome: OutputRenderOutcome, contributions: [FrameContribution]) {
         releaseCompletedWork()
         var outcome = OutputRenderOutcome.failed(.unavailable)
         core.renderReady(backend: self, outputs: [id]) { _, result in outcome = result }
-        return (outcome, outcome == .submitted ? core.lastFrameSampledSurfaceIDs : [])
+        return (outcome, outcome == .submitted ? core.lastFrameContributions : [])
     }
 
     /// The highest submission serial the GPU has completed, releasing what

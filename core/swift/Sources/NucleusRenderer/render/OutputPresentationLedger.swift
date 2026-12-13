@@ -1,13 +1,16 @@
+internal import NucleusRenderModel
+
 struct OutputPresentationInvalidation: Sendable, Equatable {
     var treeRevisionChanged: Bool
     var lockGenerationChanged: Bool
     var resourceGenerationChanged: Bool
+    var lostDamageHistory = false
 
     /// Composition-time state and asynchronously resolved resources are not
     /// represented by retained layer damage. Until they carry exact dirty
     /// regions, their transition must repaint the complete output accumulator.
     var forceFullDamage: Bool {
-        lockGenerationChanged || resourceGenerationChanged
+        lockGenerationChanged || resourceGenerationChanged || lostDamageHistory
     }
 }
 
@@ -25,9 +28,40 @@ struct OutputPresentationLedger {
         var treeRevision: UInt64 = 0
         var lockGeneration: UInt64 = 0
         var resourceGeneration: UInt64 = 0
+        var damage: [UInt64: DamageState] = [:]
+        var fullRepair = false
+
+        mutating func accumulate(_ changes: [UInt64: DamageState], layerCount: Int) {
+            guard !fullRepair else { return }
+            for (id, next) in changes {
+                if next.flags.structure {
+                    damage[id, default: DamageState()].flags.structure = true
+                }
+                if next.flags.content {
+                    damage[id, default: DamageState()].markContent(next.localContentRect)
+                }
+            }
+            // A stalled output keeps at most one rectangle per live
+            // layer's worth of history, even across unbounded churn.
+            if damage.count > layerCount {
+                damage.removeAll()
+                fullRepair = true
+            }
+        }
     }
 
     private(set) var entries: [UInt64: Entry] = [:]
+
+    /// Publish before the readiness gate. A blocked or unscheduled
+    /// binding accumulates changes until its own acknowledgement.
+    @MainActor
+    mutating func publish(from store: RetainedTreeStore) {
+        let changes = store.takeFrameDamage()
+        guard !changes.isEmpty else { return }
+        for id in entries.keys {
+            entries[id]?.accumulate(changes, layerCount: store.tree.layers.count)
+        }
+    }
 
     mutating func attach(_ outputID: UInt64) {
         entries[outputID] = Entry()
@@ -64,7 +98,8 @@ struct OutputPresentationLedger {
             lockGenerationChanged: needsLockGeneration(
                 lockGeneration, outputID: outputID),
             resourceGenerationChanged: needsResourceGeneration(
-                resourceGeneration, outputID: outputID))
+                resourceGeneration, outputID: outputID),
+            lostDamageHistory: entries[outputID]?.fullRepair == true)
     }
 
     mutating func acknowledge(
@@ -73,6 +108,7 @@ struct OutputPresentationLedger {
         lockGeneration: UInt64,
         resourceGeneration: UInt64
     ) {
+        guard entries[outputID] != nil else { return }
         entries[outputID] = Entry(
             treeRevision: treeRevision,
             lockGeneration: lockGeneration,

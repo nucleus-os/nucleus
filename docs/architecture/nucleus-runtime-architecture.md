@@ -241,12 +241,18 @@ output recovery can restart it. Another output can present and sleep
 independently.
 
 The [render loop](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
-checks every attached output before clearing shared tree damage. A failed
-recording, finalization or presentation invalidates the affected
-accumulator. The last accepted direct source remains current until its
-replacement succeeds. The [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
-also check changes under a stable texture handle and across skipped
-revisions.
+publishes each revision's transient damage to every attached output
+before checking readiness. Each [binding](../../core/swift/Sources/NucleusRenderer/render/OutputPresentationLedger.swift)
+unions changes in layer-local coordinates until its own acknowledgement.
+An output projects these changes through every appearance of the layer.
+History that outgrows the live tree requires full repair. Detach drops
+that history. Producer completions wait for every remaining binding.
+
+A failed recording, finalization or presentation invalidates the affected
+accumulator. A copy fails while that accumulator holds unaccepted pixels.
+The last accepted direct source remains available until its replacement
+succeeds. Returning to composition requires full repair. See the
+[presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
 
 The [lock gate](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SessionLockGate.swift)
 tracks the exact composed submission on each live binding under the
@@ -497,20 +503,21 @@ The compositor's contracts to clients:
   showing the updated surface takes
   its pending frame callbacks. Its flip completes them. Discard returns
   them to the surface. A surface shown nowhere gets none.
-- Presentation feedback belongs to the sampled commit. A composed frame
-  takes the client surface IDs in the frame plan, including SHM and
-  already-ready DMA-BUFs. Only pending acquires supply GPU waits and
-  fence diagnostics. Direct scanout carries the one scanned-out surface
-  and marks its presentation as zero-copy.
+- Presentation feedback belongs to the commit shown. A frame can reuse
+  a composed image without another client read. Only sampled resources
+  with pending acquires supply GPU waits and fence diagnostics. A direct
+  contribution qualifies for zero-copy feedback.
   Superseded content no frame showed receives a discard.
 
 [Callback visibility](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SceneFeeder.swift)
 uses scene visibility, window overlap, lock state and fullscreen
 occlusion. [Submission](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/WlCompositor.swift)
-includes the shown roots' descendants for callbacks and records sampled
-commits separately. The submission carries one zero-copy decision for
-the output. [Per-surface contributions](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-3--preserve-changes-on-every-output)
-extend this to effects, repeated appearances and mixed plane assignments.
+includes the shown roots' descendants for callbacks. It freezes each
+commit and attachment with its [views](../../core/swift/Sources/NucleusRenderer/presentation/FrameSampling.swift)
+on the accepted path. The source and destination describe each mapping.
+Visible regions exclude proven opaque coverage in output pixels.
+Backdrop inputs can survive even with no directly visible pixels.
+Repeated views share the commit's feedback and release authority.
 
 The [feedback implementation](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfacePresentationState.swift)
 waits for outstanding samples of a commit, keeps the earliest flip's

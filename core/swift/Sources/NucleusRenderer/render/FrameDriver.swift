@@ -112,6 +112,7 @@ struct FrameRenderResult {
     var callbackDuringRecord: Bool
     var submissionResult: nucleus.skia.SubmissionResult?
     var timings: RenderFrameTimings
+    var contributions: [FrameContribution] = []
 }
 
 /// Stable render-owner boundary used only during frame pre-resolution.
@@ -142,8 +143,8 @@ package protocol FrameResourceResolver: AnyObject {
     let registry = TextureRegistry()
     let producer: TextureProducer
     private var accumulators: [UInt64: OutputAccumulator] = [:]
-    private var previousLayerSnapshots: [UInt64: [UInt64: LayerFrameSnapshot]] = [:]
-    private var submittedLayerSnapshots: [UInt64: [UInt64: LayerFrameSnapshot]] = [:]
+    private var previousLayerSnapshots: [UInt64: [LayerAppearance: LayerFrameSnapshot]] = [:]
+    private var submittedLayerSnapshots: [UInt64: [LayerAppearance: LayerFrameSnapshot]] = [:]
     /// Owns CPU decode, Graphite upload, resident images, dependency versions,
     /// and the exact outputs waiting on each resource.
     let imageResources: ImageResourceManager
@@ -509,6 +510,7 @@ package protocol FrameResourceResolver: AnyObject {
     /// composition filters that apply to it.
     struct FramePlanRequest {
         var tree: LayerTree
+        var damage: [UInt64: DamageState]? = nil
         var target: RenderTarget
         var frame: FrameInfo
         var rootContexts: [ContextID] = [compositorContextId]
@@ -552,6 +554,7 @@ package protocol FrameResourceResolver: AnyObject {
         let started = clock.now
         let plan = PresentationWalk.buildFramePlan(
             tree: request.tree,
+            damage: request.damage,
             target: request.target,
             frame: request.frame,
             rootContexts: request.rootContexts,
@@ -637,11 +640,6 @@ package protocol FrameResourceResolver: AnyObject {
 
         phaseStart = clock.now
         let summary = plan.resourceSummary
-        let referencedSurfaceIDs = summary.clientSurfaceIDs
-        let acquiredSurfaceIDs = referencedSurfaceIDs.filter {
-            resolver.hasPendingAcquire(forClientSurfaceID: $0)
-        }
-
         // Resolve the complete summary before recording. Ordered unique
         // references guarantee that missing resources are attempted only once.
         var resolved = unsafe producePaintTextures(
@@ -686,6 +684,21 @@ package protocol FrameResourceResolver: AnyObject {
         phaseStart = clock.now
         let canvas = unsafe accumulator.canvas
         let shouldComposite = damage.full || damage.bounds != nil
+        let contributions = plan.contributions.compactMap { view -> FrameContribution? in
+            let reference = PlanTextureReference(
+                role: .content, handle: TextureHandle(raw: view.clientSurfaceID))
+            guard unsafe resolved[reference] != nil else { return nil }
+            var result = view
+            if !shouldComposite { result.path = .retained }
+            return result
+        }
+        // Only the ordered resource set needs deduplication. Each
+        // appearance survives independently for visibility and timing.
+        let sampled = Set(contributions.filter { $0.path == .sampled }.map(\.clientSurfaceID))
+        let referencedSurfaceIDs = summary.clientSurfaceIDs.filter { sampled.contains($0) }
+        let acquiredSurfaceIDs = referencedSurfaceIDs.filter {
+            resolver.hasPendingAcquire(forClientSurfaceID: $0)
+        }
         if let bounds = damage.bounds, !damage.full {
             unsafe canvas.save()
             unsafe canvas.clipRect(
@@ -791,7 +804,7 @@ package protocol FrameResourceResolver: AnyObject {
             backdropBlurRegionCount: summary.backdropBlurRegions.count,
             callbackDuringRecord: sawCallbackWhileRecording,
             submissionResult: submissionResult,
-            timings: timings)
+            timings: timings, contributions: contributions)
     }
 
     struct FrameDamage {
@@ -801,7 +814,7 @@ package protocol FrameResourceResolver: AnyObject {
     }
 
     static func planFrameDamage(
-        plan: FramePlan, previous: [UInt64: LayerFrameSnapshot]?,
+        plan: FramePlan, previous: [LayerAppearance: LayerFrameSnapshot]?,
         forceFull: Bool, width: UInt32, height: UInt32
     ) -> FrameDamage {
         let fullRect = PhysicalRect(x: 0, y: 0, width: width, height: height)

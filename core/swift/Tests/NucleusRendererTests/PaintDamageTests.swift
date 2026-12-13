@@ -111,7 +111,7 @@ import Testing
             tree: tree,
             target: target,
             frame: FrameInfo(outputId: 1))
-        let snapshot = try #require(plan.layerSnapshots[7])
+        let snapshot = try #require(plan.layerSnapshots[LayerAppearance(layer: 7)])
         let quad = try #require(
             plan.ops.compactMap {
                 if case .textureQuad(let quad) = $0 {

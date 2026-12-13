@@ -9,6 +9,7 @@
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
 internal import NucleusCompositorWindowManager
+internal import NucleusRenderer
 import WaylandServer
 import WaylandProtocolTypes
 import WaylandServerDispatch
@@ -16,6 +17,8 @@ import WaylandServerDispatch
 struct PresentedSurfaceCommit: Sendable, Equatable {
     let surfaceID: WlSurfaceID
     let commitID: UInt64
+    let attachment: UInt64
+    let views: [FrameContribution]
 }
 
 struct SubmittedOutputFrame: Sendable, Equatable {
@@ -27,8 +30,6 @@ struct SubmittedOutputFrame: Sendable, Equatable {
     /// pending frame callbacks when it was composed, and its presentation
     /// completes them.
     let shownSurfaceIDs: Set<WlSurfaceID>
-    /// The frame scanned a client buffer out directly, without composition.
-    let zeroCopy: Bool
 }
 
 extension WlCompositor: WlCompositorRequests {
@@ -202,20 +203,23 @@ final class WlCompositor {
         outputID: UInt64,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        sampledClientSurfaceIDs: [UInt64],
-        shownRootSurfaceIDs: Set<UInt32>,
-        zeroCopy: Bool = false
+        contributions: [FrameContribution],
+        shownRootSurfaceIDs: Set<UInt32>
     ) {
         var sampled: [PresentedSurfaceCommit] = []
-        sampled.reserveCapacity(sampledClientSurfaceIDs.count)
-        for clientSurfaceID in Set(sampledClientSurfaceIDs) where clientSurfaceID != 0 {
+        let appearances = Dictionary(grouping: contributions, by: \.clientSurfaceID)
+        sampled.reserveCapacity(appearances.count)
+        // Acceptance is synchronous with the latch. Freeze the commit
+        // and attachment here before a later update can reuse the handle.
+        for (clientSurfaceID, views) in appearances where clientSurfaceID != 0 {
             guard let renderID = UInt32(exactly: clientSurfaceID),
                 let surface = surface(renderClientSurfaceID: renderID),
                 let commitID = surface.noteSampled(submissionID: submissionID)
             else { continue }
             sampled.append(
                 PresentedSurfaceCommit(
-                    surfaceID: surface.id, commitID: commitID))
+                    surfaceID: surface.id, commitID: commitID,
+                    attachment: surface.renderContentGeneration, views: views))
         }
         sampled.sort {
             if $0.surfaceID != $1.surfaceID {
@@ -236,8 +240,7 @@ final class WlCompositor {
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             sampledCommits: sampled,
-            shownSurfaceIDs: shown,
-            zeroCopy: zeroCopy)
+            shownSurfaceIDs: shown)
     }
 
     /// The surfaces shown with these window roots: each root and every
@@ -334,7 +337,7 @@ final class WlCompositor {
                 refreshNs: refreshNs,
                 seqHi: UInt32(truncatingIfNeeded: sequence >> 32),
                 seqLo: UInt32(truncatingIfNeeded: sequence),
-                flags: frame.zeroCopy
+                flags: sampled.views.allSatisfy { $0.path == .direct }
                     ? flags | WpPresentationFeedbackKind.zeroCopy.rawValue : flags)
         }
     }

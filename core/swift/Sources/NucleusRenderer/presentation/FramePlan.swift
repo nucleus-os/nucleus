@@ -200,6 +200,13 @@ struct PlanCounters: Equatable {
     var damageRects: UInt64 = 0
 }
 
+/// A context can be hosted more than once on the same output. Compare
+/// each appearance in traversal order, including added or removed views.
+struct LayerAppearance: Hashable {
+    let layer: UInt64
+    var index: Int = 0
+}
+
 struct LayerFrameSnapshot: Equatable {
     var rect: PhysicalRect
     var visualSignature: UInt64
@@ -309,8 +316,10 @@ final class FramePlan {
     private(set) var ops: [PlanOp] = []
     private(set) var damageRects: [PlanRect] = []
     private(set) var sourceDamageRects: [PlanRect] = []
-    private(set) var layerSnapshots: [UInt64: LayerFrameSnapshot] = [:]
+    private(set) var layerSnapshots: [LayerAppearance: LayerFrameSnapshot] = [:]
+    private var appearances: [UInt64: Int] = [:]
     private(set) var resourceSummary = FrameResourceSummary()
+    private(set) var contributions: [FrameContribution] = []
     private(set) var resourceSummaryConstructionNs: UInt64 = 0
 
     // FramePlan superset.
@@ -326,6 +335,8 @@ final class FramePlan {
         damageRects.removeAll(keepingCapacity: true)
         sourceDamageRects.removeAll(keepingCapacity: true)
         layerSnapshots.removeAll(keepingCapacity: true)
+        appearances.removeAll(keepingCapacity: true)
+        contributions.removeAll(keepingCapacity: true)
         resourceSummary.reset()
         resourceSummaryConstructionNs = 0
         frameCallbacks.removeAll(keepingCapacity: true)
@@ -352,7 +363,9 @@ final class FramePlan {
     }
 
     func recordLayerSnapshot(_ layerID: UInt64, _ snapshot: LayerFrameSnapshot) {
-        layerSnapshots[layerID] = snapshot
+        let appearance = LayerAppearance(layer: layerID, index: appearances[layerID, default: 0])
+        appearances[layerID] = appearance.index + 1
+        layerSnapshots[appearance] = snapshot
     }
 
     /// Remove draws that fall wholly outside the output or whose complete pixel
@@ -362,6 +375,12 @@ final class FramePlan {
     /// geometry never causes false culling.
     func cullOccludedOps() {
         var opaque = Region()
+        var backdropInputs = Region()
+        let output = Region(
+            RegionRect(
+                x: 0, y: 0, width: Int32(clamping: frame.width),
+                height: Int32(clamping: frame.height)))
+        contributions.removeAll(keepingCapacity: true)
         var kept: [PlanOp] = []
         kept.reserveCapacity(ops.count)
         let frameWidth = Int64(frame.width)
@@ -375,12 +394,41 @@ final class FramePlan {
             {
                 continue
             }
-            if let bounds, opaque.contains(bounds) { continue }
+            if let bounds {
+                let footprint =
+                    output.isEmpty ? Region(bounds) : Region(bounds).intersection(output)
+                let readsBackdrop =
+                    !backdropInputs.isEmpty
+                    && !footprint.intersection(backdropInputs).isEmpty
+                if !readsBackdrop && opaque.contains(bounds) { continue }
+                if case .textureQuad(let quad) = op, quad.role == .content,
+                    let handle = quad.texture, handle.isValid
+                {
+                    let src = quad.src
+                    let dst = quad.dst
+                    contributions.append(
+                        FrameContribution(
+                            clientSurfaceID: handle.raw, layerID: quad.layerId,
+                            source: src.w > 0 && src.h > 0
+                                ? RenderRect(x: src.x, y: src.y, w: src.w, h: src.h) : nil,
+                            destination: RenderRect(x: dst.x, y: dst.y, w: dst.w, h: dst.h),
+                            visible: footprint.subtracting(opaque), backdropInput: readsBackdrop,
+                            path: .sampled))
+                }
+                if case .backdrop(let effect) = op, effect.enabled {
+                    // A live prefix is sampled before later opaque draws.
+                    // Preserve all potential taps until an earlier opaque
+                    // draw proves they cannot reach this filter.
+                    backdropInputs.formUnion(footprint)
+                }
+            }
             kept.append(op)
             if let rect = Self.opaqueRect(of: op).flatMap(Self.inwardRect) {
                 opaque.formUnion(rect)
+                if !backdropInputs.isEmpty { backdropInputs.subtract(rect) }
             }
         }
+        contributions.reverse()
         ops = kept.reversed()
         counters.textureQuads = 0
         counters.fillQuads = 0

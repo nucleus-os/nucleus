@@ -4,6 +4,60 @@ import Testing
 @testable import NucleusRenderer
 
 @Suite struct OutputPresentationLedgerTests {
+    @Test @MainActor func stableHandleDamageWaitsForEachBinding() throws {
+        let store = RetainedTreeStore(resourceHost: SwiftResourceHost())
+        var ledger = OutputPresentationLedger()
+        ledger.attach(1)
+        ledger.attach(2)
+        func change(_ rect: RenderRect?) {
+            var transaction = Transaction(contextId: compositorContextId)
+            if rect == nil {
+                transaction.created = [
+                    LayerCreated(nodeId: 7, kind: .container, bounds: Bounds(w: 100, h: 100))
+                ]
+                transaction.inserted = [LayerInserted(nodeId: 7, parentId: 0, index: 0)]
+            }
+            var content = LayerPropertyUpdate(nodeId: 7)
+            content.content = .external(ClientSurfaceID(raw: 41))
+            content.contentDamage = rect
+            transaction.propertyUpdates = [content]
+            guard case .success = store.ingest(transaction) else {
+                Issue.record("The scene rejected a content update")
+                return
+            }
+            ledger.publish(from: store)
+        }
+        func acknowledge(_ id: UInt64) {
+            ledger.acknowledge(
+                id, treeRevision: store.revision, lockGeneration: 0, resourceGeneration: 0)
+        }
+        change(nil)
+        acknowledge(1)
+        acknowledge(2)
+        store.markPresented()
+        let first = RenderRect(x: 10, y: 10, w: 10, h: 10)
+        let second = RenderRect(x: 60, y: 40, w: 10, h: 20)
+        change(first)
+        acknowledge(2)
+        ledger.publish(from: store)
+        #expect(ledger.entries[2]?.damage.isEmpty == true)
+        #expect(ledger.entries[1]?.damage[7]?.localContentRect == first)
+        change(second)
+        #expect(ledger.entries[2]?.damage[7]?.localContentRect == second)
+        #expect(
+            ledger.entries[1]?.damage[7]?.localContentRect == RenderRect(x: 10, y: 10, w: 60, h: 50)
+        )
+        acknowledge(1)
+        #expect(!ledger.allPresented(treeRevision: store.revision))
+        ledger.detach(2)
+        acknowledge(2)
+        #expect(ledger.entries[2] == nil)
+        #expect(ledger.allPresented(treeRevision: store.revision))
+        ledger.attach(2)
+        #expect(ledger.needsTreeRevision(store.revision, outputID: 2))
+        #expect(ledger.entries[2]?.damage.isEmpty == true)
+    }
+
     @Test func resourceCompletionRequiresEveryOutputToPresent() {
         var ledger = OutputPresentationLedger()
         ledger.attach(1)

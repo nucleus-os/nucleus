@@ -1,6 +1,6 @@
 # Compositor presentation correctness
 
-Status: active. Phases 1 and 2 are complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 3 follows.
+Status: active. Phases 1 through 3 are complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 4 follows.
 Finish on the current frame loop before [system architecture Phase 1](../../architecture/nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph).
 
 ## Invariant
@@ -72,39 +72,23 @@ reads the old pixels after replacement and preserves the new wait.
 
 ## Phase 3 — Preserve changes on every output
 
-Give each output generation its own pending damage and acknowledged
-revision. Publish stable-handle content changes to all affected targets
-before clearing transient tree flags. A scheduled subset cannot
-acknowledge for another target. Bound pending regions by expanding to
-full repair when history is uncertain. Retire removed targets explicitly.
+Complete. [Output damage](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+is local to each binding. Only its own accepted or proven unchanged
+plan consumes it. Each layer appearance has independent bounds. The
+[submission](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+freezes the views of each applied attachment on the accepted path.
+A retained frame can show content without another read. Callback
+eligibility remains separate.
 
-Record each surface's contribution per output while planning. Smithay's
-`RenderElementStates` in `src/backend/renderer/element/mod.rs` gives
-the visible area, presentation path and fallback reason. Extend this
-to each appearance of a surface. Preserve the exact commit, attachment,
-transform, visible region and source dependencies through effects,
-cached groups and mirrors. A cached result can show a commit without
-reading its original buffer again. A capture or backdrop can read
-content that has no directly visible area.
-
-Freeze the actual contributions on acceptance, after any fallback.
-Derive sampling, zero-copy attribution and display feedback from those
-records. Preserve unsuccessful decisions separately for diagnosis and
-allocation advice. Keep callback eligibility and suspension policy
-explicit for a visible tree with no new sample. A second view of one
-commit creates neither a second release authority nor a second feedback
-request. Keep visibility conservative until coverage is proven.
-
-Preserve Phase 1's accumulator invalidation and last accepted scanout
-source through damage tracking. A proven unchanged output can advance its own
-revision without a flip. Keep presentation feedback tied to a real flip.
-The later [sparse rendering work](../../graphics/incremental-scene-rendering-plan.md#phase-2--derive-visible-work-and-sparse-damage)
-reduces the area repaired.
-
-**Gate.** Pass the mixed-refresh, repeated surface and rejected
-composition cases. Compare each output and copy to a full redraw after
-skipped revisions, including an update that changes pixels without
-changing a layer signature.
+**Gate evidence.** Moving only the first of two views lost both bounds
+before the fix. The renderer tests now cover repeated transforms, opaque
+coverage, backdrop dependencies, stable handles and skipped revisions.
+The wire suite folds duplicate appearances into one feedback result.
+The virtual clocks run at 60 and 144 Hz. [GPU readback](compositor-hardware-qualification.md#presentation-failure-cases)
+matches a fresh full redraw after a stall and rejected composition.
+Keep the per-view evidence when [display composition](display-composition-plan.md)
+adds more plane paths and [incremental rendering](../../graphics/incremental-scene-rendering-plan.md)
+adds cached groups.
 
 ## Phase 4 — Give a surface one presentation clock
 

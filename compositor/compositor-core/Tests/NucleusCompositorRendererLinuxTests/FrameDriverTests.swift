@@ -108,18 +108,21 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         #expect(initial.full && initial.bounds == PhysicalRect(x: 0, y: 0, width: 100, height: 100))
 
         let unchanged = FrameDriver.planFrameDamage(
-            plan: initialPlan, previous: [7: old], forceFull: false, width: 100, height: 100)
+            plan: initialPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 100,
+            height: 100)
         #expect(!unchanged.full && unchanged.bounds == nil)
 
         let movedPlan = FramePlan()
         movedPlan.recordLayerSnapshot(7, moved)
         let changed = FrameDriver.planFrameDamage(
-            plan: movedPlan, previous: [7: old], forceFull: false, width: 100, height: 100)
+            plan: movedPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 100,
+            height: 100)
         #expect(!changed.full)
         #expect(changed.bounds == PhysicalRect(x: 10, y: 10, width: 40, height: 20))
 
         let otherOutput = FrameDriver.planFrameDamage(
-            plan: initialPlan, previous: [7: old], forceFull: false, width: 200, height: 100)
+            plan: initialPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 200,
+            height: 100)
         #expect(
             otherOutput.bounds == nil, "another output's unchanged snapshot remains independent")
     }
@@ -248,7 +251,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
 
         let damage = FrameDriver.planFrameDamage(
             plan: plan,
-            previous: [1: old],
+            previous: [LayerAppearance(layer: 1): old],
             forceFull: false,
             width: 100,
             height: 100)

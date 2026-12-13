@@ -240,7 +240,7 @@ struct WaylandRuntimeReleaseTests {
             #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })
             runtime.noteSubmitted(
                 outputID: 1, outputGeneration: 4, submissionID: 8,
-                sampledClientSurfaceIDs: [], directScanout: false, lockGeneration: generation)
+                contributions: [], lockGeneration: generation)
             runtime.notePresented(1, 4, 8, 1_000, 16_666_667, 1, variableRefresh: false)
             client.pump()
             #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })

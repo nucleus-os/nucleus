@@ -106,13 +106,15 @@ struct AccumulatorState: Equatable {
     func ensure(
         recorder: nucleus.skia.Recorder, width: Int32, height: Int32, range: ContentRange
     ) -> Bool {
-        let resized = state.resize(width: width, height: height)
-        let reformatted = state.reformat(range)
+        var proposed = state
+        let resized = proposed.resize(width: width, height: height)
+        let reformatted = proposed.reformat(range)
         guard resized || reformatted else { return true }
         let reallocated = unsafe recorder.makeOffscreenSurface(
             width, height, range.surfaceRange)
         guard unsafe reallocated.isValid() else { return false }
         unsafe surface = reallocated
+        state = proposed
         unsafe prefix = nil
         return true
     }

@@ -257,6 +257,136 @@ private final class ReleaseLog {
         images.invalidate()
     }
 
+    /// Schedule two independent accumulators on one serial test target.
+    /// A third, freshly attached output supplies the full-redraw reference.
+    @Test func gpuDRM_stalledAndRejectedOutputsRecoverStableHandlePixels() throws {
+        let node = try NodeCore(applicationName: "OutputDamageTests")
+        let core = node.core
+        let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
+        let modifiers = node.renderableAdvertisedModifiers(images)
+        func allocate() throws -> ScanoutBuffer {
+            try requireValue(
+                ScanoutBuffer.allocate(
+                    gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                    modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                    keepDmaBufFdForKms: true), "could not allocate scanout storage")
+        }
+        let target = try allocate()
+        let presenter = unsafe DmaBufTestPresenter(
+            target: VulkanFrameTarget(
+                image: target.imageHandle, width: 64, height: 64,
+                format: vulkanFormatForDrm(target.drmFormat),
+                tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+                usageFlags: DmaBufImageUse.renderTarget.usage,
+                queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+                kind: .clientBackingStore))
+        var producers: [(ScanoutBuffer, DrmRenderSync)] = []
+        defer {
+            core.waitForGpuIdle()
+            core.shutdownRenderResources()
+            withExtendedLifetime((node, producers, target)) {}
+        }
+        func attach(_ id: UInt64) {
+            core.attachOutputGeometry(
+                outputID: id, logicalX: 0, logicalY: 0, logicalWidth: 64, logicalHeight: 64,
+                pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
+        }
+        func post(red: Bool, blue: Bool, changedX: Float?) throws {
+            var left = nucleus.skia.Color()
+            left.r = red ? 1 : 0
+            left.a = 1
+            var right = nucleus.skia.Color()
+            right.b = blue ? 1 : 0
+            right.a = 1
+            let buffer = try allocate()
+            let ready = try paint(
+                buffer, width: 64, height: 64, color: left, right: right, core: core)
+            producers.append((buffer, ready))
+            try requireTrue(
+                core.registerSurfaceTexture(
+                    clientSurfaceID: 42, fd: buffer.keptDmaBufFd, width: 64, height: 64,
+                    drmFormat: buffer.drmFormat, modifier: buffer.modifier,
+                    planes: buffer.planes.map {
+                        DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                    }, contentGeneration: core.freshContentGeneration(),
+                    acquireFenceFd: dup(ready.syncFd)),
+                "could not replace the client image")
+            var transaction = Transaction(contextId: compositorContextId)
+            if let changedX {
+                var update = LayerPropertyUpdate(nodeId: 1)
+                update.content = .external(ClientSurfaceID(raw: 42))
+                update.contentDamage = RenderRect(x: changedX, y: 0, w: 32, h: 64)
+                transaction.propertyUpdates = [update]
+            } else {
+                var layer = LayerCreated(
+                    nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
+                    anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 64, h: 64))
+                layer.initialContent = .external(ClientSurfaceID(raw: 42))
+                transaction.created = [layer]
+                transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
+            }
+            guard case .success = core.store.ingest(transaction) else {
+                throw VulkanLaneTestFailure.requirement("the scene rejected a client update")
+            }
+        }
+        func render(_ id: UInt64, expecting outcome: OutputRenderOutcome = .submitted) {
+            var result: OutputRenderOutcome?
+            core.renderReady(backend: presenter, outputs: [id]) { _, actual in result = actual }
+            core.waitForGpuIdle()
+            #expect(result == outcome)
+        }
+        func copy(_ id: UInt64) throws -> [UInt8]? {
+            var result: [UInt8]?
+            var failed = false
+            _ = try requireValue(
+                core.copyShownFrame(
+                    FrameCopyRequest(outputID: id, width: 64, height: 64, destination: .pixels)
+                ) { event in
+                    if case .copied(let pixels) = event { result = pixels?.bytes() }
+                    if case .failed = event { failed = true }
+                }, "could not request a frame copy")
+            try waitForCopy(core: core) { failed || result != nil }
+            return result
+        }
+        attach(1)
+        attach(2)
+        try post(red: false, blue: false, changedX: nil)
+        render(1)
+        render(2)
+        try post(red: true, blue: false, changedX: 0)
+        render(2)
+        try post(red: true, blue: true, changedX: 32)
+        render(2)
+        #expect(core.lastFrameTelemetry.damagePixelCount == 32 * 64)
+        render(1)
+        attach(3)
+        render(3)
+        let expected = try #require(try copy(3))
+        #expect(Array(expected.prefix(4)) == [0, 0, 255, 255])
+        #expect(Array(expected.suffix(4)) == [255, 0, 0, 255])
+        #expect(try copy(1) == expected)
+        #expect(try copy(2) == expected)
+
+        try post(red: false, blue: true, changedX: 0)
+        presenter.reject = true
+        render(1, expecting: .rejected)
+        #expect(try copy(1) == nil)
+        presenter.reject = false
+        try post(red: true, blue: true, changedX: 0)
+        try post(red: true, blue: false, changedX: 32)
+        render(1)
+        #expect(core.lastFrameTelemetry.fullDamage)
+        render(2)
+        core.detachOutputGeometry(outputID: 3)
+        attach(3)
+        render(3)
+        let repaired = try #require(try copy(3))
+        #expect(repaired != expected)
+        #expect(try copy(1) == repaired)
+        #expect(try copy(2) == repaired)
+    }
+
     /// Replace the surface before the first GPU read of its direct frame.
     /// Both the image and its acquire belong to the older attachment.
     @Test func gpuDRM_lateCopyPinsTheAcceptedAttachment() throws {
@@ -756,7 +886,8 @@ private final class ReleaseLog {
 
     private func paint(
         _ buffer: ScanoutBuffer, width: Int32, height: Int32,
-        color: nucleus.skia.Color, core: RenderCore<VulkanRenderGPU>
+        color: nucleus.skia.Color, right: nucleus.skia.Color? = nil,
+        core: RenderCore<VulkanRenderGPU>
     ) throws -> DrmRenderSync {
         let producerContext = unsafe core.gpu.graphiteContext
         let recorder = unsafe producerContext.makeRecorder()
@@ -771,6 +902,15 @@ private final class ReleaseLog {
             recorder: recorder, params: producerParams)
         try requireTrue(unsafe producerSurface.isValid(), "GBM producer surface is invalid")
         unsafe producerSurface.getCanvas().clear(color)
+        if let right {
+            var paint = nucleus.skia.Paint()
+            paint.color = right
+            paint.blend = .src
+            unsafe producerSurface.getCanvas().drawRect(
+                nucleus.skia.RectF(
+                    x: Float(width / 2), y: 0, width: Float(width / 2), height: Float(height)),
+                paint)
+        }
         let ready = try requireValue(
             DrmRenderSync(device: core.gpu.device),
             "could not create an exportable producer semaphore")
@@ -892,16 +1032,17 @@ private final class DmaBufTestPresenter: PresentationBackend {
     private let target: VulkanFrameTarget?
     /// The client surface the output scans out directly; nil composites.
     var scannedOut: UInt64?
+    var reject = false
 
     init(target: VulkanFrameTarget? = nil) { self.target = target }
 
     func tryDirectScanout(_ outputID: UInt64) -> UInt64? { outputID == 1 ? scannedOut : nil }
 
     func presentableOutputIDs() -> [UInt64] { [1] }
-    func isReadyToPresent(_ outputID: UInt64) -> Bool { outputID == 1 }
+    func isReadyToPresent(_ outputID: UInt64) -> Bool { true }
     func prepareTarget(_ outputID: UInt64, contentRange: ContentRange) {}
-    func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? { outputID == 1 ? target : nil }
-    func present(_ outputID: UInt64) -> Bool { outputID == 1 }
+    func acquireTarget(_ outputID: UInt64) -> VulkanFrameTarget? { target }
+    func present(_ outputID: UInt64) -> Bool { !reject }
     func didPresentFrame() {}
     func pauseSession() {}
     func resumeSession() {}

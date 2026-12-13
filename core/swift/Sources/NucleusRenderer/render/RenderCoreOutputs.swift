@@ -238,6 +238,7 @@ extension RenderCore {
         directFrames[outputID] = nil
         shownFrameCounts[outputID] = nil
         failFrameCopies(outputID: outputID)
+        finishPresentedRevision(store.revision)
     }
 
     // MARK: - The render loop

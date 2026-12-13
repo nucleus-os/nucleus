@@ -9,9 +9,9 @@
 // runtime services use, so ingest (driven by the producer's commit) and the
 // per-frame read (driven by the reactor) never cross executors.
 //
-// Damage discipline: the applier marks per-node
-// invalidation flags as it folds a transaction; a frame consumes them and
-// `markPresented` clears them so the next frame's demand reflects only new work.
+// The applier accumulates per-node invalidation. The output owner takes
+// that damage once per revision and acknowledges it per binding. Producer
+// completions remain pending until every binding has caught up.
 
 /// Owns the authoritative `LayerTree` and the present-demand bookkeeping the
 /// frame loop reads.
@@ -32,6 +32,7 @@ package final class RetainedTreeStore {
     /// output has presented it. The frame loop keeps outputs due while it is
     /// set.
     package private(set) var presentDirty = false
+    private var drainedRevision: UInt64?
 
     /// Accumulated animation lifecycle events (started on add, stopped on evaluation),
     /// for the producer feed's transaction-completion matching. Drained by
@@ -249,17 +250,28 @@ package final class RetainedTreeStore {
         completionObservers[id] = nil
     }
 
-    /// Acknowledge that a frame carrying the committed work has presented: clear
-    /// the present-dirty flag and every node's per-frame damage so the next
-    /// frame's demand reflects only work committed after this point.
-    package func markPresented() {
-        presentDirty = false
-        // As in `tick`, snapshot indices before taking exclusive references and
-        // avoid re-hashing every retained layer just to clear frame-local state.
+    /// Transfer transient flags to the output owner without completing
+    /// animations. New commits can now accrue independent local damage.
+    package func takeFrameDamage() -> [UInt64: DamageState] {
+        guard drainedRevision != revision else { return [:] }
+        drainedRevision = revision
+        var damage: [UInt64: DamageState] = [:]
         for index in Array(tree.layers.indices) {
+            let entry = tree.layers[index]
+            guard entry.value.damage.flags.any() else { continue }
+            if entry.value.damage.flags.structure || entry.value.damage.flags.content {
+                damage[entry.key] = entry.value.damage
+            }
             var node = MutableRef(&tree.layers.values[index])
             node.value.damage = DamageState()
         }
+        return damage
+    }
+
+    /// Finish producer bookkeeping once every output has caught up.
+    package func markPresented() {
+        presentDirty = false
+        _ = takeFrameDamage()
         let completions: [PresentationCompletionEvent] =
             terminalCompletionsAwaitingPresentation.keys.sorted().compactMap { token in
                 guard let outcome = terminalCompletionsAwaitingPresentation[token] else {

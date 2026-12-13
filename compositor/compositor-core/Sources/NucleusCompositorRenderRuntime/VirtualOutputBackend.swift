@@ -414,7 +414,7 @@ package final class VirtualOutputBackend: OutputBackend {
         case nil: break
         }
 
-        let sampled: [UInt64]
+        let contributions: [FrameContribution]
         var measuredCostNs: UInt64 = 0
         var compiled: UInt64 = 0
         if let presenter {
@@ -423,7 +423,7 @@ package final class VirtualOutputBackend: OutputBackend {
             guard frame.outcome == .submitted else { return frame.outcome }
             presenter.renderer.waitForGpuIdle()
             measuredCostNs = DesktopTimeSource.monotonicNowNs() &- start
-            sampled = frame.sampledClientSurfaceIDs
+            contributions = frame.contributions
             compiled = presenter.renderer.lastFrameCompiledPipelines
         } else {
             let cursor = (x: server.events.cursorX, y: server.events.cursorY)
@@ -439,7 +439,7 @@ package final class VirtualOutputBackend: OutputBackend {
             let lockContexts = lockComposition.map {
                 Set(($0[id] ?? []).map { ContextID(raw: $0) })
             }
-            sampled = FrameSampling.clientSurfaceIDs(
+            contributions = FrameSampling.contributions(
                 tree: store.snapshot(),
                 outputID: id,
                 logicalRect: GlobalLogicalRect(
@@ -467,8 +467,8 @@ package final class VirtualOutputBackend: OutputBackend {
         presentationSink?.outputSubmitted(
             OutputSubmission(
                 outputID: id, outputGeneration: output.generation,
-                submissionID: submissionID, sampledClientSurfaceIDs: sampled,
-                directScanout: false, compiledPipelines: compiled))
+                submissionID: submissionID, contributions: contributions,
+                compiledPipelines: compiled))
         return .submitted
     }
 

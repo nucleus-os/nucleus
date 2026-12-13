@@ -72,8 +72,8 @@ import Tracy
     var frameSerial: UInt64 = 0
     package internal(set) var lastSubmittedSerial: UInt64 = 0
     package internal(set) var lastFrameTelemetry = RenderFrameTelemetry()
-    /// All client textures in the frame plan, including SHM and buffers already ready.
-    package internal(set) var lastFrameSampledSurfaceIDs: [UInt64] = []
+    /// Every resolved client view, including retained composition.
+    package internal(set) var lastFrameContributions: [FrameContribution] = []
     /// Only the subset with an acquire fence consumed by this submission.
     package internal(set) var lastFrameAcquiredSurfaceIDs: [UInt64] = []
     var pendingFrameTelemetry: [RenderFrameTelemetry] = []

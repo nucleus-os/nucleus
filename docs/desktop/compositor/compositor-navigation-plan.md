@@ -88,7 +88,7 @@ a sliver left on the display. Derive preview geometry from committed
 content before that clip. Apply the preview's own transform, clip,
 color conversion and damage. Resolve each child and popup exactly once.
 
-Carry [contribution and release evidence](compositor-presentation-correctness-plan.md#phase-3--preserve-changes-on-every-output)
+Carry [contribution and release evidence](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 through cached groups and repeated appearances. Register a read only
 when needed. Keep ordinary output membership, preferred scale and focus
 stable. Hit test overview controls without forwarding clicks to previewed
