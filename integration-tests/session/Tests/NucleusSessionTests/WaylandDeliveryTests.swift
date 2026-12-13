@@ -403,6 +403,65 @@ extension SessionTests {
                 loaded: false, width: width, height: width == 800 ? 600 : 2160, fullOutput: true)
         }
 
+        /// The display serves 256 connections. It closes each one past that
+        /// at once, the clients it serves keep their input meanwhile, and it
+        /// admits a connection again once the others have left.
+        @Test func connectionsPastTheDisplaysLimitAreClosedWhileOthersAreServed() async throws {
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-limit-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            /// Whether the display answers `peer`'s sync, or closed it.
+            func served(_ peer: WaylandSocketPeer) -> Bool {
+                var sync = WireBuilder()
+                sync.message(object: 1, opcode: 0) { $0.newId(2) }
+                guard peer.send(sync), (try? peer.waitReadable(milliseconds: 2000)) != nil
+                else { return false }
+                return (try? peer.readAvailable().messages.isEmpty) == false
+            }
+            try await TestSession.run { session in
+                _ = try Kitty.launch(
+                    in: session, title: "limit-typed", command: ["sh", "-c", "cat > \(file.path)"])
+                _ = try await session.awaitWindow {
+                    $0.title == "limit-typed" && $0.focused && !$0.animating
+                }
+                let path = session.runtimeDirectory + "/wayland-0"
+                var peers: [WaylandSocketPeer] = []
+                var refused = false
+                while !refused, peers.count < 300 {
+                    let peer = try WaylandSocketPeer(path: path)
+                    if served(peer) { peers.append(peer) } else { refused = true }
+                }
+                // The shell, the terminal and the session's services hold the rest.
+                #expect(
+                    refused && (200..<256).contains(peers.count),
+                    "the display served \(peers.count) further connections, refused=\(refused)")
+
+                // The letters of "nucleus", then Enter.
+                for key in [49, 22, 46, 38, 18, 22, 31, 28] as [UInt16] {
+                    session.keyboard.strike(key)
+                }
+                var deadline = Date().addingTimeInterval(10)
+                var typed = ""
+                while typed != "nucleus\n", Date() < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                    typed = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                }
+                #expect(
+                    typed == "nucleus\n",
+                    "at the limit kitty's shell read \(typed.debugDescription)")
+                #expect(peers.allSatisfy { !$0.serverClosedConnection() })
+
+                peers.removeAll()
+                deadline = Date().addingTimeInterval(10)
+                var admitted = false
+                while !admitted, Date() < deadline {
+                    try await Task.sleep(for: .milliseconds(50))
+                    admitted = served(try WaylandSocketPeer(path: path))
+                }
+                #expect(admitted, "no connection was admitted after the others left")
+            }
+        }
+
         /// A client that repaints 64 rows of a 3840×2160 image and damages
         /// only those shows them, and nothing else changes.
         @Test func changedRows() async throws {

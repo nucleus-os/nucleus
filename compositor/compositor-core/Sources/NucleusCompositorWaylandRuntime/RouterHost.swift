@@ -92,6 +92,9 @@ package final class RouterHost {
         runtime.router.display.destroyClients()
     }
 
+    /// The display's highest charge on each account beside its limit.
+    var peakCharges: String { runtime.router.display.peakCharges }
+
     /// Start routing input through `input`.
     func attach(input: InputDispatch) {
         self.input = input

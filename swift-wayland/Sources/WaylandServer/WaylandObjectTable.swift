@@ -4,6 +4,8 @@
     fileprivate let limit: Int
     private(set) var count = 0
     private(set) var peak = 0
+    /// The most slots any one connection's tables have held.
+    fileprivate(set) var connectionPeak = 0
 
     init(limit: Int) { self.limit = limit }
 
@@ -172,6 +174,8 @@
                 else { throw .capacity }
             }
             if server { servers.appendVacancy() } else { clients.appendVacancy() }
+            budget.connectionPeak = max(
+                budget.connectionPeak, clients.capacity + servers.capacity)
         } else if server {
             freeServerIDs.removeLast()
         }

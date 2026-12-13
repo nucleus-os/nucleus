@@ -197,6 +197,7 @@ extension CompositorRuntime {
         logRuntime("shutdown: stop accepting clients")
         await stopReactor()
         revokeShellSession()
+        logRuntime("shutdown: Wayland peak charges: \(desktop.wayland.peakCharges)")
         logRuntime("shutdown: Wayland clients")
         desktop.wayland.disconnectClients()
         logRuntime("shutdown: Xwayland")

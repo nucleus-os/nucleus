@@ -18,7 +18,10 @@ package final class WaylandAccounts {
             case .registries: (64, 1024)
             case .advertisements: (4096, 65536)
             case .callbacks: (2048, 32768)
-            case .pools: (512 << 20, 2 << 30)
+            // What clients declare, not memory the display holds: foot declares
+            // 512 MiB, mostly holes, for each scrolling buffer's pool and
+            // holds two across a resize.
+            case .pools: (16 << 30, 64 << 30)
             case .snapshots: (256 << 20, 1 << 30)
             case .snapshotSlots: (64, 512)
             case .operations: (8, 64)
@@ -46,6 +49,8 @@ package final class WaylandAccounts {
     private var limits = Counts()
     private(set) var used = Counts()
     private(set) var peak = Counts()
+    /// On the display's accounts, the most any one connection has held.
+    private(set) var connectionPeak = Counts()
 
     init(parent: WaylandAccounts? = nil, limits: [Item: Int] = [:]) {
         self.parent = parent
@@ -71,6 +76,9 @@ package final class WaylandAccounts {
         let charged = used[item]
         if charged > peak[item] {
             peak[item] = charged
+            if let parent, charged > parent.connectionPeak[item] {
+                parent.connectionPeak[item] = charged
+            }
             WaylandDiagnostics.peak(item, charged, aggregate: parent == nil)
         }
         return true

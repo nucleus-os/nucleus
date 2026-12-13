@@ -37,6 +37,18 @@ import Glibc
         set { scheduler.shmStorage = newValue }
     }
 
+    /// Each account's highest charge since the display started beside its
+    /// limit, as `account connection/limit display/limit`: what the limits
+    /// are checked against after real clients have run.
+    package var peakCharges: String {
+        let accounts = WaylandAccounts.Item.allCases.map { item in
+            "\(item) \(self.accounts.connectionPeak[item])/\(item.limits.client) "
+                + "\(self.accounts.peak[item])/\(item.limits.display)"
+        }
+        let objects = "objects \(slots.connectionPeak)/16384 \(slots.peak)/262144"
+        return (accounts + [objects]).joined(separator: ", ")
+    }
+
     package var eventLoopFd: Int32 { scheduler.descriptor }
     package var hasPendingStorage: Bool { accounts.used[.operations] > 0 }
     package var hasRunnableWork: Bool { scheduler.hasRunnableWork }

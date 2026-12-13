@@ -54,6 +54,10 @@ package final class WaylandRuntime {
         host.disconnectClients()
     }
 
+    /// The most one connection and the display have held of each bounded
+    /// account since startup, beside its limit.
+    package var peakCharges: String { host.peakCharges }
+
     /// Advertise an enabled output, or apply its new state to the advertised
     /// one: its `wl_output` global, the roles pinned to it, and the scale
     /// advice of the surfaces on it.

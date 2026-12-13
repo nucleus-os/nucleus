@@ -209,6 +209,42 @@ extension SessionTests {
             }
         }
 
+        /// foot scrolls by moving its image within a pool it declares at 512
+        /// MiB, mostly holes, and across a resize it holds the old pool and
+        /// the new one. After 20,000 lines and three resizes it still shows
+        /// its color and reads the keyboard.
+        @Test(.enabled(if: Application.foot != nil))
+        func footScrollsAndResizesThroughItsSparsePools() async throws {
+            let foot = try #require(Application.foot)
+            try await Self.withScratch { scratch in
+                let typed = scratch.appendingPathComponent("typed")
+                try await TestSession.run { session in
+                    let client = try session.launch(
+                        foot,
+                        arguments: [
+                            "--config=/dev/null", "--title=compat-foot", "--app-id=compat-foot",
+                            "--override=colors-dark.background=\(Self.hex(Self.body))",
+                            "sh", "-c", "seq 1 20000; cat > \(typed.path)",
+                        ])
+                    let opened = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title == "compat-foot" && $0.focused && !$0.animating
+                    }
+                    let output = try #require(
+                        try session.outputs().first { $0.id == opened.output })
+                    for left in [true, false, true] {
+                        try session.perform(left ? .tile(.left) : .tile(.right))
+                        _ = try await session.awaitWindow(timeoutSeconds: 10) {
+                            $0.id == opened.id && !$0.animating
+                                && ($0.frame.x == Double(output.x)) == left
+                                && $0.frame.height > opened.frame.height
+                        }
+                    }
+                    #expect(client.isRunning, "foot left: \(client.log.suffix(400))")
+                    try await Self.expectTerminal(titled: "compat-foot", in: session, reads: typed)
+                }
+            }
+        }
+
         /// Ghostty, a GTK application, maps a window that shows its own color,
         /// and its shell reads what the seat's keyboard types.
         @Test(.enabled(if: Application.ghostty != nil))
