@@ -54,6 +54,7 @@ final class CompositorRuntime {
         case shellPolicy = 28
         case writeback = 30
         case bufferReadiness = 31
+        case xwaylandClipboard = 32
     }
 
     private let reactor: LinuxHostReactor
@@ -349,6 +350,13 @@ final class CompositorRuntime {
                 .bufferReadiness, fileDescriptor: descriptor, instance: instOf(descriptor),
                 to: &interests)
         }
+        // A clipboard transfer between an X and a Wayland client waits on the
+        // pipe its Wayland end reads or writes.
+        for pipe in desktop.wayland.xwaylandClipboardPipes {
+            appendInterest(
+                .xwaylandClipboard, fileDescriptor: pipe.fileDescriptor,
+                instance: instOf(pipe.fileDescriptor), events: pipe.events, to: &interests)
+        }
         appendInterest(
             .configService,
             fileDescriptor: configurationChannel?.fileDescriptor ?? -1,
@@ -494,6 +502,7 @@ final class CompositorRuntime {
             recordIdleWakeupRate()
 
             desktop.wayland.idleTick(nowNs: Self.monotonicNowNs())
+            desktop.wayland.expireXwaylandClipboardTransfers(nowNs: Self.monotonicNowNs())
             performanceLease?.update(nowNs: Self.monotonicNowNs())
             if let deadline = nightLightDeadlineNs, Self.monotonicNowNs() >= deadline {
                 refreshNightLight()
@@ -572,6 +581,9 @@ final class CompositorRuntime {
         if let contentDeadline = desktop.wayland.nextContentDeadlineNs() {
             earliest = min(earliest, contentDeadline)
         }
+        if let clipboardDeadline = desktop.wayland.xwaylandClipboardDeadlineNs {
+            earliest = min(earliest, clipboardDeadline)
+        }
         if let captureDelay =
             desktop.server.renderService?.capturePollDelay
         {
@@ -609,6 +621,13 @@ final class CompositorRuntime {
         // client can discard at any time; the turn's content servicing reads
         // readiness from the updates themselves.
         if kind == .bufferReadiness { return }
+        // A transfer's pipe ends with the client at its other end, whose
+        // closing it is the transfer's ordinary end and never the loop's.
+        if kind == .xwaylandClipboard {
+            desktop.wayland.xwaylandClipboardPipeReady(
+                Int32(truncatingIfNeeded: token & Self.instMask))
+            return
+        }
         if let failure = event.failureCode {
             descriptorFailure(kind: kind, result: failure)
             return
@@ -652,7 +671,7 @@ final class CompositorRuntime {
             }
         case .writeback:
             desktop.backend.handleDrmEvents()
-        case .bufferReadiness:
+        case .bufferReadiness, .xwaylandClipboard:
             break
         case .controlService:
             if result.isReadable {

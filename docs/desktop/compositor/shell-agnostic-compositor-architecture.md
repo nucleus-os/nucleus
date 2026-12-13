@@ -92,6 +92,16 @@ a serial that names no input, so a focused client's serial is not consulted.
 Applications copy and paste through the core data device's selection; `ext-data-control`
 serves clipboard managers and the shell, and confined clients never see it.
 
+The desktop has one clipboard, which X clients share. While a Wayland client's source is the
+selection, the window manager owns the X `CLIPBOARD` selection and converts it for an X
+requestor from what the source writes. While an X client owns it, a source of the window
+manager's is the Wayland selection, and a paste converts the X selection into the
+receiver's pipe. An X client reads and sets the clipboard under the rule a Wayland client
+does: while one of its windows holds keyboard focus. Each transfer's pipe is non-blocking
+and serviced from the compositor loop, holds 64 KiB at a time, with longer content crossing
+by ICCCM's incremental transfer, and ends after 10 s without progress; 16 run in each
+direction, and a request past that is refused.
+
 ## Trackpad gestures
 
 The compositor normalizes libinput touchpad gestures once and feeds the same typed stream to

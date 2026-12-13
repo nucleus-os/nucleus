@@ -179,6 +179,28 @@ extension WaylandRuntime {
         host.xwaylandHost?.dispatch() ?? false
     }
 
+    /// The pipes of clipboard transfers between X and Wayland clients that
+    /// wait to be read or written, each with the poll events it waits for.
+    package var xwaylandClipboardPipes: [(fileDescriptor: Int32, events: Int16)] {
+        host.xwaylandHost?.xwm?.clipboard?.pipeInterests ?? []
+    }
+
+    /// A clipboard transfer's pipe can be read, written, or was closed.
+    package func xwaylandClipboardPipeReady(_ fileDescriptor: Int32) {
+        host.xwaylandHost?.xwm?.clipboard?.pipeReady(fileDescriptor)
+    }
+
+    /// When the clipboard transfer that has waited longest ends for want of
+    /// progress, or nil with none in flight.
+    package var xwaylandClipboardDeadlineNs: UInt64? {
+        host.xwaylandHost?.xwm?.clipboard?.nextDeadlineNs
+    }
+
+    /// End the clipboard transfers that have stalled past their limit.
+    package func expireXwaylandClipboardTransfers(nowNs: UInt64) {
+        host.xwaylandHost?.xwm?.clipboard?.expire(nowNs: nowNs)
+    }
+
     /// End X11 support: the window manager disconnects, the X server is
     /// terminated, and the display number is released.
     package func shutdownXwayland() {

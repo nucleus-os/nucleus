@@ -46,6 +46,10 @@ private func xwmLog(_ s: String) {
     var cursorHY: UInt16 = 0
     var cursorHas = false
 
+    /// The clipboard shared with Wayland clients, while XFixes reports the X
+    /// selection's owner.
+    private(set) var clipboard: XwaylandClipboard?
+
     // X11 window map + pairing maps (xwayland_shell_v1 serial → router surface id).
     var windowMap: [xcb_window_t: XwaylandSurface] = [:]
     var unpairedXsurfBySerial: [UInt64: XwaylandSurface] = [:]
@@ -92,6 +96,15 @@ private func xwmLog(_ s: String) {
         enableCompositeRedirect()
         refreshDesktopState()
         initXfixes()
+        if xfixesOK {
+            clipboard = unsafe XwaylandClipboard(
+                conn: c, atoms: interned, rootWindow: screen.root, rootVisual: screen.root_visual,
+                dataDevice: graph.dataDevice,
+                xWindowFocused: { [unowned self] in
+                    self.graph.model.windowManager.activeXwaylandXID() != 0
+                },
+                isManaged: { [unowned self] in self.windowMap[$0] != nil })
+        }
         _ = unsafe xcb_flush(c)
         xwmLog(
             "ready on root 0x\(String(rootWindow, radix: 16)), wm_window 0x\(String(wmWindow, radix: 16))"
@@ -102,6 +115,8 @@ private func xwmLog(_ s: String) {
     /// windows and its own, then disconnects xcb. Xwayland's Wayland
     /// connection is a router client the process owner destroys.
     isolated deinit {
+        clipboard?.shutDown()
+        clipboard = nil
         for (_, surface) in windowMap {
             destroyPairedWindow(surface)
             dissociate(surface)
@@ -403,6 +418,11 @@ private func xwmLog(_ s: String) {
             fetchAndApplyCursor()
             return
         }
+        if xfixesOK && kind == Int32(xfixesEventBase) + XCB_XFIXES_SELECTION_NOTIFY {
+            unsafe clipboard?.ownerChanged(
+                bind(raw, xcb_xfixes_selection_notify_event_t.self).pointee)
+            return
+        }
         switch kind {
         case XCB_CREATE_NOTIFY: unsafe onCreateNotify(bind(raw, xcb_create_notify_event_t.self))
         case XCB_DESTROY_NOTIFY: unsafe onDestroyNotify(bind(raw, xcb_destroy_notify_event_t.self))
@@ -414,7 +434,14 @@ private func xwmLog(_ s: String) {
         case XCB_CONFIGURE_REQUEST:
             unsafe onConfigureRequest(bind(raw, xcb_configure_request_event_t.self))
         case XCB_PROPERTY_NOTIFY:
+            unsafe clipboard?.propertyNotify(bind(raw, xcb_property_notify_event_t.self).pointee)
             unsafe onPropertyNotify(bind(raw, xcb_property_notify_event_t.self))
+        case XCB_SELECTION_REQUEST:
+            unsafe clipboard?.selectionRequest(
+                bind(raw, xcb_selection_request_event_t.self).pointee)
+        case XCB_SELECTION_NOTIFY:
+            unsafe clipboard?.selectionNotify(
+                bind(raw, xcb_selection_notify_event_t.self).pointee)
         case XCB_CLIENT_MESSAGE: unsafe onClientMessage(bind(raw, xcb_client_message_event_t.self))
         default: break
         }
@@ -424,7 +451,7 @@ private func xwmLog(_ s: String) {
 
     private func onCreateNotify(_ ev: UnsafeMutablePointer<xcb_create_notify_event_t>) {
         let e = unsafe ev.pointee
-        if e.window == wmWindow { return }
+        if e.window == wmWindow || clipboard?.owns(e.window) == true { return }
         let surface = XwaylandSurface(
             windowID: e.window, overrideRedirect: e.override_redirect != 0)
         surface.x = e.x

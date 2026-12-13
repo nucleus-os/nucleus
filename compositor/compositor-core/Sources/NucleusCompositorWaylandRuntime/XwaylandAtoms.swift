@@ -41,6 +41,15 @@ enum AtomId: String, CaseIterable {
     case STRING
     case CARDINAL
     case ATOM
+    case INTEGER
+    // The clipboard: its selection, the targets every owner answers, the
+    // type of an incremental transfer's header, and the property conversions
+    // the compositor asks for land on.
+    case CLIPBOARD
+    case TARGETS
+    case TIMESTAMP
+    case INCR
+    case _NUCLEUS_SELECTION
 
     // EWMH / NetWM root + per-window properties.
     case _NET_ACTIVE_WINDOW

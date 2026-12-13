@@ -85,8 +85,9 @@ recovery of charges after the last worker relinquishes its result.
 Give one I/O owner the XCB connection, cookies, reply storage and flushes.
 Keep XWM policy on the compositor actor. Replace synchronous reply retrieval
 in [property refresh](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/XwaylandPropertyIO.swift),
-atom setup, extension discovery and cursor queries with bounded requests
-and typed results. Cover initial connection, outbound backpressure and
+atom setup, extension discovery, cursor queries and the
+[clipboard](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/XwaylandClipboard.swift)'s
+atom names and property reads with bounded requests and typed results. Cover initial connection, outbound backpressure and
 shutdown as well as steady state. No actor waits for a reply or joins a
 blocked owner. Supervise Xwayland independently through exit and restart.
 
