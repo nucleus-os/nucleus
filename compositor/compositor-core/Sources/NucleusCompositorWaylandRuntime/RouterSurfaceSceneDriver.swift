@@ -34,12 +34,33 @@ private extension WaylandShmMetadata {
     }
 }
 
-extension WaylandShmSnapshot: ClientShmStorage {
-    var renderImage: ClientShmImage? {
-        guard let format = metadata.renderFormat else { return nil }
-        return ClientShmImage(
-            width: metadata.width, height: metadata.height,
-            stride: metadata.stride, drmFormat: format, retaining: self)
+/// Renderer staging as the memory the display copies a client image into,
+/// so the renderer transfers the image from where the copier wrote it.
+@MainActor
+final class RendererShmStorage: WaylandShmStorage {
+    let staging: any ClientStaging
+
+    init(_ staging: any ClientStaging) { self.staging = staging }
+
+    var descriptor: Int32 { staging.descriptor }
+}
+
+extension WaylandShmSnapshot {
+    /// The image as an upload of the rows that differ from `base`, the
+    /// attachment whose image the renderer's texture holds, or of every row
+    /// when that is unknown. Nil when the image is not in renderer staging
+    /// or not in a layout the renderer transfers. The upload keeps the
+    /// snapshot, and so its storage, until the transfer completes.
+    func renderUpload(since base: WaylandShmUpdate.Generation?, receipt: ClientUploadReceipt)
+        -> ClientUpload?
+    {
+        guard let format = metadata.renderFormat,
+            let storage = storage as? RendererShmStorage
+        else { return nil }
+        return ClientUpload(
+            staging: storage.staging, width: metadata.width, height: metadata.height,
+            stride: metadata.stride, drmFormat: format, rows: rows(since: base), lease: self,
+            receipt: receipt)
     }
 }
 
@@ -135,17 +156,22 @@ final class RouterSurfaceSceneDriver {
 
         if let snapshot {
             let metadata = snapshot.metadata
-            guard let image = snapshot.renderImage else { importFailed(surface); return }
+            let receipt = ClientUploadReceipt()
+            guard
+                let upload = snapshot.renderUpload(
+                    since: surface.uploadedImage, receipt: receipt)
+            else { importFailed(surface); return }
             let newId =
                 server.renderService?.importShm(
-                    previousIOSurfaceID: surface.renderIosurfaceId, image: image) ?? 0
+                    previousIOSurfaceID: surface.renderIosurfaceId, upload: upload) ?? 0
 
             guard newId != 0 else {
                 importFailed(surface)
                 return
             }
             surface.renderIosurfaceId = newId
-            surface.didImportContent(generation: commit.bufferGeneration)
+            surface.didUploadContent(
+                generation: commit.bufferGeneration, image: snapshot.generation, receipt: receipt)
             applyColorSpace(surface, commit: commit)
             // The render service owns the copy. No client mapping escapes.
             surface.releaseCurrentBufferImmediately()

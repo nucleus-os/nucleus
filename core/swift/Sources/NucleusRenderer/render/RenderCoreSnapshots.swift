@@ -20,25 +20,18 @@ extension RenderCore {
             var succeeded = false
             defer {
                 if !succeeded {
-                    if !stagedShmUploads.isEmpty {
-                        rollbackStagedShmUploads()
-                        frameDriver?.abandonSubmissionScope()
-                    }
                     snapshotTelemetry.capturesFailed &+= 1
                     Trace.plot(
                         "swift.nucleus.renderer.snapshot_capture_failures",
                         snapshotTelemetry.capturesFailed)
                 }
             }
-            // A latest SHM commit may still be coalesced in owned CPU storage
-            // because no output was ready. Materialize it before resolving the
-            // transition boundary.
-            drainPendingShmUpload(iosurfaceID: iosurfaceID)
+            // The latest upload may still wait for a frame because no output
+            // was ready. Transfer it before resolving the transition boundary.
             submitPendingClientUploads(only: iosurfaceID)
             guard iosurfaceID != 0,
                 let driver = frameDriver,
-                let source = unsafe stagedShmUploads[iosurfaceID]?.image
-                    ?? driver.registry.resolve(.clientSurface(iosurfaceID)),
+                let source = unsafe driver.registry.resolve(.clientSurface(iosurfaceID)),
                 unsafe source.isValid()
             else { return nil }
             let width = unsafe source.width()
@@ -84,7 +77,6 @@ extension RenderCore {
                 _ = driver.registry.release(.renderer(textureHandle))
                 return nil
             }
-            commitStagedShmUploads(submissionSerial: captureSerial)
             lastSubmittedSerial = captureSerial
 
             let snapshotHandle = snapshots.registerTextureHandle(

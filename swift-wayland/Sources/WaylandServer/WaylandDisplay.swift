@@ -29,6 +29,14 @@ import Glibc
         if shm == nil { return nil }
     }
 
+    /// Supplies the memory each client image is copied into, so that the
+    /// display's owner reads it where the copier wrote it. Nil, or a nil
+    /// result, keeps an image in a sealed file only the display reads.
+    package var shmStorage: (@MainActor (_ byteCount: Int) -> (any WaylandShmStorage)?)? {
+        get { scheduler.shmStorage }
+        set { scheduler.shmStorage = newValue }
+    }
+
     package var eventLoopFd: Int32 { scheduler.descriptor }
     package var hasPendingStorage: Bool { accounts.used[.operations] > 0 }
     package var hasRunnableWork: Bool { scheduler.hasRunnableWork }

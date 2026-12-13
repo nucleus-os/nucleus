@@ -1,7 +1,8 @@
 /// The two newest attachments of one surface. Only identity tokens and
 /// damage survive, never a chain of images, client resources or jobs.
 package struct WaylandShmUpdate {
-    final class Generation {}
+    /// The identity of one attachment's image.
+    package final class Generation {}
     let generation = Generation()
     private let previous: Generation?
     private let older: Generation?

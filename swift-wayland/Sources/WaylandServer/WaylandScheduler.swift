@@ -133,9 +133,16 @@ final class WaylandScheduler {
 
     private weak var storage: ShmWorkers?
 
+    /// Supplies the memory snapshots are copied into; nil keeps them in
+    /// sealed files.
+    var shmStorage: (@MainActor (_ byteCount: Int) -> (any WaylandShmStorage)?)? {
+        didSet { storage?.snapshots.makeStorage = shmStorage }
+    }
+
     func shmWorkers() -> ShmWorkers? {
         if let storage { return storage }
         guard let workers = ShmWorkers(scheduler: self) else { return nil }
+        workers.snapshots.makeStorage = shmStorage
         storage = workers
         return workers
     }

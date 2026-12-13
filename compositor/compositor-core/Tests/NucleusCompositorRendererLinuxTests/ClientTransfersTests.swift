@@ -73,7 +73,9 @@ import VulkanC
         let surface = unsafe recorder.makeOffscreenSurface(width, height, .standard)
         try requireTrue(unsafe surface.isValid(), "could not create the readback surface")
         let canvas = unsafe surface.getCanvas()
-        unsafe canvas.clear(nucleus.skia.Color())
+        var transparent = nucleus.skia.Color()
+        transparent.a = 0
+        unsafe canvas.clear(transparent)
         var rect = nucleus.skia.RectF()
         rect.width = Float(width)
         rect.height = Float(height)
@@ -87,12 +89,13 @@ import VulkanC
             "readback failed")
     }
 
-    /// Whether `pixels`, RGBA rows of `width`, hold `expected` at every
-    /// position, within the one code Graphite's color conversion moves.
-    private static func matches(
+    /// The first position at which `pixels`, RGBA rows of `width`, differ
+    /// from `expected` by more than the one code Graphite's color conversion
+    /// moves, or nil when none does.
+    private static func mismatch(
         _ pixels: [UInt8], width: Int, height: Int, expected: (_ x: Int, _ y: Int) -> Pixel
-    ) -> Bool {
-        guard pixels.count == width * height * 4 else { return false }
+    ) -> String? {
+        guard pixels.count == width * height * 4 else { return "count \(pixels.count)" }
         func near(_ a: UInt8, _ b: UInt8) -> Bool { abs(Int(a) - Int(b)) <= 1 }
         for y in 0..<height {
             for x in 0..<width {
@@ -100,10 +103,13 @@ import VulkanC
                 let at = (y * width + x) * 4
                 guard near(pixels[at], want.r), near(pixels[at + 1], want.g),
                     near(pixels[at + 2], want.b), near(pixels[at + 3], want.a)
-                else { return false }
+                else {
+                    return "(\(x), \(y)) rgba \(pixels[at..<at + 4]) expected "
+                        + "\([want.r, want.g, want.b, want.a])"
+                }
             }
         }
-        return true
+        return nil
     }
 
     @MainActor
@@ -119,8 +125,11 @@ import VulkanC
             let height = 12
             // Rows wider than the image: the padding never reaches the texture.
             let stride = 80
+            // The top row is translucent, premultiplied.
             let first: (Int, Int) -> Pixel = { x, y in
-                (UInt8(x * 8), UInt8(y * 16), 200, 255)
+                y == 0
+                    ? (UInt8(x * 4), UInt8(x * 2), UInt8(x), 128)
+                    : (UInt8(x * 8), UInt8(y * 16), 200, 255)
             }
             let second: (Int, Int) -> Pixel = { x, y in
                 (40, UInt8(255 - x * 8), UInt8(y * 20), 255)
@@ -153,7 +162,8 @@ import VulkanC
                 try requireTrue(transfers.submit(), "the transfer was not submitted")
                 let pixels = try unsafe Self.drawn(
                     image, context: context, recorder: recorder, serial: &serial)
-                #expect(Self.matches(pixels, width: width, height: height, expected: first))
+                #expect(
+                    Self.mismatch(pixels, width: width, height: height, expected: first) == nil)
             }
             // The sampling frame followed the transfer on the queue, so the
             // transfer finished, and seeing that returns its lease.
@@ -173,9 +183,9 @@ import VulkanC
                 let pixels = try unsafe Self.drawn(
                     image, context: context, recorder: recorder, serial: &serial)
                 #expect(
-                    Self.matches(pixels, width: width, height: height) { x, y in
+                    Self.mismatch(pixels, width: width, height: height) { x, y in
                         changed.contains { $0.contains(y) } ? second(x, y) : first(x, y)
-                    })
+                    } == nil)
             }
 
             // Rows of another size have no image to update; a complete image
@@ -205,10 +215,10 @@ import VulkanC
                 let pixels = try unsafe Self.drawn(
                     image, context: context, recorder: recorder, serial: &serial)
                 #expect(
-                    Self.matches(pixels, width: small, height: small) { x, y in
+                    Self.mismatch(pixels, width: small, height: small) { x, y in
                         let value = undefinedAlpha(x, y)
                         return (value.b, value.g, value.r, 255)
-                    })
+                    } == nil)
                 // The replaced texture goes once the frames that sampled it
                 // have completed.
                 transfers.release(completedThrough: serial)

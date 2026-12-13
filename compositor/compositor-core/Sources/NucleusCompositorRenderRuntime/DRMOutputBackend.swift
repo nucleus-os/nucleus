@@ -276,15 +276,6 @@ package final class DRMOutputBackend: OutputBackend {
         Trace.plot("swift.renderer.client_upload.uploaded", uploadStats.uploaded)
         Trace.plot("swift.renderer.client_upload.failed", uploadStats.failed)
         Trace.plot("swift.renderer.client_upload.pending_bytes", uploadStats.pendingBytes)
-        Trace.plot(
-            "swift.renderer.client_upload.full_size_owned_allocations",
-            uploadStats.fullSizeOwnedAllocations)
-        Trace.plot(
-            "swift.renderer.client_upload.owned_allocation_bytes",
-            uploadStats.ownedAllocationBytes)
-        Trace.plot(
-            "swift.renderer.client_upload.bytes_copied",
-            uploadStats.bytesCopied)
         Trace.plot("swift.renderer.client_upload.staged_bytes", uploadStats.stagedBytes)
     }
 

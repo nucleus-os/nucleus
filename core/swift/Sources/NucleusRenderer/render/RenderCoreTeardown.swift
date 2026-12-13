@@ -41,12 +41,8 @@ extension RenderCore {
         // next run.
         unsafe frameDriver?.context.syncPipelineData()
         frameDriver?.shutdown()
-        pendingShmUploads.removeAll()
-        stagedShmUploads.removeAll()
         for pending in pendingClientUploads.values { pending.upload.receipt.resolve(.refused) }
         pendingClientUploads.removeAll()
-        unsafe clientUploadTextures.removeAll()
-        unsafe retiredClientUploadTextures.removeAll()
         clientUploadStats.pendingBytes = 0
         clientCommitInstants.removeAll()
         presentedCommitsAwaitingRevisionAck.removeAll()
@@ -73,11 +69,6 @@ extension RenderCore {
         let safeSubmissionSerial = min(completedSubmissionSerial, graphiteCompletedSerial)
         for releaseID in gpu.releaseResources(completedThrough: safeSubmissionSerial) {
             onSurfaceReleaseSync?(releaseID)
-        }
-        unsafe retiredClientUploadTextures.removeAll {
-            unsafe ClientResourceRetirement(
-                submissionSerial: $0.serial
-            ).isComplete(completedSubmissionSerial: safeSubmissionSerial)
         }
     }
 

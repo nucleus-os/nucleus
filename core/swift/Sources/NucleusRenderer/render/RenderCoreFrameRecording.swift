@@ -114,12 +114,9 @@ extension RenderCore {
         }
         let targetWrapNs = elapsedNanoseconds(phaseStarted, telemetryClock.now)
 
-        // Materialize the latest coalesced SHM generations only after the target
-        // and its submission contract are both valid. Uploads and frame work share
-        // this recorder and the one recording snapped below.
-        drainPendingShmUploads()
-        // The transfers of staged client images go to the queue here, ahead
-        // of the frame, so the GPU copies them while the frame records.
+        // The transfers of staged client images go to the queue only once
+        // the target is valid, and ahead of the frame, so the GPU copies them
+        // while the frame records.
         submitPendingClientUploads()
         // A warm-up still compiling (just after the context came up, before
         // anything is on screen) finishes first, so the frame finds its
@@ -148,7 +145,6 @@ extension RenderCore {
                 submissionSerial: submissionSerial)
         }
         guard let result else {
-            rollbackStagedShmUploads()
             driver.abandonSubmissionScope()
             // Nothing was submitted, so nothing reads the copies' surfaces.
             if recordedCopies.isEmpty {
@@ -157,12 +153,7 @@ extension RenderCore {
             for copy in recordedCopies { copy.onEvent(.failed) }
             return nil
         }
-        if result.submitted {
-            commitStagedShmUploads(submissionSerial: frameSerial)
-        } else {
-            rollbackStagedShmUploads()
-            driver.abandonSubmissionScope()
-        }
+        if !result.submitted { driver.abandonSubmissionScope() }
         lastFrameSampledSurfaceIDs = result.referencedSurfaceIDs
         lastFrameAcquiredSurfaceIDs = result.acquiredSurfaceIDs
         var telemetry = RenderFrameTelemetry()

@@ -50,139 +50,13 @@ extension RenderCore {
             key: .clientSurface(iosurfaceID), image: shown.image,
             width: Int32(width), height: Int32(height), contentRevision: contentGeneration,
             extendedRange: shown.extendedRange)
-        _ = pendingShmUploads.remove(iosurfaceID)
-        stagedShmUploads[iosurfaceID] = nil
-        clientUploadStats.pendingBytes = pendingShmUploads.byteCount
         dropPendingClientUpload(iosurfaceID: iosurfaceID)
-        if let old = unsafe clientUploadTextures.removeValue(forKey: iosurfaceID) {
-            unsafe retiredClientUploadTextures.append(
-                (
-                    retirement.submissionSerial,
-                    old
-                ))
-        }
         clientCommitInstants[iosurfaceID] = commitInstant
         return true
     }
 
     /// The content generation for a fresh client upload.
     package func freshContentGeneration() -> UInt64 { nextGeneration() }
-
-    /// Retain and coalesce a client SHM update. GPU allocation/upload is deliberately
-    /// deferred to `renderReady`, outside Wayland dispatch.
-    @discardableResult
-    package func registerSurfaceShm(
-        iosurfaceID: UInt64, image: ClientShmImage
-    ) -> Bool {
-        let commitInstant = telemetryClock.now
-        guard iosurfaceID != 0, frameDriver != nil else { return false }
-        let pending = PendingShmUpload(image: image, generation: nextGeneration())
-        if pendingShmUploads.enqueue(pending, for: iosurfaceID) {
-            clientUploadStats.coalesced &+= 1
-        }
-        clientUploadStats.enqueued &+= 1
-        if image.copiedBytes > 0 {
-            clientUploadStats.fullSizeOwnedAllocations &+= 1
-            clientUploadStats.ownedAllocationBytes &+= UInt64(image.copiedBytes)
-            clientUploadStats.bytesCopied &+= UInt64(image.copiedBytes)
-        }
-        clientUploadStats.pendingBytes = pendingShmUploads.byteCount
-        clientCommitInstants[iosurfaceID] = commitInstant
-        return true
-    }
-
-    func drainPendingShmUploads() {
-        guard !pendingShmUploads.isEmpty, let driver = frameDriver else { return }
-        let uploads = pendingShmUploads.drain()
-        clientUploadStats.pendingBytes = 0
-        for (iosurfaceID, pending) in uploads {
-            materializeShmUpload(
-                pending,
-                iosurfaceID: iosurfaceID,
-                driver: driver)
-        }
-    }
-
-    /// Materialize only one queued SHM generation for a transition capture. A
-    /// close/tile on one surface must not turn Wayland dispatch into a bulk upload
-    /// of unrelated clients.
-    func drainPendingShmUpload(iosurfaceID: UInt64) {
-        guard let driver = frameDriver,
-            let pending = pendingShmUploads.remove(iosurfaceID)
-        else { return }
-        clientUploadStats.pendingBytes = pendingShmUploads.byteCount
-        materializeShmUpload(
-            pending,
-            iosurfaceID: iosurfaceID,
-            driver: driver)
-    }
-
-    func materializeShmUpload(
-        _ pending: PendingShmUpload,
-        iosurfaceID: UInt64,
-        driver: FrameDriver
-    ) {
-        guard
-            let texture = unsafe driver.stageClientUpload(
-                replacing: clientUploadTextures[iosurfaceID],
-                image: pending.image)
-        else {
-            clientUploadStats.failed &+= 1
-            return
-        }
-        clientUploadStats.stagedBytes &+=
-            UInt64(pending.image.width) * UInt64(pending.image.height) * 4
-        let image = unsafe texture.image()
-        guard unsafe image.isValid() else {
-            clientUploadStats.failed &+= 1
-            return
-        }
-        stagedShmUploads[iosurfaceID] = unsafe StagedShmUpload(
-            pending: pending,
-            texture: texture,
-            image: image)
-    }
-
-    func commitStagedShmUploads(submissionSerial: UInt64) {
-        for (iosurfaceID, staged) in stagedShmUploads {
-            // Switching from an imported image to SHM retires the import only
-            // after the recording containing the upload was accepted.
-            gpu.retireClientImage(forClientSurface: iosurfaceID, at: submissionSerial)
-            if let old = unsafe clientUploadTextures.updateValue(
-                staged.texture,
-                forKey: iosurfaceID)
-            {
-                unsafe retiredClientUploadTextures.append(
-                    (
-                        submissionSerial,
-                        old
-                    ))
-            }
-            let shown = unsafe shownImage(staged.image, iosurfaceID: iosurfaceID)
-            unsafe frameDriver?.registry.register(
-                key: .clientSurface(iosurfaceID),
-                image: shown.image,
-                width: staged.pending.image.width,
-                height: staged.pending.image.height,
-                contentRevision: staged.pending.generation,
-                extendedRange: shown.extendedRange)
-            clientUploadStats.uploaded &+= 1
-        }
-        stagedShmUploads.removeAll(keepingCapacity: true)
-    }
-
-    func rollbackStagedShmUploads() {
-        for (iosurfaceID, staged) in stagedShmUploads {
-            if pendingShmUploads.enqueue(
-                staged.pending,
-                for: iosurfaceID)
-            {
-                clientUploadStats.coalesced &+= 1
-            }
-        }
-        stagedShmUploads.removeAll(keepingCapacity: true)
-        clientUploadStats.pendingBytes = pendingShmUploads.byteCount
-    }
 
     // MARK: - Uploads the GPU owner transfers
 
@@ -267,14 +141,9 @@ extension RenderCore {
             let id = entry.iosurfaceID
             let upload = entry.pending.upload
             upload.receipt.resolve(.accepted)
-            // A surface switching from a GPU import or a Graphite upload
-            // stops displaying it with this submission.
+            // A surface switching from a GPU import stops displaying it with
+            // this submission.
             gpu.retireClientImage(forClientSurface: id, at: retirement.submissionSerial)
-            _ = pendingShmUploads.remove(id)
-            stagedShmUploads[id] = nil
-            if let old = unsafe clientUploadTextures.removeValue(forKey: id) {
-                unsafe retiredClientUploadTextures.append((retirement.submissionSerial, old))
-            }
             let shown = unsafe shownImage(entry.image, iosurfaceID: id)
             unsafe driver.registry.register(
                 key: .clientSurface(id), image: shown.image,
@@ -301,18 +170,6 @@ extension RenderCore {
         clientColorSpaces[iosurfaceID] = nil
         _ = frameDriver?.registry.release(.clientSurface(iosurfaceID))
         dropPendingClientUpload(iosurfaceID: iosurfaceID)
-        _ = pendingShmUploads.remove(iosurfaceID)
-        stagedShmUploads[iosurfaceID] = nil
-        clientUploadStats.pendingBytes = pendingShmUploads.byteCount
-        if let old = unsafe clientUploadTextures.removeValue(forKey: iosurfaceID) {
-            let retirement = ClientResourceRetirement.atMutation(
-                lastSubmittedSerial: lastSubmittedSerial)
-            unsafe retiredClientUploadTextures.append(
-                (
-                    retirement.submissionSerial,
-                    old
-                ))
-        }
         gpu.releaseClientSurface(
             iosurfaceID,
             at: ClientResourceRetirement.atMutation(

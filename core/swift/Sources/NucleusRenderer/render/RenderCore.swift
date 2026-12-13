@@ -85,18 +85,6 @@ import Tracy
     var lastFrameReferencedCommitInstants: [UInt64: ContinuousClock.Instant] = [:]
     var presentedCommitsAwaitingRevisionAck: [UInt64: ContinuousClock.Instant] = [:]
 
-    var pendingShmUploads = PendingShmUploadQueue()
-    /// Owns upload/image values only until the enclosing frame commits or rolls
-    /// back on the main render actor.
-    @safe struct StagedShmUpload {
-        var pending: PendingShmUpload
-        var texture: nucleus.skia.UploadTexture
-        var image: nucleus.skia.Image
-    }
-    var stagedShmUploads: [UInt64: StagedShmUpload] = [:]
-    var clientUploadTextures: [UInt64: nucleus.skia.UploadTexture] = unsafe [:]
-    var retiredClientUploadTextures: [(serial: UInt64, texture: nucleus.skia.UploadTexture)] =
-        unsafe []
     /// A staged client image waiting for the next frame, with the content
     /// revision its surface takes when the GPU owner transfers it.
     struct PendingClientUpload {
@@ -238,17 +226,18 @@ package struct RenderCoreSnapshotTelemetry: Sendable, Equatable {
     package init() {}
 }
 
-/// Client SHM upload counters.
+/// Client upload counters.
 package struct RenderCoreClientUploadStats: Sendable, Equatable {
     package var enqueued: UInt64 = 0
+    /// Uploads replaced by a newer one before a frame transferred them.
     package var coalesced: UInt64 = 0
     package var uploaded: UInt64 = 0
+    /// Uploads refused, and uploads whose submission failed and that wait
+    /// for the next frame.
     package var failed: UInt64 = 0
+    /// Bytes of the uploads waiting for a frame.
     package var pendingBytes: UInt64 = 0
-    package var fullSizeOwnedAllocations: UInt64 = 0
-    package var ownedAllocationBytes: UInt64 = 0
-    package var bytesCopied: UInt64 = 0
-    /// Visible bytes handed to Graphite, including restaging after rollback.
+    /// Bytes the submitted transfers copied into textures.
     package var stagedBytes: UInt64 = 0
 }
 

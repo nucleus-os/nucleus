@@ -22,13 +22,19 @@ import VulkanC
     let descriptor: Int32
     /// The buffer, which frees its memory with it.
     private let storage: VkOwned<VkBuffer>
+    /// The device the buffer belongs to: only its transfers may read it.
+    let device: VulkanDeviceLifetime
 
     var buffer: VkBuffer { unsafe storage.handle }
 
-    private init(byteCount: Int, descriptor: Int32, storage: consuming VkOwned<VkBuffer>) {
+    private init(
+        byteCount: Int, descriptor: Int32, storage: consuming VkOwned<VkBuffer>,
+        device: VulkanDeviceLifetime
+    ) {
         self.byteCount = byteCount
         self.descriptor = descriptor
         unsafe self.storage = storage
+        self.device = device
     }
 
     deinit { close(descriptor) }
@@ -107,7 +113,8 @@ import VulkanC
                 unsafe destroyBuffer(device, buffer, nil)
                 unsafe freeMemory(device, bound, nil)
             })
-        return unsafe ClientStagingBuffer(byteCount: byteCount, descriptor: fd, storage: owned)
+        return unsafe ClientStagingBuffer(
+            byteCount: byteCount, descriptor: fd, storage: owned, device: device)
     }
 }
 
@@ -239,7 +246,8 @@ private func clientMemoryType(device: VulkanDeviceLifetime, allowed: UInt32, hos
         _ upload: ClientUpload, forClientSurface clientSurfaceID: UInt64,
         recorder: nucleus.skia.Recorder, retiringPreviousAt previousRetirementSerial: UInt64
     ) -> nucleus.skia.Image? {
-        guard let staging = upload.staging as? ClientStagingBuffer else { return nil }
+        guard let staging = upload.staging as? ClientStagingBuffer, staging.device === device
+        else { return nil }
         let staged = batch.last { $0.clientSurfaceID == clientSurfaceID }?.texture
         var texture = staged ?? textures[clientSurfaceID]
         if let existing = texture,

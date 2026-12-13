@@ -52,9 +52,6 @@ final class RenderCoreFrameResourceResolver<GPU: RenderGPU>: FrameResourceResolv
             }
             return unsafe driver.registry.resolve(.renderer(entry.texture.raw))
         case .content:
-            if let staged = owner.stagedShmUploads[reference.handle.raw] {
-                return unsafe staged.image
-            }
             return unsafe driver.registry.resolve(
                 .clientSurface(reference.handle.raw))
         case .paint, .remoteHost, .shadow, .fill, .shell, .unknown:

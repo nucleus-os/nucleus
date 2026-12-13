@@ -266,9 +266,17 @@ package struct ImportedClientBuffer {
         return true
     }
 
+    /// Memory of `byteCount` bytes a writer outside the renderer fills with
+    /// a client image for `registerClientUpload`, or nil when none can be
+    /// made.
+    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
+        core.makeClientStaging(byteCount: byteCount)
+    }
+
+    /// Show `upload` as the content of `iosurfaceID` from the next frame.
     @discardableResult
-    package func registerSurfaceShm(iosurfaceID: UInt64, image: ClientShmImage) -> Bool {
-        let registered = core.registerSurfaceShm(iosurfaceID: iosurfaceID, image: image)
+    package func registerClientUpload(iosurfaceID: UInt64, upload: ClientUpload) -> Bool {
+        let registered = core.registerClientUpload(iosurfaceID: iosurfaceID, upload: upload)
         if registered {
             pendingClientAcquireFenceDiagnostics[iosurfaceID] = nil
         }

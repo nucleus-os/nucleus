@@ -174,31 +174,6 @@ package protocol FrameResourceResolver: AnyObject {
         self.producer = TextureProducer(registry: registry)
     }
 
-    /// Allocate or update a sampled client texture on the active frame recorder.
-    /// Upload transfer and drawing become one recording at the next snap.
-    @MainActor func stageClientUpload(
-        replacing existing: nucleus.skia.UploadTexture?, image: ClientShmImage
-    ) -> nucleus.skia.UploadTexture? {
-        let texture: nucleus.skia.UploadTexture
-        if let existing = unsafe existing,
-            unsafe existing.isValid(),
-            unsafe existing.width() == image.width,
-            unsafe existing.height() == image.height,
-            unsafe existing.isOpaque() == image.opaque
-        {
-            unsafe texture = unsafe existing
-        } else {
-            unsafe texture = unsafe recorder.makeUploadTextureBGRA(
-                image.width, image.height, image.opaque)
-        }
-        guard unsafe texture.isValid() else { return nil }
-        let updated = image.withPixels { pixels in
-            unsafe texture.updateBGRA(pixels, image.stride)
-        }
-        guard updated else { return nil }
-        return unsafe texture
-    }
-
     /// Drop GPU-backed images before the context tears down (lifetime invariant).
     func shutdown() {
         imageResources.shutdown()

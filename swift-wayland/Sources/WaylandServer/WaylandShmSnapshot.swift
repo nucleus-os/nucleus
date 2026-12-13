@@ -1,20 +1,42 @@
 import Glibc
 import WaylandSocketC
 
+/// Memory the display's owner supplies for snapshots, so that a consumer
+/// reads a client's image where the copier wrote it. A copier maps
+/// `descriptor` writable and the display maps it readable. The memory keeps
+/// its size and outlives every snapshot written into it.
+@MainActor
+package protocol WaylandShmStorage: AnyObject {
+    var descriptor: Int32 { get }
+}
+
 /// The worker owns the only write until posting its completion. The actor
 /// publishes a read-only lease only on success. A slot cannot be checked
 /// out again until the final lease retires, including after disconnect.
 @safe final class ShmDestination: @unchecked Sendable {
     private let capacity: Int
     private let mapping = ShmMapping()
-    private var descriptor: Int32 = -1
+    /// Supplied storage's descriptor, which its slot keeps open, or a
+    /// size-sealed file the first fill makes and this closes.
+    private var descriptor: Int32
+    private let supplied: Bool
     @unsafe private var bytes: UnsafeMutableRawPointer?
 
-    init(capacity: Int) { self.capacity = capacity }
+    init(capacity: Int) {
+        self.capacity = capacity
+        descriptor = -1
+        supplied = false
+    }
+
+    init(capacity: Int, supplied descriptor: Int32) {
+        self.capacity = capacity
+        self.descriptor = descriptor
+        supplied = true
+    }
 
     deinit {
         if let bytes = unsafe bytes { _ = unsafe munmap(bytes, capacity) }
-        if descriptor >= 0 { _ = close(descriptor) }
+        if !supplied, descriptor >= 0 { _ = close(descriptor) }
     }
 
     func fill(
@@ -22,14 +44,14 @@ import WaylandSocketC
         rows: [Range<Int>]? = nil
     ) throws(ShmFailure) {
         precondition(capacity == layout.metadata.byteCount)
-        if descriptor < 0 {
+        if unsafe bytes == nil {
             // Only this size-sealed, compositor-owned file is visible here.
-            let storage = wayland_shm_storage(capacity)
+            let storage = supplied ? descriptor : wayland_shm_storage(capacity)
             guard storage >= 0 else { throw .interruptedTransfer }
             guard let start = unsafe mmap(nil, capacity, PROT_READ, MAP_SHARED, storage, 0),
                 unsafe start != MAP_FAILED
             else {
-                _ = close(storage)
+                if !supplied { _ = close(storage) }
                 throw .interruptedTransfer
             }
             unsafe bytes = start
@@ -54,12 +76,20 @@ final class ShmSnapshotCache {
         let charge: WaylandCharge
         let storage: WaylandCharge
         let capacity: Int
+        /// The supplied memory the destination writes, nil for a sealed file.
+        let memory: (any WaylandShmStorage)?
         let destination: ShmDestination
         var generation: WaylandShmUpdate.Generation?
     }
 
     private var idle: [Slot] = []
     private var stopped = false
+    /// Supplies the memory of each new slot; nil, or a nil result, keeps the
+    /// slot in a sealed file. Idle slots hold memory from the previous
+    /// supplier, so a change drops them.
+    var makeStorage: (@MainActor (_ byteCount: Int) -> (any WaylandShmStorage)?)? {
+        didSet { idle.removeAll() }
+    }
 
     func stop() {
         stopped = true
@@ -100,9 +130,13 @@ final class ShmSnapshotCache {
             guard let charge = WaylandCharge(accounts, .snapshots, size),
                 let storage = WaylandCharge(accounts, .snapshotSlots)
             else { return nil }
+            let memory = makeStorage?(size)
             slot = Slot(
                 accounts: accounts, charge: charge, storage: storage, capacity: size,
-                destination: ShmDestination(capacity: size))
+                memory: memory,
+                destination: memory.map {
+                    ShmDestination(capacity: size, supplied: $0.descriptor)
+                } ?? ShmDestination(capacity: size))
         }
         return WaylandShmSnapshot(slot: slot, cache: self, metadata: layout.metadata)
     }
@@ -138,7 +172,11 @@ package final class WaylandShmSnapshot {
 
     var destination: ShmDestination { slot.destination }
 
+    /// The supplied memory that holds the image, nil when a sealed file does.
+    package var storage: (any WaylandShmStorage)? { slot.memory }
+
     private(set) var bytesRead = 0
+    private var update: WaylandShmUpdate?
 
     /// Invalidate provenance before handing storage to the worker. Even
     /// cancellation after a partial write must leave the slot untrusted.
@@ -152,6 +190,17 @@ package final class WaylandShmSnapshot {
 
     func filled(_ update: WaylandShmUpdate?) {
         slot.generation = update?.generation
+        self.update = update
+    }
+
+    /// The attachment this image is of, nil when its history is unknown.
+    package var generation: WaylandShmUpdate.Generation? { update?.generation }
+
+    /// The rows in which this image differs from the image of `generation`,
+    /// or nil when any row may: for a consumer that keeps that image and
+    /// takes only what changed.
+    package func rows(since generation: WaylandShmUpdate.Generation?) -> [Range<Int>]? {
+        update?.repair(since: generation)
     }
 
     package func withPixels<T>(_ body: (borrowing Span<UInt8>) -> T) -> T {

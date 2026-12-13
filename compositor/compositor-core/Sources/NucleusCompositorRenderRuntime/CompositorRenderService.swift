@@ -35,9 +35,9 @@ extension CompositorRenderer: CompositorRenderService {
         return holdsRelease(DrmSyncPoint(timeline: timeline, point: release.point))
     }
 
-    package func importShm(previousIOSurfaceID: UInt32, image: ClientShmImage) -> UInt32 {
+    package func importShm(previousIOSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
         let id = previousIOSurfaceID != 0 ? previousIOSurfaceID : allocSurfaceId()
-        return registerSurfaceShm(iosurfaceID: UInt64(id), image: image) ? id : 0
+        return registerClientUpload(iosurfaceID: UInt64(id), upload: upload) ? id : 0
     }
 
     package func importDmabuf(_ request: RenderDmabufImport) -> UInt32 {

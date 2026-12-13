@@ -127,6 +127,8 @@ import WaylandServerDispatch
             let oldValue = current.renderIOSurfaceID
             guard oldValue != newValue else { return }
             current.renderIOSurfaceID = newValue
+            // Another texture holds none of the images uploaded so far.
+            contentUploads.removeAll()
             compositor?.surfaceRenderIdentityChanged(
                 self, from: oldValue)
         }
@@ -144,8 +146,46 @@ import WaylandServerDispatch
         set { current.bufferGeneration = newValue }
     }
 
+    /// The renderer shows an imported buffer, so its texture holds none of
+    /// the images uploaded before.
     func didImportContent(generation: UInt64) {
         renderContentGeneration = generation
+        contentUploads.removeAll()
+    }
+
+    /// The uploads handed to the renderer, oldest first, each with the
+    /// attachment whose image it carried. Three cover the two attachments an
+    /// update can name rows against.
+    private var contentUploads:
+        [(image: WaylandShmUpdate.Generation, receipt: ClientUploadReceipt)] = []
+
+    /// The renderer took an upload of `image`, the attachment's identity, or
+    /// of an image with no history when nil.
+    func didUploadContent(
+        generation: UInt64, image: WaylandShmUpdate.Generation?, receipt: ClientUploadReceipt
+    ) {
+        renderContentGeneration = generation
+        guard let image else {
+            contentUploads.removeAll()
+            return
+        }
+        contentUploads.append((image, receipt))
+        if contentUploads.count > 3 { contentUploads.removeFirst() }
+    }
+
+    /// The attachment whose image the renderer's texture holds at least as
+    /// new as, or nil when that is unknown: the base the next upload names
+    /// its changed rows against. An upload still pending may never reach
+    /// the texture, so the base is the newest accepted one before it.
+    var uploadedImage: WaylandShmUpdate.Generation? {
+        for upload in contentUploads.reversed() {
+            switch upload.receipt.state {
+            case .accepted: return upload.image
+            case .refused: return nil
+            case .pending: continue
+            }
+        }
+        return nil
     }
 
     /// Complete the release contract for committed content that has no outstanding

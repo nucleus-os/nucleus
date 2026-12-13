@@ -322,8 +322,13 @@ package final class RenderSnapshot {
 /// capture work between reactor waits.
 @MainActor
 package protocol CompositorRenderService: AnyObject {
-    /// The renderer retains the image through coalescing and submission.
-    func importShm(previousIOSurfaceID: UInt32, image: ClientShmImage) -> UInt32
+    /// Memory of `byteCount` bytes the Wayland display copies a client image
+    /// into for `importShm`, or nil when the renderer stages none.
+    func makeClientStaging(byteCount: Int) -> (any ClientStaging)?
+    /// Show `upload`, an image in staging this service made, from the next
+    /// frame. The renderer keeps the upload's lease until its transfer
+    /// completes, and its receipt says what became of it.
+    func importShm(previousIOSurfaceID: UInt32, upload: ClientUpload) -> UInt32
     func importDmabuf(_ request: RenderDmabufImport) -> UInt32
     func releaseIOSurface(_ id: UInt32)
     /// Read `id`'s buffers in `space`, from the one it shows now on; nil

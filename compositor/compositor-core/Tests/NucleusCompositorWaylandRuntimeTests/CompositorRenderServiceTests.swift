@@ -9,6 +9,36 @@ import Testing
 @MainActor
 final class SpyTimeline: RenderSyncobjTimeline {}
 
+/// Staging the spy hands the display: a file the copier writes and the spy
+/// reads back.
+@MainActor
+final class SpyStaging: ClientStaging {
+    let descriptor: Int32
+    let byteCount: Int
+
+    init?(byteCount: Int) {
+        let fd = unsafe memfd_create("spy-staging", UInt32(MFD_CLOEXEC))
+        guard fd >= 0, ftruncate(fd, off_t(byteCount)) == 0 else {
+            if fd >= 0 { close(fd) }
+            return nil
+        }
+        descriptor = fd
+        self.byteCount = byteCount
+    }
+
+    deinit { close(descriptor) }
+
+    func write(_ bytes: [UInt8]) {
+        _ = bytes.withUnsafeBytes { unsafe pwrite(descriptor, $0.baseAddress, $0.count, 0) }
+    }
+
+    func bytes(_ count: Int) -> [UInt8] {
+        var out = [UInt8](repeating: 0, count: count)
+        _ = out.withUnsafeMutableBytes { unsafe pread(descriptor, $0.baseAddress, count, 0) }
+        return out
+    }
+}
+
 @MainActor
 final class RenderServiceSpy: CompositorRenderService {
     struct ShmSnapshot: Equatable {
@@ -21,7 +51,7 @@ final class RenderServiceSpy: CompositorRenderService {
     }
 
     var shmSnapshot: ShmSnapshot?
-    var heldShm: ClientShmImage?
+    var heldShm: ClientUpload?
     var dmabufImport: RenderDmabufImport?
     var dmabufProbe: RenderDmabufProbe?
     var gammaRamp: RenderGammaRamp?
@@ -41,15 +71,20 @@ final class RenderServiceSpy: CompositorRenderService {
     var dmabufMainDevice: UInt64 = 9
     var liveSnapshotCount: Int = 0
 
-    func importShm(previousIOSurfaceID: UInt32, image: ClientShmImage) -> UInt32 {
-        heldShm = image
+    func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
+        SpyStaging(byteCount: byteCount)
+    }
+
+    func importShm(previousIOSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
+        heldShm = upload
         shmSnapshot = ShmSnapshot(
             previousIOSurfaceID: previousIOSurfaceID,
-            width: UInt32(image.width),
-            height: UInt32(image.height),
-            drmFormat: image.opaque ? DrmFourcc.xrgb8888 : DrmFourcc.argb8888,
-            stride: UInt32(image.stride),
-            pixels: image.withPixels { bytes in bytes.indices.map { bytes[$0] } })
+            width: UInt32(upload.width),
+            height: UInt32(upload.height),
+            drmFormat: upload.opaque ? DrmFourcc.xrgb8888 : DrmFourcc.argb8888,
+            stride: UInt32(upload.stride),
+            pixels: (upload.staging as? SpyStaging)?
+                .bytes(upload.stride * Int(upload.height)) ?? [])
         return 41
     }
 
@@ -199,22 +234,28 @@ final class RenderServiceSpy: CompositorRenderService {
     let buffer = try ShmBuffer(pool: pool, format: 1, offset: 0, width: 1, height: 2, stride: 8)
     try pool.file.capture(buffer.layout, pixels: Array(1...16))
     let spy = RenderServiceSpy()
+    // The copier writes the image into the render service's staging.
+    scheduler.shmStorage = { spy.makeClientStaging(byteCount: $0).map(RendererShmStorage.init) }
     let ticket = buffer.snapshot(on: workers) { result in
-        guard case .success(let snapshot) = result, let image = snapshot.renderImage else {
+        guard case .success(let snapshot) = result,
+            let upload = snapshot.renderUpload(since: nil, receipt: ClientUploadReceipt())
+        else {
             Issue.record("snapshot import failed")
             return
         }
-        _ = spy.importShm(previousIOSurfaceID: 0, image: image)
+        _ = spy.importShm(previousIOSurfaceID: 0, upload: upload)
     }
     try #require(ticket != nil)
     let deadline = ContinuousClock.now + .seconds(3)
     while spy.heldShm == nil && ContinuousClock.now < deadline { try scheduler.dispatch() }
     workers.cancelAll(client)
+    // The upload's lease keeps the snapshot and its charge.
     #expect(display.used[.snapshots] == 16)
     #expect(spy.heldShm?.opaque == true)
     #expect(spy.heldShm?.stride == 8)
-    let pixels = spy.heldShm?.withPixels { bytes in bytes.indices.map { bytes[$0] } }
-    #expect(pixels == [1, 2, 3, 4, 0, 0, 0, 0, 9, 10, 11, 12, 0, 0, 0, 0])
+    #expect(spy.heldShm?.rows == nil)
+    #expect(
+        spy.shmSnapshot?.pixels == [1, 2, 3, 4, 0, 0, 0, 0, 9, 10, 11, 12, 0, 0, 0, 0])
     spy.heldShm = nil
     #expect(display.used[.snapshots] == 0)
 }
@@ -259,12 +300,13 @@ final class RenderServiceSpy: CompositorRenderService {
     let spy = RenderServiceSpy()
     server.renderService = spy
 
-    var shmPixels: [UInt8] = [10, 20, 30, 40, 50, 60, 70, 80]
+    let staging = SpyStaging(byteCount: 8)!
+    staging.write([10, 20, 30, 40, 50, 60, 70, 80])
     let shmID = spy.importShm(
         previousIOSurfaceID: 37,
-        image: ClientShmImage(
-            width: 2, height: 1, drmFormat: DrmFourcc.argb8888, copiedRows: shmPixels)!)
-    shmPixels[0] = 0
+        upload: ClientUpload(
+            staging: staging, width: 2, height: 1, stride: 8, drmFormat: DrmFourcc.argb8888,
+            rows: nil, lease: nil, receipt: ClientUploadReceipt())!)
     #expect(shmID == 41)
     #expect(
         spy.shmSnapshot

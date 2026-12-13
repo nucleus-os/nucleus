@@ -91,15 +91,12 @@ extension RenderCore {
             rootLayerIDs: [request.rootLayerID])
         // The layers draw the client content committed so far, whether or not
         // an output frame has drawn it yet.
-        drainPendingShmUploads()
+        submitPendingClientUploads()
         finishPipelineWarmup()
         guard
             let drawn = unsafe driver.renderOffscreen(
                 plan, target: target, resolver: RenderCoreFrameResourceResolver(owner: self))
-        else {
-            rollbackStagedShmUploads()
-            return nil
-        }
+        else { return nil }
         let recorded = unsafe drawFrameCopies([copy], from: drawn.image, recorder: driver.recorder)
         let recording = unsafe driver.recorder.snapRecording()
         guard !recorded.isEmpty, unsafe recording.isValid(),
@@ -107,11 +104,7 @@ extension RenderCore {
                 gpu.submitOffscreen(
                     recording, waitingOnClientSurfaces: drawn.acquiredSurfaceIDs,
                     submissionSerial: serial))
-        else {
-            rollbackStagedShmUploads()
-            return nil
-        }
-        commitStagedShmUploads(submissionSerial: serial)
+        else { return nil }
         lastSubmittedSerial = serial
         submission.submitted = true
         for copy in recorded { copy.onEvent(.unchanged(frame: 0)) }

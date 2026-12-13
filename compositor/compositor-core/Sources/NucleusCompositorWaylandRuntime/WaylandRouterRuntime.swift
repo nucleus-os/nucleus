@@ -87,6 +87,12 @@ package final class WaylandRouterRuntime {
         guard let router = NucleusWaylandRouter() else { return nil }
         router.display.setGlobalFilter(allowsGlobal)
         let server = model.server
+        // Client images are copied into the renderer's staging, which it
+        // transfers from. Without a renderer they stay in the display.
+        router.display.shmStorage = { [weak server] byteCount in
+            server?.renderService?.makeClientStaging(byteCount: byteCount)
+                .map(RendererShmStorage.init)
+        }
         let feeder = SceneFeeder(author: author, model: model)
 
         // Protocol impls.

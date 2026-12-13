@@ -5,18 +5,16 @@ import NucleusSkiaGraphiteBridge
 extension RenderCore {
     @discardableResult
     func recreateGraphiteRenderer() -> Bool {
-        // A failed insertion never makes staged uploads resident. Return their
-        // owned CPU payloads to the coalescing queue before destroying the failed
-        // recorder so the replacement renderer can retry them.
-        rollbackStagedShmUploads()
+        // Uploads still waiting for a frame stay queued for the replacement
+        // renderer. The textures earlier uploads filled go with the client
+        // resources below, so a waiting upload of rows alone is refused and
+        // its producer sends the complete image next.
         frameDriver?.abandonSubmissionScope()
         pipelineWarmup = nil
         waitForGpuIdle()
         frameDriver?.shutdown()
         frameDriver = nil
         snapshots.releaseAll { _ in }
-        unsafe clientUploadTextures.removeAll()
-        unsafe retiredClientUploadTextures.removeAll()
         for releaseID in gpu.releaseAllClientResources() {
             onSurfaceReleaseSync?(releaseID)
         }

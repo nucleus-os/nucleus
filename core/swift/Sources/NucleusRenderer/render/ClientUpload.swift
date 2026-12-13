@@ -11,9 +11,10 @@ package protocol ClientStaging: AnyObject {
     var byteCount: Int { get }
 }
 
-/// What became of an upload. A producer stages, in its next upload, the rows
-/// of every upload still pending, so the renderer may drop a pending upload
-/// for a newer one. After a refusal it stages every row.
+/// What became of an upload. A producer names each upload's rows against an
+/// image an accepted upload carried, never against one still pending, so the
+/// renderer may drop a pending upload for a newer one. After a refusal the
+/// producer sends every row.
 @MainActor
 package final class ClientUploadReceipt {
     package enum State: Sendable {
@@ -41,8 +42,9 @@ package struct ClientUpload {
     package let height: Int32
     package let stride: Int
     package let opaque: Bool
-    /// The rows staged: those that changed since an image the surface's
-    /// texture held when the producer read them. Nil stages every row.
+    /// The rows to transfer, which the staging holds: those that differ
+    /// from an image the surface's texture already holds. Nil transfers
+    /// every row.
     package let rows: [Range<Int>]?
     /// Kept alive until the transfer that reads the staging completes, or
     /// until the upload is dropped. Its owner reuses the staging after that.
