@@ -607,6 +607,13 @@ rerun every affected gate.
 | Layer shell and the Nucleus shell | Output churn, cursor changes, screencopy, lock and unlock |
 | Flatpak through a security context | Restricted registry, rejected privileged bind, listener closure and clean subsequent unrestricted connection |
 
+The session lane's `ClientCompatibilityTests` hold the first observations,
+each on a machine that has the application: Chrome 159 maps, reads the
+keyboard and copies to a terminal focused afterwards; Ghostty 1.4.1, through
+GTK, and foot 1.27, through shared memory, each show their own color and
+read the keyboard. Resize, fractional scale, drag and drop, output removal
+and the other rows remain.
+
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active
 clients. Reconcile coverage with the [remaining compositor qualification](wayland-compositor-residual-qualification-plan.md)

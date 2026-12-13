@@ -1,0 +1,199 @@
+import Foundation
+import NucleusControlProtocol
+import NucleusSessionTestSupport
+import Testing
+
+/// Applications the role does not install. A test of one runs on a machine
+/// that has it.
+private enum Application {
+    static let chrome = find("google-chrome")
+    static let foot = find("foot")
+    static let ghostty = find("ghostty")
+
+    /// `name` where a package or a user's own build installs it. A snap is
+    /// left out: snapd refuses to start one outside the user's own session,
+    /// so it cannot run in a test session.
+    private static func find(_ name: String) -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ["/usr/bin", "/usr/local/bin", "\(home)/.local/bin"]
+            .map { "\($0)/\(name)" }
+            .first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+}
+
+extension SessionTests {
+    /// Applications a desktop runs beside the role's terminal, each through
+    /// its own toolkit's Wayland client: what they map, draw, read from the
+    /// seat and exchange with other applications.
+    @MainActor
+    @Suite(.kmsTier)
+    struct ClientCompatibilityTests {
+        /// Linux evdev key codes.
+        private enum Key {
+            static let leftControl: UInt16 = 29
+            static let leftShift: UInt16 = 42
+            static let a: UInt16 = 30
+            static let c: UInt16 = 46
+            static let v: UInt16 = 47
+            static let enter: UInt16 = 28
+            /// The letters of "nucleus".
+            static let word: [UInt16] = [49, 22, 46, 38, 18, 22, 31]
+        }
+
+        /// The flat color a terminal under test draws its body in.
+        private static let body = TestColor(red: 0x30, green: 0x50, blue: 0x70)
+
+        /// A dark page whose title follows what is typed into it.
+        private static let page = """
+            <title>compat-chrome</title>
+            <body style="background:#303030">
+            <textarea autofocus oninput="document.title = this.value"></textarea>
+            """
+
+        /// Chrome maps a window, reads typed text from the seat's keyboard,
+        /// and what it copies pastes into a terminal focused afterwards.
+        @Test(.enabled(if: Application.chrome != nil))
+        func chromeMapsReadsTheKeyboardAndCopiesToAnotherApplication() async throws {
+            let chrome = try #require(Application.chrome)
+            try await Self.withScratch { scratch in
+                let pasted = scratch.appendingPathComponent("pasted")
+                try await TestSession.run { session in
+                    _ = try session.launch(
+                        chrome,
+                        arguments: [
+                            "--ozone-platform=wayland",
+                            "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
+                            "--no-first-run", "--no-default-browser-check",
+                            "--disable-search-engine-choice-screen", "--password-store=basic",
+                            "--disable-background-networking", "--disable-component-update",
+                            "--app=data:text/html;base64,"
+                                + Data(Self.page.utf8).base64EncodedString(),
+                        ])
+                    _ = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title == "compat-chrome" && $0.focused && !$0.animating
+                    }
+                    for key in Key.word { session.keyboard.strike(key) }
+                    _ = try await session.awaitWindow { $0.title == "nucleus" }
+
+                    session.keyboard.press(Key.leftControl)
+                    session.keyboard.strike(Key.a)
+                    session.keyboard.strike(Key.c)
+                    session.keyboard.release(Key.leftControl)
+
+                    _ = try Kitty.launch(
+                        in: session, title: "compat-paste",
+                        command: ["sh", "-c", "cat > \(pasted.path)"])
+                    _ = try await session.awaitWindow {
+                        $0.title == "compat-paste" && $0.focused && !$0.animating
+                    }
+                    session.keyboard.press(Key.leftControl)
+                    session.keyboard.press(Key.leftShift)
+                    session.keyboard.strike(Key.v)
+                    session.keyboard.release(Key.leftShift)
+                    session.keyboard.release(Key.leftControl)
+                    session.keyboard.strike(Key.enter)
+                    try await Self.expectText("nucleus\n", in: pasted)
+                }
+            }
+        }
+
+        /// foot draws through shared memory: its body shows in its own color,
+        /// and its shell reads what the seat's keyboard types.
+        @Test(.enabled(if: Application.foot != nil))
+        func footDrawsThroughSharedMemoryAndReadsTheKeyboard() async throws {
+            let foot = try #require(Application.foot)
+            try await Self.withScratch { scratch in
+                let typed = scratch.appendingPathComponent("typed")
+                try await TestSession.run { session in
+                    _ = try session.launch(
+                        foot,
+                        arguments: [
+                            "--config=/dev/null", "--title=compat-foot", "--app-id=compat-foot",
+                            "--override=colors-dark.background=\(Self.hex(Self.body))",
+                            "sh", "-c", "cat > \(typed.path)",
+                        ])
+                    try await Self.expectTerminal(titled: "compat-foot", in: session, reads: typed)
+                }
+            }
+        }
+
+        /// Ghostty, a GTK application, maps a window that shows its own color,
+        /// and its shell reads what the seat's keyboard types.
+        @Test(.enabled(if: Application.ghostty != nil))
+        func ghosttyDrawsThroughGTKAndReadsTheKeyboard() async throws {
+            let ghostty = try #require(Application.ghostty)
+            try await Self.withScratch { scratch in
+                let typed = scratch.appendingPathComponent("typed")
+                try await TestSession.run { session in
+                    _ = try session.launch(
+                        ghostty,
+                        arguments: [
+                            "--config-default-files=false", "--gtk-single-instance=false",
+                            "--confirm-close-surface=false", "--title=compat-ghostty",
+                            "--background=#\(Self.hex(Self.body))",
+                            "-e", "sh", "-c", "cat > \(typed.path)",
+                        ])
+                    try await Self.expectTerminal(
+                        titled: "compat-ghostty", in: session, reads: typed)
+                }
+            }
+        }
+
+        /// Expect the terminal window titled `title` to show `body` at its
+        /// middle, and its shell, which writes what it reads to `file`, to
+        /// read the word the keyboard types.
+        private static func expectTerminal(
+            titled title: String, in session: TestSession, reads file: URL
+        ) async throws {
+            let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                $0.title == title && $0.focused && !$0.animating
+            }
+            let output = try #require(try session.outputs().first { $0.id == window.output })
+            let x = Int(
+                ((window.frame.x + window.frame.width / 2 - Double(output.x)) * output.scale)
+                    .rounded())
+            let y = Int(
+                ((window.frame.y + window.frame.height / 2 - Double(output.y)) * output.scale)
+                    .rounded())
+            let deadline = Date().addingTimeInterval(10)
+            var shown = try session.capture(output.id, source: .composited).color(x: x, y: y)
+            while !shown.isNear(body, tolerance: 6), Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+                shown = try session.capture(output.id, source: .composited).color(x: x, y: y)
+            }
+            #expect(
+                shown.isNear(body, tolerance: 6),
+                "\(title) shows \(shown) at its middle, not \(body)")
+
+            for key in Key.word { session.keyboard.strike(key) }
+            session.keyboard.strike(Key.enter)
+            try await expectText("nucleus\n", in: file)
+        }
+
+        /// Expect `file` to hold `text` within ten seconds.
+        private static func expectText(_ text: String, in file: URL) async throws {
+            let deadline = Date().addingTimeInterval(10)
+            var read = ""
+            while Date() < deadline {
+                read = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                if read == text { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(read == text, "the shell read \(read.debugDescription)")
+        }
+
+        /// `color` as the six hexadecimal digits applications take.
+        private static func hex(_ color: TestColor) -> String {
+            String(format: "%02x%02x%02x", color.red, color.green, color.blue)
+        }
+
+        /// Run `body` with a directory of its own, removed afterwards.
+        private static func withScratch(_ body: (URL) async throws -> Void) async throws {
+            let scratch = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-compat-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            try await body(scratch)
+        }
+    }
+}
