@@ -729,8 +729,10 @@ need and byte-exact results under explicit synchronization.
    Record unavailable counters. Repeat without profiling for acceptance.
 6. **Decide before optimizing sparse uploads.** Apply the
    [adoption rule](#adoption-record) to the integrated comparison.
-   Require correct pixels and bounded lifetimes without extra submissions
-   or synchronous waits. Retain Graphite staging if neither candidate
+   Require correct pixels and bounded lifetimes without synchronous
+   waits. Graphite accepts no external commands, so transfers beside it
+   may add one submission per frame, holding all of that frame's
+   transfers. Retain Graphite staging if neither candidate
    qualifies. Revisit a recorder limitation with
    [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
 
@@ -1433,8 +1435,10 @@ Keep a decision per operation and backend with artifact identities, tested
 hardware, matched results, noise allowances, pixel and lifetime checks,
 rejected alternatives and the condition for reopening. Require a primary
 gain beyond measured noise on the integrated workload and all existing
-regression gates. Reject added host round trips, full-image copies or
-extra queue submissions at the library boundary. Repeat the relevant
+regression gates. Reject added host round trips, full-image copies and
+blocking waits. Allow at most one added queue submission per frame at
+the library boundary, only in a frame that carries a transfer, and
+count it in the comparison. Repeat the relevant
 matrix on changes to a shader compiler, Skia milestone, synchronization
 contract or supported device capability.
 

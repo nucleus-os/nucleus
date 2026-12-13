@@ -179,7 +179,10 @@ the production renderer and remove experimental switches and losing code.
 in the [qualification record](native-render-qualification.md). Require a
 gain beyond noise over the best equivalent Graphite plan including
 interoperation. Judge the Vulkan opportunity independently of Metal
-feasibility. Reserve adoption for the integrated comparison.
+feasibility. Reserve adoption for the integrated comparison. Keep
+Graphite until the candidate shows an integrated advantage with at most
+one additional submission per frame, no blocking waits and no
+correctness regressions.
 If graph improvements explain the gain, keep them with Graphite. Record
 the limiting cost and a concrete reopening condition. Continue render
 Phase 5 independently of that decision.
