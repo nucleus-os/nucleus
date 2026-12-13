@@ -14,7 +14,7 @@ import WaylandServerDispatch
 /// is closed once it has, or with the update that carries it.
 @MainActor
 final class BufferReadiness {
-    private(set) var fileDescriptor: Int32
+    private var fileDescriptor: Int32
 
     /// Owns `descriptor`.
     init(owning descriptor: Int32) {
@@ -25,7 +25,14 @@ final class BufferReadiness {
         if fileDescriptor >= 0 { close(fileDescriptor) }
     }
 
-    /// Whether the buffer is ready, polling the descriptor until it is.
+    /// The descriptor to wake on, until ``isReady`` has seen the buffer
+    /// ready. Reading it observes nothing.
+    var pendingDescriptor: Int32? { fileDescriptor >= 0 ? fileDescriptor : nil }
+
+    /// Whether the buffer is ready, polling the descriptor until it is. The
+    /// first true answer closes the descriptor, so only code that then
+    /// applies or arms the update asks: a caller that learned the buffer was
+    /// ready and did nothing would leave no descriptor to wake the loop.
     var isReady: Bool {
         guard fileDescriptor >= 0 else { return true }
         var entry = pollfd(fd: fileDescriptor, events: Int16(POLLIN), revents: 0)

@@ -146,19 +146,38 @@ struct SurfaceTransaction {
     }
 
     /// Whether every buffer the update and its synchronized descendants
-    /// attach may be shown.
+    /// attach may be shown. Asking observes each acquire fence that has
+    /// signaled, which stops its descriptor waking the loop, so only content
+    /// servicing and latching ask: they apply the update or leave it for a
+    /// latch the loop arms. Every part is asked even after one is found
+    /// waiting, so no signaled descriptor is left to wake the loop again.
     @MainActor var buffersAreReady: Bool {
-        if bufferUse?.read?.isReady == false {
+        let stored = bufferUse?.read?.isReady != false
+        let acquired = readiness?.isReady != false
+        var descendantsReady = true
+        for descendant in descendants where !descendant.update.buffersAreReady {
+            descendantsReady = false
+        }
+        guard stored else {
             WaylandDiagnostics.bufferWait(.storage)
             return false
         }
-        if readiness?.isReady == false {
+        guard acquired else {
             WaylandDiagnostics.bufferWait(.acquire)
             return false
         }
-        guard descendants.allSatisfy({ $0.update.buffersAreReady }) else { return false }
+        guard descendantsReady else { return false }
         WaylandDiagnostics.bufferWait(.ready)
         return true
+    }
+
+    /// Whether a buffer of the update or its synchronized descendants is
+    /// still being read or has an acquire fence nothing has seen signaled.
+    /// Asking observes nothing, so the loop may ask while it decides how to
+    /// sleep.
+    @MainActor var awaitsBuffers: Bool {
+        bufferUse?.read?.isReady == false || readiness?.pendingDescriptor != nil
+            || descendants.contains { $0.update.awaitsBuffers }
     }
 
     @MainActor var hasFailedRead: Bool {

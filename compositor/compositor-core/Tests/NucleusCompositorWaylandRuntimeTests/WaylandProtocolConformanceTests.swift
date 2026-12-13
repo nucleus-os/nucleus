@@ -2003,8 +2003,16 @@ struct WaylandProtocolConformanceTests {
         compositor.serviceContentUpdates(nowNs: 0)
         #expect(surface.contentQueue.count == 1)
 
+        // The rendering finishes after the turn's servicing, while the loop
+        // arms its latches and chooses what to sleep on: it still wakes on
+        // the buffer, however often it looks, until servicing applies it.
         var done: UInt8 = 1
         #expect(unsafe write(rendering[1], &done, 1) == 1)
+        compositor.armLatches()
+        #expect(compositor.nextContentDeadlineNs == nil)
+        #expect(compositor.bufferReadinessDescriptors.count == 1)
+        #expect(compositor.bufferReadinessDescriptors.count == 1)
+        #expect(surface.contentQueue.count == 1)
         compositor.serviceContentUpdates(nowNs: 0)
         #expect(surface.contentQueue.isEmpty)
         #expect(compositor.bufferReadinessDescriptors.isEmpty)

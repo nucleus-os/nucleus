@@ -434,7 +434,10 @@ The compositor's contracts to clients:
   without one, the writes in its DMA-BUF's implicit reservation have. The
   loop wakes on the point's eventfd or the exported sync_file, so a frame
   never latches a buffer its GPU work would have to wait for, and the
-  surface keeps showing its previous content meanwhile.
+  surface keeps showing its previous content meanwhile. The loop sleeps on
+  that descriptor until content servicing or a latch has seen the buffer
+  ready, and nothing else asks: a buffer that turns ready at any moment
+  before the loop sleeps wakes it, and the update applies on that turn.
 - A `wp_fifo_v1` barrier holds the next update until the outputs showing
   the surface have sampled a frame with the content that set it, or for a
   second while no output shows it. A `wp_commit_timer_v1` timestamp holds its

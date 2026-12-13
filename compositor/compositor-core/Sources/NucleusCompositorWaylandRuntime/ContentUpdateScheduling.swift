@@ -185,15 +185,16 @@ extension WlCompositor {
     }
 
     /// The descriptors that turn readable when a queued update's buffers
-    /// finish rendering: each queue head's still waiting. The loop wakes on
-    /// them and services content updates.
+    /// finish rendering: each queue head's that content servicing has not
+    /// yet seen ready. The loop wakes on them and services content updates.
+    ///
+    /// Nothing here asks whether a buffer is ready. Readiness is observed
+    /// only where it is acted on, in servicing and at a latch, so a buffer
+    /// that turns ready at any moment before the loop sleeps still wakes it.
     var bufferReadinessDescriptors: [Int32] {
         liveTimedSurfaces().flatMap { surface -> [Int32] in
             guard let head = surface.contentQueue.first else { return [] }
-            return head.subtree.compactMap { update in
-                guard let readiness = update.readiness, !readiness.isReady else { return nil }
-                return readiness.fileDescriptor
-            }
+            return head.subtree.compactMap { $0.readiness?.pendingDescriptor }
         }
     }
 
@@ -202,7 +203,7 @@ extension WlCompositor {
     var nextContentDeadlineNs: UInt64? {
         liveTimedSurfaces().compactMap { surface -> UInt64? in
             guard let head = surface.contentQueue.first,
-                head.buffersAreReady,
+                !head.awaitsBuffers,
                 displaysShowing(surface).isEmpty
             else { return nil }
             if head.constraints.waitsForBarrier, let setNs = surface.fifoBarrierSetNs {
@@ -229,8 +230,9 @@ extension WlCompositor {
     /// frame aims at its timestamp.
     private func armLatch(for surface: WlSurface) {
         // An update waiting for its buffers wakes the loop through their
-        // descriptors, not a latch.
-        guard let head = surface.contentQueue.first, head.buffersAreReady else { return }
+        // descriptors, not a latch: servicing sees them ready and applies
+        // the update or leaves it for the latch armed here next.
+        guard let head = surface.contentQueue.first, !head.awaitsBuffers else { return }
         // A held answer waits for the latch that applies its transaction: the
         // next one once every window of it has answered, or the timeout's.
         if let answer = layoutAnswer(head, of: surface) {
