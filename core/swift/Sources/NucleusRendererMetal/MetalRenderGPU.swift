@@ -224,7 +224,7 @@ package struct MetalClientImage {
         forClientSurface clientSurfaceID: UInt64,
         recorder: nucleus.skia.Recorder,
         retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image? { unsafe nil }
+    ) -> nucleus.skia.Image? { nil }
 
     package func submitClientUploads() -> Bool { true }
 
