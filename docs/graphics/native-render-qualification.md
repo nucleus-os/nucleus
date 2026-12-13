@@ -524,6 +524,26 @@ scheduling. This split cannot show whether an earlier start would have
 met the previous target. The query and checks are in the local report
 `.nucleus/wayland-reference/host-import-1/perfetto_analysis_report.md`.
 
+The [frame clock](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
+sets its lead from the maximum of the last 64 scheduled-start-to-ready
+costs plus 1 ms. Recover the nominal start from flip minus signed target
+error minus the lead sampled at submission. Recording began within 1 ms
+of this estimate in 499/500 frames. The slowest 50 had a median 15.335 ms
+from registration to nominal start. Check the target choice before
+attributing this interval to CPU scheduling.
+
+Subtract one period and the capped selection lead from the selected
+target to estimate the previous cutoff. In the slowest 50, 45 registrations
+fell after it. Of those, 25 were within 2 ms and their measured recording
+and submission-to-ready costs plus 1 ms fit between registration and
+the previous target. This sensitivity check assumes immediate scheduling
+and unchanged costs. It cannot predict recovered flips. Measure actual
+arm, tick, latch and ready times with each upload policy. Separate a
+change in the 64-frame maximum from a faster individual copy. Preserve
+the margin and report misses alongside first-refresh delivery.
+The local query is in
+`.nucleus/wayland-reference/worker-stage-2/perfetto_analysis_report.md`.
+
 ### Decisions and evidence
 
 Keep the safe worker snapshot. The
@@ -533,10 +553,10 @@ coalesces uploads until recording and can release the client buffer
 earlier. A borrowed pointer cannot survive that interval. Preserve the
 owned snapshot across upload experiments.
 
-The [full-image comparison](#host-import-and-full-image-decision)
-keeps Graphite staging. Measure whether the renderer can stage only
-damage since the **last accepted texture generation**. CPU snapshot
-repair can refer to a different generation.
+Advance [protected staging reuse](#protected-reuse-and-native-sampling)
+with Graphite as the control. After the full-image decision, measure
+uploading only damage since the **last accepted texture generation**.
+CPU snapshot repair can refer to a different generation.
 Union changes across coalesced commits and failed submissions. Fall
 back to a full upload on uncertain history. Validate against complete
 images and preserve transition captures, release and rollback.
@@ -729,10 +749,10 @@ Local probe sources, results and clock samples are in
 
 #### Host import and full-image decision
 
-**Retain Graphite staging.** Neither alternative qualified for a desktop
-trial on the RTX 4070 Ti or RTX 4090 with NVIDIA 620.73.04. The costs
-below are paired CPU-side intervals. The probes waited for readback to
-check correctness. They cannot establish a change in presentation time.
+**Keep Graphite as the control.** Reject host import on the RTX 4070 Ti
+and RTX 4090 with NVIDIA 620.73.04. Continue [worker-filled staging](#protected-reuse-and-native-sampling).
+The costs below are paired CPU-side intervals. The probes waited for
+readback to check correctness. They cannot establish a change in presentation time.
 
 **Host-pointer failure.** Both devices advertised transfer-source import,
 4,096-byte alignment and memory type bits `0xc`. Type 3 was host-visible,
@@ -809,14 +829,87 @@ integration checks. Hardware cache counters were unavailable.
 The current Graphite recorder accepts a pixmap and owns the transfer
 buffer. Its Vulkan buffer API has no external buffer wrapper. A separate
 queue submission would violate the [adoption rule](#adoption-record).
-Reconsider direct staging only with bounded exclusive reuse across active
-clients and an ordered transfer in the same submission. Require safe
-failure recovery and competitive lifetime cost before reopening import.
-Keep `udmabuf` deferred. Proceed with damage-aware uploads on Graphite.
+Test bounded exclusive reuse and an ordered transfer in one submission
+in the [native fixture](#protected-reuse-and-native-sampling). Require
+safe failure recovery and competitive lifetime cost before reopening
+host import. Keep `udmabuf` deferred.
 
 Local fixtures, Collider records and results are in
 `.nucleus/wayland-reference/host-import-1/evidence.tar.gz`
 (SHA-256 `966e7fbb880278001f4b815d46570ea55bf60674a1ae22f060ecbf0c2a81967c`).
+
+#### Protected reuse and native sampling
+
+Continue worker-filled Vulkan staging. The earlier four-client regression
+depended on discarding the old mapping at each switch. Preserve the
+[existing bound](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
+of two dedicated destinations per copier. In the isolated fixture map each
+with `PROT_NONE`, enable writing only for the assigned copy and restore
+`PROT_NONE` before acknowledging it. Fail the job if either change fails.
+Keep the source reader unchanged. The worker still holds both mappings.
+This prevents an accidental stale pointer access between jobs. A process
+able to call `mprotect` can restore access. Require retirement on eviction
+and migration and retain the parent’s exclusive slot lease through the
+last reader. Protection does not replace synchronization or sandboxing.
+
+**Four-client comparison.** Route both slots of each client to the same
+copier in all three cases. Use separate allocations for each path. Run
+eight rotations of eight packed 4K frames per GPU, discard two and
+exercise all six path orders over the rest. Compare worker round trip
+plus Graphite staging against worker round trip with DMA-BUF write
+synchronization, excluding GPU submission and verification. The last
+column is the median of per-frame differences. All times are in ms.
+
+| GPU | Graphite | Drop previous mapping | Protected reuse | Graphite minus protected |
+| --- | ---: | ---: | ---: | ---: |
+| RTX 4070 Ti | 5.07 | 7.89 | 2.93 | 2.13 |
+| RTX 4090 | 4.91 | 7.52 | 2.98 | 1.85 |
+
+Protected reuse beat remapping in 96/96 measured comparisons and Graphite
+in 43/48 and 45/48 respectively. Inspections after protected writes found
+the assigned mapping inaccessible and no writable shared mappings. All
+256 direct GPU readbacks matched, including warmups. Background load
+varied, so compare paths within this run. A separate 1/2/4/6-client sweep
+passed 384 readbacks. With six clients the median direct worker interval
+reached 8.55 and 8.80 ms respectively. Keep contention and source
+turnover in scope. The fixture uses client affinity. The
+[actual scheduler](../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+takes the last idle worker and can migrate a client.
+
+**One submission.** On both GPUs with validation enabled, transfer to
+optimal BGRA8, transition to shader read, fetch every texel in a compute
+shader and store RGBA8. Alternate arbitrary X with alpha forced to one
+and premultiplied alpha with all channels preserved. Include verification
+readback in the same command buffer. Reuse two slots only after their
+own fences complete. The first 48 changing images per GPU passed byte
+comparison after overwriting client storage. No previous fence remained
+pending by the next submission in that run.
+
+To test overlap, prefill the input and change a generation marker on
+each frame. Submit pairs before waiting for test readback. The first
+fence was unsignaled at the start of all 48 second fills and at the
+end of 47 across both devices. All 96 outputs matched. This shows an
+outstanding submission during a worker write to a different slot.
+The fence covers readback too. It cannot locate the GPU operation in
+flight. No wait or extra submission separated upload and shader use.
+This offscreen test omits composition, Graphite interoperation and flips.
+
+**Next comparison.** Exercise the real worker scheduler, keeping its
+four-worker bound and per-client serialization. Compare last-idle selection
+with preferring an idle copier that already holds the destination. Count
+migrations, mapping changes, queue delay, CPU and snapshot age through
+resize, eviction, cancellation and stalled readers. Verify retirement
+before another copier can enable a migrated mapping. Then compare a
+resident and changing textured window with identical draws and capture
+on the device owner's queue. Couple this with the
+[frame clock measurements](#scheduling-in-the-unpinned-session).
+Keep Graphite in production until the integrated result passes. Carry
+the experiment into [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity)
+for ordered draws, external synchronization and recorder exchange.
+
+Local probe sources, results and Collider inputs are in
+`.nucleus/wayland-reference/worker-stage-2/evidence.tar.gz`
+(SHA-256 `93861dae23eb5c9a6f3940c9ffb4f663ba4fbd25a10bca47c62c0a1f5f09fedb`).
 
 ## Adoption record
 

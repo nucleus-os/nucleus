@@ -431,14 +431,15 @@ reached 724 imports/s against the archived 752 at 4K. The copier
 preempted the actor on the single benchmark CPU. Keep elapsed dispatch
 and the separate actor CPU measurement visible.
 
-Keep the isolated reader and [Graphite staging](../../graphics/native-render-qualification.md#host-import-and-full-image-decision).
-Worker-filled Vulkan staging regressed with four clients rotating eight
-slots. Host import failed on the read-only snapshot and disrupted later
-allocations. Neither qualified for integrated adoption. Preserve early
-release and immutable snapshots. Measure damage-aware texture uploads
-against the last accepted generation. Investigate the
-[delay before recording](../../graphics/native-render-qualification.md#scheduling-in-the-unpinned-session)
-separately from the cost of a full upload.
+Continue [worker-filled Vulkan staging](../../graphics/native-render-qualification.md#protected-reuse-and-native-sampling)
+with the isolated reader fixed and Graphite as the control. Protected
+reuse recovered the four-client loss. Transfer and shader fetch passed
+in one offscreen submission. Next test real worker assignment, slot
+migration and cancellation, then measure the dependent draw and
+[frame target selection](../../graphics/native-render-qualification.md#scheduling-in-the-unpinned-session)
+together. Preserve early release and immutable snapshots. Keep
+[host import](../../graphics/native-render-qualification.md#host-import-and-full-image-decision)
+closed. Decide full-image ownership before optimizing texture damage.
 
 **4. Qualify sparse updates separately.** Complete on the candidate.
 [Row repair](swift-wayland-architecture.md#shm-snapshot-ownership) uses

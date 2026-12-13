@@ -1,6 +1,8 @@
 # Native render execution
 
-Status: active. Start in [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
+Status: active. Wayland Phase 6 is testing
+[worker-filled staging](native-render-qualification.md#protected-reuse-and-native-sampling)
+in isolation. Start the full execution plan in [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phase 1 after the [system architecture](../architecture/nucleus-system-architecture-plan.md)
 contracts and desktop isolation. Complete Phases 2 and 3 during render
 Phase 4, Phase 4 during render Phase 6 and Phase 5 during render Phase 8.
@@ -67,9 +69,9 @@ properties or new paint.
 
 Carry forward the [full-image decision](native-render-qualification.md#host-import-and-full-image-decision)
 from Wayland Phase 6. Keep Graphite staging as the control. Recheck CPU
-copies, memory traffic and presentation under turnover. Phase 3 can
-revisit transfers ordered within one submission. Worker-filled staging
-still needs bounded exclusive reuse across clients. Host import needs
+copies, memory traffic and presentation under turnover. Verify whether protected
+reuse survives real scheduler migration and whether the clock selects
+an earlier target. Host import needs
 safe failure recovery and competitive import and retirement costs.
 Apply the Phase 4 adoption gate independently of native drawing.
 
@@ -126,6 +128,14 @@ ordered translucent windows, transforms, clips, rounded corners and
 changing properties. Bind persistent geometry and compact per-instance
 data. Batch only compatible operations. Keep the eligible fullscreen
 direct-scanout control free of composition work.
+
+Carry the [offscreen upload and shader test](native-render-qualification.md#protected-reuse-and-native-sampling)
+into this fixture. Replace its verification readback and host fence
+wait with the output's existing completion. Order the transfer and
+dependent draw in one submission. Keep CPU and GPU leases distinct.
+Compare the same draws with a resident image before changing the
+upload source. Measure registration, target selection, latch, readiness
+and actual flip for each path.
 
 First change only the encoder. Then compare rendering straight to an
 acquired target, preserving an accumulator and using regional intermediates.
