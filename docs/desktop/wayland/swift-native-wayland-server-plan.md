@@ -623,9 +623,17 @@ scale, once their own is unplugged. Text dragged out of Chrome's page drops
 into Ghostty's terminal, and the click after it lands on the terminal.
 fuzzel 1.12, a launcher on a layer surface, takes the keyboard from the
 focused terminal, prints the entry typed into it and gives the keyboard
-back; grim 1.5 captures an output at its size, showing what it shows. A Qt
-client, fullscreen and resume, a lock client under output churn, and a
-security context remain.
+back; grim 1.5 captures an output at its size, showing what it shows.
+Chrome goes fullscreen at its own request, filling its output, and comes
+back to its frame. A Qt client, a game's fullscreen and resume, a lock
+client under output churn, and a security context remain.
+
+One observation is open. Chrome's first window, 1004 by 748 beneath its
+titlebar on a 1024 by 768 output, opens 36 points past the output's bottom
+edge. The compositor offers xdg-shell 3, which cannot tell a client the
+bounds to fit, and first-map placement moves a window but never sizes it.
+Offering `configure_bounds` with xdg-shell 4 and fitting a first map to its
+work area closes it.
 
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active

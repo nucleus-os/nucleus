@@ -229,6 +229,55 @@ extension SessionTests {
             }
         }
 
+        /// Chrome goes fullscreen at its own request and comes back: it fills
+        /// its whole output, then its frame from before.
+        @Test(.enabled(if: Application.chrome != nil))
+        func chromeGoesFullscreenAtItsOwnRequestAndBack() async throws {
+            let chrome = try #require(Application.chrome)
+            let page = TestColor(red: 0x30, green: 0x30, blue: 0x30)
+            let f11: UInt16 = 87
+            try await Self.withScratch { scratch in
+                try await TestSession.run { session in
+                    _ = try session.launch(
+                        chrome,
+                        arguments: [
+                            "--ozone-platform=wayland",
+                            "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
+                            "--no-first-run", "--no-default-browser-check",
+                            "--disable-search-engine-choice-screen", "--password-store=basic",
+                            "--disable-background-networking", "--disable-component-update",
+                            "--app=data:text/html;base64,"
+                                + Data(Self.page.utf8).base64EncodedString(),
+                        ])
+                    let opened = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title == "compat-chrome" && $0.focused && !$0.animating
+                    }
+                    let output = try #require(
+                        try session.outputs().first { $0.id == opened.output })
+
+                    session.keyboard.strike(f11)
+                    let filling = try await session.awaitWindow(timeoutSeconds: 10) {
+                        $0.id == opened.id && $0.fullscreen && !$0.animating
+                    }
+                    #expect(
+                        filling.frame.x == Double(output.x) && filling.frame.y == Double(output.y)
+                            && filling.frame.width == Double(output.width)
+                            && filling.frame.height == Double(output.height),
+                        "fullscreen, Chrome's frame is \(filling.frame) on \(output.name)")
+                    try await Self.expectFilled(filling, with: page, in: session)
+
+                    session.keyboard.strike(f11)
+                    let restored = try await session.awaitWindow(timeoutSeconds: 10) {
+                        $0.id == opened.id && !$0.fullscreen && !$0.animating
+                    }
+                    #expect(
+                        restored.frame == opened.frame,
+                        "Chrome came back to \(restored.frame), not \(opened.frame)")
+                    try await Self.expectFilled(restored, with: page, in: session)
+                }
+            }
+        }
+
         /// fuzzel, a launcher on a layer surface, takes the keyboard from the
         /// focused window while it shows, prints the entry typed into it, and
         /// gives the keyboard back when it leaves.
@@ -474,10 +523,14 @@ extension SessionTests {
             let output = try #require(try session.outputs().first { $0.id == window.output })
             let frame = window.frame
             let inset = 16.0
+            // A window may reach past its output; what shows of it is judged.
+            let left = max(frame.x, Double(output.x))
+            let right = min(frame.x + frame.width, Double(output.x) + Double(output.width))
+            let bottom = min(frame.y + frame.height, Double(output.y) + Double(output.height))
             let points = [
-                (frame.x + inset, frame.y + frame.height - inset),
-                (frame.x + frame.width - inset, frame.y + frame.height - inset),
-                (frame.x + frame.width / 2, frame.y + frame.height / 2),
+                (left + inset, bottom - inset),
+                (right - inset, bottom - inset),
+                ((left + right) / 2, (frame.y + bottom) / 2),
             ].map {
                 (
                     x: Int((($0.0 - Double(output.x)) * output.scale).rounded()),
@@ -488,6 +541,14 @@ extension SessionTests {
             var shown: [TestColor] = []
             repeat {
                 let capture = try session.capture(output.id, source: .composited)
+                guard
+                    points.allSatisfy({
+                        (0..<capture.width).contains($0.x) && (0..<capture.height).contains($0.y)
+                    })
+                else {
+                    Issue.record("\(window.title)'s frame \(frame) lies off \(output.name)")
+                    return
+                }
                 shown = points.map { capture.color(x: $0.x, y: $0.y) }
                 if shown.allSatisfy({ $0.isNear(body, tolerance: 6) }) { return }
                 try await Task.sleep(for: .milliseconds(50))
