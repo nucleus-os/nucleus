@@ -104,7 +104,12 @@ that only separates responsibilities is a module boundary instead.
 ## Package graph
 
 [Collider's declarations](../../collider/internal/modules/nucleus.go) own
-the current graph. The [system plan](nucleus-system-architecture-plan.md)
+the current graph. The Linux compositor reaches server and render
+modules without the application umbrella or Wayland client dispatch.
+The shell selects the window client independently. Use
+[Collider's target graph](../collider/collider-architecture.md#frameworks)
+to inspect direct imports, runtime helpers and the integration points
+that still cross domain boundaries. The [system plan](nucleus-system-architecture-plan.md)
 describes the target hierarchy.
 
 | Current sources | Responsibility |

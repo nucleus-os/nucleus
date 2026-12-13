@@ -274,10 +274,24 @@ task's key decides whether it is current, and deleting them only costs time.
 
 ## Execution
 
-A command resolves its selection in dependency order. Each task's result is a
-hit, a reuse, an await, or an execution; independent tasks resolve
-concurrently. One command at a time holds a checkout, from the first task it
-has to execute; a command that reuses everything never waits for it.
+A command resolves its selection in dependency order. The scheduler
+estimates the longest remaining chain from each selected producer by
+counting downstream edges. It uses that priority only for ready actions
+competing for a CPU slot. Equal priorities keep arrival order. Admit the
+oldest eligible request at least every eighth grant under contention.
+Keep one heavy action active at a time. Cancelling a queued request or
+racing a grant releases any reservation. These decisions leave keys and
+prerequisites unchanged.
+
+On macOS the [catalog](../../collider/internal/catalog/catalog.go) selects
+reproducible links for Collider libraries and programs, including the
+editor's build. The linker ignores changing object extraction times.
+The [fresh-cache comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
+checks the output trees independently of editor locations.
+
+Independent tasks resolve concurrently. A command holds its checkout
+from the first action it executes. A command that reuses everything
+never waits for that lock.
 Commands in separate checkouts, such as two worktrees, run at once. A task that holds a machine
 resource takes its checkout first and then the resource's lock in the account
 cache, so commands that wait for each other never deadlock. A task's actions
@@ -304,7 +318,11 @@ building them. In protected-main CI, every job awaits the other roles'
 products on the store; in a pull request, which cannot publish, jobs exchange
 products through the run's artifacts (`--share-with-run`,
 `internal/runstore`). A failure recorded by the producing job ends the wait
-at once.
+at the next observation. Poll with jitter around an increasing interval
+starting at five seconds and settling around twenty. The first unproven
+manifest shortens the next wait to about a second. At the deadline or
+when a watched producer finishes, perform a final verified lookup.
+Trust failures propagate immediately.
 
 ## Hosted CI
 

@@ -26,11 +26,12 @@ type Node struct {
 }
 
 type Report struct {
-	Platform             framework.Platform
-	Root                 string
-	Modules              []Node
-	Products, Validation []string
-	Paths                map[string][]string
+	Platform               framework.Platform
+	Root                   string
+	Modules                []Node
+	Products, Validation   []string
+	Paths                  map[string][]string
+	Compile, Link, Runtime []string
 }
 
 func node(g framework.Graph, p framework.Platform, m framework.Module) Node {
@@ -66,7 +67,9 @@ func node(g framework.Graph, p framework.Platform, m framework.Module) Node {
 // Validation roots denote declared reach, independent of runnable lanes.
 func Describe(g framework.Graph, p framework.Platform, root string) (Report, error) {
 	r := Report{Platform: p, Root: root}
-	reached := map[string]bool{}
+	if p != framework.Linux && p != framework.MacOS && p != framework.Android {
+		return r, fmt.Errorf("unsupported target %q", p)
+	}
 	for _, candidate := range Roots(g, p) {
 		names := g.Closure([]string{candidate}, p)
 		if !slices.Contains(names, root) {
@@ -77,17 +80,46 @@ func Describe(g framework.Graph, p framework.Platform, root string) (Report, err
 		} else {
 			r.Products = append(r.Products, candidate)
 		}
-		for _, n := range names {
-			reached[n] = true
-		}
 	}
-	if !reached[root] {
+	if len(r.Products)+len(r.Validation) == 0 {
 		return r, fmt.Errorf("no root on %s reaches %s", p, root)
 	}
 	r.Paths = Paths(g, p, root)
+	// Propagate each kind of reach independently, from the consumer
+	// toward prerequisites. A helper's dependencies only run with it.
+	compile, link := map[string]bool{root: true}, map[string]bool{root: true}
+	for _, m := range slices.Backward(g.Modules) {
+		if r.Paths[m.Name] == nil {
+			continue
+		}
+		for _, e := range m.Imports {
+			if len(e.Platforms) > 0 && !slices.Contains(e.Platforms, p) || g.Module(e.Name).Kind == framework.Executable {
+				continue
+			}
+			if link[m.Name] {
+				link[e.Name] = true
+			}
+			if compile[m.Name] && e.Use != framework.LinkOnly {
+				compile[e.Name] = true
+			}
+		}
+	}
 	for _, m := range g.Modules {
-		if r.Paths[m.Name] != nil {
-			r.Modules = append(r.Modules, node(g, p, m))
+		if r.Paths[m.Name] == nil {
+			continue
+		}
+		r.Modules = append(r.Modules, node(g, p, m))
+		if m.Name == root {
+			continue
+		}
+		if compile[m.Name] {
+			r.Compile = append(r.Compile, m.Name)
+		}
+		if link[m.Name] {
+			r.Link = append(r.Link, m.Name)
+		}
+		if m.Kind == framework.Executable {
+			r.Runtime = append(r.Runtime, m.Name)
 		}
 	}
 	return r, nil

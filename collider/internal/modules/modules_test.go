@@ -67,6 +67,13 @@ func TestReportSeparatesProductsAndTests(t *testing.T) {
 	if slices.Contains(r.Products, "NucleusCompositor") || !slices.Contains(r.Products, "NucleusShell") || !slices.Contains(r.Validation, "WaylandClientTests") {
 		t.Fatalf("dispatch reach %v %v", r.Products, r.Validation)
 	}
+	if slices.Contains(r.Compile, "WaylandProtocolsC") || !slices.Contains(r.Link, "WaylandProtocolsC") {
+		t.Fatalf("link-only protocol objects: %+v", r)
+	}
+	server, err := Describe(g, Linux, "WaylandServer")
+	if err != nil || !slices.Contains(server.Runtime, "WaylandShmWorker") || slices.Contains(server.Link, "WaylandShmWorker") {
+		t.Fatalf("helper: %v, %v", server, err)
+	}
 	if _, err := Describe(g, Android, "WaylandClientDispatch"); err == nil {
 		t.Fatal("Android reaches Wayland")
 	}

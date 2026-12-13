@@ -1,0 +1,100 @@
+package execution
+
+import (
+	"context"
+	"slices"
+	"sync"
+)
+
+// admission owns both limits under the same lock. Work waiting for the
+// heavy slot cannot occupy a CPU slot and delay an independent compile.
+type admission struct {
+	mu          sync.Mutex
+	available   int
+	heavy       bool
+	waiting     []*request
+	prioritized int
+}
+
+type request struct {
+	priority int
+	heavy    bool
+	ready    chan struct{}
+}
+
+func (a *admission) acquire(ctx context.Context, heavy bool, priority int) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r := &request{priority: priority, heavy: heavy, ready: make(chan struct{})}
+	a.mu.Lock()
+	a.waiting = append(a.waiting, r)
+	a.dispatch()
+	a.mu.Unlock()
+	release := func() {
+		a.mu.Lock()
+		a.available++
+		if heavy {
+			a.heavy = false
+		}
+		a.dispatch()
+		a.mu.Unlock()
+	}
+	select {
+	case <-r.ready:
+		if err := ctx.Err(); err != nil {
+			release()
+			return nil, err
+		}
+		return release, nil
+	case <-ctx.Done():
+		a.mu.Lock()
+		i := slices.Index(a.waiting, r)
+		if i >= 0 {
+			a.waiting = slices.Delete(a.waiting, i, i+1)
+		}
+		a.mu.Unlock()
+		// The grant can race cancellation. Return the reserved slot.
+		if i < 0 {
+			release()
+		}
+		return nil, ctx.Err()
+	}
+}
+
+// Prefer the longest downstream chain, FIFO on ties. Give at least
+// every eighth admission to the oldest eligible request under pressure.
+func (a *admission) dispatch() {
+	for a.available > 0 && len(a.waiting) > 0 {
+		first, best := -1, -1
+		for i, r := range a.waiting {
+			if r.heavy && a.heavy {
+				continue
+			}
+			if first == -1 {
+				first = i
+			}
+			if best == -1 || r.priority > a.waiting[best].priority {
+				best = i
+			}
+		}
+		if first < 0 {
+			return
+		}
+		if a.prioritized >= 7 {
+			best = first
+		}
+		if first == best {
+			a.prioritized = 0
+		} else {
+			a.prioritized++
+		}
+		r := a.waiting[best]
+		a.waiting = slices.Delete(a.waiting, best, best+1)
+		a.available--
+		if r.heavy {
+			a.heavy = true
+		}
+		close(r.ready)
+	}
+}

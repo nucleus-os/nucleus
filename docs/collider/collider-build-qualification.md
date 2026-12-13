@@ -45,6 +45,32 @@ its run to read one description on both roles.
 | Policy alone: a module stops being public | The public-interface check of each public framework that can import it, over the interface it already has | Those frameworks' compiles and every program's objects |
 | Module move | The module's own tasks and their consumers | Everything else |
 
+### Independence fixtures
+
+The [catalog test](../../collider/internal/catalog/independence_test.go)
+follows consumed outputs with stable interfaces for implementation edits.
+The [system qualification](../architecture/system-architecture-qualification.md#real-client-and-control-edits)
+compares real keys, compiler actions and executed consumers. Preserve
+each row from its owning [system phase](../architecture/nucleus-system-architecture-plan.md)
+onward. Until then use the measured reach as an upper bound.
+In particular, evdev still lives inside the shared UI source and
+Android still reads the Linux DMA-BUF file through the Vulkan module.
+
+| Edit | Must rebuild and revalidate | Must remain reusable | System phase |
+| --- | --- | --- | --- |
+| Wayland client dispatch | Client dispatch and affected application and shell links and tests | Compositor policy and server builds | 2 |
+| Linux evdev translation | Linux translator and affected input paths | Portable input and UI compiles, macOS translator | 3 |
+| Skia drawing implementation | Drawing backend and its rendering workloads | Scene planning and application semantics compiles and device-free tests | 4 |
+| Android surface lifecycle | Android host and affected lifecycle checks | Linux products and their tests | 6 |
+| Linux DMA-BUF import | Linux integration and affected client and compositor checks | Android host and its shared Vulkan compilation | 6 |
+| Public GPU device implementation | GPU backend and affected standalone and exchange fixtures | Desktop renderer compilation and independent renderer tests | 9 |
+
+Compare actual compile, link and validation keys and run the affected
+consumers. A combined interoperability test follows both participants.
+Change a shared Vulkan capability used on Linux and Android as a positive
+control and verify that both consumers see the change. Record missing
+device evidence separately from build coverage.
+
 ### On the real compiler
 
 The model rows repeat on real sources by editing one file of a framework
@@ -199,6 +225,38 @@ asked. Each is gone, with the change that removed it.
 - **Directories of interrupted resolutions.** An interrupted resolution
   left its work directory in `.nucleus`. The next resolution to claim a
   directory empties it.
+
+## Phase 5 scheduling trials
+
+The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
+records the first two Linux and Mac cold and warm pairs after pruning
+dependencies. It also isolates the Mac linker correction. With ready
+action priorities, two Linux cold runs in the development checkout
+repeated all 232 keys and 565 output digests. Both warm builds executed
+zero tasks. The change of checkout path relative to the original
+measurement changed only 71 location archives. The cold critical path
+was 158.9 s (157.7–160.1), summed execution 599.4 s, compile actions
+573.8 s and warm critical path 1.5 s (1.4–1.5). These runs are below
+the Phase 1 cold range. The difference from the first two pairs warrants
+a same-path comparison.
+
+On the current server, run
+`collider test WaylandServerTests.linux-x86_64 --filter alternatingSnapshotsMatchEveryByteOfAFullImage`
+and repeat with `--debug`. Both row strides passed. Swift Testing
+reported 15 ms for both cases together in release. This uses the current
+48 by 96 fixture. Keep the old full-image workload separate.
+
+[Slot tests](../../collider/internal/execution/admission_test.go) hold
+the heavy slot while an independent queue runs. Check priority, bounded
+overtaking, cancellation and full slot recovery. The
+[planner tests](../../collider/internal/plan/resolve_test.go) include
+a proof arriving half a second after a manifest, a product visible at
+the deadline, failure propagation, rejection on a producer's final lookup
+and a nine-minute producer on a virtual clock. The first two fixtures
+need two polls each. The long producer needs at most 40. The
+[publisher test](../../collider/internal/product/pace_test.go) checks
+concurrent dispatch, cancellation, exhausted transfers and rejection
+without retry for a digest mismatch.
 
 ## Hosted publication burst
 

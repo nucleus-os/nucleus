@@ -66,7 +66,10 @@ On each triggered pull request, `.github/workflows/ci.yml` runs both
 `collider` checks, whole-tree hygiene and the product jobs selected by
 `collider ci jobs` with read-only permissions. The planned jobs start at
 once and exchange changed products and failures as artifacts of the run.
-No fork has exercised the gate yet.
+[Fork trial 2](https://github.com/nucleus-os/nucleus/pull/2) exercised
+the standard runner path from a maintainer's fork. GitHub accepted this
+account automatically. The first-time approval gate and larger-runner
+isolation remain unverified.
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
