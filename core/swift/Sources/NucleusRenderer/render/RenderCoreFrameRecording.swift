@@ -320,18 +320,14 @@ extension RenderCore {
             // primary plane, present it with no composition and skip the record pass.
             // Any miss falls through to compositing this output normally.
             if let scannedOut = backend.tryDirectScanout(outputID) {
-                scannedOutSurfaces[outputID] = scannedOut
+                let image = unsafe frameDriver?.registry.resolve(.clientSurface(scannedOut))
+                let source = gpu.scanoutSource(forClientSurface: scannedOut)
+                directFrames[outputID] = unsafe DirectFrame(image: image, source: source)
                 let frame = (shownFrameCounts[outputID] ?? 0) &+ 1
                 shownFrameCounts[outputID] = frame
-                if copies.isEmpty {
-                    // No composition or copy waits on the buffer's acquire:
-                    // the display waited on its own copy of it.
-                    gpu.discardPendingAcquire(forClientSurface: scannedOut)
-                } else {
-                    copyShownFrame(
-                        copies, outputID: outputID, scannedOut: scannedOut,
-                        event: .presented(scannedOutDirectly: true, frame: frame, damage: nil))
-                }
+                copyShownFrame(
+                    copies, outputID: outputID,
+                    event: .presented(scannedOutDirectly: true, frame: frame, damage: nil))
                 outputPresentationLedger.acknowledge(
                     outputID, treeRevision: targetRevision,
                     lockGeneration: targetLockGeneration,
@@ -363,7 +359,6 @@ extension RenderCore {
                     copies.filter(\.request.waitsForChange), outputID: outputID)
                 copyShownFrame(
                     copies.filter { !$0.request.waitsForChange }, outputID: outputID,
-                    scannedOut: scannedOutSurfaces[outputID],
                     event: .unchanged(frame: shownFrameCounts[outputID] ?? 0))
                 outputPresentationLedger.acknowledge(
                     outputID, treeRevision: targetRevision,
@@ -426,7 +421,7 @@ extension RenderCore {
             let accepted = backend.present(outputID)
             // A frame after a scanned-out one changed everything the client
             // buffer showed, whatever the composition's own damage says.
-            let followsScanout = accepted && scannedOutSurfaces.removeValue(forKey: outputID) != nil
+            let followsScanout = accepted && directFrames.removeValue(forKey: outputID) != nil
             lastFrameTelemetry.backendPresentNs = elapsedNanoseconds(
                 presentStarted, telemetryClock.now)
             // The copies hold a frame shown only when the backend accepted it.

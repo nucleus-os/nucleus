@@ -97,30 +97,10 @@ final class WlCompositor {
     /// barrier.
     var timedSurfaces: [WeakReference<WlSurface>] = []
     let bufferUses = SurfaceBufferUses()
-    private var deferredBufferReleases: [UInt32: [SurfaceBufferUse]] = [:]
 
     init(model: RouterModel, feeder: SceneFeeder? = nil) {
         self.model = model
         self.feeder = feeder
-    }
-
-    func deferBufferRelease(clientSurfaceID: UInt32, use: SurfaceBufferUse) {
-        deferredBufferReleases[clientSurfaceID, default: []].append(use)
-    }
-
-    /// The renderer retired one imported generation under this stable client surface id.
-    /// Release entries FIFO because imports and GPU retirement preserve queue order.
-    func retireBuffer(clientSurfaceID: UInt32) {
-        guard var releases = deferredBufferReleases[clientSurfaceID], !releases.isEmpty else {
-            return
-        }
-        let release = releases.removeFirst()
-        if releases.isEmpty {
-            deferredBufferReleases[clientSurfaceID] = nil
-        } else {
-            deferredBufferReleases[clientSurfaceID] = releases
-        }
-        release.finish()
     }
 
     /// Live wl_output advertisements, retained for the compositor's lifetime (the

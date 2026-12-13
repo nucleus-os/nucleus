@@ -64,6 +64,14 @@ replacement. Refusal used withdrawn presentation authority. Driver
 rejection, failed fence export and physical cursor scanout still need
 device evidence. No performance conclusion follows from this run.
 
+Run `collider test gpu-drm.linux-x86_64 --filter gpuDRM_lateCopyPinsTheAcceptedAttachment`
+for the copy side of case 3. On 2026-12-13 an RTX 4090 with a test
+presenter copied the first DMA-BUF after same-surface replacement,
+retained it through a second cancelled copy and read the successor
+through its own acquire. The DRM ownership tests independently reverse
+display and copy completion across two outputs. Physical direct scanout
+with a delayed copy and client-observed timeline still needs validation.
+
 1. **Rejected replacement.** Display A from a two-slot pool. Acquire B
    and separately fail recording, fence export and atomic submission.
    Where submitted, hold B's GPU completion and any PRIME transfer.

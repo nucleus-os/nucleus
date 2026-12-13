@@ -133,10 +133,6 @@ internal import VulkanC
     /// framebuffer on demand by `clientScanoutFramebuffer`; replaced on the next commit
     /// and dropped at surface teardown.
     var clientScanoutBuffers: [UInt64: ClientScanoutBuffer] = [:]
-    /// Which client surface each output is scanning out — front (latched)
-    /// + pending (in-flight), rotated on flip-completion. Drives deferred client-buffer
-    /// release: a buffer is held from submit until the flip that replaces it.
-    var scanoutSurfaces = ScanoutSurfaceTracker()
     /// Last logged decision string per output, so the per-frame evaluation logs only
     /// on a transition (eligible ↔ a specific block reason), not every vblank.
     var lastScanoutDecision: [UInt64: String] = [:]

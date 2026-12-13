@@ -82,7 +82,9 @@ final class ClientScanoutBuffer {
     private let dupedFds: [Int32]
     /// Per-plane layout referencing the dup'd fds: (fd, offset, stride).
     private let planes: [(fd: Int32, offset: UInt32, stride: UInt32)]
-    private var acquireFenceFd: Int32
+    /// KMS borrows the descriptor during each ioctl. A failed promotion
+    /// or another output must be able to wait on the very same acquire.
+    private(set) var acquireFenceFd: Int32
 
     /// Lazily-imported KMS state. `imported` latches the one-shot import attempt so a
     /// buffer that fails to import is not retried every frame.
@@ -90,16 +92,13 @@ final class ClientScanoutBuffer {
     private var imported = false
     private var destroyed = false
 
-    /// Fired once when this buffer is destroyed — used to defer a scanned client
-    /// buffer's wl_buffer/syncobj release until the page flip that replaces it on the
-    /// plane drops this object (the buffer must not be reused while the kernel scans it).
-    var onDestroy: (() -> Void)?
+    let attachment: ClientAttachment
 
     private init(
         gemTable: GemHandleTable,
         width: UInt32, height: UInt32, format: UInt32, modifier: UInt64,
         dupedFds: [Int32], planes: [(fd: Int32, offset: UInt32, stride: UInt32)],
-        acquireFenceFd: Int32
+        attachment: ClientAttachment, acquireFenceFd: Int32
     ) {
         self.gemTable = gemTable
         self.width = width
@@ -108,6 +107,7 @@ final class ClientScanoutBuffer {
         self.modifier = modifier
         self.dupedFds = dupedFds
         self.planes = planes
+        self.attachment = attachment
         self.acquireFenceFd = acquireFenceFd
     }
 
@@ -119,7 +119,7 @@ final class ClientScanoutBuffer {
         gemTable: GemHandleTable, fd: Int32, width: UInt32,
         height: UInt32,
         format: UInt32, modifier: UInt64, planes sourcePlanes: [DmaBufPlane],
-        acquireFenceFd: Int32 = -1
+        attachment: ClientAttachment, acquireFenceFd: Int32 = -1
     ) -> ClientScanoutBuffer? {
         guard !sourcePlanes.isEmpty else { return nil }
         var dupBySource: [Int32: Int32] = [:]
@@ -150,14 +150,8 @@ final class ClientScanoutBuffer {
         return ClientScanoutBuffer(
             gemTable: gemTable,
             width: width, height: height, format: format, modifier: modifier,
-            dupedFds: duped, planes: layout, acquireFenceFd: acquireFenceFd)
-    }
-
-    /// Transfer the one-shot client acquire fence to an atomic KMS commit.
-    func takeAcquireFenceFd() -> Int32 {
-        let fd = acquireFenceFd
-        acquireFenceFd = -1
-        return fd
+            dupedFds: duped, planes: layout, attachment: attachment,
+            acquireFenceFd: acquireFenceFd)
     }
 
     /// The KMS framebuffer id for this client buffer, importing it once on first call
@@ -201,9 +195,6 @@ final class ClientScanoutBuffer {
             close(acquireFenceFd)
             acquireFenceFd = -1
         }
-        let notify = onDestroy
-        onDestroy = nil
-        notify?()
     }
 
     deinit { destroy() }

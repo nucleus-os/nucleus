@@ -63,7 +63,6 @@ extension DRMScanoutPresenter {
         }
         binding.pendingRenderSync = nil
         retireCompletedRenderSyncs()
-        scanoutSurfaces.flipCompleted(output: outputID)
 
         guard let normalizedEvent else {
             rendererDrmLog.warning(

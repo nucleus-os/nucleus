@@ -107,6 +107,8 @@ private func feedbackUpdates(_ events: [WireMessage], feedbackID: UInt32) -> [[F
 private final class RecordingSyncobjDelegate: DrmSyncobjDelegate {
     final class Timeline: RenderSyncobjTimeline {
         let index: Int
+        private(set) var signaled: [UInt64] = []
+        func signal(point: UInt64) { signaled.append(point) }
         let onRelease: (Int) -> Void
         init(index: Int, onRelease: @escaping (Int) -> Void) {
             self.index = index
@@ -1973,6 +1975,13 @@ struct WaylandProtocolConformanceTests {
         client.pump()
         #expect(syncobjDelegate.released.isEmpty)
 
+        let attachment = try #require(surface.takeBufferUse())
+        let timeline = try #require(release.timeline as? RecordingSyncobjDelegate.Timeline)
+        #expect(timeline.signaled.isEmpty)
+        attachment.finish()
+        attachment.finish()
+        #expect(timeline.signaled == [10])
+
         try importTimeline(secondTimelineID)
         var conflictingCommit = WireBuilder()
         conflictingCommit.message(object: surfaceID, opcode: 1) {
@@ -2783,14 +2792,16 @@ struct WaylandProtocolConformanceTests {
         let surface = try #require(
             surface(
                 in: compositor, withWireObjectID: surfaceID))
-        surface.renderClientSurfaceID = 77
+        let firstUse = try #require(surface.takeBufferUse())
         _ = client.drainEvents()
 
         // Reattaching the same buffer makes a second renderer generation.
-        // Retiring the first cannot give the client its storage back yet.
+        // Its earlier completion cannot give the client its storage back.
         #expect(client.send(first))
         client.pump()
-        compositor.retireBuffer(clientSurfaceID: 77)
+        let secondUse = try #require(surface.takeBufferUse())
+        secondUse.finish()
+        secondUse.finish()
         router.flushClients()
         #expect(WireMessage.first(client.drainEvents(), object: bufferA, opcode: 0) == nil)
 
@@ -2805,7 +2816,8 @@ struct WaylandProtocolConformanceTests {
         client.pump()
         #expect(WireMessage.first(client.drainEvents(), object: bufferA, opcode: 0) == nil)
 
-        compositor.retireBuffer(clientSurfaceID: 77)
+        let replacement = try #require(surface.takeBufferUse())
+        firstUse.finish()
         router.flushClients()
         #expect(WireMessage.first(client.drainEvents(), object: bufferA, opcode: 0) != nil)
 
@@ -2814,7 +2826,7 @@ struct WaylandProtocolConformanceTests {
         #expect(client.send(destroy))
         client.pump()
         #expect(WireMessage.first(client.drainEvents(), object: bufferB, opcode: 0) == nil)
-        compositor.retireBuffer(clientSurfaceID: 77)
+        replacement.finish()
         router.flushClients()
         #expect(WireMessage.first(client.drainEvents(), object: bufferB, opcode: 0) != nil)
         withExtendedLifetime(surface) {}

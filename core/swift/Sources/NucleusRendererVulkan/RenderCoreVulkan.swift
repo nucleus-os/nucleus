@@ -55,7 +55,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
     package func registerSurfaceTexture(
         clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
-        contentGeneration: UInt64, acquireFenceFd: Int32 = -1
+        contentGeneration: UInt64, acquireFenceFd: Int32 = -1, retaining owner: AnyObject? = nil
     ) -> Bool {
         guard clientSurfaceID != 0 else {
             if acquireFenceFd >= 0 { close(acquireFenceFd) }
@@ -78,7 +78,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
             clientSurfaceID: clientSurfaceID,
             image: VulkanClientImage(
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
-                modifier: modifier, planes: planes, acquire: acquire),
+                modifier: modifier, planes: planes, acquire: acquire, owner: owner),
             width: width, height: height,
             contentGeneration: contentGeneration)
     }

@@ -101,11 +101,6 @@ package struct DrmSyncPoint {
         self.point = point
     }
 
-    /// Whether `other` names the same point on the same timeline.
-    package func isSame(as other: DrmSyncPoint) -> Bool {
-        timeline === other.timeline && point == other.point
-    }
-
     /// Signal the point now.
     package func signal() {
         var handle = timeline.handle

@@ -147,9 +147,15 @@ import Tracy
     /// Copies whose GPU work or memory write has not finished.
     var inFlightFrameCopies: [UInt64: InFlightFrameCopy] = [:]
     let frameCopyWriter = FrameCopyWriter()
-    /// The client surface each output scanned out directly in its latest
-    /// frame; absent when the output composited it.
-    var scannedOutSurfaces: [UInt64: UInt64] = [:]
+    /// A direct frame without a readable source fails a copy. It can
+    /// never silently fall back to an earlier composited image.
+    @safe struct DirectFrame {
+        // A later commit may retag the same allocation with another
+        // color space. Preserve this output's accepted view.
+        let image: nucleus.skia.Image?
+        let source: ScanoutSource?
+    }
+    var directFrames: [UInt64: DirectFrame] = [:]
     /// Each output's count of frames shown, which numbers frame copies.
     var shownFrameCounts: [UInt64: UInt64] = [:]
     var capturePollDelayNanoseconds = RenderCaptureLimits.pollMinimumNanoseconds
@@ -159,9 +165,8 @@ import Tracy
     // Snapshot registry: refcounted snapshot handles over the texture registry.
     let snapshots: SnapshotService
 
-    /// Hook the presentation backend installs so the core can tell it a client
-    /// surface's previous backing is no longer referenced (the backend signals the
-    /// buffer's release syncobj). No-op when no backend uses release sync (Android).
+    /// External image hosts that release their own ordered stream use
+    /// this notification. Compositor attachments own their retirement.
     package var onSurfaceReleaseSync: ((UInt64) -> Void)?
 
     /// Session-lock composition, per output. `nil` is the normal unlocked path. When

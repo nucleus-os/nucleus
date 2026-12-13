@@ -280,6 +280,13 @@ allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
   tranche set replaces the pool before the next frame; the replaced buffers
   stay alive until their release points signal. The compositor logs a
   buffer committed while it still holds the buffer's last release point.
+- **Every attachment retires independently.** The protocol owner keeps
+  release callbacks and the explicit point with one committed use.
+  [Plane, import and copy readers](../desktop/compositor/direct-scanout.md#buffer-lifetime-and-deferred-release)
+  share its lifetime. Submission, replacement of a surface ID and
+  cancellation of copy delivery cannot end a read. Shared buffers receive
+  one release after the last use. SHM storage can return as soon as the
+  snapshot has finished reading it.
 
 On Android, the application host presents directly to an `ANativeWindow`
 through a Vulkan swapchain. No supported path copies a full framebuffer

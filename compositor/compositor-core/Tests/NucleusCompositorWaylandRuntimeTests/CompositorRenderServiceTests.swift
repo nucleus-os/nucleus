@@ -7,7 +7,10 @@ import Testing
 @testable import WaylandServer
 
 @MainActor
-final class SpyTimeline: RenderSyncobjTimeline {}
+final class SpyTimeline: RenderSyncobjTimeline {
+    private(set) var signaled: [UInt64] = []
+    func signal(point: UInt64) { signaled.append(point) }
+}
 
 /// Staging the spy hands the display: a file the copier writes and the spy
 /// reads back.
@@ -88,8 +91,11 @@ final class RenderServiceSpy: CompositorRenderService {
         return 41
     }
 
-    func importDmabuf(_ request: RenderDmabufImport) -> UInt32 {
+    func importDmabuf(_ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void)
+        -> UInt32
+    {
         dmabufImport = request
+        retired()
         return 42
     }
 
@@ -143,7 +149,6 @@ final class RenderServiceSpy: CompositorRenderService {
         return SpyTimeline()
     }
 
-    func holdsRelease(_ release: RenderSyncPoint) -> Bool { false }
     /// What a buffer's readiness waits on: a duplicate of it is handed out
     /// for every DMA-BUF commit; nil reports nothing to wait for.
     var dmabufReadiness: Int32?
@@ -195,10 +200,9 @@ final class RenderServiceSpy: CompositorRenderService {
         return 2
     }
 
-    var hasPendingCaptureWork: Bool { false }
-    var capturePollDelay: UInt64? { nil }
+    var gpuWorkPollDelay: UInt64? { nil }
     var captureWorkStalled: Bool { false }
-    func pollCaptureWork() {}
+    func pollGpuWork() {}
     func cancelCapture(_: UInt64) {}
 
     func captureSurfaceSnapshot(
@@ -365,7 +369,7 @@ final class RenderServiceSpy: CompositorRenderService {
         attrs: attrs,
         acquire: RenderSyncPoint(timeline: acquireTimeline, point: 102),
         release: RenderSyncPoint(timeline: releaseTimeline, point: 202))
-    #expect(spy.importDmabuf(importRequest) == 42)
+    #expect(spy.importDmabuf(importRequest, retired: {}) == 42)
     #expect(
         spy.dmabufImport
             == RenderDmabufImport(

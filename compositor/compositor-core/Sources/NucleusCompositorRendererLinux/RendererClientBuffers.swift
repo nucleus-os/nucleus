@@ -27,7 +27,9 @@ extension DRMScanoutPresenter: RendererPresenter {
         return (UInt64(device.st_rdev), formats)
     }
 
-    package func clientBufferImported(_ buffer: ImportedClientBuffer, acquireFenceFD: Int32) {
+    package func clientBufferImported(
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFenceFD: Int32
+    ) {
         clientScanoutBuffers.removeValue(forKey: buffer.clientSurfaceID)
         guard !scanoutAllocation.crossesDevices,
             let scanoutFormat = opaqueScanoutFormat(buffer.drmFormat)
@@ -43,20 +45,11 @@ extension DRMScanoutPresenter: RendererPresenter {
             format: scanoutFormat,
             modifier: buffer.modifier,
             planes: buffer.planes,
+            attachment: attachment,
             acquireFenceFd: acquireFenceFD)
         if clientScanoutBuffers[buffer.clientSurfaceID] == nil, acquireFenceFD >= 0 {
             close(acquireFenceFD)
         }
-    }
-
-    package func takeOverRelease(
-        of clientSurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
-    ) -> Bool {
-        guard scanoutSurfaces.isScannedOut(clientSurfaceID),
-            let buffer = clientScanoutBuffers[clientSurfaceID]
-        else { return false }
-        buffer.onDestroy = release
-        return true
     }
 
     package func clientBufferReleased(_ clientSurfaceID: UInt64) {
@@ -67,7 +60,9 @@ extension DRMScanoutPresenter: RendererPresenter {
         clientSurfaceID: UInt64,
         validateWith drm: DrmOutput
     ) -> UInt32 {
-        guard let buffer = clientScanoutBuffers[clientSurfaceID] else { return 0 }
+        guard let buffer = clientScanoutBuffers[clientSurfaceID],
+            core.gpu.hasImport(forClientSurface: clientSurfaceID, retaining: buffer.attachment)
+        else { return 0 }
         let framebufferID = buffer.framebufferId()
         guard framebufferID != 0, drm.testScanoutCommit(fbId: framebufferID)
         else { return 0 }

@@ -5,7 +5,11 @@ package import NucleusCompositorServer
 package import NucleusRenderer
 internal import NucleusRendererVulkan
 
-extension DrmSyncobjTimeline: RenderSyncobjTimeline {}
+extension DrmSyncobjTimeline: RenderSyncobjTimeline {
+    package func signal(point: UInt64) {
+        DrmSyncPoint(timeline: self, point: point).signal()
+    }
+}
 
 extension FrameCopyPixels: RenderFrameCopyPixels {}
 
@@ -30,26 +34,25 @@ extension CompositorRenderer: CompositorRenderService {
         return fd
     }
 
-    package func holdsRelease(_ release: RenderSyncPoint) -> Bool {
-        guard let timeline = release.timeline as? DrmSyncobjTimeline else { return false }
-        return holdsRelease(DrmSyncPoint(timeline: timeline, point: release.point))
-    }
-
     package func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
         let id = previousClientSurfaceID != 0 ? previousClientSurfaceID : allocSurfaceId()
         return registerClientUpload(clientSurfaceID: UInt64(id), upload: upload) ? id : 0
     }
 
-    package func importDmabuf(_ request: RenderDmabufImport) -> UInt32 {
-        guard let firstPlane = request.planes.first else { return 0 }
+    package func importDmabuf(
+        _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
+    ) -> UInt32 {
+        let attachment = ClientAttachment(retired: retired)
+        guard let firstPlane = request.planes.first,
+            (request.acquire == nil) == (request.release == nil)
+        else { return 0 }
         // Every timeline a client names was imported by this renderer.
         func syncPoint(_ point: RenderSyncPoint?) -> DrmSyncPoint?? {
             guard let point else { return .some(nil) }
             guard let timeline = point.timeline as? DrmSyncobjTimeline else { return nil }
             return DrmSyncPoint(timeline: timeline, point: point.point)
         }
-        guard let acquire = syncPoint(request.acquire), let release = syncPoint(request.release)
-        else { return 0 }
+        guard let acquire = syncPoint(request.acquire) else { return 0 }
         let id =
             request.previousClientSurfaceID != 0
             ? request.previousClientSurfaceID
@@ -69,8 +72,7 @@ extension CompositorRenderer: CompositorRenderService {
                 drmFormat: request.drmFormat,
                 modifier: request.modifier,
                 planes: planes),
-            acquire: acquire,
-            release: release
+            attachment: attachment, acquire: acquire
         ) ? id : 0
     }
 

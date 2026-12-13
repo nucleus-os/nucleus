@@ -17,7 +17,9 @@ package struct RenderDmabufPlane: Equatable, Sendable {
 /// handle is destroyed with the last reference, and every sync point on the
 /// timeline retains it, so a point can always be waited on or signaled.
 @MainActor
-package protocol RenderSyncobjTimeline: AnyObject, Sendable {}
+package protocol RenderSyncobjTimeline: AnyObject, Sendable {
+    func signal(point: UInt64)
+}
 
 /// A point on an imported syncobj timeline.
 package struct RenderSyncPoint: Equatable, Sendable {
@@ -329,7 +331,11 @@ package protocol CompositorRenderService: AnyObject {
     /// frame. The renderer keeps the upload's lease until its transfer
     /// completes, and its receipt says what became of it.
     func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload) -> UInt32
-    func importDmabuf(_ request: RenderDmabufImport) -> UInt32
+    /// The final reader retires this exact attachment, including on
+    /// rejection. One surface can have several outstanding attachments.
+    func importDmabuf(
+        _ request: RenderDmabufImport, retired: @escaping @MainActor () -> Void
+    ) -> UInt32
     func releaseClientSurface(_ id: UInt32)
     /// Read `id`'s buffers in `space`, from the one it shows now on; nil
     /// reads them as sRGB. Returns false, reading them as sRGB, when the
@@ -366,9 +372,6 @@ package protocol CompositorRenderService: AnyObject {
     /// finished. Nil when one cannot be made. Its fences are asked to signal
     /// by `deadlineNs` on `CLOCK_MONOTONIC`, the latch they must make.
     func readinessDescriptor(dmabufPlane planeFD: Int32, deadlineNs: UInt64) -> Int32?
-    /// Whether the renderer still holds `release` unsignaled: the buffer
-    /// committed with it is still read, by composition or by scanout.
-    func holdsRelease(_ release: RenderSyncPoint) -> Bool
 
     /// Copy `copy.outputID`'s next frame, which renders for it even when
     /// nothing on the output changed, unless the copy waits for a change.
@@ -400,10 +403,9 @@ package protocol CompositorRenderService: AnyObject {
         clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
     ) -> UInt64?
-    var hasPendingCaptureWork: Bool { get }
-    var capturePollDelay: UInt64? { get }
+    var gpuWorkPollDelay: UInt64? { get }
     var captureWorkStalled: Bool { get }
-    func pollCaptureWork()
+    func pollGpuWork()
     func cancelCapture(_ requestID: UInt64)
 
     func captureSurfaceSnapshot(clientSurfaceID: UInt32) -> RenderSnapshot?

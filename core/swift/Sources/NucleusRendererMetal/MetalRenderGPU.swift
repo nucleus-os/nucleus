@@ -212,9 +212,10 @@ package struct MetalClientImage {
         return image.event.signaledValue < image.readyValue
     }
 
-    /// Metal compositions wait on a client's shared event value, never on a
-    /// held acquire object, so there is nothing to drop.
-    package func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64) {}
+    /// Metal hosts present composed frames only.
+    package func scanoutSource(forClientSurface _: UInt64) -> ScanoutSource? {
+        nil
+    }
 
     /// Metal clients render textures on the renderer's device. Nothing stages
     /// pixels for upload.

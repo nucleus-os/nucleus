@@ -50,7 +50,9 @@ extension RenderCore {
         let serial = allocateSubmissionSerial()
         guard
             unsafe acceptGraphiteSubmission(
-                context.submitAsync(recording, serial))
+                gpu.submitOffscreen(
+                    recording, waitingOnClientSurfaces: [clientSurfaceID],
+                    submissionSerial: serial))
         else { return nil }
         lastSubmittedSerial = serial
         let readback = unsafe context.beginSurfaceReadbackBGRA(surface)

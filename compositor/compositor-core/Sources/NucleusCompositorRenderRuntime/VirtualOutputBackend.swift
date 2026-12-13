@@ -220,14 +220,6 @@ package final class VirtualOutputBackend: OutputBackend {
         return true
     }
 
-    /// Report each client buffer the renderer stops referencing to
-    /// `retired`.
-    package func installSurfaceRetirement(
-        _ retired: @escaping @MainActor (UInt32) -> Void
-    ) {
-        presenter?.renderer.onSurfaceBufferRetired = { retired(UInt32(truncatingIfNeeded: $0)) }
-    }
-
     /// What `outputID` shows now, as tightly packed BGRA rows the size of the
     /// output. Nil when no renderer is up or the copy fails.
     package func capture(outputID: UInt64) -> RenderCorePixelCapture? {
@@ -258,7 +250,7 @@ package final class VirtualOutputBackend: OutputBackend {
                 }) != nil
         else { return nil }
         while !finished {
-            renderer.pollCaptureWork()
+            renderer.pollGpuWork()
             if !finished { sched_yield() }
         }
         return result

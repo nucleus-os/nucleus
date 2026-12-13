@@ -1,6 +1,6 @@
 # Compositor presentation correctness
 
-Status: active. Phase 1 is complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 2 follows.
+Status: active. Phases 1 and 2 are complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 3 follows.
 Finish on the current frame loop before [system architecture Phase 1](../../architecture/nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph).
 
 ## Invariant
@@ -57,26 +57,18 @@ records the remaining device observations.
 
 ## Phase 2 — Release each client attachment after its last reader
 
-Create one release record per attachment at the transaction owner.
-Carry its identity through the renderer, every plane and authorized
-copy. Register a use before handing work off. A retained scene or front
-that can still supply a copy holds a use until it relinquishes that
-right. Signal the explicit release point exactly once when no further
-reads can start and all admitted uses have retired. Preserve the protocol
-owner's accounting for shared `wl_buffer` releases and the early release
-of copied SHM.
+Complete. [One attachment](direct-scanout.md#buffer-lifetime-and-deferred-release)
+joins scene, plane and copy readers. The protocol owner signals once,
+even if a newer attachment on the same surface finishes first. An
+accepted direct frame pins its color view and independent GPU acquire.
+Cancelled copies drain on the GPU. [Allocation caching](display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage)
+remains separate.
 
-Use the dependency model of wlroots `render/drm_syncobj_merger.c`.
-Join independent completions without blocking the compositor. Replace
-[release takeover](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/CompositorRenderer.swift),
-per-surface suppression counts and FIFO matching of retirement callbacks
-with exact attachment identities. A copy retains the sampled generation
-even across surface reuse. Cancellation can suppress delivery while its
-GPU read drains. Keep allocation caching in [display composition Phase 2](display-composition-plan.md#phase-2--keep-imports-for-the-lifetime-of-reusable-storage).
-
-**Gate.** Pass both orders of copy and display retirement, including
-replacement on one surface and disconnect. Require one terminal outcome
-per use and no client reuse while any reader remains.
+**Gate evidence.** Protocol tests cover one explicit signal, grouped
+buffer release, destruction and out-of-order completion. Two DRM output
+owners and a copy release the original attachment last in either order.
+The [GPU copy case](compositor-hardware-qualification.md#presentation-failure-cases)
+reads the old pixels after replacement and preserves the new wait.
 
 ## Phase 3 — Preserve changes on every output
 

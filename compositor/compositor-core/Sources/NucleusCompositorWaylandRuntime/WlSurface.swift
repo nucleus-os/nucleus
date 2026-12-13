@@ -212,15 +212,14 @@ import WaylandServerDispatch
     private func retireCurrentBuffer() {
         current.cursorImage = nil
         currentShmSnapshot = nil
-        guard let use = current.bufferUse else { return }
-        current.bufferUse = nil
-        if let compositor, renderClientSurfaceID != 0,
-            currentBufferReference?.retainedSemanticOwner(as: DmabufBuffer.self) != nil
-        {
-            compositor.deferBufferRelease(clientSurfaceID: renderClientSurfaceID, use: use)
-        } else {
-            use.finish()
-        }
+        releaseCurrentBufferImmediately()
+    }
+
+    /// Move the commit's release authority into the exact DMA-BUF import.
+    /// Detach or destruction can no longer release the attachment early.
+    func takeBufferUse() -> SurfaceBufferUse? {
+        defer { current.bufferUse = nil }
+        return current.bufferUse
     }
 
     // MARK: surface-adjacent protocol state
@@ -681,7 +680,8 @@ import WaylandServerDispatch
                 of: pending.buffer, acquire: capturedAux.syncAcquire, outputIDs: enteredOutputs)
             : nil
         let use = pending.buffer.flatMap {
-            compositor?.bufferUses.begin($0, callbacks: pending.releaseCallbacks)
+            compositor?.bufferUses.begin(
+                $0, callbacks: pending.releaseCallbacks, releasePoint: capturedAux.syncRelease)
         }
         var latch = pending.capture(
             bufferUse: use,

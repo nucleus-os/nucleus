@@ -116,7 +116,7 @@ lifetimes.
 3. Each attachment has fresh content, damage, color, acquire and release
    state. Reestablish external ownership, layout and visibility before
    sampling changed pixels. Invalidate derived images for the old content.
-   Preserve [last-reader release](compositor-presentation-correctness-plan.md#phase-2--release-each-client-attachment-after-its-last-reader)
+   Preserve [last-reader release](direct-scanout.md#buffer-lifetime-and-deferred-release)
    for every attachment even when its import stays resident.
 
 Charge retained bytes, descriptors, handles and idle entries per client

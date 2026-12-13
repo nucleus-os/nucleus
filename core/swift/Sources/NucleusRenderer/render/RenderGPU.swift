@@ -9,6 +9,19 @@
 
 import NucleusSkiaGraphiteBridge
 
+/// Graphite borrows the GPU allocation. All views of this attachment
+/// share its allocation lifetime and the first GPU reader's acquire.
+@MainActor
+@safe package final class ScanoutSource {
+    let submit: (nucleus.skia.Recording, UInt64) -> nucleus.skia.SubmissionResult
+
+    package init(
+        submit: @escaping (nucleus.skia.Recording, UInt64) -> nucleus.skia.SubmissionResult
+    ) {
+        unsafe self.submit = submit
+    }
+}
+
 /// One GPU device, its presentation queue, and the Graphite context over them.
 ///
 /// The core holds the backend by reference for its whole lifetime: the backend
@@ -70,10 +83,8 @@ package protocol RenderGPU: AnyObject {
     /// client's producer to finish writing it.
     func hasPendingAcquire(forClientSurface clientSurfaceID: UInt64) -> Bool
 
-    /// Drop `clientSurfaceID`'s pending acquire without submitting it: the
-    /// surface's buffer went to the display, which waits on its own copy of
-    /// the acquire, and nothing the core submits samples it.
-    func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64)
+    /// Pin the accepted direct image. Display and GPU reads wait independently.
+    func scanoutSource(forClientSurface clientSurfaceID: UInt64) -> ScanoutSource?
 
     /// Import `image` as the content of `clientSurfaceID` and wrap it as a
     /// sampleable Graphite image. On success the backend owns the import, the

@@ -115,8 +115,8 @@ extension RenderCore {
 
     /// Copy what `request.outputID` shows now, in a submission of its own,
     /// without waiting for a frame: the client buffer it scans out directly,
-    /// or its composited image. `onEvent` reports `.unchanged` then the
-    /// outcome; it is never called from this call.
+    /// or its composited image. `onEvent` can report `.unchanged` or
+    /// failure synchronously.
     @discardableResult
     package func copyShownFrame(
         _ request: FrameCopyRequest<GPU.FrameTarget>,
@@ -131,7 +131,7 @@ extension RenderCore {
         let id = allocateCaptureRequestID()
         copyShownFrame(
             [PendingFrameCopy(id: id, request: request, onEvent: onEvent)],
-            outputID: request.outputID, scannedOut: scannedOutSurfaces[request.outputID],
+            outputID: request.outputID,
             event: .unchanged(frame: shownFrameCounts[request.outputID] ?? 0))
         return id
     }
@@ -342,24 +342,26 @@ extension RenderCore {
     }
 
     /// Copy what `outputID` shows into `copies` in a submission of their own:
-    /// the client buffer `scannedOut` the output scans out directly, waiting
+    /// the client attachment it scans out directly, waiting
     /// on its acquire when one is pending, or else the output's composited
     /// image.
     func copyShownFrame(
         _ copies: [PendingFrameCopy<GPU.FrameTarget>], outputID: UInt64,
-        scannedOut: UInt64?, event: FrameCopyEvent
+        event: FrameCopyEvent
     ) {
         guard !copies.isEmpty else { return }
         guard let driver = frameDriver else {
             for copy in copies { copy.onEvent(.failed) }
             return
         }
-        let waits: [UInt64] =
-            scannedOut.map { gpu.hasPendingAcquire(forClientSurface: $0) ? [$0] : [] } ?? []
-        guard
-            let source = unsafe shownImage(
-                driver: driver, outputID: outputID, scannedOut: scannedOut)
-        else {
+        let direct = directFrames[outputID]
+        let image: nucleus.skia.Image?
+        if let direct {
+            unsafe image = direct.source == nil ? nil : direct.image
+        } else {
+            unsafe image = driver.accumulator(for: outputID)?.snapshotImage()
+        }
+        guard let source = unsafe image else {
             for copy in copies { copy.onEvent(.failed) }
             return
         }
@@ -367,11 +369,18 @@ extension RenderCore {
         guard !recorded.isEmpty else { return }
         let recording = unsafe driver.recorder.snapRecording()
         let serial = allocateSubmissionSerial()
-        guard unsafe recording.isValid(),
-            unsafe acceptGraphiteSubmission(
-                gpu.submitOffscreen(
-                    recording, waitingOnClientSurfaces: waits, submissionSerial: serial))
-        else {
+        guard unsafe recording.isValid() else {
+            for copy in recorded { copy.onEvent(.failed) }
+            return
+        }
+        let result: nucleus.skia.SubmissionResult
+        if let source = direct?.source {
+            result = unsafe source.submit(recording, serial)
+        } else {
+            result = unsafe gpu.submitOffscreen(
+                recording, waitingOnClientSurfaces: [], submissionSerial: serial)
+        }
+        guard acceptGraphiteSubmission(result) else {
             for copy in recorded { copy.onEvent(.failed) }
             return
         }
@@ -379,15 +388,6 @@ extension RenderCore {
         lastSubmittedSerial = serial
         for copy in recorded { copy.onEvent(event) }
         submittedFrameCopies(recorded, serial: serial)
-    }
-
-    /// What `outputID` shows: the client buffer `scannedOut` it scans out
-    /// directly, or its composited image.
-    private func shownImage(
-        driver: FrameDriver, outputID: UInt64, scannedOut: UInt64?
-    ) -> nucleus.skia.Image? {
-        if let scannedOut { return unsafe driver.registry.resolve(.clientSurface(scannedOut)) }
-        return unsafe driver.accumulator(for: outputID)?.snapshotImage()
     }
 
     // MARK: - Completion

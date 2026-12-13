@@ -12,6 +12,7 @@ extension RenderCore {
         frameDriver?.abandonSubmissionScope()
         pipelineWarmup = nil
         waitForGpuIdle()
+        directFrames.removeAll()
         frameDriver?.shutdown()
         frameDriver = nil
         snapshots.releaseAll { _ in }

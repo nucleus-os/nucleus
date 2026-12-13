@@ -131,8 +131,8 @@ final class RouterSurfaceSceneDriver {
 
     /// Import the committed buffer to the surface's client surface and publish it to the
     /// surface's backing scene layer. SHM uses the commit snapshot and DMA-BUF uses
-    /// `DmabufBuffer`. The render service swaps the GPU texture with one-frame deferred
-    /// release and returns the (stable) ClientSurfaceID the surface holds across commits.
+    /// `DmabufBuffer`. Every DMA-BUF attachment owns a release independently
+    /// of the stable client surface identity used by the scene.
     func importCommit(_ commit: SurfaceCommit) {
         let surfaceID = commit.surfaceID
         let surfaceId = surfaceID.rawValue
@@ -231,7 +231,7 @@ final class RouterSurfaceSceneDriver {
             let attrs = dmabuf.attrs
             // The plane fds are borrowed (owned by DmabufBuffer); the renderer
             // duplicates them before this synchronous call returns.
-            guard let renderService = server.renderService
+            guard let renderService = server.renderService, let use = surface.takeBufferUse()
             else {
                 importFailed(surface)
                 return
@@ -241,20 +241,23 @@ final class RouterSurfaceSceneDriver {
             // client drew into what the compositor shows, and the frame
             // tears. The timeline's value cannot tell: the new commit's own
             // acquire point, later on the same timeline, implies it.
-            if let release = commit.aux.syncRelease {
-                if let previous = dmabuf.lastRelease, renderService.holdsRelease(previous) {
+            if use.releasePoint != nil {
+                if let earlier = dmabuf.lastUse, !earlier.isReleased,
+                    let previous = earlier.releasePoint
+                {
                     NucleusLogger(subsystem: "surface-scene").error(
                         "surface=\(surfaceId) committed a buffer before its release point "
                             + "\(previous.point) signaled")
                 }
-                dmabuf.lastRelease = release
+                dmabuf.lastUse = use
             }
             let newId = renderService.importDmabuf(
                 Self.renderDmabufImport(
                     previousClientSurfaceID: surface.renderClientSurfaceID,
                     attrs: attrs,
                     acquire: commit.aux.syncAcquire,
-                    release: commit.aux.syncRelease))
+                    release: use.releasePoint),
+                retired: { use.finish() })
             guard newId != 0 else {
                 importFailed(surface)
                 return

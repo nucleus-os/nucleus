@@ -27,7 +27,7 @@ extension RenderCore {
         pendingFrameCopies.removeAll()
         let inFlight = Array(inFlightFrameCopies.values)
         inFlightFrameCopies.removeAll()
-        scannedOutSurfaces.removeAll()
+        directFrames.removeAll()
         for copy in waiting { copy.onEvent(.failed) }
         for copy in inFlight {
             copy.releaseSurface()

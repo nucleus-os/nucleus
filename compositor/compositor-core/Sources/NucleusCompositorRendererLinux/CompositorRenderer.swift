@@ -7,9 +7,8 @@
 //
 // LIFETIME: every GPU object retains the Vulkan device it was created on, and
 // every DRM object the DRM device, so each device ends after the last of them
-// whatever order they release in. Releasing the renderer signals the release
-// point of every client buffer it still holds; each point retains its
-// timeline.
+// whatever order they release in. The last reader of each client attachment
+// returns its release authority to the protocol owner.
 
 import NucleusDrm
 import Glibc
@@ -38,17 +37,26 @@ package protocol RendererPresenter: AnyObject {
     func clearGamma(outputID: UInt64)
     /// Present `outputID` on the next frame even with nothing new to draw.
     func forcePresent(outputID: UInt64)
-    /// A client dma-buf became `clientSurfaceID`'s current buffer. The presenter
-    /// may keep its own reference to scan it out; it owns `acquireFenceFD`
-    /// (-1 for none) and closes it.
-    func clientBufferImported(_ buffer: ImportedClientBuffer, acquireFenceFD: Int32)
-    /// If a plane holds `clientSurfaceID`'s current buffer, take over `release`
-    /// and run it when the plane lets go of the buffer, returning true.
-    func takeOverRelease(
-        of clientSurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
-    ) -> Bool
+    /// Retain this explicitly synchronized attachment for potential
+    /// scanout. The presenter takes ownership of the acquire descriptor.
+    func clientBufferImported(
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFenceFD: Int32)
     /// `clientSurfaceID`'s current buffer is replaced or the surface is gone.
     func clientBufferReleased(_ clientSurfaceID: UInt64)
+}
+
+/// One commit's release authority. Each independent reader holds this
+/// object from admission through retirement. Losing a surface or cancelling
+/// delivery cannot manufacture a completion.
+@MainActor
+package final class ClientAttachment {
+    private let retired: @MainActor () -> Void
+
+    package init(retired: @escaping @MainActor () -> Void) {
+        self.retired = retired
+    }
+
+    isolated deinit { retired() }
 }
 
 /// A client dma-buf as the renderer imported it.
@@ -88,25 +96,11 @@ package struct ImportedClientBuffer {
     package func setNightLight(kelvin: Double?) -> Bool {
         core.setNightLight(kelvin: kelvin)
     }
-    /// Called once a client buffer the renderer held is no longer referenced.
-    package var onSurfaceBufferRetired: (@MainActor (UInt64) -> Void)?
     /// Render-node `dev_t` advertised through linux-dmabuf feedback.
     package var dmabufMainDevice: UInt64 = 0
 
-    /// Each surface's current buffer's release point: signaled once nothing
-    /// references the buffer any more.
-    private var pendingSurfaceReleaseSync: [UInt64: DrmSyncPoint] = [:]
-    /// Diagnostic duplicates of the acquire sync_files installed in the core,
-    /// consumed with the composite frame that waits on them.
+    /// Diagnostic duplicates of the acquire sync_files installed in the core.
     private var pendingClientAcquireFenceDiagnostics: [UInt64: DiagnosticSyncFile] = [:]
-    /// Release points of replaced composited buffers, in order per surface.
-    /// The core calls back only after the retired Vulkan image is GPU-safe.
-    private var retiredCompositeReleaseSync: [UInt64: [DrmSyncPoint]] = [:]
-    /// Release points of replaced buffers a presenter still scans out.
-    private var scanoutHeldReleases: [DrmSyncPoint] = []
-    /// Core retirements whose buffer release the presenter took over: they
-    /// signal nothing and notify nothing.
-    private var suppressedCompositeRetireNotifications: [UInt64: Int] = [:]
 
     /// The authoritative retained tree.
     package var store: RetainedTreeStore { core.store }
@@ -117,18 +111,6 @@ package struct ImportedClientBuffer {
     private init(core: RenderCore<VulkanRenderGPU>, device: DrmDeviceLifetime) {
         self.core = core
         self.device = device
-        core.onSurfaceReleaseSync = { [weak self] id in
-            self?.retiredCompositeBacking(clientSurfaceID: id)
-        }
-    }
-
-    /// Clients may reuse every buffer the renderer still holds once it is
-    /// released.
-    isolated deinit {
-        for release in pendingSurfaceReleaseSync.values { release.signal() }
-        for releases in retiredCompositeReleaseSync.values {
-            for release in releases { release.signal() }
-        }
     }
 
     /// Bring up the render device of the DRM render node at `path`, which the
@@ -220,9 +202,7 @@ package struct ImportedClientBuffer {
 
     @discardableResult
     package func registerSurfaceDmabuf(
-        _ buffer: ImportedClientBuffer,
-        acquire: DrmSyncPoint? = nil,
-        release: DrmSyncPoint? = nil
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquire: DrmSyncPoint?
     ) -> Bool {
         let id = buffer.clientSurfaceID
         let acquireFenceFD: Int32
@@ -233,35 +213,26 @@ package struct ImportedClientBuffer {
             acquireFenceFD = -1
         }
         let diagnostic = DiagnosticSyncFile(duplicating: acquireFenceFD)
-        let presenterAcquireFenceFD = acquireFenceFD >= 0 ? dup(acquireFenceFD) : -1
-        let previousRelease = pendingSurfaceReleaseSync[id]
-        let imported = core.registerSurfaceTexture(
-            clientSurfaceID: id,
-            fd: buffer.fd,
-            width: buffer.width,
-            height: buffer.height,
-            drmFormat: buffer.drmFormat,
-            modifier: buffer.modifier,
-            planes: buffer.planes,
-            contentGeneration: core.freshContentGeneration(),
-            acquireFenceFd: acquireFenceFD)
-        guard imported else {
-            if presenterAcquireFenceFD >= 0 { close(presenterAcquireFenceFD) }
-            release?.signal()
+        let presenterFence = acquireFenceFD >= 0 ? dup(acquireFenceFD) : -1
+        guard
+            core.registerSurfaceTexture(
+                clientSurfaceID: id, fd: buffer.fd, width: buffer.width, height: buffer.height,
+                drmFormat: buffer.drmFormat, modifier: buffer.modifier, planes: buffer.planes,
+                contentGeneration: core.freshContentGeneration(), acquireFenceFd: acquireFenceFD,
+                retaining: attachment)
+        else {
+            if presenterFence >= 0 { close(presenterFence) }
             return false
         }
         pendingClientAcquireFenceDiagnostics[id] = diagnostic
-        if let previousRelease {
-            pendingSurfaceReleaseSync[id] = nil
-            retire(id, release: previousRelease)
-        }
-        if let release {
-            pendingSurfaceReleaseSync[id] = release
-        }
-        if let presenter {
-            presenter.clientBufferImported(buffer, acquireFenceFD: presenterAcquireFenceFD)
-        } else if presenterAcquireFenceFD >= 0 {
-            close(presenterAcquireFenceFD)
+        if let presenter, presenterFence >= 0 {
+            presenter.clientBufferImported(
+                buffer, attachment: attachment, acquireFenceFD: presenterFence)
+        } else {
+            // An implicit attachment or an unavailable acquire duplicate
+            // can only be composed. Discard the previous plane candidate.
+            if presenterFence >= 0 { close(presenterFence) }
+            presenter?.clientBufferReleased(id)
         }
         return true
     }
@@ -279,6 +250,7 @@ package struct ImportedClientBuffer {
         let registered = core.registerClientUpload(clientSurfaceID: clientSurfaceID, upload: upload)
         if registered {
             pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
+            presenter?.clientBufferReleased(clientSurfaceID)
         }
         return registered
     }
@@ -296,51 +268,12 @@ package struct ImportedClientBuffer {
 
     package func releaseSurfaceTexture(clientSurfaceID: UInt64) {
         pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
-        if let deferred = pendingSurfaceReleaseSync.removeValue(forKey: clientSurfaceID) {
-            retire(clientSurfaceID, release: deferred)
-        }
         presenter?.clientBufferReleased(clientSurfaceID)
         core.releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
     }
 
-    /// Release a replaced buffer of `clientSurfaceID` once nothing references it:
-    /// when its plane lets go, if a presenter scans it out, else when the core
-    /// retires its image.
-    private func retire(_ clientSurfaceID: UInt64, release: DrmSyncPoint) {
-        let tookOver =
-            presenter?.takeOverRelease(of: clientSurfaceID) { [weak self] in
-                release.signal()
-                self?.scanoutHeldReleases.removeAll { $0.isSame(as: release) }
-                self?.onSurfaceBufferRetired?(clientSurfaceID)
-            } ?? false
-        if tookOver {
-            scanoutHeldReleases.append(release)
-            suppressedCompositeRetireNotifications[clientSurfaceID, default: 0] += 1
-        } else {
-            retiredCompositeReleaseSync[clientSurfaceID, default: []].append(release)
-        }
-    }
-
-    /// Whether the renderer still holds `release` unsignaled: its buffer is
-    /// some surface's current content, a replaced buffer composition has not
-    /// retired, or one a plane still scans out.
-    package func holdsRelease(_ release: DrmSyncPoint) -> Bool {
-        pendingSurfaceReleaseSync.values.contains { $0.isSame(as: release) }
-            || retiredCompositeReleaseSync.values.contains {
-                $0.contains { $0.isSame(as: release) }
-            }
-            || scanoutHeldReleases.contains { $0.isSame(as: release) }
-    }
-
-    /// Whether `clientSurfaceID`'s current buffer carries an explicit release
-    /// point, which direct scanout needs to hold it past composition.
-    package func hasExplicitRelease(_ clientSurfaceID: UInt64) -> Bool {
-        pendingSurfaceReleaseSync[clientSurfaceID] != nil
-    }
-
-    /// A presenter put `clientSurfaceID`'s current buffer on a plane directly: no
-    /// composition will wait on its acquire point. The core drops the acquire
-    /// or spends it on the output's frame copies.
+    /// The display uses its own acquire. A future GPU reader can still
+    /// require the import's wait after scanout.
     func noteScannedOutDirectly(_ clientSurfaceID: UInt64) {
         pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
     }
@@ -427,10 +360,16 @@ package struct ImportedClientBuffer {
             clientSurfaceID: UInt64(clientSurfaceID), completion: completion)
     }
 
-    package var hasPendingCaptureWork: Bool { core.hasPendingCaptureWork }
-    package var capturePollDelay: UInt64? { core.capturePollDelay }
+    /// Direct-to-direct flips, disconnects and late copies can retire
+    /// imports without another composed frame to drive completion.
+    package var gpuWorkPollDelay: UInt64? {
+        core.capturePollDelay ?? (core.gpu.hasRetiringClientImages ? 16_000_000 : nil)
+    }
     package var captureWorkStalled: Bool { core.captureWorkStalled }
-    package func pollCaptureWork() { core.pollCaptureWork() }
+    package func pollGpuWork() {
+        core.pollCaptureWork()
+        if core.gpu.hasRetiringClientImages { core.releaseRetiredGpuResources() }
+    }
     package func cancelCapture(_ requestID: UInt64) { core.cancelCapture(requestID) }
 
     @discardableResult
@@ -471,22 +410,6 @@ package struct ImportedClientBuffer {
     /// Import a client's syncobj timeline on this renderer's device.
     package func syncobjTimeline(importing fd: Int32) -> DrmSyncobjTimeline? {
         DrmSyncobjTimeline(device: device, importing: fd)
-    }
-
-    private func retiredCompositeBacking(clientSurfaceID: UInt64) {
-        if var releases = retiredCompositeReleaseSync[clientSurfaceID], !releases.isEmpty {
-            let release = releases.removeFirst()
-            retiredCompositeReleaseSync[clientSurfaceID] = releases.isEmpty ? nil : releases
-            release.signal()
-        }
-        if let suppressed = suppressedCompositeRetireNotifications[clientSurfaceID],
-            suppressed > 0
-        {
-            suppressedCompositeRetireNotifications[clientSurfaceID] =
-                suppressed == 1 ? nil : suppressed - 1
-            return
-        }
-        onSurfaceBufferRetired?(clientSurfaceID)
     }
 
     // MARK: GPU

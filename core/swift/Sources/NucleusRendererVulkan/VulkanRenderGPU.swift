@@ -29,6 +29,7 @@ import Android
     var modifier: UInt64
     var planes: [DmaBufPlane]
     var acquire: ClientAcquireSemaphore?
+    var owner: AnyObject?
 }
 
 /// The Vulkan device every Linux and Android renderer records on.
@@ -64,23 +65,30 @@ import Android
     /// for a display on another device whose layouts it cannot render in.
     package let copyDestinationDmaBufFormats: [DmaBufFormatModifier]
 
-    // Imported client-surface DMA-BUF images, keyed by client surface id. The texture
-    // registry wraps these as sampleable Graphite images but does NOT own the
-    // backing `VkImage` — the box keeps it alive while the registry entry lives,
-    // released on content swap, surface destroy, or release of the GPU.
-    private var importedSurfaceImages: [UInt64: VkOwnedImageBox] = [:]
+    /// One attachment, including the allocation borrowed by its Graphite
+    /// image. A direct frame can admit new copies after the client has
+    /// replaced the surface. Each such copy extends the retirement serial.
+    @safe private final class ImportedImage {
+        let image: VkOwned<VkImage>
+        let owner: AnyObject?
+        var acquire: ClientAcquireSemaphore?
+        weak var source: ScanoutSource?
+        var lastCopy: UInt64 = 0
 
-    /// One client-surface image whose replacement was recorded but whose GPU work
-    /// may still be in flight. The entry owns the `VkOwned<VkImage>` outright, so
-    /// the image is destroyed exactly once — when the entry is consumed — instead
-    /// of relying on a shared box being released exactly once by convention.
-    @safe private struct RetiredSurfaceImage: ~Copyable {
+        init(_ image: consuming VkOwned<VkImage>, client: VulkanClientImage) {
+            unsafe self.image = image
+            owner = client.owner
+            acquire = client.acquire
+        }
+    }
+
+    private var importedSurfaceImages: [UInt64: ImportedImage] = [:]
+    private struct RetiredSurfaceImage {
         var serial: UInt64
-        var image: VkOwned<VkImage>
+        var image: ImportedImage
         var releaseID: UInt64
     }
-    private var retiredSurfaceImages = UniqueArray<RetiredSurfaceImage>()
-    private var pendingClientAcquireSemaphores: [UInt64: ClientAcquireSemaphore] = [:]
+    private var retiredSurfaceImages: [RetiredSurfaceImage] = []
     private var retiredClientAcquireSemaphores:
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
     #if os(Linux)
@@ -293,7 +301,7 @@ import Android
     /// `clientSurfaceIDs`, borrowed for one submission.
     private func clientAcquireWaits(_ clientSurfaceIDs: [UInt64]) -> [UInt] {
         clientSurfaceIDs.compactMap { id in
-            guard let acquire = pendingClientAcquireSemaphores[id] else { return nil }
+            guard let acquire = importedSurfaceImages[id]?.acquire else { return nil }
             return unsafe UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore))
         }
     }
@@ -302,7 +310,8 @@ import Android
     /// it completes.
     private func retireClientAcquires(_ clientSurfaceIDs: [UInt64], at serial: UInt64) {
         for id in clientSurfaceIDs {
-            if let semaphore = pendingClientAcquireSemaphores.removeValue(forKey: id) {
+            if let backing = importedSurfaceImages[id], let semaphore = backing.acquire {
+                backing.acquire = nil
                 retiredClientAcquireSemaphores.append((serial, semaphore))
             }
         }
@@ -311,7 +320,7 @@ import Android
     // MARK: - Client surfaces
 
     package func hasPendingAcquire(forClientSurface clientSurfaceID: UInt64) -> Bool {
-        pendingClientAcquireSemaphores[clientSurfaceID] != nil
+        importedSurfaceImages[clientSurfaceID]?.acquire != nil
     }
 
     /// Import the producer's sync_file as a binary semaphore. The fd is consumed
@@ -370,19 +379,12 @@ import Android
             return nil
         }
 
-        if let old = importedSurfaceImages[clientSurfaceID], let oldImage = unsafe old.take() {
-            unsafe retiredSurfaceImages.append(
-                RetiredSurfaceImage(
-                    serial: previousRetirementSerial,
-                    image: oldImage,
-                    releaseID: clientSurfaceID))
-        }
-        importedSurfaceImages[clientSurfaceID] = unsafe VkOwnedImageBox(consuming: imported)
+        retireClientImage(forClientSurface: clientSurfaceID, at: previousRetirementSerial)
+        importedSurfaceImages[clientSurfaceID] = unsafe ImportedImage(imported, client: image)
         #if os(Linux)
         // The surface displays its import now, not a texture uploads filled.
         clientTransfers?.release(clientSurface: clientSurfaceID, at: previousRetirementSerial)
         #endif
-        pendingClientAcquireSemaphores[clientSurfaceID] = image.acquire
         return unsafe wrapped
     }
 
@@ -476,9 +478,35 @@ import Android
         return unsafe (target, VkOwnedImageBox(consuming: imported))
     }
 
-    /// Drop an acquire semaphore that was never submitted to Vulkan.
-    package func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64) {
-        pendingClientAcquireSemaphores[clientSurfaceID] = nil
+    /// A context reset may have discarded the texture while a KMS
+    /// reference still exists. Only offer a buffer with a live copy path.
+    package func hasImport(forClientSurface clientSurfaceID: UInt64, retaining owner: AnyObject)
+        -> Bool
+    {
+        importedSurfaceImages[clientSurfaceID]?.owner === owner
+    }
+
+    package func scanoutSource(forClientSurface clientSurfaceID: UInt64) -> ScanoutSource? {
+        guard let backing = importedSurfaceImages[clientSurfaceID] else { return nil }
+        if let source = backing.source { return source }
+        let source = unsafe ScanoutSource { [self, backing] recording, serial in
+            var waits: [UInt] = []
+            if let acquire = backing.acquire {
+                waits.append(unsafe UInt(bitPattern: UnsafeMutableRawPointer(acquire.semaphore)))
+            }
+            let result = unsafe graphiteContext.submitWithSemaphores(
+                recording, waits.span, 0, serial, false)
+            if result.isOk() {
+                backing.lastCopy = serial
+                if let acquire = backing.acquire {
+                    backing.acquire = nil
+                    retiredClientAcquireSemaphores.append((serial, acquire))
+                }
+            }
+            return result
+        }
+        backing.source = source
+        return source
     }
 
     package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
@@ -517,48 +545,43 @@ import Android
         forClientSurface clientSurfaceID: UInt64,
         at submissionSerial: UInt64
     ) {
-        if let old = importedSurfaceImages[clientSurfaceID], let image = unsafe old.take() {
-            unsafe retiredSurfaceImages.append(
+        if let image = importedSurfaceImages.removeValue(forKey: clientSurfaceID) {
+            retiredSurfaceImages.append(
                 RetiredSurfaceImage(
                     serial: submissionSerial,
                     image: image,
                     releaseID: clientSurfaceID))
         }
-        importedSurfaceImages[clientSurfaceID] = nil
     }
 
     package func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64) {
-        pendingClientAcquireSemaphores[clientSurfaceID] = nil
         retireClientImage(forClientSurface: clientSurfaceID, at: submissionSerial)
         #if os(Linux)
         clientTransfers?.release(clientSurface: clientSurfaceID, at: submissionSerial)
         #endif
     }
 
+    /// A direct frame may still admit copies. Only its replacement or
+    /// removal can make that import eligible, so it needs no idle polling.
+    package var hasRetiringClientImages: Bool {
+        retiredSurfaceImages.contains { $0.image.source == nil }
+    }
+
     package func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64] {
-        // A noncopyable element cannot be filtered in place, so drain from the back
-        // — consuming a completed entry runs `VkOwned.deinit` and destroys the image
-        // exactly once — then restore the original ascending-serial order for the
-        // entries that carry forward. The caller fires release notifications after
-        // the drain, in that same ascending order, so a callback can no longer
-        // re-enter this list while it is being partitioned.
-        var carried = UniqueArray<RetiredSurfaceImage>()
-        carried.reserveCapacity(retiredSurfaceImages.count)
-        var releasedIDs: [UInt64] = []
-        while !retiredSurfaceImages.isEmpty {
-            let retired = retiredSurfaceImages.removeLast()
-            if ClientResourceRetirement(
-                submissionSerial: retired.serial
-            ).isComplete(completedSubmissionSerial: completedSerial) {
-                releasedIDs.append(retired.releaseID)
-                _ = consume retired
-            } else {
-                carried.append(retired)
-            }
+        // Release outside the mutation. Dropping the attachment can
+        // synchronously return storage to a client.
+        var completed: [RetiredSurfaceImage] = []
+        retiredSurfaceImages.removeAll { retired in
+            guard retired.image.source == nil,
+                ClientResourceRetirement(
+                    submissionSerial: max(retired.serial, retired.image.lastCopy)
+                )
+                .isComplete(completedSubmissionSerial: completedSerial)
+            else { return false }
+            completed.append(retired)
+            return true
         }
-        while !carried.isEmpty {
-            retiredSurfaceImages.append(carried.removeLast())
-        }
+        let releasedIDs = completed.map(\.releaseID)
         retiredClientAcquireSemaphores.removeAll {
             ClientResourceRetirement(
                 submissionSerial: $0.serial
@@ -567,16 +590,14 @@ import Android
         #if os(Linux)
         clientTransfers?.release(completedThrough: completedSerial)
         #endif
-        return releasedIDs.reversed()
+        return releasedIDs
     }
 
     package func releaseAllClientResources() -> [UInt64] {
         #if os(Linux)
         clientTransfers?.releaseAll()
         #endif
-        pendingClientAcquireSemaphores.removeAll()
         retiredClientAcquireSemaphores.removeAll()
-        for box in importedSurfaceImages.values { box.release() }
         importedSurfaceImages.removeAll()
         var releasedIDs: [UInt64] = []
         for index in retiredSurfaceImages.indices {

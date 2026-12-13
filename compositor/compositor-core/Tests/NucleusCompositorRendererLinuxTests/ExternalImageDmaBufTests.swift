@@ -257,6 +257,105 @@ private final class ReleaseLog {
         images.invalidate()
     }
 
+    /// Replace the surface before the first GPU read of its direct frame.
+    /// Both the image and its acquire belong to the older attachment.
+    @Test func gpuDRM_lateCopyPinsTheAcceptedAttachment() throws {
+        let node = try NodeCore(applicationName: "ScanoutCopyTests")
+        let core = node.core
+        let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
+        let modifiers = node.renderableAdvertisedModifiers(images)
+        let presenter = DmaBufTestPresenter()
+        let surface: UInt64 = 17
+        presenter.scannedOut = surface
+        core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 64,
+            logicalHeight: 64, pixelWidth: 64, pixelHeight: 64, fractionalScale: 1)
+        let log = ReleaseLog()
+        var producers: [(ScanoutBuffer, DrmRenderSync)] = []
+        defer {
+            core.waitForGpuIdle()
+            core.shutdownRenderResources()
+            withExtendedLifetime((node, producers)) {}
+        }
+        func attach(_ name: String, red: Bool) throws {
+            let buffer = try requireValue(
+                ScanoutBuffer.allocate(
+                    gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                    modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                    keepDmaBufFdForKms: true), "could not allocate a client buffer")
+            var color = nucleus.skia.Color()
+            color.r = red ? 1 : 0
+            color.b = red ? 0 : 1
+            color.a = 1
+            let ready = try paint(buffer, width: 64, height: 64, color: color, core: core)
+            producers.append((buffer, ready))
+            try requireTrue(
+                core.registerSurfaceTexture(
+                    clientSurfaceID: surface, fd: buffer.keptDmaBufFd, width: 64, height: 64,
+                    drmFormat: buffer.drmFormat, modifier: buffer.modifier,
+                    planes: buffer.planes.map {
+                        DmaBufPlane(offset: UInt64($0.offset), rowPitch: UInt64($0.stride))
+                    },
+                    contentGeneration: core.freshContentGeneration(),
+                    acquireFenceFd: dup(ready.syncFd),
+                    retaining: ClientAttachment(retired: log.handler(name))), "client import failed"
+            )
+        }
+        try attach("shown", red: true)
+        try requireTrue(core.renderReady(backend: presenter), "direct frame was refused")
+        #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
+        try attach("successor", red: false)
+        core.releaseRetiredGpuResources()
+        #expect(log.released.isEmpty)
+        #expect(!core.gpu.hasRetiringClientImages)
+        let request = FrameCopyRequest<VulkanFrameTarget>(
+            outputID: 1, width: 16, height: 16, destination: .pixels)
+        var pixels: [UInt8]?
+        var events: [String] = []
+        _ = try requireValue(
+            core.copyShownFrame(request) { event in
+                events.append(Self.name(event))
+                if case .copied(let result) = event { pixels = result?.bytes() }
+            }, "could not request a copy")
+        try waitForCopy(core: core) { pixels != nil || events.last == "failed" }
+        let bytes = try requireValue(pixels, "the direct frame has no pixels")
+        #expect(events == ["unchanged", "copied"])
+        #expect(Array(bytes.prefix(4)) == [0, 0, 255, 255])
+        #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
+        core.releaseRetiredGpuResources()
+        #expect(log.released.isEmpty)
+
+        let beforeCopy = core.lastSubmittedSerial
+        let canceled = try requireValue(
+            core.copyShownFrame(request) {
+                events.append(Self.name($0))
+            }, "could not request a second copy")
+        core.cancelFrameCopy(canceled)
+        core.detachOutputGeometry(outputID: 1)
+        core.releaseRetiredGpuResources(completedSubmissionSerial: beforeCopy)
+        #expect(core.gpu.hasRetiringClientImages)
+        #expect(log.released.isEmpty)
+        try waitForCopy(core: core) { !core.hasPendingCaptureWork }
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        #expect(events == ["unchanged", "copied", "unchanged"])
+        #expect(log.released == ["shown"])
+        var successor: RenderCorePixelCapture?
+        _ = try requireValue(
+            core.beginReadSurfaceTextureBGRA(clientSurfaceID: surface) {
+                successor = $0
+            }, "could not read successor")
+        #expect(!core.gpu.hasPendingAcquire(forClientSurface: surface))
+        core.releaseSurfaceTexture(clientSurfaceID: surface)
+        try waitForCopy(core: core) { !core.hasPendingCaptureWork }
+        let read = try requireValue(successor, "missing successor pixels")
+        #expect(Array(read.pixels.prefix(4)) == [255, 0, 0, 255])
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        #expect(log.released == ["shown", "successor"])
+        #expect(!core.gpu.hasRetiringClientImages)
+    }
+
     /// A frame copy costs the frame that takes it no more than one refresh
     /// of main-thread time at 4K, holds that frame's pixels, and, when the
     /// output scans a client buffer out directly, holds that buffer.
@@ -790,11 +889,11 @@ extension DmaBufImageFrame {
 private final class DmaBufTestPresenter: PresentationBackend {
     typealias GPU = VulkanRenderGPU
 
-    private let target: VulkanFrameTarget
+    private let target: VulkanFrameTarget?
     /// The client surface the output scans out directly; nil composites.
     var scannedOut: UInt64?
 
-    init(target: VulkanFrameTarget) { self.target = target }
+    init(target: VulkanFrameTarget? = nil) { self.target = target }
 
     func tryDirectScanout(_ outputID: UInt64) -> UInt64? { outputID == 1 ? scannedOut : nil }
 

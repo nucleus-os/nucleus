@@ -468,9 +468,8 @@ extension ZwpLinuxBufferParams: ZwpLinuxBufferParamsV1Requests {
 final class DmabufBuffer {
     let resource: WaylandResourceHandle<WlBufferServer>
     let attrs: DmabufAttrs
-    /// The release point of the buffer's last explicitly synchronized commit.
-    /// A client may commit the buffer again only once it has signaled.
-    var lastRelease: RenderSyncPoint?
+    /// Diagnose reuse while an earlier synchronized attachment still has readers.
+    weak var lastUse: SurfaceBufferUse?
     init(resource: WaylandResourceHandle<WlBufferServer>, attrs: DmabufAttrs) {
         self.resource = resource
         self.attrs = attrs

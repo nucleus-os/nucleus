@@ -447,8 +447,6 @@ extension DRMScanoutPresenter {
                 presentationSubmissionID
             binding.pendingRenderSync = sync
             sync.closeSyncFd()
-            scanoutSurfaces.submitComposite(
-                output: outputID)
             cursorPresentDirty.remove(outputID)
             forcedPresentOutputIDs.remove(outputID)
             onOutputSubmitted?(
@@ -476,8 +474,7 @@ extension DRMScanoutPresenter {
             binding.drm.lifecycleState.admitsScanoutCommit,
             case .eligible(let clientSurfaceID, let planeColor)? =
                 evaluateScanout(outputID),
-            clientSurfaceID != 0,
-            renderer.hasExplicitRelease(clientSurfaceID)
+            clientSurfaceID != 0
         else { return nil }
         let framebufferID = clientScanoutFramebuffer(
             clientSurfaceID: clientSurfaceID,
@@ -488,19 +485,12 @@ extension DRMScanoutPresenter {
         else { return nil }
 
         let vrr = binding.drm.requestedVrr(clientFillsOutput: true)
-        let acquireFenceFD =
-            clientBuffer.takeAcquireFenceFd()
-        defer {
-            if acquireFenceFD >= 0 {
-                close(acquireFenceFD)
-            }
-        }
         let result = binding.drm.commitScanout(
             retaining: clientBuffer,
             fbId: framebufferID,
             requestedVrr: vrr,
             modeset: false,
-            inFenceFd: acquireFenceFD,
+            inFenceFd: clientBuffer.acquireFenceFd,
             cursor: cursorCommitState(for: binding),
             writeback: writebackRequest(outputID),
             planeColor: planeColor)
@@ -518,9 +508,6 @@ extension DRMScanoutPresenter {
             presentationSubmissionID
         binding.pendingRenderSync = nil
         renderer.noteScannedOutDirectly(clientSurfaceID)
-        scanoutSurfaces.submitScanout(
-            output: outputID,
-            clientSurfaceID: clientSurfaceID)
         cursorPresentDirty.remove(outputID)
         forcedPresentOutputIDs.remove(outputID)
         onOutputSubmitted?(

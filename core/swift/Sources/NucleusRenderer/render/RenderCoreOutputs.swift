@@ -235,7 +235,7 @@ extension RenderCore {
         outputsNeedingInitialFrame.remove(outputID)
         outputPresentationLedger.detach(outputID)
         frameDriver?.dropAccumulator(output: outputID)
-        scannedOutSurfaces[outputID] = nil
+        directFrames[outputID] = nil
         shownFrameCounts[outputID] = nil
         failFrameCopies(outputID: outputID)
     }

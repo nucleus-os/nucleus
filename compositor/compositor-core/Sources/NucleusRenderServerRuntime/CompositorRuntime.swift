@@ -510,7 +510,7 @@ final class CompositorRuntime {
             if let renderService =
                 desktop.server.renderService
             {
-                renderService.pollCaptureWork()
+                renderService.pollGpuWork()
                 if renderService.captureWorkStalled {
                     logRuntime(
                         "capture: GPU completion made no progress; shutting down renderer safely")
@@ -583,13 +583,11 @@ final class CompositorRuntime {
         if let clipboardDeadline = desktop.wayland.xwaylandClipboardDeadlineNs {
             earliest = min(earliest, clipboardDeadline)
         }
-        if let captureDelay =
-            desktop.server.renderService?.capturePollDelay
-        {
-            let capturePoll = now.addingReportingOverflow(captureDelay)
+        if let gpuDelay = desktop.server.renderService?.gpuWorkPollDelay {
+            let gpuPoll = now.addingReportingOverflow(gpuDelay)
             earliest = min(
                 earliest,
-                capturePoll.overflow ? UInt64.max : capturePoll.partialValue)
+                gpuPoll.overflow ? UInt64.max : gpuPoll.partialValue)
         }
         if let tick = desktop.nextTickNs() {
             earliest = min(earliest, tick)

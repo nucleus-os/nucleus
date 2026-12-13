@@ -104,7 +104,6 @@ extension DRMScanoutPresenter {
                 throw .priorFlipPending
             }
         }
-        scanoutSurfaces.removeOutput(outputId)
         let cursorPlane = DrmCursorPlane.create(
             gbm: gbm,
             planeId: cursorPlaneId,
@@ -549,7 +548,6 @@ extension DRMScanoutPresenter {
         writebackRequests.removeValue(forKey: outputID)?.abandon()
         writebacksAwaitingFlip.removeValue(forKey: outputID)?.abandon()
         writebacksBeingWritten.removeValue(forKey: outputID)?.abandon()
-        scanoutSurfaces.removeOutput(outputID)
         core.detachOutputGeometry(outputID: outputID)
     }
 

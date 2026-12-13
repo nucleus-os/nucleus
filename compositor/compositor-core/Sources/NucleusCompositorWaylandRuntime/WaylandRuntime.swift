@@ -393,12 +393,6 @@ package final class WaylandRuntime {
         host.runtime.frameCopies.cursorMoved(on: outputID)
     }
 
-    /// A renderer-imported client generation is no longer referenced by Vulkan or
-    /// KMS. Complete the corresponding wl_buffer and wl_surface.get_release events.
-    package func noteSurfaceBufferRetired(_ clientSurfaceID: UInt32) {
-        host.runtime.compositor.retireBuffer(clientSurfaceID: clientSurfaceID)
-    }
-
     // MARK: - Session lock (the security gate)
 
     package var sessionLockGeneration: UInt64? { host.model.sessionLockGate.activeGeneration }

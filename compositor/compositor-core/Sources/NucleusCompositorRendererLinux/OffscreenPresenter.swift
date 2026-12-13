@@ -204,13 +204,11 @@ extension OffscreenPresenter: RendererPresenter {
         if targets[outputID] != nil { forced.insert(outputID) }
     }
 
-    package func clientBufferImported(_ buffer: ImportedClientBuffer, acquireFenceFD: Int32) {
+    package func clientBufferImported(
+        _ buffer: ImportedClientBuffer, attachment: ClientAttachment, acquireFenceFD: Int32
+    ) {
         if acquireFenceFD >= 0 { close(acquireFenceFD) }
     }
-
-    package func takeOverRelease(
-        of clientSurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
-    ) -> Bool { false }
 
     package func clientBufferReleased(_ clientSurfaceID: UInt64) {}
 }

@@ -110,9 +110,6 @@ extension CompositorRuntime {
         }
         performanceLease = GPUPerformanceLease(
             renderNode: String(drmDevice.renderPath.split(separator: "/").last ?? ""))
-        desktop.backend.installSurfaceRetirement { [weak wayland] in
-            wayland?.noteSurfaceBufferRetired($0)
-        }
         // XDG_RUNTIME_DIR (set by the isolated session) is required for the router's
         // wl_display_add_socket_auto.
         let hasRuntimeDirectory = unsafe getenv("XDG_RUNTIME_DIR") != nil

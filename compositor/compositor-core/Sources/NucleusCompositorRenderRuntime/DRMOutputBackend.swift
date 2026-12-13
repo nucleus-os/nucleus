@@ -421,12 +421,6 @@ package final class DRMOutputBackend: OutputBackend {
         }
     }
 
-    package func installSurfaceRetirement(
-        _ retired: @escaping @MainActor (UInt32) -> Void
-    ) {
-        presenter?.renderer.onSurfaceBufferRetired = { retired(UInt32(truncatingIfNeeded: $0)) }
-    }
-
     /// Set the session-lock composition, per output: the raw context ids of the
     /// mapped ext-session-lock surfaces to composite over the opaque ground while
     /// locked. nil = unlocked. The render core restricts each output's scanout to

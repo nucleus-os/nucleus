@@ -65,7 +65,8 @@ On attachment [CompositorRenderer](../../../compositor/compositor-core/Sources/N
 registers the image with Vulkan before the display decision. On the same
 device [clientBufferImported](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererClientBuffers.swift)
 also retains a new scanout reference when the format has an opaque
-equivalent. This duplicates descriptors even for windowed content.
+equivalent and the attachment provides explicit synchronization.
+This duplicates descriptors even for windowed content.
 
 - `ClientScanoutBuffer` retains one duplicate per distinct source fd and
   the explicit layout. `framebufferId()` imports GEM handles and creates
@@ -93,39 +94,30 @@ brings the test and commit together.
 
 ### Buffer lifetime and deferred release
 
-`ScanoutSurfaceTracker` is the authority on which surface each output is scanning. It keeps a
-**front + pending** map per output:
+One [protocol use](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceBufferUse.swift)
+owns the release point and callbacks for one attachment. The renderer
+receives its finish operation on import. A [ClientAttachment](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/CompositorRenderer.swift)
+shares that operation between the imported image and the plane reference.
+The last reader releases it once. A stable surface ID can have several
+generations in use and they may finish in either order.
 
-- `submitScanout(output:clientSurfaceID:)` sets the pending surface at flip submit.
-- `flipCompleted(output:)` rotates pending → front at flip completion.
-- `submitComposite(output:)` clears the pending client while the front
-  client stays latched until the replacing flip completes.
-- `isScannedOut(clientSurfaceID)` is `front || pending` across all outputs — true while a buffer is
-  latched on, or in flight to, any plane.
-
-This split keeps a scanned client alive through the transition to
-composition. It identifies surfaces. Several attachments of one surface
-can have different readers outstanding at the same time.
-
-- **Buffer replace** (`registerSurfaceDmabuf`): if the surface is scanned out and has a pending
-  release syncobj, the old `ClientScanoutBuffer.onDestroy` takes over firing that release — so it
-  fires when the *replacing* flip drops the retained buffer, never while the kernel still scans it.
-  Otherwise the renderer tracks the release through retirement of the
-  previous imported image.
-- **Surface teardown** (`releaseSurfaceTexture`): same deferral — a still-latched buffer's release
-  rides its `onDestroy`; nothing else will re-trigger it since no more commits arrive.
-- The retained `ClientScanoutBuffer` is never destroyed on a map replacement: dropping the map
-  reference leaves it alive (ARC) while a flip holds it, and its `deinit` tears down fb → GEM handles
-  → fds (and fires any deferred release) only once the flip drops it.
-
-An independent copy retains its imported Vulkan image through GPU
-retirement. That retention alone cannot delay a release point transferred
-to the scanout reference. Check whether the replacing flip can permit
-client reuse while a copy or another output is still reading.
-
-A **per-binding generation** id guards flip completions: a hot re-enumerate replaces an output's
-binding under the same output id, and a stale page-flip completion for the old binding is rejected
-rather than misrouted.
+- Each `DrmOutput` holds its pending primary buffer at acceptance and
+  advances the front on the matching flip. A replacing flip or confirmed
+  disablement ends the previous display use. Several outputs can retain
+  the same buffer. The binding generation rejects stale flips.
+- Each KMS commit borrows the same duplicated acquire descriptor.
+  Vulkan keeps an independent wait until its first read, including after
+  a rejected promotion or successful scanout.
+- The [accepted direct frame](../../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameCopies.swift)
+  keeps the exact Graphite image and its Vulkan allocation available to
+  later copies. Replacement or detach closes admission. Each submitted
+  copy extends that allocation's last GPU serial, including a copy whose
+  consumer cancels delivery.
+- The reactor polls eligible GPU retirements even when no more frames
+  arrive. The protocol owner signals the explicit point and completes
+  attachment callbacks. It groups `wl_buffer.release` across all uses
+  of the same live buffer. Destroying a surface cannot end a plane or
+  GPU read early.
 
 ### Composed replacements
 
@@ -193,8 +185,8 @@ they don't dedup against each other.
 ## What is tested vs. hardware-only
 
 Headless unit tests cover the pure logic: `evaluateDirectScanout`/`scanoutBlockReason` and the
-candidate→eligibility mapping (`ScanoutCandidateTests`), the `ScanoutSurfaceTracker` front/pending
-rotation (`ScanoutSurfaceTrackerTests`), the `ClientScanoutBuffer`/`GemHandleTable` fd bookkeeping
+candidate→eligibility mapping (`ScanoutCandidateTests`), front and pending
+ownership across outputs (`DrmOutputTests`), attachment lifetime and fd bookkeeping
 (`DrmClientScanoutTests`), cursor geometry/packing, the cursor SHM repack (`CursorShmRepackTests`),
 and `set_cursor` authorization (`CursorRequestSerialTests`).
 

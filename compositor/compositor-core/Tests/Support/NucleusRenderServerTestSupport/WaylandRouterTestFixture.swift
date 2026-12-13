@@ -41,10 +41,6 @@ package final class WaylandRouterTestFixture {
             guard
                 desktop.backend.bringUp(renderNode: renderNode, resourceHost: desktop.resourceHost)
             else { return nil }
-            let wayland = desktop.wayland
-            desktop.backend.installSurfaceRetirement { [weak wayland] in
-                wayland?.noteSurfaceBufferRetired($0)
-            }
         }
         for output in outputs { desktop.backend.connect(output) }
         // Input routes without a seat: a test feeds events as devices do.

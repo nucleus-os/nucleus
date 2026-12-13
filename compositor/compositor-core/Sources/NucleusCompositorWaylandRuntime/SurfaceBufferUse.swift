@@ -1,3 +1,4 @@
+internal import NucleusCompositorServer
 import WaylandServer
 import WaylandServerDispatch
 
@@ -29,10 +30,10 @@ final class SurfaceBufferUses {
 
     func begin(
         _ buffer: WaylandResourceReference<WlBufferServer>,
-        callbacks: [WaylandResourceReference<WlCallbackServer>]
+        callbacks: [WaylandResourceReference<WlCallbackServer>], releasePoint: RenderSyncPoint?
     ) -> SurfaceBufferUse {
         guard let client = buffer.clientID, let object = buffer.objectID else {
-            return SurfaceBufferUse(callbacks: callbacks, release: {})
+            return SurfaceBufferUse(callbacks: callbacks, releasePoint: releasePoint, release: {})
         }
         let key = Key(client: client, object: object)
         let group: Group
@@ -43,7 +44,7 @@ final class SurfaceBufferUses {
             groups[key] = group
         }
         group.count += 1
-        return SurfaceBufferUse(callbacks: callbacks) { [weak self] in
+        return SurfaceBufferUse(callbacks: callbacks, releasePoint: releasePoint) { [weak self] in
             group.count -= 1
             guard group.count == 0 else { return }
             // A deleted object may already have a successor at the same ID.
@@ -59,11 +60,15 @@ final class SurfaceBufferUse {
     private(set) var read: WaylandShmRead?
     private var callbacks: [WaylandResourceReference<WlCallbackServer>]
     private var release: (() -> Void)?
+    let releasePoint: RenderSyncPoint?
+    var isReleased: Bool { release == nil }
 
     fileprivate init(
-        callbacks: [WaylandResourceReference<WlCallbackServer>], release: @escaping () -> Void
+        callbacks: [WaylandResourceReference<WlCallbackServer>], releasePoint: RenderSyncPoint?,
+        release: @escaping () -> Void
     ) {
         self.callbacks = callbacks
+        self.releasePoint = releasePoint
         self.release = release
     }
 
@@ -89,6 +94,7 @@ final class SurfaceBufferUse {
     private func releaseClient() {
         guard let release else { return }
         self.release = nil
+        if let releasePoint { releasePoint.timeline.signal(point: releasePoint.point) }
         release()
         for callback in callbacks where callback.isLive {
             callback.handle.sendDone(callback_data: 0)

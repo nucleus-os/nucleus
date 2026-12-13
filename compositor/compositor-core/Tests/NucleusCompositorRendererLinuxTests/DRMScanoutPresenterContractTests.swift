@@ -6,11 +6,10 @@ import Testing
 private struct DRMScanoutContractAdapter:
     PresentationBackendContractState
 {
-    private let outputID: UInt64 = 1
-    private let surfaceID: UInt64 = 42
-    private var tracker = ScanoutSurfaceTracker()
-    private var acquired = false
-    private var framePending = false
+    private final class Buffer {}
+    private let output = DrmOutputTests.makeOutput()
+    private weak var tracked: Buffer?
+    private var acquired: Buffer?
     private var paused = false
     private var removed = false
 
@@ -19,33 +18,30 @@ private struct DRMScanoutContractAdapter:
     }
 
     var acceptsFrame: Bool {
-        exposesOutput && !acquired && !framePending
+        exposesOutput && acquired == nil && output.lifecycleState.admitsScanoutCommit
     }
 
     var resourceIsReusable: Bool {
-        !acquired && !tracker.isScannedOut(surfaceID)
+        tracked == nil
     }
 
     mutating func acquire() {
-        acquired = true
+        acquired = Buffer()
+        tracked = acquired
     }
 
     mutating func submit() {
-        framePending = true
-        tracker.submitScanout(
-            output: outputID,
-            clientSurfaceID: surfaceID)
+        guard let acquired else { return }
+        output.noteScanoutCommitAccepted(retaining: acquired)
+        self.acquired = nil
     }
 
     mutating func completePresentation() {
-        tracker.flipCompleted(output: outputID)
-        framePending = false
-        acquired = false
+        _ = output.notePageFlipComplete()
     }
 
     mutating func replacePresentedResource() {
-        framePending = true
-        tracker.submitComposite(output: outputID)
+        output.noteScanoutCommitAccepted(retaining: Buffer())
     }
 
     mutating func pause() {
@@ -60,8 +56,7 @@ private struct DRMScanoutContractAdapter:
     mutating func removeOutput() {
         removed = true
         paused = true
-        framePending = false
-        tracker.removeOutput(outputID)
+        if output.beginRetirement() { output.noteScanoutDisabled() }
     }
 }
 
