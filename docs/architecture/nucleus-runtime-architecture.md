@@ -482,13 +482,17 @@ mechanism, and never holds them high otherwise.
   service's unit clears every floor it recorded when the service stops. Once
   started, the service stays resident so a lease raises the clocks within
   about 70 ms.
-- **The compositor holds its lease for input.** It takes the lease on the
-  first input event after quiet, which for a key chord is the modifier's
-  press, ahead of the key that starts the motion, and releases it once input
-  has been quiet for 5 s. Clients' own redraws take none: a driver raises
-  its clocks for sustained work by itself. A machine without the service,
-  or a GPU the service refuses, stops the compositor asking for the
-  session.
+- **The compositor holds its lease for input and for sustained
+  composition.** It takes the lease on the first input event after quiet,
+  which for a key chord is the modifier's press, ahead of the key that
+  starts the motion. It also takes it once four frames in a row are
+  composed within eight refreshes, as a client that redraws continuously
+  causes: the driver does not raise its clocks for a few milliseconds of
+  work per refresh, and those frames otherwise miss their refresh for as
+  long as they last. It releases the lease once both have been quiet for
+  5 s. Occasional redraws, such as a blinking cursor, and client buffers
+  scanned out directly take none. A machine without the service, or a GPU
+  the service refuses, stops the compositor asking for the session.
 - **The service is trusted computing base.** It and every library it loads
   live in a root-owned directory that its unit puts ahead of the loader's
   search path, with home directories and the network hidden from it. It

@@ -1409,8 +1409,9 @@ GPU time in 7 of 8 loops against 0.64 ms in all 8 without it, and a
 0.65 ms. On the RTX 4090 light Graphite frames took 0.59 to 0.63 ms
 under the lease against 0.29 to 0.31 ms at the driver's best. The
 lease's lock holds the range from the floor to the maximum; the driver
-then stays at the floor for this load. Reopen the floor when a
-sustained client holds the lease.
+then stays at the floor for this load. Sustained composition now holds
+the lease, so the floor is open: raise it if sustained frames under the
+lease run slower than the driver's best in a way that shows.
 
 About 5.6 ms of every frame on the RTX 4070 Ti, and the larger part of
 the slow regime on the RTX 4090, is the copy to the virtual display
@@ -1504,6 +1505,18 @@ each on the RTX 4090.
 Without input the RTX 4090 idles in its [slow state](#a-shared-texture-beside-graphite)
 on both paths: frames reached 35 ms from start to rendered at the 90th
 percentile on `main` and 18 to 34 ms through the shared texture.
+
+The state is the display's own too. On the machine's display at 120 Hz,
+driven directly, the client committing 3840×2160 images with no input
+took 10.2 ms of GPU time a frame and 270 of 500 frames missed their
+refresh; after a key each time it took 1.9 ms and none missed.
+Sustained composition therefore holds the
+[performance lease](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+as input does. With it, the no-input commits on the virtual display
+fell from 16.2 to 4.1 ms from start to rendered for complete images and
+from 9.0 to 2.3 ms for changed rows, and misses from 197 and 216 of 500
+to 0 and 2, the same as after a key. Power under a sustained client is
+not measured.
 
 Capture was slower by what the lead shortened, because a capture's
 frame started at the frame clock's deadline, which moved later. A frame

@@ -246,8 +246,8 @@ device. Keep virtual KMS evidence separate from physical savings.
 ## Phase 6 — Raise GPU clocks for work that needs them
 
 After scheduling uses the measured costs of these paths, compare the
-[current input lease](../../architecture/nucleus-runtime-architecture.md#gpu-clocks)
-with demand inferred from authorized interaction, pending GPU work,
+[current lease](../../architecture/nucleus-runtime-architecture.md#gpu-clocks),
+which input and sustained composition hold, with demand inferred from authorized interaction, pending GPU work,
 observed wake latency and remaining deadline margin. Preserve fence
 deadlines. Let the scheduler aggregate demand per device across outputs.
 Keep privileged clock control and lease lifetime with the existing service.

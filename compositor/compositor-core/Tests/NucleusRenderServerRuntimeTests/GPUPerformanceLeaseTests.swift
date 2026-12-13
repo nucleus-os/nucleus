@@ -93,6 +93,39 @@ private final class Service {
         close(renewed)
     }
 
+    /// Frames at every refresh hold the lease; a redraw now and then, such
+    /// as a blinking cursor, takes none.
+    @Test func sustainedCompositionHoldsTheLeaseAndOccasionalFramesDoNot() throws {
+        let service = try Service()
+        let lease = GPUPerformanceLease(
+            renderNode: "renderD128", socketPath: service.path, holdNs: 5 * Self.second)
+        let refresh: UInt64 = 8_333_333
+
+        // Two frames a second.
+        for frame in 0..<8 as Range<UInt64> {
+            lease.noteComposition(nowNs: Self.second + frame * Self.second / 2, refreshNs: refresh)
+        }
+        #expect(!lease.isHeld)
+        #expect(service.accept() < 0)
+
+        // A frame at every refresh: sustained from the fourth.
+        let start = 10 * Self.second
+        for frame in 0..<3 as Range<UInt64> {
+            lease.noteComposition(nowNs: start + frame * refresh, refreshNs: refresh)
+        }
+        #expect(!lease.isHeld)
+        lease.noteComposition(nowNs: start + 3 * refresh, refreshNs: refresh)
+        let connection = service.accept()
+        try #require(connection >= 0)
+        defer { close(connection) }
+        service.answer(connection, granted: true)
+        #expect(lease.releaseDeadlineNs == start + 3 * refresh + 5 * Self.second)
+
+        // It lapses the hold time after the frames stop.
+        lease.update(nowNs: start + 3 * refresh + 5 * Self.second)
+        #expect(!lease.isHeld)
+    }
+
     @Test func aRefusedLeaseIsNotAskedForAgain() throws {
         let service = try Service()
         let lease = GPUPerformanceLease(

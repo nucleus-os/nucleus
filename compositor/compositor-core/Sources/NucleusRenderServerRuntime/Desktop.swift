@@ -31,6 +31,9 @@ package final class Desktop<Backend: OutputBackend> {
     package let observation: DesktopObservation
     /// Called after each presentation an output reports.
     package var onPresentation: (() -> Void)?
+    /// Called for each frame the GPU composed, with its output's refresh
+    /// period. A client buffer scanned out directly composes nothing.
+    package var onComposition: ((_ refreshNs: UInt64) -> Void)?
     /// Log each due output's redraw reasons and whether it submitted.
     package var traceFrameDemand = false
     /// Work waiting for each output's next composition to end.
@@ -218,6 +221,7 @@ extension Desktop: OutputPresentationSink {
         _ = display.clock.submitted(
             nowNs: backend.time.nowNs, compiledPipelines: submission.compiledPipelines)
         frameDemand.didSubmit(display)
+        if !submission.directScanout { onComposition?(display.clock.refreshNs) }
         observation.noteSubmitted(
             outputID: submission.outputID, submissionID: submission.submissionID,
             directScanout: submission.directScanout,

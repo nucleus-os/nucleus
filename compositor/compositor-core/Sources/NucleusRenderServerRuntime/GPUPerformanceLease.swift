@@ -1,11 +1,17 @@
-// A lease on the GPU performance service, held while someone uses the
-// desktop. A GPU idles at clocks too low to compose the first frames of
-// motion in time, and some drivers raise them only through a privileged
+// A lease on the GPU performance service, held while the desktop has work
+// the GPU must finish within a refresh. A GPU idles at clocks too low to
+// compose in time, and some drivers raise them only through a privileged
 // control, so the compositor asks the service to hold a floor under them
-// from the first input after a quiet stretch, which precedes every motion it
-// animates, until input has been quiet for the hold time. Clients' own
-// redraws, such as a blinking cursor, do not hold it: the driver raises its
-// clocks for sustained work by itself.
+// for two kinds of demand, until both have been quiet for the hold time:
+//
+// - Input: from the first event after a quiet stretch, which precedes every
+//   motion the compositor animates.
+// - Sustained composition: frames composed at least every other refresh,
+//   as a client that redraws continuously causes. The driver does not raise
+//   its clocks for a few milliseconds of work per refresh, so those frames
+//   otherwise miss their refresh for as long as they last.
+//
+// Occasional redraws, such as a blinking cursor, hold nothing.
 //
 // The lease is the connection: closing it, or the compositor dying,
 // releases it. A machine without the service, or a GPU the service refuses,
@@ -16,14 +22,20 @@ import Glibc
 package final class GPUPerformanceLease {
     /// Where the service listens.
     package static let servicePath = "/run/nucleus/gpu-performance.sock"
-    /// How long the lease outlasts the last input.
+    /// How long the lease outlasts the last demand.
     package static let holdNs: UInt64 = 5_000_000_000
+    /// Composition is sustained when this many frames in a row fall within
+    /// `sustainedRefreshes` refreshes: at least every other refresh.
+    package static let sustainedFrames = 4
+    package static let sustainedRefreshes: UInt64 = 8
 
     private let renderNode: String
     private let socketPath: String
     private let holdNs: UInt64
     private var connection: Int32 = -1
-    private var lastInputNs: UInt64 = 0
+    private var lastDemandNs: UInt64 = 0
+    /// When the last `sustainedFrames` frames were composed, oldest first.
+    private var compositions: [UInt64] = []
     /// Whether the service is there and leases this GPU.
     private var available = true
 
@@ -44,19 +56,35 @@ package final class GPUPerformanceLease {
     /// Whether a lease is open.
     package var isHeld: Bool { connection >= 0 }
 
-    /// When the lease lapses unless more input arrives.
+    /// When the lease lapses unless more demand arrives.
     package var releaseDeadlineNs: UInt64? {
-        connection >= 0 ? lastInputNs &+ holdNs : nil
+        connection >= 0 ? lastDemandNs &+ holdNs : nil
     }
 
     /// Input arrived: hold the lease from now for the hold time.
     package func noteInput(nowNs: UInt64) {
-        lastInputNs = nowNs
+        hold(nowNs: nowNs)
+    }
+
+    /// A frame was composed on an output that refreshes every `refreshNs`.
+    /// Once composition is sustained, each frame holds the lease from now
+    /// for the hold time.
+    package func noteComposition(nowNs: UInt64, refreshNs: UInt64) {
+        if compositions.count == Self.sustainedFrames { compositions.removeFirst() }
+        compositions.append(nowNs)
+        guard compositions.count == Self.sustainedFrames,
+            nowNs &- compositions[0] <= Self.sustainedRefreshes &* refreshNs
+        else { return }
+        hold(nowNs: nowNs)
+    }
+
+    private func hold(nowNs: UInt64) {
+        lastDemandNs = nowNs
         if connection < 0, available { open() }
     }
 
-    /// Read the service's answer, and release the lease once input has been
-    /// quiet for the hold time.
+    /// Read the service's answer, and release the lease once demand has
+    /// been quiet for the hold time.
     package func update(nowNs: UInt64) {
         guard connection >= 0 else { return }
         var answer: UInt8 = 0
@@ -68,11 +96,11 @@ package final class GPUPerformanceLease {
             return
         }
         if count == 0 {
-            // The service ended; the next input asks again.
+            // The service ended; the next demand asks again.
             release()
             return
         }
-        if nowNs >= lastInputNs &+ holdNs { release() }
+        if nowNs >= lastDemandNs &+ holdNs { release() }
     }
 
     private func open() {

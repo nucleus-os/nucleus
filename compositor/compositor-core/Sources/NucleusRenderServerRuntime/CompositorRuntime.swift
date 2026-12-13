@@ -69,7 +69,8 @@ final class CompositorRuntime {
     /// When night light is next evaluated, on the monotonic clock; nil until a
     /// renderer exists to apply it.
     var nightLightDeadlineNs: UInt64? = 0
-    /// The GPU performance lease input holds, once the renderer is up.
+    /// The GPU performance lease input and sustained composition hold, once
+    /// the renderer is up.
     var performanceLease: GPUPerformanceLease?
     var configurationEpoch: ConfigurationServiceEpoch
     var configurationGeneration: ConfigurationGeneration
@@ -155,6 +156,10 @@ final class CompositorRuntime {
             configurationGeneration: configurationGeneration)
         desktop.onPresentation = { [weak self] in
             self?.reportCompositorReadyAfterPresentation()
+        }
+        desktop.onComposition = { [weak self] refreshNs in
+            self?.performanceLease?.noteComposition(
+                nowNs: Self.monotonicNowNs(), refreshNs: refreshNs)
         }
     }
 
