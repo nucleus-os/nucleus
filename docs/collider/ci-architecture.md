@@ -78,8 +78,9 @@ defines the trust and recovery checks for sharing work across revisions.
   unique names, index coverage and opening plan statuses. The pre-push
   hook also checks these on Markdown-only changes.
 - `plan` runs `collider ci jobs`: it derives every key without building and
-  divides the tasks that are not hits among jobs by role and build group, so
-  every task falls in exactly one job and only jobs with work run. An
+  assigns each unresolved task to one job by role and build group.
+  Every job resolves its selected tasks and verifies their prerequisites.
+  Unrelated hits in the same group need no further lookups. An
   empty matrix skips `build`. The `collider` and `hygiene` jobs run
   independently of this decision. Plan against declared toolchains even on a
   runner missing those tools. Pass the key map as gzip JSON encoded in

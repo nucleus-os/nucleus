@@ -52,6 +52,36 @@ func TestDomainBoundaries(t *testing.T) {
 	check(t, base, []Migration{{"NucleusRenderModel", "Vulkan", 4, "old"}}, "obsolete")
 }
 
+func TestProductRejectsIndirectPlatformReach(t *testing.T) {
+	// Each assembly point may select an implementation. Its selection
+	// still has to be valid for every product that ships it.
+	for _, tc := range []struct {
+		name, owner, through, leaf string
+		use                        Use
+	}{
+		{"client", "NucleusCompositor", "NucleusRenderServerRuntime", "WaylandClientDispatch", LinkOnly},
+		{"foreign host", "NucleusDesktop", "Nucleus", "NucleusMacHost", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g, err := NewGraph(Declarations{
+				Products: []Import{Only(tc.owner, Linux)},
+				Modules: []Module{
+					{Name: tc.owner, Imports: Imports(tc.through)},
+					{Name: tc.through, Imports: []Import{{Name: tc.leaf, Use: tc.use}}},
+					{Name: tc.leaf},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := strings.Join([]string{tc.owner, tc.through, tc.leaf}, " -> ")
+			if err := validate(g, nil); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("expected forbidden path %s, got %v", want, err)
+			}
+		})
+	}
+}
+
 func TestReportSeparatesProductsAndTests(t *testing.T) {
 	g, err := NewGraph(Declared())
 	if err != nil {

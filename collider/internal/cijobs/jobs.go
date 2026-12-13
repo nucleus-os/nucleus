@@ -25,9 +25,9 @@ type Job struct {
 	RequestsPerMinute int    `json:"requestsPerMinute"`
 }
 
-// Divide places every task hosted CI runs in exactly one job, and returns the
-// jobs with work: a task that is not a hit, as results, a dry-run plan of
-// those tasks, report it. A portable task, which any host executes, belongs
+// Divide names only work remaining after the full verified plan. Each
+// job resolves the named tasks' dependencies again, without querying
+// unrelated hits from the same group. A portable task belongs
 // to the job of its first need that has a role, and every other job awaits
 // it; one that reads no such task runs in the Linux role's main job, whose
 // runners cost least.
@@ -71,7 +71,6 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 	}
 	jobs := make(map[string]*Job)
 	var order []string
-	working := make(map[string]bool)
 	for _, t := range catalog {
 		if t.Hardware != "" {
 			continue
@@ -80,6 +79,9 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 		runner, ok := Runners[owner.Role]
 		if !ok {
 			return nil, fmt.Errorf("%s: no hosted runner has role %s", t.Name, owner.Role)
+		}
+		if state[t.Name] == plan.StateHit {
+			continue
 		}
 		name := owner.Role
 		if owner.Group != "" {
@@ -94,15 +96,10 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 			order = append(order, name)
 		}
 		job.Tasks = strings.TrimSpace(job.Tasks + " " + t.Name)
-		if state[t.Name] != plan.StateHit {
-			working[name] = true
-		}
 	}
 	var out []Job
 	for _, name := range order {
-		if working[name] {
-			out = append(out, *jobs[name])
-		}
+		out = append(out, *jobs[name])
 	}
 	return out, nil
 }
