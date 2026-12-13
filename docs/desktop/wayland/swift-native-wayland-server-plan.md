@@ -523,9 +523,13 @@ the control. Each worker keeps the allocations its copier fills. With
 six 4K clients that removed mapping migration and nearly all allocation
 and delivered faster than protected migration. [Clipped draws](../../graphics/native-render-qualification.md#migration-and-offscreen-draws)
 passed on both GPUs. Owned staging cannot also hold repair bases. Deliver
-changed rows against the texture's accepted generation. Join the draw and
-[frame target selection](../../graphics/native-render-qualification.md#observed-target-selection)
-on the compositor queue. Preserve early release and immutable snapshots. Keep
+changed rows against the texture's accepted generation. A
+[probe on the compositor queue](../../graphics/native-render-qualification.md#native-frames-on-the-compositor-device)
+transferred complete images and row lists from leased staging and drew
+them in one submission beside Graphite frames. A 4K upload left the main
+actor. Next transfer into a texture Graphite samples and join
+[frame target selection](../../graphics/native-render-qualification.md#observed-target-selection).
+Preserve early release and immutable snapshots. Keep
 [host import](../../graphics/native-render-qualification.md#host-import-and-full-image-decision)
 closed. Production keeps client-keyed slots while Graphite uploads
 complete images.

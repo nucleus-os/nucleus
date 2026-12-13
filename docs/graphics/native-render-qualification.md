@@ -1181,13 +1181,165 @@ image on uncertain history. Reopen the idle bound if resizing or a
 burst of new sizes dominates a real trace. Keep protection for exported
 storage, where it costs nothing measurable.
 
-**Next comparison.** Carry worker-owned staging into
-[native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
-Compare resident and changing textured windows with identical draws and
-capture on the device owner's queue. Transfer a row list into a resident
-texture and compare every output pixel against a complete upload.
-Couple this with the [frame clock measurements](#observed-target-selection).
-Keep Graphite in production until the integrated result passes.
+[Native frames on the compositor device](#native-frames-on-the-compositor-device)
+carries this staging onto the device owner's queue.
+
+#### Native frames on the compositor device
+
+A temporary probe draws one client texture with raw Vulkan commands on
+the compositor's own device and graphics queue. It draws into the
+scanout images the DRM presenter owns and reaches a virtual display
+through the presenter's acquire, display copy, explicit fence and atomic
+commit. The control registers the same image as an SHM surface on a
+layer and renders it through the shipped Graphite path on the same
+output. The scene is one opaque window over a cleared background.
+
+Each native frame is one submission. It holds the transfer from
+staging, when the image changed, and the draw, and it signals the
+semaphore the presenter waits on. A storage thread fills exported
+host-visible staging through its own mapping of the descriptor. Three
+allocations rotate as leases. The device enables no dynamic rendering,
+so the probe uses a render pass and one framebuffer per scanout image.
+Its shaders are assembled SPIR-V.
+
+**Command cost.** Swift and C encode the same stream through the same
+resolved function pointers. Swift writes C structures on the stack and
+calls the function types directly. These are hand-written calls, not
+the generated wrappers the [bindings plan](swift-vulkan-bindings-plan.md)
+adds. A recording sink hashed every argument of both streams and the
+hashes matched for 1, 16 and 256 draws. Collider built the Swift with
+`-O` and the C with `-Os`.
+
+| Target and stream | Commands | Swift | C |
+|---|---:|---:|---:|
+| Counting sink, 1 draw | 16 | 20.8–21.5 ns | 20.0–20.3 ns |
+| Counting sink, 16 draws | 76 | 87.6–96.2 ns | 100.5–102.9 ns |
+| Counting sink, 256 draws | 1,036 | 1.11–1.20 µs | 1.38–1.40 µs |
+| NVIDIA driver, 1 draw | 16 | 1.71–1.82 µs | 1.71–1.81 µs |
+| NVIDIA driver, 16 draws | 76 | 2.41–2.55 µs | 2.38–2.54 µs |
+| NVIDIA driver, 256 draws | 1,036 | 11.8–12.5 µs | 11.3–12.4 µs |
+
+Each frame has a transfer with two barriers, a render pass and four
+commands per draw. The recording sink cost 26 to 35 ns per command in
+both languages, within 2.4%. Swift allocated nothing through the sinks.
+The driver allocated three times per command buffer for both encoders.
+A frame's encoding costs the driver's time, about 12 ns per command.
+
+**Scanout.** Under the validation layer, eighteen captured frames
+alternated the two paths on one 1024×768 output. The display
+controller's writeback matched every pixel of the thirteen native
+frames: a complete 800×600 image, six row lists transferred into the
+resident texture, and moved windows, from both encoders. Each staging
+allocation held only its listed rows over stale content. Graphite's
+five frames matched within one code. Its output differs from an
+eight-bit source by one code in places. The layer reported no errors
+and no warnings. The check passed twice on the RTX 4090 and four times
+on the RTX 4070 Ti.
+
+**Leases.** A staging lease retired when its frame's page flip
+completed. The flip waits on the frame's fence, so it proves the
+transfer ran. No flip preceded its frame's submission fence in any run.
+A timing run retired between 641 and 1,281 leases with at most two
+outstanding, and all three allocations returned idle.
+
+**Costs.** Medians of 150 frames per loop on the RTX 4090, with a
+3840×2160 texture on a 1024×768 output, over two runs of two loops
+each. Main is main-actor time from frame start through the KMS commit.
+Rendered is frame start to the signalled fence of the display copy.
+Fill is the storage thread's copy before the frame starts. The row
+that fills between frames comes from one run.
+
+| Frame | Path | Main | GPU | Rendered | Fill |
+|---|---|---:|---:|---:|---:|
+| Window moves | Graphite | 0.14–0.16 ms | 0.022–0.023 ms | 0.34–0.37 ms | |
+| Window moves | Native | 0.04–0.06 ms | 0.007–0.008 ms | 0.22–0.27 ms | |
+| Complete image | Graphite | 2.02–2.05 ms | 1.44–1.47 ms | 3.59–3.73 ms | |
+| Complete image | Native, fill during transfer | 0.07–0.08 ms | 2.75–2.88 ms | 3.00–3.14 ms | 2.67–2.69 ms |
+| Complete image | Native, fill between frames | 0.07–0.08 ms | 1.47 ms | 1.72 ms | 1.83–1.86 ms |
+| 64 rows | Native | 0.05–0.06 ms | 0.08 ms | 0.32–0.34 ms | 0.10–0.12 ms |
+
+Graphite copies the image on the main actor while recording. The native
+path leaves that copy to the storage thread. The transfer itself costs
+the GPU the same on both paths. Staging is system memory, so a fill
+that overlaps the previous frame's transfer contends with it for memory
+bandwidth and both take longer. Graphite has no row transfer on this
+path. The control excludes the worker copy production makes before
+Graphite's upload.
+
+**Performance regime.** On a 4096×2160 output, light frames ran in two
+regimes several times apart that persisted for seconds. The virtual
+display lists no 3840×2160 mode. Across four runs, loops of light
+native frames finished 5.6 to 7.6 ms after frame start in 47 of 64
+loops and 1.6 to 2.2 ms in the rest. Graphite's light loops finished in
+1.8 to 2.2 ms in 20 of 24 and 9.1 to 9.6 ms in four. Measured GPU time
+for identical commands rose with it, from 0.2 to 1.4 ms. Clock samples
+every 250 ms showed the GPU between 0.3 and 2.8 GHz during these runs
+and did not separate fast loops from slow ones. No loop was
+slow on the 1024×768 output. Loop order was fixed, so these counts
+confound the path with the state the preceding loop left.
+
+Alternating the paths frame by frame removes that confound. Two runs
+of two loops, with the 3840×2160 texture on the 4096×2160 output:
+
+| Frame | Path | Main | GPU | Rendered |
+|---|---|---:|---:|---:|
+| Window moves | Graphite | 0.15–0.17 ms | 0.30–0.63 ms | 1.91–2.25 ms |
+| Window moves | Native | 0.06–0.07 ms | 0.09–0.19 ms | 1.61–1.69 ms |
+| Complete image | Graphite | 2.29–2.32 ms | 1.75–2.03 ms | 5.58–5.71 ms |
+| Complete image | Native | 0.12–0.14 ms | 1.63–1.66 ms | 3.13–3.20 ms |
+
+With an 800×600 texture the second loop of each kind fell in the slow
+regime for both paths in both runs. A moved window rendered in 6.4 ms
+natively against 9.4 to 9.7 ms and a changed image in 6.7 to 6.8 ms
+against 9.7 to 9.9 ms. In the same
+regime the native path costs less on every measure. Alone under a light
+load it sat in the slow regime more often and then finished later than
+Graphite did in the fast one.
+
+Two repetitions on the RTX 4070 Ti agree and showed one regime on the
+4096×2160 output. Frame by frame, a moved window took 0.07 to 0.11 ms
+of main-actor time and 0.19 to 0.40 ms of GPU time natively against
+0.17 to 0.27 ms and 0.65 to 1.31 ms, and rendered in 5.75 to 5.95 ms
+against 6.30 to 6.96 ms. A changed 4K image took 0.12 to 0.17 ms of
+main-actor time against 2.34 to 2.61 ms and rendered in 10.8 ms against
+13.4 to 13.6 ms, with 5.18 and 5.63 ms of GPU time. A 64-row transfer
+rendered in 5.9 ms. On the 1024×768 output this GPU's light frames
+rendered 0.7 to 4.4 ms after frame start on both paths, so those loops
+carry no comparison.
+
+**Prerequisites found.** Graphite accepts no external commands in its
+submission, so a native frame is its own submission on the queue. The
+presenter stamps a frame with Graphite's last submitted serial, and the
+completed serial advances only from Graphite's callbacks. Native
+submissions need serials and completion in that ledger before leases
+and frame resources can retire outside the page flip. The device needs
+dynamic rendering enabled, the bindings need typed commands and the
+renderer needs a shader build, as the
+[bindings plan](swift-vulkan-bindings-plan.md) orders them.
+
+This check covers one opaque window. It omits blending, clips, rounded
+corners, effects, colour conversion, several windows, real display
+timing and input latency. The storage thread stands in for a copier
+process, which [worker-owned staging](#worker-owned-staging) covered.
+
+Local sources, logs, clock samples, analysis scripts and Collider
+inputs are in `.nucleus/wayland-reference/native-1/evidence.tar.gz`
+(SHA-256 `9eb3d21a84e2fcf0dc67b0b8b586ce82a94139a1259ddf6620d5de293125a7ef`).
+
+**Decision.** Swift command encoding adds no measurable cost. Native
+frames present, capture and alternate with Graphite on the production
+device and queue. The measured gain is in uploads: a 4K image leaves
+the main actor and a row list replaces a complete image. Composition of
+one window gains about 0.1 ms of main-actor time. Keep Graphite for
+composition.
+
+**Next comparison.** Transfer natively into a texture Graphite samples.
+Submit the transfer ahead of Graphite's frame on the same queue and
+compare every output pixel for complete images and row lists. Count the
+added submission. Record or hold the GPU performance state in every
+light-load comparison, and alternate the paths. Couple this with the
+[frame clock measurements](#observed-target-selection). Keep Graphite
+in production until the integrated result passes.
 
 ## Adoption record
 

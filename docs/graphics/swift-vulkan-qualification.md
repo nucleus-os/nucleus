@@ -104,3 +104,13 @@ equivalent commands, validation and pixels and no encoding regression
 beyond allowance. Retain build inputs, hardware, raw observations and
 unresolved cases. Use [native render qualification](native-render-qualification.md)
 for the separate decision to adopt a rendering operation.
+
+A [probe on the compositor device](native-render-qualification.md#native-frames-on-the-compositor-device)
+set the direct-call baseline before the generated commands exist.
+Hand-written Swift calls through the resolved function types matched a
+C encoder's arguments and cost 1.1 to 1.3 ns per command through a
+counting sink against 1.3 to 1.4 ns for C built with `-Os`. On the
+NVIDIA driver a 16-command frame encoded in 1.71 to 1.82 µs in both
+languages and a 1,036-command frame in 11.3 to 12.5 µs. Swift allocated
+nothing. The driver allocated three times per command buffer for both.
+Hold the generated commands to that baseline.
