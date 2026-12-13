@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -730,7 +731,13 @@ func (c compilation) resources(ctx context.Context, env *task.Env, chain toolcha
 		return "", err
 	}
 	accessor := filepath.Join(filepath.Dir(objects), "resource-accessor.swift")
-	return accessor, os.WriteFile(accessor, fmt.Appendf(nil, resourceAccessor, c.Module), 0644)
+	if err := os.WriteFile(accessor, fmt.Appendf(nil, resourceAccessor, c.Module), 0644); err != nil {
+		return "", err
+	}
+	// Swift records each source's timestamp in the editor locations.
+	// This source is generated afresh even when its contents are identical.
+	epoch := time.Unix(0, 0)
+	return accessor, os.Chtimes(accessor, epoch, epoch)
 }
 
 // resourceAccessor finds a module's resources beside the library that

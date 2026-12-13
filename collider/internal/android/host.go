@@ -133,7 +133,15 @@ func Host(graph framework.Graph, name, prebuilt string) task.Task {
 			}
 			interop := filepath.Join(sdks, sdk.bundle(), "swift-android", "swift-resources", "usr", "lib", "swift-aarch64", "android")
 			build := append(slices.Clone(common), "--disable-automatic-resolution", "--product", product, "--static-swift-stdlib",
-				"-Xswiftc", "-disable-cmo")
+				"-Xswiftc", "-disable-cmo",
+				"-Xswiftc", "-Xfrontend", "-Xswiftc", "-disable-incremental-llvm-codegen",
+				"-Xswiftc", "-Xfrontend", "-Xswiftc", "-no-clang-module-breadcrumbs")
+			// Keep source-level debug information without recording where
+			// this runner checked out the sources or installed its SDKs.
+			for _, mapping := range []string{env.Workspace + "=.", sdks + "=/swift-sdks", ndk + "=/android-ndk", toolchain + "=/swift/usr"} {
+				build = append(build, "-Xswiftc", "-debug-prefix-map", "-Xswiftc", mapping,
+					"-Xcc", "-ffile-prefix-map="+mapping, "-Xcxx", "-ffile-prefix-map="+mapping)
+			}
 			build = append(build, skiainclude.Flags(skiaTree)...)
 			build = append(build,
 				"-Xcc", "-I"+filepath.Join(toolchain, "include"),
