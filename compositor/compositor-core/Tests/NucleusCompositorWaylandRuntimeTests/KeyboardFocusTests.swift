@@ -1,5 +1,6 @@
 import NucleusCompositorServer
 import NucleusCompositorServerTypes
+import NucleusCompositorWindowManager
 import NucleusCompositorWindowScene
 import NucleusLayers
 import Testing
@@ -236,6 +237,57 @@ struct KeyboardFocusTests {
         scene.seatDriver.sessionActivated()
         #expect(scene.focusEvents() == ["leave \(window.wire)", "enter \(window.wire)"])
         #expect(scene.server.seatFocus.keyboardSurfaceID == UInt64(window.surface))
+    }
+
+    /// A launcher on the overlay layer that asks for the keyboard for itself
+    /// holds it while it is mapped: a window given focus meanwhile waits and
+    /// takes it when the launcher leaves.
+    @Test func aLayerSurfaceAskingExclusivelyHoldsTheKeyboardWhileItIsMapped() throws {
+        let scene = try FocusScene()
+        let first = try scene.mapWindow()
+        let second = try scene.mapWindow()
+        let launcher = try scene.mapWindow()
+        launcher.window.source = .layerShell
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: first.surface)
+        _ = scene.focusEvents()
+
+        let record = LayerSurfaceRecord(
+            id: UInt64(launcher.surface), layer: 3, anchor: 0, exclusiveZone: 0,
+            margin: LayerMargin(top: 0, right: 0, bottom: 0, left: 0),
+            outputID: FocusScene.output, namespace: "launcher", keyboardInteractivity: 1,
+            mapped: true)
+        scene.graph.windowManager.layerShellPolicy.register(record)
+        scene.seatDriver.layerSurfacesChanged()
+        #expect(scene.focusEvents() == ["leave \(first.wire)", "enter \(launcher.wire)"])
+
+        // Focus given to a window waits beneath the launcher.
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: second.surface)
+        #expect(scene.focusEvents().isEmpty)
+
+        scene.graph.windowManager.layerShellPolicy.unregister(id: record.id)
+        scene.seatDriver.layerSurfacesChanged()
+        #expect(scene.focusEvents() == ["leave \(launcher.wire)", "enter \(second.wire)"])
+    }
+
+    /// The lock takes the keyboard from a launcher that holds it, and
+    /// unlocking gives it back to the launcher.
+    @Test func theLockTakesTheKeyboardFromALayerSurfaceAndReturnsIt() throws {
+        let scene = try FocusScene()
+        let launcher = try scene.mapWindow()
+        launcher.window.source = .layerShell
+        scene.graph.windowManager.layerShellPolicy.register(
+            LayerSurfaceRecord(
+                id: UInt64(launcher.surface), layer: 3, anchor: 0, exclusiveZone: 0,
+                margin: LayerMargin(top: 0, right: 0, bottom: 0, left: 0),
+                outputID: FocusScene.output, namespace: "launcher", keyboardInteractivity: 1,
+                mapped: true))
+        scene.seatDriver.layerSurfacesChanged()
+        #expect(scene.focusEvents() == ["enter \(launcher.wire)"])
+
+        _ = scene.graph.host.runtime.sessionLockDriver.sessionLockBegin()
+        #expect(scene.focusEvents() == ["leave \(launcher.wire)"])
+        scene.graph.host.runtime.sessionLockDriver.sessionLockEnd()
+        #expect(scene.focusEvents() == ["enter \(launcher.wire)"])
     }
 
     @Test func unlockingReturnsFocusToTheWindowThatHeldIt() throws {
