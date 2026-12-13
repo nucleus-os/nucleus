@@ -252,8 +252,15 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
 - **An X window is a window.** The X server gives a window its surface once the window is
   mapped, so a window shows when both its map and its surface are known, in either order.
   The desktop owns a managed X window's position: it opens where a native window would,
-  unless its user chose a position. Its title is its UTF-8 name, or its ICCCM name while
-  it has no UTF-8 one. A buffer in a format without alpha, which is what the X server
+  unless its user chose a position. An X client learns no bounds before it sizes itself,
+  so one that maps larger than its work area is sized to it as a native window is, to the
+  largest size its size hints allow there: a whole number of its resize steps, and never
+  under its minimum. One whose user chose its size keeps it. Its content is the size its
+  surface last committed, so a window the desktop resized shows unscaled once the client
+  draws at the new size. A client that sizes its own window asks the desktop for nothing:
+  its commit at the new size moves the frame to it, unless the desktop is sizing the
+  window or holds it fullscreen, maximized or tiled. Its title is its UTF-8 name, or its
+  ICCCM name while it has no UTF-8 one. A buffer in a format without alpha, which is what the X server
   attaches, covers what is behind it whatever its unused bits hold.
 - **The X server is a client that can leave.** It starts for the first X client and runs
   until the session ends. If it exits, its windows leave the desktop, a selection it owned

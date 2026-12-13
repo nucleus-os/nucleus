@@ -108,6 +108,73 @@ extension SessionTests {
             }
         }
 
+        /// An X client learns no bounds before it sizes itself. One that
+        /// opens larger than its output's work area is sized to fit it. The
+        /// client learns the size, so the terminal reports a window no
+        /// larger than its frame, and what it then draws shows unscaled.
+        @Test func anXWindowLargerThanItsWorkAreaIsFittedToIt() async throws {
+            let scratch = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-xwayland-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            let reported = scratch.appendingPathComponent("size")
+            try await TestSession.run { session in
+                _ = try Kitty.launch(
+                    in: session, title: "x-large",
+                    command: [
+                        "sh", "-c",
+                        "cd \(scratch.path) && read go"
+                            + " && \(Kitty.executable) +kitten icat --print-window-size > sizing"
+                            + " && mv sizing size; sleep 600",
+                    ],
+                    options: [
+                        "linux_display_server=x11", "remember_window_size=no",
+                        "initial_window_width=1600", "initial_window_height=1200",
+                    ])
+                let mapped = try await session.awaitWindow(timeoutSeconds: 30) {
+                    $0.title == "x-large" && $0.focused && !$0.animating
+                }
+                let output = try #require(try session.outputs().first { $0.id == mapped.output })
+                let right = Double(output.x) + Double(output.width)
+                let bottom = Double(output.y) + Double(output.height)
+                let fitted = try await session.awaitWindow(timeoutSeconds: 10) {
+                    $0.id == mapped.id && !$0.animating
+                        && $0.frame.x >= Double(output.x) && $0.frame.y >= Double(output.y)
+                        && $0.frame.x + $0.frame.width <= right
+                        && $0.frame.y + $0.frame.height <= bottom
+                }
+
+                session.keyboard.strike(Self.enter)
+                try await Self.expectFile(reported)
+                let text = (try? String(contentsOf: reported, encoding: .utf8)) ?? ""
+                let size = text.split(whereSeparator: { !$0.isNumber }).compactMap { Double($0) }
+                try #require(size.count == 2, "the terminal reported \(text.debugDescription)")
+                #expect(
+                    size[0] > 0 && size[0] <= fitted.frame.width * output.scale
+                        && size[1] > 0 && size[1] <= fitted.frame.height * output.scale,
+                    "the terminal draws \(text) in a window fitted to \(fitted.frame)")
+
+                // What it draws shows at its own scale: the tab bar along
+                // its bottom edge is on the output, above the frame's edge.
+                let x = Int(
+                    ((fitted.frame.x + fitted.frame.width / 2 - Double(output.x)) * output.scale)
+                        .rounded())
+                let y =
+                    Int(
+                        ((fitted.frame.y + fitted.frame.height - Double(output.y)) * output.scale)
+                            .rounded()) - 6
+                let deadline = Date().addingTimeInterval(10)
+                var shown = try session.capture(output.id, source: .composited).color(x: x, y: y)
+                while (Kitty.tabBarWeight(shown) ?? 0) < 0.9, Date() < deadline {
+                    try await Task.sleep(for: .milliseconds(50))
+                    shown = try session.capture(output.id, source: .composited).color(x: x, y: y)
+                }
+                #expect(
+                    (Kitty.tabBarWeight(shown) ?? 0) >= 0.9,
+                    "the fitted window shows \(shown) above its bottom edge, not its tab bar")
+            }
+        }
+
         /// Expect the session's X server to have exited.
         private static func expectNoXServer(in session: TestSession) async throws {
             let deadline = Date().addingTimeInterval(20)

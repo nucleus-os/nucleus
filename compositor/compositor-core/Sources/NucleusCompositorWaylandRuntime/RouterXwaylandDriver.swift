@@ -138,6 +138,37 @@ final class RouterXwaylandDriver {
         configureToX(windowID: windowID)
     }
 
+    /// Size a managed window that mapped larger than its output's work area
+    /// to fit it, as a native toplevel is at its first map. An X client
+    /// learns no bounds before it sizes itself, so the fit is the window
+    /// manager's configure: to the largest size within the work area that
+    /// `hints` allow, in a layout transaction the client's commit at that
+    /// size completes.
+    func fitToWorkArea(windowID: UInt64, hints: SizeHints) {
+        let wm = windowManager
+        guard let window = server.window(id: windowID), window.mapped,
+            let fitted = wm.fittedFirstMapRect(windowID: windowID)
+        else { return }
+        let content = window.contentRect(forFrameRect: fitted)
+        let size = hints.largestSize(within: content.width, content.height)
+        let target = window.frameRect(
+            forContentRect: WindowRect(
+                x: content.x, y: content.y, width: size.width, height: size.height))
+        let frame = window.frame
+        guard target.width != frame.width || target.height != frame.height,
+            let plan = wm.planConfigure(
+                ConfigureRequest(
+                    windowID: windowID, reason: .resize, targetRect: target,
+                    targetOutputID: nil,
+                    activated: wm.server.windows.focusedWindow?.id == windowID,
+                    resizing: false, tileEdges: TileEdges()))
+        else { return }
+        windowDriver.recordTransaction(
+            window: window, target: plan.targetRect, animated: false,
+            wait: .x11(width: size.width, height: size.height))
+        configureToX(windowID: windowID, frame: plan.targetRect)
+    }
+
     /// Map or unmap the model window. On map: author the scene at the current frame,
     /// flip `mapped`, and take keyboard focus. On unmap: hide it (`mapped` false) and
     /// tear the scene down. The X-side MapNotify/UnmapNotify drives this.

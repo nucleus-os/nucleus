@@ -27,6 +27,9 @@ struct SizeHints: Equatable {
     /// The user chose the window's position (`USPosition`), as with a
     /// `-geometry` argument: the desktop leaves it where it asked to be.
     var userPosition = false
+    /// The user chose the window's size (`USSize`), as with a `-geometry`
+    /// argument: the desktop leaves it the size it asked to be.
+    var userSize = false
     var minWidth: UInt16 = 0
     var minHeight: UInt16 = 0
     var maxWidth: UInt16 = 0
@@ -35,6 +38,24 @@ struct SizeHints: Equatable {
     var baseHeight: UInt16 = 0
     var incWidth: UInt16 = 0
     var incHeight: UInt16 = 0
+
+    /// The largest size within `width` by `height` the window draws at: a
+    /// whole number of its resize steps past its base size, which is its
+    /// minimum when it names no base, and never under its minimum, which is
+    /// its base when it names no minimum.
+    func largestSize(within width: UInt32, _ height: UInt32) -> (width: UInt32, height: UInt32) {
+        func fit(_ limit: UInt32, min: UInt16, base: UInt16, step: UInt16) -> UInt32 {
+            let floor = UInt32(min != 0 ? min : base)
+            let origin = UInt32(base != 0 ? base : min)
+            guard limit > floor else { return Swift.max(1, floor) }
+            guard step > 1, limit > origin else { return limit }
+            return Swift.max(floor, origin + (limit - origin) / UInt32(step) * UInt32(step))
+        }
+        return (
+            fit(width, min: minWidth, base: baseWidth, step: incWidth),
+            fit(height, min: minHeight, base: baseHeight, step: incHeight)
+        )
+    }
 }
 
 /// ICCCM WM_HINTS — we surface only `input` (willing to receive SetInputFocus;

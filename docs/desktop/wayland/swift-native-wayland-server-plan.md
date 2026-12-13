@@ -637,7 +637,10 @@ Chrome 159 sizes its first window without the bounds xdg-shell 4 tells it:
 1004 by 748 beneath its titlebar on a 1024 by 768 output, 36 points past
 the bottom edge. The compositor sizes it to the work area, where it lands
 within 40 ms of mapping. An X window that opens larger than its work area
-is still left as it opened.
+is sized to it the same way, on the resize steps its size hints give: kitty
+as an X client asking for 1600 by 1200 on a 1024 by 768 output draws its
+bottom edge on the output. xterm sizing itself from 24 rows of 80 columns to
+10 of 40 takes its frame with it.
 
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active

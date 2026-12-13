@@ -663,6 +663,41 @@ extension SessionTests {
             }
         }
 
+        /// An X client sizes its own window, as a terminal does when its
+        /// rows or its font change. The desktop's frame follows the size it
+        /// then draws at.
+        @Test(.enabled(if: Application.xterm != nil))
+        func anXClientResizingItsOwnWindowIsFollowedByItsFrame() async throws {
+            let xterm = try #require(Application.xterm)
+            try await TestSession.run { session in
+                // On Enter the shell asks xterm for 10 rows of 40 columns,
+                // from the 24 of 80 it opens with.
+                _ = try session.launch(
+                    xterm,
+                    arguments: [
+                        "-title", "compat-xterm-resizes", "-bg", "#\(Self.hex(Self.body))",
+                        "-fg", "#c0c0c0", "-xrm", "XTerm*allowWindowOps: true",
+                        "-e", "sh", "-c", "read go; printf '\\033[8;10;40t'; sleep 600",
+                    ])
+                let opened = try await session.awaitWindow(timeoutSeconds: 60) {
+                    $0.title == "compat-xterm-resizes" && $0.focused && !$0.animating
+                }
+                session.keyboard.strike(Key.enter)
+                let deadline = Date().addingTimeInterval(10)
+                var window = opened
+                while window.frame.width > opened.frame.width * 0.7
+                    || window.frame.height > opened.frame.height * 0.7, Date() < deadline
+                {
+                    try await Task.sleep(for: .milliseconds(50))
+                    window = try await session.awaitWindow { $0.id == opened.id }
+                }
+                #expect(
+                    window.frame.width <= opened.frame.width * 0.7
+                        && window.frame.height <= opened.frame.height * 0.7,
+                    "xterm opened at \(opened.frame); sized to 40 by 10 it is \(window.frame)")
+            }
+        }
+
         /// vkcube presents through its Vulkan driver's Wayland swapchain,
         /// which paces itself to the compositor: its window maps, and its
         /// output presents a frame at nearly every refresh while it draws.

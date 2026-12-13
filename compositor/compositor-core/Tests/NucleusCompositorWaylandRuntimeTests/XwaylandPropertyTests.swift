@@ -230,5 +230,39 @@ import Testing
             #expect(size.minWidth == 0)
             #expect(size.minHeight == UInt16.max)
         }
+
+        // USSize is the second flag: the user chose the size.
+        hints[0] = 1 << 1
+        unsafe withReply(type: XCB_ATOM_WM_SIZE_HINTS.rawValue, format: 32, value: u32le(hints)) {
+            let chosen = unsafe parseNormalHints($0)
+            #expect(chosen.userSize)
+            #expect(!chosen.userPosition)
+        }
+    }
+
+    @Test func theLargestSizeWithinALimitKeepsTheWindowsStepsAndMinimum() {
+        // No hints: the limit itself.
+        #expect(SizeHints().largestSize(within: 1000, 700) == (1000, 700))
+
+        // A terminal's cells: 9 by 18 past a 4 by 6 base, at least 2 cells.
+        var terminal = SizeHints()
+        terminal.baseWidth = 4
+        terminal.baseHeight = 6
+        terminal.incWidth = 9
+        terminal.incHeight = 18
+        terminal.minWidth = 22
+        terminal.minHeight = 42
+        // 110 columns and 38 rows are the most that fit.
+        #expect(terminal.largestSize(within: 1000, 700) == (994, 690))
+        // Under its minimum the window keeps its minimum.
+        #expect(terminal.largestSize(within: 10, 20) == (22, 42))
+
+        // Steps without a base count from the minimum.
+        var stepped = SizeHints()
+        stepped.minWidth = 100
+        stepped.minHeight = 50
+        stepped.incWidth = 30
+        stepped.incHeight = 30
+        #expect(stepped.largestSize(within: 175, 50) == (160, 50))
     }
 }

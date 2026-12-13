@@ -413,8 +413,30 @@ final class RouterSurfaceSceneDriver {
         case .landedLate:
             feeder?.contentLanded(window)
         case .none:
-            break
+            followClientSize(window, frameSize: frameSize)
         }
+    }
+
+    /// An X client sized its own window, as a terminal does when its rows or
+    /// its font change: it asked the desktop for nothing, so its commit at
+    /// the new size is all that says so, and the frame takes that size where
+    /// it stands. A window the desktop is sizing, or holds fullscreen,
+    /// maximized or tiled, keeps the frame the desktop gave it.
+    private func followClientSize(_ window: Window, frameSize: RenderSize) {
+        guard !model.transactions.awaitsClient(window.id),
+            !window.activeFullscreen, !window.activeMaximized,
+            !window.requestedFullscreen, !window.requestedMaximized,
+            window.tileEdges == TileEdges()
+        else { return }
+        let previous = window.frame
+        let width = UInt32(max(1, frameSize.w.rounded()))
+        let height = UInt32(max(1, frameSize.h.rounded()))
+        guard width != previous.width || height != previous.height else { return }
+        window.setFrame(
+            WindowRect(x: previous.x, y: previous.y, width: width, height: height),
+            motion: .follow)
+        RenderBridge.requestFrame(
+            server: server, forWindowID: window.id, includingPreviousRect: previous)
     }
 
     /// Record the committed buffer's pixel extent onto the surface's model window
@@ -516,6 +538,15 @@ final class RouterSurfaceSceneDriver {
         let logicalSize = commit.logicalContentSize
         surface.committedLogicalWidth = logicalSize.width
         surface.committedLogicalHeight = logicalSize.height
+        // An X window's content is the size its surface committed. Nothing
+        // else tells the desktop that an X client drew at a new size, so
+        // without this its content would stay scaled to the size it mapped at.
+        if let window = server.windows.window(bySurfaceObjectId: surface.objectId),
+            window.source == .xwayland
+        {
+            window.committedLogicalSize = RenderSize(
+                w: max(1, logicalSize.width), h: max(1, logicalSize.height))
+        }
         if let parent = surface.subsurfaceParent {
             let logicalW = surface.committedLogicalWidth
             let logicalH = surface.committedLogicalHeight

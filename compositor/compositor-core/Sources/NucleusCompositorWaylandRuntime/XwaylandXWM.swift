@@ -496,12 +496,16 @@ private func xwmLog(_ s: String) {
 
     /// Show a paired window the X server has mapped. The desktop owns a
     /// managed window's position, so one whose user chose none takes the
-    /// first placement a native window gets.
+    /// first placement a native window gets, and one larger than its
+    /// output's work area whose user chose no size is fitted to it.
     private func showPaired(_ surface: XwaylandSurface) {
         if !surface.overrideRedirect, !surface.sizeHints.userPosition {
             driver?.placeForFirstMap(windowID: surface.routerWindowID)
         }
         driver?.setMapped(windowID: surface.routerWindowID, mapped: true)
+        if !surface.overrideRedirect, !surface.sizeHints.userSize {
+            driver?.fitToWorkArea(windowID: surface.routerWindowID, hints: surface.sizeHints)
+        }
     }
 
     private func onUnmapNotify(_ ev: UnsafeMutablePointer<xcb_unmap_notify_event_t>) {
