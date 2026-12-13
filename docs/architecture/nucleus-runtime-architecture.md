@@ -195,6 +195,10 @@ from any state it can reach, including a failed bring-up and a thrown error.
   after the loop disabled the outputs. Releasing the runtime frees the rest,
   and the seat closes the DRM device after its last user. The shell's
   teardown is ending its scene.
+- **A peer that goes away first ends only its own work.** The compositor
+  ignores SIGPIPE: a write to an X server that exited, or to a clipboard
+  transfer's pipe whose reader closed it, fails with an error its owner ends
+  that one operation on.
 - **Drivers stay loaded.** The Vulkan loader unloads its drivers with a
   process's last instance and loads them again for the next. A driver with
   initial-exec thread-local storage takes glibc's static TLS space on each
