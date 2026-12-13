@@ -136,6 +136,12 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 - A surface takes a shell role after a commit that carried no buffer.
 - A client's declared pool size is bounded far above what it maps.
 
+## Build reuse
+
+The [cutover comparison](../../architecture/system-architecture-qualification.md#historical-attribution)
+accounts for predicted and observed rebuilds, including the failed Wayland
+benchmark and workloads missing from the hosted run.
+
 ## Open evidence
 
 | Observation | Closes when |
@@ -145,7 +151,6 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 | A game through Proton or gamescope | One is chosen. SDL's own Vulkan program stands for native games. |
 | Display-wide limits other than connections engaging in a session | A workload reaches one. The fixtures reach each with reduced budgets. |
 | Layer-shell acknowledgements withheld across unmap, destruction and disconnect, and fragmented or nested commits beside a presenting client | A defect reproduces there. The runtime suite covers serial wrap, layer remap and 256 fragments a region with one client. |
-| Predicted against observed rebuilds for the server cutover | [System architecture Phase 1](../../architecture/nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph) measures the graph. |
 | Wait reasons for acquire, storage and CPU service in desktop measurements | [Presentation qualification](../compositor/compositor-hardware-qualification.md#presentation-failure-cases) attributes a missed frame to one of them. |
 
 DRM, device loss and physical display behavior belong to the

@@ -1,8 +1,7 @@
 # Module dependency enforcement in Collider
 
-Status: active. Phase 1 lands with [system architecture](nucleus-system-architecture-plan.md)
-Phase 1.
-Complete Phases 2–4 in system architecture Phase 2 before
+Status: active. Phase 1 is complete. Complete Phases 2–4 in
+[system architecture Phase 2](nucleus-system-architecture-plan.md#phase-2--enforce-the-graph) before
 [Collider performance](../collider/collider-build-performance-plan.md) Phase 5.
 
 ## Invariant
@@ -19,6 +18,13 @@ reports. Compute closures for delivery and linking separately from direct
 access. Keep the Go build independent of Nucleus runtime libraries.
 
 ## Phase 1 — Establish evidence
+
+Complete. The [catalog report](system-architecture-qualification.md#reproduce-the-graph)
+reproduced on both roles. Its paths agree with Collider's closures for
+every root. The [compiler trials](system-architecture-qualification.md#real-compiler-edits)
+measure all six independence rows and the shared Vulkan control. The
+Android lifecycle suite has a declaration but no runnable lane. Separate
+declared reach from proven direct use when applying the following rules.
 
 Start from [Graph](../../collider/internal/framework/graph.go). Its declaration
 order rules out cycles. Its source check accepts a Swift import reachable
@@ -64,9 +70,10 @@ for verification. Introduce no second build manifest.
 
 Extend the [invalidation matrix](../collider/collider-build-qualification.md#invalidation-matrix)
 with isolated implementation edits that leave consumer interfaces unchanged.
-In system Phase 1 record actual reach, including excess work. In system
-Phase 2 enforce each row on a small graph and reject wider invalidation
-on the real catalog. Require the stated independence on the real products by
+Use the [Phase 1 measurements](system-architecture-qualification.md#real-compiler-edits)
+as bounds on excess work. In system Phase 2 enforce each row on a small
+graph and reject wider invalidation on the real catalog. Require the
+stated independence on the real products by
 the indicated system phase. Keep the fixtures with their owners thereafter.
 
 | Edit | Must rebuild and revalidate | Must remain reusable | System phase |

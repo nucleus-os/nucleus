@@ -1,8 +1,8 @@
 # Nucleus system architecture plan
 
-Status: active. Phase 1 measures the current graph with the
-[presentation contract](nucleus-runtime-architecture.md#rendering-and-presentation) in place.
-Complete Phases 1 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
+Status: active. Phase 1 is complete. Phase 2 starts with
+[direct imports](module-dependency-plan.md#phase-2--determine-direct-imports-for-each-build).
+Complete Phases 2 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
 ## Invariant
@@ -110,37 +110,20 @@ the untouched surface.
 
 ## Phase 1 — Measure the existing graph
 
-Run [module dependency Phase 1](module-dependency-plan.md) on the qualified
-Swift server and presentation path. Repeat the [Collider fixtures](../collider/collider-build-performance-plan.md#phase-2--establish-the-baseline-and-invalidation-fixtures)
-against this graph. The [server qualification](../desktop/wayland/wayland-server-qualification.md#open-evidence)
-left the cutover's build reuse unmeasured. Separate the effects of the
-server cutover, presentation corrections and earlier build-tool changes on
-invalidation here. Preserve this baseline for comparison with the optimized
-graph at the end of Phase 2.
+Complete with [module dependency Phase 1](module-dependency-plan.md#phase-1--establish-evidence).
+The [qualification record](system-architecture-qualification.md) fixes the
+baseline at `6ed5556a` with the Swift server and presentation corrections.
+Both host roles reproduced the same 229-module report. Paired cold and
+warm builds, staged SDK consumers, interface fingerprints, isolated edits
+and [hosted results](system-architecture-qualification.md#historical-attribution)
+establish the comparison for Phase 2. Keep the original Wayland selection.
 
-Record the products each host actually builds, their active dependencies
-and the current external API. Trace a headless tool, an application on
-each host, a shell panel, a compositor client frame and an engine viewport
-or the closest existing GPU fixture. Record missing scenarios explicitly.
-
-Trace each [existing combination](#platform-and-backend-independence) from
-assembly through teardown. Identify who selects capabilities, translates
-native values and handles missing support. Inspect contracts and behavior
-as well as imports. Record OS switches, duplicated key maps, native format
-codes, embedded shader languages and methods implemented only as stubs.
-Give each misplaced assumption an owner, a removal phase and a behavior
-check. Measure the [independence fixtures](module-dependency-plan.md#independence-fixtures)
-before moving their inputs.
-
-For each stateful subsystem record its mutable owner, current executor,
-borrowed and transferred values, completion and cancellation, bounded
-capacity, trusted native calls, recovery and observable progress. Link to
-existing ownership contracts. Include destructors and callbacks. Keep
-unknowns visible until the relevant phase proves the contract.
-
-Gate on reproducible graph and performance baselines and an owner for every
-production, generator, test and distribution target. Preserve the Wayland
-server's qualification workloads for comparison.
+The [runtime witnesses](system-architecture-qualification.md#runtime-witnesses)
+record current ownership, lifetime, failure checks and missing evidence.
+The compositor loaded client dispatch and relinked for a client edit.
+Linux DMA-BUF code rebuilt Android. Preserve these as measured violations
+until their owning cuts. Keep the Mac cold-build differences and intermittent
+Metal wait failure open alongside the device evidence.
 
 ## Phase 2 — Enforce the graph
 

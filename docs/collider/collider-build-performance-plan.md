@@ -248,8 +248,9 @@ comparison and correctness checks.
 After [module enforcement](../architecture/module-dependency-plan.md), audit compile,
 link, installation and test closures against actual consumers. Tighten
 conservative inputs only with clean-build and mutation evidence. Compare
-the post-cutover system Phase 1 baseline after each change. Replay the
-frozen Phase 5 fixture separately to isolate build-tool effects.
+the [post-cutover baseline](../architecture/system-architecture-qualification.md#build-comparison)
+after each change. Recheck equal-key Mac library trees across fresh caches.
+Replay the frozen Phase 5 fixture separately to isolate build-tool effects.
 
 ### Select Collider and hygiene checks by input
 

@@ -1,0 +1,352 @@
+# System architecture qualification
+
+Compare each cut with its immediate predecessor and with the same workload
+at `6ed5556ae39c0fcd220cae44ad7894c306a4affb`. Measure declared reach,
+the inputs each task consumes and the libraries a running process loads
+separately. A dependency path alone cannot establish runtime behavior.
+
+## Reproduce the graph
+
+Use the [catalog report](../../collider/internal/catalog/architecture_test.go)
+from the change that added this record. To measure an older revision, bring
+only that test into its clean measurement checkout. From `collider/` run
+the following with a fresh absolute output path.
+
+```sh
+collider --go-tool test ./internal/catalog -run '^TestArchitectureBaseline$' \
+  -count=1 -args -architecture-report /tmp/nucleus-graph.json
+jq '.paths.linux.NucleusCompositor.WaylandClientDispatch' /tmp/nucleus-graph.json
+jq '.builds.release[] | select(.task == "android.host") | .inputs.arguments[:3]' /tmp/nucleus-graph.json
+jq '.builds.release[] | select(.task == "runtime.linux-x86_64") | .Needs[] | select(contains(".library.") | not)' /tmp/nucleus-graph.json
+```
+
+Two Linux resolutions and one on Apple silicon gave the same SHA-256,
+`2c890b075d34aa9dcf8b22b0579430b36d45905ad68db8a38b568758d07ff351`.
+Retain the revision and role declarations with the report. Never feed
+the report back into the build. Recreate it from the catalog.
+
+- `declarations.Modules` gives each module's identity, source owner
+  (`Package`, `Path`, inclusions and exclusions), language and interop
+  settings, visibility, client status, conditioned imports, resources,
+  plugins, native link settings and shared unit. Follow `Packages` for
+  the external pins. The default library unit has the module's name.
+  `NucleusSkiaGraphiteBridge`, `NucleusTextBackendNative` and
+  `NucleusTextRenderingBridge` share `NucleusSkia`.
+- `paths[platform][root][module]` gives a shortest declared path. The
+  test checks the entire reached set against `Graph.Closure` for every
+  root. Filter imports on the destination platform. A declaration can
+  make a compiler input available without an active source import.
+  [Direct import resolution](module-dependency-plan.md#phase-2--determine-direct-imports-for-each-build)
+  remains a separate check.
+- `builds.release` and `builds.debug` list tasks in dependency order.
+  Each task has a recipe owner, scheduling needs, role, group, hardware
+  and configuration. `inputs` preserves tools, source objects, arguments
+  including rendered packages, and output slots. `reads` identifies the
+  producer and slot consumed. Follow the interface and module reads for
+  compilation, objects and library trees for linking, and program,
+  library, resource and runtime inputs for delivery and validation.
+  Keep compiler tools, native system libraries and generated sources
+  distinct. `generators` joins committed roots to their producers.
+- The report uses Collider's widest prediction. Each output follows its
+  key. For measured bytes, use `collider plan --json`, then `collider build`
+  with the same selection and `--results`, and compare both runs with
+  `collider explain --from ... --to ...`. Compare outputs by task and
+  slot even when the keys match. A waiting consumer can still hit.
+
+## Owners and reach
+
+The graph has 229 distinct modules. Counts include each root. The shipping
+set is the union of supported product and installed executable closures
+on each desktop, and the deployment package on Android.
+
+| Target | Shipped roots and closure sizes | Shipping modules | Additional reach |
+| --- | --- | ---: | --- |
+| Linux x86_64 | Nucleus 60, Desktop 61, Engine 6, Foundation 5, SessionProtocol 4, compositor 88, shell 75, command line 34, PAM helper 3, GPU performance service 3, SHM worker 2 | 116 | 96 across 62 suites, 13 other executables and 21 libraries |
+| macOS arm64 | Nucleus 24, Engine 9, Foundation 5 | 31 | 29 across 17 suites, EngineProfileSmoke and 11 libraries |
+| Android arm64, built on Linux | NucleusAndroidDeployment 32 | 32 | NucleusAndroidHostLifecycleTests is declared separately. No catalog lane runs it |
+
+Take product names from `Products` and installed programs from the
+[runtime recipe](../../collider/internal/devruntime/runtime.go). Subtract
+their path keys from all paths per platform to recover the exact extra
+set, including SDK clients, fixtures, oracles, benchmarks, smoke programs
+and sanitizer harnesses. No test suite or extra executable is in a
+shipping closure. `ArgumentParserToolInfo` is reached through
+`NucleusCommandLine → ArgumentParser`. `NucleusDmaBuf` on macOS is
+test reach despite its public interface check. The Android lifecycle
+suite needs a runnable owner in platform Phase 6. Preserve its path as
+declared-only until one exists.
+
+| Target family | Accountable owner and evidence |
+| --- | --- |
+| Frameworks, executables, fixtures and tests | The declared module's source domain owns behavior. Its `Kind`, `Client`, package, native flags and platforms identify the artifact. The framework recipe owns compilation, link units, interface checks and runners. Suite and harness selections in [the catalog](../../collider/internal/catalog/catalog.go) own validation scope |
+| Native access and loading | System module maps and `PkgConfig` select DRM, XCB, input, color, PAM and Wayland client libraries. Follow `Link` separately for frameworks and system libraries. Keep [host libraries](nucleus-runtime-architecture.md#linux-abi-contract) outside the installed payload. Check actual mappings at readiness |
+| Generators and tools | Vulkan owns the macOS binding generator, Wayland owns the Linux protocol generator, dispatch sources, generator test and reference libraries. C++ interop owns its generated surface. The generated checks compare trees. Android owns SwiftPM plugin execution and JNI extraction |
+| External inputs | Package recipes own pinned Swift sources. Skia owns three prebuilts and SDK adapters. CEF owns the two desktop distributions. Tracy owns the receiver tools. A build-time dependency alone grants no public import |
+| Assembly and distribution | Development runtime owns the Linux prefix and session assets. Android owns the host library and AAR. SDK owns the slices, consumers, documentation, release assembly and checks through their individual recipes |
+
+The default catalog has 1,298 tasks. Linux has 501 release, 226 address,
+203 undefined and 186 thread tasks, macOS 149 release. The other 33
+have no configuration label. In the 1,726-task debug catalog Linux has
+497 debug and 432 release tasks, macOS 149 debug. Instrumented selections
+remain distinct. Linux building Android gives Android its own target
+`aarch64-unknown-linux-android33` and one SwiftPM host key. It does
+not give every Android module a Linux framework task.
+
+## External surface
+
+Build `'framework.*.public.release.linux-x86_64'` and
+`sdk.consumer.linux-x86_64` on Linux. Use `macos-arm64` in both patterns
+on the Mac. Both staged consumers and all 19 Linux and 15 Mac interface
+checks passed. Preserve the `interface` archives for declaration diffs.
+For a compact comparison, sort checked module names by UTF-8 bytes and
+hash the concatenation of each name, NUL, its `NAME.swiftinterface` bytes
+and NUL with SHA-256. Use the same compiler. Exclude package and private
+interfaces from this fingerprint.
+
+| Target | Interface fingerprint |
+| --- | --- |
+| Linux | `727e47e463a7152c350032aed208c3b0a83414e025132974063bcc0ee1b2af35` |
+| macOS | `742e3a5d68fc2b480ce6c09952d3516b6e57d54329b3756d440894cfca64b37c` |
+
+| Product | Re-exported surface at the baseline |
+| --- | --- |
+| Nucleus | NucleusApp, NucleusDiagnostics, NucleusUI, plus NucleusDmaBuf on Linux or NucleusMetal on macOS |
+| NucleusFoundation | NucleusAppHostProtocols, NucleusDiagnostics, NucleusTypes |
+| NucleusEngine | EngineGPU, EngineMath, EngineProfile, plus EngineGPUMetal and EngineShaders with Metal |
+| NucleusDesktop | Nucleus, NucleusAppHostProtocols, NucleusWindowClientContracts, NucleusWindowClientHost |
+| NucleusSessionProtocol | Own protocol vocabulary. The declared closure also includes NucleusConfig, NucleusIPCTransport and its C module |
+
+The [SDK manifest](../../collider/internal/sdk/manifest.go) selects the
+first three products. The Linux-only products have in-tree client coverage.
+Keep their staged distribution evidence open. Public framework checks also
+cover dependencies such as NucleusConfig and NucleusWindowClientWayland.
+The [Nucleus facade](../../core/swift/Sources/Nucleus/Nucleus.swift)
+re-exports Diagnostics through a transitive declaration via Foundation.
+Use that as a direct-edge failure case in Phase 2. A stable fingerprint
+alone gives no assurance about client behavior.
+
+## Build comparison
+
+Follow the [isolated trial procedure](../collider/collider-build-qualification.md#measuring-a-build).
+Use the [ten Linux lanes](../collider/collider-build-qualification.md#linux-compiler-reproduction)
+unchanged. Seed only Skia and libwayland-current products and acquisition
+inputs. For macOS select `test.NucleusMacHostTests.macos-arm64` and
+`test.apple-gpu.macos-arm64`, seeding Skia. Start each pair at the same
+checkout path with fresh work and cache directories. Group cold runs
+separately from their identical warm repeats in `collider report --trials`.
+
+The Linux host was an i9-13900KF with Swift 6.4.3, Clang 21.1.8,
+glibc 2.44 and the RTX 4090. The M2 Ultra ran macOS 27.3 and Xcode 27.3.
+Both used local toolchain keys. Keep the differences in `--results`
+apart from the [pinned roles](../../collider/roles.json). Release uses
+Swift `-O` and C `-Os`, debug `-Onone` and `-O0` with DEBUG. Use the
+[configuration definitions](../../collider/internal/framework/resolve.go)
+for the sanitizer flags. Trials had separate caches and no other builds
+during the paired measurements. The desktop, browser and video remained
+active. These ranges are comparison bounds for these hosts and workloads.
+Remeasure for idle performance or a different toolchain.
+
+| Two successful pairs per host | Cold critical path, median [range] | Summed execution | Compile actions | Store / transfer MiB per cold run | Warm critical path |
+| --- | --- | --- | --- | --- | --- |
+| Linux | 184.2 s [179.1–189.3] | 785.6 s [762.3–809.0] | 743.9 s [721.4–766.5] | 1043.6 / 196.4 | 1.7 s [1.6–1.7] |
+| Mac | 60.1 s [60.0–60.2] | 133.1 s [133.0–133.2] | 123.2 s [123.2–123.2] | 98.4 / 123.5 | 1.2 s [1.2–1.2] |
+
+Investigate any extra warm execution and cold cost beyond these ranges.
+Use counts and bytes before drawing timing conclusions. Two pairs give
+no useful tail estimate or hosted runner budget.
+
+- Linux executed 338 tasks, reused two seeded results and hit three
+  remote package tasks. The cold plan knew 65 misses and left 273
+  waiting. Both repeats executed zero. All 343 cold keys and 702 of
+  714 outputs matched. Only 12 editor location archives differed.
+- Mac executed 66 tasks and reused one. Both repeats reused all 67.
+  Between cold runs 24 keys differed, with 30 changed trees and one
+  changed locations output across 143 outputs. Eight library trees
+  differed at equal keys. For example, the synchronization tree changed
+  the Diagnostics library key. Investigate those bytes before extending
+  the Linux reproduction guarantee to Mac. A separate first cold attempt
+  failed `compositionWaitsForTheReadyValue` with producer value 2 while
+  the test expected 1 behind the gate. Both subsequent cold runs passed.
+  Retain this as an intermittent ordering check.
+- The debug wire lane executed nine tasks in 2.9 s then reused nine
+  in 0.7 s. A separate Linux coverage pass with the runtime, interfaces,
+  staged consumer, Android project and selected suites executed 84 of
+  272 tasks with 162 local and 26 registry hits. An explicit
+  `--fetch-only` restore of `android.project` with `--output` for both
+  `android.host:tree` and `android.project:aar` hit all three tasks.
+  The copied bytes matched the declared digests `d630aaaafa2b` and
+  `6c43af87fa55`. Keep these checks separate from cold timing.
+
+### Real compiler edits
+
+Use a clean source between edits and retain the baseline cache. Run
+the [invalidation matrix](../collider/collider-build-qualification.md#invalidation-matrix)
+with Collider's Go tests. For body and package rows select the wire and
+loopback suites and the address wire lane. For public API select
+`NucleusTypesTests` and the NucleusTypes public release check. For the
+242-task Linux selection use `runtime.linux-x86_64` and release lanes
+`test.SUITE.linux-x86_64` for WaylandClientTests, WaylandServerTests,
+NucleusUITests, NucleusRendererTests and NucleusRendererVulkanTests.
+Use the Mac pair above and `android.project` separately. Compare with
+the original results, including validation keys. Single-run costs below
+include shared host load and overlapping independent work. Use them for
+attribution only.
+
+| Isolated edit | Planned misses + waiting | Executed / selected | Compiles + program object builds | Library + program links | Other execution | Critical path |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Check space for four bytes inside WireBatch.put | 2 + 17 | 13 / 47 | 2 + 0 | 5 + 3 | Three lanes | 3.0 s |
+| Add a package function returning 8 in Encoder.swift | 2 + 17 | 19 / 47 | 5 + 3 | 5 + 3 | Three lanes | 29.6 s |
+| Add public function returning UInt64.bitWidth in HostContracts.swift | 1 + 7 | 8 / 8 | 2 + 1 | 2 + 1 | Interface check and types lane | 5.7 s |
+| Check !isLive after taking the proxy in destroyLocally | 1 + 53 | 29 / 242 | 1 + 0 | 23 + 3 | Runtime and client lane | 15.5 s |
+| Check evdevTable.count below Int.max before lookup in Event.swift | 1 + 63 | 37 / 242 | 1 + 3 | 28 + 3 | Runtime and UI lane | 145.2 s |
+| Trap on missing workingColorSpace in Graphite.cpp | 1 + 68 | 37 / 242 | 1 + 0 | 27 + 5 | Runtime, UI and both renderer lanes | 9.4 s |
+| Check nonnegative dimensions in AndroidRenderEngine.frame | 0 + 0 | 0 / 242 | 0 + 0 | 0 + 0 | None on Linux | — |
+| Change the subsystem string in logDmaBufImportFailure | 1 + 45 | 28 / 242 | 1 + 3 | 19 + 3 | Runtime and Vulkan lane | 12.8 s |
+| Check presentationEntryPoints.count below Int.max in VkRequirements.contract | 1 + 45 | 28 / 242 | 1 + 3 | 19 + 3 | Runtime and Vulkan lane | 13.1 s |
+| Check labels.count below Int.max on a MetalDevice label cache miss | 1 + 4 | 4 / 67 | 1 + 0 | 1 + 1 | Combined Apple GPU lane | 5.6 s |
+
+All remaining tasks were reused. Restoring the wire and Linux selections
+executed zero tasks. The body edit changed objects and locations only
+on the wire compiles. Package and public edits changed module and
+interface bytes. The evdev, DMA-BUF and shared Vulkan edits left the
+interface archive unchanged but changed the binary module. All three
+rebuilt program objects even though the resulting program objects were
+unchanged. Use measured slot digests before assuming private edits
+preserve all client inputs.
+
+- Dispatch relinked both shell and compositor while the server tests
+  stayed cached. Follow `NucleusCompositor → NucleusRenderServerRuntime → Nucleus → NucleusLinuxHost → WaylandClientDispatch`.
+  Break that path in
+  Phase 2 and keep a positive client check.
+- The UI edit reaches both desktop compiles, Android and both SDK slices
+  as source inputs. The Graphite edit also reaches both SDK Skia
+  producers. The shared Skia unit caused even the UI lane to rerun.
+  The Metal edit left desktop renderer compilation and its test binary
+  intact. `test.apple-gpu` reran both suites. Split independent validation
+  from exchange coverage by Phase 9.
+- The Android surface, Linux DMA-BUF and shared Vulkan edits each planned
+  one miss and one waiter, rebuilt both host and AAR, changed both
+  outputs and reused Skia. The runs took 250.9, 83.4 and 85.0 s
+  respectively. The shared capability is the positive control.
+  The Linux diagnostic reaching Android is excess work. Remove that
+  source from the Android package in Phase 6 while preserving shared
+  Vulkan coverage. These are real cross-build and packaging checks.
+  Device lifecycle and presentation remain unmeasured.
+
+### Historical attribution
+
+Compare the same report's release keys by task name on either side of
+each change. Include newly selected tasks, count removed tasks separately.
+For hosted results join `results.jsonl.gz` across the jobs of one run,
+counting a producer's execution once even when another job hits it.
+
+| Change | Maximum affected set | Observed work |
+| --- | --- | --- |
+| Compiler reproduction `05c712fe → fdab40f8`, then mount policy `fdab40f8 → a1d72bd2` | 1,283 of 1,285 each | Recipe comparisons only. The [earlier trials](../collider/collider-build-qualification.md) own measured savings |
+| Swift server `2e0e6a90 → aad996b1` | 383 of 1,298 including four additions. Four WaylandServerC tasks disappeared | [Cutover run](https://github.com/nucleus-os/nucleus/actions/runs/49046798637) executed 365 successfully, hit 13 in the set and 763 outside. The Wayland benchmark failed. SHM and three device lanes had no result |
+| Presentation `931aca07 → 6ed5556a` | 414 of 1,298 with no catalog change | [Last source run](https://github.com/nucleus-os/nucleus/actions/runs/49170195505) at `cb4f4962` executed 326, hit 84 in the set and 883 outside. Four affected device lanes were absent. The remaining changes were documentation |
+
+All observed executions fell inside their respective predictions.
+The cutover included Wayland recipes and native inputs. Neither Android
+nor macOS was in that prediction. Presentation reached both Android tasks
+and 24 Mac executions. The intervals exclude the intervening server
+follow-ups and session test recipe changes. A hit can reflect unchanged
+producer bytes or prior publication. The hosted selections do not give
+a controlled clean-build time comparison.
+
+## Runtime witnesses
+
+Keep the [process graph](nucleus-runtime-architecture.md#runtime-graph),
+[resource rules](nucleus-runtime-architecture.md#resource-lifetime) and
+[presentation contract](nucleus-runtime-architecture.md#rendering-and-presentation)
+as the authority. These are the paths to repeat when moving an owner.
+An installed application host takes precedence over the facade default.
+
+| Consumer and selection | Mutable owner, handoff and completion | Recovery and observable check |
+| --- | --- | --- |
+| Headless `nucleus session` | NucleusCommandLine parses arguments. The Linux supervisor owns the session configuration, subprocesses and cgroup. It waits for compositor readiness before starting one shell. Status and the control socket expose progress | Revoke control, stop applications and children, then buses. Exercise failed readiness and child exit in the [session harness](nucleus-runtime-architecture.md#the-harness). The command-line closure alone does not include the processes it spawns |
+| Linux App.main | Main-actor NucleusLinuxHost translates events and drives the client loop. NucleusWindowClientRender uses Vulkan and Graphite. A surface owns three exportable images. Commit buffer, damage, color, acquire and release points and callback together | Require compatible DMA-BUF feedback and explicit sync. Wait for a free image. Preserve old pools until release. Cancel callbacks on teardown and destroy proxies before disconnect. Check input, exact pixels and destruction mid-frame |
+| Shell panel | NucleusShellRuntime builds a separate UI client. The UI actor owns views and layout. The shell's Wayland connection owns its layer surface, configure serials, callbacks and presentation. Session and configuration updates enter through their clients | Acknowledge configure before drawing, handle resize or unmap, release buffers through the same client path. Check panel recreation, focus and shell exit without granting compositor access. Callback backlog under churn remains open |
+| Compositor client frame | The Linux server loop dispatches Swift Wayland and freezes accepted commits. Output bindings own damage and results. The renderer owns imports, staging and GPU serials. DRM owns accepted plane state and flip completion. Direct scanout skips drawing | Reject a plane proposal into composition. Preserve damage on failed presentation. Release each attachment after its last import, copy or scanout reader. Check stale generations, unchanged callbacks, independent outputs and presentation failures |
+| macOS App.main | AppKit and NucleusMacHost on the main actor translate input and display timing. MetalLayerPresenter holds one acquired drawable, at most two frames in flight and a three-drawable layer. Metal and Graphite submit before presentation | Skip invisible or zero-size targets. Retry unavailable drawables. Live resize presents with the geometry transaction. Stop the display link and retire queued completions on close. Check input, timing and presentation mapping separately from offscreen pixels |
+| Android application | The installed host enters through JNI. Locked weak identities guard callback lookup. The owning thread handles Choreographer ticks. AndroidRenderEngine holds a generation and acquires a native window reference. Vulkan qualifies its surface and configures a swapchain | Reject a missing provider or device. Reconfigure on generation change and propagate presenter failure. Drop stale callbacks, unregister the host and release the native window on destruction. Recheck resize, replacement and late ticks on a device |
+| Offscreen Vulkan or Metal | The fixture supplies extent and target. The render owner selects headless Vulkan requirements or a Metal texture and submits Graphite work without a display. Copies retain the selected frame through completion | Reject missing device requirements. Check exact pixels, copy ownership, failed submissions and teardown in the presentation fixtures. Do not infer display timing from readback |
+| Closest viewport fixture | EngineGPUMetal owns device, command queue, residency and three rotating frame slots. Wait for the old slot's timeline value before reuse. Metal external-image tests exercise a producer and compositor sharing a texture and event | Fail unavailable Metal support. Wait for ready before sampling and signal release after the final reader. Drain submissions before destroying resources. Keep standalone, exchange and a real embedded viewport as distinct evidence. The last is missing |
+
+Track the remaining shared state through its owning contract.
+
+- [Wayland resource ownership](../desktop/wayland/swift-wayland-architecture.md#resource-and-handler-ownership)
+  covers connection-local IDs, foreign listener contexts and destructor
+  ordering. The server owns per-client limits, queued rights and failure
+  cleanup. The SHM worker isolates untrusted reads. The charged snapshot
+  lease lasts through the upload. Repeat [limit peaks and disconnects](../desktop/wayland/wayland-server-qualification.md#service-under-load)
+  before changing queue or worker ownership.
+- The [application owner](../frameworks/application-framework-architecture.md#ownership)
+  holds scenes, input routing and callbacks. Retained layers feed the
+  render model. A render snapshot retains the service that releases it.
+  Keep native text, Skia and GPU handles alive through their last reader.
+  A failed recording invalidates the affected accumulator. Observe
+  per-binding acknowledgement and completion after cancellation.
+- [Session and configuration](nucleus-runtime-architecture.md#session-and-configuration)
+  separates supervisor, service state and UI projections. Check reconnect,
+  cancellation, descriptor close and shutdown from the client. Queue
+  limits for service subscriptions, resource caches, callbacks and pending
+  native work still need pressure measurements in the
+  [concurrency inventory](../desktop/desktop-concurrency-plan.md#phase-1--map-ownership-and-establish-the-baseline).
+  Preserve the current executors until those measurements exist.
+
+### Assumptions to remove
+
+| Evidence inside the current boundary | Owner and system phase | Behavior to retain |
+| --- | --- | --- |
+| NucleusDiagnostics via Foundation, and client host through the server umbrella | Catalog and consumers, 2. Separate remaining compositor policy imports in 7 | A missing direct edge fails on its active target. Client dispatch edits preserve server builds |
+| PhysicalKey in HostContracts.swift and KeyCode in Event.swift both map evdev. UI also knows Mac virtual codes | Input adapters, 3. Migrate UI callers in 5 | Test unknown codes, physical positions, layout-dependent text and modifiers on both hosts |
+| RuntimeEffectRegistrar carries SkSL. RenderGPU requires Graphite, scanout and upload operations. Metal returns nil or success for unused paths. ClientUpload carries DRM formats and descriptors | Graphics and presentation owners, 4 | Verify shader failure, color, staging refusal, exact offscreen output, completion and last-reader release with and without a native target |
+| NucleusWindowClientInput reaches the Graphite bridge directly. Host text installation selects a native provider | UI and text owners, 4–5 | Preserve shaping, fallback, composition and clipboard behavior without making input an owner of the drawing backend |
+| VkRequirements.platformDefault switches on Android. VulkanRenderGPU exposes sampled, target and copy modifier tables. NucleusVulkanDmaBuf compiles for Android | Vulkan capability owner and platform integrations, 6 | Keep headless selection, Android surface replacement, Linux format rejection and a shared feature failure. Preserve facade selection at assembly |
+| Native display policy, shell client and session dependencies reach into broad UI or host modules | Compositor in 7, shell and services in 8 | Check a failed display transaction, panel teardown and session restart independently |
+| Engine and renderer validation share the Apple GPU lane | Public GPU owner, 9 | A private device edit leaves independent renderer validation reusable and reruns actual exchange coverage |
+
+### Device observations
+
+Use the [test seat](nucleus-runtime-architecture.md#devices-and-seats).
+The runtime archive matched the [physical and virtual presentation record](../desktop/compositor/compositor-hardware-qualification.md#presentation-checks-on-2026-12-13)
+at `b99cb179827b`. Carry forward its 59 virtual and six physical passes
+and its open hardware cases. No new physical takeover was needed.
+
+For Linux run `collider test session-kms.linux-x86_64 --filter
+eachOutputRunsItsModeAndPacesToItsRefresh --repeat 2`. In a disposable
+test harness, sample ContinuousClock immediately before creating the
+supervisor child and on return from the first `shellReady` wait. At that
+point read `VmRSS` and the complete `maps` to EOF for each session leaf.
+Count distinct absolute paths with executable mappings, including the
+program and any mapped driver files. The sample includes readiness
+polling, two virtual outputs and normal desktop and video load. The
+probe changed only the runner. Both timing checks passed.
+
+| Process | RSS in KiB, runs 1 and 2 | Executable paths in each run |
+| --- | --- | ---: |
+| Supervisor | 32,628 and 32,828 | 53 |
+| Compositor | 315,352 and 315,292 | 186 |
+| Shell | 285,452 and 285,364 | 161 |
+
+Readiness took 1.053 and 1.055 s. Both compositor and shell mapped
+NucleusLinuxHost, NucleusUI, WaylandClientDispatch, Skia, Vulkan renderer
+and both system Wayland libraries. Only the compositor mapped the Swift
+Wayland server. A mapped library does not identify the protocol
+implementation in use. The RTX 4090 DRM lane passed
+`gpuDRM_aKeyStrokeReachesTheFirstResponder`,
+`gpuDRM_anAppWindowsPixelsReadBackFromItsOutput` and
+`gpuDRM_releasingTheDesktopMidFrameReleasesItsGraph`.
+
+On the M2 Ultra, sample the first click translation test in a fresh
+NucleusMacHostTests process. Read start time via `PROC_PIDTBSDINFO`,
+peak RSS via `getrusage` and images via dyld. Two filtered invocations
+gave 1.093 and 0.022 s to test entry, 10,551,296 and 10,534,912 bytes
+peak RSS and 469 images each, including the Mac host, UI, Skia and Metal
+renderer. Treat the large startup spread as unresolved runner variation.
+These samples establish neither Mac application startup nor Android memory
+or first-frame timing. Repeat on application fixtures before judging those
+hosts. Keep the [native render workloads](../graphics/native-render-qualification.md)
+and the [server client matrix](../desktop/wayland/wayland-server-qualification.md#client-matrix)
+for changes that affect delivery or interoperability.

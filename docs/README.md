@@ -90,9 +90,9 @@ verification below.
    changes and cursor fallback as their owners move. The
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
-3. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
-   Measure the qualified graph and map [platform and backend ownership](architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence)
-   in Phase 1. In Phase 2 finish
+3. Complete Phases 2 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
+   Compare each cut with the [Phase 1 baseline](architecture/system-architecture-qualification.md).
+   In Phase 2 finish
    [module dependency enforcement](architecture/module-dependency-plan.md), then
    Collider Phases 5–7. Prove independence and review the affected SDK
    surface as each domain moves with its consumers. Phases 4 and 5 define
@@ -436,6 +436,7 @@ current behavior before using one to change a requirement or claim support.
 - [Linux build toolchain faults](platforms/linux/linux-build-toolchain-faults.md)
 - [Compositor hardware qualification](desktop/compositor/compositor-hardware-qualification.md)
 - [Collider build qualification](collider/collider-build-qualification.md)
+- [System architecture qualification](architecture/system-architecture-qualification.md)
 - [Native render qualification](graphics/native-render-qualification.md)
 - [Swift Vulkan qualification](graphics/swift-vulkan-qualification.md)
 - [Noctalia parity inventory](desktop/shell/noctalia-parity-inventory.md)
