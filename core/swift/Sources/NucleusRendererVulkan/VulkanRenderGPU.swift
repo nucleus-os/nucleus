@@ -354,8 +354,12 @@ import Android
             tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
             initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
             usageFlags: DmaBufImageUse.sampled.usage, queueFamilyIndex: device.graphicsQueueFamily,
-            hasAlpha: true)
-        let wrapped = unsafe recorder.wrapBackendImage(ScanoutSurface.descriptor(params))
+            hasAlpha: DrmFourcc.hasAlpha(image.drmFormat))
+        var sampling = unsafe ScanoutSurface.descriptor(params)
+        // A format without alpha leaves those bits to the client, so the
+        // image samples as opaque whatever they hold.
+        unsafe sampling.alphaUndefined = !DrmFourcc.hasAlpha(image.drmFormat)
+        let wrapped = unsafe recorder.wrapBackendImage(sampling)
         // The imported VkImage drops here (VkOwned deinit) when the wrap failed.
         guard unsafe wrapped.isValid() else {
             logFailure("graphite-wrap")

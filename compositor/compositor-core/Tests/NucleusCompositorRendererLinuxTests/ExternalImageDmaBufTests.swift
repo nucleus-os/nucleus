@@ -165,6 +165,98 @@ private final class ReleaseLog {
         #expect(log.released == ["first", "second", "held"], "shutdown releases held frames")
     }
 
+    /// A buffer in a format without alpha covers what is behind it whatever
+    /// its unused bits hold. An X server leaves them zero, and its windows
+    /// are no more transparent for it.
+    @Test func gpuDRM_aBufferWithoutAlphaCoversWhatIsBehindIt() throws {
+        let node = try NodeCore(applicationName: "OpaqueFormatTests")
+        let core = node.core
+        defer { withExtendedLifetime(node) {} }
+        let images = WindowClientExternalImages(core: core, renderDevice: node.renderDevice)
+        core.onSurfaceReleaseSync = { [weak images] in images?.surfaceReleased($0) }
+        let modifiers = node.renderableAdvertisedModifiers(images)
+        guard
+            let clientBuffer = ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 48, height: 48,
+                modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                keepDmaBufFdForKms: true),
+            let outputBuffer = ScanoutBuffer.allocate(
+                gbm: node.gbm, drmFormat: DrmFourcc.argb8888, width: 64, height: 64,
+                modifiers: modifiers, usage: .renderableOnly, device: core.gpu.device,
+                keepDmaBufFdForKms: false)
+        else {
+            throw VulkanLaneTestFailure.requirement("GBM allocation or DMA-BUF import failed")
+        }
+        defer { core.waitForGpuIdle() }
+        // Green whose fourth byte is half: as alpha it would let half of
+        // what is behind show.
+        var green = nucleus.skia.Color()
+        green.g = 1
+        green.a = 0.5
+        let ready = try paint(clientBuffer, width: 48, height: 48, color: green, core: core)
+        defer {
+            core.waitForGpuIdle()
+            withExtendedLifetime(ready) {}
+        }
+        // The client describes the same memory as XRGB.
+        let format = DmaBufFormat(fourcc: DrmFourcc.xrgb8888, modifier: clientBuffer.modifier)
+        try requireTrue(
+            images.dmaBufTarget.formats.contains(format),
+            "the renderer samples no XRGB8888 in modifier \(clientBuffer.modifier)")
+        let surface = images.makeSurface()
+        try requireTrue(
+            images.present(
+                DmaBufImageFrame.Parts(
+                    fd: clientBuffer.keptDmaBufFd, format: format,
+                    planes: clientBuffer.planes.map { ($0.offset, $0.stride) },
+                    width: 48, height: 48
+                ).frame(acquireFence: ready.syncFd) {},
+                on: surface),
+            "the XRGB frame was not accepted")
+
+        core.attachOutputGeometry(
+            outputID: 1, logicalX: 0, logicalY: 0, logicalWidth: 32, logicalHeight: 32,
+            pixelWidth: 64, pixelHeight: 64, fractionalScale: 2)
+        var background = LayerCreated(
+            nodeId: 1, kind: .container, position: Point2D(x: 0, y: 0),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 32, h: 32))
+        background.visualStyle = VisualStyle(backgroundColor: Color(0, 0, 1, 1))
+        var external = LayerCreated(
+            nodeId: 2, kind: .container, position: Point2D(x: 4, y: 4),
+            anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 24, h: 24))
+        external.initialContent = .external(ClientSurfaceID(raw: UInt32(surface)))
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [background, external]
+        transaction.inserted = [
+            LayerInserted(nodeId: 1, parentId: 0, index: 0),
+            LayerInserted(nodeId: 2, parentId: 1, index: 0),
+        ]
+        guard case .success = core.store.ingest(transaction) else {
+            throw VulkanLaneTestFailure.requirement("the tree was rejected")
+        }
+        let target = unsafe VulkanFrameTarget(
+            image: outputBuffer.imageHandle, width: 64, height: 64,
+            format: vulkanFormatForDrm(outputBuffer.drmFormat),
+            tiling: VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+            initialLayout: VK_IMAGE_LAYOUT_UNDEFINED,
+            usageFlags: DmaBufImageUse.renderTarget.usage,
+            queueFamily: core.gpu.device.graphicsQueueFamily, hasAlpha: true,
+            kind: .clientBackingStore)
+        let image = try captureComposition(core: core, target: target)
+        // BGRA: the blue behind the buffer shows beside it and not through it.
+        #expect(pixel(image, x: 2, y: 2) == [255, 0, 0, 255])
+        let covered = pixel(image, x: 30, y: 30)
+        #expect(
+            covered[0] < 8 && covered[1] > 100 && covered[2] < 8 && covered[3] == 255,
+            "the blue behind an XRGB buffer shows through it: \(covered)")
+
+        images.releaseSurface(surface)
+        core.waitForGpuIdle()
+        core.releaseRetiredGpuResources()
+        core.shutdownRenderResources()
+        images.invalidate()
+    }
+
     /// A frame copy costs the frame that takes it no more than one refresh
     /// of main-thread time at 4K, holds that frame's pixels, and, when the
     /// output scans a client buffer out directly, holds that buffer.

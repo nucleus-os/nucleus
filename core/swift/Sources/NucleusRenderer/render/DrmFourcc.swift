@@ -13,6 +13,16 @@ package enum DrmFourcc {
         xrgb8888, argb8888, xbgr8888, abgr8888, abgr16161616f, abgr2101010,
     ]
 
+    /// Whether `fourcc` has an alpha channel. A format without one leaves
+    /// those bits to its producer, which need not write them: an X server
+    /// leaves them zero. They never reach a blend.
+    package static func hasAlpha(_ fourcc: UInt32) -> Bool {
+        switch fourcc {
+        case xrgb8888, xbgr8888: false
+        default: true
+        }
+    }
+
     /// The bytes one pixel of `fourcc` occupies, or nil for a format outside
     /// `dmaBufFormats`.
     package static func bytesPerPixel(_ fourcc: UInt32) -> UInt32? {
