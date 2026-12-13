@@ -24,7 +24,7 @@ import Testing
                 layoutX: 0, layoutY: 0, layoutWidth: 1920, layoutHeight: 1080,
                 animatedX: 0, animatedY: 0),
             surface: surface,
-            rootIOSurfaceID: 42)
+            rootClientSurfaceID: 42)
     }
 
     static func defaultSurface() -> ScanoutSurfaceInfo {
@@ -43,7 +43,7 @@ import Testing
 
     @Test func eligibleWhenUnblockedAndMatching() {
         let decision = Self.candidate().evaluate(primaryPlaneFormats: Self.planeFormats())
-        #expect(decision == .eligible(rootIOSurfaceID: 42))
+        #expect(decision == .eligible(rootClientSurfaceID: 42))
         #expect(decision.isEligible)
         #expect(decision.reason == "eligible")
     }

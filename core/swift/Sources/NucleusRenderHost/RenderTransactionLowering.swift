@@ -387,7 +387,8 @@ package enum RenderTransactionLowering {
             return content.handle == 0
                 ? .none
                 : .external(
-                    NucleusRenderModel.IOSurfaceID(raw: UInt32(truncatingIfNeeded: content.handle)))
+                    NucleusRenderModel.ClientSurfaceID(
+                        raw: UInt32(truncatingIfNeeded: content.handle)))
         case .snapshot(let content):
             return content.handle == 0
                 ? .none : .snapshot(NucleusRenderModel.SnapshotHandle(raw: content.handle))
@@ -410,7 +411,8 @@ package enum RenderTransactionLowering {
             return content.handle == 0
                 ? .none
                 : .external(
-                    NucleusRenderModel.IOSurfaceID(raw: UInt32(truncatingIfNeeded: content.handle)))
+                    NucleusRenderModel.ClientSurfaceID(
+                        raw: UInt32(truncatingIfNeeded: content.handle)))
         case .snapshot(let content):
             return content.handle == 0
                 ? .none : .snapshot(NucleusRenderModel.SnapshotHandle(raw: content.handle))

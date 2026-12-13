@@ -129,7 +129,7 @@ private final class Producer {
             nodeId: 2, kind: .container,
             position: Point2D(x: frame.x, y: frame.y), anchorPoint: Point2D(x: 0, y: 0),
             bounds: Bounds(w: frame.w, h: frame.h))
-        external.initialContent = .external(IOSurfaceID(raw: UInt32(surfaceID)))
+        external.initialContent = .external(ClientSurfaceID(raw: UInt32(surfaceID)))
         var above = LayerCreated(
             nodeId: 3, kind: .container,
             position: Point2D(x: 40, y: 40), anchorPoint: Point2D(x: 0, y: 0),
@@ -151,7 +151,7 @@ private final class Producer {
     private func damageExternalLayer() throws {
         var transaction = Transaction(contextId: compositorContextId)
         var update = LayerPropertyUpdate(nodeId: 2)
-        update.content = .external(IOSurfaceID(raw: UInt32(surfaceID)))
+        update.content = .external(ClientSurfaceID(raw: UInt32(surfaceID)))
         update.contentDamage = RenderRect(x: 0, y: 0, w: Float(Self.size), h: Float(Self.size))
         transaction.propertyUpdates = [update]
         guard case .success = core.store.ingest(transaction) else {
@@ -163,7 +163,7 @@ private final class Producer {
         _ texture: any MTLTexture, ready: UInt64, release: UInt64
     ) -> Bool {
         core.registerClientSurfaceImage(
-            iosurfaceID: surfaceID,
+            clientSurfaceID: surfaceID,
             image: MetalClientImage(
                 texture: texture, event: producer.event,
                 readyValue: ready, releaseValue: release),
@@ -252,7 +252,7 @@ private final class Producer {
         #expect(!core.gpu.hasRetiredClientImages)
 
         // Returning the surface releases the frame it still displayed.
-        core.releaseSurfaceTexture(iosurfaceID: surfaceID)
+        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
         core.waitForGpuIdle()
         core.releaseRetiredGpuResources()
         #expect(producer.event.signaledValue == 20)
@@ -323,7 +323,7 @@ private final class Producer {
         var transaction = Transaction(contextId: compositorContextId)
         var update = LayerPropertyUpdate(nodeId: 2)
         update.bounds = Bounds(w: 32, h: 32)
-        update.content = .external(IOSurfaceID(raw: UInt32(surfaceID)))
+        update.content = .external(ClientSurfaceID(raw: UInt32(surfaceID)))
         transaction.propertyUpdates = [update]
         guard case .success = core.store.ingest(transaction) else {
             throw ExternalImageTestFailure.treeRejected

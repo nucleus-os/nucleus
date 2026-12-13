@@ -109,7 +109,7 @@ private final class RecordingExternalImages: ExternalImageService {
         let layer = try #require(layerID(of: fixture.view, in: fixture))
         #expect(
             fixture.sink.tree.get(layer)?.model.content
-                == .external(NucleusRenderModel.IOSurfaceID(raw: 7)))
+                == .external(NucleusRenderModel.ClientSurfaceID(raw: 7)))
     }
 
     @Test func everyFrameRepublishesTheContentAndReusesTheSurface() throws {

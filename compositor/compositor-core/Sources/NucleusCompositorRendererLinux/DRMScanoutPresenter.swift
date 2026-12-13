@@ -87,7 +87,7 @@ internal import VulkanC
             @MainActor (
                 _ outputID: UInt64, _ outputGeneration: UInt64,
                 _ submissionID: UInt64, _ frameSerial: UInt64,
-                _ atomicCommitAcceptedNs: UInt64, _ sampledIOSurfaceIDs: [UInt64]
+                _ atomicCommitAcceptedNs: UInt64, _ sampledClientSurfaceIDs: [UInt64]
             ) -> Void
         )?
     /// A commit of the cursor plane alone flipped at the timestamp, as the
@@ -127,7 +127,7 @@ internal import VulkanC
     // (`setScanoutCandidates`); the backend evaluates it against these formats.
     var primaryPlaneFormats: [UInt64: FormatSet] = [:]
     var scanoutCandidates: [UInt64: ScanoutCandidate] = [:]
-    /// Per-surface (keyed by IOSurface id) KMS-importable copy of the client's opaque
+    /// Per-surface (keyed by client surface id) KMS-importable copy of the client's opaque
     /// dmabuf, retained for potential direct scanout. Imported to a
     /// framebuffer on demand by `clientScanoutFramebuffer`; replaced on the next commit
     /// and dropped at surface teardown.

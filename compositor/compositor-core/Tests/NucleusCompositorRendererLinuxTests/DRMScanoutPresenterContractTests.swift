@@ -34,7 +34,7 @@ private struct DRMScanoutContractAdapter:
         framePending = true
         tracker.submitScanout(
             output: outputID,
-            iosurfaceID: surfaceID)
+            clientSurfaceID: surfaceID)
     }
 
     mutating func completePresentation() {

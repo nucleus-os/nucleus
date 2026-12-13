@@ -40,7 +40,7 @@ struct ImageRequestPipelineTests {
                     imageRegistrar: self,
                     paintContentRegistrar: inMemory.operations.paintContentRegistrar,
                     runtimeEffectRegistrar: inMemory.operations.runtimeEffectRegistrar,
-                    iosurfaceBinder: inMemory.operations.iosurfaceBinder,
+                    clientSurfaceBinder: inMemory.operations.clientSurfaceBinder,
                     contextIDAllocator: inMemory.operations.contextIDAllocator,
                     implicitActionRegistrar: inMemory.operations.implicitActionRegistrar),
                 lifecycle: LifecycleHost(
@@ -48,7 +48,7 @@ struct ImageRequestPipelineTests {
                     paintContentLifecycle: inMemory.lifecycle.paintContentLifecycle,
                     runtimeEffectLifecycle: inMemory.lifecycle.runtimeEffectLifecycle,
                     snapshotLifecycle: inMemory.lifecycle.snapshotLifecycle,
-                    iosurfaceLifecycle: inMemory.lifecycle.iosurfaceLifecycle,
+                    clientSurfaceLifecycle: inMemory.lifecycle.clientSurfaceLifecycle,
                     contextIDAllocator: inMemory.lifecycle.contextIDAllocator))
         }()
 

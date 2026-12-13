@@ -35,9 +35,9 @@ extension CompositorRenderer: CompositorRenderService {
         return holdsRelease(DrmSyncPoint(timeline: timeline, point: release.point))
     }
 
-    package func importShm(previousIOSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
-        let id = previousIOSurfaceID != 0 ? previousIOSurfaceID : allocSurfaceId()
-        return registerClientUpload(iosurfaceID: UInt64(id), upload: upload) ? id : 0
+    package func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
+        let id = previousClientSurfaceID != 0 ? previousClientSurfaceID : allocSurfaceId()
+        return registerClientUpload(clientSurfaceID: UInt64(id), upload: upload) ? id : 0
     }
 
     package func importDmabuf(_ request: RenderDmabufImport) -> UInt32 {
@@ -51,8 +51,8 @@ extension CompositorRenderer: CompositorRenderService {
         guard let acquire = syncPoint(request.acquire), let release = syncPoint(request.release)
         else { return 0 }
         let id =
-            request.previousIOSurfaceID != 0
-            ? request.previousIOSurfaceID
+            request.previousClientSurfaceID != 0
+            ? request.previousClientSurfaceID
             : allocSurfaceId()
         let planes = request.planes.map {
             DmaBufPlane(
@@ -62,7 +62,7 @@ extension CompositorRenderer: CompositorRenderService {
         }
         return registerSurfaceDmabuf(
             ImportedClientBuffer(
-                iosurfaceID: UInt64(id),
+                clientSurfaceID: UInt64(id),
                 fd: firstPlane.fd,
                 width: request.width,
                 height: request.height,
@@ -74,14 +74,14 @@ extension CompositorRenderer: CompositorRenderService {
         ) ? id : 0
     }
 
-    package func releaseIOSurface(_ id: UInt32) {
+    package func releaseClientSurface(_ id: UInt32) {
         guard id != 0 else { return }
-        releaseSurfaceTexture(iosurfaceID: UInt64(id))
+        releaseSurfaceTexture(clientSurfaceID: UInt64(id))
     }
 
     package func setSurfaceColorSpace(_ id: UInt32, _ space: SurfaceColorSpace?) -> Bool {
         guard id != 0 else { return true }
-        return setClientSurfaceColorSpace(iosurfaceID: UInt64(id), space)
+        return setClientSurfaceColorSpace(clientSurfaceID: UInt64(id), space)
     }
 
     package func dmabufFormats() -> [RenderDmabufFormat] {
@@ -237,10 +237,10 @@ extension CompositorRenderer: CompositorRenderService {
     }
 
     package func beginReadSurface(
-        iosurfaceID: UInt32,
+        clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
     ) -> UInt64? {
-        beginReadSurfaceTextureBGRA(iosurfaceID: iosurfaceID) { capture in
+        beginReadSurfaceTextureBGRA(clientSurfaceID: clientSurfaceID) { capture in
             completion(
                 capture.map {
                     RenderPixelCapture(pixels: $0.pixels, width: $0.width, height: $0.height)
@@ -249,11 +249,11 @@ extension CompositorRenderer: CompositorRenderService {
     }
 
     package func captureSurfaceSnapshot(
-        iosurfaceID: UInt32
+        clientSurfaceID: UInt32
     ) -> RenderSnapshot? {
         guard
             let capture = captureSurfaceSnapshot(
-                iosurfaceID: UInt64(iosurfaceID))
+                clientSurfaceID: UInt64(clientSurfaceID))
         else { return nil }
         return RenderSnapshot(
             handle: capture.handle,

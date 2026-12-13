@@ -121,7 +121,7 @@ struct SurfaceCommit {
 @MainActor
 protocol SurfaceSceneDelegate: AnyObject {
     func surfaceCommitted(_ commit: SurfaceCommit)
-    func surfaceDestroyed(surfaceID: WlSurfaceID, iosurfaceID: UInt32)
+    func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32)
 }
 
 /// The sole accumulator for double-buffered core-surface state. Sticky values

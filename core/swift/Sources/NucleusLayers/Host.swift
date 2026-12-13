@@ -18,7 +18,8 @@ public struct Host: Sendable {
     public let imageRegistrar: any ImageRegistrar
     public let paintContentRegistrar: any PaintContentRegistrar
     public let runtimeEffectRegistrar: any RuntimeEffectRegistrar
-    public let iosurfaceBinder: any IOSurfaceBinder
+    /// Binds client surfaces for layers to show.
+    public let clientSurfaceBinder: any ClientSurfaceBinder
     public let contextIDAllocator: any ContextIDAllocator
     public let implicitActionRegistrar: any ImplicitActionRegistrar
 
@@ -26,14 +27,14 @@ public struct Host: Sendable {
         imageRegistrar: any ImageRegistrar,
         paintContentRegistrar: any PaintContentRegistrar,
         runtimeEffectRegistrar: any RuntimeEffectRegistrar,
-        iosurfaceBinder: any IOSurfaceBinder,
+        clientSurfaceBinder: any ClientSurfaceBinder,
         contextIDAllocator: any ContextIDAllocator,
         implicitActionRegistrar: any ImplicitActionRegistrar
     ) {
         self.imageRegistrar = imageRegistrar
         self.paintContentRegistrar = paintContentRegistrar
         self.runtimeEffectRegistrar = runtimeEffectRegistrar
-        self.iosurfaceBinder = iosurfaceBinder
+        self.clientSurfaceBinder = clientSurfaceBinder
         self.contextIDAllocator = contextIDAllocator
         self.implicitActionRegistrar = implicitActionRegistrar
     }
@@ -44,7 +45,8 @@ public struct LifecycleHost: Sendable {
     public let paintContentLifecycle: any PaintContentLifecycle
     public let runtimeEffectLifecycle: any RuntimeEffectLifecycle
     public let snapshotLifecycle: any SnapshotLifecycle
-    public let iosurfaceLifecycle: any IOSurfaceLifecycle
+    /// Keeps bound client surfaces while layer content names them.
+    public let clientSurfaceLifecycle: any ClientSurfaceLifecycle
     public let contextIDAllocator: any ContextIDAllocator
 
     public init(
@@ -52,14 +54,14 @@ public struct LifecycleHost: Sendable {
         paintContentLifecycle: any PaintContentLifecycle,
         runtimeEffectLifecycle: any RuntimeEffectLifecycle,
         snapshotLifecycle: any SnapshotLifecycle,
-        iosurfaceLifecycle: any IOSurfaceLifecycle,
+        clientSurfaceLifecycle: any ClientSurfaceLifecycle,
         contextIDAllocator: any ContextIDAllocator
     ) {
         self.imageLifecycle = imageLifecycle
         self.paintContentLifecycle = paintContentLifecycle
         self.runtimeEffectLifecycle = runtimeEffectLifecycle
         self.snapshotLifecycle = snapshotLifecycle
-        self.iosurfaceLifecycle = iosurfaceLifecycle
+        self.clientSurfaceLifecycle = clientSurfaceLifecycle
         self.contextIDAllocator = contextIDAllocator
     }
 }
@@ -98,7 +100,7 @@ public final class LayerResourceLifetime: Sendable {
 // MARK: - In-memory host
 
 /// In-memory layers-host conformers for tools and tests that need to exercise
-/// `PaintContent.register`, `IOSurfaceContent.bind`, or `Context`
+/// `PaintContent.register`, `ClientSurfaceContent.bind`, or `Context`
 /// reserve/release without wiring a
 /// real `RenderServer`. Tests opt in by calling
 /// `LayerRuntimeHost.inMemory()` in their setup.
@@ -182,10 +184,10 @@ private final class InMemoryRuntimeEffectRegistrar: RuntimeEffectRegistrar {
     }
 }
 
-private final class InMemoryIOSurfaceBinder: IOSurfaceBinder {
-    func bind(iosurfaceID: UInt64) throws(IOSurfaceBindError) -> UInt64 {
-        if iosurfaceID == 0 { throw .invalidArgument }
-        return iosurfaceID
+private final class InMemoryClientSurfaceBinder: ClientSurfaceBinder {
+    func bind(clientSurfaceID: UInt64) throws(ClientSurfaceBindError) -> UInt64 {
+        if clientSurfaceID == 0 { throw .invalidArgument }
+        return clientSurfaceID
     }
 }
 
@@ -227,7 +229,7 @@ private final class InMemorySnapshotLifecycle: SnapshotLifecycle {
     func release(resourceHostHandle: UInt64, handle: UInt64) {}
 }
 
-private final class InMemoryIOSurfaceLifecycle: IOSurfaceLifecycle {
+private final class InMemoryClientSurfaceLifecycle: ClientSurfaceLifecycle {
     func retain(handle: UInt64) {}
     func release(handle: UInt64) {}
 }
@@ -244,7 +246,7 @@ extension LayerRuntimeHost {
                     identities: identities),
                 runtimeEffectRegistrar: InMemoryRuntimeEffectRegistrar(
                     identities: identities),
-                iosurfaceBinder: InMemoryIOSurfaceBinder(),
+                clientSurfaceBinder: InMemoryClientSurfaceBinder(),
                 contextIDAllocator: allocator,
                 implicitActionRegistrar: InMemoryImplicitActionRegistrar()),
             lifecycle: LifecycleHost(
@@ -252,7 +254,7 @@ extension LayerRuntimeHost {
                 paintContentLifecycle: InMemoryPaintContentLifecycle(),
                 runtimeEffectLifecycle: InMemoryRuntimeEffectLifecycle(),
                 snapshotLifecycle: InMemorySnapshotLifecycle(),
-                iosurfaceLifecycle: InMemoryIOSurfaceLifecycle(),
+                clientSurfaceLifecycle: InMemoryClientSurfaceLifecycle(),
                 contextIDAllocator: allocator))
     }
 }

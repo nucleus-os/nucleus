@@ -42,7 +42,7 @@ final class SpyStaging: ClientStaging {
 @MainActor
 final class RenderServiceSpy: CompositorRenderService {
     struct ShmSnapshot: Equatable {
-        var previousIOSurfaceID: UInt32
+        var previousClientSurfaceID: UInt32
         var width: UInt32
         var height: UInt32
         var drmFormat: UInt32
@@ -65,7 +65,7 @@ final class RenderServiceSpy: CompositorRenderService {
     var releasedSnapshotHandles: [UInt64] = []
     /// Observes each release, for a test that outlives the spy's own state.
     var onSnapshotRelease: (@MainActor (UInt64) -> Void)?
-    var capturedSnapshotIOSurfaceIDs: [UInt32] = []
+    var capturedSnapshotClientSurfaceIDs: [UInt32] = []
 
     var presentationClockID: UInt32 = 7
     var dmabufMainDevice: UInt64 = 9
@@ -75,10 +75,10 @@ final class RenderServiceSpy: CompositorRenderService {
         SpyStaging(byteCount: byteCount)
     }
 
-    func importShm(previousIOSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
+    func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload) -> UInt32 {
         heldShm = upload
         shmSnapshot = ShmSnapshot(
-            previousIOSurfaceID: previousIOSurfaceID,
+            previousClientSurfaceID: previousClientSurfaceID,
             width: UInt32(upload.width),
             height: UInt32(upload.height),
             drmFormat: upload.opaque ? DrmFourcc.xrgb8888 : DrmFourcc.argb8888,
@@ -93,7 +93,7 @@ final class RenderServiceSpy: CompositorRenderService {
         return 42
     }
 
-    func releaseIOSurface(_: UInt32) {}
+    func releaseClientSurface(_: UInt32) {}
 
     /// Each surface's color space, as the router last set it.
     var surfaceColorSpaces: [UInt32: SurfaceColorSpace?] = [:]
@@ -186,7 +186,7 @@ final class RenderServiceSpy: CompositorRenderService {
     }
 
     func beginReadSurface(
-        iosurfaceID _: UInt32,
+        clientSurfaceID _: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
     ) -> UInt64? {
         completion(
@@ -202,13 +202,13 @@ final class RenderServiceSpy: CompositorRenderService {
     func cancelCapture(_: UInt64) {}
 
     func captureSurfaceSnapshot(
-        iosurfaceID: UInt32
+        clientSurfaceID: UInt32
     ) -> RenderSnapshot? {
-        guard iosurfaceID != 0 else { return nil }
-        capturedSnapshotIOSurfaceIDs.append(iosurfaceID)
+        guard clientSurfaceID != 0 else { return nil }
+        capturedSnapshotClientSurfaceIDs.append(clientSurfaceID)
         liveSnapshotCount += 1
         return RenderSnapshot(
-            handle: UInt64(iosurfaceID) + 1_000,
+            handle: UInt64(clientSurfaceID) + 1_000,
             width: 10,
             height: 20,
             release: { [self] in releaseSnapshot($0) })
@@ -246,7 +246,7 @@ final class RenderServiceSpy: CompositorRenderService {
             Issue.record("snapshot import failed")
             return
         }
-        _ = spy.importShm(previousIOSurfaceID: 0, upload: upload)
+        _ = spy.importShm(previousClientSurfaceID: 0, upload: upload)
     }
     try #require(ticket != nil)
     let deadline = ContinuousClock.now + .seconds(3)
@@ -283,7 +283,7 @@ final class RenderServiceSpy: CompositorRenderService {
             Issue.record("snapshot import failed")
             return
         }
-        _ = spy.importShm(previousIOSurfaceID: 0, upload: upload)
+        _ = spy.importShm(previousClientSurfaceID: 0, upload: upload)
     }
     try #require(ticket != nil)
     let deadline = ContinuousClock.now + .seconds(3)
@@ -343,7 +343,7 @@ final class RenderServiceSpy: CompositorRenderService {
     let staging = SpyStaging(byteCount: 8)!
     staging.write([10, 20, 30, 40, 50, 60, 70, 80])
     let shmID = spy.importShm(
-        previousIOSurfaceID: 37,
+        previousClientSurfaceID: 37,
         upload: ClientUpload(
             staging: staging, width: 2, height: 1, stride: 8, drmFormat: DrmFourcc.argb8888,
             rows: nil, lease: nil, receipt: ClientUploadReceipt())!)
@@ -351,7 +351,7 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(
         spy.shmSnapshot
             == .init(
-                previousIOSurfaceID: 37,
+                previousClientSurfaceID: 37,
                 width: 2,
                 height: 1,
                 drmFormat: 0x3432_5241,
@@ -361,7 +361,7 @@ final class RenderServiceSpy: CompositorRenderService {
     let acquireTimeline = SpyTimeline()
     let releaseTimeline = SpyTimeline()
     let importRequest = RouterSurfaceSceneDriver.renderDmabufImport(
-        previousIOSurfaceID: 38,
+        previousClientSurfaceID: 38,
         attrs: attrs,
         acquire: RenderSyncPoint(timeline: acquireTimeline, point: 102),
         release: RenderSyncPoint(timeline: releaseTimeline, point: 202))
@@ -369,7 +369,7 @@ final class RenderServiceSpy: CompositorRenderService {
     #expect(
         spy.dmabufImport
             == RenderDmabufImport(
-                previousIOSurfaceID: 38,
+                previousClientSurfaceID: 38,
                 width: 640,
                 height: 480,
                 drmFormat: 0x3432_5258,

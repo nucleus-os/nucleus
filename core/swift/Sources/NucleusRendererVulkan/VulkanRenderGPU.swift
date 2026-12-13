@@ -64,7 +64,7 @@ import Android
     /// for a display on another device whose layouts it cannot render in.
     package let copyDestinationDmaBufFormats: [DmaBufFormatModifier]
 
-    // Imported client-surface DMA-BUF images, keyed by IOSurface id. The texture
+    // Imported client-surface DMA-BUF images, keyed by client surface id. The texture
     // registry wraps these as sampleable Graphite images but does NOT own the
     // backing `VkImage` — the box keeps it alive while the registry entry lives,
     // released on content swap, surface destroy, or release of the GPU.

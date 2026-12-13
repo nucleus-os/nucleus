@@ -11,7 +11,7 @@ extension RenderCore {
     /// renderer's graphics queue under its own submission serial. Callers may
     /// retire the client's surface reference immediately: normal serial-based GPU
     /// retirement keeps the source backing alive until the copy completes.
-    package func captureSurfaceSnapshot(iosurfaceID: UInt64) -> RenderCoreCapturedSnapshot? {
+    package func captureSurfaceSnapshot(clientSurfaceID: UInt64) -> RenderCoreCapturedSnapshot? {
         Trace.zone("renderer.snapshot_capture", color: Trace.Color.blue) {
             snapshotTelemetry.captureAttempts &+= 1
             Trace.plot(
@@ -28,10 +28,10 @@ extension RenderCore {
             }
             // The latest upload may still wait for a frame because no output
             // was ready. Transfer it before resolving the transition boundary.
-            submitPendingClientUploads(only: iosurfaceID)
-            guard iosurfaceID != 0,
+            submitPendingClientUploads(only: clientSurfaceID)
+            guard clientSurfaceID != 0,
                 let driver = frameDriver,
-                let source = unsafe driver.registry.resolve(.clientSurface(iosurfaceID)),
+                let source = unsafe driver.registry.resolve(.clientSurface(clientSurfaceID)),
                 unsafe source.isValid()
             else { return nil }
             let width = unsafe source.width()
@@ -71,7 +71,7 @@ extension RenderCore {
             }
             let submission = unsafe gpu.submitOffscreen(
                 recording,
-                waitingOnClientSurfaces: [iosurfaceID],
+                waitingOnClientSurfaces: [clientSurfaceID],
                 submissionSerial: captureSerial)
             guard acceptGraphiteSubmission(submission) else {
                 _ = driver.registry.release(.renderer(textureHandle))

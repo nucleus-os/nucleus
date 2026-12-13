@@ -8,7 +8,8 @@ import Testing
         // Handle sentinels: raw 0 is `none`, non-zero is not.
         #expect(SnapshotHandle.none.isNone && !SnapshotHandle(raw: 7).isNone, "snapshot-none")
         #expect(PaintContentHandle.none.isNone && !PaintContentHandle(raw: 1).isNone, "paint-none")
-        #expect(IOSurfaceID.none.isNone && !IOSurfaceID(raw: 3).isNone, "iosurface-none")
+        #expect(
+            ClientSurfaceID.none.isNone && !ClientSurfaceID(raw: 3).isNone, "client-surface-none")
 
         // Content union equality is by case + payload.
         #expect(
@@ -18,7 +19,7 @@ import Testing
             LayerContent.paint(PaintContentHandle(raw: 5)) != .paint(PaintContentHandle(raw: 6)),
             "content-paint-differs")
         #expect(
-            LayerContent.external(IOSurfaceID(raw: 1)) != .snapshot(SnapshotHandle(raw: 1)),
+            LayerContent.external(ClientSurfaceID(raw: 1)) != .snapshot(SnapshotHandle(raw: 1)),
             "content-case-differs")
 
         // InitialContent lowers to the matching LayerContent.
@@ -33,8 +34,8 @@ import Testing
         #expect(ContentDelta.unchanged.apply(to: base) == base, "delta-unchanged-identity")
         #expect(ContentDelta.none.apply(to: base) == .none, "delta-none-clears")
         #expect(
-            ContentDelta.external(IOSurfaceID(raw: 4)).apply(to: base)
-                == .external(IOSurfaceID(raw: 4)),
+            ContentDelta.external(ClientSurfaceID(raw: 4)).apply(to: base)
+                == .external(ClientSurfaceID(raw: 4)),
             "delta-external-overwrites")
 
         // EffectShape equality across cases and payloads.

@@ -2018,7 +2018,7 @@ struct WaylandProtocolConformanceTests {
             commits.append(commit)
         }
 
-        func surfaceDestroyed(surfaceID: WlSurfaceID, iosurfaceID: UInt32) {
+        func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32) {
             destroyedSurfaceIDs.append(surfaceID.rawValue)
         }
     }
@@ -2694,14 +2694,14 @@ struct WaylandProtocolConformanceTests {
         let surface = try #require(
             surface(
                 in: compositor, withWireObjectID: surfaceID))
-        surface.renderIosurfaceId = 77
+        surface.renderClientSurfaceID = 77
         _ = client.drainEvents()
 
         // Reattaching the same buffer makes a second renderer generation.
         // Retiring the first cannot give the client its storage back yet.
         #expect(client.send(first))
         client.pump()
-        compositor.retireBuffer(iosurfaceID: 77)
+        compositor.retireBuffer(clientSurfaceID: 77)
         router.flushClients()
         #expect(WireMessage.first(client.drainEvents(), object: bufferA, opcode: 0) == nil)
 
@@ -2716,7 +2716,7 @@ struct WaylandProtocolConformanceTests {
         client.pump()
         #expect(WireMessage.first(client.drainEvents(), object: bufferA, opcode: 0) == nil)
 
-        compositor.retireBuffer(iosurfaceID: 77)
+        compositor.retireBuffer(clientSurfaceID: 77)
         router.flushClients()
         #expect(WireMessage.first(client.drainEvents(), object: bufferA, opcode: 0) != nil)
 
@@ -2725,7 +2725,7 @@ struct WaylandProtocolConformanceTests {
         #expect(client.send(destroy))
         client.pump()
         #expect(WireMessage.first(client.drainEvents(), object: bufferB, opcode: 0) == nil)
-        compositor.retireBuffer(iosurfaceID: 77)
+        compositor.retireBuffer(clientSurfaceID: 77)
         router.flushClients()
         #expect(WireMessage.first(client.drainEvents(), object: bufferB, opcode: 0) != nil)
         withExtendedLifetime(surface) {}
@@ -3025,11 +3025,11 @@ struct WaylandProtocolConformanceTests {
         let surface = try #require(
             surface(
                 in: compositor, withWireObjectID: surfId))
-        surface.renderIosurfaceId = 99
-        surface.renderIosurfaceId = 100
+        surface.renderClientSurfaceID = 99
+        surface.renderClientSurfaceID = 100
         compositor.submitFrame(
             outputID: 1, outputGeneration: 2, submissionID: 2,
-            sampledIOSurfaceIDs: [99],
+            sampledClientSurfaceIDs: [99],
             shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
             outputID: 1, outputGeneration: 2, submissionID: 2,
@@ -3039,7 +3039,7 @@ struct WaylandProtocolConformanceTests {
 
         compositor.submitFrame(
             outputID: 1, outputGeneration: 2, submissionID: 3,
-            sampledIOSurfaceIDs: [100],
+            sampledClientSurfaceIDs: [100],
             shownRootSurfaceIDs: [surface.objectId])
         compositor.presentSubmittedFrame(
             outputID: 1, outputGeneration: 2, submissionID: 3,
@@ -3125,18 +3125,18 @@ struct WaylandProtocolConformanceTests {
         let surface = try #require(
             surface(
                 in: compositor, withWireObjectID: surfaceID))
-        surface.renderIosurfaceId = 101
+        surface.renderClientSurfaceID = 101
         compositor.submitFrame(
             outputID: 11,
             outputGeneration: 1,
             submissionID: 100,
-            sampledIOSurfaceIDs: [101],
+            sampledClientSurfaceIDs: [101],
             shownRootSurfaceIDs: [])
         compositor.submitFrame(
             outputID: 22,
             outputGeneration: 1,
             submissionID: 200,
-            sampledIOSurfaceIDs: [101],
+            sampledClientSurfaceIDs: [101],
             shownRootSurfaceIDs: [])
         compositor.presentSubmittedFrame(
             outputID: 11,
@@ -3212,10 +3212,10 @@ struct WaylandProtocolConformanceTests {
         _ = client.drainEvents()
 
         let surface = try #require(surface(in: compositor, withWireObjectID: surfaceID))
-        surface.renderIosurfaceId = 300
+        surface.renderClientSurfaceID = 300
         compositor.submitFrame(
             outputID: 1, outputGeneration: 1, submissionID: 9,
-            sampledIOSurfaceIDs: [300],
+            sampledClientSurfaceIDs: [300],
             shownRootSurfaceIDs: [],
             zeroCopy: true)
         let timed: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion, .fixedRate]

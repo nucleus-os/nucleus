@@ -530,7 +530,7 @@ private final class ReleaseLog {
         var resize = Transaction(contextId: compositorContextId)
         var resizedLayer = LayerPropertyUpdate(nodeId: 2)
         resizedLayer.bounds = Bounds(w: 16, h: 16)
-        resizedLayer.content = .external(IOSurfaceID(raw: UInt32(surface)))
+        resizedLayer.content = .external(ClientSurfaceID(raw: UInt32(surface)))
         resize.propertyUpdates = [resizedLayer]
         guard case .success = core.store.ingest(resize) else {
             throw VulkanLaneTestFailure.requirement("resized external image tree was rejected")
@@ -607,7 +607,7 @@ private final class ReleaseLog {
         var external = LayerCreated(
             nodeId: 2, kind: .container, position: Point2D(x: 4, y: 4),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 24, h: 24))
-        external.initialContent = .external(IOSurfaceID(raw: UInt32(surface)))
+        external.initialContent = .external(ClientSurfaceID(raw: UInt32(surface)))
         var foreground = LayerCreated(
             nodeId: 3, kind: .container, position: Point2D(x: 12, y: 12),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 8, h: 8))

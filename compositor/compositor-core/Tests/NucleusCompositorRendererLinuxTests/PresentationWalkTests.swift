@@ -43,7 +43,7 @@ import Testing
             appearance: .auto, emphasized: false, mask: .none, shape: .rect((0, 0, 200, 200)))
 
         var contentChild = Self.layer(2, x: 10, y: 10, w: 100, h: 100)
-        contentChild.initialContent = .external(IOSurfaceID(raw: 5))
+        contentChild.initialContent = .external(ClientSurfaceID(raw: 5))
         var contentSample = LayerPropertyUpdate(nodeId: 2)
         contentSample.contentSample = ContentSample(
             sourceSurfaceId: 2, srcOrigin: (4, 8), srcSize: (200, 200),
@@ -82,7 +82,7 @@ import Testing
             h: 0)
 
         var hostedRoot = Self.layer(20, x: 5, y: 5, w: 20, h: 20)
-        hostedRoot.initialContent = .external(IOSurfaceID(raw: 17))
+        hostedRoot.initialContent = .external(ClientSurfaceID(raw: 17))
         let nestedHost = Self.layer(
             21,
             kind: .remoteHost(ContextID(raw: 10)),

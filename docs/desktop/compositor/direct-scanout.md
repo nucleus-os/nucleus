@@ -69,7 +69,7 @@ equivalent. This duplicates descriptors even for windowed content.
   for the same underlying dmabuf, so a raw `drmCloseBufferHandle` per buffer would double-close a
   handle another buffer still uses. The table refcounts handles per device fd and closes only at
   zero.
-- `clientScanoutFramebuffer(iosurfaceID:validateWith:)` imports on demand and gates through
+- `clientScanoutFramebuffer(clientSurfaceID:validateWith:)` imports on demand and gates through
   `DrmOutput.testScanoutCommit` (atomic TEST_ONLY) — the promotion seam. Returns 0 (→ composite) if
   there's no retained buffer or the buffer can't be scanned by this output.
 
@@ -89,11 +89,11 @@ feedback follows the flip.
 `ScanoutSurfaceTracker` is the authority on which surface each output is scanning. It keeps a
 **front + pending** map per output:
 
-- `submitScanout(output:iosurfaceID:)` sets the pending surface at flip submit.
+- `submitScanout(output:clientSurfaceID:)` sets the pending surface at flip submit.
 - `flipCompleted(output:)` rotates pending → front at flip completion.
 - `submitComposite(output:)` clears the pending client while the front
   client stays latched until the replacing flip completes.
-- `isScannedOut(iosurfaceID)` is `front || pending` across all outputs — true while a buffer is
+- `isScannedOut(clientSurfaceID)` is `front || pending` across all outputs — true while a buffer is
   latched on, or in flight to, any plane.
 
 This front/pending split is what makes release timing correct *across transitions* (a naive

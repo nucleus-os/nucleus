@@ -35,7 +35,7 @@ package struct RenderSyncPoint: Equatable, Sendable {
 }
 
 package struct RenderDmabufImport: Equatable, Sendable {
-    package let previousIOSurfaceID: UInt32
+    package let previousClientSurfaceID: UInt32
     package let width: UInt32
     package let height: UInt32
     package let drmFormat: UInt32
@@ -45,7 +45,7 @@ package struct RenderDmabufImport: Equatable, Sendable {
     package let release: RenderSyncPoint?
 
     package init(
-        previousIOSurfaceID: UInt32,
+        previousClientSurfaceID: UInt32,
         width: UInt32,
         height: UInt32,
         drmFormat: UInt32,
@@ -54,7 +54,7 @@ package struct RenderDmabufImport: Equatable, Sendable {
         acquire: RenderSyncPoint? = nil,
         release: RenderSyncPoint? = nil
     ) {
-        self.previousIOSurfaceID = previousIOSurfaceID
+        self.previousClientSurfaceID = previousClientSurfaceID
         self.width = width
         self.height = height
         self.drmFormat = drmFormat
@@ -290,7 +290,7 @@ package struct RenderPixelCapture: Equatable, Sendable {
 }
 
 /// An immutable renderer-owned surface capture. `handle` names it as retained
-/// `.snapshot` layer content, not a client IOSurface id.
+/// `.snapshot` layer content, not a client surface id.
 ///
 /// Releasing the last reference releases the capture. The release retains the
 /// renderer that holds the capture, so a holder may drop its snapshots in any
@@ -328,9 +328,9 @@ package protocol CompositorRenderService: AnyObject {
     /// Show `upload`, an image in staging this service made, from the next
     /// frame. The renderer keeps the upload's lease until its transfer
     /// completes, and its receipt says what became of it.
-    func importShm(previousIOSurfaceID: UInt32, upload: ClientUpload) -> UInt32
+    func importShm(previousClientSurfaceID: UInt32, upload: ClientUpload) -> UInt32
     func importDmabuf(_ request: RenderDmabufImport) -> UInt32
-    func releaseIOSurface(_ id: UInt32)
+    func releaseClientSurface(_ id: UInt32)
     /// Read `id`'s buffers in `space`, from the one it shows now on; nil
     /// reads them as sRGB. Returns false, reading them as sRGB, when the
     /// renderer cannot convert from `space`.
@@ -397,7 +397,7 @@ package protocol CompositorRenderService: AnyObject {
     func cancelFrameCopy(_ id: UInt64)
     @discardableResult
     func beginReadSurface(
-        iosurfaceID: UInt32,
+        clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderPixelCapture?) -> Void
     ) -> UInt64?
     var hasPendingCaptureWork: Bool { get }
@@ -406,6 +406,6 @@ package protocol CompositorRenderService: AnyObject {
     func pollCaptureWork()
     func cancelCapture(_ requestID: UInt64)
 
-    func captureSurfaceSnapshot(iosurfaceID: UInt32) -> RenderSnapshot?
+    func captureSurfaceSnapshot(clientSurfaceID: UInt32) -> RenderSnapshot?
     var liveSnapshotCount: Int { get }
 }

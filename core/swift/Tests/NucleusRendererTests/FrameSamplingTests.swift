@@ -15,7 +15,7 @@ import Testing
             var layer = LayerCreated(
                 nodeId: node, kind: .container, position: Point2D(x: surface.x, y: 0),
                 anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 200, h: 200))
-            layer.initialContent = .external(IOSurfaceID(raw: surface.id))
+            layer.initialContent = .external(ClientSurfaceID(raw: surface.id))
             transaction.created.append(layer)
             transaction.inserted.append(
                 LayerInserted(nodeId: node, parentId: 0, index: UInt32(index)))

@@ -115,7 +115,7 @@ each native resource one closing owner and explicit borrowing rules.
 Dismantle the mixed `NucleusAppHostProtocols` umbrella. Move pixel format,
 image and effect registration to graphics, output timing to presentation,
 event and window sinks to application and windowing, pasteboard to transfer
-contracts and IOSurface-specific failures to the Apple adapter. Move each
+contracts and client surface binding to graphics. Move each
 definition with its consumers and remove the Foundation re-export.
 Classify every remaining `NucleusTypes` declaration by its semantic owner.
 

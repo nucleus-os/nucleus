@@ -30,13 +30,13 @@ final class MacExternalImages: MetalExternalImageService {
 
     func releaseSurface(_ surfaceID: UInt64) {
         guard isActive, surfaceID != 0 else { return }
-        core.releaseSurfaceTexture(iosurfaceID: surfaceID)
+        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
     }
 
     func present(_ frame: MetalImageFrame, on surfaceID: UInt64) -> Bool {
         guard isActive, surfaceID != 0 else { return false }
         return core.registerClientSurfaceImage(
-            iosurfaceID: surfaceID,
+            clientSurfaceID: surfaceID,
             image: MetalClientImage(
                 texture: frame.texture, event: frame.event,
                 readyValue: frame.readyValue, releaseValue: frame.releaseValue),

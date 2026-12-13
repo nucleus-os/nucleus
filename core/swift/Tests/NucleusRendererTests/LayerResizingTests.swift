@@ -55,7 +55,7 @@ import Testing
         var layer = LayerCreated(
             nodeId: node, kind: .container, position: Point2D(x: rect.x, y: rect.y),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: rect.w, h: rect.h))
-        layer.initialContent = .external(IOSurfaceID(raw: surface))
+        layer.initialContent = .external(ClientSurfaceID(raw: surface))
         return layer
     }
 

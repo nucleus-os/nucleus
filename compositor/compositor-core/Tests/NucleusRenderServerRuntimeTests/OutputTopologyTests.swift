@@ -498,7 +498,7 @@ private final class RecordingSink: OutputPresentationSink {
         var window = LayerCreated(
             nodeId: 1, kind: .container, position: Point2D(x: x, y: 0),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 200, h: 200))
-        window.initialContent = .external(IOSurfaceID(raw: surface))
+        window.initialContent = .external(ClientSurfaceID(raw: surface))
         var transaction = NucleusRenderModel.Transaction(contextId: compositorContextId)
         transaction.created = [window]
         transaction.inserted = [LayerInserted(nodeId: 1, parentId: 0, index: 0)]
@@ -521,8 +521,8 @@ private final class RecordingSink: OutputPresentationSink {
         #expect(topology.backend.renderOutputs([1: 1_000_000_000, 2: 1_000_000_000]))
         let byOutput = Dictionary(
             uniqueKeysWithValues: sink.submitted.map { ($0.outputID, $0) })
-        #expect(byOutput[1]?.sampledIOSurfaceIDs == [7])
-        #expect(byOutput[2]?.sampledIOSurfaceIDs == [])
+        #expect(byOutput[1]?.sampledClientSurfaceIDs == [7])
+        #expect(byOutput[2]?.sampledClientSurfaceIDs == [])
         // Every output presented the scene, so the tree has nothing pending.
         #expect(!topology.store.presentDirty)
 

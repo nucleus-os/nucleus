@@ -45,7 +45,7 @@ package final class WindowClientExternalImages: DmaBufExternalImageService {
     package func releaseSurface(_ surfaceID: UInt64) {
         guard isActive, surfaceID != 0 else { return }
         releases.didReleaseSurface(surfaceID)
-        core.releaseSurfaceTexture(iosurfaceID: surfaceID)
+        core.releaseSurfaceTexture(clientSurfaceID: surfaceID)
     }
 
     package func present(_ frame: DmaBufImageFrame, on surfaceID: UInt64) -> Bool {
@@ -61,7 +61,7 @@ package final class WindowClientExternalImages: DmaBufExternalImageService {
         }
         // The import duplicates the plane descriptors it keeps.
         let imported = core.registerSurfaceTexture(
-            iosurfaceID: surfaceID,
+            clientSurfaceID: surfaceID,
             fd: primary.fileDescriptor,
             width: width,
             height: height,

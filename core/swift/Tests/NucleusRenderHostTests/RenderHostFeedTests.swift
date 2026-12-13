@@ -628,8 +628,8 @@ import Testing
                 .paint(NucleusLayers.PaintContent(handle: 7, resourceHostHandle: 0)))
                 == .paint(NucleusRenderModel.PaintContentHandle(raw: 7)), "content-paint")
         #expect(
-            loweredContent(.external(NucleusLayers.IOSurfaceContent(handle: 5)))
-                == .external(NucleusRenderModel.IOSurfaceID(raw: 5)), "content-external")
+            loweredContent(.external(NucleusLayers.ClientSurfaceContent(handle: 5)))
+                == .external(NucleusRenderModel.ClientSurfaceID(raw: 5)), "content-external")
         #expect(
             loweredContent(
                 .snapshot(NucleusLayers.SnapshotContent(handle: 9, resourceHostHandle: 0)))

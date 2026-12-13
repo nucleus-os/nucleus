@@ -38,22 +38,22 @@ package protocol RendererPresenter: AnyObject {
     func clearGamma(outputID: UInt64)
     /// Present `outputID` on the next frame even with nothing new to draw.
     func forcePresent(outputID: UInt64)
-    /// A client dma-buf became `iosurfaceID`'s current buffer. The presenter
+    /// A client dma-buf became `clientSurfaceID`'s current buffer. The presenter
     /// may keep its own reference to scan it out; it owns `acquireFenceFD`
     /// (-1 for none) and closes it.
     func clientBufferImported(_ buffer: ImportedClientBuffer, acquireFenceFD: Int32)
-    /// If a plane holds `iosurfaceID`'s current buffer, take over `release`
+    /// If a plane holds `clientSurfaceID`'s current buffer, take over `release`
     /// and run it when the plane lets go of the buffer, returning true.
     func takeOverRelease(
-        of iosurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
+        of clientSurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
     ) -> Bool
-    /// `iosurfaceID`'s current buffer is replaced or the surface is gone.
-    func clientBufferReleased(_ iosurfaceID: UInt64)
+    /// `clientSurfaceID`'s current buffer is replaced or the surface is gone.
+    func clientBufferReleased(_ clientSurfaceID: UInt64)
 }
 
 /// A client dma-buf as the renderer imported it.
 package struct ImportedClientBuffer {
-    package var iosurfaceID: UInt64
+    package var clientSurfaceID: UInt64
     package var fd: Int32
     package var width: UInt32
     package var height: UInt32
@@ -62,10 +62,10 @@ package struct ImportedClientBuffer {
     package var planes: [DmaBufPlane]
 
     package init(
-        iosurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
+        clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane]
     ) {
-        self.iosurfaceID = iosurfaceID
+        self.clientSurfaceID = clientSurfaceID
         self.fd = fd
         self.width = width
         self.height = height
@@ -118,7 +118,7 @@ package struct ImportedClientBuffer {
         self.core = core
         self.device = device
         core.onSurfaceReleaseSync = { [weak self] id in
-            self?.retiredCompositeBacking(iosurfaceID: id)
+            self?.retiredCompositeBacking(clientSurfaceID: id)
         }
     }
 
@@ -213,7 +213,7 @@ package struct ImportedClientBuffer {
         return CompositorRenderer(core: core, device: device)
     }
 
-    /// Allocate a fresh non-zero IOSurface id for a new client surface.
+    /// Allocate a fresh non-zero client surface id for a new client surface.
     package func allocSurfaceId() -> UInt32 { core.allocSurfaceId() }
 
     // MARK: Client buffers
@@ -224,7 +224,7 @@ package struct ImportedClientBuffer {
         acquire: DrmSyncPoint? = nil,
         release: DrmSyncPoint? = nil
     ) -> Bool {
-        let id = buffer.iosurfaceID
+        let id = buffer.clientSurfaceID
         let acquireFenceFD: Int32
         if let acquire {
             guard let exported = acquire.exportSyncFile() else { return false }
@@ -236,7 +236,7 @@ package struct ImportedClientBuffer {
         let presenterAcquireFenceFD = acquireFenceFD >= 0 ? dup(acquireFenceFD) : -1
         let previousRelease = pendingSurfaceReleaseSync[id]
         let imported = core.registerSurfaceTexture(
-            iosurfaceID: id,
+            clientSurfaceID: id,
             fd: buffer.fd,
             width: buffer.width,
             height: buffer.height,
@@ -273,51 +273,51 @@ package struct ImportedClientBuffer {
         core.makeClientStaging(byteCount: byteCount)
     }
 
-    /// Show `upload` as the content of `iosurfaceID` from the next frame.
+    /// Show `upload` as the content of `clientSurfaceID` from the next frame.
     @discardableResult
-    package func registerClientUpload(iosurfaceID: UInt64, upload: ClientUpload) -> Bool {
-        let registered = core.registerClientUpload(iosurfaceID: iosurfaceID, upload: upload)
+    package func registerClientUpload(clientSurfaceID: UInt64, upload: ClientUpload) -> Bool {
+        let registered = core.registerClientUpload(clientSurfaceID: clientSurfaceID, upload: upload)
         if registered {
-            pendingClientAcquireFenceDiagnostics[iosurfaceID] = nil
+            pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
         }
         return registered
     }
 
-    /// Read `iosurfaceID`'s buffers in `space`; nil reads them as sRGB.
+    /// Read `clientSurfaceID`'s buffers in `space`; nil reads them as sRGB.
     /// Returns false, reading them as sRGB, when the renderer cannot convert
     /// from `space`. A fullscreen buffer then scans out only on an output that
     /// shows its space as it is.
     @discardableResult
-    package func setClientSurfaceColorSpace(iosurfaceID: UInt64, _ space: SurfaceColorSpace?)
+    package func setClientSurfaceColorSpace(clientSurfaceID: UInt64, _ space: SurfaceColorSpace?)
         -> Bool
     {
-        core.setClientSurfaceColorSpace(iosurfaceID: iosurfaceID, space)
+        core.setClientSurfaceColorSpace(clientSurfaceID: clientSurfaceID, space)
     }
 
-    package func releaseSurfaceTexture(iosurfaceID: UInt64) {
-        pendingClientAcquireFenceDiagnostics[iosurfaceID] = nil
-        if let deferred = pendingSurfaceReleaseSync.removeValue(forKey: iosurfaceID) {
-            retire(iosurfaceID, release: deferred)
+    package func releaseSurfaceTexture(clientSurfaceID: UInt64) {
+        pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
+        if let deferred = pendingSurfaceReleaseSync.removeValue(forKey: clientSurfaceID) {
+            retire(clientSurfaceID, release: deferred)
         }
-        presenter?.clientBufferReleased(iosurfaceID)
-        core.releaseSurfaceTexture(iosurfaceID: iosurfaceID)
+        presenter?.clientBufferReleased(clientSurfaceID)
+        core.releaseSurfaceTexture(clientSurfaceID: clientSurfaceID)
     }
 
-    /// Release a replaced buffer of `iosurfaceID` once nothing references it:
+    /// Release a replaced buffer of `clientSurfaceID` once nothing references it:
     /// when its plane lets go, if a presenter scans it out, else when the core
     /// retires its image.
-    private func retire(_ iosurfaceID: UInt64, release: DrmSyncPoint) {
+    private func retire(_ clientSurfaceID: UInt64, release: DrmSyncPoint) {
         let tookOver =
-            presenter?.takeOverRelease(of: iosurfaceID) { [weak self] in
+            presenter?.takeOverRelease(of: clientSurfaceID) { [weak self] in
                 release.signal()
                 self?.scanoutHeldReleases.removeAll { $0.isSame(as: release) }
-                self?.onSurfaceBufferRetired?(iosurfaceID)
+                self?.onSurfaceBufferRetired?(clientSurfaceID)
             } ?? false
         if tookOver {
             scanoutHeldReleases.append(release)
-            suppressedCompositeRetireNotifications[iosurfaceID, default: 0] += 1
+            suppressedCompositeRetireNotifications[clientSurfaceID, default: 0] += 1
         } else {
-            retiredCompositeReleaseSync[iosurfaceID, default: []].append(release)
+            retiredCompositeReleaseSync[clientSurfaceID, default: []].append(release)
         }
     }
 
@@ -332,17 +332,17 @@ package struct ImportedClientBuffer {
             || scanoutHeldReleases.contains { $0.isSame(as: release) }
     }
 
-    /// Whether `iosurfaceID`'s current buffer carries an explicit release
+    /// Whether `clientSurfaceID`'s current buffer carries an explicit release
     /// point, which direct scanout needs to hold it past composition.
-    package func hasExplicitRelease(_ iosurfaceID: UInt64) -> Bool {
-        pendingSurfaceReleaseSync[iosurfaceID] != nil
+    package func hasExplicitRelease(_ clientSurfaceID: UInt64) -> Bool {
+        pendingSurfaceReleaseSync[clientSurfaceID] != nil
     }
 
-    /// A presenter put `iosurfaceID`'s current buffer on a plane directly: no
+    /// A presenter put `clientSurfaceID`'s current buffer on a plane directly: no
     /// composition will wait on its acquire point. The core drops the acquire
     /// or spends it on the output's frame copies.
-    func noteScannedOutDirectly(_ iosurfaceID: UInt64) {
-        pendingClientAcquireFenceDiagnostics[iosurfaceID] = nil
+    func noteScannedOutDirectly(_ clientSurfaceID: UInt64) {
+        pendingClientAcquireFenceDiagnostics[clientSurfaceID] = nil
     }
 
     /// The acquire diagnostics of the surfaces the last frame waited on.
@@ -420,11 +420,11 @@ package struct ImportedClientBuffer {
 
     @discardableResult
     package func beginReadSurfaceTextureBGRA(
-        iosurfaceID: UInt32,
+        clientSurfaceID: UInt32,
         completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
     ) -> UInt64? {
         core.beginReadSurfaceTextureBGRA(
-            iosurfaceID: UInt64(iosurfaceID), completion: completion)
+            clientSurfaceID: UInt64(clientSurfaceID), completion: completion)
     }
 
     package var hasPendingCaptureWork: Bool { core.hasPendingCaptureWork }
@@ -438,8 +438,8 @@ package struct ImportedClientBuffer {
         core.registerSnapshot(textureHandle: textureHandle, width: width, height: height)
     }
 
-    package func captureSurfaceSnapshot(iosurfaceID: UInt64) -> RenderCoreCapturedSnapshot? {
-        core.captureSurfaceSnapshot(iosurfaceID: iosurfaceID)
+    package func captureSurfaceSnapshot(clientSurfaceID: UInt64) -> RenderCoreCapturedSnapshot? {
+        core.captureSurfaceSnapshot(clientSurfaceID: clientSurfaceID)
     }
 
     package var liveSnapshotCount: Int { core.liveSnapshotCount }
@@ -473,20 +473,20 @@ package struct ImportedClientBuffer {
         DrmSyncobjTimeline(device: device, importing: fd)
     }
 
-    private func retiredCompositeBacking(iosurfaceID: UInt64) {
-        if var releases = retiredCompositeReleaseSync[iosurfaceID], !releases.isEmpty {
+    private func retiredCompositeBacking(clientSurfaceID: UInt64) {
+        if var releases = retiredCompositeReleaseSync[clientSurfaceID], !releases.isEmpty {
             let release = releases.removeFirst()
-            retiredCompositeReleaseSync[iosurfaceID] = releases.isEmpty ? nil : releases
+            retiredCompositeReleaseSync[clientSurfaceID] = releases.isEmpty ? nil : releases
             release.signal()
         }
-        if let suppressed = suppressedCompositeRetireNotifications[iosurfaceID],
+        if let suppressed = suppressedCompositeRetireNotifications[clientSurfaceID],
             suppressed > 0
         {
-            suppressedCompositeRetireNotifications[iosurfaceID] =
+            suppressedCompositeRetireNotifications[clientSurfaceID] =
                 suppressed == 1 ? nil : suppressed - 1
             return
         }
-        onSurfaceBufferRetired?(iosurfaceID)
+        onSurfaceBufferRetired?(clientSurfaceID)
     }
 
     // MARK: GPU

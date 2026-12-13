@@ -38,7 +38,7 @@ package struct OutputSubmission: Sendable, Equatable {
     package var outputGeneration: UInt64
     package var submissionID: UInt64
     /// The client surfaces the frame samples, whose commits it shows.
-    package var sampledIOSurfaceIDs: [UInt64]
+    package var sampledClientSurfaceIDs: [UInt64]
     /// Whether a client buffer went to the screen without composition.
     package var directScanout: Bool
     /// GPU pipelines compiled while composing the frame: each one a compile
@@ -47,12 +47,12 @@ package struct OutputSubmission: Sendable, Equatable {
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
-        sampledIOSurfaceIDs: [UInt64], directScanout: Bool, compiledPipelines: UInt64
+        sampledClientSurfaceIDs: [UInt64], directScanout: Bool, compiledPipelines: UInt64
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
         self.submissionID = submissionID
-        self.sampledIOSurfaceIDs = sampledIOSurfaceIDs
+        self.sampledClientSurfaceIDs = sampledClientSurfaceIDs
         self.directScanout = directScanout
         self.compiledPipelines = compiledPipelines
     }

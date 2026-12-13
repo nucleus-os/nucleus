@@ -285,7 +285,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             materialRole: .default, blendingMode: .behindWindow, state: .active,
             appearance: .auto, emphasized: false, mask: .none, shape: .rect((0, 0, 200, 200)))
         var contentChild = Self.layer(2, x: 10, y: 10, w: 100, h: 100)
-        contentChild.initialContent = .external(IOSurfaceID(raw: 5))
+        contentChild.initialContent = .external(ClientSurfaceID(raw: 5))
         var painted = Self.layer(3, x: 120, y: 20, w: 80, h: 80)
         painted.initialContent = .paint(PaintContentHandle(raw: 9))
         var transaction = Transaction(contextId: compositorContextId)

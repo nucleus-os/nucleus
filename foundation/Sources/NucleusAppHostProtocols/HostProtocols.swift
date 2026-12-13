@@ -19,7 +19,9 @@ public enum RuntimeEffectRegistrationError: Error, Sendable, Equatable {
     case outOfMemory
 }
 
-public enum IOSurfaceBindError: Error, Sendable, Equatable {
+/// Why a client surface could not be bound as layer content.
+public enum ClientSurfaceBindError: Error, Sendable, Equatable {
+    /// The id is zero, which names no surface.
     case invalidArgument
 }
 
@@ -71,9 +73,12 @@ public protocol RuntimeEffectRegistrar: AnyObject {
     func register(sksl: String) throws(RuntimeEffectRegistrationError) -> UInt64
 }
 
+/// Binds client surfaces, content a client or the compositor owns outside
+/// the layer tree, for layers to show.
 @MainActor
-public protocol IOSurfaceBinder: AnyObject {
-    func bind(iosurfaceID: UInt64) throws(IOSurfaceBindError) -> UInt64
+public protocol ClientSurfaceBinder: AnyObject {
+    /// The handle layer content names the surface `clientSurfaceID` by.
+    func bind(clientSurfaceID: UInt64) throws(ClientSurfaceBindError) -> UInt64
 }
 
 public protocol ContextIDAllocator: AnyObject, Sendable {
@@ -97,7 +102,7 @@ public protocol ImageLifecycle: AnyObject, Sendable {
 }
 
 /// Refcount hooks for a registered SkSL program. Handle-only, like
-/// `IOSurfaceLifecycle`: the effect store is process-global, so there is no
+/// `ClientSurfaceLifecycle`: the effect store is process-global, so there is no
 /// per-resource-host scoping to carry.
 public protocol RuntimeEffectLifecycle: AnyObject, Sendable {
     func retain(handle: UInt64)
@@ -109,8 +114,11 @@ public protocol SnapshotLifecycle: AnyObject, Sendable {
     func release(resourceHostHandle: UInt64, handle: UInt64)
 }
 
-public protocol IOSurfaceLifecycle: AnyObject, Sendable {
+/// Keeps a bound client surface for as long as layer content names it.
+public protocol ClientSurfaceLifecycle: AnyObject, Sendable {
+    /// Keep the surface `handle` names for one more holder.
     func retain(handle: UInt64)
+    /// Give up one holder's claim on the surface `handle` names.
     func release(handle: UInt64)
 }
 

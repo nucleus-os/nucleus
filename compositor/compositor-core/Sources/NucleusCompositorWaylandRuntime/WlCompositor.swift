@@ -55,11 +55,11 @@ private final class WeakSurface {
     let objectId: UInt32
     /// Current renderer content identity. Mirrored here so a dead weak reference
     /// can still be removed from the presentation-sampling index.
-    var renderIOSurfaceID: UInt32
+    var renderClientSurfaceID: UInt32
     init(_ surface: WlSurface) {
         self.surface = surface
         self.objectId = surface.objectId
-        self.renderIOSurfaceID = surface.renderIosurfaceId
+        self.renderClientSurfaceID = surface.renderClientSurfaceID
     }
 }
 
@@ -91,7 +91,7 @@ final class WlCompositor {
     /// Stable renderer content identity → surface. Frame submission reports these
     /// identities, so exact commit sampling must not scan every live surface once
     /// for every visible scene node.
-    private var surfacesByRenderIOSurfaceID: [UInt32: WeakSurface] = [:]
+    private var surfacesByRenderClientSurfaceID: [UInt32: WeakSurface] = [:]
     private var submittedFrames: [SubmittedFrameKey: SubmittedOutputFrame] = [:]
     /// Surfaces holding queued content updates or a set `wp_fifo_v1`
     /// barrier.
@@ -104,19 +104,21 @@ final class WlCompositor {
         self.feeder = feeder
     }
 
-    func deferBufferRelease(iosurfaceID: UInt32, use: SurfaceBufferUse) {
-        deferredBufferReleases[iosurfaceID, default: []].append(use)
+    func deferBufferRelease(clientSurfaceID: UInt32, use: SurfaceBufferUse) {
+        deferredBufferReleases[clientSurfaceID, default: []].append(use)
     }
 
-    /// The renderer retired one imported generation under this stable IOSurface id.
+    /// The renderer retired one imported generation under this stable client surface id.
     /// Release entries FIFO because imports and GPU retirement preserve queue order.
-    func retireBuffer(iosurfaceID: UInt32) {
-        guard var releases = deferredBufferReleases[iosurfaceID], !releases.isEmpty else { return }
+    func retireBuffer(clientSurfaceID: UInt32) {
+        guard var releases = deferredBufferReleases[clientSurfaceID], !releases.isEmpty else {
+            return
+        }
         let release = releases.removeFirst()
         if releases.isEmpty {
-            deferredBufferReleases[iosurfaceID] = nil
+            deferredBufferReleases[clientSurfaceID] = nil
         } else {
-            deferredBufferReleases[iosurfaceID] = releases
+            deferredBufferReleases[clientSurfaceID] = releases
         }
         release.finish()
     }
@@ -220,15 +222,15 @@ final class WlCompositor {
         outputID: UInt64,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        sampledIOSurfaceIDs: [UInt64],
+        sampledClientSurfaceIDs: [UInt64],
         shownRootSurfaceIDs: Set<UInt32>,
         zeroCopy: Bool = false
     ) {
         var sampled: [PresentedSurfaceCommit] = []
-        sampled.reserveCapacity(sampledIOSurfaceIDs.count)
-        for iosurfaceID in Set(sampledIOSurfaceIDs) where iosurfaceID != 0 {
-            guard let renderID = UInt32(exactly: iosurfaceID),
-                let surface = surface(renderIOSurfaceID: renderID),
+        sampled.reserveCapacity(sampledClientSurfaceIDs.count)
+        for clientSurfaceID in Set(sampledClientSurfaceIDs) where clientSurfaceID != 0 {
+            guard let renderID = UInt32(exactly: clientSurfaceID),
+                let surface = surface(renderClientSurfaceID: renderID),
                 let commitID = surface.noteSampled(submissionID: submissionID)
             else { continue }
             sampled.append(
@@ -396,8 +398,8 @@ final class WlCompositor {
         let box = WeakSurface(surface)
         surfaces.append(box)
         surfacesByObjectId[box.objectId] = box
-        if box.renderIOSurfaceID != 0 {
-            surfacesByRenderIOSurfaceID[box.renderIOSurfaceID] = box
+        if box.renderClientSurfaceID != 0 {
+            surfacesByRenderClientSurfaceID[box.renderClientSurfaceID] = box
         }
     }
 
@@ -429,10 +431,10 @@ final class WlCompositor {
             // Identity-checked so a reused object id (a new surface already indexed
             // under this id) is never clobbered by the departing one's cleanup.
             if surfacesByObjectId[box.objectId] === box { surfacesByObjectId[box.objectId] = nil }
-            if box.renderIOSurfaceID != 0,
-                surfacesByRenderIOSurfaceID[box.renderIOSurfaceID] === box
+            if box.renderClientSurfaceID != 0,
+                surfacesByRenderClientSurfaceID[box.renderClientSurfaceID] === box
             {
-                surfacesByRenderIOSurfaceID[box.renderIOSurfaceID] = nil
+                surfacesByRenderClientSurfaceID[box.renderClientSurfaceID] = nil
             }
         }
         surfaces.removeAll { $0.surface == nil || $0.surface === surface }
@@ -446,14 +448,14 @@ final class WlCompositor {
             box.surface === surface
         else { return }
         if oldID != 0,
-            surfacesByRenderIOSurfaceID[oldID] === box
+            surfacesByRenderClientSurfaceID[oldID] === box
         {
-            surfacesByRenderIOSurfaceID[oldID] = nil
+            surfacesByRenderClientSurfaceID[oldID] = nil
         }
-        box.renderIOSurfaceID = surface.renderIosurfaceId
-        if box.renderIOSurfaceID != 0 {
-            surfacesByRenderIOSurfaceID[
-                box.renderIOSurfaceID] = box
+        box.renderClientSurfaceID = surface.renderClientSurfaceID
+        if box.renderClientSurfaceID != 0 {
+            surfacesByRenderClientSurfaceID[
+                box.renderClientSurfaceID] = box
         }
     }
 
@@ -468,15 +470,15 @@ final class WlCompositor {
     }
 
     private func surface(
-        renderIOSurfaceID: UInt32
+        renderClientSurfaceID: UInt32
     ) -> WlSurface? {
         guard
             let box =
-                surfacesByRenderIOSurfaceID[renderIOSurfaceID]
+                surfacesByRenderClientSurfaceID[renderClientSurfaceID]
         else { return nil }
         guard let surface = box.surface else {
-            surfacesByRenderIOSurfaceID[
-                renderIOSurfaceID] = nil
+            surfacesByRenderClientSurfaceID[
+                renderClientSurfaceID] = nil
             return nil
         }
         return surface
@@ -489,11 +491,11 @@ final class WlCompositor {
         surfaces.removeAll { box in
             guard box.surface == nil else { return false }
             if surfacesByObjectId[box.objectId] === box { surfacesByObjectId[box.objectId] = nil }
-            if box.renderIOSurfaceID != 0,
-                surfacesByRenderIOSurfaceID[box.renderIOSurfaceID] === box
+            if box.renderClientSurfaceID != 0,
+                surfacesByRenderClientSurfaceID[box.renderClientSurfaceID] === box
             {
-                surfacesByRenderIOSurfaceID[
-                    box.renderIOSurfaceID] = nil
+                surfacesByRenderClientSurfaceID[
+                    box.renderClientSurfaceID] = nil
             }
             return true
         }

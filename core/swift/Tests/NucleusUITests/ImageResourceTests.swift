@@ -87,7 +87,7 @@ import Testing
                 imageRegistrar: registrar,
                 paintContentRegistrar: stub.operations.paintContentRegistrar,
                 runtimeEffectRegistrar: stub.operations.runtimeEffectRegistrar,
-                iosurfaceBinder: stub.operations.iosurfaceBinder,
+                clientSurfaceBinder: stub.operations.clientSurfaceBinder,
                 contextIDAllocator: stub.operations.contextIDAllocator,
                 implicitActionRegistrar: stub.operations.implicitActionRegistrar),
             lifecycle: LifecycleHost(
@@ -95,7 +95,7 @@ import Testing
                 paintContentLifecycle: stub.lifecycle.paintContentLifecycle,
                 runtimeEffectLifecycle: stub.lifecycle.runtimeEffectLifecycle,
                 snapshotLifecycle: stub.lifecycle.snapshotLifecycle,
-                iosurfaceLifecycle: stub.lifecycle.iosurfaceLifecycle,
+                clientSurfaceLifecycle: stub.lifecycle.clientSurfaceLifecycle,
                 contextIDAllocator: stub.lifecycle.contextIDAllocator))
         try body(registrar, runtimeHost, recordingLifecycle)
     }

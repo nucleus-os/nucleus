@@ -184,12 +184,12 @@ extension Result where Success == Void {
         // --- content delta + mirror, same-handle suppression ---
         var t13 = Transaction(contextId: ctx)
         var pu13 = LayerPropertyUpdate(nodeId: 50)
-        pu13.content = .external(IOSurfaceID(raw: 9))
+        pu13.content = .external(ClientSurfaceID(raw: 9))
         t13.propertyUpdates.append(pu13)
         TransactionApplier.apply(t13, to: &tree2)
         #expect(
-            tree2.get(50)?.model.content == .external(IOSurfaceID(raw: 9))
-                && tree2.get(50)?.presentation.content == .external(IOSurfaceID(raw: 9)),
+            tree2.get(50)?.model.content == .external(ClientSurfaceID(raw: 9))
+                && tree2.get(50)?.presentation.content == .external(ClientSurfaceID(raw: 9)),
             "pu-content-mirror")
         let revAfterContent = tree2.get(50)!.model.visualRevision
         // The same surface again changes nothing; with content damage it is
@@ -199,13 +199,13 @@ extension Result where Success == Void {
         tree2.insertLayer(presented)
         var republish = Transaction(contextId: ctx)
         var republished = LayerPropertyUpdate(nodeId: 50)
-        republished.content = .external(IOSurfaceID(raw: 9))
+        republished.content = .external(ClientSurfaceID(raw: 9))
         republish.propertyUpdates.append(republished)
         TransactionApplier.apply(republish, to: &tree2)
         #expect(tree2.get(50)!.damage == DamageState(), "pu-content-same-suppressed")
         var t14 = Transaction(contextId: ctx)
         var pu14 = LayerPropertyUpdate(nodeId: 50)
-        pu14.content = .external(IOSurfaceID(raw: 9))
+        pu14.content = .external(ClientSurfaceID(raw: 9))
         pu14.contentDamage = RenderRect(x: 1, y: 2, w: 3, h: 4)
         t14.propertyUpdates.append(pu14)
         TransactionApplier.apply(t14, to: &tree2)
@@ -243,7 +243,7 @@ extension Result where Success == Void {
     /// layer shows the same sample at its own size.
     @Test func surfaceContentDamageStaysLocalOnlyForAnUnmovedSample() {
         let ctx = ContextID(raw: 7)
-        let surface = IOSurfaceID(raw: 9)
+        let surface = ClientSurfaceID(raw: 9)
         let rows = RenderRect(x: 0, y: 10, w: 100, h: 4)
         func sample(height: Float) -> ContentSample {
             ContentSample(

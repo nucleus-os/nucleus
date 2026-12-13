@@ -214,7 +214,7 @@ private final class TimingScene {
         sampling()
         compositor.submitFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
-            sampledIOSurfaceIDs: [],
+            sampledClientSurfaceIDs: [],
             shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
         graph.host.runtime.finishContentLatch(nowNs: clock, targets: [outputID: target])
         clock = max(clock, target)

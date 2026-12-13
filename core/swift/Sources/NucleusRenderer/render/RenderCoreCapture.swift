@@ -10,7 +10,7 @@ extension RenderCore {
     /// offscreen surface stays alive through callback completion.
     @discardableResult
     package func beginReadSurfaceTextureBGRA(
-        iosurfaceID: UInt64,
+        clientSurfaceID: UInt64,
         completion: @escaping @MainActor (RenderCorePixelCapture?) -> Void
     ) -> UInt64? {
         guard !captureWorkStalled,
@@ -21,7 +21,7 @@ extension RenderCore {
             return nil
         }
         guard let driver = frameDriver,
-            let image = unsafe driver.registry.resolve(.clientSurface(iosurfaceID)),
+            let image = unsafe driver.registry.resolve(.clientSurface(clientSurfaceID)),
             unsafe image.isValid()
         else { return nil }
         let width = unsafe image.width()

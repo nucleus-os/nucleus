@@ -153,7 +153,7 @@ extension ViewLayerPublisher {
             // Surface lifetime belongs to the host's external-image service,
             // not to the layer, so the content holds no lifetime reference.
             update = LayerPropertyUpdate(
-                content: .external(IOSurfaceContent(handle: external.surfaceID)))
+                content: .external(ClientSurfaceContent(handle: external.surfaceID)))
             // A new frame of the surface the layer already shows damages the
             // whole layer: the content itself names nothing new.
             if state.external?.surfaceID == external.surfaceID {

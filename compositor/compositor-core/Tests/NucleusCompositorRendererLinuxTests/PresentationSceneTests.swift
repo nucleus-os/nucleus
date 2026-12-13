@@ -123,7 +123,7 @@ import Testing
     @Test func externalDamageFact() {
         var layer = Layer(id: 3, kind: .container)
         layer.model.properties.bounds = Bounds(w: 100, h: 100)
-        layer.presentation.content = .external(IOSurfaceID(raw: 5))
+        layer.presentation.content = .external(ClientSurfaceID(raw: 5))
         let input = lowerLayerInput(
             layerId: 3, layer: layer, parentMatrix: M44.identity,
             parentOpacity: 1, parentClip: .none, parentFrame: nil, layerOpacity: 1)!

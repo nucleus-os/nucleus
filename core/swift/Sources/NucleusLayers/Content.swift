@@ -4,7 +4,7 @@ public import NucleusTypes
 public enum LayerContent: Sendable, Equatable {
     case none
     case paint(PaintContent)
-    case external(IOSurfaceContent)
+    case external(ClientSurfaceContent)
     case snapshot(SnapshotContent)
 
     public static func == (lhs: LayerContent, rhs: LayerContent) -> Bool {
@@ -30,7 +30,8 @@ public enum LayerContent: Sendable, Equatable {
                 resourceHostHandle: content.resourceHostHandle, handle: content.handle)
         case .external(let content):
             guard content.handle != 0 else { return }
-            content.resourceLifetime?.lifecycle.iosurfaceLifecycle.retain(handle: content.handle)
+            content.resourceLifetime?.lifecycle.clientSurfaceLifecycle.retain(
+                handle: content.handle)
         case .snapshot(let content):
             guard content.handle != 0, content.resourceHostHandle != 0 else { return }
             content.resourceLifetime?.lifecycle.snapshotLifecycle.retain(
@@ -48,7 +49,8 @@ public enum LayerContent: Sendable, Equatable {
                 resourceHostHandle: content.resourceHostHandle, handle: content.handle)
         case .external(let content):
             guard content.handle != 0 else { return }
-            content.resourceLifetime?.lifecycle.iosurfaceLifecycle.release(handle: content.handle)
+            content.resourceLifetime?.lifecycle.clientSurfaceLifecycle.release(
+                handle: content.handle)
         case .snapshot(let content):
             guard content.handle != 0, content.resourceHostHandle != 0 else { return }
             content.resourceLifetime?.lifecycle.snapshotLifecycle.release(
@@ -172,10 +174,16 @@ public final class SnapshotContent: Sendable {
 
 }
 
-public final class IOSurfaceContent: Sendable {
+/// Layer content that shows a client surface: pixels a client or the
+/// compositor owns outside the layer tree. It keeps the surface bound until
+/// the last reference to it goes.
+public final class ClientSurfaceContent: Sendable {
+    /// The handle the host bound the surface under. Zero shows nothing.
     public let handle: UInt64
     package let resourceLifetime: LayerResourceLifetime?
 
+    /// Content for a surface already bound as `handle`. With `retain`, it
+    /// takes its own claim on the surface through `resourceLifetime`.
     public init(
         handle: UInt64,
         resourceLifetime: LayerResourceLifetime? = nil,
@@ -184,31 +192,33 @@ public final class IOSurfaceContent: Sendable {
         self.handle = handle
         self.resourceLifetime = resourceLifetime
         if retain && handle != 0 {
-            resourceLifetime?.lifecycle.iosurfaceLifecycle.retain(handle: handle)
+            resourceLifetime?.lifecycle.clientSurfaceLifecycle.retain(handle: handle)
         }
     }
 
     deinit {
         if handle != 0 {
-            resourceLifetime?.lifecycle.iosurfaceLifecycle.release(handle: handle)
+            resourceLifetime?.lifecycle.clientSurfaceLifecycle.release(handle: handle)
         }
     }
 
+    /// Bind the client surface `id` through the context's host. Zero is
+    /// reserved and throws.
     @MainActor
     public static func bind(
         id: UInt64, in context: Context
-    ) throws(LayerError) -> IOSurfaceContent {
-        let binder = context.runtimeHost.operations.iosurfaceBinder
+    ) throws(LayerError) -> ClientSurfaceContent {
+        let binder = context.runtimeHost.operations.clientSurfaceBinder
         do {
-            let handle = try binder.bind(iosurfaceID: id)
-            return IOSurfaceContent(
+            let handle = try binder.bind(clientSurfaceID: id)
+            return ClientSurfaceContent(
                 handle: handle,
                 resourceLifetime: context.runtimeHost.resourceLifetime,
                 retain: false)
         } catch let err {
             switch err {
             case .invalidArgument:
-                throw LayerError.invalidArgument(detail: "bind iosurface: zero id is reserved")
+                throw LayerError.invalidArgument(detail: "bind client surface: zero id is reserved")
             }
         }
     }

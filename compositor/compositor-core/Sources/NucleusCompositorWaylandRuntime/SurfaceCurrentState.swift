@@ -23,7 +23,7 @@ struct SurfaceCurrentState {
     var logicalWidth: Double = 0
     var logicalHeight: Double = 0
 
-    var renderIOSurfaceID: UInt32 = 0
+    var renderClientSurfaceID: UInt32 = 0
     var renderContentGeneration: UInt64 = 0
     var bufferGeneration: UInt64 = 0
 }

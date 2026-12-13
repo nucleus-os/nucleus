@@ -84,7 +84,7 @@ extension DRMScanoutPresenter {
         // A buffer goes to the screen as it is in the space the output shows
         // as it is, and converted where the primary plane's color pipeline
         // can take its conversion.
-        let space = core.clientSurfaceColorSpace(candidate.rootIOSurfaceID)
+        let space = core.clientSurfaceColorSpace(candidate.rootClientSurfaceID)
         var planeColor: DrmPlaneColorSolution?
         if core.outputScanoutSpace(outputID) != space {
             guard let solution = planeColorSolution(outputID, space) else {
@@ -93,8 +93,8 @@ extension DRMScanoutPresenter {
             planeColor = solution
         }
         let eligibility = candidate.evaluate(primaryPlaneFormats: formats)
-        guard case .eligible(let iosurfaceID, _) = eligibility else { return eligibility }
-        return .eligible(rootIOSurfaceID: iosurfaceID, planeColor: planeColor)
+        guard case .eligible(let clientSurfaceID, _) = eligibility else { return eligibility }
+        return .eligible(rootClientSurfaceID: clientSurfaceID, planeColor: planeColor)
     }
 
     /// What `outputID`'s primary plane converts a buffer in `space` with;
@@ -477,17 +477,17 @@ extension DRMScanoutPresenter {
         guard backendState.admitsPresentation,
             let binding = bindings[outputID],
             binding.drm.lifecycleState.admitsScanoutCommit,
-            case .eligible(let iosurfaceID, let planeColor)? =
+            case .eligible(let clientSurfaceID, let planeColor)? =
                 evaluateScanout(outputID),
-            iosurfaceID != 0,
-            renderer.hasExplicitRelease(iosurfaceID)
+            clientSurfaceID != 0,
+            renderer.hasExplicitRelease(clientSurfaceID)
         else { return nil }
         let framebufferID = clientScanoutFramebuffer(
-            iosurfaceID: iosurfaceID,
+            clientSurfaceID: clientSurfaceID,
             validateWith: binding.drm)
         guard framebufferID != 0,
             let clientBuffer =
-                clientScanoutBuffers[iosurfaceID]
+                clientScanoutBuffers[clientSurfaceID]
         else { return nil }
 
         let vrr = binding.drm.requestedVrr(clientFillsOutput: true)
@@ -517,10 +517,10 @@ extension DRMScanoutPresenter {
         binding.pendingPresentationSubmissionID =
             presentationSubmissionID
         binding.pendingRenderSync = nil
-        renderer.noteScannedOutDirectly(iosurfaceID)
+        renderer.noteScannedOutDirectly(clientSurfaceID)
         scanoutSurfaces.submitScanout(
             output: outputID,
-            iosurfaceID: iosurfaceID)
+            clientSurfaceID: clientSurfaceID)
         cursorPresentDirty.remove(outputID)
         forcedPresentOutputIDs.remove(outputID)
         onOutputSubmitted?(
@@ -529,7 +529,7 @@ extension DRMScanoutPresenter {
             presentationSubmissionID,
             0,
             acceptedNs,
-            [iosurfaceID])
-        return iosurfaceID
+            [clientSurfaceID])
+        return clientSurfaceID
     }
 }

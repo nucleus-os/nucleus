@@ -252,17 +252,17 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         y: Double,
         width: Double,
         height: Double,
-        iosurfaceID: UInt32 = 0,
+        clientSurfaceID: UInt32 = 0,
         sample: ContentSample? = nil
     ) {
         authoring("attach window", surfaceID: UInt64(surfaceID)) {
             _ = try author.surfaceAttached(
                 surfaceID: UInt64(surfaceID),
                 frame: GeometryRect(x: x, y: y, width: width, height: height))
-            if iosurfaceID != 0 {
+            if clientSurfaceID != 0 {
                 try author.setContent(
                     surfaceID: UInt64(surfaceID),
-                    content: .external(IOSurfaceContent(handle: UInt64(iosurfaceID))),
+                    content: .external(ClientSurfaceContent(handle: UInt64(clientSurfaceID))),
                     contentSample: sample)
             }
         }
@@ -289,17 +289,20 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     /// Returns false, changing nothing, when no departure is possible; the
     /// caller then tears the scene down with `windowUnmapped`.
     @discardableResult
-    func windowClosed(_ window: Window, iosurfaceID explicitIOSurfaceID: UInt32? = nil) -> Bool {
+    func windowClosed(_ window: Window, clientSurfaceID explicitClientSurfaceID: UInt32? = nil)
+        -> Bool
+    {
         let surfaceID = window.surfaceObjectId
         guard window.source == .xdg || window.source == .xwayland,
             surfaceID != 0, window.visibleInScene(),
             author.scene(for: UInt64(surfaceID)) != nil
         else { return false }
-        let iosurfaceID =
-            explicitIOSurfaceID ?? compositor?.surface(id: surfaceID)?.renderIosurfaceId ?? 0
+        let clientSurfaceID =
+            explicitClientSurfaceID ?? compositor?.surface(id: surfaceID)?.renderClientSurfaceID
+            ?? 0
         let snapshot =
-            iosurfaceID != 0
-            ? renderService?.captureSurfaceSnapshot(iosurfaceID: iosurfaceID) : nil
+            clientSurfaceID != 0
+            ? renderService?.captureSurfaceSnapshot(clientSurfaceID: clientSurfaceID) : nil
         if let snapshot {
             guard
                 authoring(
@@ -352,9 +355,9 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         let surfaceID = window.surfaceObjectId
         guard surfaceID != 0, window.visibleInScene(),
             author.scene(for: UInt64(surfaceID)) != nil,
-            let iosurfaceID = compositor?.surface(id: surfaceID)?.renderIosurfaceId,
-            iosurfaceID != 0,
-            let snapshot = renderService?.captureSurfaceSnapshot(iosurfaceID: iosurfaceID)
+            let clientSurfaceID = compositor?.surface(id: surfaceID)?.renderClientSurfaceID,
+            clientSurfaceID != 0,
+            let snapshot = renderService?.captureSurfaceSnapshot(clientSurfaceID: clientSurfaceID)
         else { return }
         guard
             authoring(
@@ -620,21 +623,21 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
         return contexts
     }
 
-    /// Publish a surface's freshly-uploaded GPU content (an IOSurface id) as its
+    /// Publish a surface's freshly-uploaded GPU content (an client surface id) as its
     /// backing-layer content. Replaces option-b's `nucleus_render_layer_set_content`
     /// `@c` round-trip with a direct author call — the author resolves the surface's
     /// backing layer from its scene map.
     func surfaceContent(
         surfaceID: UInt32,
-        iosurfaceID: UInt32,
+        clientSurfaceID: UInt32,
         sample: ContentSample? = nil,
         damage: GeometryRect? = nil
     ) {
-        guard iosurfaceID != 0 else { return }
+        guard clientSurfaceID != 0 else { return }
         authoring("publish content", surfaceID: UInt64(surfaceID)) {
             try author.setContent(
                 surfaceID: UInt64(surfaceID),
-                content: .external(IOSurfaceContent(handle: UInt64(iosurfaceID))),
+                content: .external(ClientSurfaceContent(handle: UInt64(clientSurfaceID))),
                 contentDamage: damage,
                 contentSample: sample)
         }
@@ -673,9 +676,9 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func subsurfaceCommitted(
         surfaceID: UInt32, parentSurfaceID: UInt32,
         x: Double, y: Double, width: Double, height: Double,
-        iosurfaceID: UInt32, sample: ContentSample? = nil
+        clientSurfaceID: UInt32, sample: ContentSample? = nil
     ) {
-        guard iosurfaceID != 0 else { return }
+        guard clientSurfaceID != 0 else { return }
         let frame = GeometryRect(x: x, y: y, width: max(1, width), height: max(1, height))
         authoring("commit subsurface", surfaceID: UInt64(surfaceID)) {
             try author.childSurfaceAttached(
@@ -684,7 +687,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             try author.layoutChildSurface(surfaceID: UInt64(surfaceID), frame: frame)
             try author.setContent(
                 surfaceID: UInt64(surfaceID),
-                content: .external(IOSurfaceContent(handle: UInt64(iosurfaceID))),
+                content: .external(ClientSurfaceContent(handle: UInt64(clientSurfaceID))),
                 contentSample: sample)
         }
         windowContentChanged(surfaceID: UInt64(surfaceID))
@@ -696,9 +699,9 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func popupCommitted(
         surfaceID: UInt32, parentSurfaceID: UInt32,
         x: Double, y: Double, width: Double, height: Double,
-        iosurfaceID: UInt32, sample: ContentSample? = nil
+        clientSurfaceID: UInt32, sample: ContentSample? = nil
     ) {
-        guard iosurfaceID != 0 else { return }
+        guard clientSurfaceID != 0 else { return }
         let frame = GeometryRect(x: x, y: y, width: max(1, width), height: max(1, height))
         authoring("commit popup", surfaceID: UInt64(surfaceID)) {
             try author.childSurfaceAttached(
@@ -707,7 +710,7 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
             try author.layoutChildSurface(surfaceID: UInt64(surfaceID), frame: frame)
             try author.setContent(
                 surfaceID: UInt64(surfaceID),
-                content: .external(IOSurfaceContent(handle: UInt64(iosurfaceID))),
+                content: .external(ClientSurfaceContent(handle: UInt64(clientSurfaceID))),
                 contentSample: sample)
         }
         windowContentChanged(surfaceID: UInt64(surfaceID))

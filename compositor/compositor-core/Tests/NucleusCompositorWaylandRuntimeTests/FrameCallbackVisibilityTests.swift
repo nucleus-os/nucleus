@@ -145,21 +145,23 @@ private final class FrameCallbackScene {
     /// Composes, submits, and presents one frame on `outputID` as its frame
     /// clock and the page flip do, and returns what the client received.
     @discardableResult
-    func presentFrame(on outputID: UInt64, sampling iosurfaceIDs: [UInt64] = []) -> [WireMessage] {
-        let submissionID = submitFrame(on: outputID, sampling: iosurfaceIDs)
+    func presentFrame(on outputID: UInt64, sampling clientSurfaceIDs: [UInt64] = [])
+        -> [WireMessage]
+    {
+        let submissionID = submitFrame(on: outputID, sampling: clientSurfaceIDs)
         return present(submissionID, on: outputID)
     }
 
     /// Composes and submits one frame on `outputID`, and returns its
     /// submission, which has not presented.
-    func submitFrame(on outputID: UInt64, sampling iosurfaceIDs: [UInt64] = []) -> UInt64 {
+    func submitFrame(on outputID: UInt64, sampling clientSurfaceIDs: [UInt64] = []) -> UInt64 {
         clock += 16_666_666
         let submissionID = nextSubmissionID
         nextSubmissionID += 1
         graph.host.runtime.latchScene(nowNs: clock, targets: [outputID: clock])
         runtime.compositor.submitFrame(
             outputID: outputID, outputGeneration: 1, submissionID: submissionID,
-            sampledIOSurfaceIDs: iosurfaceIDs,
+            sampledClientSurfaceIDs: clientSurfaceIDs,
             shownRootSurfaceIDs: runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
         graph.host.runtime.finishContentLatch(nowNs: clock, targets: [outputID: clock])
         return submissionID
@@ -401,8 +403,8 @@ struct FrameCallbackVisibilityTests {
         scene.client.pump()
         // The surface's content now lives under 100; 99 is older content a
         // frame may still sample.
-        surface.renderIosurfaceId = 99
-        surface.renderIosurfaceId = 100
+        surface.renderClientSurfaceID = 99
+        surface.renderClientSurfaceID = 100
 
         let stale = scene.presentFrame(on: FrameCallbackScene.leftOutput, sampling: [99])
         #expect(done(stale, callback))

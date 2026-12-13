@@ -1,5 +1,5 @@
 // The Swift-native runtime host-bundle conformers — context-id allocation, the
-// display-link present-report source, and IOSurface bind/lifecycle.
+// display-link present-report source, and client surface bind/lifecycle.
 //
 // They are pure logic (an id allocator, a monotonic-clock present report,
 // an identity bind, no-op lifecycle). `nucleus_app_host_bundle_install_production`
@@ -79,20 +79,20 @@ final class SwiftContextIDAllocator: ContextIDAllocator {
     }
 }
 
-// MARK: - IOSurface bind + lifecycle
+// MARK: - Client surface bind + lifecycle
 
-/// Identity binder: IOSurface ids are externally managed, so binding returns the
-/// id unchanged (rejecting 0).
+/// Identity binder: client surface ids are externally managed, so binding
+/// returns the id unchanged (rejecting 0).
 @MainActor
-final class SwiftIOSurfaceBinder: IOSurfaceBinder {
-    func bind(iosurfaceID: UInt64) throws(IOSurfaceBindError) -> UInt64 {
-        if iosurfaceID == 0 { throw IOSurfaceBindError.invalidArgument }
-        return iosurfaceID
+final class SwiftClientSurfaceBinder: ClientSurfaceBinder {
+    func bind(clientSurfaceID: UInt64) throws(ClientSurfaceBindError) -> UInt64 {
+        if clientSurfaceID == 0 { throw ClientSurfaceBindError.invalidArgument }
+        return clientSurfaceID
     }
 }
 
-/// IOSurface handles are externally lifetime-managed; retain/release are no-ops.
-final class SwiftIOSurfaceLifecycle: IOSurfaceLifecycle {
+/// Client surface handles are externally lifetime-managed; retain/release are no-ops.
+final class SwiftClientSurfaceLifecycle: ClientSurfaceLifecycle {
     func retain(handle: UInt64) {}
     func release(handle: UInt64) {}
 }

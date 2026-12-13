@@ -38,7 +38,7 @@ package struct DmabufFacts: Sendable, Equatable {
 package struct FullscreenRootFacts: Sendable, Equatable {
     /// The root surface's compositor-wide object id.
     package var surfaceObjectID: UInt32
-    package var rootIOSurfaceID: UInt64
+    package var rootClientSurfaceID: UInt64
     package var layoutX: Double
     package var layoutY: Double
     package var layoutWidth: UInt32
@@ -58,7 +58,7 @@ package struct FullscreenRootFacts: Sendable, Equatable {
 
     package init(
         surfaceObjectID: UInt32,
-        rootIOSurfaceID: UInt64,
+        rootClientSurfaceID: UInt64,
         layoutX: Double, layoutY: Double, layoutWidth: UInt32, layoutHeight: UInt32,
         animatedX: Double, animatedY: Double,
         remapsBuffer: Bool,
@@ -68,7 +68,7 @@ package struct FullscreenRootFacts: Sendable, Equatable {
         dmabuf: DmabufFacts?
     ) {
         self.surfaceObjectID = surfaceObjectID
-        self.rootIOSurfaceID = rootIOSurfaceID
+        self.rootClientSurfaceID = rootClientSurfaceID
         self.layoutX = layoutX
         self.layoutY = layoutY
         self.layoutWidth = layoutWidth
@@ -195,7 +195,7 @@ extension RouterHost {
 
         return FullscreenRootFacts(
             surfaceObjectID: surface.objectId,
-            rootIOSurfaceID: UInt64(surface.renderIosurfaceId),
+            rootClientSurfaceID: UInt64(surface.renderClientSurfaceID),
             layoutX: layout.x, layoutY: layout.y,
             layoutWidth: layout.width, layoutHeight: layout.height,
             animatedX: presented.x, animatedY: presented.y,

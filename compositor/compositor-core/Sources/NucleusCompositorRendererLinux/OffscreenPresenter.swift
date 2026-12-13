@@ -27,7 +27,7 @@ internal import VulkanC
         /// `completedSerial()` reaches it.
         package var serial: UInt64
         /// The client surfaces the frame sampled.
-        package var sampledIOSurfaceIDs: [UInt64]
+        package var sampledClientSurfaceIDs: [UInt64]
     }
 
     package var defersGpuResourceRetirement: Bool { true }
@@ -182,7 +182,7 @@ internal import VulkanC
         submissions.append(
             Submission(
                 outputID: outputID, serial: core.lastSubmittedSerial,
-                sampledIOSurfaceIDs: core.lastFrameSampledSurfaceIDs))
+                sampledClientSurfaceIDs: core.lastFrameSampledSurfaceIDs))
         _ = renderer.takeAcquireFenceDiagnostics(for: core.lastFrameAcquiredSurfaceIDs)
         return true
     }
@@ -229,8 +229,8 @@ extension OffscreenPresenter: RendererPresenter {
     }
 
     package func takeOverRelease(
-        of iosurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
+        of clientSurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
     ) -> Bool { false }
 
-    package func clientBufferReleased(_ iosurfaceID: UInt64) {}
+    package func clientBufferReleased(_ clientSurfaceID: UInt64) {}
 }

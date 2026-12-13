@@ -29,7 +29,7 @@ struct NucleusCompositorTransitionStressTests {
             y: 30,
             width: 1280,
             height: 748,
-            iosurfaceID: 42,
+            clientSurfaceID: 42,
             sample: sample)
 
         let contentUpdates = sink.transactions
@@ -40,7 +40,7 @@ struct NucleusCompositorTransitionStressTests {
             .compactMap(\.properties.contentSample)
         #expect(
             contentUpdates.contains(
-                .external(IOSurfaceContent(handle: 42))))
+                .external(ClientSurfaceContent(handle: 42))))
         #expect(sampleUpdates.contains(sample))
     }
 
@@ -55,8 +55,8 @@ struct NucleusCompositorTransitionStressTests {
 
         // The in-memory sink completes every animation at its commit, so the
         // departure ends within the close.
-        #expect(feeder.windowClosed(window, iosurfaceID: 9))
-        #expect(renderService.capturedSnapshotIOSurfaceIDs == [9])
+        #expect(feeder.windowClosed(window, clientSurfaceID: 9))
+        #expect(renderService.capturedSnapshotClientSurfaceIDs == [9])
         #expect(renderService.releasedSnapshotHandles == [1_009])
         #expect(renderService.liveSnapshotCount == 0)
         #expect(author.scene(for: 77) == nil)
@@ -83,7 +83,7 @@ struct NucleusCompositorTransitionStressTests {
         let feeder = SceneFeeder(author: author, model: graph.model, renderService: renderService)
 
         let window = Self.mappedWindow(graph: graph, feeder: feeder, id: 9003, surfaceID: 79)
-        #expect(feeder.windowClosed(window, iosurfaceID: 12))
+        #expect(feeder.windowClosed(window, clientSurfaceID: 12))
         #expect(renderService.liveSnapshotCount == 1)
         feeder.sessionLocked()
         #expect(renderService.releasedSnapshotHandles == [1_012])
@@ -107,7 +107,7 @@ struct NucleusCompositorTransitionStressTests {
         var feeder: SceneFeeder? = SceneFeeder(author: author, model: graph!.model)
 
         let window = Self.mappedWindow(graph: graph!, feeder: feeder!, id: 9004, surfaceID: 80)
-        #expect(feeder?.windowClosed(window, iosurfaceID: 13) == true)
+        #expect(feeder?.windowClosed(window, clientSurfaceID: 13) == true)
         // Only the feeder keeps the graph, and with it the service.
         graph = nil
         #expect(releasedService != nil)

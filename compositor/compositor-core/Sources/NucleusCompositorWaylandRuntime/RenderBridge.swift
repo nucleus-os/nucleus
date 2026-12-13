@@ -2,8 +2,8 @@
 // crossings the runtime drivers call to turn a committed client buffer into GPU
 // content the compositor scene samples.
 //
-// The Swift `WlSurface` owns the per-surface render-state (the IOSurface id);
-// these crossings are the *execution* it drives — the GPU upload + the IOSurface
+// The Swift `WlSurface` owns the per-surface render-state (the client surface id);
+// these crossings are the *execution* it drives — the GPU upload + the client surface
 // registry. The layer-content publish is NOT here: it goes Swift→Swift through
 // the scene feeder to the author, which owns the surface→layer mapping.
 // GPU operations call the typed `CompositorRenderService` directly. This bridge

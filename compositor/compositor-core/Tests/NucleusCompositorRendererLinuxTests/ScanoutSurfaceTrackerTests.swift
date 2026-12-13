@@ -12,7 +12,7 @@ import Testing
 
     @Test func pendingBufferCountsAsScannedBeforeItsFlip() {
         var t = ScanoutSurfaceTracker()
-        t.submitScanout(output: outputA, iosurfaceID: 100)
+        t.submitScanout(output: outputA, clientSurfaceID: 100)
         #expect(t.isScannedOut(100), "an in-flight (pending) buffer is on the plane")
     }
 
@@ -21,7 +21,7 @@ import Testing
         // switches to composite; A must stay "scanned" until the composite flip lands,
         // or a mid-flight commit would release A while it is still displayed.
         var t = ScanoutSurfaceTracker()
-        t.submitScanout(output: outputA, iosurfaceID: 100)
+        t.submitScanout(output: outputA, clientSurfaceID: 100)
         t.flipCompleted(output: outputA)  // A now latched (front)
         #expect(t.isScannedOut(100))
 
@@ -34,10 +34,10 @@ import Testing
 
     @Test func surfaceHandoffKeepsPriorSurfaceScannedUntilFlip() {
         var t = ScanoutSurfaceTracker()
-        t.submitScanout(output: outputA, iosurfaceID: 100)
+        t.submitScanout(output: outputA, clientSurfaceID: 100)
         t.flipCompleted(output: outputA)  // S1 (100) latched
 
-        t.submitScanout(output: outputA, iosurfaceID: 200)  // S2 (200) submitted
+        t.submitScanout(output: outputA, clientSurfaceID: 200)  // S2 (200) submitted
         #expect(t.isScannedOut(100), "S1 still latched until S2's flip")
         #expect(t.isScannedOut(200), "S2 in-flight is also on the plane")
 
@@ -48,8 +48,8 @@ import Testing
 
     @Test func independentPerOutput() {
         var t = ScanoutSurfaceTracker()
-        t.submitScanout(output: outputA, iosurfaceID: 100)
-        t.submitScanout(output: outputB, iosurfaceID: 200)
+        t.submitScanout(output: outputA, clientSurfaceID: 100)
+        t.submitScanout(output: outputB, clientSurfaceID: 200)
         t.flipCompleted(output: outputA)
         #expect(t.isScannedOut(100))
         #expect(t.isScannedOut(200))
@@ -60,7 +60,7 @@ import Testing
 
     @Test func resetForgetsEverything() {
         var t = ScanoutSurfaceTracker()
-        t.submitScanout(output: outputA, iosurfaceID: 100)
+        t.submitScanout(output: outputA, clientSurfaceID: 100)
         t.flipCompleted(output: outputA)
         t.reset()
         #expect(!t.isScannedOut(100))

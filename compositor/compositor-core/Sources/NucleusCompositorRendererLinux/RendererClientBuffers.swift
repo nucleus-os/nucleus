@@ -28,14 +28,14 @@ extension DRMScanoutPresenter: RendererPresenter {
     }
 
     package func clientBufferImported(_ buffer: ImportedClientBuffer, acquireFenceFD: Int32) {
-        clientScanoutBuffers.removeValue(forKey: buffer.iosurfaceID)
+        clientScanoutBuffers.removeValue(forKey: buffer.clientSurfaceID)
         guard !scanoutAllocation.crossesDevices,
             let scanoutFormat = opaqueScanoutFormat(buffer.drmFormat)
         else {
             if acquireFenceFD >= 0 { close(acquireFenceFD) }
             return
         }
-        clientScanoutBuffers[buffer.iosurfaceID] = ClientScanoutBuffer.retain(
+        clientScanoutBuffers[buffer.clientSurfaceID] = ClientScanoutBuffer.retain(
             gemTable: gemHandleTable,
             fd: buffer.fd,
             width: buffer.width,
@@ -44,30 +44,30 @@ extension DRMScanoutPresenter: RendererPresenter {
             modifier: buffer.modifier,
             planes: buffer.planes,
             acquireFenceFd: acquireFenceFD)
-        if clientScanoutBuffers[buffer.iosurfaceID] == nil, acquireFenceFD >= 0 {
+        if clientScanoutBuffers[buffer.clientSurfaceID] == nil, acquireFenceFD >= 0 {
             close(acquireFenceFD)
         }
     }
 
     package func takeOverRelease(
-        of iosurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
+        of clientSurfaceID: UInt64, _ release: @escaping @MainActor () -> Void
     ) -> Bool {
-        guard scanoutSurfaces.isScannedOut(iosurfaceID),
-            let buffer = clientScanoutBuffers[iosurfaceID]
+        guard scanoutSurfaces.isScannedOut(clientSurfaceID),
+            let buffer = clientScanoutBuffers[clientSurfaceID]
         else { return false }
         buffer.onDestroy = release
         return true
     }
 
-    package func clientBufferReleased(_ iosurfaceID: UInt64) {
-        clientScanoutBuffers.removeValue(forKey: iosurfaceID)
+    package func clientBufferReleased(_ clientSurfaceID: UInt64) {
+        clientScanoutBuffers.removeValue(forKey: clientSurfaceID)
     }
 
     func clientScanoutFramebuffer(
-        iosurfaceID: UInt64,
+        clientSurfaceID: UInt64,
         validateWith drm: DrmOutput
     ) -> UInt32 {
-        guard let buffer = clientScanoutBuffers[iosurfaceID] else { return 0 }
+        guard let buffer = clientScanoutBuffers[clientSurfaceID] else { return 0 }
         let framebufferID = buffer.framebufferId()
         guard framebufferID != 0, drm.testScanoutCommit(fbId: framebufferID)
         else { return 0 }

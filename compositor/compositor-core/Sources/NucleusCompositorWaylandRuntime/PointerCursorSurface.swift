@@ -84,19 +84,19 @@ final class PointerCursorSurface {
                 hotSpotY: hotspotY)
             return
         }
-        let iosurfaceID = surface.renderIosurfaceId
-        guard iosurfaceID != 0,
+        let clientSurfaceID = surface.renderClientSurfaceID
+        guard clientSurfaceID != 0,
             let service = server.renderService
         else { return }
         let generation = captureGeneration
         pendingCaptureID = service.beginReadSurface(
-            iosurfaceID: iosurfaceID
+            clientSurfaceID: clientSurfaceID
         ) { [weak self, weak surface] capture in
             guard let self, generation == self.captureGeneration else { return }
             self.pendingCaptureID = nil
             guard let surface,
                 surface.objectId == self.surfaceId,
-                surface.renderIosurfaceId == iosurfaceID,
+                surface.renderClientSurfaceID == clientSurfaceID,
                 let capture,
                 let width = UInt32(exactly: capture.width),
                 let height = UInt32(exactly: capture.height)

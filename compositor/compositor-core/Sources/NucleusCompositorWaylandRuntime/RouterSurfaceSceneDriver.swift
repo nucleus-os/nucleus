@@ -123,10 +123,10 @@ final class RouterSurfaceSceneDriver {
         return server.windows.window(bySurfaceObjectId: id)?.id
     }
 
-    /// Import the committed buffer to the surface's IOSurface and publish it to the
+    /// Import the committed buffer to the surface's client surface and publish it to the
     /// surface's backing scene layer. SHM uses the commit snapshot and DMA-BUF uses
     /// `DmabufBuffer`. The render service swaps the GPU texture with one-frame deferred
-    /// release and returns the (stable) IOSurfaceID the surface holds across commits.
+    /// release and returns the (stable) ClientSurfaceID the surface holds across commits.
     func importCommit(_ commit: SurfaceCommit) {
         let surfaceID = commit.surfaceID
         let surfaceId = surfaceID.rawValue
@@ -146,7 +146,7 @@ final class RouterSurfaceSceneDriver {
                 commit.logicalContentSize.width
             surface.committedLogicalHeight =
                 commit.logicalContentSize.height
-            if surface.renderIosurfaceId != 0 {
+            if surface.renderClientSurfaceID != 0 {
                 applyColorSpace(surface, commit: commit)
                 publishContent(surface, commit: commit)
                 requestRedraw(for: surface)
@@ -167,12 +167,12 @@ final class RouterSurfaceSceneDriver {
                 let window = server.window(id: windowID),
                 window.mapped
             {
-                feeder?.windowClosed(window, iosurfaceID: surface.renderIosurfaceId)
+                feeder?.windowClosed(window, clientSurfaceID: surface.renderClientSurfaceID)
             }
-            if surface.renderIosurfaceId != 0 {
+            if surface.renderClientSurfaceID != 0 {
                 server.renderService?
-                    .releaseIOSurface(surface.renderIosurfaceId)
-                surface.renderIosurfaceId = 0
+                    .releaseClientSurface(surface.renderClientSurfaceID)
+                surface.renderClientSurfaceID = 0
             }
             surface.committedLogicalWidth = 0
             surface.committedLogicalHeight = 0
@@ -192,15 +192,15 @@ final class RouterSurfaceSceneDriver {
             else { importFailed(surface); return }
             let newId =
                 server.renderService?.importShm(
-                    previousIOSurfaceID: surface.renderIosurfaceId, upload: upload) ?? 0
+                    previousClientSurfaceID: surface.renderClientSurfaceID, upload: upload) ?? 0
 
             guard newId != 0 else {
                 importFailed(surface)
                 return
             }
             // Rows change in place only in the texture the surface kept.
-            let changedRows = newId == surface.renderIosurfaceId ? upload.rows : nil
-            surface.renderIosurfaceId = newId
+            let changedRows = newId == surface.renderClientSurfaceID ? upload.rows : nil
+            surface.renderClientSurfaceID = newId
             surface.didUploadContent(
                 generation: commit.bufferGeneration, image: snapshot.generation, receipt: receipt)
             applyColorSpace(surface, commit: commit)
@@ -245,7 +245,7 @@ final class RouterSurfaceSceneDriver {
             }
             let newId = renderService.importDmabuf(
                 Self.renderDmabufImport(
-                    previousIOSurfaceID: surface.renderIosurfaceId,
+                    previousClientSurfaceID: surface.renderClientSurfaceID,
                     attrs: attrs,
                     acquire: commit.aux.syncAcquire,
                     release: commit.aux.syncRelease))
@@ -253,7 +253,7 @@ final class RouterSurfaceSceneDriver {
                 importFailed(surface)
                 return
             }
-            surface.renderIosurfaceId = newId
+            surface.renderClientSurfaceID = newId
             surface.didImportContent(generation: commit.bufferGeneration)
             applyColorSpace(surface, commit: commit)
             if reportedImports.insert(surfaceId).inserted {
@@ -272,19 +272,20 @@ final class RouterSurfaceSceneDriver {
     /// Read the surface's buffers in the color space its client declared
     /// with this commit, from the buffer it shows now on.
     private func applyColorSpace(_ surface: WlSurface, commit: SurfaceCommit) {
-        server.renderService?.setSurfaceColorSpace(surface.renderIosurfaceId, commit.aux.colorSpace)
+        server.renderService?.setSurfaceColorSpace(
+            surface.renderClientSurfaceID, commit.aux.colorSpace)
     }
 
     /// Translate the Wayland-owned buffer snapshot into the neutral render-service
     /// request. Plane descriptors and sync points remain in wire order.
     static func renderDmabufImport(
-        previousIOSurfaceID: UInt32,
+        previousClientSurfaceID: UInt32,
         attrs: DmabufAttrs,
         acquire: RenderSyncPoint?,
         release: RenderSyncPoint?
     ) -> RenderDmabufImport {
         RenderDmabufImport(
-            previousIOSurfaceID: previousIOSurfaceID,
+            previousClientSurfaceID: previousClientSurfaceID,
             width: UInt32(attrs.width),
             height: UInt32(attrs.height),
             drmFormat: attrs.format,
@@ -302,14 +303,14 @@ final class RouterSurfaceSceneDriver {
     }
 
     /// Reject a committed buffer that could not become renderer content. Any old
-    /// IOSurface is retired through the normal serial-safe renderer path, while the
+    /// client surface is retired through the normal serial-safe renderer path, while the
     /// new wl_buffer is immediately reusable because no GPU submission references it.
     /// The scene is detached so stale pixels cannot masquerade as the failed commit.
     private func importFailed(_ surface: WlSurface) {
-        if surface.renderIosurfaceId != 0 {
+        if surface.renderClientSurfaceID != 0 {
             server.renderService?
-                .releaseIOSurface(surface.renderIosurfaceId)
-            surface.renderIosurfaceId = 0
+                .releaseClientSurface(surface.renderClientSurfaceID)
+            surface.renderClientSurfaceID = 0
         }
         surface.releaseCurrentBufferImmediately()
         surface.committedLogicalWidth = 0
@@ -356,18 +357,18 @@ final class RouterSurfaceSceneDriver {
         }
     }
 
-    /// Scene teardown for a destroyed surface: release its IOSurface, tear down a
+    /// Scene teardown for a destroyed surface: release its client surface, tear down a
     /// child-surface (subsurface/popup) scene layer, and tear down a layer surface's
     /// model window + scene. The seat/model unmap stays on RouterWindowDriver.
-    func surfaceDestroyed(surfaceId: UInt32, iosurfaceId: UInt32) {
+    func surfaceDestroyed(surfaceId: UInt32, clientSurfaceID: UInt32) {
         // A client may destroy wl_surface without first issuing the ordinary
         // null-buffer unmap. The window leaves the model at once; its scene
-        // departs over a snapshot taken while the IOSurface is still registered.
+        // departs over a snapshot taken while the client surface is still registered.
         if let windowID = windowID(forSurfaceId: surfaceId),
             let window = server.window(id: windowID),
             window.source == .xdg || window.source == .xwayland
         {
-            if feeder?.windowClosed(window, iosurfaceID: iosurfaceId) != true {
+            if feeder?.windowClosed(window, clientSurfaceID: clientSurfaceID) != true {
                 feeder?.windowUnmapped(surfaceID: surfaceId)
             }
             model.transactions.cancel(windowID)
@@ -379,7 +380,7 @@ final class RouterSurfaceSceneDriver {
             destroyLayerSurface(surfaceId: surfaceId)
         }
         server.renderService?
-            .releaseIOSurface(iosurfaceId)
+            .releaseClientSurface(clientSurfaceID)
         // Tear down a child-surface (subsurface/popup) scene layer; no-ops for a
         // window or unknown id. xdg-toplevel teardown runs through `willDestroyImpl`.
         feeder?.childSurfaceDestroyed(surfaceID: surfaceId)
@@ -388,7 +389,7 @@ final class RouterSurfaceSceneDriver {
     /// An Xwayland window's content committed at the size its transaction
     /// asked the X client for: the transaction is ready to latch.
     private func answerXwaylandTransaction(_ surface: WlSurface) {
-        guard surface.renderIosurfaceId != 0,
+        guard surface.renderClientSurfaceID != 0,
             let window = server.windows.window(bySurfaceObjectId: surface.objectId),
             window.source == .xwayland, window.mapped
         else { return }
@@ -442,7 +443,7 @@ final class RouterSurfaceSceneDriver {
         if reportedRootMaps.insert(surfaceID).inserted {
             diagnostic(
                 "root-map surface=\(surfaceID) frame=\(x),\(y) "
-                    + "\(width)x\(height) texture=\(surface.renderIosurfaceId)")
+                    + "\(width)x\(height) texture=\(surface.renderClientSurfaceID)")
         }
         feeder?.windowMapped(
             surfaceID: surfaceID,
@@ -450,7 +451,7 @@ final class RouterSurfaceSceneDriver {
             y: y,
             width: width,
             height: height,
-            iosurfaceID: surface.renderIosurfaceId,
+            clientSurfaceID: surface.renderClientSurfaceID,
             sample: contentSample(for: surface))
         publishAlpha(surface)
         // The role callback publishes this root after the commit import's redraw
@@ -471,7 +472,7 @@ final class RouterSurfaceSceneDriver {
         }
     }
 
-    /// Publish the surface's freshly-uploaded IOSurface as its backing layer's
+    /// Publish the surface's freshly-uploaded client surface as its backing layer's
     /// content through the scene feeder. A subsurface composites within its parent
     /// window's scene at its offset (its own backing layer under the parent content);
     /// a window/root surface publishes to its own backing layer. The author resolves
@@ -516,7 +517,7 @@ final class RouterSurfaceSceneDriver {
                 parentSurfaceID: parent.objectId,
                 x: Double(surface.subsurfaceX), y: Double(surface.subsurfaceY),
                 width: logicalW, height: logicalH,
-                iosurfaceID: surface.renderIosurfaceId,
+                clientSurfaceID: surface.renderClientSurfaceID,
                 sample: subsurfaceContentSample(
                     for: surface, bufferWidth: bufferWidth, bufferHeight: bufferHeight,
                     logicalW: logicalW, logicalH: logicalH))
@@ -535,7 +536,7 @@ final class RouterSurfaceSceneDriver {
                 parentSurfaceID: parentSurface.objectId,
                 x: Double(place.x), y: Double(place.y),
                 width: logicalW, height: logicalH,
-                iosurfaceID: surface.renderIosurfaceId,
+                clientSurfaceID: surface.renderClientSurfaceID,
                 sample: subsurfaceContentSample(
                     for: surface, bufferWidth: bufferWidth, bufferHeight: bufferHeight,
                     logicalW: logicalW, logicalH: logicalH))
@@ -550,7 +551,7 @@ final class RouterSurfaceSceneDriver {
         }
         feeder?.surfaceContent(
             surfaceID: surface.objectId,
-            iosurfaceID: surface.renderIosurfaceId,
+            clientSurfaceID: surface.renderClientSurfaceID,
             sample: contentSample(for: surface),
             damage: Self.contentDamage(rows: changedRows, commit: commit))
     }
@@ -564,7 +565,7 @@ final class RouterSurfaceSceneDriver {
     }
 
     /// Author a layer surface's content: ensure its model window + scene exist at the
-    /// arranged geometry (z-banded by layer), then publish its IOSurface. The window
+    /// arranged geometry (z-banded by layer), then publish its client surface. The window
     /// is borderless and fixed-position — the scene feeder lays it out at the arranged
     /// rect with no chrome and no tile animation. Runs on the map commit (the router's
     /// `applyLatch` publishes content before the role's `layerSurfaceMapped` fires).
@@ -582,7 +583,7 @@ final class RouterSurfaceSceneDriver {
         let h = Double(layerSurface.configuredHeight)
         if reportedLayerMaps.insert(surface.objectId).inserted {
             diagnostic(
-                "layer-map surface=\(surface.objectId) output=\(layerSurface.outputID) layer=\(layerSurface.layer) frame=\(x),\(y) \(w)x\(h) buffer=\(bufferWidth)x\(bufferHeight) texture=\(surface.renderIosurfaceId)"
+                "layer-map surface=\(surface.objectId) output=\(layerSurface.outputID) layer=\(layerSurface.layer) frame=\(x),\(y) \(w)x\(h) buffer=\(bufferWidth)x\(bufferHeight) texture=\(surface.renderClientSurfaceID)"
             )
         }
         window.committedBufferSize = RenderSize(w: Double(bufferWidth), h: Double(bufferHeight))
@@ -599,12 +600,12 @@ final class RouterSurfaceSceneDriver {
                 y: y,
                 width: w,
                 height: h,
-                iosurfaceID: surface.renderIosurfaceId,
+                clientSurfaceID: surface.renderClientSurfaceID,
                 sample: contentSample(for: surface))
         } else {
             feeder?.surfaceContent(
                 surfaceID: surface.objectId,
-                iosurfaceID: surface.renderIosurfaceId,
+                clientSurfaceID: surface.renderClientSurfaceID,
                 sample: contentSample(for: surface))
         }
     }

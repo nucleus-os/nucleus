@@ -97,7 +97,7 @@ import Tracy
     /// An upload the GPU owner staged, with the image of the texture that
     /// holds it once the staged transfers are submitted.
     @safe struct StagedClientUpload {
-        var iosurfaceID: UInt64
+        var clientSurfaceID: UInt64
         var pending: PendingClientUpload
         var image: nucleus.skia.Image
     }

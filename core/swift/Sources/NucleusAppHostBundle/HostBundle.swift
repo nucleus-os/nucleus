@@ -15,8 +15,8 @@ package final class NucleusAppHostBundle: ~Sendable {
     package let paintContentLifecycle: any PaintContentLifecycle
     package let runtimeEffectLifecycle: any RuntimeEffectLifecycle
     package let snapshotLifecycle: any SnapshotLifecycle
-    package let iosurfaceBinder: any IOSurfaceBinder
-    package let iosurfaceLifecycle: any IOSurfaceLifecycle
+    package let clientSurfaceBinder: any ClientSurfaceBinder
+    package let clientSurfaceLifecycle: any ClientSurfaceLifecycle
     package let contextIDAllocator: any ContextIDAllocator
     package let implicitActionRegistrar: any ImplicitActionRegistrar
     package let layersHost: LayerRuntimeHost
@@ -34,8 +34,8 @@ package final class NucleusAppHostBundle: ~Sendable {
             resourceHost: resourceHost)
         let snapshotLifecycle = SwiftSnapshotLifecycle(
             resourceHost: resourceHost)
-        let iosurfaceBinder = SwiftIOSurfaceBinder()
-        let iosurfaceLifecycle = SwiftIOSurfaceLifecycle()
+        let clientSurfaceBinder = SwiftClientSurfaceBinder()
+        let clientSurfaceLifecycle = SwiftClientSurfaceLifecycle()
         let contextIDAllocator = SwiftContextIDAllocator()
         let implicitActionRegistrar = SwiftImplicitActionRegistrar(
             resourceHost: resourceHost)
@@ -48,8 +48,8 @@ package final class NucleusAppHostBundle: ~Sendable {
         self.paintContentLifecycle = paintContentLifecycle
         self.runtimeEffectLifecycle = runtimeEffectLifecycle
         self.snapshotLifecycle = snapshotLifecycle
-        self.iosurfaceBinder = iosurfaceBinder
-        self.iosurfaceLifecycle = iosurfaceLifecycle
+        self.clientSurfaceBinder = clientSurfaceBinder
+        self.clientSurfaceLifecycle = clientSurfaceLifecycle
         self.contextIDAllocator = contextIDAllocator
         self.implicitActionRegistrar = implicitActionRegistrar
         self.layersHost = LayerRuntimeHost(
@@ -57,7 +57,7 @@ package final class NucleusAppHostBundle: ~Sendable {
                 imageRegistrar: imageRegistrar,
                 paintContentRegistrar: paintContentRegistrar,
                 runtimeEffectRegistrar: runtimeEffectRegistrar,
-                iosurfaceBinder: iosurfaceBinder,
+                clientSurfaceBinder: clientSurfaceBinder,
                 contextIDAllocator: contextIDAllocator,
                 implicitActionRegistrar: implicitActionRegistrar),
             lifecycle: LifecycleHost(
@@ -65,7 +65,7 @@ package final class NucleusAppHostBundle: ~Sendable {
                 paintContentLifecycle: paintContentLifecycle,
                 runtimeEffectLifecycle: runtimeEffectLifecycle,
                 snapshotLifecycle: snapshotLifecycle,
-                iosurfaceLifecycle: iosurfaceLifecycle,
+                clientSurfaceLifecycle: clientSurfaceLifecycle,
                 contextIDAllocator: contextIDAllocator))
 
         registerImplicitActionSettings(

@@ -79,7 +79,7 @@ package struct MetalClientImage {
     package let queue: any MTLCommandQueue
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
 
-    /// Client frames currently displayed, keyed by IOSurface id. The registry
+    /// Client frames currently displayed, keyed by client surface id. The registry
     /// samples their Graphite wraps; these references keep the textures alive.
     private var clientImages: [UInt64: MetalClientImage] = [:]
     /// Replaced client frames kept alive, and unreleased to their producers,
@@ -216,7 +216,8 @@ package struct MetalClientImage {
     /// held acquire object, so there is nothing to drop.
     package func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64) {}
 
-    /// Metal clients share IOSurfaces. Nothing stages pixels for upload.
+    /// Metal clients render textures on the renderer's device. Nothing stages
+    /// pixels for upload.
     package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? { nil }
 
     package func stageClientUpload(

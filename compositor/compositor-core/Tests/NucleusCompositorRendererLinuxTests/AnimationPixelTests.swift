@@ -35,7 +35,7 @@ import Testing
         var content = LayerCreated(
             nodeId: 2, kind: .container, position: Point2D(x: 0, y: 0),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 400, h: 400))
-        content.initialContent = .external(IOSurfaceID(raw: surface))
+        content.initialContent = .external(ClientSurfaceID(raw: surface))
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [container, content]
         transaction.inserted = [
@@ -207,11 +207,11 @@ import Testing
         var backing = LayerCreated(
             nodeId: 3, kind: .container, position: Point2D(x: 0, y: 0),
             anchorPoint: Point2D(x: 0, y: 0), bounds: buffer)
-        backing.initialContent = .external(IOSurfaceID(raw: surface))
+        backing.initialContent = .external(ClientSurfaceID(raw: surface))
         var titlebar = LayerCreated(
             nodeId: 4, kind: .container, position: Point2D(x: 0, y: 0),
             anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: frame.w, h: 24))
-        titlebar.initialContent = .external(IOSurfaceID(raw: titlebarSurface))
+        titlebar.initialContent = .external(ClientSurfaceID(raw: titlebarSurface))
         var transaction = Transaction(contextId: compositorContextId)
         transaction.created = [root, content, backing, titlebar]
         transaction.inserted = [

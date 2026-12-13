@@ -215,11 +215,11 @@ extension RenderCore {
         return space
     }
 
-    /// The color space `iosurfaceID`'s buffers are in: what its client
+    /// The color space `clientSurfaceID`'s buffers are in: what its client
     /// declared, sRGB when it declared none or one the renderer cannot
     /// convert from.
-    package func clientSurfaceColorSpace(_ iosurfaceID: UInt64) -> SurfaceColorSpace {
-        clientColorSpaces[iosurfaceID]?.space ?? .sRGB
+    package func clientSurfaceColorSpace(_ clientSurfaceID: UInt64) -> SurfaceColorSpace {
+        clientColorSpaces[clientSurfaceID]?.space ?? .sRGB
     }
 
     /// Drop an output's geometry (the backend detached it) and its persistent GPU

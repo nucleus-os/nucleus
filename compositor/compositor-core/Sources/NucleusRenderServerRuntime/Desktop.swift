@@ -226,7 +226,7 @@ extension Desktop: OutputPresentationSink {
             outputID: submission.outputID,
             outputGeneration: submission.outputGeneration,
             submissionID: submission.submissionID,
-            sampledIOSurfaceIDs: submission.sampledIOSurfaceIDs,
+            sampledClientSurfaceIDs: submission.sampledClientSurfaceIDs,
             directScanout: submission.directScanout)
     }
 

@@ -49,15 +49,15 @@ extension RenderCore where GPU == VulkanRenderGPU {
 
     // MARK: - Client DMA-BUFs
 
-    /// Import a committed client DMA-BUF as the content of `iosurfaceID`. The
+    /// Import a committed client DMA-BUF as the content of `clientSurfaceID`. The
     /// caller keeps its buffer fds; `acquireFenceFd`, when present, is consumed
     /// on every path and gates the first submission that samples the image.
     package func registerSurfaceTexture(
-        iosurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
+        clientSurfaceID: UInt64, fd: Int32, width: UInt32, height: UInt32,
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
         contentGeneration: UInt64, acquireFenceFd: Int32 = -1
     ) -> Bool {
-        guard iosurfaceID != 0 else {
+        guard clientSurfaceID != 0 else {
             if acquireFenceFd >= 0 { close(acquireFenceFd) }
             NucleusLogger(subsystem: "surface-texture").error("failed stage=invalid-id id=0")
             return false
@@ -67,7 +67,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
             guard let imported = gpu.importClientAcquire(consumingSyncFd: acquireFenceFd)
             else {
                 NucleusLogger(subsystem: "surface-texture").error(
-                    "failed stage=acquire-semaphore-import id=\(iosurfaceID)")
+                    "failed stage=acquire-semaphore-import id=\(clientSurfaceID)")
                 return false
             }
             acquire = imported
@@ -75,7 +75,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
             acquire = nil
         }
         return registerClientSurfaceImage(
-            iosurfaceID: iosurfaceID,
+            clientSurfaceID: clientSurfaceID,
             image: VulkanClientImage(
                 fd: fd, width: width, height: height, drmFormat: drmFormat,
                 modifier: modifier, planes: planes, acquire: acquire),

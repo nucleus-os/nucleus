@@ -38,7 +38,7 @@ import Testing
         try author.setWindowOrder([Self.surfaceID])
         try layout(author, frame, transition: .immediate)
         try author.setContent(
-            surfaceID: Self.surfaceID, content: .external(IOSurfaceContent(handle: 42)))
+            surfaceID: Self.surfaceID, content: .external(ClientSurfaceContent(handle: 42)))
         store.markPresented()
         let scene = try #require(author.scene(for: Self.surfaceID))
         return Fixture(

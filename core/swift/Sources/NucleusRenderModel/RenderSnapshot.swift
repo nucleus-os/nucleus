@@ -18,7 +18,7 @@ package struct TextureHandle: Equatable, Hashable, Sendable {
 /// How a snapshot's backing texture was produced. Mirrors `SnapshotProvenance`.
 package enum SnapshotProvenance: Equatable, Sendable {
     case unknown
-    case liveIosurface(IOSurfaceID)
+    case liveClientSurface(ClientSurfaceID)
     case renderTexture
 }
 

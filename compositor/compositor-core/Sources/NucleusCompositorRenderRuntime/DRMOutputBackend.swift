@@ -351,7 +351,7 @@ package final class DRMOutputBackend: OutputBackend {
         runtime.onOutputSubmitted = {
             [weak self]
             outputID, outputGeneration, submissionID, frameSerial,
-            acceptedNs, sampledIOSurfaceIDs in
+            acceptedNs, sampledClientSurfaceIDs in
             guard let self else { return }
             if let accepted = self.telemetryCorrelator.noteSubmission(
                 outputID: outputID, frameSerial: frameSerial,
@@ -367,7 +367,7 @@ package final class DRMOutputBackend: OutputBackend {
                 OutputSubmission(
                     outputID: outputID, outputGeneration: outputGeneration,
                     submissionID: submissionID,
-                    sampledIOSurfaceIDs: sampledIOSurfaceIDs,
+                    sampledClientSurfaceIDs: sampledClientSurfaceIDs,
                     directScanout: frameSerial == 0,
                     compiledPipelines: frameSerial == 0
                         ? 0 : self.presenter?.renderer.lastFrameCompiledPipelines ?? 0))

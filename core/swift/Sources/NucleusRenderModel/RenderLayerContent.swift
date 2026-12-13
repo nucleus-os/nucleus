@@ -34,12 +34,12 @@ package struct PaintContentHandle: Equatable, Hashable, Sendable {
     package var isNone: Bool { raw == 0 }
 }
 
-/// Pure identity for an external client/compositor-owned IOSurface. Mirrors
-/// `iosurface_types.IOSurfaceID` (`enum(u32)`, `none = 0`).
-package struct IOSurfaceID: Equatable, Hashable, Sendable {
+/// The identity of a client surface's content, which a client or the
+/// compositor owns outside the layer tree. Zero is none.
+package struct ClientSurfaceID: Equatable, Hashable, Sendable {
     package var raw: UInt32 = 0
     package init(raw: UInt32 = 0) { self.raw = raw }
-    package static let none = IOSurfaceID(raw: 0)
+    package static let none = ClientSurfaceID(raw: 0)
     package var isNone: Bool { raw == 0 }
 }
 
@@ -84,7 +84,7 @@ package enum BackdropMask: Equatable, Sendable {
 package enum LayerContent: Equatable, Sendable {
     case none
     case paint(PaintContentHandle)
-    case external(IOSurfaceID)
+    case external(ClientSurfaceID)
     case snapshot(SnapshotHandle)
 }
 
@@ -93,7 +93,7 @@ package enum LayerContent: Equatable, Sendable {
 package enum InitialContent: Equatable, Sendable {
     case none
     case paint(PaintContentHandle)
-    case external(IOSurfaceID)
+    case external(ClientSurfaceID)
     case snapshot(SnapshotHandle)
 
     /// The resolved `LayerContent` this initial content lowers to.
@@ -113,7 +113,7 @@ package enum ContentDelta: Equatable, Sendable {
     case unchanged
     case none
     case paint(PaintContentHandle)
-    case external(IOSurfaceID)
+    case external(ClientSurfaceID)
     case snapshot(SnapshotHandle)
 
     /// Apply this delta to an existing content value, returning the result.

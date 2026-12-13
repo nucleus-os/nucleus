@@ -67,7 +67,7 @@ private final class PayloadPaintView: View {
                 imageRegistrar: stub.operations.imageRegistrar,
                 paintContentRegistrar: registrar,
                 runtimeEffectRegistrar: stub.operations.runtimeEffectRegistrar,
-                iosurfaceBinder: stub.operations.iosurfaceBinder,
+                clientSurfaceBinder: stub.operations.clientSurfaceBinder,
                 contextIDAllocator: stub.operations.contextIDAllocator,
                 implicitActionRegistrar: stub.operations.implicitActionRegistrar),
             lifecycle: stub.lifecycle)

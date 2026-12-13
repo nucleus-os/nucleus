@@ -290,14 +290,14 @@ package final class WaylandRuntime {
         outputID: UInt64,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        sampledIOSurfaceIDs: [UInt64],
+        sampledClientSurfaceIDs: [UInt64],
         directScanout: Bool
     ) {
         host.runtime.compositor.submitFrame(
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
-            sampledIOSurfaceIDs: sampledIOSurfaceIDs,
+            sampledClientSurfaceIDs: sampledClientSurfaceIDs,
             shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
             zeroCopy: directScanout)
         host.runtime.frameCopies.noteSubmitted(outputID: outputID, submissionID: submissionID)
@@ -379,8 +379,8 @@ package final class WaylandRuntime {
 
     /// A renderer-imported client generation is no longer referenced by Vulkan or
     /// KMS. Complete the corresponding wl_buffer and wl_surface.get_release events.
-    package func noteSurfaceBufferRetired(_ iosurfaceID: UInt32) {
-        host.runtime.compositor.retireBuffer(iosurfaceID: iosurfaceID)
+    package func noteSurfaceBufferRetired(_ clientSurfaceID: UInt32) {
+        host.runtime.compositor.retireBuffer(clientSurfaceID: clientSurfaceID)
     }
 
     // MARK: - Session lock (the security gate)

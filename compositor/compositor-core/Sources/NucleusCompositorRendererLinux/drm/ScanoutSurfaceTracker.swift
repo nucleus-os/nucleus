@@ -15,22 +15,22 @@
 // only on flip-completion, mirroring DrmOutput's frontScanout/pendingScanout.
 
 struct ScanoutSurfaceTracker: Equatable {
-    /// Per output, the IOSurface id of the buffer currently latched on the plane
+    /// Per output, the client surface id of the buffer currently latched on the plane
     /// (absent when the output last flipped a composite frame).
     private var front: [UInt64: UInt64] = [:]
-    /// Per output, the IOSurface id of the in-flight submitted commit awaiting its flip
+    /// Per output, the client surface id of the in-flight submitted commit awaiting its flip
     /// (absent when the in-flight commit is a composite frame or none is pending).
     private var pending: [UInt64: UInt64] = [:]
 
-    /// Whether `iosurfaceID` is latched on, or in-flight to, any output's plane — i.e.
+    /// Whether `clientSurfaceID` is latched on, or in-flight to, any output's plane — i.e.
     /// the kernel is or is about to scan it, so its buffer must not be released.
-    func isScannedOut(_ iosurfaceID: UInt64) -> Bool {
-        front.values.contains(iosurfaceID) || pending.values.contains(iosurfaceID)
+    func isScannedOut(_ clientSurfaceID: UInt64) -> Bool {
+        front.values.contains(clientSurfaceID) || pending.values.contains(clientSurfaceID)
     }
 
-    /// A direct-scanout commit for `iosurfaceID` was submitted on `output`.
-    mutating func submitScanout(output: UInt64, iosurfaceID: UInt64) {
-        pending[output] = iosurfaceID
+    /// A direct-scanout commit for `clientSurfaceID` was submitted on `output`.
+    mutating func submitScanout(output: UInt64, clientSurfaceID: UInt64) {
+        pending[output] = clientSurfaceID
     }
 
     /// A composite commit was submitted on `output` (no client surface in-flight).

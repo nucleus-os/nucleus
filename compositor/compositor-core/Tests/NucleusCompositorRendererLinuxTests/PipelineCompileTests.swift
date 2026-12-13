@@ -162,7 +162,7 @@ import Testing
             var layer = LayerCreated(
                 nodeId: id, kind: .container, position: Point2D(x: x, y: 4),
                 anchorPoint: Point2D(x: 0, y: 0), bounds: Bounds(w: 26, h: 56))
-            layer.initialContent = .external(IOSurfaceID(raw: 5))
+            layer.initialContent = .external(ClientSurfaceID(raw: 5))
             created.append(layer)
         }
         transaction.created = created

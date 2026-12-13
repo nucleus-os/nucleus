@@ -114,26 +114,26 @@ import WaylandServerDispatch
 
     // MARK: render-state
     //
-    // The surface owns its render *resource* identity: the IOSurface id, a
+    // The surface owns its render *resource* identity: the client surface id, a
     // render-driver-allocated resource value it holds across commits (swapped-with-deferred-
     // release on the render-driver side per upload). The runtime render driver performs the
     // GPU upload on each commit and writes the resulting id back here, then
     // publishes it as the surface's backing-layer content through the scene feeder —
     // the author owns the surface→layer mapping, so the surface holds no layer ids.
     // Released through `CompositorRenderService` when the surface tears down.
-    var renderIosurfaceId: UInt32 {
-        get { current.renderIOSurfaceID }
+    var renderClientSurfaceID: UInt32 {
+        get { current.renderClientSurfaceID }
         set {
-            let oldValue = current.renderIOSurfaceID
+            let oldValue = current.renderClientSurfaceID
             guard oldValue != newValue else { return }
-            current.renderIOSurfaceID = newValue
+            current.renderClientSurfaceID = newValue
             // Another texture holds none of the images uploaded so far.
             contentUploads.removeAll()
             compositor?.surfaceRenderIdentityChanged(
                 self, from: oldValue)
         }
     }
-    /// Revision of the pixels stored under the stable IOSurface id. The id is
+    /// Revision of the pixels stored under the stable client surface id. The id is
     /// intentionally reused across commits, so scene content must carry this
     /// changing value or the retained renderer will treat a new client buffer as
     /// unchanged and withhold both redraw and the next frame callback.
@@ -214,10 +214,10 @@ import WaylandServerDispatch
         currentShmSnapshot = nil
         guard let use = current.bufferUse else { return }
         current.bufferUse = nil
-        if let compositor, renderIosurfaceId != 0,
+        if let compositor, renderClientSurfaceID != 0,
             currentBufferReference?.retainedSemanticOwner(as: DmabufBuffer.self) != nil
         {
-            compositor.deferBufferRelease(iosurfaceID: renderIosurfaceId, use: use)
+            compositor.deferBufferRelease(clientSurfaceID: renderClientSurfaceID, use: use)
         } else {
             use.finish()
         }
@@ -1157,7 +1157,7 @@ import WaylandServerDispatch
         pointerCursorSurface?.unbind(surfaceID: destroyedSurfaceID)
         compositor?.removeSurface(self)
         compositor?.sceneDelegate?.surfaceDestroyed(
-            surfaceID: id, iosurfaceID: renderIosurfaceId)
+            surfaceID: id, clientSurfaceID: renderClientSurfaceID)
     }
 }
 

@@ -847,7 +847,7 @@ final class CompositorRuntime {
             }
             result[display.id] = ScanoutCandidate(
                 inputs: inputs, candidate: candidate, surface: surface,
-                rootIOSurfaceID: root?.rootIOSurfaceID ?? 0)
+                rootClientSurfaceID: root?.rootClientSurfaceID ?? 0)
         }
         return result
     }

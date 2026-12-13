@@ -889,11 +889,11 @@ extension RouterWindowDriver: SurfaceSceneDelegate {
     func surfaceCommitted(_ commit: SurfaceCommit) {
         sceneDriver.importCommit(commit)
     }
-    func surfaceDestroyed(surfaceID: WlSurfaceID, iosurfaceID: UInt32) {
-        // Scene teardown (release iosurface, child-surface + layer-surface scene) is
+    func surfaceDestroyed(surfaceID: WlSurfaceID, clientSurfaceID: UInt32) {
+        // Scene teardown (release client surface, child-surface + layer-surface scene) is
         // the scene driver's; the seat/model unmap stays on this model adapter.
         sceneDriver.surfaceDestroyed(
-            surfaceId: surfaceID.rawValue, iosurfaceId: iosurfaceID)
+            surfaceId: surfaceID.rawValue, clientSurfaceID: clientSurfaceID)
         surfaceDestroyedImpl(surfaceId: surfaceID.rawValue)
     }
 }

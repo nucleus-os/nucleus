@@ -268,7 +268,7 @@ func evaluateDirectScanout(
 /// Everything the backend needs to decide one output's direct-scanout eligibility:
 /// the output-level block-reason inputs, the fullscreen candidate's geometry, the
 /// root surface's scanout attributes (nil when there is no single fullscreen root),
-/// and that root surface's IOSurface id (the buffer that would scan out). Public:
+/// and that root surface's client surface id (the buffer that would scan out). Public:
 /// the composition root builds it from the live window model and hands it down
 /// through `DRMScanoutPresenter.setScanoutCandidates`, mirroring the lock-composition
 /// push. The backend runs `evaluate` against the output's cached primary-plane
@@ -277,18 +277,18 @@ package struct ScanoutCandidate: Sendable, Equatable {
     package var inputs: ScanoutInputs
     package var candidate: FullscreenCandidate
     package var surface: ScanoutSurfaceInfo?
-    package var rootIOSurfaceID: UInt64
+    package var rootClientSurfaceID: UInt64
 
     package init(
         inputs: ScanoutInputs,
         candidate: FullscreenCandidate,
         surface: ScanoutSurfaceInfo?,
-        rootIOSurfaceID: UInt64
+        rootClientSurfaceID: UInt64
     ) {
         self.inputs = inputs
         self.candidate = candidate
         self.surface = surface
-        self.rootIOSurfaceID = rootIOSurfaceID
+        self.rootClientSurfaceID = rootClientSurfaceID
     }
 }
 
@@ -299,7 +299,7 @@ enum ScanoutEligibility: Sendable, Equatable {
     /// The root surface can scan out the primary plane; carries the buffer id
     /// and what the plane's color pipeline converts it with, nil when the
     /// buffer is in the space the output shows as it is.
-    case eligible(rootIOSurfaceID: UInt64, planeColor: DrmPlaneColorSolution? = nil)
+    case eligible(rootClientSurfaceID: UInt64, planeColor: DrmPlaneColorSolution? = nil)
     /// The output is blocked by compositor state (lock, overlay, …).
     case blockedOutput(ScanoutBlockReason)
     /// The output is unblocked but the root surface can't scan out (geometry,
@@ -374,7 +374,7 @@ extension ScanoutCandidate {
         switch evaluateDirectScanout(
             candidate: candidate, surface: surface, primaryPlaneFormats: primaryPlaneFormats)
         {
-        case .eligible: return .eligible(rootIOSurfaceID: rootIOSurfaceID)
+        case .eligible: return .eligible(rootClientSurfaceID: rootClientSurfaceID)
         case .blocked(let block): return .blockedSurface(block)
         }
     }
