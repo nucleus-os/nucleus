@@ -381,9 +381,10 @@ final class RouterSurfaceSceneDriver {
             window.mapped = false
             _ = server.destroyWindow(id: windowID)
         } else {
-            // A layer surface is its own window (no toplevelWillDestroy), so its
-            // model window and scene tear down here.
+            // A layer surface or a lock surface is its own window (no
+            // toplevelWillDestroy), so its model window and scene tear down here.
             destroyLayerSurface(surfaceId: surfaceId)
+            destroyLockSurface(surfaceId: surfaceId)
         }
         server.renderService?
             .releaseClientSurface(clientSurfaceID)
@@ -555,6 +556,12 @@ final class RouterSurfaceSceneDriver {
                 surface, layerSurface, bufferWidth: bufferWidth, bufferHeight: bufferHeight)
             return
         }
+        // A session lock's surface is a window covering its output.
+        if let lockSurface = surface.role as? ExtSessionLockSurface {
+            publishLockSurfaceContent(
+                surface, lockSurface, bufferWidth: bufferWidth, bufferHeight: bufferHeight)
+            return
+        }
         feeder?.surfaceContent(
             surfaceID: surface.objectId,
             clientSurfaceID: surface.renderClientSurfaceID,
@@ -614,6 +621,58 @@ final class RouterSurfaceSceneDriver {
                 clientSurfaceID: surface.renderClientSurfaceID,
                 sample: contentSample(for: surface))
         }
+    }
+
+    /// Author a lock surface's content: its model window covers its output
+    /// above every other window, and is all a locked output shows. A surface
+    /// whose output has left shows nowhere.
+    private func publishLockSurfaceContent(
+        _ surface: WlSurface, _ lockSurface: ExtSessionLockSurface,
+        bufferWidth: UInt32, bufferHeight: UInt32
+    ) {
+        guard let rect = lockSurface.outputRect else { return }
+        let wm = windowManager
+        let windowID = wm.lockSurfaceCreated(surfaceObjectId: surface.objectId)
+        guard let window = wm.server.window(id: windowID) else { return }
+        let x = Double(rect.x)
+        let y = Double(rect.y)
+        let w = Double(max(1, rect.width))
+        let h = Double(max(1, rect.height))
+        window.committedBufferSize = RenderSize(w: Double(bufferWidth), h: Double(bufferHeight))
+        window.committedLogicalSize = RenderSize(w: w, h: h)
+        window.currentOutputID = lockSurface.outputID
+        window.setFrame(WindowRect(x: x, y: y, width: UInt32(w), height: UInt32(h)))
+        if !window.mapped {
+            window.mapped = true
+            feeder?.windowMapped(
+                surfaceID: surface.objectId, x: x, y: y, width: w, height: h,
+                clientSurfaceID: surface.renderClientSurfaceID,
+                sample: contentSample(for: surface))
+        } else {
+            feeder?.surfaceContent(
+                surfaceID: surface.objectId,
+                clientSurfaceID: surface.renderClientSurfaceID,
+                sample: contentSample(for: surface))
+        }
+    }
+
+    /// Tear down a lock surface's model window + scene: its surface or role
+    /// was destroyed, or its output left. If it held the keyboard, another
+    /// lock surface takes it. No-ops for any other surface id.
+    func destroyLockSurface(surfaceId: UInt32) {
+        guard let window = server.windows.window(bySurfaceObjectId: surfaceId),
+            window.source == .lock
+        else { return }
+        feeder?.windowUnmapped(surfaceID: surfaceId)
+        _ = server.destroyWindow(id: window.id)
+        seatDriver?.lockSurfaceUnmapped(surfaceId: surfaceId)
+    }
+
+    /// Tear down every lock surface's model window + scene: the session unlocked.
+    func destroyLockSurfaces() {
+        let surfaces = server.windows.windows.filter { $0.source == .lock }
+            .map(\.surfaceObjectId)
+        for surface in surfaces { destroyLockSurface(surfaceId: surface) }
     }
 
     /// Tear down a layer surface's model window + scene on surface destruction.

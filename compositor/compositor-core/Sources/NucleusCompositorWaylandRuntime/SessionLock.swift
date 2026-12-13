@@ -21,6 +21,9 @@ protocol SessionLockDelegate: AnyObject {
     func sessionLockBegin() -> Bool
     func sessionLockEnd()
     func sessionLockSurfaceMapped(_ surface: WlSurface, output: WlOutput?)
+    /// The lock surface on `surfaceID` shows no longer: its output left or
+    /// its role was destroyed.
+    func sessionLockSurfaceUnmapped(surfaceID: UInt32)
 }
 @MainActor
 @safe final class SessionLockManager {
@@ -43,6 +46,9 @@ protocol SessionLockDelegate: AnyObject {
     fileprivate func end() { delegate?.sessionLockEnd() }
     fileprivate func surfaceMapped(_ surface: WlSurface, output: WlOutput?) {
         delegate?.sessionLockSurfaceMapped(surface, output: output)
+    }
+    fileprivate func surfaceUnmapped(surfaceID: UInt32) {
+        delegate?.sessionLockSurfaceUnmapped(surfaceID: surfaceID)
     }
     fileprivate func clearLock(_ lock: ExtSessionLock) {
         if currentLock === lock { currentLock = nil }
@@ -80,6 +86,8 @@ extension SessionLockManager: ExtSessionLockManagerV1Requests {
     /// Set on the deny path (a second concurrent locker): the object is finished and
     /// every request except `destroy` is ignored.
     private(set) var inert = false
+    /// Set once the client unlocked: the lock's surfaces show no longer.
+    private(set) var ended = false
     private var lockedOutputs: Set<ObjectIdentifier> = []
 
     init(
@@ -110,6 +118,7 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
             request.postError(.invalidUnlock, message: "unlock before locked")  // invalid_unlock
             return
         }
+        ended = true
         manager?.end()
         manager?.clearLock(self)
         request.destroy()
@@ -205,18 +214,45 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
         self.manager = manager
         self.surface = surface
         self.output = output
+        surfaceObjectID = surface.objectId
     }
-    /// A lock surface cannot be retargeted to a different wl_output. Destroy its
-    /// server-side role resource when that output is withdrawn; the security gate
-    /// remains fail-closed and the locker may create a surface for a new output.
+
+    /// The role's destruction takes what the surface showed with it, even
+    /// when the client keeps the underlying wl_surface.
+    isolated deinit {
+        if mapped { manager?.surfaceUnmapped(surfaceID: surfaceObjectID) }
+    }
+
+    private let surfaceObjectID: UInt32
+    /// Whether the surface shows on its output.
+    private var mapped = false
+    /// Whether the output this surface locked has left. The surface then shows
+    /// nowhere and its requests do nothing; the object stays the client's to
+    /// destroy, which a locker does once it learns its output is gone.
+    private var outputGone = false
+
+    /// Where the surface shows: its output's logical rect, or nil once the
+    /// output has left or the lock has ended.
+    var outputRect: WlRect? {
+        guard !outputGone, let lock, !lock.ended else { return nil }
+        return output?.logicalRect
+    }
+
+    /// A lock surface cannot be retargeted to a different wl_output: it goes
+    /// inert when that output is withdrawn. The security gate remains
+    /// fail-closed and the locker may create a surface for a new output.
     func outputRemoved() {
         output = nil
-        resource.destroy()
+        outputGone = true
+        if mapped {
+            mapped = false
+            manager?.surfaceUnmapped(surfaceID: surfaceObjectID)
+        }
     }
 
     /// Configure the lock surface to its output's size (surface-local).
     fileprivate func sendConfigure() {
-        guard let manager else { return }
+        guard let manager, !outputGone else { return }
         let rect = output?.logicalRect ?? WlRect(x: 0, y: 0, width: 1, height: 1)
         let serial = manager.nextSerial()
         lastConfigureSerial = serial
@@ -233,6 +269,8 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
         _ surface: WlSurface,
         context: SurfaceRoleCommitContext
     ) -> Bool {
+        // What a locker commits before it learns its output left is not an error.
+        guard !outputGone else { return true }
         guard ackedSerial != nil else {
             resource.postError(
                 .commitBeforeFirstAck,
@@ -263,6 +301,8 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
     }
 
     func roleSurfaceCommit(_ surface: WlSurface, isInitial: Bool, state: SurfaceRoleState) {
+        guard !outputGone else { return }
+        mapped = true
         manager?.surfaceMapped(surface, output: output)
     }
 
@@ -276,6 +316,7 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
 extension ExtSessionLockSurface: ExtSessionLockSurfaceV1Requests {
     // ack_configure(serial)
     func ackConfigure(_ request: WaylandRequest<ExtSessionLockSurfaceV1Server>, serial: UInt32) {
+        guard !outputGone else { return }
         guard serial == lastConfigureSerial else {
             // invalid_serial
             request.postError(.invalidSerial, message: "invalid configure serial")

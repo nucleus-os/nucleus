@@ -220,6 +220,12 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   from any of them. The X server routes keys by its own input
   focus, which follows the seat's: to the X window that took keyboard focus, and to no
   window when another client's surface did.
+- **A lock's surfaces are all a locked session shows.** Each lock surface is a window
+  covering its output above every other window, and a locked output without one is blank.
+  The lock's first surface takes the keyboard as it maps; when that surface shows no longer,
+  another of the lock's takes it. A lock surface whose output leaves shows no longer and
+  stays its client's object to destroy. Unlocking removes every one of them, whenever their
+  client destroys them.
 - **A new window is told where it fits.** Before a toplevel first sizes itself it learns
   its bounds: its output's work area less the frame the compositor draws around it. A
   client that honors them opens wholly on its output. One that opens larger all the same

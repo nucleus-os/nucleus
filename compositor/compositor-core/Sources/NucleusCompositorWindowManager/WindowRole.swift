@@ -184,6 +184,24 @@ extension WindowManager {
         return window.id
     }
 
+    /// Create (or return the existing) model window for a session lock's
+    /// surface, resolved by its surface wire id. A lock surface is borderless
+    /// and unmanaged, takes the keyboard, and stacks above every other window.
+    @discardableResult
+    package func lockSurfaceCreated(surfaceObjectId: UInt32) -> UInt64 {
+        if let existing = server.windows.window(bySurfaceObjectId: surfaceObjectId),
+            existing.source == .lock
+        {
+            return existing.id
+        }
+        let window = server.createWindow(source: .lock)
+        window.surfaceObjectId = surfaceObjectId
+        window.managedAppWindow = false
+        window.wantsKeyboardFocus = true
+        window.level = Window.sessionLockLevel
+        server.windows.restackByLevel(id: window.id)
+        return window.id
+    }
 }
 
 package func layerShellLevel(_ layer: UInt32) -> Int32 {

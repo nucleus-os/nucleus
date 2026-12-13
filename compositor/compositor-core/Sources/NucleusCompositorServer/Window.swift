@@ -267,6 +267,9 @@ package final class Window {
     /// The stacking level of layer-shell's overlay layer: the one shell
     /// layer a fullscreen window does not cover.
     nonisolated package static let layerShellOverlayLevel: Int32 = 200
+    /// The stacking level of a session lock's surfaces: above every other
+    /// window, the overlay layer included.
+    nonisolated package static let sessionLockLevel: Int32 = 1000
     /// Set by `WindowList.add` to restack this window when its `level` changes; nil
     /// before the window is added (add() does the initial band-correct placement).
     package var onLevelChange: ((Window) -> Void)?

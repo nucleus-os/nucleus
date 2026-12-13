@@ -18,17 +18,19 @@ final class RouterSessionLockDriver {
     private let gate: SessionLockGate
     private let feeder: SceneFeeder
     private let seatDriver: RouterSeatDriver
+    private let sceneDriver: RouterSurfaceSceneDriver
     private let sessionLock: SessionLockManager
     /// Input routing, attached once input is configured.
     weak var input: InputDispatch?
 
     init(
         gate: SessionLockGate, feeder: SceneFeeder, seatDriver: RouterSeatDriver,
-        sessionLock: SessionLockManager
+        sceneDriver: RouterSurfaceSceneDriver, sessionLock: SessionLockManager
     ) {
         self.gate = gate
         self.feeder = feeder
         self.seatDriver = seatDriver
+        self.sceneDriver = sceneDriver
         self.sessionLock = sessionLock
     }
 
@@ -56,9 +58,19 @@ extension RouterSessionLockDriver: SessionLockDelegate {
     }
 
     /// `unlock_and_destroy` (or a pre-`locked` `destroy`): disarm the gate.
+    /// The lock's surfaces show no longer, whenever their client destroys them.
     func sessionLockEnd() {
         guard gate.end() else { return }
         seatDriver.sessionUnlocked()
+        sceneDriver.destroyLockSurfaces()
+        input?.retargetPointer()
+    }
+
+    /// A lock surface's output left or its role was destroyed: its window
+    /// and scene go, and the output it covered stays blank while locked.
+    func sessionLockSurfaceUnmapped(surfaceID: UInt32) {
+        sceneDriver.destroyLockSurface(surfaceId: surfaceID)
+        gate.requestFrameOnEveryOutput()
     }
 
     /// A lock surface mapped. The router owns the protocol surface and crosses

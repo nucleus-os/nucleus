@@ -175,6 +175,17 @@ final class RouterSeatDriver {
         seat.reenterKeyboardFocus(surface)
     }
 
+    /// A lock surface shows no longer: if it held the keyboard, another
+    /// lock surface that still shows takes it.
+    func lockSurfaceUnmapped(surfaceId: UInt32) {
+        guard surfaceId != 0, focusedSurfaceId == surfaceId else { return }
+        let next = server.windows.windows.first {
+            $0.source == .lock && $0.mapped && $0.surfaceObjectId != 0
+                && $0.surfaceObjectId != surfaceId
+        }
+        moveKeyboardFocus(toSurfaceId: next?.surfaceObjectId ?? 0)
+    }
+
     /// The session locked: remember the focus to restore and clear it.
     func sessionLocked() {
         focusBeforeLock = focusedSurfaceId

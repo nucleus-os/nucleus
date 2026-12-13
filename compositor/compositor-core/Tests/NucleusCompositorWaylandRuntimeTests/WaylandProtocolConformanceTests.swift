@@ -2848,6 +2848,94 @@ struct WaylandProtocolConformanceTests {
         func sessionLockSurfaceMapped(_ surface: WlSurface, output: WlOutput?) {
             mapped = surface.id
         }
+        var unmapped: [UInt32] = []
+        func sessionLockSurfaceUnmapped(surfaceID: UInt32) { unmapped.append(surfaceID) }
+    }
+
+    /// A lock surface whose output leaves shows no longer and stays the
+    /// client's to destroy: the object is not deleted under the client, whose
+    /// own destroy then meets no error.
+    @Test func sessionLockSurfaceOutlivesItsOutput() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let output = WlOutput(
+            state: testOutput(id: 9, pixelWidth: 64, pixelHeight: 48, name: "LOCK-1"))
+        output.register(in: router)
+        compositor.addOutput(output)
+        let gate = LockGateStub()
+        let lockMgr = SessionLockManager(display: router.display)
+        lockMgr.delegate = gate
+        lockMgr.register(in: router)
+
+        let client = try #require(WaylandTestClient(display: router.display))
+        let globals = client.globals()
+        let shmId: UInt32 = 3
+        let compId: UInt32 = 4
+        let outId: UInt32 = 5
+        let mgrId: UInt32 = 6
+        let lock1: UInt32 = 7
+        let poolId: UInt32 = 8
+        let bufId: UInt32 = 9
+        let surfId: UInt32 = 10
+        let lsurf: UInt32 = 11
+
+        var a = WireBuilder()
+        try bind(&a, "wl_shm", shmId, globals)
+        try bind(&a, "wl_compositor", compId, globals)
+        try bind(&a, "wl_output", outId, globals)
+        try bind(&a, "ext_session_lock_manager_v1", mgrId, globals)
+        a.message(object: mgrId, opcode: 1) { $0.newId(lock1) }  // lock
+        let fd = try appendShmBuffer(
+            &a, shmId: shmId, poolId: poolId, bufId: bufId,
+            width: 64, height: 48, stride: 256, format: 0)
+        a.message(object: compId, opcode: 0) { $0.newId(surfId) }
+        a.message(object: lock1, opcode: 1) {
+            $0.newId(lsurf)
+            $0.object(surfId)
+            $0.object(outId)
+        }  // get_lock_surface
+        try client.send(a, fds: fd)
+        client.pump()
+        let configure = try #require(
+            WireMessage.first(client.drainEvents(), object: lsurf, opcode: 0), "no configure")
+
+        var b = WireBuilder()
+        b.message(object: lsurf, opcode: 1) { $0.uint(configure.u32(0)) }  // ack_configure
+        b.message(object: surfId, opcode: 1) {
+            $0.object(bufId)
+            $0.int(0)
+            $0.int(0)
+        }
+        b.message(object: surfId, opcode: 6) { _ in }
+        client.send(b)
+        client.pump()
+        _ = client.drainEvents()
+        let target = try #require(surface(in: compositor, withWireObjectID: surfId))
+        #expect(gate.mapped == target.id)
+
+        // wl_display.delete_id is event 1 of object 1.
+        func deleted(_ events: [WireMessage]) -> Bool {
+            events.contains { $0.objectId == 1 && $0.opcode == 1 && $0.u32(0) == lsurf }
+        }
+        compositor.prepareOutputRemoval(id: output.outputId)
+        client.pump()
+        let afterRemoval = client.drainEvents()
+        #expect(gate.unmapped == [target.objectId])
+        #expect(!deleted(afterRemoval), "the lock surface was deleted under its client")
+
+        // What the client still sends before it learns of the removal is
+        // accepted, and its destroy deletes the object.
+        var c = WireBuilder()
+        c.message(object: lsurf, opcode: 1) { $0.uint(configure.u32(0)) }  // ack_configure
+        c.message(object: surfId, opcode: 6) { _ in }
+        c.message(object: lsurf, opcode: 0) { _ in }  // destroy
+        client.send(c)
+        client.pump()
+        let afterDestroy = client.drainEvents()
+        #expect(WireError.first(afterDestroy) == nil)
+        #expect(deleted(afterDestroy))
+        #expect(gate.unmapped == [target.objectId])
     }
 
     /// A denied second locker is inert: it receives `finished` and any further

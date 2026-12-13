@@ -61,6 +61,30 @@ private final class FocusScene {
     /// Maps an application window whose root surface is a new wire surface,
     /// stacked on top, and returns its surface's object id and its model.
     func mapWindow() throws -> (surface: UInt32, wire: UInt32, window: Window) {
+        let (wire, surface) = try makeSurface()
+        let window = server.createWindow(source: .xdg, id: nextWindowID)
+        nextWindowID += 1
+        window.managedAppWindow = true
+        window.surfaceObjectId = surface.objectId
+        window.setFrame(WindowRect(x: 40, y: 40, width: 200, height: 100))
+        window.mapped = true
+        return (surface.objectId, wire, window)
+    }
+
+    /// Maps a session lock's surface covering the output, as its first
+    /// buffer does, and returns its surface's object id and wire id.
+    func mapLockSurface() throws -> (surface: UInt32, wire: UInt32) {
+        let (wire, surface) = try makeSurface()
+        let id = graph.windowManager.lockSurfaceCreated(surfaceObjectId: surface.objectId)
+        let window = try #require(server.window(id: id))
+        window.setFrame(WindowRect(x: 0, y: 0, width: 640, height: 480))
+        window.mapped = true
+        runtime.sessionLockDriver.sessionLockSurfaceMapped(surface, output: nil)
+        return (surface.objectId, wire)
+    }
+
+    /// A new wire surface and the server's object for it.
+    private func makeSurface() throws -> (wire: UInt32, surface: WlSurface) {
         let wire = nextObjectID
         nextObjectID += 1
         var request = WireBuilder()
@@ -71,13 +95,7 @@ private final class FocusScene {
             runtime.compositor.liveSurfaceIDs.lazy
                 .compactMap { self.runtime.compositor.surface(id: $0) }
                 .first { $0.protocolResource?.objectID == wire })
-        let window = server.createWindow(source: .xdg, id: nextWindowID)
-        nextWindowID += 1
-        window.managedAppWindow = true
-        window.surfaceObjectId = surface.objectId
-        window.setFrame(WindowRect(x: 40, y: 40, width: 200, height: 100))
-        window.mapped = true
-        return (surface.objectId, wire, window)
+        return (wire, surface)
     }
 
     /// Bind a new `wl_keyboard` and return its object id.
@@ -288,6 +306,31 @@ struct KeyboardFocusTests {
         #expect(scene.focusEvents() == ["leave \(launcher.wire)"])
         scene.graph.host.runtime.sessionLockDriver.sessionLockEnd()
         #expect(scene.focusEvents() == ["enter \(launcher.wire)"])
+    }
+
+    /// A lock's first surface takes the keyboard; when it shows no longer
+    /// the lock's other surface takes it; unlocking removes the lock's
+    /// windows and returns the keyboard to the window that held it.
+    @Test func aLockSurfaceHoldsTheKeyboardUntilTheSessionUnlocks() throws {
+        let scene = try FocusScene()
+        let window = try scene.mapWindow()
+        scene.seatDriver.setKeyboardFocus(toSurfaceId: window.surface)
+        _ = scene.focusEvents()
+        let lock = scene.runtime.sessionLockDriver
+        _ = lock.sessionLockBegin()
+        #expect(scene.focusEvents() == ["leave \(window.wire)"])
+
+        let first = try scene.mapLockSurface()
+        let second = try scene.mapLockSurface()
+        #expect(scene.focusEvents() == ["enter \(first.wire)"])
+
+        lock.sessionLockSurfaceUnmapped(surfaceID: first.surface)
+        #expect(scene.focusEvents() == ["leave \(first.wire)", "enter \(second.wire)"])
+        #expect(scene.server.windows.window(bySurfaceObjectId: first.surface) == nil)
+
+        lock.sessionLockEnd()
+        #expect(scene.focusEvents() == ["leave \(second.wire)", "enter \(window.wire)"])
+        #expect(!scene.server.windows.windows.contains { $0.source == .lock })
     }
 
     @Test func unlockingReturnsFocusToTheWindowThatHeldIt() throws {

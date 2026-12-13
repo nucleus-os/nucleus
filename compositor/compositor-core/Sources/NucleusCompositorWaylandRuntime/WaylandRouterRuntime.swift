@@ -170,7 +170,7 @@ package final class WaylandRouterRuntime {
             compositor: compositor, server: server)
         let sessionLockDriver = RouterSessionLockDriver(
             gate: model.sessionLockGate, feeder: feeder, seatDriver: seatDriver,
-            sessionLock: sessionLock)
+            sceneDriver: windowDriver.sceneDriver, sessionLock: sessionLock)
 
         // Wire delegates. The window driver answers every shell/scene/decoration/
         // activation/foreign/cursor seam; the render driver every render/DRM seam.
