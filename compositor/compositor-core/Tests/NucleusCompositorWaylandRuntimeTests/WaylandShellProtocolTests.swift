@@ -264,24 +264,29 @@ extension WaylandProtocolConformanceTests {
             $0.newId(13)
             $0.object(12)
         }
+        // Put the popup beyond one disconnect turn even on a fast host.
+        for id in UInt32(14)..<46 {
+            popup.message(object: 3, opcode: 1) { $0.newId(id) }
+        }
+        let popupID: UInt32 = 46
         popup.message(object: 13, opcode: 2) {
-            $0.newId(14)
+            $0.newId(popupID)
             $0.object(layer ? 0 : 7)
             $0.object(11)
         }
         try #require(client.send(popup))
         client.pump()
         let events = client.drainEvents()
-        let geometry = try #require(WireMessage.first(events, object: 14, opcode: 0))
+        let geometry = try #require(WireMessage.first(events, object: popupID, opcode: 0))
         #expect([0, 4, 8, 12].map { geometry.i32($0) } == [0, 30, 100, 50])
         let serial = try #require(WireMessage.first(events, object: 13, opcode: 0)).u32(0)
         if layer {
             var adopt = WireBuilder()
-            adopt.message(object: 8, opcode: 5) { $0.object(14) }
+            adopt.message(object: 8, opcode: 5) { $0.object(popupID) }
             try #require(client.send(adopt))
             client.pump()
             let revised = client.drainEvents()
-            #expect(WireMessage.first(revised, object: 14, opcode: 0) != nil)
+            #expect(WireMessage.first(revised, object: popupID, opcode: 0) != nil)
             let next = try #require(WireMessage.first(revised, object: 13, opcode: 0))
             #expect(next.u32(0) != serial)
             probe.panel?.sendClosed()
@@ -290,8 +295,11 @@ extension WaylandProtocolConformanceTests {
         }
         #expect(WireMessage.first(client.drainEvents(), object: 8, opcode: 1) != nil)
         #expect(shell.popupClientCount == 1)
-        // An abrupt disconnect has no xdg_popup.destroy request.
+        // An abrupt disconnect has no xdg_popup.destroy request. Drain
+        // scheduled owner callbacks before inspecting the popup stack.
         client.destroy()
+        client.pump(64) { !router.display.hasRunnableWork }
+        #expect(!router.display.hasRunnableWork)
         #expect(shell.popupClientCount == 0)
     }
 
