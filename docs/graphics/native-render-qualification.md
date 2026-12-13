@@ -1423,11 +1423,112 @@ of a complete image or a row list ahead of Graphite's frame, and
 content damage over the transferred rows. It adds one submission to a
 frame that carries an upload. Graphite keeps composition.
 
-**Next comparison.** Give native submissions serials and completion in
-the renderer's ledger and retire leases there. Fill staging from the
-copier process. Repeat with several clients, resizing and capture, and
-on a directly driven display with a sustained client and no input.
-Couple this with the [frame clock measurements](#observed-target-selection).
+#### Client uploads through the shared texture
+
+The compositor uploads SHM client images through the shared texture.
+The display takes each snapshot slot's memory from the renderer, so the
+copier process writes a client image into exported Vulkan host memory.
+A surface names the rows its upload changes against the image its
+texture holds. It knows that image from the receipts of its earlier
+uploads: accepted, refused or still pending. On uncertain history it
+sends every row. The renderer keeps the newest upload per surface and
+submits a frame's transfers together, once, ahead of Graphite's frame.
+Graphite samples the texture. The surface publishes the transferred
+rows as content damage, which stands while its layer shows the same
+sample at the layer's own size.
+
+A transfer retires by its own fence. Its staging lease returns when the
+fence has signaled. A texture is destroyed after the last frame that
+sampled it completes in the [serial ledger](../architecture/nucleus-runtime-architecture.md)
+and no unfinished transfer writes it. The ledger numbers Graphite's
+submissions only: a transfer numbered with its frame would release that
+frame's resources when the transfer finished. A submitted transfer
+stands whatever becomes of the frame after it.
+
+Snapshot slots stay keyed by client and hold complete images, so
+cursors and capture read them as before. Worker-owned pools with
+row-only staging remain the next change, measured on their own. An
+image whose stride leaves rows off a pixel boundary is packed on the
+main actor into staging of its own. Graphite's upload texture and the
+renderer's upload queue are gone.
+
+A GPU test transfers complete images and row lists with padded strides
+and reads the texture back through Graphite: unlisted rows persist,
+row lists against a missing or resized texture are refused, XRGB reads
+opaque and leases return at the fence. The session test repaints 64
+rows of a 3840×2160 image and damages only those. Every one of 6,000
+captures showed the band changed in one run of rows and nothing stale
+after it changed back.
+
+The session comparison drove one real SHM client on the virtual display
+against `main`, alternating whole test runs. Each sample sends a key,
+commits and captures. Medians follow, `main` first.
+
+| RTX 4070 Ti, 3840×2160 | Complete image | 64 rows |
+|---|---:|---:|
+| Main-actor composition | 2.51–2.54 → 0.52–0.53 ms | 2.27–2.33 → 0.36–0.40 ms |
+| Main-actor composition, 99th percentile | 4.79–4.86 → 0.80–0.82 ms | 2.9–3.6 → 1.4–1.5 ms |
+| Frame start to rendered | 14.0 → 11.8 ms | 13.1 → 6.3 ms |
+| Frame clock lead | 16.0–16.3 → 13.2–13.3 ms | 14.6–15.4 → 8.2–8.3 ms |
+| Capture | 13.3–13.4 → 16.0–16.1 ms | 13.3–14.3 → 21.0 ms |
+
+| RTX 4090, 3840×2160, 1,500 frames | Complete image | 64 rows |
+|---|---:|---:|
+| Copier, commit to frame request | 2.17 → 2.21 ms | 0.27 → 0.36 ms |
+| Main-actor composition | 2.54 → 0.58 ms | 2.39 → 0.50 ms |
+| Frame start to rendered | 5.94 → 3.99 ms | 5.87 → 2.23 ms |
+| Frame clock lead | 8.43 → 7.78 ms | 7.71 → 5.17 ms |
+| Capture | 14.8 → 16.7 ms | 15.3 → 18.8 ms |
+
+Windows of 640×360 and 800×600 measured the same on both. Frames more
+than 1 ms over the median main-actor time fell from 9 to 13 per 500
+to 2 or 3: the [recording spikes](#observed-target-selection) were the
+upload copy, and the lead shortened with no change to the estimator.
+About 5.6 ms of every RTX 4070 Ti frame is the copy to the virtual
+display.
+
+That loop does not measure commit-to-presented fairly. Each commit
+follows a capture, so the capture's end sets where in the refresh the
+commit lands. On the RTX 4090 complete images presented 21.1 ms after
+commit against 12.2 ms on `main`: 508 of 1,500 frames could have made
+the refresh before on their own cost, against 78. A second test commits
+at 25 evenly spread points of the refresh with no capture, 1,000 frames
+each on the RTX 4090.
+
+| Commit to presented | Complete image | 64 rows |
+|---|---:|---:|
+| A key before each commit, median | 19.4 → 16.1 ms | 17.4 → 12.8 ms |
+| A key before each commit, 90th percentile | 26.1 → 23.0 ms | 24.1 → 19.3 ms |
+| No input, median, two runs | 33.9, 44.0 → 25.2, 26.6 ms | 36.8, 37.4 → 17.5, 20.4 ms |
+
+Without input the RTX 4090 idles in its [slow state](#a-shared-texture-beside-graphite)
+on both paths: frames reached 35 ms from start to rendered at the 90th
+percentile on `main` and 18 to 34 ms through the shared texture.
+
+Capture is slower by what the lead shortened. A capture's frame starts
+at the frame clock's deadline, which moved later, and costs what it
+did. Start a frame that only a capture needs at once, and keep capture
+frames out of the content estimate: on the RTX 4090 the lead held
+7.8 ms over frames that cost 4.0 ms.
+
+One of about 100 sessions on this path ignored its stop for 20 s, on
+complete images with no input. It left no log. Sixteen further sessions
+of the same test with a stack dump armed stopped cleanly. The renderer
+waits without limit for its transfers at teardown, as it already waits
+for the queue. Record the stacks if it recurs.
+
+The fixture, logs and scripts are archived locally in
+`.nucleus/wayland-reference/native-2/evidence.tar.gz`
+(SHA-256 `7496ee9724680c5380ab0a9032a317dd02a9df879fee4b48fafa96b151bc17ac`).
+
+**Decision.** Adopted for SHM client uploads on Vulkan. It removes the
+main-actor copy, transfers and redraws only changed rows, and adds one
+submission to a frame that carries a transfer. Graphite keeps
+composition.
+
+**Open.** Several busy clients, continuous resizing and scrolling, and
+a directly driven display with a sustained client. Capture scheduling.
+Worker-owned pools with row-only staging.
 
 ## Adoption record
 

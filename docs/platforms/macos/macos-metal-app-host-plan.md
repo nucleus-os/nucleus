@@ -132,8 +132,7 @@ Status: complete. Linux and Android pass in protected-main verification of
 - `Package.swift` declares Skia's defines once (`skiaCxxSettings`, `SK_METAL`
   on macOS) and links the bridge against the archives and frameworks on macOS.
 - The façade fences its Vulkan code on non-Apple targets and adds the Metal
-  context, texture wrapping, and the upload texture through Graphite's own
-  sampled-texture description. CoreText supplies fonts on Apple targets, and
+  context and texture wrapping. CoreText supplies fonts on Apple targets, and
   the default UI family list lives in `defaultFontFamilies()`: "System Font" on
   Apple targets.
 - The opening probe passed under the builder identity and was replaced by

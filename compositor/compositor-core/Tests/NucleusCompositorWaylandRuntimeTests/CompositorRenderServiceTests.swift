@@ -221,6 +221,44 @@ final class RenderServiceSpy: CompositorRenderService {
     }
 }
 
+/// An image whose rows do not start on a pixel reaches the render service
+/// packed, in staging of its own, and the snapshot is released at once.
+@MainActor
+@Test func renderServiceReceivesOffPixelRowsPacked() throws {
+    let scheduler = try #require(WaylandScheduler())
+    let workers = try #require(scheduler.shmWorkers())
+    let display = WaylandAccounts()
+    let client = WaylandAccounts(parent: display)
+    let fd = unsafe memfd_create("render-snapshot", UInt32(MFD_CLOEXEC))
+    try #require(fd >= 0)
+    let pool = try ShmPool(accounts: client, descriptor: WaylandOwnedFileDescriptor(fd), size: 12)
+    try #require(ftruncate(fd, 12) == 0)
+    let buffer = try ShmBuffer(pool: pool, format: 0, offset: 0, width: 1, height: 2, stride: 6)
+    try pool.file.capture(buffer.layout, pixels: Array(1...12))
+    let spy = RenderServiceSpy()
+    scheduler.shmStorage = { spy.makeClientStaging(byteCount: $0).map(RendererShmStorage.init) }
+    let ticket = buffer.snapshot(on: workers) { result in
+        guard case .success(let snapshot) = result,
+            let upload = snapshot.renderUpload(
+                since: nil, receipt: ClientUploadReceipt(),
+                makeStaging: { spy.makeClientStaging(byteCount: $0) })
+        else {
+            Issue.record("snapshot import failed")
+            return
+        }
+        _ = spy.importShm(previousIOSurfaceID: 0, upload: upload)
+    }
+    try #require(ticket != nil)
+    let deadline = ContinuousClock.now + .seconds(3)
+    while spy.heldShm == nil && ContinuousClock.now < deadline { try scheduler.dispatch() }
+    workers.cancelAll(client)
+    #expect(spy.heldShm?.stride == 4)
+    #expect(spy.heldShm?.opaque == false)
+    #expect(spy.heldShm?.rows == nil)
+    #expect(spy.shmSnapshot?.pixels == [1, 2, 3, 4, 7, 8, 9, 10])
+    #expect(display.used[.snapshots] == 0)
+}
+
 @MainActor
 @Test func renderServiceRetainsSnapshotCreditAcrossDisconnect() throws {
     let scheduler = try #require(WaylandScheduler())
@@ -238,7 +276,9 @@ final class RenderServiceSpy: CompositorRenderService {
     scheduler.shmStorage = { spy.makeClientStaging(byteCount: $0).map(RendererShmStorage.init) }
     let ticket = buffer.snapshot(on: workers) { result in
         guard case .success(let snapshot) = result,
-            let upload = snapshot.renderUpload(since: nil, receipt: ClientUploadReceipt())
+            let upload = snapshot.renderUpload(
+                since: nil, receipt: ClientUploadReceipt(),
+                makeStaging: { spy.makeClientStaging(byteCount: $0) })
         else {
             Issue.record("snapshot import failed")
             return
