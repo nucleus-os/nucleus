@@ -358,6 +358,18 @@ final class RouterWindowDriver {
                 y: y,
                 width: Double(frameW),
                 height: Double(frameH))
+            // A window that opened larger than its output's work area, having
+            // sized itself without its bounds, is sized to fit it.
+            if let fitted = wm.fittedFirstMapRect(windowID: entry.windowID) {
+                let request = ConfigureRequest(
+                    windowID: entry.windowID, reason: .resize, targetRect: fitted,
+                    targetOutputID: nil, activated: isFocused(entry.windowID), resizing: false,
+                    tileEdges: TileEdges())
+                if let plan = wm.planConfigure(request), plan.shouldConfigure {
+                    toplevelState[toplevel.id]?.pendingPlan = plan
+                    toplevel.xdgSurface?.configureToplevel(initial: false)
+                }
+            }
             return
         }
         let answer = model.transactions.clientCommitted(

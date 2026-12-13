@@ -581,6 +581,36 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
+    @Test func aFirstMapLargerThanItsWorkAreaIsFittedToIt() throws {
+        server.serverReset()
+        windowManager.reset()
+        try seedConfigurePolicyDisplay()
+        let windowID = try server.windowCreate(source: .xdg)
+        let window = try #require(server.window(id: windowID))
+        window.currentOutputID = 7
+
+        // Within the 1600x900 output, it is left alone.
+        window.setFrame(WindowRect(x: 100, y: 50, width: 800, height: 600))
+        #expect(windowManager.fittedFirstMapRect(windowID: windowID) == nil)
+
+        // Taller than the output, it takes the output's height, from its top.
+        window.setFrame(WindowRect(x: 100, y: 50, width: 800, height: 1000))
+        #expect(
+            windowManager.fittedFirstMapRect(windowID: windowID)
+                == WindowRect(x: 100, y: 0, width: 800, height: 900))
+
+        // Wider and taller, it takes the whole work area.
+        window.setFrame(WindowRect(x: 0, y: 0, width: 2000, height: 1000))
+        #expect(
+            windowManager.fittedFirstMapRect(windowID: windowID)
+                == WindowRect(x: 0, y: 0, width: 1600, height: 900))
+
+        // A fullscreen window is not a floating one to fit.
+        window.requestedFullscreen = true
+        #expect(windowManager.fittedFirstMapRect(windowID: windowID) == nil)
+    }
+
+    @MainActor
     @Test func firstMapPlacementCentersDialogOverParentAndSkipsSpecial() throws {
         server.serverReset()
         windowManager.reset()

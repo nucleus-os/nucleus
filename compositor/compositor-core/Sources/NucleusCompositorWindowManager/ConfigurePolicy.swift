@@ -454,6 +454,31 @@ extension WindowManager {
         )
     }
 
+    /// The frame a window that opened larger than its output's work area is
+    /// sized to: as much of each dimension as the work area holds, kept where
+    /// it opened as far as the work area allows. Nil when the window fits, is
+    /// fullscreen or maximized, or has no output.
+    package func fittedFirstMapRect(windowID: UInt64) -> WindowRect? {
+        guard let window = server.window(id: windowID),
+            !window.requestedFullscreen, !window.requestedMaximized,
+            !window.activeFullscreen, !window.activeMaximized,
+            let output = server.spaces.placementOutput(
+                for: window, layout: server.layout, fullscreen: false)
+        else { return nil }
+        let usable = usableArea(for: output)
+        let frame = window.frame
+        let width = min(frame.width, UInt32(max(1, usable.w)))
+        let height = min(frame.height, UInt32(max(1, usable.h)))
+        guard width != frame.width || height != frame.height else { return nil }
+        let minX = output.logicalRect.x + Double(usable.x)
+        let minY = output.logicalRect.y + Double(usable.y)
+        return WindowRect(
+            x: min(max(frame.x, minX), minX + Double(usable.w) - Double(width)),
+            y: min(max(frame.y, minY), minY + Double(usable.h) - Double(height)),
+            width: width,
+            height: height)
+    }
+
     /// The size a window's content fits within on the output it will open
     /// on: that output's work area less the frame drawn around the content.
     /// A client told it before it first sizes itself opens wholly on its

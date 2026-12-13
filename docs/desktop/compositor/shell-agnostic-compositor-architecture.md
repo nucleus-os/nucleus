@@ -222,7 +222,9 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   window when another client's surface did.
 - **A new window is told where it fits.** Before a toplevel first sizes itself it learns
   its bounds: its output's work area less the frame the compositor draws around it. A
-  client that honors them opens wholly on its output.
+  client that honors them opens wholly on its output. One that opens larger all the same
+  is sized to the work area as it maps, where it opened as far as the work area allows;
+  a fullscreen or maximized window is not.
 - **An X window is a window.** The X server gives a window its surface once the window is
   mapped, so a window shows when both its map and its surface are known, in either order.
   The desktop owns a managed X window's position: it opens where a native window would,

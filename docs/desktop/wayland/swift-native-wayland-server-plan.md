@@ -628,12 +628,11 @@ Chrome goes fullscreen at its own request, filling its output, and comes
 back to its frame. A Qt client, a game's fullscreen and resume, a lock
 client under output churn, and a security context remain.
 
-One observation is open. Chrome's first window, 1004 by 748 beneath its
-titlebar on a 1024 by 768 output, opens 36 points past the output's bottom
-edge. The compositor tells a new toplevel its bounds, the work area less
-its frame, through xdg-shell 4, and Chrome 159 sizes itself without them.
-First-map placement moves a window but never sizes it: fitting a first map
-that exceeds its work area closes the observation.
+Chrome 159 sizes its first window without the bounds xdg-shell 4 tells it:
+1004 by 748 beneath its titlebar on a 1024 by 768 output, 36 points past
+the bottom edge. The compositor sizes it to the work area, where it lands
+within 40 ms of mapping. An X window that opens larger than its work area
+is still left as it opened.
 
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active

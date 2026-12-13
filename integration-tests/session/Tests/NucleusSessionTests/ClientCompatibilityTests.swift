@@ -249,11 +249,19 @@ extension SessionTests {
                             "--app=data:text/html;base64,"
                                 + Data(Self.page.utf8).base64EncodedString(),
                         ])
-                    let opened = try await session.awaitWindow(timeoutSeconds: 60) {
+                    let mapped = try await session.awaitWindow(timeoutSeconds: 60) {
                         $0.title == "compat-chrome" && $0.focused && !$0.animating
                     }
                     let output = try #require(
-                        try session.outputs().first { $0.id == opened.output })
+                        try session.outputs().first { $0.id == mapped.output })
+                    // Chrome sizes its first window to the whole output; the
+                    // desktop fits it to the work area.
+                    let bottom = Double(output.y) + Double(output.height)
+                    let opened = try await session.awaitWindow(timeoutSeconds: 10) {
+                        $0.id == mapped.id && !$0.animating
+                            && $0.frame.y + $0.frame.height <= bottom
+                    }
+                    try await Self.expectFilled(opened, with: page, in: session)
 
                     session.keyboard.strike(f11)
                     let filling = try await session.awaitWindow(timeoutSeconds: 10) {
