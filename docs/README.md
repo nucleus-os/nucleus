@@ -84,9 +84,11 @@ verification below.
    compare performance against the frozen server and qualify independent
    desktop clients in [Phase 7](desktop/wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan).
 2. Complete [compositor presentation correctness](desktop/compositor/compositor-presentation-correctness-plan.md)
-   on the existing frame loop. Prove writable buffer acquisition, last-reader
-   release, independent output damage and single-output timing. Validate
-   atomic proposals and cursor fallback before moving their owners.
+   on the existing frame loop. Establish explicit per-output outcomes,
+   writable buffers, last-reader release, independent damage and surface
+   contributions. Qualify callback pacing, one presentation clock per
+   surface, atomic display changes, rollback and cursor fallback before
+   moving their owners.
 3. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Measure the qualified graph in Phase 1. In Phase 2 finish
    [module dependency enforcement](architecture/module-dependency-plan.md), then
@@ -116,8 +118,9 @@ verification below.
    After publishing immutable revisions, complete Swift Vulkan Phases 3
    and 4 on the existing executor. Then separate the scene, GPU and
    display owners in render Phase 3. Finish that phase with display
-   composition Phases 2 and 3. Reuse client imports and restore idle
-   windows across renderer replacement.
+   composition Phases 2 and 3. Preserve display diagnostics, stabilize
+   allocation feedback, reuse client imports and restore idle windows
+   across renderer replacement.
 8. Complete desktop concurrency Phases 4 and 5. Bound input acquisition,
    qualify the cursor plane independently of frame recording and repeat
    the software fallback checks.
@@ -178,8 +181,9 @@ use.
    [native shell completion](desktop/shell/native-shell-completion-plan.md).
    Land key edits before the panel host and night light controls.
 3. Phases 4 through 9 of [screen capture and recording](desktop/screen-recording-plan.md):
-   portal screen and window sharing over PipeWire, the share picker,
-   sharing indicator, and capture exclusion, screenshots, global shortcuts,
+   portal screen and window sharing over PipeWire, paced hidden windows,
+   the share picker, sharing indicator, user and application exclusions,
+   screenshots, global shortcuts,
    remote control, encoded recording, and qualification with Firefox,
    Chromium, Discord, Zoom, and OBS.
 4. Complete Phase 7 of the
@@ -250,8 +254,13 @@ after the [NitroUI decision](desktop/shell/nitroui-shell-plan.md).
 Keep the following work outside the Swift baseline and the NitroUI
 comparison.
 
-- Wallpaper Phase 5 and window navigation Phase 4 wait for a compositor
-  plan that presents the windows overview. No plan owns that yet.
+- After native shell completion Phase 6, run [compositor navigation and magnification](desktop/compositor/compositor-navigation-plan.md)
+  as a separate compositor track. Restore displaced workspaces, then
+  support windowed fullscreen and scratchpads. Build live views in
+  Phase 4 and the windows and spaces overview in Phase 5. Complete
+  wallpaper Phase 5 and window navigation Phase 4 with that overview.
+  Finish with display magnification. This track adds no prerequisite
+  to the SDK or shell comparison.
 - Either outcome of [first-party shell qualification](#first-party-shell-qualification)
   starts bar and widgets Phase 5, capture tools Phase 2 and the deferred
   shell plans below.

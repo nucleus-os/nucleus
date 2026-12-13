@@ -27,7 +27,36 @@ owner and change only what fails the invariant. Repeat affected client
 and presentation cases. Record missing physical evidence in hardware
 qualification.
 
+The follow-up review used Nucleus `fe64d0bf`, Smithay `5e6ce1423`,
+niri `c4a10faf` configured to use that tree and Umbriel `bfb0d7d2`.
+Smithay separates prepared, queued, pending and displayed work. niri
+distinguishes no damage from a skipped frame. Umbriel services frame
+callbacks even when the scene needs no commit. Apply those distinctions
+without adding another scene, renderer or presentation queue.
+
 ## Phase 1 — Acquire only writable output buffers
+
+Return one explicit outcome for each due output from the
+[backend](../../../compositor/compositor-core/Sources/NucleusCompositorRenderRuntime/OutputBackend.swift).
+Replace the aggregate Boolean as evidence of progress. Identify the
+binding generation, target and revision. Keep a failed promotion followed
+by successful composition as one submitted frame with a recorded retry.
+
+| Outcome | What the owner can do |
+| --- | --- |
+| Unchanged | Acknowledge proven identical pixels and satisfied display state. Complete motion against the existing front. |
+| Submitted | Track the accepted submission until its presentation or discard. |
+| Blocked | Keep demand and register one wakeup for the missing credit, slot or completion. |
+| Rejected | Keep unpresented changes and reconsider the proposal on a bounded retry. |
+| Failed | Invalidate uncertain contents and start recovery on the affected owner. |
+
+Carry the result through the clock, motion observation and waiting
+copies. Do not infer sampling from a due target. Account for the
+[FIFO latching deadline](../../../swift-wayland/Protocols/wayland-protocols/staging/fifo/fifo-v1.xml)
+separately from display success. On a rejected first lock frame, force
+full repair on retry without waiting for a client edit. Acknowledge
+lock only on confirmed coverage of every participating output or
+confirmed disablement. Keep the lock generation with every replacement.
 
 Give each output binding generation ownership of its slots. The current
 [ring](../../../core/swift/Sources/NucleusRenderer/render/OutputBuffer.swift)
@@ -44,9 +73,10 @@ relinquishment releases the front. When no slot is writable, keep the
 newest demand and wake on retirement. Apply the same rule to cursor
 images. Remove unconditional rotation from both paths.
 
-**Gate.** Pass the rejected replacement and cursor storage cases with
-two slots. Prove bounded recovery without polling or holding another
-output. Check every write against the uses live at acquisition.
+**Gate.** Pass the mixed outcome, first lock frame, rejected replacement
+and cursor storage cases. Use two slots. Prove bounded recovery without
+polling or holding another output. Check every write against the uses
+live at acquisition.
 
 ## Phase 2 — Release each client attachment after its last reader
 
@@ -79,6 +109,23 @@ before clearing transient tree flags. A scheduled subset cannot
 acknowledge for another target. Bound pending regions by expanding to
 full repair when history is uncertain. Retire removed targets explicitly.
 
+Record each surface's contribution per output while planning. Smithay's
+`RenderElementStates` in `src/backend/renderer/element/mod.rs` gives
+the visible area, presentation path and fallback reason. Extend this
+to each appearance of a surface. Preserve the exact commit, attachment,
+transform, visible region and source dependencies through effects,
+cached groups and mirrors. A cached result can show a commit without
+reading its original buffer again. A capture or backdrop can read
+content that has no directly visible area.
+
+Freeze the actual contributions on acceptance, after any fallback.
+Derive sampling, zero-copy attribution and display feedback from those
+records. Preserve unsuccessful decisions separately for diagnosis and
+allocation advice. Keep callback eligibility and suspension policy
+explicit for a visible tree with no new sample. A second view of one
+commit creates neither a second release authority nor a second feedback
+request. Keep visibility conservative until coverage is proven.
+
 Track the composition accumulator's actual contents separately from the
 last accepted image. After a failed offer, repair from known contents
 or invalidate the accumulator. Keep the previous scanout source until
@@ -87,34 +134,53 @@ revision without a flip. Keep presentation feedback tied to a real flip.
 The later [sparse rendering work](../../graphics/incremental-scene-rendering-plan.md#phase-2--derive-visible-work-and-sparse-damage)
 reduces the area repaired.
 
-**Gate.** Pass the mixed-refresh and rejected composition cases. Compare
-each output and copy to a full redraw after skipped revisions, including
-an update that changes pixels without changing a layer signature.
+**Gate.** Pass the mixed-refresh, repeated surface and rejected
+composition cases. Compare each output and copy to a full redraw after
+skipped revisions, including an update that changes pixels without
+changing a layer signature.
 
 ## Phase 4 — Give a surface one presentation clock
 
 Choose one eligible output for a visible surface's pacing and feedback.
 Use the [timing comparison](../../graphics/render-benchmarking.md#choose-a-pacing-output)
-to choose between the fastest active output used by wlroots
-`types/scene/surface.c` and a stable choice based on visible area.
-Resolve ties deterministically. Keep scale, color preference and buffer
-retirement independent of this choice.
+to compare wlroots' fastest active output, stable visible coverage and
+Smithay's combined area and refresh rule. Use Phase 3's visible regions
+from a coherent revision. Resolve ties deterministically. Keep scale,
+color preference and buffer retirement independent of this choice.
 
 Bind timing to the chosen output generation and the submission showing
 the commit. Follow the [presentation protocol](../../../swift-wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml).
 Send `sync_output` for each client binding of that one output. Take the
 time, sequence, refresh and flags from its flip. Apply the negotiated
 version's refresh rules. Claim `variable_rate` only for a surface that
-drives the cadence. A slower secondary flip cannot delay feedback.
+drives the cadence. Derive hardware timing flags from backend evidence.
+A slower secondary flip cannot delay feedback.
 
 Pace callbacks on the chosen output without forcing other outputs to
 flip solely for a callback. Damage on each output still drives its own
 work. Keep callbacks separate from exact content feedback. If only a
 secondary output showed a superseded commit, use that presentation.
 Reassign pending work on disappearance, reject stale events and discard
-unseen content. Preserve FIFO, commit timers and the hidden-surface rules.
+unseen content. Preserve FIFO and commit timers.
 
-**Gate.** Pass the timing and protocol version cases. Update the
+When an eligible client requests another callback and the output is
+proven unchanged, service it on the chosen clock without acquiring a
+target, submitting GPU work or committing KMS state. Complete the
+eligible callbacks together at most once per surface per refresh
+opportunity. Use one cancellable deadline when no flip will arrive.
+Coalesce a racing flip and deadline. Stop waking when demand ends.
+An estimated tick cannot report presentation, retire a buffer, satisfy
+a capture or establish lock coverage. Retain the existing flip path
+for changed frames.
+
+Hold callbacks for hidden surfaces without independent demand. Use
+synthetic capture demand here to prove that a permitted hidden update
+can progress without display feedback and stops on revocation.
+[Recording Phase 4](../screen-recording-plan.md#phase-4--publish-screen-and-window-streams-through-the-portal)
+repeats the case with authorized window streams.
+
+**Gate.** Pass the callback-only, timing and protocol version cases.
+Update the
 [presentation contract](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 and shell boundary with the selected policy and its evidence.
 
@@ -137,7 +203,31 @@ Preserve acquire ordering, color and capture semantics through every
 retry. A rejected combination alone cannot identify a faulty cursor
 plane. Rebuild the proposal whenever a fallback changes the image.
 
-**Gate.** Pass atomic rejection after a successful test. Require a
+### Apply display configurations as transactions
+
+Keep proposed overrides, the in-progress application and the last
+applied configuration separate. The topology owner validates the whole
+request against one inventory generation. A test changes nothing.
+The device owner tests the affected CRTCs together where resources
+interact. Preserve independent frame progress on unrelated outputs.
+Follow the shared bandwidth reasoning in Smithay
+`src/backend/drm/output.rs`. Before sacrificing a requested mode,
+try composing optional overlays on competing outputs, then compatible
+explicit layouts. Preserve the requested color and synchronization
+contract. Reconsider assignments when contention ends.
+
+Keep the [output-management request](../../../swift-wayland/Protocols/protocols/wlr-output-management-unstable-v1.xml)
+pending while flips drain. Revalidate on wake. Publish overrides,
+layout, heads and resulting window moves together on success. Cancel
+a stale proposal. On failure restore the previous working configuration
+and discard tentative overrides, even if some device operations succeeded.
+If a device disappeared, reconcile actual hardware and report the loss.
+Never imply a simultaneous physical commit across devices. Send one
+terminal reply per live request. A failed or cancelled request must
+never take effect on a later hotplug or DRM event.
+
+**Gate.** Pass atomic rejection after a successful test, configuration
+rollback and shared bandwidth contention. Require a
 matching accepted state, a recorded reason for every changed proposal
 and no acknowledgement from a rejected one.
 

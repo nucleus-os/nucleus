@@ -254,6 +254,13 @@ and keep cursor storage reserved through display retirement. Transition
 visibility exactly once across outputs, plane fallback, pointer lock,
 hiding and session revocation.
 
+Under VRR compare immediate cursor motion with folding position-only
+changes into an imminent frame. Smithay can skip cursor-only updates
+and niri makes this an experiment. Measure [both cadences](../graphics/render-benchmarking.md#compare-display-paths)
+before changing policy. Bound any deferral independently of the game.
+Preserve immediate service when the game stops, a cursor image changes
+or the pointer must hide. Preserve movement for authorized cursor capture.
+
 **Gate.** Hold recording, then GPU completion, with a free hardware plane.
 Observe movement independently of scene submission.
 Repeat with the interaction actor held after an authorized sample. Commit

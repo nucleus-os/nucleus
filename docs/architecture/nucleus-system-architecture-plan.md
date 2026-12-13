@@ -161,7 +161,9 @@ specialist interop where the SDK review establishes an external use.
 
 Preserve the [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
 as responsibilities move. Carry the attachment's single release authority,
-writable slot reservations and per-output damage across the new boundaries.
+writable slot reservations, per-output damage and explicit frame outcomes
+across the new boundaries. Preserve the source commits of repeated and
+cached appearances. Keep callback pacing independent of presentation.
 For [display composition](../desktop/compositor/display-composition-plan.md)
 separate a validated allocation and its imports on each device from the
 content and uses of one commit. Keep the authority to rebuild

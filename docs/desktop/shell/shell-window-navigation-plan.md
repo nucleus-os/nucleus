@@ -3,7 +3,7 @@
 Status: active. Start in [native shell completion](native-shell-completion-plan.md)
 Phase 4. The dock shares the application and window model from
 [bar and widgets](shell-bar-and-widgets-plan.md) Phase 2. Phase 4 of this
-plan waits for the compositor's windows overview.
+plan lands with [compositor navigation Phase 5](../compositor/compositor-navigation-plan.md#phase-5--navigate-windows-and-spaces).
 
 ## Invariant
 
@@ -78,11 +78,15 @@ and out of captures.
 
 ## Phase 4 — Overview integration
 
-When a compositor plan presents the windows overview: typing in the
-overview opens the launcher with that text, and the dock and bar stay
-visible above it where configured. The overview's backdrop comes from
+Typing in the compositor's overview opens the launcher with that text.
+The shell receives a single activation and takes keyboard focus only
+when the launcher is ready. Preserve the compositor's selected card and
+space while the launcher is open. The dock and bar stay visible above
+the overview where configured. The backdrop comes from
 [wallpaper](shell-wallpaper-plan.md) Phase 5.
 
-Gate: typing in the overview launches by keyboard alone and Escape returns
-to the overview. Record the navigation rules in
+**Gate.** Launch by keyboard alone without losing or duplicating the
+first character. Escape returns to the selected card. Close that window
+or restart the shell during handoff and verify a valid focus target.
+Record the navigation rules in
 [shell architecture](shell-architecture.md).

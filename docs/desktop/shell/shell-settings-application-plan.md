@@ -60,8 +60,19 @@ keyboard layouts; and a bind editor with a key recorder and conflict
 reporting. Noctalia leaves compositor settings to the compositor; Nucleus
 owns both and edits both in one place.
 
-Gate: a display change previews, asks for confirmation and reverts without
-it; a recorded bind that conflicts names the existing one.
+Show the [display diagnostics](../compositor/display-composition-plan.md#explain-the-active-display-path)
+beside each output. Explain why a requested mode, color or presentation
+path is unavailable. Drive preview and confirmation through the same
+[output transaction](../compositor/compositor-presentation-correctness-plan.md#apply-display-configurations-as-transactions)
+as display tools. Start confirmation after preview succeeds. Keep the
+previous applied settings with the owner so timeout or client exit can
+restore them. Expose [capture exclusions](../screen-recording-plan.md#phase-5--share-picker-sharing-indicator-and-capture-exclusion)
+and show whether an application or role still prevents sharing.
+
+Gate on preview, confirmation, rejection, timeout and Settings exit
+during a pending flip. Check the restored layout and compare the active
+display path with `nucleus msg outputs`. A conflicting bind names the
+existing one. A user cannot remove an application's own protection.
 
 ## Phase 5 — First run and support
 

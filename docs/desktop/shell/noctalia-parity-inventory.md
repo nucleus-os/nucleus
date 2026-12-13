@@ -220,12 +220,12 @@ Nucleus does not plan these. Each states what would reopen it.
 | EasyEffects profile switching, Firefox Pywalfox host, community template and palette stores | Extension territory. Firefox follows the Settings portal. | The extensions plan reaches distribution. |
 | Per-widget `ddcutil` and `systemctl` subprocesses | Adapters speak DDC/CI and logind directly. | Not reopened. |
 
-## Work with no owner yet
+## Compositor overview
 
-The compositor's windows overview has gesture policy and state and presents
-nothing. Noctalia depends on its compositor's overview for a backdrop and
-type-to-launch. Wallpaper Phase 5 and window navigation Phase 4 wait for a
-compositor plan that presents the overview.
+[Compositor navigation Phase 5](../compositor/compositor-navigation-plan.md#phase-5--navigate-windows-and-spaces)
+owns the windows and spaces overview. Complete wallpaper Phase 5 for
+the backdrop and window navigation Phase 4 for type-to-launch there.
+Both remain outside the frozen Swift and NitroUI comparison.
 
 ## Reopening condition
 

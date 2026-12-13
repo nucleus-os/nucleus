@@ -106,6 +106,47 @@ front. Use a stable image with small changing markers on a physical seat.
    plane. Check both old and new bounds, hotspot and visibility on each
    frame. Check cursor-inclusive and cursor-free copies. A cursor-only
    flip must leave outstanding scene and copy obligations intact.
+9. **Mixed outcomes.** In one turn submit on one output and block
+   acquisition on another. Repeat with an unchanged image, a recording
+   failure and a rejected commit on the second output. Stop the client.
+   Check independent demand, copy disposition, motion completion, FIFO
+   deadlines and wakeups. Only proven unchanged work can settle motion
+   against the old front. Require eventual recovery without polling.
+10. **First lock frame.** Request lock with an unlocked flip pending.
+    Reject the first replacement on one output, including across a VT
+    return. Hold every client idle. Verify full repair on retry, no
+    premature acknowledgement and no old overlay or copy. Repeat with
+    disablement, reconnection and a late flip from the retired binding.
+11. **Repeated surface.** Show one commit twice with different clips,
+    once through a cached intermediate. Occlude each view separately,
+    keep a popup outside its parent's effect and request a copy. Check
+    the union of visible pixels, callbacks, actual sampling, suspension,
+    zero-copy flags and one feedback result. A copy-only read creates
+    no display evidence. Hold the final reader through replacement.
+12. **Callback-only progress.** After a settled frame, have a wire client
+    request a new callback on every callback with no pixel changes.
+    Check one batch per refresh opportunity with zero target acquisitions,
+    GPU submissions and atomic commits attributable to the loop. Race a
+    timer against a real flip. Check that a first subsequent edit appears,
+    a pending feedback request receives no invented presentation and
+    wakeups cease on idle, hiding, disconnect or removal. Repeat with
+    fixed and variable refresh. Increase the number of waiting surfaces.
+    Record CPU time per batch and require one shared wakeup per output
+    opportunity regardless of the number of callbacks.
+13. **Configuration rollback.** Apply a two-head change over the wire
+    with a flip outstanding. Hold retirement in the draining state, then
+    complete it. Expect one success after application. Separately fail
+    retirement, fail the second attachment, unplug a head, supersede
+    the proposal and disconnect the requester. Verify the actual layout,
+    advertised heads, overrides, window positions and terminal event.
+    Retry reconciliation after failure and check that no rejected edit
+    reappears. Distinguish physical removal from a rejected user edit.
+14. **Shared bandwidth.** Simulate two modes that work independently
+    and fail together with an optional plane. Verify a coherent fallback
+    with both modes preserved. Repeat with incompatible explicit layouts
+    and with no legal assignment. Check rollback and the old fronts.
+    Replay with real overlays in display composition Phase 4. Report
+    physical bandwidth limits only on hardware that exhibits them.
 
 ## Display composition scenarios
 

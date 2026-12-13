@@ -132,6 +132,11 @@ semantics, and nothing is device-specific.
   sequence start and delivers through end or cancellation; a second device cancels the prior
   seat sequence, and focus loss or resource and client destruction retire state once.
 
+The [overview policy](../../../compositor/compositor-core/Sources/NucleusCompositorPolicy/CompositorGesturePolicy.swift)
+publishes progress for windows and spaces. The desktop has no renderer
+for these views yet. [Compositor navigation](compositor-navigation-plan.md)
+owns their presentation and the shell handoff.
+
 `wl_touch` touchscreen semantics, per-application gesture customization, and gesture
 animation rendering are outside this path. Tablet tool and pad events follow the same
 normalize-once model into tablet-v2, with tablet focus following surface hit testing
@@ -177,6 +182,15 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   state. An output's home is
   fixed when it first joins and a replug returns there. A request that would disable every
   output, or names an unknown head, is refused.
+- **Pending changes.** [Output management](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/OutputManagement.swift)
+  tests the requested values without trying the hardware. On apply,
+  [topology](../../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/OutputTopology.swift)
+  installs overrides before reconciling. A draining retirement can
+  return failure to the client while a later DRM event still retries
+  those overrides. Retirement covers the affected set together, but
+  attachment proceeds per output and a failed attachment can withdraw
+  a display. [Configuration transactions](compositor-presentation-correctness-plan.md#apply-display-configurations-as-transactions)
+  address both cases.
 - **Modes.** An output runs one progressive timing. No configured mode means the display's
   preferred one. A configured size without a refresh takes the fastest timing listed at that
   size; with a refresh, the listed one nearest it within 1 Hz. A timing the display does not

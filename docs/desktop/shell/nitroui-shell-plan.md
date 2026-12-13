@@ -44,7 +44,8 @@ Wayland buffer waits distinguishable from runtime stalls.
 
 Freeze the features qualified in native shell completion Phase 6. Compare
 the candidate against that same set. Keep the [inventory](noctalia-parity-inventory.md)
-rows awaiting this decision or a compositor overview outside the comparison.
+rows awaiting this decision and [compositor navigation](../compositor/compositor-navigation-plan.md)
+outside the comparison. Use the same compositor revision for both runs.
 
 Reproduce the native shell's daily workflows with the intended release
 toolchain. Save the revision, workload, data set, loaded libraries, hardware,

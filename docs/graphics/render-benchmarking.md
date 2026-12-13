@@ -78,9 +78,20 @@ Hold near the boundary, delay either output, suspend one and unplug
 the chosen one. Repeat with variable refresh and with a client using
 presentation feedback to schedule its next frame.
 
-Compare highest active refresh with retaining the previous output
-while it has substantial coverage, then choosing the largest visible
-area. Record the threshold and tie break. Require a single matching
+Compare three policies against identical visibility histories.
+
+1. Select the highest active refresh as in wlroots.
+2. Retain the previous output while it has substantial coverage,
+   then choose the largest visible area.
+3. Use Smithay's default comparator in `src/backend/renderer/element/mod.rs`.
+   Switch if the other output shows at least twice the current visible
+   pixel area **or** has higher refresh. This is a comparison candidate.
+   A slow display with most of the area and a fast display with a sliver
+   can each win in turn.
+
+Hold that last geometry still and permute output processing order.
+Repeat at mixed scales. Reject oscillation or dependence on loop order.
+Record the area units, threshold and tie break. Require a single matching
 clock and correct [wire events](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
 first. Compare callback intervals, feedback latency, clock switches,
 missed targets, time to resume and visible frame cadence on each output.
@@ -106,8 +117,9 @@ display, capture and client costs separate and report the session total.
 | Comparison | Record per path |
 | --- | --- |
 | Reattach three rotating DMA-BUFs versus fresh allocations | Creation probes, fd duplicates, Vulkan image creation, memory imports, wraps, framebuffer additions, cache hits, evictions, resident bytes and CPU time. Count cold and warm operations separately. |
-| Brief popup, sustained change and loss of device capability | Candidate changes, feedback updates, selected modifiers, pool replacements, peak retiring bytes, cold imports, first successful promotion and missed targets. Repeat at different refresh rates. |
-| Two corner edits versus their bounds and full redraw | Client damage, actual repair per destination, resource resolutions, replayed operations, uploaded bytes, shaded and copied area per pass, KMS hints and GPU time. Rotate three images. Include one rejected frame and a color change. |
+| Immediate, stable same-device and delayed allocation feedback | During a brief popup, lasting change and capability removal, count feedback updates, selected modifiers, pool replacements, peak retiring bytes, cold imports, time to promotion and missed targets. Repeat at different refresh rates. |
+| Sparse rectangles, hybrid spatial partitioning, bounds and full redraw | Client damage, destination repair, region count, CPU planning, resource resolutions, replayed operations, uploaded bytes, shaded and copied area per pass, KMS hints and GPU time. Rotate three images. Include rejection and a color change. |
+| Continuous pointer motion with VRR | Compare independent cursor commits with bounded coalescing while a game alternates steady, irregular and paused drawing. Record cursor input to flip, game intervals and misses, VRR transitions, maximum deferral and capture updates. |
 | Renderer replacement versus ordinary repaint | Time from detection to secure coverage and first correct image per output, longest input stall, surviving connections, unrecoverable sources, outstanding uses and peak overlap between generations. |
 | One plane, multiple planes, mixed groups and full composition | Candidate count, rejection reason, atomic tests and commits, plane changes, damaged and repaired area, actual draws, submissions, transfer bytes, flip intervals and VRR transitions. |
 | Direct import versus PRIME copy | Both device identities, allocator, format and modifier, producer cost, display import, copy time, fence delays, measured traffic where available and energy on both devices. |
@@ -116,7 +128,8 @@ display, capture and client costs separate and report the session total.
 For warm import counts, touch every buffer through each measured use
 before starting the steady interval. Change its pixel pattern on every
 reuse. Repeat under pressure with eviction as a separate workload.
-For plane experiments replay the same content and overlay timing against
+For plane experiments measure probes per frame on repeated rejection,
+change one input and verify renewed eligibility. Replay the same content and overlay timing against
 full composition. Compare the first changed frame and the first restored
 frame individually. Check pixels separately from timed runs so a capture
 cannot mask a missing optimization.

@@ -68,9 +68,11 @@ keyboard navigation, reduced motion, increased contrast, reduced transparency,
 and text scaling as ordinary product work. AT-SPI compatibility allows Orca and
 other Linux assistive technologies to consume Nucleus applications.
 
-A bundled screen reader, magnifier, switch control, voice control, and live
-captions are separate future products. They are not prerequisites for the
-platform bridge. Live captions may consume a future PipeWire audio-capture
+[Desktop magnification](../../desktop/compositor/compositor-navigation-plan.md#phase-6--magnify-a-display)
+belongs to compositor presentation and input mapping. It adds no
+prerequisite to the platform bridge. A bundled screen reader, switch
+control, voice control and live captions remain separate future products.
+Live captions may consume a future PipeWire audio-capture
 service after screen-recording work establishes that service; it does not share
 a fictional plan phase or predeclared wire model.
 

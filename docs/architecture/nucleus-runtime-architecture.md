@@ -225,6 +225,15 @@ for copies. Delivery follows copy completion and the
 corresponding presentation. Capture alone never forces composition.
 
 The DRM backend [schedules one output at a time](../../compositor/compositor-core/Sources/NucleusCompositorRenderRuntime/DRMOutputBackend.swift).
+It returns whether any output submitted. Accepted submissions notify
+the [desktop](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/Desktop.swift)
+individually. For a due output with no submission,
+[`finishComposing`](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
+records an unchanged frame. That path also covers an unsuccessful
+acquisition, recording or commit. The desktop can consequently report
+motion settled against the old front. [Explicit outcomes](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-1--acquire-only-writable-output-buffers)
+separate those cases before ownership moves.
+
 The [render loop](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
 checks acknowledgement across that invocation's outputs before clearing
 the shared tree's damage. A second output can still need a content change
@@ -462,8 +471,9 @@ The compositor's contracts to clients:
   update until the first frame aimed at or after it. Otherwise a commit made
   before an output's repaint deadline appears at that output's next
   presentation.
-- A frame callback requests a frame on each output the window has
-  entered. The first accepted submission showing the updated surface takes
+- A frame callback [forces a present](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RenderBridge.swift)
+  on each output the window has entered. The first accepted submission
+  showing the updated surface takes
   its pending frame callbacks. Its flip completes them. Discard returns
   them to the surface. A surface shown nowhere gets none.
 - Presentation feedback belongs to the sampled commit. A composed frame
@@ -472,6 +482,14 @@ The compositor's contracts to clients:
   fence diagnostics. Direct scanout carries the one scanned-out surface
   and marks its presentation as zero-copy.
   Superseded content no frame showed receives a discard.
+
+[Callback visibility](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SceneFeeder.swift)
+uses scene visibility, window overlap, lock state and fullscreen
+occlusion. [Submission](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/WlCompositor.swift)
+includes the shown roots' descendants for callbacks and records sampled
+commits separately. The submission carries one zero-copy decision for
+the output. [Per-surface contributions](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-3--preserve-changes-on-every-output)
+extend this to effects, repeated appearances and mixed plane assignments.
 
 The [feedback implementation](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfacePresentationState.swift)
 waits for outstanding samples of a commit, keeps the earliest flip's

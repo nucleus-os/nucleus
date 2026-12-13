@@ -166,6 +166,14 @@ mediates applications and grants each one only the node it was given.
   Reject results from a failed assignment. Track plane movement, removal
   and content changes in stream damage even when no GPU draw occurred.
   A window copy stays scoped to its authorized surface tree.
+- **Hidden windows.** Exercise a callback-paced client on another
+  workspace. A permitted live window stream with consumer credit can
+  request progress on its own clock, capped at the negotiated rate.
+  Use the [callback pacing rules](compositor/compositor-presentation-correctness-plan.md#phase-4--give-a-surface-one-presentation-clock)
+  and coalesce multiple streams with visible demand. Keep display
+  membership, focus and input unchanged. A stalled reader, picker
+  thumbnail or remembered grant alone cannot sustain redraws. Stop on
+  lock, exclusion, revocation or loss of the last live stream.
 - **Streams.** The compositor's PipeWire owner services its loop and creates
   one video source node per capture session, on a typed control request only
   the current shell generation's private connection may make; the reply is the
@@ -182,9 +190,11 @@ mediates applications and grants each one only the node it was given.
   the buffer is queued with the copy's DRM syncobj point; otherwise it is
   queued once the copy completes, observed off the main actor, because
   NVIDIA's driver gives DMA-BUFs no implicit synchronization.
-- **Frames.** A frame is produced only when the source changed, at no more
-  than the negotiated frame rate, and carries its presentation time and
-  `SPA_META_VideoDamage` from the renderer's damage. Cursor modes are hidden,
+- **Frames.** Produce frames only for source changes, capped at the
+  negotiated rate. Use confirmed presentation time for an output and
+  capture time for an independent window sample. A hidden sample
+  supplies no display feedback. Derive `SPA_META_VideoDamage` from
+  changes to the authorized image, including plane changes. Cursor modes are hidden,
   embedded (drawn into the copy), and metadata (`SPA_META_Cursor` with the
   cursor image when it changes and its position on every move). A window
   stream renegotiates its size when the window settles at a new size, and
@@ -215,6 +225,9 @@ CPU copy and less than a millisecond of GPU time per frame. Stop one reader,
 move the cursor and continue a second stream on another output. Verify
 bounded retention, cursor metadata order and recovery without stale frames
 under the [responsiveness protocol](../graphics/render-benchmarking.md#desktop-responsiveness).
+Move a shared window off the active workspace, pause the consumer and
+restore the window. Check stream progress without physical redraws,
+no duplicate callbacks on return and prompt idle after cancellation.
 
 ## Phase 5 — Share picker, sharing indicator, and capture exclusion
 
@@ -239,13 +252,30 @@ under the [responsiveness protocol](../graphics/render-benchmarking.md#desktop-r
   contributors. Recover exposed content and recompute affected filters
   without excluded sources. Never sample an intermediate that already
   contains excluded pixels. End the extra work when the exclusion ends.
+- **User exclusions.** Let the user exclude an application or a specific
+  window, including ordinary Wayland and Xwayland clients. A rule can
+  only tighten application and role protection. Apply it to popups,
+  transient dialogs, subsurfaces, cached effects and every mirrored
+  appearance. Use a conservative policy when popup ownership is
+  ambiguous. Bind a temporary choice to the window generation. Give
+  persistent rules a stable application selector. Never treat a match
+  as a capture grant.
+
+  On activation invalidate outstanding copies and picker thumbnails,
+  end direct capture of the protected window and reject new attempts.
+  Rebuild affected output streams with the window absent. Preserve
+  local display and interaction. Removing a rule cannot resume a
+  terminated session or override a remaining exclusion.
 
 Gate: a shell fixture drives the picker by keyboard and pointer and returns
 the chosen source; the indicator appears for each kind of capture session and
 its Stop ends each; an excluded window and the picker are absent from output
 streams, screenshots, and recordings while present on the display, and the
 extra work stops when the window closes. Repeat with an excluded
-overlay moving between a hardware plane and a composed group. Exercise
+overlay moving between a hardware plane and a composed group. Change
+a user rule with a popup open, a copy in flight and a remembered grant.
+Check the first frame after each transition, including a reused window ID,
+a shell restart and a direct capture request. Exercise
 each [surface host](shell/shell-surface-hosting-plan.md) role against a
 known pattern using the existing output capture. Verify the first frame
 and replacement, including mixed notification policies, then repeat with

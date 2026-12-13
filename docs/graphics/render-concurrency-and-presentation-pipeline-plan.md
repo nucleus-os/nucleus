@@ -200,6 +200,10 @@ Keep hotplug discovery and topology policy on the compositor. Send the
 display owner a generation-tagged proposal. Publish the applied layout
 only after successful reconciliation. A rejected modeset leaves the
 previous coherent configuration or a reported device-loss transition.
+Preserve the [configuration transaction](../desktop/compositor/compositor-presentation-correctness-plan.md#apply-display-configurations-as-transactions)
+through a pending flip. Only its owner can publish the result and
+complete the originating request. Retry shared-resource conflicts
+without serializing unrelated frame preparation.
 
 ### Present one frame
 
@@ -234,8 +238,11 @@ A revocation observed after kernel acceptance must drain or supersede
 that frame securely before lock acknowledgement. Retain independent
 control and retirement capacity even when normal queues are saturated.
 
-Carry slot reservations, attachment identities and the tested atomic
-proposal across the handoff. Preserve the [presentation invariants](../desktop/compositor/compositor-presentation-correctness-plan.md)
+Carry slot reservations, attachment identities, per-appearance source
+commits and the tested atomic proposal across the handoff. Keep one
+explicit outcome per target. A blocked target retains its wakeup,
+and callback-only demand uses its clock without a presentation offer.
+Preserve the [presentation invariants](../desktop/compositor/compositor-presentation-correctness-plan.md)
 under out-of-order completions. Replay the [failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
 with each owner paused separately before enabling import reuse.
 

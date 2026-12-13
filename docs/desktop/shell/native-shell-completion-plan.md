@@ -179,7 +179,8 @@ without duplicate surface ownership.
 
 Close each [inventory](noctalia-parity-inventory.md) row assigned to a
 workstream phase scheduled through this point. Retain the overview rows
-for their compositor prerequisite. Retain bar and widgets Phase 5, capture
+for [compositor navigation Phase 5](../compositor/compositor-navigation-plan.md#phase-5--navigate-windows-and-spaces).
+Retain bar and widgets Phase 5, capture
 tools Phase 2, Settings, extensions and desktop widgets for either outcome
 of the NitroUI decision. None of these rows gates Phases 5 or 6.
 

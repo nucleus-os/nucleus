@@ -1,8 +1,8 @@
 # Shell wallpaper plan
 
 Status: active. Start after notifications Phase 3 in the
-[shell order](../../README.md#desktop-shell-parity). Phase 5 waits for
-the compositor's windows overview.
+[shell order](../../README.md#desktop-shell-parity). Phase 5 lands with
+[compositor navigation Phase 5](../compositor/compositor-navigation-plan.md#phase-5--navigate-windows-and-spaces).
 
 ## Invariant
 
@@ -76,9 +76,10 @@ chosen output; the panel passes accessibility traversal.
 ## Phase 5 — Overview backdrop
 
 Provide a blurred, tinted copy of each output's wallpaper as the backdrop
-of the compositor's windows overview. This phase starts when a compositor
-plan presents the overview; today the compositor holds overview gesture
-state and draws nothing.
+of the compositor's windows and spaces overview. Prepare it from the
+wallpaper alone. Keep desktop windows out of the blur. Retain a usable
+background through shell restart. The compositor can present the
+overview with its own solid background when no shell supplies one.
 
 Gate: the backdrop is resident before the overview's first frame and
 follows a wallpaper change. Record the wallpaper rules in

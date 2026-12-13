@@ -125,8 +125,13 @@ Carry bounded, disjoint regions across each boundary.
    plane update in framebuffer coordinates. Omit the hint when uncertain.
    It cannot establish valid contents or replace a synchronization wait.
 
-Compare scissors, tiles and broader redraw by measured cost. Bound region
-complexity and report every promotion to broader work.
+Compare exact scissors, tiles and broader redraw with the hybrid in
+Smithay `src/backend/renderer/damage/shaper.rs`. Split separated clusters
+along spatial gaps, merge nearby tile damage within overlapping clusters
+and use bounds when coverage is dense. Bound CPU work and region count.
+Record extra pixels, preparation time, draw count and GPU time on corner
+edits, scattered glyphs, crossing strips and near-full updates. Keep
+the simplest policy within measurement noise.
 
 **Gate.** Compare with complete redraw for two opposite-corner edits, an
 opaque cover revealing a changing client, overlapping translucent siblings,
@@ -163,7 +168,10 @@ for device binding. Keep physical barriers, shader bindings and transient
 allocation out of the pure graph. Require every backend to preserve a
 trace from an encoded pass to its source operations and outstanding uses.
 
-Represent an ordered surface contribution once. Carry its source use,
+Represent each appearance of a surface once. Preserve the
+[per-output contribution record](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-3--preserve-changes-on-every-output)
+through culling, cache reuse and pass fusion. Share immutable content
+between appearances with independent clips. Carry each source use,
 visible region, transform, opacity, color, sampling constraints and
 dependencies to the display owner. A direct display read can eliminate
 its GPU draw. A backdrop or a copy can still require those pixels.

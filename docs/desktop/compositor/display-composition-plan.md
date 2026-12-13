@@ -57,19 +57,41 @@ controls. Replay the [presentation failure cases](compositor-hardware-qualificat
 before optimizing them and on each new path. Trace a game through a
 volume change, video under subtitles, floating video over a static
 desktop, a forced PRIME copy and a first drag after idle. Record the
-actual surface tree and candidate rejection
-reason. A video flattened into a client's image has no separate surface
-to promote. Use independent RGB fixtures for each separable case.
+actual surface tree and candidate rejection reason. A video flattened
+into a client's image has no separate surface to promote. Use independent
+RGB fixtures for each separable case.
 
 Establish a [same-GPU baseline](compositor-hardware-qualification.md#gpu-placement)
 before forcing a split. Record which GPU rendered, which drove the
 connector and where each buffer crossed devices. Include input dispatch
 delays during continuous updates even when the output keeps its mode.
 
+### Explain the active display path
+
+Extend [desktop observation](../../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/DesktopObservation.swift)
+and the [control protocol](../../../ipc/control-protocol/Sources/NucleusControlProtocol/ControlObservation.swift).
+Give `nucleus msg outputs` and [Settings](../shell/shell-settings-application-plan.md#phase-4--desktop-pages)
+one snapshot per output generation. Show requested and active HDR, VRR
+and link depth, render and display devices, transfer path, active color
+conversion, plane assignment and the reason for composition. Distinguish
+ineligibility, test failure, real rejection and a successful fallback.
+Keep a bounded record of recent decisions without client titles or pixels.
+
+Follow Umbriel's `src/output/direct_scanout.h` for immediate queries and
+settled change notifications. Count accepted and actually presented
+scene frames separately, including the direct subset of each. A rejected
+proposal updates diagnostics only. Cursor-only commits have separate
+counts. Preserve the last displayed path until a replacement flip.
+Keep exact frame tracing available. Coalesce routine status changes,
+avoid notifications for counter increments and never wake an idle
+output to answer a query. Extend the same snapshot as new paths land.
+
 **Gate.** Reconcile every displayed image with its actual sources,
 submissions, copies and releases. Demonstrate that the trace distinguishes
-zero composition from zero setup work. Freeze timing, power, storage,
-recovery and image tolerances before changing behavior. Keep unavailable
+zero composition from zero setup work. Hold a flip, reject a promotion,
+show a brief popup and restore scanout between queries. Check the
+observed path, counters and events against the trace. Freeze timing,
+power, storage, recovery and image tolerances before changing behavior. Keep unavailable
 hardware cases open in [hardware qualification](compositor-hardware-qualification.md).
 
 ## Phase 2 — Keep imports for the lifetime of reusable storage
@@ -114,10 +136,18 @@ sends each changed scanout tranche immediately. The native pool's layout
 includes the scanout flag and ordered modifier list, so a temporary change
 can retire a usable pool and lose its warm imports.
 
-Decide promotion every frame. Change allocation advice only for a
-sustained change in opportunity. Compare immediate updates with the
-30-frame debounce in wlroots `types/scene/wlr_scene.c` across refresh
-rates. Select a bounded policy per surface and output generation. Avoid
+Decide promotion every frame. First compare immediate feedback with
+niri's stable same-device preference in `src/backend/tty.rs`. Prefer
+layouts the primary plane accepts and the renderer can sample, followed
+by overlay-only opportunities once Phase 4 qualifies them, then general
+render layouts. Require a valid composition and copy path throughout.
+Use the recorded fallback reason to distinguish a client allocation
+that could benefit from a different layout from temporary occlusion.
+
+Compare the stable policy with the 30-frame debounce in wlroots
+`types/scene/wlr_scene.c` across refresh rates. Add a delay only where
+it improves measured allocation churn without delaying useful promotion.
+Select one bounded policy per surface and output generation. Avoid
 extra frames or wakeups to advance it. Publish initial feedback promptly
 and withdraw invalid capabilities immediately on device or topology
 change. Keep a compatible pool when a preference change offers no gain.
@@ -203,6 +233,15 @@ If the latest safe start for full composition arrives first, commit to
 that plan and discard late assignments. Never block the display reactor
 on recording or wait for another output's flip to free an overlay.
 
+Reuse the result of a deterministic failed plane test while its inputs
+remain identical, following Smithay `src/backend/drm/compositor/mod.rs`.
+Scope this to the device and output generations, framebuffer layout,
+crop, placement, transform, blend, color, mode, cursor, VRR, writeback
+and competing assignments on the device. Bound entries and expire on
+any relevant change. Never cache a busy device, missing fence or memory
+pressure as an incompatible assignment. Count avoided probes and retry
+the same image after releasing a competing plane.
+
 Prove equivalence to the [working-space blend](../../frameworks/ui/nucleus-ui-graphics-contract.md#color-gradients-and-compositing)
 and [output transform](../../architecture/nucleus-runtime-architecture.md#output-color)
 including range, precision, HDR, profile, night light and gamma. A plane
@@ -233,8 +272,13 @@ Exercise exclusion with synthetic policy inputs here. The [portal and
 picker](../screen-recording-plan.md#phase-5--share-picker-sharing-indicator-and-capture-exclusion)
 exercise user choices later.
 
-**Gate.** On capable hardware keep the game on its plane under a volume
-indicator. Require zero full-output composition for the eligible pair
+**Gate.** Replay [shared bandwidth contention](compositor-hardware-qualification.md#presentation-failure-cases)
+while enabling a second display. niri leaves overlays off by default
+after performance problems on its author's hardware. Require measured
+benefit on Nucleus under contention, including frame intervals and
+tail input latency, before selecting an overlay. On capable hardware
+keep the game on its plane under a volume indicator. Require zero
+full-output composition for the eligible pair
 and zero presentation GPU submissions when both images are ready for
 scanout. Verify the first and last overlay frames, game pacing and VRR,
 subtitle changes, browser child promotion and floating video without
