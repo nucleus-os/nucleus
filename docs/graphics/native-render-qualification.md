@@ -456,7 +456,7 @@ recovered the earlier refresh in 814 of 1,000 4K cycles. The earlier
 positional runs reached it in zero and the library in 806. Three flips
 missed their targets against two positional and zero library misses.
 Loaded keyboard p99 also exceeded the earlier 0.805 ms. Keep the worker
-for the next upload comparison. Repeat paired trials before drawing a
+fixed for upload comparisons. Repeat paired trials before drawing a
 conclusion about tails or parity.
 
 During the first 4K run the copier held only standard streams and the
@@ -504,6 +504,26 @@ run of each cannot separate tracing cost from session variation.
 The local trace `.nucleus/traces/20261212T234054.997Z/test.session-kms.linux-x86_64.pftrace`
 has SHA-256 `e297bbd7215e18c1b60d48775f8ef8587179539d739d8b557e822bff793efcb8`.
 
+Match submitted and flipped frame serials in that trace. Select the 504
+increments of 33,177,600 staged bytes and discard the first four. Rank the
+remaining 500 by registration to page flip. [SHM registration](../../core/swift/Sources/NucleusRenderer/render/RenderCoreClientResources.swift)
+starts this renderer interval after the snapshot. Client feedback covers
+the longer interval from send. The median timings in ms below include
+upload in [recording](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift).
+GPU execution overlaps submission to flip.
+
+| Registration to flip rank | Commit to pixels | Registration to recording | Recording to submit | GPU | Submit to flip | Registration to flip |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fastest 450 | 1.875 | 2.230 | 2.542 | 2.145 | 7.729 | 12.537 |
+| Slowest 50 | 1.972 | 15.542 | 2.685 | 2.144 | 8.279 | 26.349 |
+
+Only one of the slowest 50 missed its selected target. The largest
+difference preceded recording. Match the previous cutoff, chosen
+target and scheduled versus actual start to each frame before changing
+scheduling. This split cannot show whether an earlier start would have
+met the previous target. The query and checks are in the local report
+`.nucleus/wayland-reference/host-import-1/perfetto_analysis_report.md`.
+
 ### Decisions and evidence
 
 Keep the safe worker snapshot. The
@@ -513,10 +533,10 @@ coalesces uploads until recording and can release the client buffer
 earlier. A borrowed pointer cannot survive that interval. Preserve the
 owned snapshot across upload experiments.
 
-After selecting the source reader, [compare full-image uploads](#uploading-from-owned-shm-snapshots)
-with the same owned pixels. Then measure whether
-the renderer can stage only damage since the **last accepted texture
-generation**. CPU snapshot repair can refer to a different generation.
+The [full-image comparison](#host-import-and-full-image-decision)
+keeps Graphite staging. Measure whether the renderer can stage only
+damage since the **last accepted texture generation**. CPU snapshot
+repair can refer to a different generation.
 Union changes across coalesced commits and failed submissions. Fall
 back to a full upload on uncertain history. Validate against complete
 images and preserve transition captures, release and rollback.
@@ -574,8 +594,9 @@ An exploratory buffer copy on the RTX 4070 Ti and RTX 4090 with NVIDIA
 payloads using `VK_EXT_external_memory_host`. Both devices reported
 4 KiB alignment. The probe used a read-write shared memfd mapping.
 The compositor maps its snapshot read-only and the copier holds a
-separate writable mapping. These aliases, persistent reuse, texture
-sampling and presentation remain unverified.
+separate writable mapping. The [worker experiment](#host-import-and-full-image-decision)
+separates access through those mappings. Shader sampling and presentation
+remain unverified.
 Linux [udmabuf](https://github.com/torvalds/linux/blob/master/drivers/dma-buf/udmabuf.c)
 rejected unsealed inputs. Even with sealed storage, successful Vulkan
 binding produced inconsistent readbacks in the exploratory probe. The
@@ -637,7 +658,7 @@ need and byte-exact results under explicit synchronization.
 A dedicated Vulkan allocation can hold the snapshot on the RTX 4070 Ti
 and RTX 4090 with NVIDIA 620.73.04. Keep Graphite staging in production.
 The isolated copy is competitive with a memfd only while the copier
-retains its mapping. Test host-memory import next.
+retains its mapping. See the [turnover comparison](#host-import-and-full-image-decision).
 
 The probe queried an exportable transfer source, dedicated the entire
 allocation to one buffer and exported it through
@@ -705,6 +726,97 @@ concurrent GPU readers or presentation.
 Local probe sources, results and clock samples are in
 `.nucleus/wayland-reference/worker-stage-1/evidence.tar.gz`
 (SHA-256 `0bb5fbe5a1c3a801c51a6916dba43a916351215aed855561e1b7e34e503ae085`).
+
+#### Host import and full-image decision
+
+**Retain Graphite staging.** Neither alternative qualified for a desktop
+trial on the RTX 4070 Ti or RTX 4090 with NVIDIA 620.73.04. The costs
+below are paired CPU-side intervals. The probes waited for readback to
+check correctness. They cannot establish a change in presentation time.
+
+**Host-pointer failure.** Both devices advertised transfer-source import,
+4,096-byte alignment and memory type bits `0xc`. Type 3 was host-visible,
+coherent and cached. Anonymous and read-write shared memory imported at
+64 KiB and 4K. A read-only shared mapping of a size-sealed snapshot passed
+the pointer query but `vkAllocateMemory` returned
+`VK_ERROR_OUT_OF_DEVICE_MEMORY` for 64 KiB.
+
+Repeat eight times per GPU without validation, creating a fresh logical
+device per trial. Before each refusal, an ordinary 1 MiB device-local
+allocation and second device worked. Immediately afterwards, the ordinary
+allocation failed in 6/8 trials on the 4070 Ti and 8/8 on the 4090. Creating
+a second device failed in all 16. An allocation on the first device after
+that attempt succeeded in all 16, as did allocation on a replacement
+device after teardown. This reproduces collateral failures without
+establishing permanent instance failure. Never probe by attempting the
+read-only import on a live renderer.
+
+**Read-write experiment.** Use one shared read-write parent mapping for
+the imported pointer, replacing the normal read-only view only in the
+fixture. Round both the sealed file extent and allocation up to alignment.
+For 1919 × 1079 BGRA, 8,282,404 bytes of pixels needed an 8,282,416-byte
+buffer allocation before rounding to 8,286,208. Check the tail stays zero.
+Keep the worker's distinct alias idle throughout import under the
+[host-pointer access rules](https://docs.vulkan.org/refpages/latest/refpages/source/VkImportMemoryHostPointerInfoEXT.html).
+Import after acknowledgement and free after GPU completion before the next
+write. Repeated GPU reads use one import. A new worker write requires
+retiring that import first.
+
+With validation enabled, test 48 generations each at 64 KiB, 1919 × 1079
+and 3840 × 2160 per device. Repeat the first GPU read at each size.
+All 294 optimal-image readbacks matched the reference after client mutation.
+Include packed and padded rows. In a separate run without validation,
+alternate which operation runs first on the same pixels. Compare creating,
+querying, importing, binding and retiring the transfer buffer with the
+[bridge's updateBGRA](../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
+on a reused texture. Exclude submission, waits and byte checks. Retain
+12 of 16 samples per policy after four warmups. Medians in ms at 4K
+include retirement in the import column. Retirement may occur off the
+critical path.
+
+| Snapshot | 4070 Ti Graphite / import | 4090 Graphite / import |
+| --- | ---: | ---: |
+| One reused slot | 2.01 / 2.78 | 1.98 / 3.34 |
+| Two rotating slots | 2.03 / 3.59 | 1.98 / 3.56 |
+| Fresh slot each frame | 2.39 / 4.53 | 2.26 / 4.68 |
+
+**Worker-filled staging under turnover.** Give each simulated client one
+unsealed 4K source and two alternating snapshots. Issue packed full-image
+jobs serially in round-robin order with four copiers per implementation.
+Assign memfd jobs by client modulo four and dedicated Vulkan jobs by slot
+modulo four. Drop the old Vulkan mapping on reassignment. Alternate path
+order each rotation. Check every memfd and all 384 Vulkan image readbacks
+against the source. Inspect each direct writer after completion for one
+assigned writable mapping. Discard two rotations or eight frames,
+whichever is larger, from each set of 48. Compare medians of the sum of
+worker round trip and Graphite staging with direct fill including DMA-BUF
+synchronization. These costs occur at different points in a real frame.
+
+| Clients | Samples per GPU | 4070 Ti Graphite / direct ms | 4090 Graphite / direct ms |
+| ---: | ---: | ---: | ---: |
+| 1 | 40 | 3.98 / 1.85 | 3.90 / 1.81 |
+| 2 | 40 | 4.06 / 2.10 | 4.14 / 2.03 |
+| 4 | 32 | 4.10 / 7.23 | 4.12 / 6.96 |
+| 6 | 24 | 8.95 / 8.33 | 8.93 / 8.41 |
+
+At four clients the control kept both destinations per copier. Direct
+staging had to switch on every job. Median copier CPU rose from 2.01 to
+7.06 ms on the 4070 Ti and 2.03 to 6.90 ms on the 4090. At six clients
+the control also lost mapping reuse. This is a scheduling model. Real
+terminal load, resize, system CPU, memory bandwidth, input and flips remain
+integration checks. Hardware cache counters were unavailable.
+
+The current Graphite recorder accepts a pixmap and owns the transfer
+buffer. Its Vulkan buffer API has no external buffer wrapper. A separate
+queue submission would violate the [adoption rule](#adoption-record).
+Reconsider direct staging only with bounded exclusive reuse across active
+clients and an ordered transfer in the same submission. Require safe
+failure recovery and competitive lifetime cost before reopening import.
+Keep `udmabuf` deferred. Proceed with damage-aware uploads on Graphite.
+
+Local fixtures, Collider records and results are in
+`.nucleus/wayland-reference/host-import-1/evidence.tar.gz`
+(SHA-256 `966e7fbb880278001f4b815d46570ea55bf60674a1ae22f060ecbf0c2a81967c`).
 
 ## Adoption record
 

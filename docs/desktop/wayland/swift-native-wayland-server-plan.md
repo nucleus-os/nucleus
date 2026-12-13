@@ -431,16 +431,14 @@ reached 724 imports/s against the archived 752 at 4K. The copier
 preempted the actor on the single benchmark CPU. Keep elapsed dispatch
 and the separate actor CPU measurement visible.
 
-Hold the isolated reader fixed and
-[compare full-image uploads](../../graphics/native-render-qualification.md#uploading-from-owned-shm-snapshots).
-[Worker-filled staging](../../graphics/native-render-qualification.md#worker-filled-vulkan-staging-feasibility)
-passed isolated image checks on both NVIDIA devices. Switching mappings
-cost about 5 ms extra per packed 4K frame. Keep Graphite staging while
-evaluating Vulkan host-memory import of the owned snapshot next.
-Compare each viable candidate with Graphite staging under realistic
-buffer turnover. Preserve worker isolation, immutable snapshots and early
-client release. Decide on the integrated results before measuring
-damage-aware texture uploads.
+Keep the isolated reader and [Graphite staging](../../graphics/native-render-qualification.md#host-import-and-full-image-decision).
+Worker-filled Vulkan staging regressed with four clients rotating eight
+slots. Host import failed on the read-only snapshot and disrupted later
+allocations. Neither qualified for integrated adoption. Preserve early
+release and immutable snapshots. Measure damage-aware texture uploads
+against the last accepted generation. Investigate the
+[delay before recording](../../graphics/native-render-qualification.md#scheduling-in-the-unpinned-session)
+separately from the cost of a full upload.
 
 **4. Qualify sparse updates separately.** Complete on the candidate.
 [Row repair](swift-wayland-architecture.md#shm-snapshot-ownership) uses
