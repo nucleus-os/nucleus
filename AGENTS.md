@@ -118,8 +118,9 @@ implementation and qualification records.
   convenience and token savings do not justify bypassing native tools.
 - Exceptions cover standard formatters, repository generators, dependency
   managers, semantic refactoring tools, binary asset utilities and
-  repetitive bulk transformations. Explain the exception before using
-  it and inspect the resulting diff afterward.
+  repetitive bulk transformations. The same fix the compiler names at
+  many sites counts as a bulk transformation. Explain the exception
+  before using it and inspect the resulting diff afterward.
 - Shell commands remain appropriate for inspection, searching, builds,
   tests, diagnostics and capturing command output.
 
