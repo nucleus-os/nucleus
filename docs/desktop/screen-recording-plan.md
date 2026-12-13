@@ -16,9 +16,13 @@ are adapters over that engine.
 
 Compositor-owned capture scheduling, damage tracking, GPU-backed frame
 production, and the `wlr-screencopy` adapter are implemented with focused
-tests. Every output capture is a frame copy recorded in the frame's own
-submission, and `wlr-screencopy` and `ext-image-copy-capture-v1` share one
-output capture path. Recordings take every frame an output shows. The plan
+tests. A new composition records its copies in the frame's submission.
+Direct and unchanged frames use a separate submission. Both
+`wlr-screencopy` and `ext-image-copy-capture-v1` share this path.
+Pairing delivery with presentation establishes which frame was copied.
+The [concurrent reader case](compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+separately checks source reuse when the display retires first.
+Recordings take every frame an output shows. The plan
 resumes with external publication. Do not create another capture owner or
 renderer readback pipeline.
 

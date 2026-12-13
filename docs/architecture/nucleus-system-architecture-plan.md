@@ -1,6 +1,6 @@
 # Nucleus system architecture plan
 
-Status: active. Start after Phase 7 of the [Wayland server](../desktop/wayland/swift-native-wayland-server-plan.md).
+Status: active. Start after [compositor presentation correctness](../desktop/compositor/compositor-presentation-correctness-plan.md).
 Complete Phases 1 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -65,10 +65,11 @@ unavailable hardware evidence as outstanding.
 ## Phase 1 — Measure the existing graph
 
 Run [module dependency Phase 1](module-dependency-plan.md) on the qualified
-Swift server. Repeat the [Collider fixtures](../collider/collider-build-performance-plan.md#phase-2--establish-the-baseline-and-invalidation-fixtures)
-against this graph. Record the cutover's effect on invalidation separately
-from the earlier build-tool changes. Preserve this post-cutover baseline
-for comparison with the optimized graph at the end of Phase 2.
+Swift server and presentation path. Repeat the [Collider fixtures](../collider/collider-build-performance-plan.md#phase-2--establish-the-baseline-and-invalidation-fixtures)
+against this graph. Use the [server qualification](../desktop/wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan)
+record to separate the effects of the server cutover, presentation
+corrections and earlier build-tool changes on invalidation. Preserve this
+baseline for comparison with the optimized graph at the end of Phase 2.
 
 Record the products each host actually builds, their active dependencies
 and the current external API. Trace a headless tool, an application on
@@ -158,9 +159,12 @@ across composition, direct scanout and capture. Keep Skia, Vulkan and
 Metal handles inside the adapters that require them. Preserve explicit
 specialist interop where the SDK review establishes an external use.
 
-Define the lifetimes needed for [display composition](../desktop/compositor/display-composition-plan.md).
-Separate a validated allocation, its imports on each device, the content
-of one commit and the uses of that content. Keep the authority to rebuild
+Preserve the [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+as responsibilities move. Carry the attachment's single release authority,
+writable slot reservations and per-output damage across the new boundaries.
+For [display composition](../desktop/compositor/display-composition-plan.md)
+separate a validated allocation and its imports on each device from the
+content and uses of one commit. Keep the authority to rebuild
 an image independent of a disposable GPU view. A fixture must be able to
 replace a view without losing a held source or rereading released pixels.
 Describe visible contributions and authorized copy results independently

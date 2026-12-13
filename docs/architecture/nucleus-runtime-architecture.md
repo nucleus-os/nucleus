@@ -218,11 +218,20 @@ from any state it can reach, including a failed bring-up and a thrown error.
 The retained render model and renderer are platform-neutral. Platform
 presenters supply window, buffer or DRM targets and explicit synchronization.
 The Linux compositor attempts [direct scanout](../desktop/compositor/direct-scanout.md)
-when all correctness gates pass and falls back to composition without
-changing client-visible semantics. An output capture copies the composed
-image in the frame's submission or the directly displayed client buffer
-in a separate submission. Delivery follows copy completion and the
+when the eligibility checks pass and falls back to composition on
+rejection. A new composition records output copies in the frame's
+submission. A direct or unchanged frame uses a separate submission
+for copies. Delivery follows copy completion and the
 corresponding presentation. Capture alone never forces composition.
+
+The DRM backend [schedules one output at a time](../../compositor/compositor-core/Sources/NucleusCompositorRenderRuntime/DRMOutputBackend.swift).
+The [render loop](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
+checks acknowledgement across that invocation's outputs before clearing
+the shared tree's damage. A second output can still need a content change
+under the same texture handle. The persistent accumulator can also hold
+a GPU submission the display rejected. The [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+exercise both histories before [incremental rendering](../graphics/incremental-scene-rendering-plan.md)
+reduces the work needed to repair them.
 
 A Wayland client Nucleus renders, the shell and every Linux application,
 allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
@@ -453,16 +462,25 @@ The compositor's contracts to clients:
   update until the first frame aimed at or after it. Otherwise a commit made
   before an output's repaint deadline appears at that output's next
   presentation.
-- A frame callback completes with the first presentation, on an output that
-  shows the surface, of a frame composed after its update applied. A surface
-  shown nowhere gets none.
-- Presentation feedback is exact to content: it reports the presentation of
-  the commit a frame sampled, with the flip's time, sequence, refresh (zero
-  under variable refresh), and kind flags including zero-copy, and is
-  discarded for a commit no frame showed. A composed frame takes the client
-  surface IDs in the frame plan, including SHM and already-ready DMA-BUFs.
-  Only the subset with pending acquires supplies GPU waits and fence
-  diagnostics. A direct scanout carries the one scanned-out surface.
+- A frame callback requests a frame on each output the window has
+  entered. The first accepted submission showing the updated surface takes
+  its pending frame callbacks. Its flip completes them. Discard returns
+  them to the surface. A surface shown nowhere gets none.
+- Presentation feedback belongs to the sampled commit. A composed frame
+  takes the client surface IDs in the frame plan, including SHM and
+  already-ready DMA-BUFs. Only pending acquires supply GPU waits and
+  fence diagnostics. Direct scanout carries the one scanned-out surface
+  and marks its presentation as zero-copy.
+  Superseded content no frame showed receives a discard.
+
+The [feedback implementation](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfacePresentationState.swift)
+waits for outstanding samples of a commit, keeps the earliest flip's
+timing and can report several distinct outputs for it. It removes rate
+flags below version 3 but forwards the mode interval even to version 1
+under VRR. The [protocol](../../swift-wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml)
+requires one synchronized output and zero refresh for version 1 under
+VRR. [Presentation correctness](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-4--give-a-surface-one-presentation-clock)
+owns these gaps and the choice of pacing output.
 
 ### GPU clocks
 

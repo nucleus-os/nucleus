@@ -67,6 +67,28 @@ the installed shell where applicable.
 
 ## Display work
 
+### Choose a pacing output
+
+For [presentation correctness](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-4--give-a-surface-one-presentation-clock)
+use a deterministic two-output fixture before the broader performance
+comparison. Span 60 Hz and 144 Hz outputs with a callback-paced client.
+Reverse submission and flip order independently. Move from a sliver on
+the fast output through equal coverage to full coverage, then back.
+Hold near the boundary, delay either output, suspend one and unplug
+the chosen one. Repeat with variable refresh and with a client using
+presentation feedback to schedule its next frame.
+
+Compare highest active refresh with retaining the previous output
+while it has substantial coverage, then choosing the largest visible
+area. Record the threshold and tie break. Require a single matching
+clock and correct [wire events](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+first. Compare callback intervals, feedback latency, clock switches,
+missed targets, time to resume and visible frame cadence on each output.
+Prefer stable timing when the faster choice buys no visible progress.
+Record the decision with the [runtime contract](../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+
+### Compare display paths
+
 Use the [desktop comparison rules](#acceptance-and-reporting). First record
 the unmodified path. Change one decision per comparison. Use a fixture
 to hold allocation, plane availability or clock policy constant. Repeat
@@ -84,6 +106,8 @@ display, capture and client costs separate and report the session total.
 | Comparison | Record per path |
 | --- | --- |
 | Reattach three rotating DMA-BUFs versus fresh allocations | Creation probes, fd duplicates, Vulkan image creation, memory imports, wraps, framebuffer additions, cache hits, evictions, resident bytes and CPU time. Count cold and warm operations separately. |
+| Brief popup, sustained change and loss of device capability | Candidate changes, feedback updates, selected modifiers, pool replacements, peak retiring bytes, cold imports, first successful promotion and missed targets. Repeat at different refresh rates. |
+| Two corner edits versus their bounds and full redraw | Client damage, actual repair per destination, resource resolutions, replayed operations, uploaded bytes, shaded and copied area per pass, KMS hints and GPU time. Rotate three images. Include one rejected frame and a color change. |
 | Renderer replacement versus ordinary repaint | Time from detection to secure coverage and first correct image per output, longest input stall, surviving connections, unrecoverable sources, outstanding uses and peak overlap between generations. |
 | One plane, multiple planes, mixed groups and full composition | Candidate count, rejection reason, atomic tests and commits, plane changes, damaged and repaired area, actual draws, submissions, transfer bytes, flip intervals and VRR transitions. |
 | Direct import versus PRIME copy | Both device identities, allocator, format and modifier, producer cost, display import, copy time, fence delays, measured traffic where available and energy on both devices. |
@@ -102,7 +126,10 @@ of all displayed frames needing no compositor GPU submission. Break down
 the remaining submissions by purpose. A compositor copy can disappear
 while remote reads remain. Label width × height × bytes per pixel × rate
 as nominal payload, never measured bus traffic. Record unknown costs and
-the reason a configuration stays unqualified.
+the reason a configuration stays unqualified. For example, a full
+3840 × 2160 conversion at 120 Hz with one 8-byte RGBA16F read and one
+4-byte write per pixel represents 11.94 GB/s of nominal payload. Caches,
+compression and other reads can change actual traffic.
 
 ## Wayland protocol measurements
 

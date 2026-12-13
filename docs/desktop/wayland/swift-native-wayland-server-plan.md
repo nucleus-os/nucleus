@@ -14,7 +14,8 @@ the runtime suites. [Dispatch changes](../../graphics/render-benchmarking.md#int
 improved throughput and loaded keyboard latency. Protocol throughput
 still trails the reference. Complete the [paired comparison](#phase-7--qualify-the-desktop-and-close-the-plan)
 and investigate input and 4K presentation tails before closing the plan.
-[System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
+[Compositor presentation correctness](../compositor/compositor-presentation-correctness-plan.md)
+follows Phase 7 on the qualified server.
 
 ## Invariant
 

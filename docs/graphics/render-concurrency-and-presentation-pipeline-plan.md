@@ -136,8 +136,9 @@ Make snapshot publication transactional. The main actor applies all commits for
 one scene revision, advances animation presentation state once for the target
 time, publishes one snapshot, and retains only the latest unpublished revision.
 Move presentation acknowledgement, transaction completion, and damage clearing
-behind revision-bearing messages from the render owner so an older completion
-cannot clear newer scene damage. Keep session-lock composition in the published
+behind messages identifying both the output generation and the revision.
+A completion cannot clear newer damage or acknowledge a different
+output's share of a revision. Keep session-lock composition in the published
 snapshot as a mandatory scanout choke point rather than a callback into main-
 actor state.
 
@@ -232,6 +233,11 @@ generations across CPU preparation, GPU submission and atomic acceptance.
 A revocation observed after kernel acceptance must drain or supersede
 that frame securely before lock acknowledgement. Retain independent
 control and retirement capacity even when normal queues are saturated.
+
+Carry slot reservations, attachment identities and the tested atomic
+proposal across the handoff. Preserve the [presentation invariants](../desktop/compositor/compositor-presentation-correctness-plan.md)
+under out-of-order completions. Replay the [failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+with each owner paused separately before enabling import reuse.
 
 Make owner-thread checks explicit at the Swift/C++ façade in debug and
 sanitizer configurations. Every Graphite recorder and every C++ RAII value is
@@ -371,6 +377,9 @@ Serialize device operations only on the owning device. A cross-output
 transaction carries one logical revision, with separate presentation
 outcomes on displays that cannot physically flip together. Keep damage
 for a skipped output until it presents the required revision.
+Keep the surface's chosen pacing output stable across preparation and
+submission reordering. Report timing from one output that displayed the
+commit. Retire readers on every output independently.
 
 Gate this phase with mixed-refresh multi-output rendering, output hotplug,
 session pause and resume, lock transitions, shared-surface replacement,

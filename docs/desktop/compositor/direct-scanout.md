@@ -9,17 +9,22 @@ explicitly synchronized RGB surface on the display's own GPU. The
 additional planes and separate devices.
 
 A [frame copy](../screen-recording-plan.md#phase-1--frame-copies-that-cost-the-compositor-no-main-thread-work)
-keeps direct scanout active and uses a separate GPU submission. The copy
-and the plane both hold the source until their respective uses retire.
+keeps direct scanout active and uses a separate GPU submission. This
+creates two independent readers of one client attachment.
 
-## Two absolute safety rules
+## Buffer safety
 
-Everything below exists to uphold these:
-
-1. **A scanned client buffer is never released** (`wl_buffer.release` / release syncobj) until the
-   page flip that *replaces* it on the plane completes. The kernel scans it until then.
+1. **Client reuse requires every reader to finish.** For a plane that
+   means a replacing flip or confirmed display relinquishment. Include
+   pending flips, GPU samples and copies on every output.
 2. **A framebuffer retains its GEM handles** through the final display
    use, including a flip in flight when the surface is destroyed.
+3. **A compositor write needs a free slot.** A primary or cursor image
+   stays unavailable while a GPU, transfer or display use conflicts.
+
+The [presentation correctness plan](compositor-presentation-correctness-plan.md)
+owns the gaps below. The [failure cases](compositor-hardware-qualification.md#presentation-failure-cases)
+check the required completion orders.
 
 ## The per-frame pipeline
 
@@ -82,9 +87,11 @@ point. [DrmOutput](../../../compositor/compositor-core/Sources/NucleusCompositor
 tests the framebuffer with VRR off and no cursor. The actual commit
 includes requested VRR, acquire fence, cursor, writeback and plane color
 as applicable. Only acceptance returns the surface ID. Presentation
-feedback follows the flip.
+feedback follows the flip. Test success therefore covers only part of
+the requested state. [Atomic validation](compositor-presentation-correctness-plan.md#phase-5--validate-the-state-intended-for-display)
+brings the test and commit together.
 
-### Buffer lifetime and deferred release (safety rule 1)
+### Buffer lifetime and deferred release
 
 `ScanoutSurfaceTracker` is the authority on which surface each output is scanning. It keeps a
 **front + pending** map per output:
@@ -96,9 +103,9 @@ feedback follows the flip.
 - `isScannedOut(clientSurfaceID)` is `front || pending` across all outputs — true while a buffer is
   latched on, or in flight to, any plane.
 
-This front/pending split is what makes release timing correct *across transitions* (a naive
-"currently scanned" flag released buffers a frame too early at the scanout↔composite boundary). The
-release path keys on it:
+This split keeps a scanned client alive through the transition to
+composition. It identifies surfaces. Several attachments of one surface
+can have different readers outstanding at the same time.
 
 - **Buffer replace** (`registerSurfaceDmabuf`): if the surface is scanned out and has a pending
   release syncobj, the old `ClientScanoutBuffer.onDestroy` takes over firing that release — so it
@@ -111,9 +118,22 @@ release path keys on it:
   reference leaves it alive (ARC) while a flip holds it, and its `deinit` tears down fb → GEM handles
   → fds (and fires any deferred release) only once the flip drops it.
 
+An independent copy retains its imported Vulkan image through GPU
+retirement. That retention alone cannot delay a release point transferred
+to the scanout reference. Check whether the replacing flip can permit
+client reuse while a copy or another output is still reading.
+
 A **per-binding generation** id guards flip completions: a hot re-enumerate replaces an output's
 binding under the same output id, and a stale page-flip completion for the old binding is rejected
 rather than misrouted.
+
+### Composed replacements
+
+The [output ring](../../../core/swift/Sources/NucleusRenderer/render/OutputBuffer.swift)
+advances on acquisition. With two slots, displaying A and rejecting B
+can put A next in rotation while the kernel still scans A. A free CRTC
+permits a submission but establishes nothing about which image is
+writable. A failed commit can also leave B's GPU work outstanding.
 
 ## Hardware cursor plane
 
@@ -122,16 +142,18 @@ the *only* cursor path — there is no software cursor):
 
 - **`drm/DrmCursorPlane.swift`**: a per-output double-buffered GBM cursor BO (ARGB8888,
   `GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE`) with a `DrmFramebuffer` over each; `packCursorPixels` →
-  `gbm_bo_write` into the back buffer, swap to front (an image change never tears the scanned BO).
+  `gbm_bo_write` into the back buffer, then rotate on upload. This
+  rotation can advance independently of flip completion.
   BO sized from `DrmCaps.cursorWidth/Height` (default 64×64).
 - **Pure geometry** (`drm/DrmColorCursor.swift`, unit-tested): `cursorPlanePlacement`,
   `packCursorPixels`, `CursorPlaneProps`.
 - A free CRTC can take a cursor-only commit without changing the primary
   framebuffer. A pending flip defers movement. A due frame can carry the
   latest cursor state with either a client or composed framebuffer.
-- **Robustness**: the atomic commit is all-or-nothing, so a rejected cursor-plane state would wedge
-  presentation — `present` retries once without the cursor and disables the hardware cursor for that
-  output if the retry is needed.
+- A rejected direct commit falls through to composition. The composed
+  path can retry without the cursor and disable the plane. The scene
+  can progress with no visible pointer. [Cursor fallback](compositor-presentation-correctness-plan.md#phase-6--keep-the-cursor-visible-without-a-plane)
+  requires a composed cursor in that case.
 
 ## Variable refresh
 

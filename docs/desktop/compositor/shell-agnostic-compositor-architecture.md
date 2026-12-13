@@ -72,8 +72,12 @@ ownership follow [Swift Wayland Architecture](../wayland/swift-wayland-architect
 FIFO and commit timing hold a surface's content updates in its queue, applied in commit order:
 a FIFO barrier releases the next update once an output showing the surface has sampled a frame
 with the content that set it, or once a second while no output shows it, and a timestamp
-releases its update at the first latch whose frame aims at or after it. A frame callback
-completes with the first presentation of a frame composed after its update applied. Tearing control is not registered, and the color management
+releases its update at the first latch whose frame aims at or after it.
+The first submission showing the surface after the update takes the
+frame callback. Its presentation completes the callback. See
+[presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+for discard, multi-output feedback and variable refresh.
+Tearing control is not registered, and the color management
 plan registers the color-management family. Output power management lands
 with [idle stages](../shell/shell-lock-idle-and-session-plan.md#phase-4--idle-stages-and-inhibitors).
 Primary selection, pointer warp and DRM lease wait for a consumer.

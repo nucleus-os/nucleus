@@ -37,9 +37,79 @@ until the high-water mark stabilizes and report the actual repetition count.
 | Pressure and loss | Repeat connection churn, device loss and shutdown with pending work. Inject deterministic device failure in the backend fixture. Check real recovery where supported. No duplicate completion or leaked descriptor, fence, framebuffer or client owner survives teardown. |
 | Wake from idle | Trace the first composite after idle on a driver implementing fence deadlines, including Intel graphics. Demonstrate deadline delivery with fence deadlines alone. Record any performance lease separately on other hardware. |
 
+## Presentation failure cases
+
+Run these deterministic cases on the existing loop for
+[presentation correctness](compositor-presentation-correctness-plan.md).
+Replay them when an owner, executor, import cache or display path changes.
+Start with the owning Swift fixture and a controlled completion order.
+Use a wire client for timing and release, GPU readback for pixels and
+KMS or seat observations for display claims. Record the first divergence
+with its input sequence. A fixture that rejects a commit establishes
+recovery behavior only.
+
+Trace the output and device generations, allocation, attachment, slot,
+scene revision, submission, copy and flip identities. Mark reservation,
+first write, last read, release and the evidence for each transition.
+Check pixels against distinct numbered patterns, including the previous
+front. Use a stable image with small changing markers on a physical seat.
+
+1. **Rejected replacement.** Display A from a two-slot pool. Acquire B
+   and separately fail recording, fence export and atomic submission.
+   Where submitted, hold B's GPU completion and any PRIME transfer.
+   Request another frame.
+   A must remain untouched and B must wait for its outstanding uses.
+   Complete B's uses, retry, then hold the replacing flip. Only after
+   that flip can A be written. Repeat with a cursor-only flip in between,
+   output removal and a late completion for the old binding.
+2. **Cursor storage.** While one cursor image is displayed and another
+   pending, request several replacements. Leave both images intact.
+   After the flip show the newest authorized image. Exercise an upload
+   failure without publishing the unwritten buffer.
+3. **Concurrent readers.** Scan out an explicit-sync attachment, start
+   a copy and replace the attachment on the same surface. Hold the copy
+   past the replacing flip, then reverse the order. Add a second output
+   sampling the image, cancel delivery, disconnect and reuse the surface
+   identity in separate runs. Check the captured generation and observe
+   the release point before and after each completion. Only the final
+   reader permits reuse. Check implicit-sync composition and SHM snapshot
+   release separately.
+4. **Mixed refresh.** Span a 60 Hz and a 144 Hz output in virtual time.
+   Change disjoint pixels under a stable surface handle. Schedule the
+   outputs individually in both orders, stall one for several revisions
+   and then stop the client. The fast output must progress. The other
+   must catch up without a further commit. Compare both to full redraws.
+5. **Rejected composition.** Render a change, reject presentation, undo
+   the change and edit a different region. Check for stale pixels in
+   the accumulator, display and copy. Repeat from direct scanout with
+   a rejected transition to composition and an unchanged-frame copy.
+6. **Timing and protocol versions.** On the mixed pair reverse submission
+   and flip order independently. Bind the chosen output twice, then
+   repeat without binding it. Expect one `sync_output` per matching
+   binding, one timing tuple from that output alone and one outcome per
+   request. Delay the other flip, supersede a commit shown only on the
+   secondary and unplug the chosen output mid-frame. Check callback
+   progress, discarded content and late events. For VRR, version 1
+   receives zero refresh. From version 2 report a useful interval or
+   zero when unavailable. Only version 3 receives rate flags. Require
+   the fastest interval with `variable_rate` and omit the flag when
+   another surface drives the cadence. Repeat at fixed refresh.
+7. **Atomic rejection.** Compare proposed, tested and submitted states,
+   including plane clears, color, VRR, cursor, writeback, fences and
+   modeset permission. Reject the test, then reject a real commit after
+   test success in a separate run. Reject VRR repeatedly. Verify bounded
+   fallback, a valid fixed-refresh image and no lost fence, false
+   presentation, stale plane or duplicate capture.
+8. **Cursor fallback.** Remove the plane, exceed its image limits and
+   reject a combined commit in separate runs. Move across mixed scales,
+   switch from direct scanout, hide the pointer, lock and restore the
+   plane. Check both old and new bounds, hotspot and visibility on each
+   frame. Check cursor-inclusive and cursor-free copies. A cursor-only
+   flip must leave outstanding scene and copy obligations intact.
+
 ## Display composition scenarios
 
-Apply the [display measurements](../../graphics/render-benchmarking.md#display-work)
+Apply the [display measurements](../../graphics/render-benchmarking.md#compare-display-paths)
 to the following cases. Use numbered, independently changing patterns
 for every contributor. Check the scene before output conversion and
 the displayed result separately. Where available, use DRM writeback
@@ -52,6 +122,9 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    with new contents. Delay a copy beyond a replacing flip, then reverse
    completion order. Confirm fresh pixels and no release before the last
    reader. Repeat on two outputs and check cold allocations after eviction.
+   Open and close a popup briefly, then keep it open. Compare tranche
+   updates, retiring pools and time to regain scanout. Remove device
+   support and verify immediate withdrawal of the invalid layouts.
 2. **Idle clients.** Stop commits after displaying distinct SHM and
    DMA-BUF images. Replace the rendering context with an independent
    animation and capture pending. Uncover a hidden window afterward.
@@ -59,9 +132,9 @@ Keep physical pixel evidence open if only the compositor copy was checked.
    redraw. Record device loss separately. Exercise missing storage, a
    missing completion and a lock arriving mid-recovery in fixtures.
 3. **Plane transitions.** Show a volume indicator and a notification
-   over a fullscreen game. Repeat with a covering child, subtitles,
-   floating video, a translucent edge and a backdrop. Check stacking,
-   exposed background, crop, scale, cursor, capture and VRR at every
+   over a fullscreen game. Repeat with a borderless window, a covering
+   child, subtitles, floating video, a translucent edge and a backdrop.
+   Check stacking, exposed background, crop, scale, cursor, capture and VRR at every
    transition. Repeat with night light, changed profiles and HDR where
    available. Force a shared-plane conflict, exhaustion and real commit
    rejection after a successful test in fixtures. Verify removal of

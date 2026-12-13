@@ -83,8 +83,12 @@ verification below.
    switched the compositor to the Swift server. Validate build reuse,
    compare performance against the frozen server and qualify independent
    desktop clients in [Phase 7](desktop/wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan).
-2. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
-   Measure the post-cutover graph in Phase 1. In Phase 2 finish
+2. Complete [compositor presentation correctness](desktop/compositor/compositor-presentation-correctness-plan.md)
+   on the existing frame loop. Prove writable buffer acquisition, last-reader
+   release, independent output damage and single-output timing. Validate
+   atomic proposals and cursor fallback before moving their owners.
+3. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
+   Measure the qualified graph in Phase 1. In Phase 2 finish
    [module dependency enforcement](architecture/module-dependency-plan.md), then
    Collider Phases 5–7. Establish ownership and direct import rules, move
    each domain with its consumers and review the SDK. Phases 4 and 5 define
@@ -94,15 +98,15 @@ verification below.
    [product boundary](engine/nucleus-engine-product-boundary-plan.md) Phases 1–3
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md) before the Phase 10 SDK audit.
    Phase 11 lands with frameworks Phase 6 in the SDK sequence below.
-3. Start [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md).
+4. Start [desktop concurrency and scheduling](desktop/desktop-concurrency-plan.md).
    Phases 1 and 2 establish the responsiveness baseline, ownership and
    bounded handoff rules. Complete the matching phases of
    [desktop memory safety](desktop/desktop-memory-safety-plan.md) with them.
-4. Complete [compositor client isolation](desktop/compositor/compositor-client-isolation-plan.md).
+5. Complete [compositor client isolation](desktop/compositor/compositor-client-isolation-plan.md).
    Bound file work, protocol completions and Xwayland replies.
-5. Complete desktop concurrency Phase 3. Establish service classes, CPU
+6. Complete desktop concurrency Phase 3. Establish service classes, CPU
    budgets and the overload policy.
-6. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
+7. Complete Phases 1 through 3 of [render concurrency and presentation](graphics/render-concurrency-and-presentation-pipeline-plan.md).
    Establish [application and shell traces](graphics/render-benchmarking.md#application-and-shell-traces)
    and complete Phase 1 of both [native render execution](graphics/native-render-execution-plan.md)
    and [display composition](desktop/compositor/display-composition-plan.md)
@@ -114,9 +118,10 @@ verification below.
    display owners in render Phase 3. Finish that phase with display
    composition Phases 2 and 3. Reuse client imports and restore idle
    windows across renderer replacement.
-7. Complete desktop concurrency Phases 4 and 5. Bound input acquisition
-   and qualify the cursor plane independently of frame recording.
-8. Complete render concurrency Phases 4 through 7 in order.
+8. Complete desktop concurrency Phases 4 and 5. Bound input acquisition,
+   qualify the cursor plane independently of frame recording and repeat
+   the software fallback checks.
+9. Complete render concurrency Phases 4 through 7 in order.
    - Open Phase 4 with Swift Vulkan Phase 5 on the cross-device copy.
      Complete incremental rendering Phases 2 and 3, native render execution
      Phase 2 and visual primitives Phase 2. Represent display planes and
@@ -130,14 +135,14 @@ verification below.
      scanout. Calibrate scheduling, complete display composition Phase 6
      for power and close native execution Phase 4 on the integrated paths.
    - Qualify delegated continuous interaction and late sampling in Phase 7.
-9. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
-   revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
-   Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
-   Run display composition Phase 7 across these two desktop phases.
-10. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
+10. Complete desktop concurrency Phases 6 and 7. Prove shutdown, secure
+    revocation and [responsiveness under contention](graphics/render-benchmarking.md#desktop-responsiveness).
+    Complete desktop memory safety Phase 3 with desktop concurrency Phase 6.
+    Run display composition Phase 7 across these two desktop phases.
+11. Resume [view pixel alignment](frameworks/ui/view-pixel-alignment-plan.md) at Phase 5.
     Complete painted layers, Xwayland, cursors, capture and view alignment.
     Complete visual primitives Phase 4 with pixel alignment Phase 9.
-11. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
+12. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
     Retain the physical scenarios as repeatable acceptance tests for later
     changes to presentation, input, capture and session ownership.
 

@@ -61,6 +61,15 @@ one group translation. Report index updates separately from visible draws.
 
 ## Phase 2 — Derive visible work and sparse damage
 
+Start from the [mixed-refresh and rejected composition cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
+Today [frame planning](../../core/swift/Sources/NucleusRenderer/presentation/FramePlan.swift)
+can cull occluded operations. The [frame driver](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
+still resolves resources before computing damage and clips composition
+to one bounding rectangle. The [color pass](../../core/swift/Sources/NucleusRenderer/render/FinalPass.swift)
+draws the entire target. Use the per-buffer history in wlroots
+`types/wlr_damage_ring.c` and the clipped draws in `render/vulkan/pass.c`
+as references for preserving sparse changes through the last write.
+
 Replace the per-frame union of layer snapshot keys with a per-target record
 of changed coverage. Project both old and new footprints, including clips,
 antialiasing and filter outsets. For reorderings revisit overlapping ranges
@@ -93,16 +102,40 @@ target actually contains. Moving or removing the plane can expose pixels
 that have changed since the target was last drawn. Repair them even if the
 latest scene delta is empty. Invalidate history on renderer replacement.
 
-Preserve disjoint regions through producer replay, composition, copies and
-presentation. Compare scissors, tiles and broader redraw by measured cost.
-Bound region complexity and report every promotion to broader work.
+Carry bounded, disjoint regions across each boundary.
+
+1. The [Linux presenter](../../window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
+   currently damages the whole buffer. Report changes since the previous
+   surface commit in buffer coordinates. Repair the acquired client image
+   from its own history. Repainting an older pool slot can touch unchanged
+   pixels that need no compositor work.
+2. Combine surface and buffer damage for SHM and DMA-BUF content. Map
+   through scale, transform, viewport and output coordinates with outward
+   rounding. Preserve sparse snapshot reads, uploads, producer replay and
+   working-space composition. Visit only contributors needed for repair
+   or a separate copy.
+3. Carry destination repair through output conversion, PRIME transfers
+   and capture where contents survive. The [DRM render target](../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererSubmission.swift)
+   currently starts in `VK_IMAGE_LAYOUT_UNDEFINED`. Prove preservation,
+   load and ownership transitions before clipping a pass. Otherwise draw
+   the full target. Reconvert all affected pixels when the output profile,
+   encoding, night light or other conversion inputs change.
+4. Where supported, test `FB_DAMAGE_CLIPS` as a display hint, following
+   wlroots `backend/drm/atomic.c`. Supply changes since the previous
+   plane update in framebuffer coordinates. Omit the hint when uncertain.
+   It cannot establish valid contents or replace a synchronization wait.
+
+Compare scissors, tiles and broader redraw by measured cost. Bound region
+complexity and report every promotion to broader work.
 
 **Gate.** Compare with complete redraw for two opposite-corner edits, an
 opaque cover revealing a changing client, overlapping translucent siblings,
 nested blurs, target rotation through three buffers, lost contents, rejected
 presentation and independent outputs. Verify the actual repaired pixels,
 sampled resources and releases. On the sparse fixture, require unrelated
-middle content to escape replay and report the pixels actually written.
+middle content to escape replay. [Measure](render-benchmarking.md#compare-display-paths)
+each pass through the final write with three warm destinations. Verify
+identical output with display hints disabled or ignored.
 
 ## Phase 3 — Compile the target execution graph
 

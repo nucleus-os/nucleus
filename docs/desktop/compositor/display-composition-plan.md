@@ -46,16 +46,18 @@ and keep one production policy driven by capabilities.
 
 ## Phase 1 — Measure the work behind each presentation
 
-Extend render Phase 1 with the [display measurements](../../graphics/render-benchmarking.md#display-work).
+Extend render Phase 1 with the [display measurements](../../graphics/render-benchmarking.md#compare-display-paths).
 Trace a rotating client pool from buffer creation through attachment,
 acquire, display, capture and final release. Separate the cost of probing
 an import from repeating it. The [4K SHM comparison](../../graphics/render-benchmarking.md#resident-images-fresh-uploads-and-capture-at-4k)
 measures a different path.
 
 Establish the current [single-plane](direct-scanout.md) and composed
-controls. Trace a game through a volume change, video under subtitles,
-a floating video over a static desktop, a forced PRIME copy and a first
-drag after idle. Record the actual surface tree and candidate rejection
+controls. Replay the [presentation failure cases](compositor-hardware-qualification.md#presentation-failure-cases)
+before optimizing them and on each new path. Trace a game through a
+volume change, video under subtitles, floating video over a static
+desktop, a forced PRIME copy and a first drag after idle. Record the
+actual surface tree and candidate rejection
 reason. A video flattened into a client's image has no separate surface
 to promote. Use independent RGB fixtures for each separable case.
 
@@ -76,7 +78,9 @@ After the GPU and display owners separate, run the controls again.
 The [client pool](../../../window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
 reuses up to three buffers. Today the [Vulkan importer](../../../core/swift/Sources/NucleusRendererVulkan/VulkanRenderGPU.swift)
 wraps a new image on attachment and the [presenter](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererClientBuffers.swift)
-replaces its scanout reference. Separate three lifetimes.
+replaces its scanout reference. Follow the per-buffer ownership in
+wlroots `render/vulkan/texture.c` and `backend/drm/fb.c`. Separate three
+lifetimes.
 
 1. The protocol owner assigns a stable identity to a validated allocation
    for the lifetime of that buffer object. Include the connection and
@@ -90,14 +94,34 @@ replaces its scanout reference. Separate three lifetimes.
 3. Each attachment has fresh content, damage, color, acquire and release
    state. Reestablish external ownership, layout and visibility before
    sampling changed pixels. Invalidate derived images for the old content.
-   Keep each plane, GPU read and copy use distinct. Replace release on
-   destruction of the scanout reference with release on the last use
-   of that commit, even when the import stays resident.
+   Preserve [last-reader release](compositor-presentation-correctness-plan.md#phase-2--release-each-client-attachment-after-its-last-reader)
+   for every attachment even when its import stays resident.
 
 Charge retained bytes, descriptors, handles and idle entries per client
 and device. Evict idle imports first. On destruction prevent new lookups,
 let accepted uses drain and close on the owning device. A cache hit grants
 no right to read released pixels. Keep implicit-sync buffers composed.
+Remember a proven incompatible import only for that allocation, usage
+and device generation. Retry resource pressure and atomic rejection
+independently of import compatibility.
+
+### Stabilize allocation feedback
+
+Today the [candidate list](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/ScanoutFacts.swift)
+follows fullscreen roots. A popup can remove a candidate. The
+[protocol owner](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/Dmabuf.swift)
+sends each changed scanout tranche immediately. The native pool's layout
+includes the scanout flag and ordered modifier list, so a temporary change
+can retire a usable pool and lose its warm imports.
+
+Decide promotion every frame. Change allocation advice only for a
+sustained change in opportunity. Compare immediate updates with the
+30-frame debounce in wlroots `types/scene/wlr_scene.c` across refresh
+rates. Select a bounded policy per surface and output generation. Avoid
+extra frames or wakeups to advance it. Publish initial feedback promptly
+and withdraw invalid capabilities immediately on device or topology
+change. Keep a compatible pool when a preference change offers no gain.
+Drain held buffers through their original release points.
 
 **Gate.** Rotate three explicit-sync buffers with changing patterns, then
 alternate direct scanout, composition and capture. Warm each required use
@@ -106,7 +130,9 @@ Vulkan image creations, memory imports and KMS framebuffer creations for
 those buffers. Check first use separately. Force eviction, aliasing,
 surface reuse, disconnect, changed color, delayed readers on two outputs
 and failed imports. Verify fresh pixels, bounded charges and exactly one
-terminal outcome per use. Measure CPU cost and input tails against Phase 1.
+terminal outcome per use. Require no pool replacement for a brief popup
+over a compatible configuration. Measure time to useful scanout after a
+lasting change, CPU cost and input tails against Phase 1.
 
 ## Phase 3 — Restore idle windows after renderer loss
 
@@ -155,10 +181,14 @@ loss. Repeat this gate for each new presentation path.
 ## Phase 4 — Assign visible content to hardware planes
 
 In render Phase 6, estimate composition cost from measured GPU operations
-and material dependencies. Start with a single fully covering visible surface,
-then one primary and one overlay, then multiple planes and mixed GPU
-groups. Preserve synchronized children as one transaction. Replace the
-fullscreen-root shortcut as the graph takes over its decisions.
+and material dependencies. Replace the fullscreen-root shortcut with the
+ordered visible contributors for this output, as in the wlroots scene
+pass. Start with one opaque image covering the output. A borderless
+window or a child covering its parent can qualify. A hidden sibling
+cannot disqualify it. Prove the crop, edges and every visible effect
+before skipping composition. Preserve synchronized children as one
+transaction. Then try one primary and one overlay, followed by multiple
+planes and mixed GPU groups. Feed sustained opportunities to Phase 2.
 
 The scheduler offers ordered candidates from the sampled revision.
 The display owner publishes capabilities and arbitrates scarce planes
@@ -182,8 +212,9 @@ their dependencies wherever a split would change pixels. Use RGB for
 direct client planes. [YCbCr sampling](../../graphics/gpu-driver-capability-adoption-plan.md#phase-5--multiplanar-ycbcr-client-buffers)
 has its own consumer gate.
 
-Test the complete proposed atomic state, including clearing obsolete
-planes. Reserve time and resources for composition on rejection. Recheck
+Extend the [tested atomic proposal](compositor-presentation-correctness-plan.md#phase-5--validate-the-state-intended-for-display)
+to every assigned plane, including clearing obsolete planes. Reserve
+time and resources for composition on rejection. Recheck
 authority, generations and plane availability at commit. On rejection
 retire any submitted GPU work and try a legal composition of the same
 revision within the deadline. If it cannot fit, retain the last permitted

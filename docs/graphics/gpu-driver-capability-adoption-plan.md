@@ -175,6 +175,10 @@ Gate evidence:
   master, which the render-node `gpu-drm` lane lacks. It joins the frameworks
   plan's seat check with Phase 3's modifier log.
 
+[Display composition](../desktop/compositor/display-composition-plan.md#stabilize-allocation-feedback)
+owns the timing of preference changes and the cost of replacing a
+client pool. Keep capability withdrawal immediate.
+
 ## Phase 5 — Multiplanar YCbCr client buffers
 
 Most of the import machinery exists. `importDmaBufImage` already accepts one to

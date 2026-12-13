@@ -249,9 +249,10 @@ in that commit. Otherwise commit the plane alone when free. A pending flip
 holds the CRTC. Retain the latest movement and reconsider it at completion.
 A cursor-only flip updates cursor timing without acknowledging scene damage,
 client presentation or a frame copy. Prevent continuous movement from
-starving full frames. On plane rejection, retain damage and schedule the
-software cursor. Transition visibility exactly once across outputs, plane
-fallback, pointer lock, hiding and session revocation.
+starving full frames. Preserve the [composed fallback](compositor/compositor-presentation-correctness-plan.md#phase-6--keep-the-cursor-visible-without-a-plane)
+and keep cursor storage reserved through display retirement. Transition
+visibility exactly once across outputs, plane fallback, pointer lock,
+hiding and session revocation.
 
 **Gate.** Hold recording, then GPU completion, with a free hardware plane.
 Observe movement independently of scene submission.
@@ -261,8 +262,9 @@ requires an interaction decision. Repeat with a busy CRTC,
 a due full frame and no usable plane. Verify the earliest eligible update,
 no duplicate image or spurious feedback, and no extra scene misses. Measure
 input to cursor flip separately from visible movement on the
-[physical seat](compositor/compositor-hardware-qualification.md). Test crossing mixed-scale outputs,
-cursor capture and a lock between publication and commit.
+[physical seat](compositor/compositor-hardware-qualification.md). Replay
+the [cursor storage and fallback cases](compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+with a lock between publication and commit.
 
 ## Phase 6 — Prove cancellation, revocation and shutdown
 

@@ -159,7 +159,9 @@ comparison.
 
 First change only the encoder. Then compare rendering straight to an
 acquired target, preserving an accumulator and using regional intermediates.
-Offer the same legal pass reductions to Graphite. Attribute gains from
+Offer the same legal pass reductions to Graphite. Use identical
+[sparse damage and destination histories](incremental-scene-rendering-plan.md#phase-2--derive-visible-work-and-sparse-damage)
+through output conversion for both encoders. Attribute gains from
 eliminating work separately. Keep output encoding after working-space
 blending and preserve the preconversion capture point. Prove a fused pass
 against the [output color contract](../architecture/nucleus-runtime-architecture.md#output-color)
