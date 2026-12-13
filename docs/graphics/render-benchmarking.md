@@ -1,8 +1,9 @@
 # Render benchmarking
 
 The display clock paces KMS page flips. Use release-built headless lanes for
-throughput and the session tiers for presentation. Run benchmarks only while
-other worktrees are idle. From the repository root, select the lanes with
+throughput and the session tiers for presentation. Keep other builds and
+competing measurements off the host during a benchmark. From the
+repository root, select the lanes with
 
 ```sh
 collider build 'benchmark.*'
@@ -17,6 +18,18 @@ these measurements should explain. For comparisons between desktops, use
 the [competitive benchmarking plan](../desktop/desktop-competitive-benchmarking-plan.md).
 A same-build regression allowance establishes repeatability for one stack.
 It cannot establish a lead over another desktop.
+
+During development, measure the smallest workload that can settle an
+engineering decision. For example, replay one damage history through
+two region algorithms and verify equal pixels before comparing planning
+time and extra drawing. Use the [pacing comparison](#choose-a-pacing-output)
+to test output selection independently of the renderer. Keep these
+observations scoped to the mechanism and inputs tested.
+
+Reserve controlled idle baselines, repeated session pairs and hardware
+matrices for the questions that require them. Formal qualification
+follows the owning plan's sampling rules. A development run can expose
+a regression but cannot establish comparative performance.
 
 Use [native render qualification](native-render-qualification.md) to
 separate changes in graph structure from changes in GPU encoding.

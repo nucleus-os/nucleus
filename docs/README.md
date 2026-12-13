@@ -194,7 +194,8 @@ use.
    in the [shell order](#desktop-shell-parity).
    Qualify everyday workflows, service failure, accessibility and lock recovery.
 6. Complete [desktop competitive benchmarking](desktop/desktop-competitive-benchmarking-plan.md).
-   Compare independent workloads across Linux sessions and record macOS
+   Compare independent workloads on KWin, Mutter, Sway, niri, Umbriel
+   and Gamescope. Include Hyprland for motion and effects. Record macOS
    and Windows experience observations. Preserve the measurements and
    turn reproducible deficits into regression cases.
 7. Run Phase 1 of the [Swift-native Wayland client plan](desktop/wayland/swift-native-wayland-client-plan.md).
