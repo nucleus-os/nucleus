@@ -134,7 +134,10 @@ implementation and qualification records.
   checked out once. Run `collider setup --install` in a new worktree for its
   submodules. Land a track by rebasing it onto `origin/main`, rerunning the
   checks the rebase affects, and pushing `HEAD:main`; then remove the worktree
-  and its branch.
+  and its branch. Git refuses to remove a worktree that holds submodules:
+  once `git status` there is clean, use `git worktree remove --force`. Never
+  run `git submodule deinit` in a worktree, because every checkout shares
+  submodule registration.
 - Worktrees share the machine. Collider shares built results between them and
   makes lanes that hold a seat take turns, but nothing else is arbitrated: run
   benchmarks only while no other track builds, and change
