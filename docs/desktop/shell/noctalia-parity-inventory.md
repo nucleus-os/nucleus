@@ -31,7 +31,7 @@ plans.
 | Configuration | The shell projection carries the displayed binds, `shell.cursor_theme` and `shell.idle_timeout_seconds`. |
 | Control | Every `nucleus msg` request goes to the session or the compositor. None reaches the shell. |
 | Transient surfaces | No panel host, and the client stack cannot parent a popup to a layer surface. NucleusUI's `Menu`, `Popover` and `SelectControl` cannot open from a shell surface. |
-| System services | UPower's display device and the portal appearance settings. The D-Bus adapter calls methods, reads properties and subscribes; it cannot own a name. |
+| System services | UPower's display device and portal appearance settings. The session owns the accessibility bus name. The shell has no general service export or name lifecycle API. |
 | Accessibility | The AT-SPI bridge exports the shell's NucleusUI tree. |
 
 ## Where Nucleus is already ahead
@@ -43,12 +43,12 @@ Keep these through every parity change.
 - **Night light.** The compositor shifts each output's white point after
   color conversion and captures stay unshifted. Noctalia sets gamma ramps
   from the shell.
-- **Screen sharing and recording.** [Screen capture](../screen-recording-plan.md)
-  owns portal sharing, the share picker, the sharing indicator, capture
-  exclusion and encoded recording. Noctalia has screenshots only.
-- **Authority.** Privileged globals reach only the supervised shell
-  connection, the shell never matches raw keys, and the session supervisor
-  restarts a failed shell without losing clients.
+- **Capture.** The compositor copies output and window frames and records
+  presented output frames. Portal sharing, the picker, indicator, exclusion
+  and encoded recording remain in the [screen capture plan](../screen-recording-plan.md).
+- **Authority.** Only the supervised shell connection receives the virtual
+  keyboard and pointer globals. The compositor matches global shortcuts.
+  The supervisor restarts a failed shell without losing clients.
 - **Rendering.** Demand-driven Vulkan presentation with client-owned DMA-BUF
   buffers. Noctalia renders with OpenGL ES 2.0.
 
@@ -69,20 +69,21 @@ Keep these through every parity change.
 
 | Capability in Noctalia | Nucleus | Owner |
 | --- | --- | --- |
-| About 25 configuration sections covering every surface, with live reload and validation diagnostics | Partial: two shell keys, live reload and validation exist | [Configuration and control](shell-configuration-and-control-plan.md) Phase 3 |
-| Per-monitor overrides for bars, dock, wallpaper, brightness, notifications and OSD | Absent | Configuration and control Phase 3 |
-| Settings written back from the interface and by `config-set` | Absent: the configuration service has no mutation API | Configuration and control Phase 2 |
+| About 25 configuration sections covering every surface, with live reload and validation diagnostics | Partial. Two shell keys, directory watching and validation exist | [Configuration and control](shell-configuration-and-control-plan.md) Phase 4 and each consuming phase |
+| Per-monitor overrides for bars, dock, wallpaper, brightness, notifications and OSD | Absent | Configuration and control Phase 4 and each consuming phase |
+| Settings written back from the interface and by `config-set` | Partial. Elevated whole-document replacement exists | Configuration and control Phase 1 for key edits and Phase 3 for client proposals |
 | State kept apart from configuration: usage counts, pins, history, last selections | Absent | Configuration and control Phase 2 |
-| 122 IPC commands for surfaces, media, system controls, session and theme | Absent for the shell; 17 session and compositor commands exist | Configuration and control Phase 1 |
-| Global shortcuts as compositor binds that call IPC | Partial: binds reach the shell for `launch` and the hotkey sheet only | Configuration and control Phase 1 |
-| Hooks: commands on wallpaper, theme, lock, power, network and battery events | Absent | Configuration and control Phase 4 |
-| Configurable in-shell navigation chords and readline editing | Absent | Configuration and control Phase 4 |
+| 122 IPC commands for surfaces, media, system controls, session and theme | Absent for the shell. 17 session and compositor commands exist | Configuration and control Phase 3 and each command's consumer |
+| Global shortcuts as compositor binds that call IPC | Partial. Binds reach the shell for `launch` and the hotkey sheet only | Configuration and control Phase 3 |
+| Global offline mode for shell network requests | Absent | Configuration and control Phase 4 |
+| Hooks for wallpaper, theme, lock, power, network and battery events | Absent | Configuration and control Phase 5 |
+| Configurable in-shell navigation chords and readline editing | Absent | Configuration and control Phase 5 |
 
 ### System services
 
 | Capability in Noctalia | Nucleus | Owner |
 | --- | --- | --- |
-| Owned bus names, exported objects, agents | Absent: no name ownership | [System services](shell-system-services-plan.md) Phase 1 |
+| Owned bus names, exported objects, agents | Partial. The session requests `org.a11y.Bus` and exports an object | [System services](shell-system-services-plan.md) Phase 1 |
 | Secret Service client for network, calendar and store keys | Absent | System services Phase 1 |
 | UPower devices, peripherals, health, charge thresholds, keyboard backlight | Partial: display device only | System services Phase 2 |
 | power-profiles-daemon | Absent | System services Phase 2 |
@@ -109,8 +110,9 @@ Keep these through every parity change.
 | Workspaces, active window, clock formats and time zones | Partial: time only | Bar and widgets Phase 2 |
 | Volume, network, Bluetooth, brightness, media, battery, power profile, keyboard layout, lock keys, night light, caffeine, privacy, notifications, system monitor | Partial: battery | Bar and widgets Phase 3 |
 | Tray with icons, attention state, menus, filtering, pinning and a drawer | Absent | Bar and widgets Phase 3 |
-| Launcher, clipboard, wallpaper, session, settings and control center buttons | Absent | Bar and widgets Phase 3 |
-| Nine bindable gestures per widget, dead-zone actions, click-through | Absent | Bar and widgets Phase 4 |
+| Launcher, clipboard, wallpaper, session and control center buttons | Absent | Bar and widgets Phase 3 |
+| Settings button | Absent | Settings application Phase 2 |
+| Nine bindable gestures per widget including back and forward, dead-zone actions, click-through | Absent | Bar and widgets Phase 4 |
 | Auto-hide, smart hide, peek on workspace switch | Absent | Bar and widgets Phase 4 |
 | Floating bars, per-corner radius, opacity, compositor blur, capsules, capsule groups, accordion and peek | Absent | Bar and widgets Phase 4 |
 | Custom button, text, spacer, audio visualizer, weather, theme mode, screenshot and color picker widgets; per-widget font, scale and color | Absent | Bar and widgets Phase 5 |
@@ -122,7 +124,8 @@ Keep these through every parity change.
 | Shortcut tiles: Wi-Fi, Bluetooth, night light, do not disturb, dark mode, caffeine, mute, microphone, power profile and more | Absent | [Control center](shell-control-center-plan.md) Phase 1 |
 | User card with avatar, uptime and session button | Absent | Control center Phase 1 |
 | Audio, display, power, network and Bluetooth tabs | Absent | Control center Phase 2 |
-| Media, notification history, calendar, weather, system and screen-time tabs | Absent | Control center Phase 3 |
+| Media, notification history, calendar, system and screen-time tabs | Absent | Control center Phase 3 |
+| Weather module | Absent | Calendar and weather Phase 2 |
 
 ### Notifications and OSD
 
@@ -143,13 +146,15 @@ Keep these through every parity change.
 | Launcher surface: search, list or grid, pinned, recent, categories, keyboard model | Absent | Launcher and clipboard Phase 2 |
 | Providers: calculator, emoji, panels, windows, session, wallpaper, dmenu | Absent | Launcher and clipboard Phase 3 |
 | Clipboard history of text and images, pinning, search, encrypted storage, password-manager exclusion, paste back | Absent | Launcher and clipboard Phase 4 |
+| Disable history independently of live copy and paste and keeping the current selection after source exit | Absent | Launcher and clipboard Phase 4 |
 
 ### Lock, idle and session
 
 | Capability in Noctalia | Nucleus | Owner |
 | --- | --- | --- |
 | Lock on command, on logind's signal and before sleep | Absent: idle only | [Lock, idle and session](shell-lock-idle-and-session-plan.md) Phase 1 |
-| Lock screen with clock, user, wallpaper background, media, layout, Caps Lock warning, session buttons | Partial: password field and status line | Lock, idle and session Phase 2 |
+| Lock screen with clock, user, wallpaper background, media, layout and Caps Lock warning | Partial. Password field and status line | Lock, idle and session Phase 2 |
+| Confirmed lock-screen power actions | Absent | Lock, idle and session Phase 5 |
 | Fingerprint through fprintd, passwordless grace period | Absent | Lock, idle and session Phase 3 |
 | Ordered idle behaviors: fade, lock, screen off, suspend, command | Partial: one timeout that locks | Lock, idle and session Phase 4 |
 | `org.freedesktop.ScreenSaver` inhibition, caffeine | Absent | Lock, idle and session Phase 4 |
@@ -226,5 +231,8 @@ compositor plan that presents the overview.
 
 Repeat this inventory when Noctalia publishes a new major version, when a
 parity plan closes, and before the
-[NitroUI decision](nitroui-shell-plan.md) compares feature parity. Delete
-rows as their plans complete. Delete the document when no gap remains.
+[NitroUI decision](nitroui-shell-plan.md) compares feature parity. Remove
+each row when its owning phase demonstrates the capability. Split a row
+if consumers land in different phases. Keep outstanding overview and
+post-decision rows through native qualification. Delete the document
+when no gap remains.

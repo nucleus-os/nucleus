@@ -9,7 +9,7 @@ Phase 5 of [screen capture](../screen-recording-plan.md).
 One surface host presents every transient shell surface. Product code asks
 for a presentation: a panel, menu, tooltip, toast stack, overlay or dialog,
 with an anchor and a policy. The host chooses the Wayland role and output,
-constrains geometry, grants keyboard focus, decides dismissal, drives reveal
+constrains geometry, requests keyboard focus, decides dismissal, drives reveal
 progress, publishes the accessibility root and tears everything down in
 reverse order. A view never creates a Wayland surface and never learns which
 role carries it.
@@ -33,51 +33,62 @@ The notification surface is destroyed and rebuilt on every change.
 ## Phase 1 — Host anchored panels
 
 Add the panel host. A panel registers an identifier and a content factory.
-A presentation names the panel, the anchor rectangle its widget reported and
-the output.
+A presentation names the panel, the output and an optional widget anchor.
 
-- **Role.** A panel anchored to a bar is an `xdg_popup` whose parent is the
-  bar's layer surface, positioned by an `xdg_positioner` and holding a grab.
-  The compositor constrains it to the output and ends it on an outside
-  press. Extend `NucleusDesktopPopup` to take a layer surface as its parent,
-  and cover the compositor's layer popups and their grabs with behavioral
-  wire tests where they are missing.
-- **Placement.** Attached to the bar's inner edge or floating at an offset.
-  Width is the panel's; height follows content up to the work area, then the
-  content scrolls. A change of content height animates.
-- **Focus.** Each panel declares no keyboard, keyboard on demand or
-  exclusive keyboard. Opening records the previous focus and closing
-  restores it.
-- **Dismissal.** Outside press, Escape, a second activation of the same
-  widget, focus loss, removal of the output, and session lock. An activation
-  during the closing animation reopens the panel.
+- **Role.** Give the panel its own layer surface with zero exclusive zone.
+  Widget actions, keyboard activation, binds and control requests all use
+  this role. Opening needs no popup grab or input serial.
+- **Placement.** Attach to the bar's inner edge or float at an offset.
+  Without a live anchor, use the configured position on the target output.
+  Constrain to its work area. Animate changes in content height and scroll
+  content that exceeds the available space.
+- **Focus.** Set keyboard interactivity on the panel independently of the
+  bar. Support none, on demand and exclusive. The compositor restores the
+  previous eligible focus on dismissal unless focus has moved elsewhere.
+- **Dismissal.** A transparent input surface below the panel catches
+  outside presses while leaving the activating widget reachable. Dismiss
+  on a second activation, Escape while focused, focus loss after taking
+  focus, output removal or lock. A new activation during closing reverses
+  the animation.
 - **Motion.** One native progress value drives the reveal and any material
   strength. Reduced motion presents the final state.
-- **One panel.** Presenting a panel dismisses the active one. A panel may
-  declare itself persistent and stay until toggled.
+- **One panel.** Presenting a panel replaces the active one. A persistent
+  panel ignores outside presses and focus loss. Lock and output removal
+  always tear down the panel and its input surfaces.
 
 Present `BatteryPanel` through the host. The night light control of native
 shell completion Phase 1 is the second consumer.
 
-Gate: fixtures present, dismiss and re-present a panel at fractional scale
-and on two outputs; remove the output mid-reveal; constrain a panel against
-each edge; traverse and restore focus by keyboard; and read the panel's
-accessibility tree. No panel owns a surface outside the registry, and the
-shell returns to its measured idle wakeup baseline after each cycle.
+Exercise each keyboard mode over a bar that takes no keyboard input.
+Present with and without an anchor, dismiss and reopen at fractional scale
+on two outputs, remove the output mid-reveal and constrain against each
+edge. Verify outside presses, keyboard traversal, focus restoration and
+the accessibility tree. Require registry teardown and a return to the
+measured idle wakeup baseline after each cycle. Repeat through binds and
+`nucleus msg` in [configuration and control](shell-configuration-and-control-plan.md)
+Phase 3.
 
 ## Phase 2 — Menus, popovers and tooltips
 
-Route NucleusUI's `Menu`, `Popover`, `SelectControl` dropdowns and tooltips
-through the host as popups of the surface that asked. Nested submenus are
-nested popups placed away from the screen edge. A tooltip is a popup without
-a grab, shown after a delay, moved between neighboring widgets without a
-second delay, and suppressed while a panel is open. Move the window menu
-onto the menu host and delete its use of the feedback surface.
+Extend `NucleusDesktopPopup` to parent an ungrabbed popup to a layer
+surface with `get_popup` before the initial commit. Route `Menu`, `Popover`
+and `SelectControl` through the host. Use a popup when the parent's keyboard
+policy suffices. Use the Phase 1 layer role for independent focus, including
+a keyboard menu on a noninteractive bar and a compositor-offered window
+menu without a shell parent. Remove the window menu from the feedback surface.
+
+Request an explicit grab only for an eligible XDG parent and a live input
+serial authorized by the [seat](../compositor/shell-agnostic-compositor-architecture.md#wayland-protocol-coverage).
+Never synthesize or reuse a serial for a command. Position nested menus
+away from screen edges and close children first. A tooltip takes no grab,
+focus or input. Show it after a delay, move it between neighbors without
+a second delay and suppress it while a panel is open.
 
 Gate: a context menu with a submenu, a checkbox item and a disabled item
 opens from a bar widget and from inside a panel; keyboard and pointer both
 select; the parent's dismissal closes every child once; tooltips never take
-focus or input.
+focus or input. Wire tests cover layer parenting, a valid XDG grab, denial
+of a stale serial and keyboard invocation without a grab.
 
 ## Phase 3 — Overlays, toasts and dialogs
 
@@ -94,15 +105,16 @@ Add the roles that have no bar anchor.
   selection and the window switcher.
 - **Target.** A presentation names an output, every output, or the focused
   output, which the host resolves from the compositor's focus events.
-- **Capture.** Each role states whether captures exclude it, as
-  [screen capture](../screen-recording-plan.md) Phase 5 requires for the
-  picker, the lock screen and notifications.
+- **Capture.** Carry the exclusion policy for each presentation through
+  the registry. Keep excluded and capturable content on separate surfaces
+  when their policies differ. Apply the policy before the first commit.
 
 Move the notification list onto the stack and the hotkey sheet onto a modal
 panel. Delete the feedback surface.
 
-Gate: a stack grows, shrinks and empties without destroying its surface;
-a modal panel takes and returns keyboard focus across an output removal;
-an overlay covers two outputs at different scales; each role's capture
-exclusion is observed in a screenshot. Record the durable rules in
-[shell architecture](shell-architecture.md).
+Grow, shrink and empty a stack without destroying its surface. Remove
+the output of a focused modal panel and check that keyboard focus returns.
+Cover two outputs at different scales with an overlay. Check each role's
+exclusion policy through creation and replacement in a fixture. Verify
+captured pixels with [screen capture](../screen-recording-plan.md) Phase 5.
+Record the durable rules in [shell architecture](shell-architecture.md).

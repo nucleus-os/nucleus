@@ -1,6 +1,10 @@
 # Native shell completion plan
 
-Status: active. Phase 1 follows the [Linux application host plan](../../platforms/linux/linux-app-host-plan.md). Resume at Phase 2 after [screen capture and recording](../screen-recording-plan.md) and Linux SDK qualification. Phases 2 through 4 complete the workstream plans in the [shell order](../../README.md#desktop-shell-parity).
+Status: active. Phase 1 follows the [Linux application host plan](../../platforms/linux/linux-app-host-plan.md)
+and configuration and control Phase 1. Resume at Phase 2 after
+[screen capture and recording](../screen-recording-plan.md) and Linux SDK
+qualification. The [shell order](../../README.md#desktop-shell-parity)
+assigns the workstream phases to each milestone.
 
 ## Invariant
 
@@ -24,9 +28,9 @@ reachable: no host presents the panel and nothing owns the notification
 bus name. The [parity inventory](noctalia-parity-inventory.md) records the
 state of every surface against Noctalia.
 
-This plan owns the sequence and the closing gates. Each feature belongs to
-one workstream plan, and a phase here completes when its plans' gates and
-its own gate pass:
+Each native phase requires its own gate and the gates of the workstream
+phases assigned to it. Later phases of the same workstream keep their
+own entry conditions.
 
 | Workstream | Plan |
 | --- | --- |
@@ -104,10 +108,11 @@ dragged, even by day, and ends when the drag does; the committed warmth is
 written to the configuration through the configuration owner, as any
 setting is.
 
-**Shell.** A night light control joins the bar's panels, presented by the
-panel host of [surface hosting](shell-surface-hosting-plan.md) Phase 1,
-which lands with this phase: the
-toggle with its state ("On until sunrise", "Off until 21:14"), a warmth slider
+**Shell.** Use the key edits from
+[configuration and control](shell-configuration-and-control-plan.md) Phase 1.
+The panel host of [surface hosting](shell-surface-hosting-plan.md) Phase 1
+lands with this phase. The panel has a toggle with its state
+("On until sunrise", "Off until 21:14"), a warmth slider
 that previews live, and the schedule choice (sunset to sunrise, custom times,
 manual) with the precise-location preference. Every control is reachable by
 keyboard and carries accessibility semantics.
@@ -125,39 +130,39 @@ virtual display is sent while a capture stays unshifted.
 
 ## Phase 2 — Complete the shell foundations
 
-Complete what every surface stands on, in this order. Surface hosting
-Phases 1 through 3, configuration and control Phase 1 and system services
-Phase 1 precede this phase: they land with Phase 1 and
-[screen capture](../screen-recording-plan.md).
+Surface hosting Phases 1 through 3, configuration and control Phases 1
+through 3 and system services Phase 1 precede this phase. They supply the
+night light and [screen capture](../screen-recording-plan.md) workflows.
 
 1. [Configuration and control](shell-configuration-and-control-plan.md)
-   Phases 2 through 4: configuration mutation, the state store, the shell
-   schema rules, events and hooks.
-2. [Theming](shell-theming-plan.md) Phase 1 and
-   [localization](shell-localization-plan.md) Phase 1, so every later view
-   draws from tokens and a string catalog. Move the bar, lock screen, night
-   light panel and capture surfaces onto both.
-3. [System services](shell-system-services-plan.md) Phases 2 through 8.
+   Phase 4 for schema rules and offline mode.
+2. [Desktop foundations](../../frameworks/ui/nucleus-ui-desktop-foundations-plan.md)
+   Phase 1 for the shared keymap, then configuration and control Phase 5.
+3. [Theming](shell-theming-plan.md) Phase 1 and
+   [localization](shell-localization-plan.md) Phases 1 and 2. Move the bar,
+   lock screen, night light panel and capture surfaces onto tokens,
+   catalogs and locale-aware formatting.
+4. [System services](shell-system-services-plan.md) Phases 2 through 8.
 
 Gate: private fixture services prove reconnection, malformed peer handling,
 cancellation, authorization, and teardown for every adapter without a live
-desktop. No shell view holds a literal color or string. The same command
-has one effect from a bind, a control request and a view.
+desktop. No shell view holds a literal color or user-visible string.
+Each permitted command route produces one effect. Denied routes produce none.
 
 ## Phase 3 — Complete the daily-driver surfaces
 
 Build the surfaces a person uses every day, in this order.
 
 1. [Bar and widgets](shell-bar-and-widgets-plan.md) Phases 1 and 2.
-2. [Notifications and OSD](shell-notifications-and-osd-plan.md).
-3. Bar and widgets Phases 3 and 4, with
-   [control center](shell-control-center-plan.md) Phases 1 and 2, whose
-   modules are the widgets' panels.
-4. Control center Phase 3.
-5. [Launcher and clipboard](shell-launcher-and-clipboard-plan.md).
-6. [Lock, idle and session](shell-lock-idle-and-session-plan.md).
-7. [Wallpaper](shell-wallpaper-plan.md) Phases 1 through 4, then theming
+2. [Notifications and OSD](shell-notifications-and-osd-plan.md) Phases 1 through 3.
+3. [Wallpaper](shell-wallpaper-plan.md) Phases 1 through 4, then theming
    Phases 2 through 4, whose palettes derive from the wallpaper.
+4. [Lock, idle and session](shell-lock-idle-and-session-plan.md), including
+   the inhibitor policy, then notifications and OSD Phase 4.
+5. [Control center](shell-control-center-plan.md), whose modules serve as
+   the widgets' panels.
+6. [Launcher and clipboard](shell-launcher-and-clipboard-plan.md).
+7. Bar and widgets Phases 3 and 4.
 
 Gate: behavioral fixtures cover reconnect, output replacement,
 configuration replacement, malformed service data, widget actions, and idle
@@ -170,11 +175,13 @@ without duplicate surface ownership.
 1. [Window navigation](shell-window-navigation-plan.md) Phases 1 through 3.
 2. [Calendar and weather](shell-calendar-and-weather-plan.md).
 3. [Capture tools](shell-capture-tools-plan.md) Phase 1.
-4. Localization Phases 2 through 4.
+4. Localization Phases 3 and 4.
 
-Gate: every row of the [parity inventory](noctalia-parity-inventory.md)
-owned by a plan in Phases 2 through 4 is closed and deleted, or names the
-compositor work it waits for.
+Close each [inventory](noctalia-parity-inventory.md) row assigned to a
+workstream phase scheduled through this point. Retain the overview rows
+for their compositor prerequisite. Retain bar and widgets Phase 5, capture
+tools Phase 2, Settings, extensions and desktop widgets for either outcome
+of the NitroUI decision. None of these rows gates Phases 5 or 6.
 
 ## Phase 5 — Complete shell accessibility and security
 
@@ -226,7 +233,9 @@ Retain failure traces with sensitive fields removed. Qualify the optional
 [media surface](shell-media-surface-plan.md) separately after CEF is available.
 
 Gate: the installed runtime contains only the native shell path and every
-required shell capability works in the supported environment. A deliberately
-missing prerequisite produces the expected actionable startup failure.
+capability scheduled through Phase 4 works in the supported environment.
+Repeat the inventory and preserve the remaining rows with their owners.
+Remove a required dependency and verify that the startup failure identifies
+it and explains how to restore it.
 Publish the workflow results, move durable rules into [shell architecture](shell-architecture.md)
 and remove the completed plan from active execution.

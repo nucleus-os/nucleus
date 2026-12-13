@@ -1,17 +1,18 @@
 # Shell lock, idle and session plan
 
-Status: active. Start after Phase 2 of
-[system services](shell-system-services-plan.md) and Phase 3 of
-[surface hosting](shell-surface-hosting-plan.md).
+Status: active. Start after notifications Phase 3, wallpaper Phase 4 and
+theming Phase 4. Complete the inhibitor policy before
+the caffeine OSD, bar widget and control center toggle in the
+[shell order](../../README.md#desktop-shell-parity).
 
 ## Invariant
 
-The compositor enforces the lock; the shell asks for it and draws it. Once
-a lock is requested the desktop is covered on every output before anything
-else happens, including sleep. Lock acquisition, secure input,
-authentication and recovery run in trusted native Swift, whatever authors
-the rest of the shell. Credentials and PAM modules stay in the helper
-process. Nothing on the lock screen reveals desktop content.
+The compositor enforces the lock. The shell requests it and draws the
+trusted UI. Secure coverage survives loss of that UI, sleep and output
+replacement. Lock acquisition, secure input, authentication and recovery
+run in trusted native Swift. Keep credentials in the secure field only
+until transfer to the helper, scrub them on every exit and run PAM modules
+only in the helper. Nothing on the lock screen reveals desktop content.
 
 Idle policy belongs to the shell: it decides what happens after how long,
 and every inhibitor reaches that one decision. Power actions go through
@@ -23,21 +24,41 @@ The shell locks when `ext-idle-notify` reports `shell.idle_timeout_seconds`
 of inactivity, and at no other time. There is no lock command, no reaction
 to logind, and nothing after the lock: the displays stay on. The lock view
 is a password field and a status line with hardcoded colors.
-`PamAuthenticator` answers echo-on prompts with an empty string and drops
-informational messages. Comments in `ShellHost` and `ShellLockController`
-still say nothing locks on its own; correct them in Phase 1.
+`NucleusShellPamHelper` answers echo-on prompts with an empty string and
+drops informational messages. Correct the stale descriptions of automatic
+locking in `ShellHost` and `ShellLockController` in Phase 1.
 
 ## Phase 1 — Lock on demand and on system signals
 
-Add the `lock` shell command, bound by default. Lock on logind's `Lock`
-signal and unlock on `Unlock`. Hold a logind delay inhibitor and, on
-`PrepareForSleep`, release it only after a lock surface has presented on
-every output. Report the state with `SetLockedHint` and a watch event.
+Add the `lock` command for the view, default bind and same-user control
+client. Refuse a voluntary lock without an authenticator and explain why.
+Accept logind's `Lock` and `Unlock` only from its current bus owner for
+this session. Report confirmed transitions through `SetLockedHint` and a
+watch event. Keep unlock outside the public command table.
 
-Gate: fixtures lock by command, by signal and before a sleep cycle; the
-inhibitor is released only after every output presents; a display returning
-during sleep is covered before it shows a frame; a lock requested with no
-authenticator is refused with a stated reason.
+The session supervisor holds the [sleep delay inhibitor](https://systemd.io/INHIBITOR_LOCKS/)
+and observes `PrepareForSleep` independently of the UI. On preparation,
+arm the compositor's lock gate over the supervised channel immediately,
+even without an authenticator. Revoke desktop input and captures, retire
+pending unlocked flips and replace or disable every plane. The compositor
+acknowledges the lock generation only when every active output is blank,
+disabled or showing trusted lock content. Release the inhibitor on that
+acknowledgement. The shell can attach its lock surfaces afterward.
+
+Logind can proceed at its delay limit. On timeout, loss of the locker or
+missing authentication, keep the gate armed and start trusted native
+recovery. Never infer coverage from elapsed time. If coverage cannot be
+confirmed, report failure and keep outputs disabled or blank. On resume,
+hotplug or restart, establish protection before admitting the first frame
+or input. Reacquire the inhibitor for the next sleep cycle. Only the
+authorized replacement may take over an abandoned lock. Reject stale
+acknowledgements and unlock results.
+
+Exercise command and signal locks, a spoofed signal, a stalled shell, shell
+exit, a missing authenticator and expiry before a pending flip completes.
+Repeat with no connected outputs, a returning display and two sleep cycles.
+Check every plane, capture and input through resume, then authenticate with
+the replacement. Repeat the [physical session and capture cases](../compositor/compositor-hardware-qualification.md#procedure).
 
 ## Phase 2 — Lock screen content
 
@@ -46,8 +67,8 @@ Draw the lock screen from the palette and tokens of
 user's name and avatar, a Caps Lock warning, the keyboard layout with a
 switch, battery state, a count of waiting notifications without their
 content, and media transport for the active player. The background is the
-wallpaper, blurred and tinted from its own file. Offer suspend, restart and
-shut down, each behind the session menu's confirmation.
+wallpaper, blurred and tinted from its own file, or the configured fill
+color. Add suspend, restart and shut down with the confirmation in Phase 5.
 
 Surface PAM's informational and error messages, and present echo-on
 prompts as visible fields.
@@ -60,15 +81,26 @@ clipboard command does.
 
 ## Phase 3 — Additional authentication
 
-Verify a fingerprint through fprintd while the password field waits, and
-restart the scan after a failed match. Report PAM lockouts and delays as
-PAM states them. Allow a grace period after an idle lock during which any
-input unlocks without a credential; it never applies to a lock by command,
-by signal or before sleep.
+Use a separate helper process and PAM transaction for each concurrent
+method, as [pam_fprintd](https://manpages.debian.org/unstable/libpam-fprintd/pam_fprintd.8.en.html)
+requires. Keep the dedicated `nucleus` password service. Enable fingerprint
+only with a dedicated fingerprint PAM stack using `pam_fprintd` and the
+same account policy. Ship and qualify its service template with the
+distribution adapters. Both methods must pass authentication and the
+helper's `pam_acct_mgmt` policy. A sensor match alone cannot unlock.
+Observe PAM retry limits, delays and lockouts.
 
-Gate: fixtures unlock by fingerprint, by password while a scan is pending,
-and within the grace period; fprintd vanishing mid-scan leaves the password
-path working; a manual lock ignores the grace period.
+One native owner arbitrates results for each lock generation. Accept one
+success, cancel and reap competing helpers, scrub their state and ignore
+late replies. Invalidate all attempts on teardown or a new lock generation.
+Allow an opt-in grace period for local input after an idle lock only.
+Cancel it on manual lock, system lock or sleep, even if already locked.
+
+Exercise password and fingerprint success in either order, simultaneous
+completion, account denial after a match, lockout, device loss and a stale
+success after relock. Require one unlock at most, live password entry
+after fingerprint loss and no surviving helper. Check the idle grace
+period and every transition that cancels it.
 
 ## Phase 4 — Idle stages and inhibitors
 
@@ -78,13 +110,15 @@ displays as a warning, lock, turn the displays off, suspend, lock and
 suspend, or run a command. Activity during the fade cancels it.
 
 Turning displays off needs the compositor. Register
-`zwlr_output_power_management_v1` for the supervised shell connection, with
+`zwlr_output_power_manager_v1` for the supervised shell connection, with
 its wire tests; input turns the displays on.
 
 Count four kinds of inhibitor in one place: the compositor's idle-inhibit
 surfaces, `org.freedesktop.ScreenSaver` inhibits on a name the shell owns,
 the Inhibit portal backend, and logind idle blocks. Add a `caffeine`
 command that holds a manual inhibitor, optionally for a stated time.
+Publish its accepted state and expiry for the OSD, bar and control center.
+An idle inhibitor cannot suppress an explicit lock or sleep protection.
 
 Gate: virtual-time fixtures run each behavior in order, awake and locked;
 an inhibitor of each kind holds every behavior and its removal resumes the
@@ -97,15 +131,18 @@ hibernate where logind allows it, restart, restart to firmware setup, shut
 down, and configured commands. An action starts a countdown that a second
 activation skips and Escape cancels. Log out ends the Nucleus session
 through the session's control request. When an inhibitor blocks an action,
-name the application holding it.
+name the application holding it. Reuse the confirmation on the trusted lock
+surface for suspend, restart and shut down. Keep the ordinary menu and
+custom commands inaccessible while locked.
 
 Register a polkit authentication agent for the session. The prompt is a
 trusted modal panel naming the action and its requester. The conversation
 runs in polkit's own helper, so the shell process never holds the
 credential beyond the secure field's lifetime.
 
-Gate: each action reaches logind once; a blocked shutdown names its
-inhibitor; a polkit request authenticates, fails and cancels correctly, and
-a request arriving while locked waits for unlock. Repeat the lock and
-recovery workflow of native shell completion Phase 6. Record the rules in
-[shell architecture](shell-architecture.md).
+Verify that each confirmed action reaches its owner once, including the
+three permitted lock-screen actions. A blocked shutdown names its inhibitor.
+Exercise authentication, failure and cancellation for polkit, including
+a request waiting for unlock. Run the lock and recovery workflow defined
+in native shell completion Phase 6 with the installed surfaces. Record the
+rules in [shell architecture](shell-architecture.md).

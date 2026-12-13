@@ -1,15 +1,16 @@
 # Shell configuration and control plan
 
-Status: active. Phase 1 precedes Phase 5 of
-[screen capture](../screen-recording-plan.md), whose shortcuts are shell
-commands.
+Status: active. Phase 1 precedes the night light panel. Phases 2 and 3
+precede [screen capture](../screen-recording-plan.md) Phases 4 and 5
+respectively. Finish Phases 4 and 5 in [native shell completion](native-shell-completion-plan.md)
+Phase 2.
 
 ## Invariant
 
-Every shell capability is one typed command, reachable three ways: a view
-action, a bind the compositor accepted, and a `nucleus msg` request. The
-three share one command table and one validation path. The shell never
-matches raw keys.
+One typed command table serves view actions, compositor-accepted binds and
+`nucleus msg` requests. Each entry declares its allowed callers, arguments,
+lock policy and public events. The receiving owner checks authority before
+acting. Only the compositor matches global shortcuts.
 
 What a person states about the shell lives in the one
 [configuration document](../compositor/compositor-configuration-system.md)
@@ -24,53 +25,90 @@ the document.
 The shell projection carries the displayed binds, the cursor theme and the
 idle timeout. The shell-owned bind actions are `launch` and the hotkey
 sheet. Every control request is routed to the session or the compositor.
-The configuration service has no mutation API and watches a file, not its
-directory. The wallpaper path is a member of `SessionConfiguration`.
+The service already validates and atomically replaces the whole document
+and watches its parent directory. The supervisor gives the shell a duplicate
+of its elevated descriptor and closes the peer. The control service checks
+that descriptor by identity for replacement. The wallpaper path is a member
+of `SessionConfiguration`.
 
-## Phase 1 — Command table and control route
+## Phase 1 — Edit configuration keys
 
-Define `ShellCommand`: present, dismiss or toggle a panel by identifier with
-an optional context; lock; and the commands each later plan adds with its
-feature. A bind action owned by the shell carries a `ShellCommand`. The
-compositor matches keys, accepts the action and forwards it over the policy
-channel, as it does today.
+Extend the configuration owner with set and clear operations on schema
+paths. Apply each edit to the latest user document, preserving unrelated
+keys and omitted defaults. Clearing a key restores its inherited value.
+Validate the complete candidate and reuse the existing atomic replacement,
+directory watch and publication path. Preserve the file's permissions and
+create a new file private to the user. Report invalid source or a rejected
+edit without changing the file or generation.
 
-Add a `shell` request group to the control protocol. The session routes it
-to the running shell over the shell's control capability and returns a typed
-reply. With no shell running, or a replacement shell that does not serve the
-group, the reply says the request is unsupported. `nucleus msg watch` gains
-shell events: a panel opened or closed, and each later plan's state.
+Require the existing elevated capability for direct writes. The night
+light panel commits the warmth and schedule through this path. Phase 3
+adds requests from ordinary clients.
 
-Delete the bespoke hotkey-sheet actions and express them as panel commands.
+Gate on two concurrent edits retaining both changes, one generation per
+effective change, a rename save racing an edit, unchanged permissions and
+rejection of a missing or unrelated descriptor. Interrupt writes before
+and after rename and observe only complete documents.
 
-Gate: a fixture issues the same command by bind, by control request and by
-view action and observes one effect and one watch event each; an unknown
-command and an oversized argument are rejected at receipt; a request during
-a shell restart gets the unsupported reply and never blocks the session.
+## Phase 2 — Shell state
 
-## Phase 2 — Configuration mutation and shell state
+After [system services](shell-system-services-plan.md) Phase 1, add the
+shell state store under the session's XDG state root. Give it one owner,
+typed records, atomic writes, a size bound per record and a reset confined
+to an undecodable record. Seal private records with a key in the Secret
+Service. While the key is unavailable, keep changes in memory. On unlock,
+merge them with the existing record before writing. Honor deletions made
+while locked.
 
-Give the configuration service a mutation API: set or clear a value at a key
-path, validate the candidate generation, write the document atomically with
-its permissions, and publish. A rejected mutation leaves the file and the
-active generation untouched and returns the diagnostic. Watch the directory
-so an editor's rename-and-replace save reloads. `nucleus msg config set` and
-`config clear` are its first clients.
+The first consumer is portal restore state in screen capture Phase 4.
+Notification and clipboard history use the same store.
 
-Add the shell state store under the session's XDG state root: one owner,
-typed records, atomic writes, a size bound per record and a reset when a
-record cannot be decoded. A record may be sealed with a key held in the
-Secret Service; while the key is unavailable the record lives in memory and
-is written when the keyring unlocks. Notification and clipboard history are
-its sealed consumers.
+Gate on restart, a corrupted record beside a valid one, and keyring lock
+and unlock across pending changes. Verify that sealed content is unreadable
+on disk without its key and that a missing key never resets a record.
 
-Gate: concurrent mutations from two clients produce one valid generation
-each, in order; a mutation racing an editor save loses or wins whole; a
-killed write leaves the previous document; a corrupted state record resets
-that record alone; a sealed record is unreadable on disk and survives a
-keyring lock and unlock.
+## Phase 3 — Command table and control route
 
-## Phase 3 — Shell schema
+After [surface hosting](shell-surface-hosting-plan.md) Phase 3, define
+`ShellCommand` to present, dismiss or toggle a panel by identifier with an
+optional context. Add each further command with its consumer. A bind action
+owned by the shell carries a `ShellCommand`. The compositor matches keys,
+accepts the action and forwards it over the existing policy channel.
+
+Add a `shell` request group. The supervisor creates a dedicated bidirectional
+channel on each shell start. The session routes requests and typed replies
+by channel generation and request ID. Bound pending requests, bytes and
+response time. Cancel pending work on client disconnect or timeout.
+Replacing the shell ends old requests and watches with `ownerRestarted`.
+Discard late replies and never replay commands. A missing shell or one
+that does not serve the group returns unsupported. Apply the existing
+`watchOverflow` policy to slow readers.
+
+While unlocked, allow same-user clients to open, close and toggle the
+battery panel, night light panel and hotkey sheet and watch their open
+and close events. Replace the bespoke hotkey-sheet actions with panel
+commands. Each feature explicitly adds its public commands and events.
+Deny everything else by default. Keep authentication, approval, capture
+grants, credential input and synthetic input outside this table.
+
+Let `nucleus msg config set`, `config clear` and the
+[settings application](shell-settings-application-plan.md) propose a key
+edit. The session validates it and asks the trusted native shell to show
+the exact change. Bind approval to the requesting connection, operation,
+key, value and configuration generation. The shell returns the proposal
+ID through its private channel with the elevated descriptor. Verify the
+descriptor and consume the approval once before committing the stored
+edit. Reject stale proposals, cancellation, lock and loss of the approving
+shell. Clients never receive the elevated descriptor.
+
+Gate on one effect and one event per permitted invocation from each
+route. Open the same panel by bind and control request without a pointer
+press. Reject unknown, oversized and unauthorized requests. Stall a reader,
+disconnect a caller and replace the shell with a pending edit. Verify
+bounded session progress, single completion, no stale write and no reuse
+of an approval by another caller.
+
+## Phase 4 — Shell schema and offline mode
 
 Grow `shell` with one section per consumer, each landing with the plan that
 consumes it: bars and named widgets, panels, notifications, OSD, launcher,
@@ -83,24 +121,36 @@ The rules are common:
 - Named instances let one widget type appear more than once.
 - The shell applies a publication as one value. A section the shell cannot
   apply is a diagnostic, never a partial state.
-- Move the wallpaper selection from `SessionConfiguration` into `shell`.
+- Move the wallpaper selection from `SessionConfiguration` into `shell`
+  with [wallpaper](shell-wallpaper-plan.md) Phase 1.
+
+Add `shell.offline_mode`. When enabled, cancel outstanding shell network
+fetches and block new ones, including retries, remote artwork, weather,
+calendar sync, extension requests and catalog updates. Enforce it at each
+network owner, including helper processes. Keep local data and network
+device controls available. Resuming respects each feature's consent.
 
 Show configuration diagnostics in the shell as a notice naming the file,
 line and key, and keep the stderr log for headless sessions.
 
-Gate: replacing the configuration while panels are open keeps retained
-widget identity and restores exactly one subscription per service; an
-override applies on hotplug of the matching display; an invalid section
-keeps the last valid generation and shows its diagnostic.
+Exercise a fixture section with named instances and per-output overrides.
+Reload with a panel open and hotplug the matching display. Verify stable
+identity, one subscription per service and the correct override. An invalid
+section keeps the last valid generation and shows its diagnostic. Repeat
+with real widgets in [bar and widgets](shell-bar-and-widgets-plan.md) Phase 1.
+Switch offline during a fixture request and verify cancellation, no retries
+after restart and no request for a disabled feature when returning online.
+Repeat with each network consumer as it lands.
 
-## Phase 4 — Automation and in-shell keys
+## Phase 5 — Automation and in-shell keys
 
-Publish shell events on `nucleus msg watch`: wallpaper and palette changes,
-appearance mode, lock and unlock, battery state, network and Bluetooth
-radios, power profile and session ending. A `hooks` section names commands
-per event. The session's launch path runs them in session units with the
-event's values in the environment, at a bounded concurrency. Hooks before
-logout, reboot and shutdown complete or time out before the action.
+Publish shell events on `nucleus msg watch` as each producer lands. Cover
+wallpaper and palette changes, appearance mode, lock and unlock, battery
+state, network and Bluetooth radios, power profile and session ending.
+A `hooks` section names commands per event. The session's launch path runs
+them in session units with the event's values in the environment. Limit
+concurrency. Hooks before logout, reboot and shutdown complete or time
+out before the action.
 
 Bind the shell's navigation commands (confirm, cancel, next, previous,
 category, copy, delete) through the keymap of
@@ -108,7 +158,8 @@ category, copy, delete) through the keymap of
 Phase 1, configurable under `shell`. Offer readline editing in every text
 field as one preference.
 
-Gate: each event runs its hook once with the documented environment; a
-hanging hook cannot delay lock or shutdown beyond its bound; a rebound
-navigation chord works in every panel, and super-modified chords are
-refused because the compositor owns them.
+Gate on a fixture event running its hook once with the documented
+environment, a hanging hook respecting the shutdown bound and lock
+proceeding immediately. Verify a rebound navigation chord in every panel
+and reject super-modified chords reserved for the compositor. Repeat the
+hook cases with each real producer when it lands.

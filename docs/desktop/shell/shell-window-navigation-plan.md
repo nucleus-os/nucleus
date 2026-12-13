@@ -1,8 +1,9 @@
 # Shell window navigation plan
 
-Status: active. Start after Phase 2 of
-[bar and widgets](shell-bar-and-widgets-plan.md), whose application and
-window model the dock shares.
+Status: active. Start in [native shell completion](native-shell-completion-plan.md)
+Phase 4. The dock shares the application and window model from
+[bar and widgets](shell-bar-and-widgets-plan.md) Phase 2. Phase 4 of this
+plan waits for the compositor's windows overview.
 
 ## Invariant
 
@@ -54,9 +55,10 @@ on release focuses the selection. A quick tap selects the previous window.
 The shell presents the switcher as an interactive overlay: a thumbnail,
 icon and title per candidate, the selection, and minimized windows marked.
 A click or a close button sends the compositor a selection or a close
-request. Thumbnails are small copies through `ext-image-copy-capture`'s
-toplevel source and `ext-foreign-toplevel-list`, registered for this
-consumer; a window that cannot be copied shows its icon.
+request. Reuse the toplevel source and shared window identifiers from
+[screen capture](../screen-recording-plan.md#phase-2--complete-modern-wayland-capture-adapters)
+Phase 2 for small thumbnail copies. A window that cannot be copied shows
+its icon.
 
 Gate: a session fixture holds the modifier, cycles forward and back, and
 releases onto the selected window; a tap returns to the previous window;

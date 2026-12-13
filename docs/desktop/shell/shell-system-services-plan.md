@@ -31,7 +31,9 @@ and ordered by which consumer needs them first.
 ## Current state
 
 `NucleusLinuxDBus` calls methods, reads single properties and subscribes to
-signals. It exports objects only for AT-SPI and cannot own a name.
+signals. The session's `AccessibilityBus` already requests `org.a11y.Bus`
+and registers an object handler through `SDBusConnection`. The shell lacks
+a reusable API for managing name ownership and exporting services.
 `UPowerService` reads the display device. No adapter exists for PipeWire,
 NetworkManager, BlueZ, MPRIS, the tray, logind or the Secret Service.
 
@@ -40,8 +42,10 @@ NetworkManager, BlueZ, MPRIS, the tray, logind or the Secret Service.
 Extend `NucleusLinuxDBus` with name ownership (request, queue, loss and
 release), typed object export with properties, signals and introspection,
 `ObjectManager` and `Properties` caches, name-owner tracking, variants,
-dictionaries and arrays, and file descriptor passing. Add a fixture harness
-that starts a private `dbus-daemon` and scripted peers.
+dictionaries and arrays, and file descriptor passing. Move the accessibility
+bus onto the shared ownership API while preserving its refusal to queue for
+an occupied name. Add a fixture harness that starts a private `dbus-daemon`
+and scripted peers.
 
 Add the Secret Service client: find, create and delete items by schema,
 observe collection lock state, and request an unlock prompt. The NetworkManager
@@ -60,8 +64,10 @@ delivers; teardown releases every match rule and name.
   backlight.
 - **Power profiles.** The profile list, the active profile, holds and the
   degraded reason from power-profiles-daemon.
-- **logind.** The session's `Lock` and `Unlock` signals, `PrepareForSleep`,
-  delay and block inhibitors, `SetLockedHint`, `SetBrightness`, and the
+- **logind.** Give the supervisor the session's `Lock` and `Unlock` signals,
+  `PrepareForSleep`, the sleep delay inhibitor and its deadline, and
+  `SetLockedHint` for [lock recovery](shell-lock-idle-and-session-plan.md).
+  Project block inhibitors, `SetBrightness`, and the
   `Can…` queries and calls for suspend, hibernate, reboot, firmware reboot
   and power off. No subprocess runs a power command.
 - **Accounts.** The user's real name and avatar from AccountsService, and
@@ -125,7 +131,9 @@ adapter while connecting and restart `bluetoothd`.
 
 - **MPRIS.** Players discovered by name, the active player, metadata and
   art decoded off the main actor, position, and play, pause, stop, next,
-  previous, seek, volume, shuffle and repeat.
+  previous, seek, volume, shuffle and repeat. Apply
+  [offline mode](shell-configuration-and-control-plan.md#phase-4--shell-schema-and-offline-mode)
+  to remote artwork while retaining local and cached art.
 - **StatusNotifierItem.** Own `org.kde.StatusNotifierWatcher` when no
   watcher exists, register as a host, and track each item's identity,
   status, icon name or pixmap, attention and overlay icons and tooltip.

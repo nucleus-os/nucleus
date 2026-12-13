@@ -1,6 +1,7 @@
 # NucleusUI desktop foundations plan
 
-Status: active. Phase 1 precedes Phase 7 of the
+Status: active. Phase 1 lands in the [shell order](../../README.md#desktop-shell-parity)
+before shell configuration and control Phase 5. It also precedes Phase 7 of the
 [macOS Metal app host plan](../../platforms/macos/macos-metal-app-host-plan.md), whose menus present
 its commands. Phase 2 follows Phase 2 of the
 [Linux application host plan](../../platforms/linux/linux-app-host-plan.md), whose touch and

@@ -14,8 +14,7 @@ capability is one the user granted. A stalled or crashed extension cannot
 delay input, unlock or shutdown.
 
 Noctalia runs plugins as trusted Luau inside the shell with no permission
-model. Nucleus matches what its plugins can contribute and not how they are
-trusted.
+model. Nucleus confines each extension independently.
 
 An extension contributes entries of fixed kinds: a bar widget, a panel, a
 control center toggle, a launcher provider, a desktop widget, a layer
@@ -25,15 +24,24 @@ Swift-owned container of [surface hosting](shell-surface-hosting-plan.md).
 ## Phase 1 — Choose the runtime and isolation
 
 Decide the runtime from the NitroUI result. If the shell adopts NitroUI,
-an extension is a reviewed React bundle in its own runtime, apart from the
-shell's. If the shell stays Swift, compare an out-of-process declarative
+an extension is a reviewed React bundle in its own process and runtime.
+If the shell stays Swift, compare an out-of-process declarative
 tree against a small embedded interpreter in a helper process. Measure
 start time, memory per extension, an update's latency to the screen and the
 cost of a stall, and record the choice with its evidence.
 
-Gate: a prototype of the chosen runtime hosts one bar widget and one panel,
-survives being stalled and killed, and holds no file descriptor, bus
-connection or Wayland object of the shell.
+Start each process under OS-enforced confinement before loading extension
+code. Give it read-only runtime and bundle inputs and one bounded channel
+to a trusted broker. The broker binds the channel to the extension, its
+current generation and grants. Limit process creation, filesystem access,
+descriptors, memory and queued work. Refuse startup if confinement fails.
+
+Host a fixture widget and panel. Stall and kill the process while input,
+lock and shutdown continue. Check inherited descriptors and attempt fresh
+connections to Wayland, the session control socket, D-Bus and PipeWire.
+Verify that the extension cannot independently open these endpoints, use
+the network, read desktop state or start a child. Repeat with a second
+extension holding different grants.
 
 ## Phase 2 — Host, manifest and lifecycle
 
@@ -44,9 +52,14 @@ reload and remove; and per-extension settings and state. Settings appear in
 the [settings application](shell-settings-application-plan.md) from the
 schema.
 
-Gate: an extension asking for an ungranted capability is refused that
-call alone; disabling removes every entry and subscription; a manifest for
-a newer interface level is rejected with a stated reason.
+Check grants at the broker on every operation and before delivering
+results. Revocation, disable, replacement and exit cancel outstanding
+work and retire subscriptions. Reject stale replies and never carry a
+grant to a different extension.
+
+Test an ungranted operation beside a permitted one, revocation during a
+request and replacement with a new generation. Verify no stale effects
+or deliveries, full teardown and rejection of unsupported interface levels.
 
 ## Phase 3 — Contribution points and interface
 
@@ -58,8 +71,17 @@ launching a process through the session. Provide a declarative view set
 that maps onto NucleusUI: layout, text, glyph, image, button, toggle,
 slider, select, input, progress, graph, and drag and drop.
 
-Gate: a reference extension of each kind passes the service-loss, output
-change and accessibility cases of the shell's own surfaces.
+Grant individual operations. A panel grant confers no authority to
+approve an edit or act on a trusted surface. Limit launch requests to
+explicitly granted applications and validated arguments. Keep arbitrary
+commands, inherited capabilities and unrestricted desktop connections
+outside the interface. Apply [offline mode](shell-configuration-and-control-plan.md#phase-4--shell-schema-and-offline-mode)
+at the broker and the catalog client.
+
+Exercise every contribution kind through service loss, output change
+and accessibility traversal. Test denied command and launch requests,
+including indirect requests from contributed views. Verify an offline
+extension cannot fetch through a granted network operation.
 
 ## Phase 4 — Distribution
 
@@ -68,6 +90,7 @@ browser in the settings application. Video wallpaper, EasyEffects profiles
 and other features the [inventory](noctalia-parity-inventory.md#deliberate-differences)
 leaves to extensions are published this way.
 
-Gate: an update with a bad signature is refused and the installed version
-keeps running; removing a source removes nothing the user enabled without
-asking.
+Reject a bad signature while keeping the installed version running.
+Require new grants before enabling added capabilities. Verify offline
+mode stops catalog and update requests and removing a source preserves
+enabled extensions.

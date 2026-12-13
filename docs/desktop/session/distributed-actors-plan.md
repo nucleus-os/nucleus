@@ -145,14 +145,18 @@ complete.
   service calls each publication on the subscriber, and the call returns
   when the subscriber has applied the generation: the return is the
   acknowledgement, and a thrown error is the rejection. On the control
-  service's connection, the root actor also takes validate, replace, and
-  export as calls that return their results. A restarted configuration
-  service publishes a fresh epoch over new connections, as today.
+  service's connection, the root actor also takes validate, replace, set,
+  clear and export as calls that return their results. A restarted
+  configuration service publishes a fresh epoch over new connections, as today.
 - **Compositor control.** The compositor's root actor on the supervisor's
   connection takes the compositor's `ControlRequest`s as calls that return
   their `ControlResponse`s, a capture's pixels riding as a descriptor. Its
   readiness, applied configuration generation, and watched events are calls
   on the supervisor's actor.
+- **Shell control.** Move the [private command channel](../shell/shell-configuration-and-control-plan.md#phase-3--command-table-and-control-route)
+  with the other session connections. Scope the actor to one shell generation.
+  Test cancellation, watch overflow and shell replacement during an edit.
+  A new connection must never inherit an old approval.
 
 `SessionProtocolVersion`, `ConfigurationSubscriptionEnvelope`,
 `ConfigurationSubscriptionCodec`, `CompositorControlInbound` and
@@ -176,8 +180,9 @@ socket, which still accepts only the user's own user ID. `ControlRequest`,
 `ControlRouting` are deleted. A call that needs elevation takes the elevated
 capability as a descriptor argument, and the service compares it with its own
 as it does today; the shell makes those calls with the capability the
-supervisor gave it. The command's arguments, output, and exit codes, which
-scripts depend on, do not change. An installed client from a
+supervisor gave it. Ordinary clients may propose key edits. Only the shell
+can approve them on its private connection. Preserve the command arguments,
+output and exit codes that scripts depend on. An installed client from a
 newer build than the running session keeps working for every call whose
 signature is unchanged; a call whose target the session lacks reports that
 the running session is from another build and must be restarted.

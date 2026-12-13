@@ -8,12 +8,12 @@ written once, in the model that decision selects.
 ## Invariant
 
 Settings is an ordinary application. It reads the configuration and its
-diagnostics and changes it only through the mutation API of
-[configuration and control](shell-configuration-and-control-plan.md)
-Phase 2. It has no private write path and holds no authority the control
-protocol does not grant. Every setting it edits is also editable in the
-file and with `nucleus msg config`, and a setting changed there appears in
-the window at once. Closing or crashing it changes nothing.
+diagnostics and proposes edits through the same
+[control route](shell-configuration-and-control-plan.md#phase-3--command-table-and-control-route)
+as `nucleus msg config`. Only the configuration owner commits an approved
+change. Settings never holds the elevated descriptor. Show pending edits
+until the new generation arrives. Closing or crashing cancels outstanding
+proposals. An external edit appears in the window at once.
 
 Until this plan runs, the configuration file, `nucleus msg` and the control
 center are the way to change the shell.
@@ -26,16 +26,18 @@ schema, search over setting names and keys, a filter for values that differ
 from their defaults, and reset for a value and a page. Add the pickers the
 pages share: file and folder, color, glyph and font.
 
-Gate: every schema key appears on exactly one page; search finds a key by
-name and by path; an external edit updates the open page; an invalid value
-shows the service's diagnostic and writes nothing.
+Verify that each schema key appears once, search finds it by name and
+path and an external edit updates the open page. Test an approved edit,
+denial, invalid value, external change during approval and client exit.
+Only the approved current proposal writes a generation.
 
 ## Phase 2 — Shell pages
 
 Add a page for each `shell` section: appearance, wallpaper, bars, dock,
 panels, launcher, control center, notifications, OSD, lock, idle and
-session, clipboard, templates, location and services. Add previews where a
-value is visual.
+session, clipboard, templates, location and services. Expose offline mode
+and separate clipboard history and live selection preferences. Add the
+Settings button to the bar with this phase. Add previews for visual values.
 
 Gate: each page round-trips every value it shows; a preview matches the
 applied result.

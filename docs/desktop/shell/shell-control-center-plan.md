@@ -1,8 +1,9 @@
 # Shell control center plan
 
-Status: active. Phases 1 and 2 land with Phase 3 of
-[bar and widgets](shell-bar-and-widgets-plan.md), whose widgets open these
-modules as their panels.
+Status: active. Start after [lock, idle and session](shell-lock-idle-and-session-plan.md)
+and [notifications and OSD](shell-notifications-and-osd-plan.md). Complete
+Phases 1 through 3 before [bar and widgets](shell-bar-and-widgets-plan.md)
+Phase 3.
 
 ## Invariant
 
@@ -34,9 +35,10 @@ Each toggles on activation and opens its detail on the secondary action.
 Add the user card: avatar and name from AccountsService, uptime, and the
 session menu button.
 
-Gate: fixtures toggle each control with its service healthy, slow and
-absent; open the center to each module by command; and traverse it by
-keyboard and through the accessibility tree.
+Toggle each control with its service healthy, slow and absent. Verify
+caffeine acquires and releases the manual inhibitor and reflects expiry.
+Open each available module by command and traverse it by keyboard and
+through the accessibility tree.
 
 ## Phase 2 — Hardware modules
 
@@ -67,14 +69,15 @@ list stays correct across a service restart.
 - **Notifications.** History from
   [notifications](shell-notifications-and-osd-plan.md) Phase 3, grouped by
   application, with filters, actions, reply, dismissal and clear.
-- **Calendar.** A month grid with week numbers and navigation. Events
-  arrive with [calendar and weather](shell-calendar-and-weather-plan.md).
-- **Weather.** Current conditions and forecast, from the same plan.
+- **Calendar.** A month grid with week numbers and navigation. Open it
+  from the clock. Events arrive with
+  [calendar and weather](shell-calendar-and-weather-plan.md) Phase 4.
 - **System.** Host, kernel, processor and graphics names, uptime, load,
   memory, and graphs of processor, graphics and network use.
 - **Screen time.** Use per application today and over recent days.
 
-Gate: each module shows its unavailable state when its projection has none,
-makes no wakeups while the center is closed, and passes keyboard and
-accessibility traversal at fractional scale. Record the module rule in
+Test each module with an unavailable service and verify that it stops
+requesting updates when the center closes. Check keyboard and accessibility
+traversal at fractional scale. Repeat these checks when calendar and
+weather Phase 2 adds the weather module. Record the module rule in
 [shell architecture](shell-architecture.md).

@@ -19,6 +19,14 @@ The service loads built-in defaults, applies the optional user document, validat
 
 Subscribers request their role-specific projection. They apply a publication as one value and acknowledge the generation through the session control contract. Filesystem access, syntax handling, migration, and write coordination remain outside subscriber processes.
 
+The session checks the elevated descriptor before forwarding a whole-document
+replacement to the service. `ActiveConfigurationFile` validates the source,
+flushes a private temporary file, renames it into place and flushes the
+directory. The service publishes the resolved value once. `LinuxFileWatcher`
+watches the parent directory and filters by filename, so both in-place edits
+and editor saves by rename trigger reload. A duplicate reload leaves the
+generation unchanged.
+
 Unknown keys produce warnings because silently accepting a typo is unsafe. Invalid types, invalid values, and malformed JSON reject the candidate generation. Array fields whose semantics are replacement remain whole-value replacements.
 
 ## Evolution
@@ -35,7 +43,7 @@ Configuration changes land in this order:
 
 ## Remaining work
 
-1. Add atomic on-disk writes and preserve permissions when the service gains mutation APIs.
-2. Add directory-level file watching so editor rename-and-replace saves trigger reloads.
-3. Add explicit migrations when the first persisted shape change is required.
-4. Surface structured diagnostics in the shell while retaining stderr logging for headless sessions.
+1. Add authorized key edits and preserve existing file permissions in
+   [shell configuration and control](../shell/shell-configuration-and-control-plan.md).
+2. Add explicit migrations when the first persisted shape change is required.
+3. Surface structured diagnostics in the shell while retaining stderr logging for headless sessions.

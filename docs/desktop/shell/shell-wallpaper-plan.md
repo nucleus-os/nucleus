@@ -1,7 +1,8 @@
 # Shell wallpaper plan
 
-Status: active. Start after Phase 3 of
-[configuration and control](shell-configuration-and-control-plan.md).
+Status: active. Start after notifications Phase 3 in the
+[shell order](../../README.md#desktop-shell-parity). Phase 5 waits for
+the compositor's windows overview.
 
 ## Invariant
 
@@ -28,7 +29,9 @@ owner. Decode every format the [image loader](../../frameworks/ui/image-file-loa
 supports and downscale to the output.
 
 A missing or unreadable image shows the fill color and a diagnostic. Shell
-readiness accepts a solid color.
+readiness accepts a presented solid color. Keep the independent
+[bar requirements](shell-bar-and-widgets-plan.md#phase-1--bars-from-configuration)
+and update the session contract with the new wallpaper rule.
 
 Gate: fixtures set a wallpaper per output, change it without a restart,
 apply each fill mode at mixed scales, and name an unreadable file; the
@@ -37,16 +40,16 @@ wallpaper on its first frame.
 
 ## Phase 2 — Transitions
 
-Add one transition primitive: two resident images and a progress value
-drive a mask shader. Ship a cross-fade and a set of masked transitions
-(wipe, disc, stripes, zoom, tiles, swirl, pixelate and dissolve), a
-duration, an edge softness, and a choice of one transition, a random one
-from a pool, or none. Outputs transition together or independently.
-Reduced motion cross-fades briefly.
+Drive the transition shader with two resident images and one progress
+value. Provide twelve effects including cross-fade, wipe, disc, stripes,
+zoom, honeycomb, vortex, pixelation, diamond, golden spiral, melt and CRT.
+Configure duration and edge softness. Select one effect, choose randomly
+from a pool or disable transitions. Outputs transition together or
+independently. Reduced motion cross-fades briefly.
 
-Gate: a transition presents every frame at the output's refresh with no
-frame from before both images are resident; interrupting one starts the
-next from what is shown; frame demand ends with the transition.
+Run all twelve effects against reference images at the start, midpoint
+and end. Verify refresh-rate presentation after both images become
+resident, continuity on interruption and no frame demand after completion.
 
 ## Phase 3 — Collections and rotation
 

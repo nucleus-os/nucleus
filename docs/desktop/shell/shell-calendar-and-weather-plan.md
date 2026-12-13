@@ -1,7 +1,8 @@
 # Shell calendar and weather plan
 
-Status: active. Start after Phase 3 of
-[control center](shell-control-center-plan.md).
+Status: active. Start in [native shell completion](native-shell-completion-plan.md)
+Phase 4. Extend the month grid from [control center](shell-control-center-plan.md)
+Phase 3.
 
 ## Invariant
 
@@ -12,6 +13,11 @@ Network clients, credentials and parsers of remote data run in a service
 process apart from the shell. The shell receives typed snapshots and never
 holds an account password.
 
+Apply [offline mode](shell-configuration-and-control-plan.md#phase-4--shell-schema-and-offline-mode)
+in the information service before starting any request. Cancel active
+fetches and suspend refresh and retry timers while offline. Keep local
+calendars and cached results available with their age.
+
 ## Current state
 
 The clock shows the time. No location service, weather or calendar exists.
@@ -20,10 +26,10 @@ night light.
 
 ## Phase 1 — Location and time
 
-Reuse the location projection of native shell completion Phase 1 and add a
-stated place by name with coordinates. Publish the day's sunrise and sunset
-from the same solar equations to the appearance schedule and to widgets.
-Add named time zones for clocks and the locale's first weekday.
+Reuse the location and solar schedule from native shell completion Phase 1.
+Add a named place with coordinates and show its sunrise and sunset. Reuse
+the time zones from [bar and widgets](shell-bar-and-widgets-plan.md) Phase 2
+and the first weekday from [localization](shell-localization-plan.md) Phase 2.
 
 Gate: sunrise and sunset agree with the compositor's night light schedule
 at the same position; revoking precise location returns every consumer to
@@ -38,12 +44,13 @@ about ten kilometers, is sent to the provider. Fetch current conditions and
 hourly and daily forecasts in the configured units, cache them, and refresh
 on a coarse interval and when a consumer becomes visible.
 
-Publish the snapshot to the weather widget and the control center module.
+Add the control center weather module over this snapshot. The weather
+widget uses it in [bar and widgets](shell-bar-and-widgets-plan.md) Phase 5.
 
 Gate: fixtures serve valid, malformed, slow and failing responses; the
 snapshot keeps the last good value with its age; no request is made while
-weather is off or with no position; the service's loss leaves the shell
-responsive.
+weather is off, offline or without a position. Repeat control center
+traversal and service loss with the module open.
 
 ## Phase 3 — Calendar accounts
 
@@ -60,7 +67,9 @@ not part of this phase.
 Gate: fixture servers cover discovery, authentication failure, a changed
 event, a deleted calendar, malformed and oversized data, and recurrence
 across a daylight saving change; the cache is unreadable without its key;
-a removed account deletes its credentials and cache.
+a removed account deletes its credentials and cache. Switch offline during
+sync and restart the service. Require no remote attempts until online and
+continued updates from the local directory.
 
 ## Phase 4 — Calendar surfaces
 

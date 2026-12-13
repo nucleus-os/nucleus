@@ -1,8 +1,8 @@
 # Shell localization plan
 
-Status: active. Phase 1 starts after Phase 3 of
-[configuration and control](shell-configuration-and-control-plan.md) and
-precedes the surface plans, so new views are born localizable.
+Status: active. Complete Phases 1 and 2 in [native shell completion](native-shell-completion-plan.md)
+Phase 2, before the clock and launcher index. Resume at Phase 3 in
+native shell completion Phase 4.
 
 ## Invariant
 

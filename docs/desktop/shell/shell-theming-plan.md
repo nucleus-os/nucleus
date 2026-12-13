@@ -1,8 +1,7 @@
 # Shell theming plan
 
-Status: active. Phase 1 starts after Phase 3 of
-[configuration and control](shell-configuration-and-control-plan.md) and
-precedes the surface plans, so new views are born on tokens.
+Status: active. Phase 1 follows [configuration and control](shell-configuration-and-control-plan.md)
+Phase 5. Resume at Phase 2 after wallpaper Phase 4.
 
 ## Invariant
 

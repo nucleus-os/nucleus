@@ -42,6 +42,10 @@ from native shell qualification. Add Hermes pauses and React commits to
 the same timeline. Keep cold pipeline preparation, GPU contention and
 Wayland buffer waits distinguishable from runtime stalls.
 
+Freeze the features qualified in native shell completion Phase 6. Compare
+the candidate against that same set. Keep the [inventory](noctalia-parity-inventory.md)
+rows awaiting this decision or a compositor overview outside the comparison.
+
 Reproduce the native shell's daily workflows with the intended release
 toolchain. Save the revision, workload, data set, loaded libraries, hardware,
 display configuration and power policy. Capture cold start to first

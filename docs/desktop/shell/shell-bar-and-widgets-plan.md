@@ -1,8 +1,7 @@
 # Shell bar and widgets plan
 
-Status: active. Start after Phase 1 of
-[surface hosting](shell-surface-hosting-plan.md) and Phase 3 of
-[configuration and control](shell-configuration-and-control-plan.md).
+Status: active. Start after [native shell completion](native-shell-completion-plan.md)
+Phase 2. Resume at Phase 3 after the control center, launcher and clipboard.
 Phase 5 follows the [NitroUI decision](nitroui-shell-plan.md).
 
 ## Invariant
@@ -23,20 +22,36 @@ Each widget keeps its state model and commands apart from its view, so the
 `ShellProductController` builds one top bar per output with a fixed
 taskbar, clock and battery. `BarView` already lays out along either axis
 and draws capsule and hover chrome in an underlay; the vertical axis and
-every setting are unused.
+every setting are unused. The startup tracker requires a bar on every
+output and checks only the first matching bar.
 
 ## Phase 1 — Bars from configuration
 
 Add `shell.bars`: named bars, each with an edge, thickness, three lanes of
 widget instances, spacing and padding, and per-output overrides. Add a
 widget registry that maps a type to a factory and a named instance to its
-settings. Support several bars per output, with a stated stacking order for
-their exclusive zones, and vertical bars on the left and right edges.
+settings. Support zero or more bars per output, with a stated stacking
+order for their exclusive zones, and vertical bars on either side.
 
-Gate: fixtures apply a configuration with two bars on different edges, a
-per-output override and a vertical bar; replace it while a panel is open;
-and hotplug the matching display. Widget identity, exclusive zones and
-subscriptions stay exact.
+Derive readiness from the applied configuration and live outputs.
+Track each required presentation by output generation, bar name and
+surface lifetime. Require an accepted frame from every initially visible
+bar. When Phase 4 adds hiding, require each initially hidden bar to be
+ready to reveal without first drawing a visible frame. An output with
+no bars has no bar requirement. Reconcile changes before reporting
+`shellReady` once. Keep wallpaper and policy
+requirements independent. Update the [session contract](../session/nucleus-session-contract.md)
+with this change.
+
+Keep the sharing indicator and Stop action visible during capture even
+when the configured bars omit them or disappear. Present them in a
+dedicated overlay when no visible bar carries them.
+
+Start a session with zero, one and two bars on different outputs. Delay
+the second bar's first frame and replace an output and the configuration
+before readiness. Reject late frames from removed bars. Check vertical
+layout, exclusive zones, widget identity and subscriptions across a reload
+with a panel open. Start and stop sharing with no bar.
 
 ## Phase 2 — Window and time widgets
 
@@ -48,8 +63,8 @@ subscriptions stay exact.
 - **Workspaces.** The output's workspaces with active, occupied and urgent
   states, activation by click and scroll.
 - **Active window.** The focused window's icon and title.
-- **Clock.** A configurable format, a second line, a time zone, a tooltip,
-  and activation that opens the calendar module.
+- **Clock.** A configurable format, a second line, a time zone and a tooltip.
+  Connect activation when the calendar module lands in control center Phase 3.
 - **Battery.** Activation opens `BatteryPanel`.
 
 Gate: behavioral fixtures cover pin, launch, group, close and minimize;
@@ -72,16 +87,17 @@ attention state and tooltip; activation and menus through the menu host;
 filtering, passive items hidden by default, pinning, and a drawer panel for
 the rest.
 
-Gate: every widget passes the service cases of native shell completion:
-reconnect, malformed data, a pending action during restart and exactly one
-subscription afterward. The tray survives an item replacing its menu while
-open.
+Exercise reconnect, malformed data and a pending action during restart
+for every widget. Require exactly one subscription afterward. Replace an
+item's menu while open. Toggle caffeine in the bar and control center and
+verify that both follow the same inhibitor through expiry.
 
 ## Phase 4 — Bar behavior and actions
 
-- **Actions.** Each widget binds primary, secondary and middle press and
-  the four scroll directions to a shell command or a launched command. A
-  bar-wide table and a widget's own table override the type's defaults.
+- **Actions.** Bind nine gestures per widget to shell or launch commands.
+  Support primary, secondary, middle, back and forward buttons and all four
+  scroll directions. Map both common thumb-button pairs to back and forward.
+  A bar-wide table and a widget's own table override the type's defaults.
   The empty area of a bar has its own table and can pass clicks through.
 - **Hiding.** Auto-hide with an edge reveal and delay, a brief reveal on
   workspace change, and a mode that shows the bar only while the workspace
@@ -92,9 +108,11 @@ open.
   of widgets sharing one capsule, a group that unfolds on hover, and a
   widget that reveals its value on hover.
 
-Gate: fixtures drive each gesture, hide and reveal across a fullscreen
-window and a panel, and verify the exclusive zone and input region at each
-state on mixed-scale outputs.
+Drive all nine gestures through the input stack and verify one action per
+gesture, including both thumb-button mappings. Hide and reveal across a
+fullscreen window and a panel. Verify the exclusive zone, input region
+and sharing indicator at each state on mixed-scale outputs. Repeat the
+startup gate with every bar initially hidden and reveal each on demand.
 
 ## Phase 5 — Extended widgets and per-widget styling
 

@@ -1,8 +1,9 @@
 # Shell launcher and clipboard plan
 
-Status: active. Start after Phase 3 of
-[surface hosting](shell-surface-hosting-plan.md) and Phase 2 of
-[configuration and control](shell-configuration-and-control-plan.md).
+Status: active. Start after [control center](shell-control-center-plan.md)
+Phase 3. Use [localization](shell-localization-plan.md) Phase 2 for the
+application index and [configuration and control](shell-configuration-and-control-plan.md)
+Phase 2 for state.
 
 ## Invariant
 
@@ -71,8 +72,8 @@ provider answer unprefixed queries when configured.
   evaluated locally. Confirming copies the result.
 - **Symbols.** Emoji and Unicode symbols by name and category, with a
   recent list.
-- **Commands.** Every shell command and panel, including each control
-  center module.
+- **Commands.** Commands and panels available to the launcher under the
+  command table's caller and lock policy, including control center modules.
 - **Windows.** Open windows; confirming activates one and restores it if
   minimized.
 - **Session.** The session menu's actions.
@@ -88,22 +89,34 @@ absent.
 
 ## Phase 4 — Clipboard history
 
-Record selections through `ext-data-control`: text and images, each kept
-in its offered type. Skip any selection carrying the password-manager
-hint. Keep a bounded number of entries in a sealed record; pinned entries
-do not count. Re-serve the selection after its source exits when the
-preference is on.
+Give history its own `shell.clipboard.history_enabled` preference.
+Disabling it closes the panel, cancels history transfers and pending
+writes, clears the in-memory history and stops reading and writing the
+sealed record. Keep ordinary copy and paste working. Preserve the sealed
+history for re-enabling. Honor pending deletions before showing any
+restored entry. Never backfill selections made while disabled. Re-serving
+the live selection after its owner exits has a separate preference.
+
+Record text and images through `ext-data-control` in their offered types.
+Exclude selections carrying the password-manager hint from retention and
+re-serving. Cap unpinned entries by count and all entries by total bytes.
+Reject an oversized pin without evicting another pin.
 
 Present the history as a panel: search, text and image previews, pin,
 delete and clear. Confirming an entry sets the selection and, when
-configured, pastes it through the shell's trusted virtual keyboard.
+configured, pastes it through the shell's trusted virtual keyboard. Wait
+for the original target to regain focus. Cancel automatic paste on lock,
+target loss or a competing focus change.
 
 Primary selection is not recorded. The compositor does not register it; it
 starts with a [named consumer](../compositor/shell-agnostic-compositor-architecture.md#wayland-protocol-coverage).
 
-Gate: fixtures copy text, a large image and a secret-hinted selection; the
-secret never reaches memory history or disk; the record is unreadable
-without its key and memory-only while the keyring is locked; an entry
-pastes back byte for byte; the bound evicts the oldest unpinned entry.
+Copy text, a large image and a secret-hinted selection. Verify exclusion
+from memory history and disk, sealed storage, memory-only changes while
+the keyring is locked and eviction of the oldest unpinned entry. Disable
+history mid-transfer, unlock the keyring and restart the shell. Verify
+live copy and paste still work. Re-enable history and check that the
+previous entries return without deleted items or copies made while
+disabled. Test exact paste delivery and cancellation on focus loss.
 Record the provider and history rules in
 [shell architecture](shell-architecture.md).

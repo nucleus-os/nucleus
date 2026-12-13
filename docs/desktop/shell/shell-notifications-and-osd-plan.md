@@ -1,8 +1,8 @@
 # Shell notifications and OSD plan
 
-Status: active. Start after Phase 3 of
-[surface hosting](shell-surface-hosting-plan.md) and Phase 1 of
-[system services](shell-system-services-plan.md).
+Status: active. Start after bar and widgets Phase 2. Complete Phases 1
+through 3 before [lock, idle and session](shell-lock-idle-and-session-plan.md).
+Resume at Phase 4 once that plan supplies the caffeine command.
 
 ## Invariant
 
@@ -93,7 +93,8 @@ Add shell commands for volume, microphone, brightness, keyboard backlight
 and media transport, and bind the media and brightness keys to them by
 default.
 
-Gate: holding a volume key shows one OSD that tracks the accepted value; a
-change made by another client shows the same OSD; a disabled kind shows
-nothing; and no OSD takes focus or input. Record the notification rules in
+Hold a volume key and verify one OSD follows the accepted value. Change
+the volume from another client and observe the same OSD. Check manual
+inhibition and expiry against the accepted caffeine state. Disabled kinds
+stay hidden and no OSD takes focus or input. Record the notification rules in
 [shell architecture](shell-architecture.md).

@@ -1,7 +1,9 @@
 # Screen capture and recording plan
 
-Status: active. Phases 1 through 3 are complete; Phase 4 follows Phase 1 of the
-[native shell completion plan](shell/native-shell-completion-plan.md).
+Status: active. Phases 1 through 3 are complete. Phase 4 follows native
+shell completion Phase 1, system services Phase 1 and configuration and
+control Phase 2. Before Phase 5, finish surface hosting Phase 3 and then
+configuration and control Phase 3 in the [shell order](../README.md#desktop-shell-parity).
 
 ## Invariant
 
@@ -187,10 +189,15 @@ mediates applications and grants each one only the node it was given.
 - **Color.** Frames are sRGB by default, tone mapped from an HDR output.
   A consumer that negotiates BT.2020 with the PQ transfer gets the output's
   HDR frames. Night light never reaches a stream.
-- **Restore.** `persist_mode` stores the chosen source in the shell's state
-  under an identity that survives a restart: an output by its EDID identity,
-  a window by its application id and title. A restored session starts without
-  the picker while that source exists.
+- **Restore.** Honor the lifetime requested by `persist_mode` and approved
+  by the user. Keep transient choices in memory and persistent choices in
+  the [shell state store](shell/shell-configuration-and-control-plan.md#phase-2--shell-state).
+  Bind each grant to the requesting application and authorized source.
+  Revalidate both on restore. Match an output by its EDID identity and a
+  window by a stable compositor identity. An ambiguous or stale match
+  requires a new choice. An application ID and title alone cannot identify
+  a window. Until the picker lands in Phase 5, exercise grants only in
+  the test session and deny requests without authorization.
 
 Gate: in the session lane, with PipeWire, WirePlumber, and xdg-desktop-portal
 running inside the test session, a test consumer opens the portal, receives
@@ -215,9 +222,10 @@ under the [responsiveness protocol](../graphics/render-benchmarking.md#desktop-r
 - **Indicator.** The compositor reports every capture session, whatever its
   path (portal stream, `ext-image-copy-capture`, `wlr-screencopy`, or a
   control-socket recording), with its client and source, in a watch event.
-  While any is active the bar shows an indicator; its panel lists each
-  session with a Stop button, and Stop ends the session in the compositor
-  at once: the stream's node is destroyed or the protocol session stopped.
+  Show an indicator throughout capture. Its panel lists each session with
+  a Stop button. Stop immediately destroys the stream's node or ends the
+  protocol session in the compositor. When [configurable bars](shell/shell-bar-and-widgets-plan.md)
+  land, keep the indicator and Stop reachable even with no visible bar.
 - **Exclusion.** A window can ask not to be captured: an application through
   NucleusUI's `Window.sharingType = .none`, as `NSWindow.sharingType`, which
   the application host carries to the compositor over a Nucleus surface
@@ -233,7 +241,13 @@ the chosen source; the indicator appears for each kind of capture session and
 its Stop ends each; an excluded window and the picker are absent from output
 streams, screenshots, and recordings while present on the display, and the
 extra work stops when the window closes. Repeat with an excluded
-overlay moving between a hardware plane and a composed group.
+overlay moving between a hardware plane and a composed group. Exercise
+each [surface host](shell/shell-surface-hosting-plan.md) role against a
+known pattern using the existing output capture. Verify the first frame
+and replacement, including mixed notification policies, then repeat with
+the user-facing screenshot tools in Phase 6. Confirm a persistent choice
+survives a shell restart. Check expiry, a reused window title, duplicate
+display identities and an attempt by another application to reuse a grant.
 
 ## Phase 6 — Screenshots
 
