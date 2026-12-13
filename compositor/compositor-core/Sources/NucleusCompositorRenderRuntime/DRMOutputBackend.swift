@@ -125,9 +125,10 @@ package final class DRMOutputBackend: OutputBackend {
         return result
     }
 
-    package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) {
+    package func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64] {
         presenter?.commitProposedTopology(
             generation: generation, appliedOutputIDs: appliedOutputIDs)
+        return presenter?.bindingGenerations ?? [:]
     }
 
     /// Capture what the display controller scans out of `outputID`'s next
@@ -139,10 +140,9 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.captureNextScannedOutFrame(outputID: outputID, completion: completion) ?? false
     }
 
-    /// The out-fences of writebacks still being written, for the loop to wait
-    /// on; ``handleDrmEvents()`` completes each once it is readable.
-    package var pendingWritebackFences: [Int32] {
-        presenter?.pendingWritebackFences ?? []
+    /// Writeback and slot-retirement fences for the reactor.
+    package var pendingCompletionFences: [Int32] {
+        presenter?.pendingCompletionFences ?? []
     }
 
     /// Drain pending DRM events (page-flip completions) on the master fd. Called
@@ -170,17 +170,25 @@ package final class DRMOutputBackend: OutputBackend {
 
     /// Render + flip every output in `presentations` with pending damage, each
     /// with animations evaluated at the presentation its frame targets,
-    /// earliest first. Returns true if any output flipped this vblank.
-    package func renderOutputs(_ presentations: [UInt64: UInt64]) -> Bool {
-        guard !presentations.isEmpty else { return false }
-        guard let runtime = presenter else { return false }
+    /// earliest first.
+    package func renderOutputs(_ presentations: [UInt64: UInt64]) -> [UInt64: OutputAttempt] {
+        guard let runtime = presenter else {
+            return presentations.mapValues {
+                OutputAttempt(
+                    generation: nil, targetNs: $0, revision: nil, outcome: .failed(.unavailable))
+            }
+        }
         return Trace.zone("renderer.client_upload_and_frame", color: Trace.Color.green) {
-            var rendered = false
+            var attempts: [UInt64: OutputAttempt] = [:]
             for (outputID, presentNs) in presentations.sorted(by: { $0.value < $1.value }) {
                 _ = Trace.zone("renderer.evaluate_animations", color: Trace.Color.blue) {
                     runtime.renderer.store.evaluateAnimations(atPresentationNs: presentNs)
                 }
-                if runtime.renderReadyOutputs(outputIDs: [outputID]) { rendered = true }
+                let revision = runtime.renderer.store.revision
+                let result = runtime.renderOutput(outputID)
+                attempts[outputID] = OutputAttempt(
+                    generation: result.generation, targetNs: presentNs, revision: revision,
+                    outcome: result.outcome, promotionRejected: result.promotionRejected)
             }
             for frame in runtime.renderer.takeFrameTelemetry() {
                 if let accepted = telemetryCorrelator.noteFrame(frame) {
@@ -188,7 +196,7 @@ package final class DRMOutputBackend: OutputBackend {
                         accepted, uploadStats: runtime.renderer.clientUploadStats)
                 }
             }
-            return rendered
+            return attempts
         }
     }
 
@@ -348,6 +356,9 @@ package final class DRMOutputBackend: OutputBackend {
     /// Route the presenter's scanout submissions, page flips, and discarded
     /// flips to the presentation sink, folding presenter telemetry on the way.
     private func installPresentationReports(_ runtime: DRMScanoutPresenter) {
+        runtime.onOutputReady = { [weak self] outputID, generation in
+            self?.presentationSink?.outputReady(outputID: outputID, generation: generation)
+        }
         runtime.onOutputSubmitted = {
             [weak self]
             outputID, outputGeneration, submissionID, frameSerial,

@@ -20,25 +20,13 @@ internal import VulkanC
 @safe package final class OffscreenPresenter: PresentationBackend {
     package typealias GPU = VulkanRenderGPU
 
-    /// One frame the core submitted into an output's target.
-    package struct Submission: Sendable, Equatable {
-        package var outputID: UInt64
-        /// The render core's submission serial; the frame is complete once
-        /// `completedSerial()` reaches it.
-        package var serial: UInt64
-        /// The client surfaces the frame sampled.
-        package var sampledClientSurfaceIDs: [UInt64]
-    }
-
     package var defersGpuResourceRetirement: Bool { true }
     /// The render device whose frames this presenter composites.
     package let renderer: CompositorRenderer
     var core: RenderCore<VulkanRenderGPU> { renderer.core }
     private let gbm: GbmDeviceLifetime
     private var targets: [UInt64: ScanoutBuffer] = [:]
-    private var scheduled: Set<UInt64>?
     private var forced: Set<UInt64> = []
-    private var submissions: [Submission] = []
 
     private init(renderer: CompositorRenderer, gbm: GbmDeviceLifetime) {
         self.renderer = renderer
@@ -126,16 +114,13 @@ internal import VulkanC
 
     // MARK: Frames
 
-    /// Composite `outputIDs` that have something new to show, returning the
-    /// frames submitted.
-    package func render(outputIDs: Set<UInt64>) -> [Submission] {
+    package func renderOutput(
+        _ id: UInt64
+    ) -> (outcome: OutputRenderOutcome, sampledClientSurfaceIDs: [UInt64]) {
         releaseCompletedWork()
-        scheduled = outputIDs
-        defer { scheduled = nil }
-        _ = core.renderReady(backend: self)
-        let submitted = submissions
-        submissions = []
-        return submitted
+        var outcome = OutputRenderOutcome.failed(.unavailable)
+        core.renderReady(backend: self, outputs: [id]) { _, result in outcome = result }
+        return (outcome, outcome == .submitted ? core.lastFrameSampledSurfaceIDs : [])
     }
 
     /// The highest submission serial the GPU has completed, releasing what
@@ -150,8 +135,7 @@ internal import VulkanC
     // MARK: PresentationBackend
 
     package func presentableOutputIDs() -> [UInt64] {
-        let ids = scheduled.map { Set(targets.keys).intersection($0) } ?? Set(targets.keys)
-        return ids.sorted()
+        targets.keys.sorted()
     }
 
     package func isReadyToPresent(_ outputID: UInt64) -> Bool {
@@ -179,10 +163,6 @@ internal import VulkanC
     package func present(_ outputID: UInt64) -> Bool {
         guard targets[outputID] != nil else { return false }
         forced.remove(outputID)
-        submissions.append(
-            Submission(
-                outputID: outputID, serial: core.lastSubmittedSerial,
-                sampledClientSurfaceIDs: core.lastFrameSampledSurfaceIDs))
         _ = renderer.takeAcquireFenceDiagnostics(for: core.lastFrameAcquiredSurfaceIDs)
         return true
     }

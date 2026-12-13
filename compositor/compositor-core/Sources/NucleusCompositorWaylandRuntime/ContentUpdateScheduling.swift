@@ -150,11 +150,9 @@ extension WlCompositor {
         }
     }
 
-    /// After the outputs composing at a latch sampled their frames: the
-    /// barriers of surfaces the latch showed clear, since their content is
-    /// active for the refresh, and the updates they held apply for the next
-    /// frame. Nothing applies between the sampling and this, so every barrier
-    /// it clears belongs to content the frame latched.
+    /// A visible surface's FIFO barrier expires when its latching deadline
+    /// passes, even if the output could not submit. Apply the next update
+    /// only after all attempts at this latch have finished.
     func finishContentLatch(_ latch: ContentLatch) {
         let surfaces = liveTimedSurfaces()
         for surface in surfaces where surface.fifoBarrierSetNs != nil {

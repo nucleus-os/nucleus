@@ -226,6 +226,33 @@ struct WaylandRuntimeReleaseTests {
         withExtendedLifetime(readEnd) {}
     }
 
+    @Test func theLockClientWaitsForTheSubmittedBlankOnEveryLiveOutput() throws {
+        try Self.release { runtime in
+            runtime.appliedOutputBindings([1: 4, 2: 5])
+            let client = try #require(
+                WaylandTestClient(display: runtime.routerRuntime.router.display))
+            var setup = WireBuilder()
+            try Self.bind(&setup, "ext_session_lock_manager_v1", 3, client.globals())
+            setup.message(object: 3, opcode: 1) { $0.newId(4) }
+            #expect(client.send(setup))
+            client.pump()
+            let generation = try #require(runtime.sessionLockGeneration)
+            #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })
+            runtime.noteSubmitted(
+                outputID: 1, outputGeneration: 4, submissionID: 8,
+                sampledClientSurfaceIDs: [], directScanout: false, lockGeneration: generation)
+            runtime.notePresented(1, 4, 8, 1_000, 16_666_667, 1, variableRefresh: false)
+            client.pump()
+            #expect(client.drainEvents().allSatisfy { $0.objectId != 4 })
+            // A rejected frame reported no submission. Disable the other
+            // binding with no further flips and observe the wire event.
+            runtime.appliedOutputBindings([1: 4])
+            client.pump()
+            #expect(client.drainEvents().filter { $0.objectId == 4 }.map(\.opcode) == [0])
+            return [client]
+        }
+    }
+
     @Test func releasingMidLockDisconnectsTheLockClient() throws {
         try Self.release { runtime in
             runtime.applyOutput(

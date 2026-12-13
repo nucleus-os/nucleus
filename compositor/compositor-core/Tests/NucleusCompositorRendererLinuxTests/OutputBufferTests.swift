@@ -2,25 +2,114 @@ import Testing
 import Vulkan
 import VulkanC
 
+@testable import NucleusCompositorRendererLinux
 @testable import NucleusRenderer
 @testable import NucleusRendererVulkan
 
-// The mailbox ring and the DMA-BUF import VkImageCreateInfo chain
+// Scanout ownership and the DMA-BUF import VkImageCreateInfo chain
 // (external-memory + explicit DRM modifier plane layouts), walked via pNext. All
 // hardware-independent — the live cross-device import binds in the renderer where
 // a matched GBM/Vulkan device exists.
 @Suite struct OutputBufferTests {
-    @Test func mailboxAndFormats() {
-        // Mailbox ring rotates round-robin.
-        var ring = MailboxRing(capacity: 3)
-        #expect(ring.acquireSlot() == 0, "mailbox-slot-0")
-        #expect(ring.acquireSlot() == 1, "mailbox-slot-1")
-        #expect(ring.acquireSlot() == 2, "mailbox-slot-2")
-        #expect(ring.acquireSlot() == 0, "mailbox-wrap")
+    @Test func aRejectedReplacementNeverMakesTheFrontWritable() throws {
+        let pool = OutputBufferPool(["A", "B"])
+        let output = DrmOutputTests.makeOutput()
+        output.noteScanoutCommitAccepted(retaining: try #require(pool.reserve()))
+        #expect(output.notePageFlipComplete())
+        // Cancelling before submission immediately frees B.
+        func cancelRecording() throws {
+            let recording = try #require(pool.reserve())
+            #expect(recording.buffer == "B")
+            withExtendedLifetime(recording) { #expect(pool.reserve() == nil) }
+        }
+        try cancelRecording()
+        try cancelRecording()
 
-        #expect(
-            ScanoutCopy(sourceGeneration: 4, targetGeneration: 7)
-                == ScanoutCopy(sourceGeneration: 4, targetGeneration: 7), "scanout-copy-eq")
+        // Reject after GPU submission. Neither a free CRTC nor completion
+        // of the render alone permits reuse while the copy is outstanding.
+        var render = pool.reserve()
+        var copy = render
+        #expect(render?.buffer == "B")
+        withExtendedLifetime(render) { #expect(pool.reserve() == nil) }
+        render = nil
+        withExtendedLifetime(copy) { #expect(pool.reserve() == nil) }
+        copy = nil
+        func replace() throws {
+            let retry = try #require(pool.reserve())
+            #expect(retry.buffer == "B")
+            output.noteScanoutCommitAccepted(retaining: retry)
+        }
+        try replace()
+        #expect(pool.reserve() == nil)
+        #expect(output.notePageFlipComplete())
+        #expect(pool.reserve()?.buffer == "A")
+    }
+
+    @Test func retiringTheBindingDoesNotCancelAGpuWrite() throws {
+        final class Image {}
+        final class Observer { weak var image: Image? }
+        var pool: OutputBufferPool<Image>? = OutputBufferPool([Image(), Image()])
+        let output = DrmOutputTests.makeOutput()
+        output.noteScanoutCommitAccepted(retaining: try #require(pool?.reserve()))
+        #expect(output.notePageFlipComplete())
+        var gpu = pool?.reserve()
+        let observer = Observer()
+        observer.image = gpu?.buffer
+        #expect(output.beginRetirement())
+        output.noteScanoutDisabled()
+        pool = nil
+        withExtendedLifetime(gpu) { #expect(observer.image != nil) }
+        gpu = nil
+        #expect(observer.image == nil)
+    }
+
+    @Test func cursorWritesWaitForTheReplacingFlip() throws {
+        let output = DrmOutputTests.makeOutput()
+        let images = CursorImages([0, 1])
+        var writes: [Int] = []
+        func upload(_ index: Int) -> Bool {
+            writes.append(index)
+            return true
+        }
+        let primary = OutputBufferPool(["primary"])
+        func prepare() -> OutputBufferPool<Int>.Reservation? {
+            let image = images.image(upload: upload)
+            #expect(image != nil)
+            return image
+        }
+        output.noteScanoutCommitAccepted(
+            retaining: try #require(primary.reserve()),
+            cursor: prepare())
+        #expect(output.notePageFlipComplete())
+        images.invalidate()
+        output.noteCursorCommitAccepted(retaining: prepare())
+        for _ in 0..<3 {
+            images.invalidate()
+            #expect(images.image(upload: upload) == nil)
+        }
+        #expect(writes == [0, 1])
+        #expect(output.notePageFlipComplete())
+        #expect(primary.reserve() == nil)
+        #expect(images.image { _ in false } == nil)
+        #expect(images.image(upload: upload)?.buffer == 0)
+        #expect(images.image(upload: upload)?.buffer == 0)
+        #expect(writes == [0, 1, 0])
+
+        // A retry clearing the plane must retain the old cursor through
+        // the clearing flip even after the plane drops its prepared image.
+        final class ClientBuffer {}
+        output.noteScanoutCommitAccepted(retaining: ClientBuffer())
+        images.invalidate()
+        let spare = try #require(images.image(upload: upload))
+        images.invalidate()
+        withExtendedLifetime(spare) {
+            #expect(images.image(upload: upload) == nil)
+            #expect(output.notePageFlipComplete())
+            #expect(images.image(upload: upload)?.buffer == 1)
+        }
+    }
+
+    @Test func formats() {
         #expect(vulkanFormatForDrm(DrmFourcc.xrgb8888) == VK_FORMAT_B8G8R8A8_UNORM)
         #expect(vulkanFormatForDrm(DrmFourcc.argb8888) == VK_FORMAT_B8G8R8A8_UNORM)
         #expect(vulkanFormatForDrm(DrmFourcc.xbgr8888) == VK_FORMAT_R8G8B8A8_UNORM)

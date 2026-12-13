@@ -22,6 +22,23 @@ struct CursorCommitState: Sendable, Equatable {
     var placement: CursorPlacement?
 }
 
+/// A real cursor update carries the reservation for the framebuffer it
+/// names. Atomic state construction only needs the property values.
+enum DrmCursorCommit {
+    case hidden
+    case visible(fbId: UInt32, placement: CursorPlacement, reservation: AnyObject)
+
+    var state: CursorCommitState? {
+        guard case .visible(let fbId, let placement, _) = self else { return nil }
+        return CursorCommitState(fbId: fbId, placement: placement)
+    }
+
+    var reservation: AnyObject? {
+        guard case .visible(_, _, let reservation) = self else { return nil }
+        return reservation
+    }
+}
+
 /// Complete desired KMS state for one output pipeline. Every modeset, scanout,
 /// and retirement request flows through this vocabulary so a transition cannot
 /// accidentally omit a connector, CRTC, or plane property that belongs to the
@@ -143,6 +160,8 @@ final class DrmOutput {
     /// framebuffer the kernel is still scanning out.
     private var frontScanout: AnyObject?
     private var pendingScanout: AnyObject?
+    private var frontCursor: AnyObject?
+    private var pendingCursor: AnyObject?
     /// Whether the commit awaiting its flip carries the cursor plane alone,
     /// leaving the front framebuffer scanned out.
     private(set) var pendingCursorOnly = false
@@ -497,7 +516,7 @@ final class DrmOutput {
     func commitScanout(
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
         inFenceFd: Int32 = -1,
-        cursor: CursorCommitState? = nil,
+        cursor: DrmCursorCommit? = nil,
         writeback: DrmAtomicOutputState.WritebackRequest? = nil,
         planeColor: DrmPlaneColorSolution? = nil
     ) -> Int32 {
@@ -510,7 +529,7 @@ final class DrmOutput {
                         framebufferID: fbId,
                         inFenceFD: inFenceFd,
                         vrrEnabled: requestedVrr,
-                        cursor: cursor,
+                        cursor: cursor?.state,
                         writeback: writeback,
                         planeColor: planeColor)),
                 into: &builder)
@@ -532,6 +551,7 @@ final class DrmOutput {
         if rc == 0 {
             noteScanoutCommitAccepted(
                 retaining: buffer,
+                cursor: cursor?.reservation,
                 requestedVrr: requestedVrr)
         }
         return rc
@@ -541,18 +561,22 @@ final class DrmOutput {
     /// scanned out: a nonblocking commit with a page-flip event, after which
     /// the CRTC takes no other commit until it flips. Returns libdrm's
     /// result.
-    func commitCursor(_ cursor: CursorCommitState) -> Int32 {
+    func commitCursor(_ cursor: DrmCursorCommit) -> Int32 {
         guard lifecycleState == .active, cursorPlaneId != 0 else { return -EBUSY }
         guard var builder = AtomicRequestBuilder() else { return -EINVAL }
-        addCursorPlaneState(into: &builder, cursor: cursor)
+        addCursorPlaneState(into: &builder, cursor: cursor.state)
         let flags = UInt32(DRM_MODE_PAGE_FLIP_EVENT) | drmModeAtomicNonblock
         let userData = unsafe flipToken.commitUserData()
         let rc = unsafe builder.commit(fd: deviceFd, flags: flags, userData: userData)
-        if rc == 0 {
-            lifecycleState = .pageFlipPending
-            pendingCursorOnly = true
-        }
+        if rc == 0 { noteCursorCommitAccepted(retaining: cursor.reservation) }
         return rc
+    }
+
+    func noteCursorCommitAccepted(retaining cursor: AnyObject?) {
+        precondition(lifecycleState == .active)
+        lifecycleState = .pageFlipPending
+        pendingCursor = cursor
+        pendingCursorOnly = true
     }
 
     /// Record the kernel borrow created by a successful page-flip commit. Kept
@@ -560,11 +584,13 @@ final class DrmOutput {
     /// exercised without DRM hardware.
     func noteScanoutCommitAccepted(
         retaining buffer: AnyObject,
+        cursor: AnyObject? = nil,
         requestedVrr: Bool = false
     ) {
         precondition(lifecycleState.admitsScanoutCommit)
         lifecycleState = .pageFlipPending
         pendingScanout = buffer
+        pendingCursor = cursor
         pendingCursorOnly = false
         vrr.applyAfterCommit(requestedVrr: requestedVrr)
         recovery.resetBusy()
@@ -584,6 +610,8 @@ final class DrmOutput {
         case .disabled, .active, .drainingReady:
             return false
         }
+        frontCursor = pendingCursor
+        pendingCursor = nil
         if pendingCursorOnly {
             pendingCursorOnly = false
         } else {
@@ -620,6 +648,8 @@ final class DrmOutput {
         lifecycleState = .disabled
         frontScanout = nil
         pendingScanout = nil
+        frontCursor = nil
+        pendingCursor = nil
     }
 
     func enterDegradedRecovery(nowNs: UInt64) {

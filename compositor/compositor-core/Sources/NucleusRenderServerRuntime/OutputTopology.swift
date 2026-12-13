@@ -302,9 +302,10 @@ package final class OutputTopology {
             }
         }
 
-        backend.commit(
+        let generations = backend.commit(
             generation: proposal.generation,
             appliedOutputIDs: Set(records.values.filter(\.isShown).map(\.state.id)))
+        waylandRuntime.appliedOutputBindings(generations)
         refreshDerivedOutputState()
         // Every reconcile ends by republishing the heads, so a display tool
         // cannot be left reasoning about outputs that changed, and its

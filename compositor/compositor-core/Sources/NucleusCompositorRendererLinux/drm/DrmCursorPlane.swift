@@ -7,16 +7,36 @@
 // Vulkan import here — this is the light, compositor-owned path, distinct from the
 // GPU-rendered scanout ring. The placement math (`cursorPlanePlacement`) and packing
 // (`packCursorPixels`) live in DrmColorCursor.swift and are unit-tested; this owns
-// the buffers and the KMS objects. `DrmOutput.addAtomicState` adds the cursor
-// plane's atomic state, referencing this plane's `frontFbId` each commit.
-//
-// Image changes are rare (theme / shape); pointer motion re-places the plane every
-// frame but needs no re-upload — the front fb id is stable until the next image.
+// the buffers and the KMS objects. Upload only the newest image when a
+// commit can use it. Motion reuses the prepared image.
 //
 // LIFETIME: each framebuffer retains its buffer object and the DRM device, and
 // each buffer object retains the GBM device.
 
 import NucleusCompositorDrmC
+internal import NucleusRenderer
+
+/// The next commit can reuse the last upload until the cursor changes.
+/// KMS owns a separate reference for each pending or displayed image.
+final class CursorImages<Buffer> {
+    private let pool: OutputBufferPool<Buffer>
+    private var prepared: OutputBufferPool<Buffer>.Reservation?
+
+    init(_ buffers: [Buffer]) {
+        pool = OutputBufferPool(buffers)
+    }
+
+    func invalidate() {
+        prepared = nil
+    }
+
+    func image(upload: (Buffer) -> Bool) -> OutputBufferPool<Buffer>.Reservation? {
+        if let prepared { return prepared }
+        guard let next = pool.reserve(), upload(next.buffer) else { return nil }
+        prepared = next
+        return next
+    }
+}
 
 final class DrmCursorPlane {
     let planeId: UInt32
@@ -32,9 +52,7 @@ final class DrmCursorPlane {
         let framebuffer: DrmFramebuffer
         let stride: UInt32
     }
-    private var buffers: [Buffer]
-    private var frontIndex = 0
-    private(set) var hasImage = false
+    private let images: CursorImages<Buffer>
 
     private init(
         planeId: UInt32, crtcId: UInt32, props: CursorPlaneProps,
@@ -45,7 +63,7 @@ final class DrmCursorPlane {
         self.props = props
         self.width = width
         self.height = height
-        self.buffers = buffers
+        images = CursorImages(buffers)
     }
 
     /// Allocate a double-buffered cursor plane, or nil if the plane has no discovered
@@ -97,28 +115,29 @@ final class DrmCursorPlane {
             width: width, height: height, buffers: buffers)
     }
 
-    /// The framebuffer id the next atomic commit should scan out for the cursor, or 0
-    /// until an image has been uploaded (the plane stays cleared).
-    var frontFbId: UInt32 { hasImage ? buffers[frontIndex].framebuffer.id : 0 }
+    func invalidateImage() {
+        images.invalidate()
+    }
 
-    /// Upload a new cursor image into the back buffer and swap it to front. `pixels`
-    /// is tightly-packed ARGB8888 of `srcWidth × srcHeight`; it is clamped/padded into
-    /// the BO's stride by `packCursorPixels`. Writing the back buffer (not the scanned
-    /// front) means the swap never tears the currently-displayed cursor.
-    func upload(pixels: [UInt8], srcWidth: Int, srcHeight: Int) {
-        let backIndex = (frontIndex + 1) % buffers.count
-        let back = buffers[backIndex]
-        let packed = packCursorPixels(
-            source: pixels, sourceWidth: srcWidth, sourceHeight: srcHeight,
-            destinationStride: Int(back.stride),
-            destinationWidth: Int(width), destinationHeight: Int(height))
-        packed.withUnsafeBytes { raw in
-            if let base = raw.baseAddress {
-                _ = unsafe gbm_bo_write(back.bo.handle, base, raw.count)
+    func prepare(
+        pixels: [UInt8], srcWidth: Int, srcHeight: Int, placement: CursorPlacement?
+    ) -> DrmCursorCommit? {
+        guard let placement else { return .hidden }
+        guard !pixels.isEmpty else { return .hidden }
+        let reservation = images.image { buffer in
+            let packed = packCursorPixels(
+                source: pixels, sourceWidth: srcWidth, sourceHeight: srcHeight,
+                destinationStride: Int(buffer.stride),
+                destinationWidth: Int(width), destinationHeight: Int(height))
+            return packed.withUnsafeBytes { raw in
+                guard let base = raw.baseAddress else { return false }
+                return unsafe gbm_bo_write(buffer.bo.handle, base, raw.count) == 0
             }
         }
-        frontIndex = backIndex
-        hasImage = true
+        guard let reservation else { return nil }
+        return .visible(
+            fbId: reservation.buffer.framebuffer.id, placement: placement,
+            reservation: reservation)
     }
 
     /// Compute this plane's placement for the atomic commit from the live pointer

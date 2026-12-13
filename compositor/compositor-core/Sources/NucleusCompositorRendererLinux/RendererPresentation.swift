@@ -31,6 +31,7 @@ extension DRMScanoutPresenter {
         }
         let normalizedEvent = binding.presentationEvents.accept(
             event, clock: presentationClock)
+        defer { onOutputReady?(outputID, generation) }
         if cursorOnly {
             if let normalizedEvent {
                 onCursorPresented?(
@@ -59,11 +60,6 @@ extension DRMScanoutPresenter {
                     submissionSerial)
             core.releaseRetiredGpuResources(
                 completedSubmissionSerial: submissionSerial)
-            if let sync = binding.pendingRenderSync {
-                retainRenderSyncUntilGpuCompletion(
-                    sync,
-                    submissionSerial: submissionSerial)
-            }
         }
         binding.pendingRenderSync = nil
         retireCompletedRenderSyncs()

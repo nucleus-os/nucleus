@@ -257,16 +257,21 @@ extension RenderCore {
 
     /// Drive a render pass over `backend`: for each presentable output that is
     /// ready and has pending damage, acquire the image to record into, record the
-    /// retained tree, and present. Returns true if any output presented this pass.
+    /// retained tree, and present. Report every scheduled result to the
+    /// compositor. Single-window hosts only need to know if they posted.
     @discardableResult
     package func renderReady<Backend: PresentationBackend>(
-        backend: Backend
+        backend: Backend, outputs: [UInt64]? = nil,
+        report: (UInt64, OutputRenderOutcome) -> Void = { _, _ in }
     ) -> Bool where Backend.GPU == GPU {
-        guard frameDriver != nil else { return false }
+        let outputIDs = outputs ?? backend.presentableOutputIDs()
+        guard frameDriver != nil else {
+            for id in outputIDs { report(id, .failed(.unavailable)) }
+            return false
+        }
         // Client request dispatch only copies/converts SHM. `recordFrame`
         // materializes the latest generation after a composited target exists;
         // direct-scanout-only passes leave the CPU queue coalescing.
-        let outputIDs = backend.presentableOutputIDs()
         frameDriver?.drainDecodedImages()
         let targetRevision = store.revision
         let targetLockGeneration = lockCompositionGeneration
@@ -283,7 +288,10 @@ extension RenderCore {
         var any = false
         var acknowledgedUnchanged = false
         for outputID in outputIDs {
-            if !backend.isReadyToPresent(outputID) { continue }
+            guard backend.isReadyToPresent(outputID) else {
+                report(outputID, .blocked)
+                continue
+            }
             let hasCopies = hasPendingFrameCopies(outputID)
             let targetResourceGeneration =
                 frameDriver?.imageResourceRevision(outputID: outputID) ?? 0
@@ -302,7 +310,10 @@ extension RenderCore {
                     wantsPresent: backend.wantsPresent(outputID) || hasCopies,
                     needsInitialFrame: outputsNeedingInitialFrame.contains(outputID)
                 )
-            else { continue }
+            else {
+                report(outputID, .unchanged)
+                continue
+            }
             // The frame rendered now takes the copies waiting for it.
             let copies = takeFrameCopies(outputID)
             // Direct scanout: if a fullscreen client buffer can go straight onto the
@@ -327,6 +338,7 @@ extension RenderCore {
                     resourceGeneration: targetResourceGeneration)
                 outputsNeedingInitialFrame.remove(outputID)
                 any = true
+                report(outputID, .submitted)
                 continue
             }
             guard
@@ -334,12 +346,14 @@ extension RenderCore {
                     outputID: outputID, forceFullDamage: invalidation.forceFullDamage)
             else {
                 restoreFrameCopies(copies, outputID: outputID)
+                report(outputID, .failed(.planning))
                 continue
             }
             // A revision that changed nothing this output shows (another
             // output's window drew) presents nothing here: the output keeps
             // its own pace. A present the backend asked for still happens.
-            if !forced, !backend.wantsPresent(outputID),
+            if !forced, !outputsNeedingInitialFrame.contains(outputID),
+                !backend.wantsPresent(outputID),
                 let driver = frameDriver, driver.drawsNothingNew(planned.frame)
             {
                 driver.adoptUnchangedFrame(planned.frame)
@@ -356,6 +370,7 @@ extension RenderCore {
                     lockGeneration: targetLockGeneration,
                     resourceGeneration: targetResourceGeneration)
                 acknowledgedUnchanged = true
+                report(outputID, .unchanged)
                 continue
             }
             // The display converts the frame where it can, and the frame then
@@ -371,6 +386,7 @@ extension RenderCore {
             let acquireStarted = telemetryClock.now
             guard let target = backend.acquireTarget(outputID) else {
                 restoreFrameCopies(copies, outputID: outputID)
+                report(outputID, .failed(.acquisition))
                 continue
             }
             outputAcquisitionCount &+= 1
@@ -388,7 +404,9 @@ extension RenderCore {
                 // backend undo the acquire (WSI: consume the acquire semaphore +
                 // return the image via a blank present), so the next acquire does not
                 // wait on a still-signaled semaphore and eventually deadlock.
+                frameDriver?.discardSubmittedSnapshot(output: outputID)
                 backend.discardAcquiredTarget(outputID)
+                report(outputID, .failed(.recording))
                 continue
             }
             lastFrameTelemetry.acquireTargetNs = acquireTargetNs
@@ -401,13 +419,14 @@ extension RenderCore {
                 abandonFrameCopies(recordedCopies, submittedAt: frameSerial)
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
                 backend.discardAcquiredTarget(outputID)
+                report(outputID, .failed(.finalization))
                 continue
             }
             let presentStarted = telemetryClock.now
             let accepted = backend.present(outputID)
             // A frame after a scanned-out one changed everything the client
             // buffer showed, whatever the composition's own damage says.
-            let followsScanout = scannedOutSurfaces.removeValue(forKey: outputID) != nil
+            let followsScanout = accepted && scannedOutSurfaces.removeValue(forKey: outputID) != nil
             lastFrameTelemetry.backendPresentNs = elapsedNanoseconds(
                 presentStarted, telemetryClock.now)
             // The copies hold a frame shown only when the backend accepted it.
@@ -439,8 +458,10 @@ extension RenderCore {
                 presentedCommitsAwaitingRevisionAck.merge(
                     lastFrameReferencedCommitInstants, uniquingKeysWith: { _, newest in newest })
                 any = true
+                report(outputID, .submitted)
             } else {
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
+                report(outputID, .rejected)
             }
         }
         if any { backend.didPresentFrame() }
@@ -448,7 +469,7 @@ extension RenderCore {
             // Clear the shared tree flags only after every attached output has
             // accepted this exact revision. Per-output revisions remain the render
             // authority; the shared flag is producer bookkeeping and diagnostics.
-            if outputPresentationLedger.allPresented(outputIDs, treeRevision: targetRevision) {
+            if outputPresentationLedger.allPresented(treeRevision: targetRevision) {
                 store.markPresented()
                 for (id, presentedInstant) in presentedCommitsAwaitingRevisionAck
                 where clientCommitInstants[id] == presentedInstant {

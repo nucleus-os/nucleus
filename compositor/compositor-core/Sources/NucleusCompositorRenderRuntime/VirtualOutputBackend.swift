@@ -125,6 +125,8 @@ package final class VirtualOutputBackend: OutputBackend {
         /// The store revision this output last presented, nil before its
         /// first frame.
         var presentedRevision: UInt64?
+        var presentedLockGeneration: UInt64?
+        var blocked = false
         /// The commit awaiting its flip.
         var inFlight: Flight?
         /// The latest flip.
@@ -147,6 +149,20 @@ package final class VirtualOutputBackend: OutputBackend {
     private var outputGeneration: UInt64 = 0
     private var nextSubmissionID: UInt64 = 1
     private var lockComposition: [UInt64: Set<UInt32>]?
+    private var lockGeneration: UInt64 = 0
+
+    /// A controlled failure before the next submission. A blocked output
+    /// stays blocked until the test returns its credit.
+    package enum Interruption: Sendable {
+        case blocked, rejected, failed(OutputRenderOutcome.Failure)
+    }
+    package var interruptNextFrame: [UInt64: Interruption] = [:]
+
+    package func returnCredit(_ id: UInt64) {
+        guard let output = attached[id], output.blocked else { return }
+        attached[id]?.blocked = false
+        presentationSink?.outputReady(outputID: id, generation: output.generation)
+    }
 
     /// Outputs whose attach fails, as a connector that rejects its mode does.
     package var failingAttaches: Set<UInt64> = []
@@ -357,8 +373,9 @@ package final class VirtualOutputBackend: OutputBackend {
         return true
     }
 
-    package func commit(generation _: UInt64, appliedOutputIDs: Set<UInt64>) {
+    package func commit(generation _: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64] {
         applied = appliedOutputIDs.intersection(attached.keys)
+        return attached.mapValues(\.generation)
     }
 
     package func adaptiveSyncEnabled(outputID: UInt64) -> Bool {
@@ -367,32 +384,70 @@ package final class VirtualOutputBackend: OutputBackend {
     }
 
     package func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?) {
+        if lockComposition != perOutput { lockGeneration &+= 1 }
         lockComposition = perOutput
         presenter?.renderer.setLockComposition(perOutput)
     }
 
-    package func renderOutputs(_ presentations: [UInt64: UInt64]) -> Bool {
-        if let presenter { return composite(presentations, through: presenter) }
-        var submitted = false
+    package func renderOutputs(_ presentations: [UInt64: UInt64]) -> [UInt64: OutputAttempt] {
+        var attempts: [UInt64: OutputAttempt] = [:]
         for (id, targetNs) in presentations.sorted(by: { $0.value < $1.value }) {
-            guard applied.contains(id), var output = attached[id], output.inFlight == nil
-            else { continue }
+            guard applied.contains(id), let output = attached[id] else {
+                attempts[id] = OutputAttempt(
+                    generation: nil, targetNs: targetNs, revision: nil,
+                    outcome: .failed(.unavailable))
+                continue
+            }
             store.evaluateAnimations(atPresentationNs: targetNs)
-            // A frame carries the cursor plane where the pointer is now.
+            let revision = store.revision
+            let outcome = render(id, output: output, targetNs: targetNs)
+            attempts[id] = OutputAttempt(
+                generation: output.generation, targetNs: targetNs, revision: revision,
+                outcome: outcome)
+        }
+        return attempts
+    }
+
+    private func render(
+        _ id: UInt64, output original: Attached, targetNs: UInt64
+    ) -> OutputRenderOutcome {
+        var output = original
+        guard output.inFlight == nil, !output.blocked else { return .blocked }
+        switch interruptNextFrame.removeValue(forKey: id) {
+        case .blocked:
+            attached[id]?.blocked = true
+            return .blocked
+        case .failed(let stage): return .failed(stage)
+        case .rejected: return .rejected
+        case nil: break
+        }
+
+        let sampled: [UInt64]
+        var measuredCostNs: UInt64 = 0
+        var compiled: UInt64 = 0
+        if let presenter {
+            let start = DesktopTimeSource.monotonicNowNs()
+            let frame = presenter.renderOutput(id)
+            guard frame.outcome == .submitted else { return frame.outcome }
+            presenter.renderer.waitForGpuIdle()
+            measuredCostNs = DesktopTimeSource.monotonicNowNs() &- start
+            sampled = frame.sampledClientSurfaceIDs
+            compiled = presenter.renderer.lastFrameCompiledPipelines
+        } else {
             let cursor = (x: server.events.cursorX, y: server.events.cursorY)
             let cursorMoved =
                 showsCursorOnPlane(outputID: id)
                 && (output.presentedCursor.map { $0 != cursor } ?? true)
             guard
                 output.presentedRevision != store.revision || lockComposition != nil
-                    || cursorMoved
-            else { continue }
+                    || output.presentedLockGeneration != lockGeneration || cursorMoved
+            else { return .unchanged }
             if showsCursorOnPlane(outputID: id) { output.presentedCursor = cursor }
             let attachment = output.attachment
             let lockContexts = lockComposition.map {
                 Set(($0[id] ?? []).map { ContextID(raw: $0) })
             }
-            let sampled = FrameSampling.clientSurfaceIDs(
+            sampled = FrameSampling.clientSurfaceIDs(
                 tree: store.snapshot(),
                 outputID: id,
                 logicalRect: GlobalLogicalRect(
@@ -403,57 +458,26 @@ package final class VirtualOutputBackend: OutputBackend {
                     height: attachment.mode.mode.pixelHeight),
                 fractionalScale: attachment.fractionalScale,
                 lockContexts: lockContexts)
-            let submissionID = nextSubmissionID
-            nextSubmissionID &+= 1
-            output.inFlight = flight(of: output, submissionID: submissionID, targetNs: targetNs)
-            output.presentedRevision = store.revision
-            attached[id] = output
-            submitted = true
-            if applied.allSatisfy({ attached[$0]?.presentedRevision == store.revision }) {
-                store.markPresented()
-            }
-            presentationSink?.outputSubmitted(
-                OutputSubmission(
-                    outputID: id, outputGeneration: output.generation,
-                    submissionID: submissionID,
-                    sampledClientSurfaceIDs: sampled,
-                    directScanout: false, compiledPipelines: 0))
         }
-        return submitted
-    }
-
-    /// Composite each output in `presentations` with something new to show,
-    /// earliest target first, as the DRM backend does.
-    private func composite(
-        _ presentations: [UInt64: UInt64], through presenter: OffscreenPresenter
-    ) -> Bool {
-        var submitted = false
-        for (id, targetNs) in presentations.sorted(by: { $0.value < $1.value }) {
-            guard applied.contains(id), var output = attached[id], output.inFlight == nil
-            else { continue }
-            store.evaluateAnimations(atPresentationNs: targetNs)
-            // The frame is ready when the GPU finishes it: the real
-            // composition cost, on the backend's time.
-            let composeStart = DesktopTimeSource.monotonicNowNs()
-            guard let frame = presenter.render(outputIDs: [id]).first else { continue }
-            presenter.renderer.waitForGpuIdle()
-            let measuredCostNs = DesktopTimeSource.monotonicNowNs() &- composeStart
-            let submissionID = nextSubmissionID
-            nextSubmissionID &+= 1
-            output.inFlight = flight(
-                of: output, submissionID: submissionID, targetNs: targetNs,
-                measuredCostNs: measuredCostNs)
-            attached[id] = output
-            submitted = true
-            presentationSink?.outputSubmitted(
-                OutputSubmission(
-                    outputID: id, outputGeneration: output.generation,
-                    submissionID: submissionID,
-                    sampledClientSurfaceIDs: frame.sampledClientSurfaceIDs,
-                    directScanout: false,
-                    compiledPipelines: presenter.renderer.lastFrameCompiledPipelines))
+        let submissionID = nextSubmissionID
+        nextSubmissionID &+= 1
+        output.inFlight = flight(
+            of: output, submissionID: submissionID, targetNs: targetNs,
+            measuredCostNs: measuredCostNs)
+        output.presentedRevision = store.revision
+        output.presentedLockGeneration = lockGeneration
+        attached[id] = output
+        if presenter == nil,
+            applied.allSatisfy({ attached[$0]?.presentedRevision == store.revision })
+        {
+            store.markPresented()
         }
-        return submitted
+        presentationSink?.outputSubmitted(
+            OutputSubmission(
+                outputID: id, outputGeneration: output.generation,
+                submissionID: submissionID, sampledClientSurfaceIDs: sampled,
+                directScanout: false, compiledPipelines: compiled))
+        return .submitted
     }
 
     // MARK: The cursor plane
@@ -550,6 +574,9 @@ package final class VirtualOutputBackend: OutputBackend {
                 }
                 presentationSink?.outputCursorPresented(
                     outputID: id, presentationNs: flip.presentationNs, sequence: output.sequence)
+            }
+            if !output.blocked {
+                presentationSink?.outputReady(outputID: id, generation: output.generation)
             }
         }
         time.advance(toNanoseconds: nanoseconds)

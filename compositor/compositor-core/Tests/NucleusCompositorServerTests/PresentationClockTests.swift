@@ -22,6 +22,22 @@ import Testing
         return clock
     }
 
+    @Test func aRejectedFirstLockFrameRetriesAtMostTwiceWithoutAnotherRequest() throws {
+        var clock = PresentationClock(refreshNs: Self.refresh)
+        clock.request(.lockTransition, nowNs: Self.flip)
+        for _ in 0..<3 {
+            let tick = try #require(clock.nextTickNs)
+            #expect(clock.tick(nowNs: tick) != nil)
+            clock.retry(nowNs: tick)
+            #expect(clock.demand.contains(.lockTransition))
+        }
+        clock.request(.animation, nowNs: Self.flip + 5 * Self.refresh)
+        #expect(clock.nextTickNs == nil)
+        #expect(clock.presentedSerial == 0)
+        clock.request(.recovery, nowNs: Self.flip + 6 * Self.refresh)
+        #expect(clock.nextTickNs != nil)
+    }
+
     @Test func damageBeforeTheDeadlinePresentsAtTheNextVblank() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh
@@ -311,14 +327,14 @@ import Testing
         clock.request(.screencopy, nowNs: first)
         let composedFirst = clock.tick(nowNs: first)
         #expect(composedFirst != nil)
-        clock.finishComposing(nowNs: first)
+        clock.unchanged(nowNs: first)
 
         let deadline = Self.flip + Self.refresh - Self.margin
         clock.request(.screencopy, nowNs: first + 1_000_000)
         #expect(clock.nextTickNs == deadline)
         let composedSecond = clock.tick(nowNs: deadline)
         #expect(composedSecond != nil)
-        clock.finishComposing(nowNs: deadline)
+        clock.unchanged(nowNs: deadline)
 
         // A refresh after the last one, it composes at once again.
         let later = Self.flip + 3 * Self.refresh

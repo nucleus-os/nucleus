@@ -295,8 +295,13 @@ package final class WaylandRuntime {
         outputGeneration: UInt64,
         submissionID: UInt64,
         sampledClientSurfaceIDs: [UInt64],
-        directScanout: Bool
+        directScanout: Bool, lockGeneration: UInt64?
     ) {
+        if !directScanout {
+            host.model.sessionLockGate.submitted(
+                outputID: outputID, binding: outputGeneration, submission: submissionID,
+                lockGeneration: lockGeneration)
+        }
         host.runtime.compositor.submitFrame(
             outputID: outputID,
             outputGeneration: outputGeneration,
@@ -345,6 +350,10 @@ package final class WaylandRuntime {
         _ sequence: UInt64,
         variableRefresh: Bool
     ) {
+        host.model.sessionLockGate.finish(
+            outputID: outputId, binding: outputGeneration, submission: submissionID, presented: true
+        )
+        host.runtime.sessionLockDriver.acknowledgeIfCovered()
         // The kernel timestamps each flip at its vblank. Under variable
         // refresh the reported refresh is the panel's fastest, and the frame
         // showed as soon as it was ready after it.
@@ -368,6 +377,9 @@ package final class WaylandRuntime {
         outputGeneration: UInt64,
         submissionID: UInt64
     ) {
+        host.model.sessionLockGate.finish(
+            outputID: outputID, binding: outputGeneration, submission: submissionID,
+            presented: false)
         host.runtime.compositor.discardSubmittedFrames(
             outputID: outputID,
             outputGeneration: outputGeneration,
@@ -389,12 +401,15 @@ package final class WaylandRuntime {
 
     // MARK: - Session lock (the security gate)
 
-    /// A page flip completed on `outputId`: advance the session-lock present ack. Once every awaited
-    /// output has presented a frame authored *after* the lock began (the begin-time present-id
-    /// threshold), the gate emits `locked` — the security invariant confirmed by a real present, not
-    /// asserted at author time. No-op unless a lock is active. Called after the DisplayLink ack.
-    package func noteSessionLockPresented(_ outputId: UInt64) {
-        host.runtime.sessionLockDriver.noteOutputPresented(outputID: outputId)
+    package var sessionLockGeneration: UInt64? { host.model.sessionLockGate.activeGeneration }
+
+    package func appliedOutputBindings(_ bindings: [UInt64: UInt64]) {
+        host.model.sessionLockGate.applyBindings(bindings)
+        host.runtime.sessionLockDriver.acknowledgeIfCovered()
+    }
+
+    package func invalidateLockCoverage() {
+        host.model.sessionLockGate.invalidateCoverage()
     }
 
     /// The session-lock composition the render core enforces this frame: per output, the layer-context

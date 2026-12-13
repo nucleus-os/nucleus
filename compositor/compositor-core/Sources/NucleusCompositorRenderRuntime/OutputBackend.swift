@@ -32,6 +32,16 @@ package struct OutputAttachment: Sendable, Equatable {
     }
 }
 
+/// Evidence for one requested target. A missing binding or renderer has
+/// no generation or revision to acknowledge.
+package struct OutputAttempt: Sendable, Equatable {
+    package var generation: UInt64?
+    package var targetNs: UInt64
+    package var revision: UInt64?
+    package var outcome: OutputRenderOutcome
+    package var promotionRejected = false
+}
+
 /// One frame a backend accepted for an output.
 package struct OutputSubmission: Sendable, Equatable {
     package var outputID: UInt64
@@ -91,6 +101,8 @@ package struct OutputPresentation: Sendable, Equatable {
 /// discarded because no usable presentation time exists for it.
 @MainActor
 package protocol OutputPresentationSink: AnyObject {
+    /// The binding that lacked a writable slot can now accept work.
+    func outputReady(outputID: UInt64, generation: UInt64)
     func outputSubmitted(_ submission: OutputSubmission)
     func outputPresented(_ presentation: OutputPresentation)
     func outputPresentationDiscarded(
@@ -120,8 +132,9 @@ package protocol OutputBackend: CursorPlane {
     /// Move or rescale an attached output, or change its variable-refresh
     /// preference, without a modeset. Returns false when it is not attached.
     func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool
-    /// Make the proposal's attached outputs current.
-    func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>)
+    /// Make the proposal's attached outputs current and report the exact
+    /// live bindings after confirmed retirement.
+    func commit(generation: UInt64, appliedOutputIDs: Set<UInt64>) -> [UInt64: UInt64]
     /// Whether the output is driving variable refresh.
     func adaptiveSyncEnabled(outputID: UInt64) -> Bool
     /// While the session is locked, the context ids each output may show over
@@ -129,8 +142,9 @@ package protocol OutputBackend: CursorPlane {
     func setLockComposition(_ perOutput: [UInt64: Set<UInt32>]?)
     /// Render and submit a frame on each output in `presentations` that has
     /// something new to show, each aimed at its target presentation time.
-    /// Returns whether any output submitted.
-    func renderOutputs(_ presentations: [UInt64: UInt64]) -> Bool
+    /// Return one result per requested output. Only accepted frames
+    /// additionally report their sampled commits through the sink.
+    func renderOutputs(_ presentations: [UInt64: UInt64]) -> [UInt64: OutputAttempt]
     /// Where submitted frames report. Held weakly.
     var presentationSink: (any OutputPresentationSink)? { get set }
 }

@@ -34,12 +34,8 @@ final class RouterSessionLockDriver {
         self.sessionLock = sessionLock
     }
 
-    /// `outputID` presented: once every output shows a locked frame, the lock
-    /// client learns the session is locked.
-    func noteOutputPresented(outputID: UInt64) {
-        if gate.noteOutputPresented(outputID: outputID) {
-            sessionLock.currentLock?.emitLocked()
-        }
+    func acknowledgeIfCovered() {
+        if gate.takeAcknowledgement() { sessionLock.currentLock?.emitLocked() }
     }
 }
 
@@ -54,6 +50,7 @@ extension RouterSessionLockDriver: SessionLockDelegate {
         gate.begin()
         seatDriver.sessionLocked()
         input?.clearPointerFocus()
+        acknowledgeIfCovered()
         return true
     }
 

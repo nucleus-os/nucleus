@@ -10,6 +10,21 @@
 // backend owns output discovery, the per-output ring/slot or swapchain, page-flip
 // / present pacing, and session lifecycle.
 
+/// The result for one scheduled output. Only a submission or a proven
+/// unchanged image acknowledges the revision. A submission can still be
+/// discarded before presentation.
+package enum OutputRenderOutcome: Sendable, Equatable {
+    package enum Failure: Sendable, Equatable {
+        case unavailable, planning, acquisition, recording, finalization
+    }
+
+    case unchanged
+    case submitted
+    case blocked
+    case rejected
+    case failed(Failure)
+}
+
 /// The platform presentation backend the agnostic render core drives. Outputs are
 /// identified by a stable `UInt64` id (the connector id on Linux, a single id on
 /// Android); the backend maps the id to its own per-output state (DRM output +
@@ -55,7 +70,7 @@ package protocol PresentationBackend: AnyObject {
     func convertsComposition(_ outputID: UInt64, contentRange: ContentRange) -> Bool
 
     /// Acquire the GPU image the core records this frame into for `outputID`
-    /// (advancing the scanout ring or acquiring the next swapchain image). Returns
+    /// (reserving a writable slot or acquiring the next swapchain image). Returns
     /// nil when no image is available this turn (the core skips the output). The
     /// backend remembers which slot/image it handed out so `present` scans out the
     /// same one.
@@ -72,7 +87,8 @@ package protocol PresentationBackend: AnyObject {
 
     /// Undo a successful `acquireTarget` whose frame the core could not submit.
     /// WSI consumes the acquire semaphore and releases the checked-out image with
-    /// `VK_KHR_swapchain_maintenance1`; the DRM ring has no acquire side effect.
+    /// `VK_KHR_swapchain_maintenance1`. DRM returns its recording reservation.
+    /// Any submitted GPU use independently retains the target to completion.
     func discardAcquiredTarget(_ outputID: UInt64)
 
     /// Whether the backend needs `outputID` to present this pass even though the
@@ -96,8 +112,7 @@ package protocol PresentationBackend: AnyObject {
 extension PresentationBackend {
     package var defersGpuResourceRetirement: Bool { false }
     package func didSubmitTarget(_ outputID: UInt64) -> Bool { true }
-    /// Default: nothing to undo. Correct for the DRM ring, whose `acquireTarget`
-    /// only picks a slot (no semaphore and no checked-out WSI image).
+    /// A backend with no outstanding reservation has nothing to undo.
     package func discardAcquiredTarget(_ outputID: UInt64) {}
 
     /// Default: no extra present demand. The DRM backend overrides this to force a

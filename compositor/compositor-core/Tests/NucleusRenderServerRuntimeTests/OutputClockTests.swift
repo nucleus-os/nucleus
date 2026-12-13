@@ -84,6 +84,68 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
 
 @MainActor
 @Suite struct OutputClockTests {
+    @Test func aBlockedOutputKeepsTheLatestChangeWithoutPollingItsSibling() throws {
+        let clocks = try Clocks([
+            VirtualOutputBackend.Output(id: 1, pixelWidth: 800, pixelHeight: 600),
+            VirtualOutputBackend.Output(id: 2, pixelWidth: 800, pixelHeight: 600),
+        ])
+        let desktop = clocks.fixture.desktop
+        let first = try clocks.display(1)
+        let second = try clocks.display(2)
+        try clocks.damage(1)
+        var completions = 0
+        #expect(desktop.afterNextComposition(of: 2) { completions += 1 })
+        clocks.backend.interruptNextFrame[2] = .blocked
+        desktop.armFrames()
+        let tick = try #require(first.clock.nextTickNs)
+        clocks.backend.advance(toNanoseconds: tick)
+        let attempts = desktop.renderDueOutputs()
+        #expect(attempts[1]?.outcome == .submitted)
+        #expect(attempts[2]?.outcome == .blocked)
+        #expect(attempts[2]?.targetNs == attempts[1]?.targetNs)
+        #expect(attempts[2]?.revision == desktop.store.revision)
+        let generation = try #require(attempts[2]?.generation)
+        desktop.outputReady(outputID: 2, generation: generation &+ 1)
+        #expect(second.clock.nextTickNs == nil)
+        #expect(completions == 0)
+        #expect(desktop.store.presentDirty)
+        try clocks.damage(1)
+        clocks.fixture.run(untilNanoseconds: tick + 5 * refresh60)
+        #expect(first.clock.acknowledgedRevision == desktop.store.revision)
+        #expect(second.clock.acknowledgedRevision != desktop.store.revision)
+        #expect(desktop.nextTickNs() == nil)
+        #expect(clocks.backend.nextFlipNs() == nil)
+        clocks.backend.returnCredit(2)
+        _ = try clocks.flip(2)
+        #expect(completions == 1)
+        #expect(second.clock.acknowledgedRevision == desktop.store.revision)
+        #expect(!desktop.store.presentDirty)
+    }
+
+    @Test func aFailedAttemptRetriesWithoutNewContentAndOnlySuccessCompletesWork() throws {
+        let clocks = try Clocks([
+            VirtualOutputBackend.Output(id: 1, pixelWidth: 800, pixelHeight: 600)
+        ])
+        let desktop = clocks.fixture.desktop
+        let display = try clocks.display(1)
+        var completions = 0
+        try clocks.damage(1)
+        #expect(desktop.afterNextComposition(of: 1) { completions += 1 })
+        for failure in [VirtualOutputBackend.Interruption.failed(.recording), .rejected] {
+            let tick = try #require(display.clock.nextTickNs)
+            clocks.backend.advance(toNanoseconds: tick)
+            clocks.backend.interruptNextFrame[1] = failure
+            let attempt = try #require(desktop.renderDueOutputs()[1])
+            #expect(attempt.outcome == .failed(.recording) || attempt.outcome == .rejected)
+            #expect(display.clock.flight == nil)
+            #expect(completions == 0)
+            #expect(try #require(display.clock.nextTickNs) >= tick + refresh60)
+        }
+        _ = try clocks.flip(1)
+        #expect(completions == 1)
+        #expect(display.clock.isIdle)
+    }
+
     @Test func damageOnAnIdleOutputFlipsAtTheFirstVblankItsDeadlineMakes() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(id: 1, pixelWidth: 1920, pixelHeight: 1080)

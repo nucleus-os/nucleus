@@ -1,6 +1,6 @@
 # Compositor presentation correctness
 
-Status: active. Its prerequisite, [Wayland server qualification](../wayland/wayland-server-qualification.md), is met.
+Status: active. Phase 1 is complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 2 follows.
 Finish on the current frame loop before [system architecture Phase 1](../../architecture/nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph).
 
 ## Invariant
@@ -36,47 +36,24 @@ without adding another scene, renderer or presentation queue.
 
 ## Phase 1 — Acquire only writable output buffers
 
-Return one explicit outcome for each due output from the
-[backend](../../../compositor/compositor-core/Sources/NucleusCompositorRenderRuntime/OutputBackend.swift).
-Replace the aggregate Boolean as evidence of progress. Identify the
-binding generation, target and revision. Keep a failed promotion followed
-by successful composition as one submitted frame with a recorded retry.
+Complete. The [runtime](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+reports the outcome of every scheduled binding. Only accepted and proven
+unchanged frames acknowledge a revision. A blocked output waits for
+credit. Failures preserve demand for bounded recovery. Lock coverage
+matches the submitted blank or lock image on every participating binding.
 
-| Outcome | What the owner can do |
-| --- | --- |
-| Unchanged | Acknowledge proven identical pixels and satisfied display state. Complete motion against the existing front. |
-| Submitted | Track the accepted submission until its presentation or discard. |
-| Blocked | Keep demand and register one wakeup for the missing credit, slot or completion. |
-| Rejected | Keep unpresented changes and reconsider the proposal on a bounded retry. |
-| Failed | Invalidate uncertain contents and start recovery on the affected owner. |
+Each binding [reserves writable buffers](direct-scanout.md#composed-replacements).
+GPU, transfer and display holds outlive cancellation independently. Cursor
+uploads use the same exclusion rule.
 
-Carry the result through the clock, motion observation and waiting
-copies. Do not infer sampling from a due target. Account for the
-[FIFO latching deadline](../../../swift-wayland/Protocols/wayland-protocols/staging/fifo/fifo-v1.xml)
-separately from display success. On a rejected first lock frame, force
-full repair on retry without waiting for a client edit. Acknowledge
-lock only on confirmed coverage of every participating output or
-confirmed disablement. Keep the lock generation with every replacement.
-
-Give each output binding generation ownership of its slots. The current
-[ring](../../../core/swift/Sources/NucleusRenderer/render/OutputBuffer.swift)
-advances on acquisition. Follow the release rule in wlroots
-`render/swapchain.c`. Reserve a free slot before recording and track GPU
-writes, cross-device transfers, pending flips and the displayed front
-independently. Retaining an allocation keeps it alive. Each outstanding
-use also excludes conflicting writes.
-
-Return an unsubmitted reservation on cancellation. After submission,
-retire GPU and copy uses on completion even if fence export or the
-atomic commit fails. Only a replacing flip or confirmed display
-relinquishment releases the front. When no slot is writable, keep the
-newest demand and wake on retirement. Apply the same rule to cursor
-images. Remove unconditional rotation from both paths.
-
-**Gate.** Pass the mixed outcome, first lock frame, rejected replacement
-and cursor storage cases. Use two slots. Prove bounded recovery without
-polling or holding another output. Check every write against the uses
-live at acquisition.
+**Gate evidence.** The two-slot reproducer selected the displayed buffer
+before the fix. The renderer now passes cancellation, rejected replacement,
+retirement and pending cursor cases. Virtual outputs cover mixed outcomes,
+idle retry and stale credit. The lock gate and wire client cover stale
+submissions, VT return and confirmed disablement. The PRIME test on vkms
+kept a submitted write reserved after authority was withdrawn and read
+back the next accepted frame. [Hardware qualification](compositor-hardware-qualification.md#presentation-failure-cases)
+records the remaining device observations.
 
 ## Phase 2 — Release each client attachment after its last reader
 
@@ -126,10 +103,8 @@ explicit for a visible tree with no new sample. A second view of one
 commit creates neither a second release authority nor a second feedback
 request. Keep visibility conservative until coverage is proven.
 
-Track the composition accumulator's actual contents separately from the
-last accepted image. After a failed offer, repair from known contents
-or invalidate the accumulator. Keep the previous scanout source until
-replacement succeeds. A proven unchanged output can advance its own
+Preserve Phase 1's accumulator invalidation and last accepted scanout
+source through damage tracking. A proven unchanged output can advance its own
 revision without a flip. Keep presentation feedback tied to a real flip.
 The later [sparse rendering work](../../graphics/incremental-scene-rendering-plan.md#phase-2--derive-visible-work-and-sparse-damage)
 reduces the area repaired.

@@ -70,7 +70,8 @@ import Testing
         var presented = 0
         presenter.onOutputPresented = { _, _, _, _, _, _, _, _ in presented += 1 }
         try requireTrue(
-            presenter.renderReadyOutputs(outputIDs: [output.id]), "the first frame did not submit")
+            presenter.renderOutput(output.id).outcome == .submitted,
+            "the first frame did not submit")
         let firstDeadline = ContinuousClock.now.advanced(by: .seconds(5))
         while presented == 0, ContinuousClock.now < firstDeadline {
             presenter.handleDrmEvents()
@@ -78,12 +79,43 @@ import Testing
         }
         try requireTrue(presented == 1, "the first frame never flipped")
 
+        // Reject two recordings before the next real commit. Both must
+        // get the spare slot, including its PRIME destination.
+        let binding = try requireValue(presenter.bindings[output.id], "missing binding")
+        func cancel() throws -> UInt32 {
+            _ = try requireValue(presenter.acquireTarget(output.id), "no spare target")
+            defer { presenter.discardAcquiredTarget(output.id) }
+            let frame = try requireValue(binding.recording, "no recording")
+            return frame.reservation.buffer.fbId
+        }
+        let spare = try cancel()
+        #expect(try cancel() == spare)
+
+        // Withdraw authority after the GPU and PRIME copy were submitted.
+        // There is no flip to retire this frame. Even if the GPU has
+        // already signaled, the presenter must observe completion first.
+        let plan = try requireValue(
+            presenter.core.planFrame(outputID: output.id, forceFullDamage: true), "no plan")
+        let target = try requireValue(presenter.acquireTarget(output.id), "no writable target")
+        try requireTrue(presenter.core.recordFrame(plan, target: target), "recording failed")
+        try requireTrue(presenter.didSubmitTarget(output.id), "no PRIME submission")
+        let active = presenter.backendState
+        presenter.backendState = .pausing
+        #expect(!presenter.present(output.id))
+        presenter.backendState = active
+        #expect(binding.recording == nil)
+        #expect(binding.slots.reserve() == nil)
+        renderer.waitForGpuIdle()
+        presenter.handleDrmEvents()
+        #expect(try cancel() == spare)
+        #expect(presented == 1)
+
         var captured: WritebackFrame??
         try requireTrue(
             presenter.captureNextScannedOutFrame(outputID: output.id) { captured = .some($0) },
             "the virtual display has no writeback connector")
         try requireTrue(
-            presenter.renderReadyOutputs(outputIDs: [output.id]), "the frame did not submit")
+            presenter.renderOutput(output.id).outcome == .submitted, "the frame did not submit")
         let deadline = ContinuousClock.now.advanced(by: .seconds(5))
         while captured == nil, ContinuousClock.now < deadline {
             presenter.handleDrmEvents()
@@ -179,14 +211,14 @@ import Testing
             }
         }
         var plain: WritebackFrame?
-        for _ in binding.slots {
+        for _ in 0..<binding.slots.count {
             var captured: WritebackFrame??
             try requireTrue(
                 presenter.captureNextScannedOutFrame(outputID: output.id) {
                     captured = .some($0)
                 }, "the virtual display has no writeback connector")
             try requireTrue(
-                presenter.renderReadyOutputs(outputIDs: [output.id]), "the frame did not submit")
+                presenter.renderOutput(output.id).outcome == .submitted, "the frame did not submit")
             drain { captured != nil }
             plain = try requireValue(captured ?? nil, "a frame was not written back")
         }
@@ -205,9 +237,9 @@ import Testing
                 gbm: presenter.gbm, device: presenter.drmDevice, width: binding.drm.width,
                 height: binding.drm.height
             ) { written = .some($0) }, "no writeback buffer")
-        let slot = binding.slots[0]
+        let slot = try requireValue(binding.slots.reserve(), "no retired frame for conversion")
         let result = binding.drm.commitScanout(
-            retaining: slot, fbId: slot.fbId, requestedVrr: false, modeset: false,
+            retaining: slot, fbId: slot.buffer.fbId, requestedVrr: false, modeset: false,
             writeback: DrmAtomicOutputState.WritebackRequest(
                 framebufferID: capture.framebuffer.id,
                 outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),

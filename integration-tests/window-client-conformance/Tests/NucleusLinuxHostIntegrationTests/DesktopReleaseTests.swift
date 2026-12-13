@@ -58,7 +58,8 @@ struct DesktopReleaseTests {
             fixture.desktop.armFrames()
             let deadline = try #require(fixture.desktop.nextTickNs())
             fixture.backend.advance(toNanoseconds: deadline)
-            try #require(fixture.desktop.renderDueOutputs())
+            let attempts = fixture.desktop.renderDueOutputs()
+            try #require(attempts.values.contains { $0.outcome == .submitted })
             try #require(fixture.backend.nextFlipNs() != nil, "the frame is still in flight")
         }
 

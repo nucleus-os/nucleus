@@ -79,10 +79,8 @@ struct OutputPresentationLedger {
             resourceGeneration: resourceGeneration)
     }
 
-    func allPresented(_ outputIDs: [UInt64], treeRevision: UInt64) -> Bool {
-        outputIDs.allSatisfy {
-            !needsTreeRevision(treeRevision, outputID: $0)
-        }
+    func allPresented(treeRevision: UInt64) -> Bool {
+        entries.values.allSatisfy { $0.treeRevision >= treeRevision }
     }
 
     mutating func removeAll() {

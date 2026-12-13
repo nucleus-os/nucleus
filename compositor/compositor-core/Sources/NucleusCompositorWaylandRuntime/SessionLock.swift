@@ -67,12 +67,18 @@ extension SessionLockManager: ExtSessionLockManagerV1Requests {
                 ExtSessionLock(resource: handle, manager: self)
             },
             installed: { lock in
-                if self.currentLock != nil || !self.begin() {
+                if self.currentLock != nil {
                     lock.markInert()
                     lock.resource.sendFinished()
                     return
                 }
+                // A confirmed headless session can acknowledge during begin.
                 self.currentLock = lock
+                if !self.begin() {
+                    self.clearLock(lock)
+                    lock.markInert()
+                    lock.resource.sendFinished()
+                }
             })
     }
 }

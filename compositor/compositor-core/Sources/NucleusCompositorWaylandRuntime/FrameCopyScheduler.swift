@@ -96,9 +96,6 @@ package final class FrameCopyScheduler {
     private var copies: [UInt64: Copy] = [:]
     /// Copies taken this pass by frames the backend accepted, per output.
     private var takenThisPass: [UInt64: [Copy]] = [:]
-    /// Copies whose frame's submission was not reported in their pass; the
-    /// output's next submission is that frame's.
-    private var awaitingSubmission: [UInt64: [Copy]] = [:]
     private var submittedThisPass: [UInt64: UInt64] = [:]
     private var awaitingPresentation: [SubmissionKey: [Copy]] = [:]
     private var latest: [UInt64: FrameCopyPresentation] = [:]
@@ -209,30 +206,29 @@ package final class FrameCopyScheduler {
 
     /// The backend accepted `submissionID` for `outputID`.
     package func noteSubmitted(outputID: UInt64, submissionID: UInt64) {
-        if let waiting = awaitingSubmission.removeValue(forKey: outputID) {
-            awaitingPresentation[
-                SubmissionKey(outputID: outputID, submissionID: submissionID), default: []
-            ].append(contentsOf: waiting)
-        }
         submittedThisPass[outputID] = submissionID
     }
 
     /// The render pass ended: pair the copies its frames took with the
     /// submissions it reported.
     package func renderPassEnded() {
+        var unmatched: [Copy] = []
         for (outputID, taken) in takenThisPass {
             if let submissionID = submittedThisPass[outputID] {
                 awaitingPresentation[
                     SubmissionKey(outputID: outputID, submissionID: submissionID), default: []
                 ].append(contentsOf: taken)
             } else {
-                awaitingSubmission[outputID, default: []].append(contentsOf: taken)
+                // Reports are synchronous. A future submission could show
+                // entirely different pixels and cannot time this copy.
+                unmatched.append(contentsOf: taken)
             }
         }
         takenThisPass.removeAll()
         submittedThisPass.removeAll()
         let callbacks = takenCallbacks
         takenCallbacks.removeAll()
+        for copy in unmatched { fail(copy) }
         for callback in callbacks { callback() }
         afterRenderPass?()
     }
@@ -344,7 +340,6 @@ package final class FrameCopyScheduler {
     private func forget(_ copy: Copy) {
         let outputID = copy.outputID
         takenThisPass[outputID]?.removeAll { $0 === copy }
-        awaitingSubmission[outputID]?.removeAll { $0 === copy }
         for key in awaitingPresentation.keys where key.outputID == outputID {
             awaitingPresentation[key]?.removeAll { $0 === copy }
         }

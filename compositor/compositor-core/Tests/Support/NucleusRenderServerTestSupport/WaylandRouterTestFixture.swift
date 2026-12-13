@@ -119,7 +119,8 @@ package final class WaylandRouterTestFixture {
             let due = eligible.filter { id in
                 desktop.server.layout.display(id: id)?.clock.nextTickNs.map { $0 <= next } ?? false
             }
-            if desktop.renderDueOutputs(outputIDs: due) { submitted = true }
+            let attempts = desktop.renderDueOutputs(outputIDs: due)
+            if attempts.values.contains(where: { $0.outcome == .submitted }) { submitted = true }
             composed.formUnion(due)
         }
     }
@@ -155,7 +156,7 @@ package final class WaylandRouterTestFixture {
         desktop.backend.advanceToMonotonicNow()
         desktop.wayland.serviceContentUpdates(nowNs: desktop.backend.nowNs)
         desktop.armFrames()
-        return desktop.renderDueOutputs()
+        return desktop.renderDueOutputs().values.contains { $0.outcome == .submitted }
     }
 
     /// The backend's time, on `CLOCK_MONOTONIC`.

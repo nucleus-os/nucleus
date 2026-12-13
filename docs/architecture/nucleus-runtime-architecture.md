@@ -224,23 +224,36 @@ submission. A direct or unchanged frame uses a separate submission
 for copies. Delivery follows copy completion and the
 corresponding presentation. Capture alone never forces composition.
 
-The DRM backend [schedules one output at a time](../../compositor/compositor-core/Sources/NucleusCompositorRenderRuntime/DRMOutputBackend.swift).
-It returns whether any output submitted. Accepted submissions notify
-the [desktop](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/Desktop.swift)
-individually. For a due output with no submission,
-[`finishComposing`](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
-records an unchanged frame. That path also covers an unsuccessful
-acquisition, recording or commit. The desktop can consequently report
-motion settled against the old front. [Explicit outcomes](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-1--acquire-only-writable-output-buffers)
-separate those cases before ownership moves.
+The [backend](../../compositor/compositor-core/Sources/NucleusCompositorRenderRuntime/OutputBackend.swift)
+reports each due output's binding generation, target, revision and
+outcome. The [desktop](../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/Desktop.swift)
+freezes sampled commits synchronously on acceptance. A rejected promotion
+followed by composition contributes one submission. Only a proven
+unchanged image settles motion against an earlier flip. A copy taken for
+a new submission must match that pass. A subsequent frame cannot supply
+its timestamp.
+
+The [clock](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
+preserves demand on failure. A blocked output waits for credit from its
+binding. A rejected commit or failed attempt gets up to two automatic
+retries at least one refresh apart. After that, new content, input or
+output recovery can restart it. Another output can present and sleep
+independently.
 
 The [render loop](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
-checks acknowledgement across that invocation's outputs before clearing
-the shared tree's damage. A second output can still need a content change
-under the same texture handle. The persistent accumulator can also hold
-a GPU submission the display rejected. The [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
-exercise both histories before [incremental rendering](../graphics/incremental-scene-rendering-plan.md)
-reduces the work needed to repair them.
+checks every attached output before clearing shared tree damage. A failed
+recording, finalization or presentation invalidates the affected
+accumulator. The last accepted direct source remains current until its
+replacement succeeds. The [presentation failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+also check changes under a stable texture handle and across skipped
+revisions.
+
+The [lock gate](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SessionLockGate.swift)
+tracks the exact composed submission on each live binding under the
+active lock generation. Only its flip establishes coverage. A VT switch
+invalidates pending coverage. Confirmed topology application replaces the
+participant set, including when the last display is disabled. An unknown
+inventory cannot acknowledge a headless lock.
 
 A Wayland client Nucleus renders, the shell and every Linux application,
 allocates and commits its own buffers; Vulkan's Wayland WSI is not used:
@@ -465,9 +478,10 @@ The compositor's contracts to clients:
   that descriptor until content servicing or a latch has seen the buffer
   ready, and nothing else asks: a buffer that turns ready at any moment
   before the loop sleeps wakes it, and the update applies on that turn.
-- A `wp_fifo_v1` barrier holds the next update until the outputs showing
-  the surface have sampled a frame with the content that set it, or for a
-  second while no output shows it. A `wp_commit_timer_v1` timestamp holds its
+- A `wp_fifo_v1` barrier holds the next update through the latching
+  deadline of an output showing the surface, or for a second while no
+  output shows it. A deadline gives no evidence of sampling or display.
+  A `wp_commit_timer_v1` timestamp holds its
   update until the first frame aimed at or after it. Otherwise a commit made
   before an output's repaint deadline appears at that output's next
   presentation.

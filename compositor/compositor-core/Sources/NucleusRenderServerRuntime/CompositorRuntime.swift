@@ -52,7 +52,7 @@ final class CompositorRuntime {
         case controlService = 26
         case shellPolicyAttachment = 27
         case shellPolicy = 28
-        case writeback = 30
+        case outputCompletion = 30
         case bufferReadiness = 31
         case xwaylandClipboard = 32
     }
@@ -212,6 +212,7 @@ final class CompositorRuntime {
 
     func sessionPause() -> Bool {
         paused = true
+        desktop.wayland.invalidateLockCoverage()
         desktop.outputs.cancelPendingReconcile()
         for display in desktop.server.layout.displays {
             display.suspendRedraws()
@@ -337,11 +338,9 @@ final class CompositorRuntime {
             fileDescriptor: desktop.wayland.libinputFileDescriptor,
             mode: .multishot,
             to: &interests)
-        // A writeback's out-fence turns readable once the controller has
-        // written its frame.
-        for fence in desktop.backend.pendingWritebackFences {
+        for fence in desktop.backend.pendingCompletionFences {
             appendInterest(
-                .writeback, fileDescriptor: fence, instance: instOf(fence), to: &interests)
+                .outputCompletion, fileDescriptor: fence, instance: instOf(fence), to: &interests)
         }
         // A queued content update's buffers turn ready; the turn's content
         // servicing applies it.
@@ -669,7 +668,7 @@ final class CompositorRuntime {
                     kind: kind,
                     result: event.result)
             }
-        case .writeback:
+        case .outputCompletion:
             desktop.backend.handleDrmEvents()
         case .bufferReadiness, .xwaylandClipboard:
             break

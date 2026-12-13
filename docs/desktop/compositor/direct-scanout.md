@@ -129,22 +129,31 @@ rather than misrouted.
 
 ### Composed replacements
 
-The [output ring](../../../core/swift/Sources/NucleusRenderer/render/OutputBuffer.swift)
-advances on acquisition. With two slots, displaying A and rejecting B
-can put A next in rotation while the kernel still scans A. A free CRTC
-permits a submission but establishes nothing about which image is
-writable. A failed commit can also leave B's GPU work outstanding.
+Each binding owns an [output buffer pool](../../../core/swift/Sources/NucleusRenderer/render/OutputBuffer.swift).
+Only a free slot can be reserved. Cancellation before submission returns
+it immediately. GPU submission retains the reservation through render
+and PRIME transfer completion, including on export failure or rejection.
+A refused transfer leaves its binary signal with that frame. The next
+writer gets a fresh semaphore. KMS independently retains each accepted
+reservation through the replacing flip or confirmed disablement.
+
+When A is displayed and the commit of B fails, A remains protected.
+If the next attempt needs B while it is busy, the reactor waits on
+the last writer's sync file. An unavailable fence triggers bounded
+recovery. Only the matching binding can use the wakeup.
 
 ## Hardware cursor plane
 
 A scanned client buffer carries no cursor, so the cursor lives on a dedicated KMS plane (it is also
 the *only* cursor path — there is no software cursor):
 
-- **`drm/DrmCursorPlane.swift`**: a per-output double-buffered GBM cursor BO (ARGB8888,
-  `GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE`) with a `DrmFramebuffer` over each; `packCursorPixels` →
-  `gbm_bo_write` into the back buffer, then rotate on upload. This
-  rotation can advance independently of flip completion.
-  BO sized from `DrmCaps.cursorWidth/Height` (default 64×64).
+- [DrmCursorPlane](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmCursorPlane.swift)
+  prepares the newest image at commit time. The output reserves a free
+  ARGB8888 GBM buffer and publishes it only after a successful write.
+  Pending and front cursor images retain their own reservations. Both
+  cursor-only and full flips replace that front, including when a commit
+  clears the plane. The two buffers use the driver's cursor dimensions
+  with a 64×64 default.
 - **Pure geometry** (`drm/DrmColorCursor.swift`, unit-tested): `cursorPlanePlacement`,
   `packCursorPixels`, `CursorPlaneProps`.
 - A free CRTC can take a cursor-only commit without changing the primary

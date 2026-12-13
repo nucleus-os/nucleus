@@ -54,6 +54,16 @@ first write, last read, release and the evidence for each transition.
 Check pixels against distinct numbered patterns, including the previous
 front. Use a stable image with small changing markers on a physical seat.
 
+The Phase 1 fixtures cover reservation and release order, delayed copies,
+mixed outcomes, bounded retry, cursor storage and lock acknowledgement.
+Run `collider test gpu-drm.linux-x86_64 --filter VirtualDisplayTests`
+for the PRIME path. On 2026-12-13 with Vulkan validation, an RTX 4090
+and vkms passed pre-submit cancellation, refusal after GPU and transfer
+submission, reuse of the spare after completion and writeback of the
+replacement. Refusal used withdrawn presentation authority. Driver
+rejection, failed fence export and physical cursor scanout still need
+device evidence. No performance conclusion follows from this run.
+
 1. **Rejected replacement.** Display A from a two-slot pool. Acquire B
    and separately fail recording, fence export and atomic submission.
    Where submitted, hold B's GPU completion and any PRIME transfer.

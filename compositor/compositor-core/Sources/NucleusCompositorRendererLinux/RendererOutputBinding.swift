@@ -45,6 +45,9 @@ final class DiagnosticSyncFile {
     /// that device scans out and the copy that carries each frame from
     /// `buffer` into it; nil when the plane scans `buffer` out.
     let crossDevice: (destination: ExportedDmaBufImage, copy: DmaBufImageCopy)?
+    /// Reusable only after a copy accepted the wait on this signal and
+    /// the slot became writable again. A refused copy consumes no signal.
+    var copyWait: RenderCompletionSemaphore?
 
     init(
         buffer: ScanoutBuffer, framebuffer: DrmFramebuffer?,
@@ -66,6 +69,7 @@ final class DiagnosticSyncFile {
 @safe final class DrmRenderSync {
     private let completion: RenderCompletionSemaphore
     private(set) var syncFd: Int32 = -1
+    private var exported = false
     var submissionSerial: UInt64 = 0
     private var renderFenceDiagnostic: DiagnosticSyncFile?
     private var clientAcquireFenceDiagnostics: [DiagnosticSyncFile] = []
@@ -85,8 +89,9 @@ final class DiagnosticSyncFile {
 
     var semaphore: VkSemaphore { unsafe completion.semaphore }
 
-    func exportSyncFd() -> Bool {
-        guard syncFd < 0, let fd = completion.exportSyncFile() else { return false }
+    func exportSyncFd(from signal: RenderCompletionSemaphore? = nil) -> Bool {
+        guard !exported, let fd = (signal ?? completion).exportSyncFile() else { return false }
+        exported = true
         syncFd = fd
         renderFenceDiagnostic = DiagnosticSyncFile(duplicating: fd)
         return true
@@ -125,14 +130,32 @@ final class DiagnosticSyncFile {
     }
 }
 
-/// Retained by DrmOutput while its atomic flip is pending.
-@safe final class SubmittedCompositeScanout {
-    let slot: ScanoutSlot
+/// The GPU and KMS independently hold the reservation. The GPU owner
+/// also keeps the synchronizers through render and transfer completion.
+@safe final class CompositeFrame {
+    weak var binding: RenderOutputBinding?
+    let reservation: OutputBufferPool<ScanoutSlot>.Reservation
     let sync: DrmRenderSync
+    let copyWait: RenderCompletionSemaphore?
 
-    init(slot: ScanoutSlot, sync: DrmRenderSync) {
-        self.slot = slot
+    init?(
+        binding: RenderOutputBinding,
+        reservation: OutputBufferPool<ScanoutSlot>.Reservation, device: VulkanDeviceLifetime
+    ) {
+        guard let sync = DrmRenderSync(device: device) else { return nil }
+        self.binding = binding
+        self.reservation = reservation
         self.sync = sync
+        let slot = reservation.buffer
+        if slot.crossDevice != nil {
+            guard let wait = slot.copyWait ?? RenderCompletionSemaphore(device: device) else {
+                return nil
+            }
+            slot.copyWait = wait
+            copyWait = wait
+        } else {
+            copyWait = nil
+        }
     }
 }
 
@@ -142,7 +165,7 @@ final class DiagnosticSyncFile {
     let outputId: UInt64
     let generation: UInt64
     let drm: DrmOutput
-    let slots: [ScanoutSlot]
+    let slots: OutputBufferPool<ScanoutSlot>
     let format: VkFormat
     /// The bits per component of its scanout buffers.
     var scanoutBitsPerComponent: Int {
@@ -158,13 +181,13 @@ final class DiagnosticSyncFile {
     var logicalRect: OutputRect
     var fractionalScale: Double
     var cursorPlane: DrmCursorPlane?
-    var currentSlot: ScanoutSlot?
-    var currentRenderSync: DrmRenderSync?
+    var recording: CompositeFrame?
+    var promotionRejected = false
+    var waitingForSlot = false
     var pendingRenderSync: DrmRenderSync?
     var pendingSubmissionSerial: UInt64 = 0
     var pendingPresentationSubmissionID: UInt64 = 0
     var presentationEvents = DrmPresentationEventState()
-    private var ring: MailboxRing
 
     init(
         outputId: UInt64,
@@ -182,7 +205,7 @@ final class DiagnosticSyncFile {
         self.outputId = outputId
         self.generation = generation
         self.drm = drm
-        self.slots = slots
+        self.slots = OutputBufferPool(slots)
         self.format = format
         self.queueFamily = queueFamily
         self.width = width
@@ -190,11 +213,5 @@ final class DiagnosticSyncFile {
         self.logicalRect = logicalRect
         self.fractionalScale = fractionalScale
         self.cursorPlane = cursorPlane
-        ring = MailboxRing(capacity: slots.count)
     }
-
-    func nextSlot() -> ScanoutSlot {
-        slots[ring.acquireSlot()]
-    }
-
 }

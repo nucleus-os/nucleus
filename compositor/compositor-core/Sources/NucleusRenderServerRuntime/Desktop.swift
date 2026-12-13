@@ -38,6 +38,8 @@ package final class Desktop<Backend: OutputBackend> {
     package var traceFrameDemand = false
     /// Work waiting for each output's next composition to end.
     private var afterComposition: [UInt64: [@MainActor () -> Void]] = [:]
+    private var composingLock: UInt64?
+    private var submittedFrames: [UInt64: (generation: UInt64, submission: UInt64)] = [:]
 
     /// - Parameters:
     ///   - defaultScale: The fractional scale of an output nothing
@@ -144,13 +146,13 @@ package final class Desktop<Backend: OutputBackend> {
     ///   - outputIDs: The outputs that may compose; nil means every output.
     ///   - prepare: Runs after the scene is authored and before the backend
     ///     renders, for state only that backend has.
-    /// - Returns: Whether any output submitted.
+    /// - Returns: What happened on each due output.
     @discardableResult
     package func renderDueOutputs(
         outputIDs: Set<UInt64>? = nil,
         prepare: (Backend) -> Void = { _ in }
-    ) -> Bool {
-        guard server.outputAvailability == .available else { return false }
+    ) -> [UInt64: OutputAttempt] {
+        guard server.outputAvailability == .available else { return [:] }
         let nowNs = backend.time.nowNs
         var due: [Display] = []
         var presentations: [UInt64: UInt64] = [:]
@@ -165,7 +167,7 @@ package final class Desktop<Backend: OutputBackend> {
                 )
             }
         }
-        guard !due.isEmpty else { return false }
+        guard !due.isEmpty else { return [:] }
         // The latch: layout transactions that are ready apply, and the scene
         // publishes what changed since the last frame, once for every output
         // composing now.
@@ -174,26 +176,43 @@ package final class Desktop<Backend: OutputBackend> {
         for display in due {
             display.clock.sceneLatched(nowNs: latchedNs)
         }
+        composingLock = wayland.sessionLockGeneration
         backend.setLockComposition(wayland.sessionLockComposition())
         prepare(backend)
-        let submitted = backend.renderOutputs(presentations)
+        let attempts = backend.renderOutputs(presentations)
+        composingLock = nil
         wayland.renderPassEnded()
-        // The frames sampled their content: what the latch held applies for
-        // the next one.
+        // FIFO waits for a latching deadline. Passing that deadline says
+        // nothing about sampling, acceptance or presentation.
         wayland.finishContentLatch(nowNs: nowNs, targets: presentations)
-        if traceFrameDemand {
-            logRuntime(
-                "frame-demand: outputs=\(presentations.keys.sorted()) submitted=\(submitted)")
-        }
-        for display in due where display.clock.finishComposing(nowNs: nowNs) {
-            observation.noteUnchanged(outputID: display.id)
-        }
         for display in due {
+            guard let attempt = attempts[display.id] else {
+                preconditionFailure("missing outcome for due output")
+            }
+            if traceFrameDemand { logRuntime("frame-demand: output=\(display.id) \(attempt)") }
+            switch attempt.outcome {
+            case .submitted:
+                // The synchronous submission already installed the flight.
+                break
+            case .unchanged:
+                display.clock.unchanged(nowNs: backend.time.nowNs)
+                observation.noteUnchanged(outputID: display.id)
+            case .blocked:
+                guard let generation = attempt.generation else {
+                    preconditionFailure("blocked output has no binding")
+                }
+                display.clock.blocked(generation: generation)
+                continue
+            case .rejected, .failed:
+                display.clock.retry(nowNs: backend.time.nowNs)
+                continue
+            }
+            display.clock.acknowledgedRevision = attempt.revision
             for work in afterComposition.removeValue(forKey: display.id) ?? [] {
                 work()
             }
         }
-        return submitted
+        return attempts
     }
 
     /// Run `work` once `outputID`'s next frame is composed, which this asks
@@ -216,8 +235,16 @@ package final class Desktop<Backend: OutputBackend> {
 /// by a real present here; the author-time blank filter in the scene author
 /// is the other half.
 extension Desktop: OutputPresentationSink {
+    package func outputReady(outputID: UInt64, generation: UInt64) {
+        server.layout.display(id: outputID)?.clock.ready(
+            generation: generation, nowNs: backend.time.nowNs)
+    }
+
     package func outputSubmitted(_ submission: OutputSubmission) {
         guard let display = server.layout.display(id: submission.outputID) else { return }
+        submittedFrames[submission.outputID] = (
+            submission.outputGeneration, submission.submissionID
+        )
         _ = display.clock.submitted(
             nowNs: backend.time.nowNs, compiledPipelines: submission.compiledPipelines)
         frameDemand.didSubmit(display)
@@ -231,7 +258,7 @@ extension Desktop: OutputPresentationSink {
             outputGeneration: submission.outputGeneration,
             submissionID: submission.submissionID,
             sampledClientSurfaceIDs: submission.sampledClientSurfaceIDs,
-            directScanout: submission.directScanout)
+            directScanout: submission.directScanout, lockGeneration: composingLock)
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {
@@ -239,6 +266,10 @@ extension Desktop: OutputPresentationSink {
         // re-sampled wall clock, drive the clock's grid, the session-lock
         // ack, and the client-facing tick.
         let outputID = presentation.outputID
+        guard let frame = submittedFrames[outputID],
+            frame == (presentation.outputGeneration, presentation.submissionID)
+        else { return }
+        submittedFrames[outputID] = nil
         let display = server.layout.display(id: outputID)
         if let display {
             let nowNs = backend.time.nowNs
@@ -255,7 +286,6 @@ extension Desktop: OutputPresentationSink {
                 display, presentationNs: presentation.presentationNs, targetNs: target)
             commitPendingCursor(display)
         }
-        wayland.noteSessionLockPresented(outputID)
         // Under variable refresh the mode's rate is the panel's fastest.
         let refreshNs = UInt32(truncatingIfNeeded: display?.clock.refreshNs ?? 16_666_666)
         wayland.notePresented(
@@ -269,6 +299,9 @@ extension Desktop: OutputPresentationSink {
     package func outputPresentationDiscarded(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64
     ) {
+        guard let frame = submittedFrames[outputID], frame == (outputGeneration, submissionID)
+        else { return }
+        submittedFrames[outputID] = nil
         if let display = server.layout.display(id: outputID) {
             // The flip itself completed, but its timestamp was unusable: the
             // grid keeps its phase and the frame composes again.

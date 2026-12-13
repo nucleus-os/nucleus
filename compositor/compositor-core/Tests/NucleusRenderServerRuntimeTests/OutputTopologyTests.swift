@@ -478,6 +478,9 @@ private final class RecordingSink: OutputPresentationSink {
     var submitted: [OutputSubmission] = []
     var presented: [OutputPresentation] = []
     var discarded: [UInt64] = []
+    var ready: [UInt64] = []
+
+    func outputReady(outputID: UInt64, generation _: UInt64) { ready.append(outputID) }
 
     func outputSubmitted(_ submission: OutputSubmission) { submitted.append(submission) }
     func outputPresented(_ presentation: OutputPresentation) {
@@ -518,7 +521,9 @@ private final class RecordingSink: OutputPresentationSink {
             return
         }
 
-        #expect(topology.backend.renderOutputs([1: 1_000_000_000, 2: 1_000_000_000]))
+        let results = topology.backend.renderOutputs([1: 1_000_000_000, 2: 1_000_000_000])
+        #expect(results[1]?.outcome == .submitted)
+        #expect(results[2]?.outcome == .submitted)
         let byOutput = Dictionary(
             uniqueKeysWithValues: sink.submitted.map { ($0.outputID, $0) })
         #expect(byOutput[1]?.sampledClientSurfaceIDs == [7])
@@ -537,7 +542,7 @@ private final class RecordingSink: OutputPresentationSink {
             Set(sink.presented.map(\.submissionID)) == Set(sink.submitted.map(\.submissionID)))
 
         // An unchanged scene submits nothing more.
-        #expect(!topology.backend.renderOutputs([1: 1_016_000_000]))
+        #expect(topology.backend.renderOutputs([1: 1_016_000_000])[1]?.outcome == .unchanged)
     }
 
     @Test func aFrameStillInFlightIsDiscardedWhenItsOutputRetires() {
@@ -550,7 +555,7 @@ private final class RecordingSink: OutputPresentationSink {
             Issue.record("scene setup was rejected")
             return
         }
-        #expect(topology.backend.renderOutputs([1: 1_000_000_000]))
+        #expect(topology.backend.renderOutputs([1: 1_000_000_000])[1]?.outcome == .submitted)
         topology.backend.disconnect(1)
         #expect(topology.owner.reconcile())
         #expect(sink.discarded == sink.submitted.map(\.submissionID))
@@ -680,7 +685,7 @@ private final class RecordingSink: OutputPresentationSink {
             Issue.record("scene setup was rejected")
             return
         }
-        #expect(topology.backend.renderOutputs([1: 1_000_000_000]))
+        #expect(topology.backend.renderOutputs([1: 1_000_000_000])[1]?.outcome == .submitted)
         topology.backend.advance(toNanoseconds: 1_100_000_000)
         #expect(sink.presented.map(\.presentationNs) == [1_000_000_000 + 13_351_135])
     }

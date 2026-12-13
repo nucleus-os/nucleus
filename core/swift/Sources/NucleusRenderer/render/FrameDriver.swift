@@ -324,6 +324,10 @@ package protocol FrameResourceResolver: AnyObject {
 
     func discardSubmittedSnapshot(output: UInt64) {
         submittedLayerSnapshots[output] = nil
+        // A rejected image may have overwritten the persistent accumulator.
+        // Comparing the next plan to the accepted snapshot alone could
+        // otherwise prove a false no-op when the client undoes the change.
+        accumulators[output]?.invalidate()
     }
 
     /// Whether `planned` draws exactly what its output last presented: the

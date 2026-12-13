@@ -4,7 +4,7 @@
 // a KMS framebuffer), connected-output self-enumeration, the DRM event pump, VT
 // session pause/resume, direct scanout of client buffers, and the cursor plane.
 // It conforms to `PresentationBackend`: `RenderCore.renderReady(backend:)` asks
-// it to acquire the next ring slot's image, records the retained tree into it,
+// it to reserve a writable slot's image, records the retained tree into it,
 // and asks it to flip.
 //
 // LIFETIME: every object retains its parent — a scanout slot its framebuffer
@@ -24,7 +24,7 @@ internal import VulkanC
 
 /// The DRM/KMS presentation backend. Constructed at compositor bring-up with the
 /// DRM master fd; outputs are attached as the display layout resolves; the reactor
-/// drives `renderReadyOutputs`. `@MainActor`: the render path runs on the main-loop
+/// drives `renderOutput`. `@MainActor`: the render path runs on the main-loop
 /// executor alongside Wayland and DRM ownership.
 @MainActor
 @safe package final class DRMScanoutPresenter: PresentationBackend {
@@ -50,14 +50,13 @@ internal import VulkanC
     }
 
     var bindings: [UInt64: RenderOutputBinding] = [:]
+    package var bindingGenerations: [UInt64: UInt64] { bindings.mapValues(\.generation) }
     /// Bindings a session resume found still held: their kernel state is
     /// unknown after another DRM master ran, so they attach again.
     var staleBindings: Set<UInt64> = []
-    /// Render-complete semaphores borrowed by submitted GPU work. Their submission
-    /// serial is the lifetime fence; page-flip completion and failed KMS handoff
-    /// both transfer ownership here until Graphite observes GPU completion.
-    var renderSyncsAwaitingGpuCompletion: [DrmRenderSync] = []
-    var scheduledOutputIDs: Set<UInt64>?
+    /// Register each write before attempting export or KMS handoff.
+    /// Even a retired output can have a rejected frame still in flight.
+    var framesAwaitingGpuCompletion: [CompositeFrame] = []
     /// Borrowed page-flip user_data must remain valid even if a replaced driver's
     /// kernel queues a late callback. These are released with the DRM runtime.
     var retiredFlipTokens: [DrmPageFlipToken] = []
@@ -77,6 +76,8 @@ internal import VulkanC
             result: DrmTopologyPlanningResult
         )?
     var backendState: DrmBackendState = .resuming
+
+    package var onOutputReady: (@MainActor (UInt64, UInt64) -> Void)?
 
     /// Internal present-report seam installed by the composition root. Composite
     /// submissions carry their exact frame serial; direct scanout carries serial zero.
@@ -154,8 +155,8 @@ internal import VulkanC
 
     // Hardware cursor plane. The compositor-global cursor image (retained
     // ARGB pixels + hotspot + size) and live pointer position, pushed by the composition
-    // root. `setCursorImage` uploads to every output's cursor plane (rare); a per-frame
-    // `setCursorPosition` only re-places the plane on the next commit — no re-upload.
+    // root. Each plane uploads the latest pixels on its next visible commit.
+    // A position change alone reuses the image.
     var cursorPixels: [UInt8] = []
     var cursorImageWidth: UInt32 = 0
     var cursorImageHeight: UInt32 = 0
@@ -175,11 +176,15 @@ internal import VulkanC
     var writebacksAwaitingFlip: [UInt64: WritebackCapture] = [:]
     var writebacksBeingWritten: [UInt64: WritebackCapture] = [:]
 
-    /// The out-fences of writebacks the controller is still writing. Each
-    /// becomes readable when its frame is written; ``handleDrmEvents()`` then
-    /// completes it.
-    package var pendingWritebackFences: [Int32] {
-        writebacksBeingWritten.values.map { unsafe $0.outFence.pointee }.filter { $0 >= 0 }
+    /// Writebacks and rejected writes have no future page flip to wake a
+    /// blocked output. Wait on the final writer's sync file in the reactor.
+    package var pendingCompletionFences: [Int32] {
+        let writes = framesAwaitingGpuCompletion.compactMap { frame -> Int32? in
+            guard frame.binding?.waitingForSlot == true, frame.sync.syncFd >= 0 else { return nil }
+            return frame.sync.syncFd
+        }
+        return writes
+            + writebacksBeingWritten.values.map { unsafe $0.outFence.pointee }.filter { $0 >= 0 }
     }
     /// The driver's max cursor size (the cursor BO dimensions), queried once. Falls
     /// back to 64×64 when the caps are unavailable.

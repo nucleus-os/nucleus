@@ -60,7 +60,8 @@ package final class DisplayFrameDemand {
         guard server.outputAvailability == .available,
             store.hasActiveAnimations || store.presentDirty
         else { return }
-        for display in server.layout.displays {
+        for display in server.layout.displays
+        where store.hasActiveAnimations || display.clock.acknowledgedRevision != store.revision {
             display.requestRedraw(.animation)
         }
     }

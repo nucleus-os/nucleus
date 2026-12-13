@@ -129,6 +129,13 @@ package struct PresentationClock: Sendable {
         )?
     /// The frame being composed: when it latched and what it aims at.
     package private(set) var composing: FrameTiming?
+    private var composingDemand: RedrawReasons = []
+    private var waitingGeneration: UInt64?
+    private var consecutiveFailures = 0
+    private var retryAfterNs: UInt64?
+    /// Acknowledged by a submission or a proven unchanged image. Other
+    /// outputs may still need the same revision.
+    package var acknowledgedRevision: UInt64?
     /// The timing of the latest frame that presented.
     package private(set) var lastPresented: FrameTiming?
     /// The commit awaiting its flip.
@@ -228,6 +235,14 @@ package struct PresentationClock: Sendable {
     /// deadline `nowNs` has not passed.
     package mutating func request(_ reasons: RedrawReasons, nowNs: UInt64) {
         guard !reasons.isEmpty else { return }
+        if !reasons.intersection([.outputChange, .recovery]).isEmpty {
+            waitingGeneration = nil
+            resetRetry()
+        } else if consecutiveFailures > 2,
+            !reasons.intersection([.surfaceDamage, .lockTransition, .shellOverlay, .cursor]).isEmpty
+        {
+            resetRetry()
+        }
         if demand.isEmpty { requestedNs = nowNs }
         let onlyCopied = copiesOnly
         demand.formUnion(reasons)
@@ -258,6 +273,7 @@ package struct PresentationClock: Sendable {
             requestedNs: requestedNs, armedNs: frame.armedNs, earliestNs: frame.earliestNs,
             previousCutoffNs: frame.previousCutoffNs, targetNs: frame.targetNs,
             scheduledNs: frame.tickNs, latchNs: nowNs)
+        composingDemand = demand.isEmpty ? .timer : demand
         demand = []
         requestedNs = nil
         if let timer = timerNs, timer <= nowNs { timerNs = nil }
@@ -279,6 +295,7 @@ package struct PresentationClock: Sendable {
                 targetNs: 0, scheduledNs: 0, latchNs: 0)
         timing.commitNs = nowNs
         timing.compiledPipelines = compiledPipelines
+        resetRetry()
         composing = nil
         submittedSerial &+= 1
         flight = .frame(serial: submittedSerial, timing: timing)
@@ -287,16 +304,46 @@ package struct PresentationClock: Sendable {
         return submittedSerial
     }
 
-    /// Composition ended; a frame with nothing new to show commits nothing.
-    /// Whether this one committed nothing, so the output still shows its
-    /// latest flip.
-    @discardableResult
-    package mutating func finishComposing(nowNs: UInt64) -> Bool {
-        guard let unchanged = composing else { return false }
+    /// A proven unchanged frame leaves the output showing its latest flip.
+    package mutating func unchanged(nowNs: UInt64) {
+        guard let unchanged = composing else { return }
+        resetRetry()
         composing = nil
         lastUnchangedNs = unchanged.latchNs
         arm(nowNs: nowNs)
-        return true
+    }
+
+    /// Hold the newest work until the binding returns its credit. Requests
+    /// coalesce even when the tree continues to animate on other outputs.
+    package mutating func blocked(generation: UInt64) {
+        restoreDemand()
+        waitingGeneration = generation
+    }
+
+    package mutating func ready(generation: UInt64, nowNs: UInt64) {
+        guard waitingGeneration == generation else { return }
+        waitingGeneration = nil
+        arm(nowNs: nowNs)
+    }
+
+    /// No flip will arrive. Permit two autonomous retries on successive
+    /// refresh opportunities, then wait for new input or device recovery.
+    package mutating func retry(nowNs: UInt64) {
+        restoreDemand()
+        consecutiveFailures += 1
+        retryAfterNs = nowNs &+ refreshNs
+        arm(nowNs: nowNs)
+    }
+
+    private mutating func restoreDemand() {
+        demand.formUnion(composingDemand)
+        requestedNs = composing?.requestedNs ?? requestedNs
+        composing = nil
+    }
+
+    private mutating func resetRetry() {
+        consecutiveFailures = 0
+        retryAfterNs = nil
     }
 
     // MARK: Flips
@@ -340,6 +387,7 @@ package struct PresentationClock: Sendable {
     package mutating func discarded(nowNs: UInt64) {
         guard case .frame = flight else { return }
         flight = nil
+        acknowledgedRevision = nil
         request(.surfaceDamage, nowNs: nowNs)
     }
 
@@ -412,10 +460,12 @@ package struct PresentationClock: Sendable {
     /// deadline, a timer at its own. An armed frame only moves earlier: a
     /// frame armed for a timer gives way to demand that arrives before it.
     private mutating func arm(nowNs: UInt64) {
-        guard !suspended, composing == nil, flight == nil else { return }
+        guard !suspended, composing == nil, flight == nil,
+            waitingGeneration == nil, consecutiveFailures <= 2
+        else { return }
         let notBefore: UInt64
         if !demand.isEmpty {
-            notBefore = nowNs
+            notBefore = max(nowNs, retryAfterNs ?? nowNs)
         } else if let timer = timerNs {
             notBefore = max(nowNs, timer)
         } else {

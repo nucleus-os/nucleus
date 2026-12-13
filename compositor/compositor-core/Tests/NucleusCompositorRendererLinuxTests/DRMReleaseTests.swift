@@ -134,7 +134,7 @@ import Vulkan
         if stage == .attachedOutput { return built }
 
         presenter.forcePresent(outputID: 1)
-        _ = presenter.render(outputIDs: [1])
+        _ = presenter.renderOutput(1)
         return built
     }
 

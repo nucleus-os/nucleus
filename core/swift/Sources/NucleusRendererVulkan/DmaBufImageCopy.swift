@@ -8,16 +8,14 @@ package import Vulkan
 package import VulkanC
 
 /// One frame's copy on the graphics queue, between two semaphores: it waits
-/// for the render to signal ``renderedSemaphore``, copies the rendered image
+/// for the render to signal the supplied semaphore, copies the rendered image
 /// into the imported destination, releases the destination to the foreign
 /// device, and signals the semaphore whose sync_file that device waits on.
 /// It owns one command buffer, so a copy is recorded only once the previous
-/// one completed; a presenter keeps one per scanout slot, whose reuse already
-/// waits on the scanout of the previous frame. It retains its device, and
+/// one completed. The presenter reserves the slot through copy and
+/// display retirement and owns both semaphores. It retains its device, and
 /// waits for its last copy before it releases its objects.
 @safe package final class DmaBufImageCopy {
-    /// The binary semaphore the render signals and the copy waits on.
-    package let renderedSemaphore: VkSemaphore
     private let device: VulkanDeviceLifetime
     private let pool: VkCommandPool
     private let commandBuffer: VkCommandBuffer
@@ -31,9 +29,7 @@ package import VulkanC
         guard let createPool = unsafe dispatch.vkCreateCommandPool,
             let allocate = unsafe dispatch.vkAllocateCommandBuffers,
             let createFence = unsafe dispatch.vkCreateFence,
-            let createSemaphore = unsafe dispatch.vkCreateSemaphore,
-            let destroyPool = unsafe dispatch.vkDestroyCommandPool,
-            let destroyFence = unsafe dispatch.vkDestroyFence
+            let destroyPool = unsafe dispatch.vkDestroyCommandPool
         else { return nil }
 
         var poolInfo = unsafe VkCommandPoolCreateInfo()
@@ -65,21 +61,10 @@ package import VulkanC
             unsafe destroyPool(device.handle, pool, nil)
             return nil
         }
-        var semaphoreInfo = unsafe VkSemaphoreCreateInfo()
-        unsafe semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO
-        var semaphore: VkSemaphore? = nil
-        guard unsafe createSemaphore(device.handle, &semaphoreInfo, nil, &semaphore) == VK_SUCCESS,
-            let semaphore = unsafe semaphore
-        else {
-            unsafe destroyFence(device.handle, fence, nil)
-            unsafe destroyPool(device.handle, pool, nil)
-            return nil
-        }
         self.device = device
         unsafe self.pool = pool
         unsafe self.commandBuffer = commandBuffer
         unsafe self.fence = fence
-        unsafe self.renderedSemaphore = semaphore
     }
 
     /// Record and submit the copy of `source`, which the render left in
@@ -89,7 +74,7 @@ package import VulkanC
     /// refuses any step; nothing is then submitted.
     package func submit(
         source: VkImage, destination: VkImage, width: UInt32, height: UInt32,
-        signal: VkSemaphore
+        waitingOn renderedSemaphore: VkSemaphore, signal: VkSemaphore
     ) -> UInt64? {
         let dispatch = device.dispatch
         guard let resetFences = unsafe dispatch.vkResetFences,
@@ -101,7 +86,7 @@ package import VulkanC
             let queueSubmit = unsafe dispatch.vkQueueSubmit
         else { return nil }
 
-        guard waitForLastCopy() else { return nil }
+        guard hasCompleted(submissions) else { return nil }
         var fence: VkFence? = unsafe self.fence
         guard unsafe resetFences(device.handle, 1, &fence) == VK_SUCCESS,
             unsafe resetPool(device.handle, pool, 0) == VK_SUCCESS
@@ -214,7 +199,6 @@ package import VulkanC
     deinit {
         let dispatch = device.dispatch
         waitForLastCopy()
-        unsafe dispatch.vkDestroySemaphore?(device.handle, renderedSemaphore, nil)
         unsafe dispatch.vkDestroyFence?(device.handle, self.fence, nil)
         unsafe dispatch.vkDestroyCommandPool?(device.handle, pool, nil)
     }

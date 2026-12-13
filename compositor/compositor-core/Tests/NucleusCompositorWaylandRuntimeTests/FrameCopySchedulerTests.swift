@@ -75,10 +75,7 @@ private final class CopyScene {
         #expect(delivered.directScanout)
     }
 
-    /// A submission reported after its pass ended is still the frame's: the
-    /// copy waits for the output's next submission, not an earlier one's
-    /// presentation.
-    @Test func aLateSubmissionReportStillPairsWithItsFrame() throws {
+    @Test func aCopyWithoutASubmissionCannotBorrowAnotherFramesTime() {
         let scene = CopyScene()
         scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 2)
         scene.scheduler.renderPassEnded()
@@ -89,15 +86,13 @@ private final class CopyScene {
         scene.event(.copied(nil), for: id)
         scene.scheduler.notePresented(
             outputID: CopyScene.output, submissionID: 2, presentationNs: 1_000, sequence: 10)
-        #expect(scene.delivered[id] == nil)
+        #expect(scene.delivered[id].map { $0 == nil } == true)
 
         scene.scheduler.noteSubmitted(outputID: CopyScene.output, submissionID: 3)
         scene.scheduler.renderPassEnded()
         scene.scheduler.notePresented(
             outputID: CopyScene.output, submissionID: 3, presentationNs: 2_000, sequence: 11)
-        let delivered = try #require(scene.delivered[id] ?? nil)
-        #expect(delivered.presentation?.sequence == 11)
-        #expect(!delivered.directScanout)
+        #expect(scene.delivered[id].map { $0 == nil } == true)
     }
 
     /// A pass that draws nothing new copies what the output shows: its

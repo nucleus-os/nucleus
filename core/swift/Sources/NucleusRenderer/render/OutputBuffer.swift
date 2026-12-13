@@ -1,35 +1,34 @@
-// The mailbox render-target ring the renderer rotates through, and the
-// scanout-copy generation pair.
+/// Writable buffers for one output binding. Every reader and writer keeps
+/// the same reservation through its own completion. A cancelled recording
+/// returns its buffer simply by dropping the only reservation.
+package final class OutputBufferPool<Buffer> {
+    package final class Reservation {
+        package let buffer: Buffer
 
-/// A fixed-capacity ring of render targets the renderer rotates through for
-/// mailbox presentation. Generic over the per-slot target so it composes over
-/// the Vulkan image / output-buffer owner without coupling here.
-package struct MailboxRing {
-    package let capacity: Int
-    private var nextSlot: Int = 0
-
-    package init(capacity: Int) {
-        self.capacity = max(1, capacity)
+        fileprivate init(_ buffer: Buffer) {
+            self.buffer = buffer
+        }
     }
 
-    /// Advance to the next render slot (round-robin). Returns the slot index the
-    /// caller should render into this frame.
-    package mutating func acquireSlot() -> Int {
-        let slot = nextSlot
-        nextSlot = (nextSlot + 1) % capacity
-        return slot
+    private struct Slot {
+        let buffer: Buffer
+        weak var reservation: Reservation?
     }
-}
 
-/// A scanout-copy is the recorded blit of the composited target into the
-/// presentation buffer when direct scanout is not eligible. Modeled here as the
-/// source/target generation pair the renderer's frame queue resolves; the
-/// recorded Vulkan copy binds in the renderer at the cutover.
-package struct ScanoutCopy: Equatable, Sendable {
-    package var sourceGeneration: UInt64
-    package var targetGeneration: UInt64
-    package init(sourceGeneration: UInt64, targetGeneration: UInt64) {
-        self.sourceGeneration = sourceGeneration
-        self.targetGeneration = targetGeneration
+    private var slots: [Slot]
+
+    package init(_ buffers: [Buffer]) {
+        slots = buffers.map { Slot(buffer: $0) }
+    }
+
+    package var count: Int { slots.count }
+
+    /// The pool observes reservations weakly. A reservation keeps its
+    /// allocation alive even after the whole binding has been retired.
+    package func reserve() -> Reservation? {
+        guard let index = slots.firstIndex(where: { $0.reservation == nil }) else { return nil }
+        let reservation = Reservation(slots[index].buffer)
+        slots[index].reservation = reservation
+        return reservation
     }
 }

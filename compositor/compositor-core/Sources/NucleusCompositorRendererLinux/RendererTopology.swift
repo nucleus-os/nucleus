@@ -82,6 +82,7 @@ extension DRMScanoutPresenter {
             throw .noScanoutFormat
         }
 
+        guard ringDepth >= 2 else { throw .scanoutAllocationFailed }
         var slots: [ScanoutSlot] = []
         slots.reserveCapacity(ringDepth)
         for slotIndex in 0..<ringDepth {
@@ -112,12 +113,6 @@ extension DRMScanoutPresenter {
             props: drm.cursorProps,
             width: cursorPlaneSize.width,
             height: cursorPlaneSize.height)
-        if let cursorPlane, !cursorPixels.isEmpty {
-            cursorPlane.upload(
-                pixels: cursorPixels,
-                srcWidth: Int(cursorImageWidth),
-                srcHeight: Int(cursorImageHeight))
-        }
         bindings[outputId] = RenderOutputBinding(
             outputId: outputId,
             generation: generation,
