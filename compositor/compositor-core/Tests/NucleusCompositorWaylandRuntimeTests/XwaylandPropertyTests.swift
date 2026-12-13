@@ -184,6 +184,17 @@ import Testing
                 "dispatch title=\(surface.title ?? "nil") pid=\(String(describing: surface.pid))")
         }
 
+        // The UTF-8 name is the title while the window has one, whichever
+        // was set first; a client that removes it keeps its ICCCM name.
+        unsafe withReply(type: XCB_ATOM_STRING.rawValue, format: 8, value: Array("Plain".utf8)) {
+            unsafe readSurfaceProperty(atoms, surface, 200, $0)  // WM_NAME
+        }
+        #expect(surface.title == "Editor")
+        unsafe withReply(type: XCB_ATOM_NONE.rawValue, format: 0, value: []) {
+            unsafe readSurfaceProperty(atoms, surface, 201, $0)  // _NET_WM_NAME removed
+        }
+        #expect(surface.title == "Plain")
+
         // icccm-helper parsers: default on empty + one positive size-hints
         unsafe withReply(type: XCB_ATOM_NONE.rawValue, format: 0, value: []) {
             let normal = unsafe parseNormalHints($0)

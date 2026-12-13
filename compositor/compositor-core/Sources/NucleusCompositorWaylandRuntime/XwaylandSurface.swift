@@ -24,6 +24,9 @@ struct WmProtocols: Equatable {
 
 /// WM_NORMAL_HINTS size constraints + resize steps (ICCCM §4.1.2.3). Zero = unset.
 struct SizeHints: Equatable {
+    /// The user chose the window's position (`USPosition`), as with a
+    /// `-geometry` argument: the desktop leaves it where it asked to be.
+    var userPosition = false
     var minWidth: UInt16 = 0
     var minHeight: UInt16 = 0
     var maxWidth: UInt16 = 0
@@ -62,7 +65,13 @@ final class XwaylandSurface {
     var x11Mapped = false
 
     // ── Property cache. Populated lazily on PropertyNotify / before map.
-    var title: String?
+    /// `_NET_WM_NAME`, the UTF-8 title, while the window has one.
+    var netName: String?
+    /// `WM_NAME`, the ICCCM title, while the window has one.
+    var name: String?
+    /// The window's title: its UTF-8 name, or its ICCCM name while it has
+    /// no UTF-8 one. A client that removes one keeps the other.
+    var title: String? { netName ?? name }
     var className: String?
     var instance: String?
     var startupID: String?

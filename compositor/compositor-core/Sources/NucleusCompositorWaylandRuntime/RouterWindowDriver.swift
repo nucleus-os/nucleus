@@ -525,11 +525,13 @@ final class RouterWindowDriver {
     func publishKeyboardFocus(oldSurfaceId: UInt32, newSurfaceId: UInt32) {
         let oldToplevel = toplevel(forSurfaceId: oldSurfaceId)
         let newToplevel = toplevel(forSurfaceId: newSurfaceId)
-        if let windowID = windowID(forSurfaceId: newSurfaceId) {
-            server.windows.focus(id: windowID)
+        let newWindowID = windowID(forSurfaceId: newSurfaceId)
+        if let newWindowID {
+            server.windows.focus(id: newWindowID)
         } else if newSurfaceId == 0 {
             server.windows.clearFocus()
         }
+        xwaylandHost?.xwm?.keyboardFocusMoved(toWindow: newWindowID)
         if oldSurfaceId != newSurfaceId {
             oldToplevel?.xdgSurface?.configureToplevel(initial: false)
         }

@@ -455,10 +455,18 @@ private func xwmLog(_ s: String) {
         if !surface.overrideRedirect {
             unsafe setWmState(conn, atoms, surface, .normal)
         }
-        if surface.routerWindowID != 0 {
-            driver?.setMapped(windowID: surface.routerWindowID, mapped: true)
-        }
+        if surface.routerWindowID != 0 { showPaired(surface) }
         syncWindowNetState(surface)
+    }
+
+    /// Show a paired window the X server has mapped. The desktop owns a
+    /// managed window's position, so one whose user chose none takes the
+    /// first placement a native window gets.
+    private func showPaired(_ surface: XwaylandSurface) {
+        if !surface.overrideRedirect, !surface.sizeHints.userPosition {
+            driver?.placeForFirstMap(windowID: surface.routerWindowID)
+        }
+        driver?.setMapped(windowID: surface.routerWindowID, mapped: true)
     }
 
     private func onUnmapNotify(_ ev: UnsafeMutablePointer<xcb_unmap_notify_event_t>) {
@@ -605,6 +613,20 @@ private func xwmLog(_ s: String) {
 
     func clearFocus() {
         applyFocusPlan(graph.model.windowManager.xwaylandClearFocusPlan())
+    }
+
+    /// The seat's keyboard focus moved to the model window `windowID`, or to
+    /// no window. The X server routes keys by its own input focus, which
+    /// follows the seat's: to the X window that took it, and to no window
+    /// when another client's surface did.
+    func keyboardFocusMoved(toWindow windowID: UInt64?) {
+        if let windowID,
+            let surface = windowMap.values.first(where: { $0.routerWindowID == windowID })
+        {
+            setFocus(surface)
+        } else if graph.model.windowManager.activeXwaylandXID() != 0 {
+            clearFocus()
+        }
     }
 
     private func applyFocusPlan(_ plan: XwaylandFocusPlan) {
@@ -772,6 +794,12 @@ private func xwmLog(_ s: String) {
             windowID: handle, x: Int32(surface.x), y: Int32(surface.y),
             w: UInt32(max(1, Int(surface.width))), h: UInt32(max(1, Int(surface.height))))
         syncMetadata(handle, surface)
+        // The X server gives a window its surface once the window is mapped,
+        // so the pairing usually follows the map: the window shows from here.
+        if surface.x11Mapped {
+            showPaired(surface)
+            syncWindowNetState(surface)
+        }
         refreshClientLists()
     }
 

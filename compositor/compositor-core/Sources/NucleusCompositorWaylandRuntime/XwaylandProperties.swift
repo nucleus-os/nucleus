@@ -165,6 +165,7 @@ typealias PropReply = UnsafePointer<xcb_get_property_reply_t>
     else { return dest }
 
     func u16(_ v: Int32) -> UInt16 { UInt16(clamping: v) }
+    dest.userPosition = hints.flags & XCB_ICCCM_SIZE_HINT_US_POSITION.rawValue != 0
     if hints.flags & XCB_ICCCM_SIZE_HINT_P_MIN_SIZE.rawValue != 0 {
         dest.minWidth = u16(hints.min_width)
         dest.minHeight = u16(hints.min_height)
@@ -216,12 +217,10 @@ typealias PropReply = UnsafePointer<xcb_get_property_reply_t>
 @unsafe func readSurfaceProperty(
     _ atoms: AtomTable, _ surface: XwaylandSurface, _ atom: xcb_atom_t, _ reply: PropReply
 ) {
-    if atom == atoms[._NET_WM_NAME] || atom == atoms[.WM_NAME] {
-        // _NET_WM_NAME (UTF-8) wins; WM_NAME only fills in if no title yet.
-        let isNet = atom == atoms[._NET_WM_NAME]
-        if isNet || surface.title == nil {
-            surface.title = unsafe parseTextProperty(reply)
-        }
+    if atom == atoms[._NET_WM_NAME] {
+        surface.netName = unsafe parseTextProperty(reply)
+    } else if atom == atoms[.WM_NAME] {
+        surface.name = unsafe parseTextProperty(reply)
     } else if atom == atoms[.WM_CLASS] {
         let (inst, cls) = unsafe parseWmClass(reply)
         surface.instance = inst

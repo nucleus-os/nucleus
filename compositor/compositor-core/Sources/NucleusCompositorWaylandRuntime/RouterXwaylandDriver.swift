@@ -116,6 +116,28 @@ final class RouterXwaylandDriver {
         }
     }
 
+    /// Give a managed window that is about to map its first place on the
+    /// desktop, as a native toplevel gets at its first map: centered over its
+    /// mapped parent, or on its output's usable area. The X window is told
+    /// where its content now is.
+    func placeForFirstMap(windowID: UInt64) {
+        guard let window = server.window(id: windowID), !window.mapped else { return }
+        let content = window.committedLogicalSize
+        guard
+            let rect = windowManager.centeredFirstMapRect(
+                windowID: windowID,
+                contentWidth: UInt32(max(1, content.w.rounded())),
+                contentHeight: UInt32(max(1, content.h.rounded())))
+        else { return }
+        let frame = window.frame
+        window.setFrame(WindowRect(x: rect.x, y: rect.y, width: frame.width, height: frame.height))
+        assignOutput(
+            window,
+            centerX: rect.x + Double(frame.width) * 0.5,
+            centerY: rect.y + Double(frame.height) * 0.5)
+        configureToX(windowID: windowID)
+    }
+
     /// Map or unmap the model window. On map: author the scene at the current frame,
     /// flip `mapped`, and take keyboard focus. On unmap: hide it (`mapped` false) and
     /// tear the scene down. The X-side MapNotify/UnmapNotify drives this.

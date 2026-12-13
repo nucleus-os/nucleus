@@ -195,7 +195,15 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   focus in `NucleusCompositorServer` is the only stored focus; the driver keeps the model's
   focused window, the `wl_keyboard` leave/enter pair, and the xdg `activated` state in step
   with it. While the session is locked only a lock surface takes focus, and unlocking
-  returns focus to the window that held it.
+  returns focus to the window that held it. The X server routes keys by its own input
+  focus, which follows the seat's: to the X window that took keyboard focus, and to no
+  window when another client's surface did.
+- **An X window is a window.** The X server gives a window its surface once the window is
+  mapped, so a window shows when both its map and its surface are known, in either order.
+  The desktop owns a managed X window's position: it opens where a native window would,
+  unless its user chose a position. Its title is its UTF-8 name, or its ICCCM name while
+  it has no UTF-8 one. A buffer in a format without alpha, which is what the X server
+  attaches, covers what is behind it whatever its unused bits hold.
 - **One minimize verb.** The traffic light, the window menu, a client's `set_minimized`,
   and a taskbar all call `RouterWindowDriver.minimize`. It takes the window out of input at
   once, hands keyboard focus to the frontmost application window that can take it, and
