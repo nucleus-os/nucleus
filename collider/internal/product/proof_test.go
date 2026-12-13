@@ -35,7 +35,7 @@ func TestProofsAttachWhereTheRegistryRefusesDeletion(t *testing.T) {
 	}))
 	defer server.Close()
 
-	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil)
+	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestProofAttachesToASubjectTheRegistryShowsLate(t *testing.T) {
 		registryHandler.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil)
+	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

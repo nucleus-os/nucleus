@@ -18,10 +18,11 @@ var Runners = map[string]string{role.Linux: "ubuntu-26.04", role.MacOS: "xcode-2
 // group. Every job of a run starts at once; a job awaits the products of
 // other jobs it reads.
 type Job struct {
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	Runner string `json:"runner"`
-	Tasks  string `json:"tasks"`
+	Name              string `json:"name"`
+	Role              string `json:"role"`
+	Runner            string `json:"runner"`
+	Tasks             string `json:"tasks"`
+	RequestsPerMinute int    `json:"requestsPerMinute"`
 }
 
 // Divide places every task hosted CI runs in exactly one job, and returns the
@@ -104,4 +105,25 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 		}
 	}
 	return out, nil
+}
+
+// Budget divides 90% of the observed 2,000 requests per minute among
+// active publishers. Reserve half for common costs (waiting, reading
+// proofs and shared prerequisites) and apportion the rest by tasks.
+// A fixed share needs no shared credentials or cross-run coordination.
+func Budget(jobs []Job) error {
+	if len(jobs) == 0 {
+		return nil
+	}
+	total := 0
+	for _, j := range jobs {
+		total += len(strings.Fields(j.Tasks))
+	}
+	if total == 0 || len(jobs) > 900 {
+		return fmt.Errorf("cannot apportion product budget to %d jobs with %d tasks", len(jobs), total)
+	}
+	for i, j := range jobs {
+		jobs[i].RequestsPerMinute = 900/len(jobs) + 900*len(strings.Fields(j.Tasks))/total
+	}
+	return nil
 }

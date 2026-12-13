@@ -56,7 +56,7 @@ func TestClientRetriesRateLimitedWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := Client(nil).Do(request)
+	response, err := Client(nil, 0).Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}

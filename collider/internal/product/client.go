@@ -19,7 +19,7 @@ import (
 	"oras.land/oras-go/v2/registry/remote/retry"
 )
 
-// OpenRepository opens the product repository name with Client(credential).
+// OpenRepository opens the product repository name with a shared per-job budget.
 //
 // It keeps a dangling referrers index rather than deleting it. A registry
 // without the referrers API, GHCR among them, lists a manifest's referrers
@@ -28,28 +28,64 @@ import (
 // the registry API, so deleting the replaced index would fail the publish;
 // the untagged index is unreachable and the registry's retention collects
 // it.
-func OpenRepository(name string, credential auth.CredentialFunc) (*remote.Repository, error) {
+func OpenRepository(name string, credential auth.CredentialFunc, perMinute int) (*remote.Repository, error) {
 	repository, err := remote.NewRepository(name)
 	if err != nil {
 		return nil, err
 	}
-	repository.Client = Client(credential)
+	repository.Client = Client(credential, perMinute)
 	repository.SkipReferrersGC = true
 	return repository, nil
 }
 
-// Client is the registry client every product command shares, authenticated
-// by credential when it writes. It rides out a registry's rate limit: a run
-// publishing hundreds of framework products at once exceeds GHCR's 2000
-// requests a minute, and a rejected request waits out the Retry-After the
-// registry names rather than failing the task.
-func Client(credential auth.CredentialFunc) *auth.Client {
+// Client paces individual attempts beneath retry.Transport. This includes
+// proof discovery, manifest lookups, blob writes and transfer restarts.
+func Client(credential auth.CredentialFunc, perMinute int) *auth.Client {
+	base := http.DefaultTransport
+	if perMinute > 0 {
+		base = &paced{base: base, turn: make(chan struct{}, 1), interval: time.Minute/time.Duration(perMinute) + time.Nanosecond}
+	}
 	return &auth.Client{
-		Client:     &http.Client{Transport: &retry.Transport{Base: http.DefaultTransport, Policy: func() retry.Policy { return registryPolicy }}},
+		Client:     &http.Client{Transport: &retry.Transport{Base: base, Policy: func() retry.Policy { return registryPolicy }}},
 		Header:     http.Header{"User-Agent": {"collider"}},
 		Cache:      auth.NewCache(),
 		Credential: credential,
 	}
+}
+
+// paced grants one start at a time. Hold the turn only until dispatch,
+// never while the transport is in flight. Idle time cannot build up a
+// burst, and cancelling a queued request leaves no reservation behind.
+type paced struct {
+	base     http.RoundTripper
+	turn     chan struct{}
+	interval time.Duration
+	next     time.Time
+}
+
+func (p *paced) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx := req.Context()
+	select {
+	case p.turn <- struct{}{}:
+		if delay := time.Until(p.next); delay > 0 {
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+			}
+		}
+		if ctx.Err() == nil {
+			p.next = time.Now().Add(p.interval)
+		}
+		<-p.turn
+	case <-ctx.Done():
+	}
+	if err := ctx.Err(); err != nil {
+		if req.Body != nil {
+			req.Body.Close()
+		}
+		return nil, err
+	}
+	return p.base.RoundTrip(req)
 }
 
 // registryPolicy retries what oras's default retries (rate limits, request

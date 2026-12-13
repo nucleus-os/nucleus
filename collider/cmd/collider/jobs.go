@@ -2,17 +2,21 @@ package main
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
 	"github.com/nucleus-os/nucleus/collider/internal/cijobs"
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/product"
@@ -42,6 +46,33 @@ func jobsCommand() *cobra.Command {
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 				return err
 			}
+			if githubOutput && os.Getenv("GITHUB_STEP_SUMMARY") != "" {
+				// Observe alongside planning. A slow baseline service can
+				// never delay a build or turn an unknown scope into a skip.
+				ctx, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
+				defer cancel()
+				results := make(chan cirun.Coverage, 1)
+				go func() {
+					coverage, err := cirun.CheckCoverage(ctx, http.DefaultClient, options.Workspace)
+					if err != nil {
+						coverage = cirun.Coverage{}
+					}
+					results <- coverage
+				}()
+				defer func() {
+					file, err := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_WRONLY, 0)
+					if err != nil {
+						return
+					}
+					defer file.Close()
+					var coverage cirun.Coverage
+					select {
+					case coverage = <-results:
+					default:
+					}
+					cijobs.ReportCheckScope(io.MultiWriter(file, cmd.ErrOrStderr()), coverage)
+				}()
+			}
 			tasks := catalog.Tasks(framework.Release)
 			var hosted []string
 			for _, t := range tasks {
@@ -57,6 +88,9 @@ func jobsCommand() *cobra.Command {
 			results := session.Results()
 			jobs, err := cijobs.Divide(tasks, results)
 			if err != nil {
+				return err
+			}
+			if err := cijobs.Budget(jobs); err != nil {
 				return err
 			}
 			keys := make(map[string]string)

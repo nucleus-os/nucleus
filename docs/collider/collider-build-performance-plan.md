@@ -4,8 +4,8 @@ Status: active. Phases 1–4 are complete on the frozen Wayland server
 inputs; the [build qualification](collider-build-qualification.md#open) lists
 what they left open. The compositor has since switched to the
 [Swift server](../desktop/wayland/swift-wayland-architecture.md).
-Complete Collider Phases 5–7
-after [module enforcement](../architecture/module-dependency-plan.md) in
+Phase 5 is in progress with a [check selection trial](ci-architecture.md#check-selection-trial).
+Qualify Phases 5–7 after [module enforcement](../architecture/module-dependency-plan.md) in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
 before the first domain moves.
 

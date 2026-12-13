@@ -91,6 +91,29 @@ defines the trust and recovery checks for sharing work across revisions.
   keys `plan` derived, so roles that disagree on a task's inputs fail at that
   task with both keys. A protected job publishes what it executes.
 
+### Check selection trial
+
+The planning job also compares the complete checked-out tree with a
+successful protected push. Require successful hygiene and both role
+checks from that workflow. Compare paths, modes and Git objects, so
+deletions, renames, cancelled revisions and a changed merge base count.
+The [coverage reader](../../collider/internal/cirun/coverage.go) ignores
+only changes between two pure Linguist attribute lists. Failures to
+identify a complete baseline require the full set. The
+[check selection report](../../collider/internal/cijobs/checks.go) runs
+alongside product planning and reports the baseline and reason for each
+decision. It cannot omit work. Keep both roles and all hygiene sections
+until [qualification](collider-build-qualification.md#hosted-check-selection)
+demonstrates equivalent failure detection. Each allocated runner still
+checks itself.
+
+The planner divides 1,800 registry requests per minute among active
+publisher jobs, half evenly and half by the number of assigned tasks.
+This leaves headroom under the observed 2,000 per minute. Each publisher
+paces attempts below the retry transport, including transfers, lookups
+and proof requests. There is no burst credit after idle time. Anonymous
+readers and the run's own artifacts remain separate.
+
 The Reproduce workflow (`reproduce.yml`), dispatched by hand, rebuilds the
 selected products and requires their outputs to match the store's.
 

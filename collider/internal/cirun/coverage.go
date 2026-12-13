@@ -1,0 +1,146 @@
+package cirun
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"os/exec"
+	"slices"
+	"strings"
+)
+
+// Coverage only describes full checks on a successful protected push.
+// Comparing complete trees includes interrupted pushes and the actual
+// synthetic merge of a pull request, even after its base has moved.
+type Coverage struct {
+	Revision string
+	Changed  []string
+}
+
+type protected struct {
+	ID                              int64
+	Branch                          string `json:"head_branch"`
+	Revision                        string `json:"head_sha"`
+	Event, Path, Status, Conclusion string
+}
+
+type entry struct{ Path, Mode, Type, SHA string }
+
+func validSHA(s string) bool {
+	_, err := hex.DecodeString(s)
+	return len(s) == 40 && err == nil
+}
+
+// CheckCoverage uses only the protected repository's workflow history.
+// Absence, missing jobs, incomplete trees and API errors require full work.
+func CheckCoverage(ctx context.Context, client *http.Client, workspace string) (Coverage, error) {
+	var none Coverage
+	root := API + "/repos/" + Repository
+	var reply struct {
+		Runs []protected `json:"workflow_runs"`
+	}
+	if err := get(ctx, client, root+"/actions/workflows/"+Workflow+"/runs?branch=main&event=push&status=success&per_page=1", &reply); err != nil {
+		return none, err
+	}
+	if len(reply.Runs) != 1 {
+		return none, errors.New("no successful protected push")
+	}
+	r := reply.Runs[0]
+	if r.ID <= 0 || !validSHA(r.Revision) || r.Status != "completed" || r.Conclusion != "success" || r.Event != "push" || r.Branch != "main" || r.Path != ".github/workflows/"+Workflow {
+		return none, errors.New("unverified workflow identity")
+	}
+	var jobs struct {
+		Jobs []struct{ Name, Conclusion string }
+	}
+	if err := get(ctx, client, fmt.Sprintf("%s/actions/runs/%d/jobs?per_page=100", root, r.ID), &jobs); err != nil {
+		return none, err
+	}
+	for _, name := range []string{"hygiene", "collider (ubuntu-26.04)", "collider (xcode-27)"} {
+		ok := false
+		for _, j := range jobs.Jobs {
+			if j.Name == name && j.Conclusion == "success" {
+				ok = true
+			}
+		}
+		if !ok {
+			return none, fmt.Errorf("missing successful %s", name)
+		}
+	}
+	var tree struct {
+		Truncated *bool
+		Tree      []entry
+	}
+	if err := get(ctx, client, root+"/git/trees/"+r.Revision+"?recursive=1", &tree); err != nil {
+		return none, err
+	}
+	if tree.Truncated == nil || *tree.Truncated || len(tree.Tree) == 0 {
+		return none, errors.New("incomplete protected tree")
+	}
+	before := map[string]entry{}
+	for _, e := range tree.Tree {
+		if e.Type == "tree" {
+			continue
+		}
+		if e.Path == "" || !validSHA(e.SHA) || before[e.Path].Path != "" || (e.Type != "blob" && e.Type != "commit") {
+			return none, errors.New("invalid protected tree")
+		}
+		before[e.Path] = e
+	}
+	cmd := exec.CommandContext(ctx, "git", "ls-tree", "-rz", "HEAD")
+	cmd.Dir = workspace
+	raw, err := cmd.Output()
+	if err != nil {
+		return none, err
+	}
+	result := Coverage{Revision: r.Revision}
+	for line := range strings.SplitSeq(strings.TrimSuffix(string(raw), "\x00"), "\x00") {
+		meta, path, ok := strings.Cut(line, "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 3 || !validSHA(f[2]) {
+			return none, errors.New("invalid checked out tree")
+		}
+		was := before[path]
+		delete(before, path)
+		if was == (entry{path, f[0], f[1], f[2]}) {
+			continue
+		}
+		if path == ".gitattributes" && was.Mode == "100644" && f[0] == was.Mode {
+			var blob struct{ Encoding, Content string }
+			if err := get(ctx, client, root+"/git/blobs/"+was.SHA, &blob); err != nil {
+				return none, err
+			}
+			old, err := base64.StdEncoding.DecodeString(blob.Content)
+			current := exec.CommandContext(ctx, "git", "cat-file", "blob", f[2])
+			current.Dir = workspace
+			now, readErr := current.Output()
+			if err == nil && readErr == nil && blob.Encoding == "base64" && linguistOnly(string(old)) && linguistOnly(string(now)) {
+				continue
+			}
+		}
+		result.Changed = append(result.Changed, path)
+	}
+	for path := range before {
+		result.Changed = append(result.Changed, path)
+	}
+	slices.Sort(result.Changed)
+	return result, nil
+}
+
+// Ignore only a file made entirely of comments and simple Linguist tags.
+// Attributes that can change checkout contents always invalidate coverage.
+func linguistOnly(body string) bool {
+	for line := range strings.Lines(body) {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		if len(fields) != 2 || strings.ContainsAny(fields[0], "\\\"") || strings.HasPrefix(fields[0], "[attr]") ||
+			(fields[1] != "linguist-generated" && fields[1] != "linguist-vendored") {
+			return false
+		}
+	}
+	return true
+}

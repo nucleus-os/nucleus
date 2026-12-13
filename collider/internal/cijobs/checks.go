@@ -1,0 +1,91 @@
+package cijobs
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/nucleus-os/nucleus/collider/internal/cirun"
+)
+
+type Check struct {
+	Name   string
+	Reason string
+}
+
+// CheckScope predicts which checks must rerun. No caller may use an
+// empty product matrix or the result of a contributor run as coverage.
+// The real catalog tests read tracked sources independently of Go's
+// package graph. Treat them separately from isolated tests.
+func CheckScope(coverage cirun.Coverage) []Check {
+	const (
+		race     = "Go race suite"
+		catalog  = "Catalog race tests"
+		launcher = "Launcher and setup"
+	)
+	var checks []Check
+	for _, role := range []string{"Linux", "macOS"} {
+		for _, check := range []string{race, catalog, launcher} {
+			checks = append(checks, Check{Name: role + " " + check})
+		}
+	}
+	for _, section := range []string{"swift", "go", "skills", "shell", "docs"} {
+		checks = append(checks, Check{Name: section})
+	}
+	require := func(name, reason string) {
+		for i, c := range checks {
+			if (name == "" || name == c.Name || strings.HasSuffix(c.Name, " "+name)) && c.Reason == "" {
+				checks[i].Reason = reason
+			}
+		}
+	}
+	if coverage.Revision == "" {
+		require("", "no verified baseline")
+		return checks
+	}
+	for _, path := range coverage.Changed {
+		require("docs", "links or inventory may change")
+		switch {
+		case strings.HasPrefix(path, ".github/"), strings.HasPrefix(path, "collider/internal/cijobs/"), strings.HasPrefix(path, "collider/internal/cirun/"),
+			path == "collider/roles.json", strings.HasPrefix(path, "swift-sdk/"), path == "tools/collider", path == "tools/check-hygiene.sh", path == "tools/check-docs.py":
+			require("", "workflow, role or check policy changed")
+		case strings.HasPrefix(path, "collider/"):
+			for _, name := range []string{race, catalog, launcher, "go", "skills"} {
+				require(name, "Collider inputs changed")
+			}
+		case strings.HasPrefix(path, ".agents/skills/collider/"):
+			require("skills", "generated skill changed")
+			require(race, "skill test reads the generated files")
+		case path == ".swift-format":
+			require("swift", "formatter configuration changed")
+		case strings.HasSuffix(path, ".swift"):
+			require("swift", "Swift source membership or content changed")
+			require(catalog, "catalog reads the checkout")
+		case strings.HasSuffix(path, ".sh"), strings.HasPrefix(path, "tools/git-hooks/"):
+			require("shell", "shell inputs changed")
+			require(catalog, "catalog reads the checkout")
+		case strings.HasSuffix(path, ".md"), strings.HasPrefix(path, "docs/") && strings.HasSuffix(path, ".txt"):
+			require(catalog, "catalog may package documentation")
+		default:
+			require("", "unknown input scope")
+		}
+	}
+	return checks
+}
+
+// ReportCheckScope is observational until qualification compares it to
+// full runs. Do not use this summary to authorize skipping a job.
+func ReportCheckScope(w io.Writer, coverage cirun.Coverage) {
+	fmt.Fprintln(w, "## Check selection trial\n\nAll checks still run.")
+	if coverage.Revision != "" {
+		fmt.Fprintf(w, "\nProtected baseline %s, %d changed paths.\n", coverage.Revision, len(coverage.Changed))
+	}
+	fmt.Fprintln(w, "\n| Check | Projection | Reason |\n| --- | --- | --- |")
+	for _, c := range CheckScope(coverage) {
+		action, reason := "run", c.Reason
+		if reason == "" {
+			action, reason = "reuse", "same inputs and policy"
+		}
+		fmt.Fprintf(w, "| %s | %s | %s |\n", c.Name, action, reason)
+	}
+}

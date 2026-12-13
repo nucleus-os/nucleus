@@ -141,6 +141,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     env:
+      COLLIDER_REGISTRY_REQUESTS_PER_MINUTE: ${{ matrix.requestsPerMinute }}
       PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
     steps:
       - name: Check out the revision

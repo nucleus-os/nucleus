@@ -91,3 +91,24 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 		}
 	}
 }
+
+func TestBroadPublicationBudget(t *testing.T) {
+	jobs, err := Divide(catalog.Tasks(framework.Release), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Budget(jobs); err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, j := range jobs {
+		if j.RequestsPerMinute <= 0 {
+			t.Fatalf("starved publisher %s", j.Name)
+		}
+		total += j.RequestsPerMinute
+	}
+	if total > 1800 || total < 1800-2*len(jobs) {
+		t.Fatalf("allocated %d requests/min", total)
+	}
+	t.Logf("%d publishers, %d requests/min", len(jobs), total)
+}

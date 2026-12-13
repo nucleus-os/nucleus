@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/spf13/cobra"
 	"oras.land/oras-go/v2/registry"
@@ -115,5 +116,13 @@ func productRepository(name string, write bool) (*remote.Repository, error) {
 		}
 		credential = auth.StaticCredential(reference.Registry, auth.Credential{Username: username, Password: password})
 	}
-	return product.OpenRepository(name, credential)
+	budget := 0
+	if raw := os.Getenv("COLLIDER_REGISTRY_REQUESTS_PER_MINUTE"); write && raw != "" {
+		rate, err := strconv.Atoi(raw)
+		if err != nil || rate < 1 || rate > 2000 {
+			return nil, fmt.Errorf("invalid publisher request budget %q", raw)
+		}
+		budget = rate
+	}
+	return product.OpenRepository(name, credential, budget)
 }
