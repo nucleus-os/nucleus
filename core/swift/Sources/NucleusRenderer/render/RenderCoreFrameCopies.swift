@@ -239,10 +239,13 @@ extension RenderCore {
                 copy.onEvent(.failed)
                 continue
             }
-            if let overlay = request.overlay {
-                unsafe drawOverlay(
-                    overlay, onto: surface, recorder: recorder, source: request.source,
-                    sourceWidth: unsafe source.width(), sourceHeight: unsafe source.height())
+            if let overlay = request.overlay,
+                unsafe !overlay.draw(
+                    onto: surface, recorder: recorder, source: request.source,
+                    sourceWidth: source.width(), sourceHeight: source.height())
+            {
+                copy.onEvent(.failed)
+                continue
             }
             unsafe recorded.append(
                 RecordedFrameCopy(
@@ -265,38 +268,6 @@ extension RenderCore {
         case .memory, .pixels:
             return unsafe recorder.makeOffscreenSurface(request.width, request.height, .standard)
         }
-    }
-
-    /// Draw `overlay`, positioned in output pixels, over a copy of `source`
-    /// scaled into `surface`.
-    private func drawOverlay(
-        _ overlay: CaptureOverlay, onto surface: nucleus.skia.Surface,
-        recorder: nucleus.skia.Recorder, source: FrameCopyRegion?,
-        sourceWidth: Int32, sourceHeight: Int32
-    ) {
-        guard overlay.width > 0, overlay.height > 0,
-            overlay.rgbaPixels.count >= Int(overlay.width) * Int(overlay.height) * 4
-        else { return }
-        let region =
-            source ?? FrameCopyRegion(x: 0, y: 0, width: sourceWidth, height: sourceHeight)
-        guard region.width > 0, region.height > 0 else { return }
-        let decoded = nucleus.skia.makeRasterImageRGBA(
-            overlay.width, overlay.height, overlay.rgbaPixels.span)
-        let image = unsafe recorder.makeTextureImage(decoded)
-        guard unsafe image.isValid() else { return }
-        let scaleX = Float(unsafe surface.width()) / Float(region.width)
-        let scaleY = Float(unsafe surface.height()) / Float(region.height)
-        var src = nucleus.skia.RectF()
-        src.width = Float(overlay.width)
-        src.height = Float(overlay.height)
-        var dst = nucleus.skia.RectF()
-        dst.x = Float(overlay.x - region.x) * scaleX
-        dst.y = Float(overlay.y - region.y) * scaleY
-        dst.width = Float(overlay.width) * scaleX
-        dst.height = Float(overlay.height) * scaleY
-        var paint = nucleus.skia.Paint()
-        paint.blend = nucleus.skia.BlendMode.srcOver
-        unsafe surface.getCanvas().drawImageRect(image, src, dst, paint)
     }
 
     /// Track copies whose recording was submitted at `serial`; read back the

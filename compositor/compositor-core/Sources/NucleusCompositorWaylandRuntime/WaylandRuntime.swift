@@ -411,6 +411,10 @@ package final class WaylandRuntime {
         host.runtime.frameCopies.cursorMoved(on: outputID)
     }
 
+    package func latchCaptureCursor(outputID: UInt64) {
+        host.runtime.frameCopies.refreshCursor(on: outputID)
+    }
+
     // MARK: - Session lock (the security gate)
 
     package var sessionLockGeneration: UInt64? { host.model.sessionLockGate.activeGeneration }

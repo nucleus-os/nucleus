@@ -83,56 +83,56 @@ import Testing
         #expect(frame.min_display_mastering_luminance == 500 && frame.max_fall == 400)
     }
 
-    @Test func cursorPlacement() {
-        let rect = OutputRect(x: 0, y: 0, width: 1920, height: 1080)
-        // In-bounds, scale 1, hotspot (4,4): crtc = cursor - hotspot.
-        if let p = cursorPlanePlacement(
-            rect: rect, fractionalScale: 1.0,
-            cursorX: 100, cursorY: 200, hotspotX: 4, hotspotY: 4,
-            width: 64, height: 64)
-        {
-            #expect(p.crtcX == 96 && p.crtcY == 196, "cursor-position")
-            #expect(
-                p.srcW == UInt64(64) << 16 && p.srcH == UInt64(64) << 16, "cursor-src-fixed-point")
-            #expect(p.crtcW == 64 && p.crtcH == 64, "cursor-crtc-size")
-        } else {
-            Issue.record("cursor-position")
-        }
-
-        // Fractional scale 2.0 scales the device-pixel position.
-        if let p = cursorPlanePlacement(
-            rect: rect, fractionalScale: 2.0,
-            cursorX: 100, cursorY: 50, hotspotX: 0, hotspotY: 0,
-            width: 64, height: 64)
-        {
-            #expect(p.crtcX == 200 && p.crtcY == 100, "cursor-scale")
-        } else {
-            Issue.record("cursor-scale")
-        }
-
-        // Offset output rect: position is relative to the rect origin.
-        let offset = OutputRect(x: 1920, y: 0, width: 1920, height: 1080)
-        if let p = cursorPlanePlacement(
-            rect: offset, fractionalScale: 1.0,
-            cursorX: 2020, cursorY: 10, hotspotX: 0, hotspotY: 0,
-            width: 64, height: 64)
-        {
-            #expect(p.crtcX == 100, "cursor-rect-relative")
-        } else {
-            Issue.record("cursor-rect-relative")
-        }
-
-        // Out of bounds → nil.
+    @Test func cursorPlacement() throws {
+        let placement = try #require(
+            cursorPlanePlacement(
+                x: -4, y: 196,
+                imageWidth: 20, imageHeight: 32, width: 64, height: 64))
+        #expect(placement.crtcX == -4 && placement.crtcY == 196)
+        #expect(placement.srcW == 64 << 16 && placement.srcH == 64 << 16)
+        #expect(placement.crtcW == 64 && placement.crtcH == 64)
         #expect(
             cursorPlanePlacement(
-                rect: rect, fractionalScale: 1.0,
-                cursorX: 5000, cursorY: 10, hotspotX: 0, hotspotY: 0,
-                width: 64, height: 64) == nil, "cursor-out-of-bounds")
-        #expect(
+                x: 0, y: 0, imageWidth: 65, imageHeight: 32,
+                width: 64, height: 64) == nil)
+    }
+
+    @Test func aRejectedOrMissingPlaneComposesWithoutOverwritingTheAcceptedImage() throws {
+        final class Buffer {}
+        var cursor = CursorPresentation()
+        var image = OutputCursor(
+            pixels: [1, 2, 3, 255], width: 1, height: 1, x: 4, y: 5, generation: 1)
+        let initial = cursor.update(image)
+        #expect(initial)
+        let placement = try #require(
             cursorPlanePlacement(
-                rect: rect, fractionalScale: 1.0,
-                cursorX: 10, cursorY: -5, hotspotX: 0, hotspotY: 0,
-                width: 64, height: 64) == nil, "cursor-negative-oob")
+                x: 4, y: 5,
+                imageWidth: 1, imageHeight: 1, width: 64, height: 64))
+        let plane = DrmCursorCommit.visible(fbId: 5, placement: placement, reservation: Buffer())
+        #expect(cursor.plan { _ in nil }.image == image)
+        cursor.rejectPlane()
+        let software = cursor.plan { _ in plane }
+        #expect(software.image == image)
+        #expect(software.plane.state == nil)
+        #expect(cursor.composed == nil)
+        cursor.accept(software)
+        #expect(!cursor.canCommitPlaneAlone)
+        let old = image
+        image = OutputCursor(
+            pixels: [3, 2, 1, 255], width: 1, height: 1, x: 8, y: 9, generation: 2)
+        let replacement = cursor.update(image)
+        #expect(replacement)
+        #expect(
+            CursorComposition(previous: cursor.composed, image: image).damage == [
+                old.bounds, image.bounds,
+            ])
+        let recovered = cursor.plan { _ in plane }
+        #expect(recovered.image == nil)
+        #expect(recovered.plane.state?.fbId == 5)
+        #expect(!cursor.canCommitPlaneAlone)
+        cursor.accept(recovered)
+        #expect(cursor.canCommitPlaneAlone)
+        #expect(cursor.composed == nil)
     }
 
     @Test func cursorPixelPacking() {

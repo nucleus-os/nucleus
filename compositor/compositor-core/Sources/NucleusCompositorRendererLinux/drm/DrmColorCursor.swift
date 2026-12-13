@@ -138,32 +138,18 @@ struct CursorPlacement: Sendable, Equatable {
     var crtcH: UInt32
 }
 
-/// Compute the cursor plane's destination geometry, or nil when the cursor is
-/// outside this output. Mirrors `cursor.Plane.addAtomicState`'s position math:
-/// clamp to the output rect, scale into device pixels, offset by the hotspot,
-/// and present the source size as 16.16 fixed point.
+/// The compositor has projected the hot spot into output pixels. A
+/// negative origin clips the image across a display edge. Never truncate
+/// an oversized pointer to the dimensions of the hardware buffer.
 func cursorPlanePlacement(
-    rect: OutputRect,
-    fractionalScale: Double,
-    cursorX: Double,
-    cursorY: Double,
-    hotspotX: Int32,
-    hotspotY: Int32,
-    width: UInt32,
-    height: UInt32
+    x: Int32, y: Int32, imageWidth: Int32, imageHeight: Int32, width: UInt32, height: UInt32
 ) -> CursorPlacement? {
-    guard cursorX >= rect.x, cursorX < rect.maxX, cursorY >= rect.y, cursorY < rect.maxY else {
+    guard imageWidth > 0, imageHeight > 0, imageWidth <= width, imageHeight <= height else {
         return nil
     }
-    let cx = Int64((cursorX - rect.x) * fractionalScale)  // truncates toward zero
-    let cy = Int64((cursorY - rect.y) * fractionalScale)
     return CursorPlacement(
-        crtcX: cx - Int64(hotspotX),
-        crtcY: cy - Int64(hotspotY),
-        srcW: UInt64(width) << 16,
-        srcH: UInt64(height) << 16,
-        crtcW: width,
-        crtcH: height)
+        crtcX: Int64(x), crtcY: Int64(y), srcW: UInt64(width) << 16, srcH: UInt64(height) << 16,
+        crtcW: width, crtcH: height)
 }
 
 /// Pack a cursor image into a destination buffer of `dstStride × dstHeight`

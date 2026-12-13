@@ -84,12 +84,12 @@ verification below.
    Its [qualification](desktop/wayland/wayland-server-qualification.md)
    holds the regression checks, service under load and the client matrix,
    with the evidence still open.
-2. Complete [compositor presentation correctness](desktop/compositor/compositor-presentation-correctness-plan.md)
-   on the existing frame loop. Establish explicit per-output outcomes,
-   writable buffers, last-reader release, independent damage and surface
-   contributions. Qualify callback pacing, one presentation clock per
-   surface, atomic display changes, rollback and cursor fallback before
-   moving their owners.
+2. The [presentation contract](architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
+   is in place on the current frame loop. Preserve per-output recovery,
+   last-reader release, independent damage, surface pacing, atomic display
+   changes and cursor fallback as their owners move. The
+   [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+   record repeatable checks and open device evidence.
 3. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Measure the qualified graph in Phase 1. In Phase 2 finish
    [module dependency enforcement](architecture/module-dependency-plan.md), then

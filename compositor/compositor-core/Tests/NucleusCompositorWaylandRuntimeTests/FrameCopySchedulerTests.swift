@@ -1,4 +1,5 @@
 import NucleusCompositorServer
+import NucleusRenderer
 import NucleusCompositorServerTypes
 import Testing
 
@@ -141,7 +142,8 @@ private final class CopyScene {
     /// move releases it when it draws the cursor, with the cursor then.
     @Test func aWaitingCopyAsksForNoFrameUntilTheCursorMoves() throws {
         let scene = CopyScene()
-        let cursor = RenderCaptureCursor(pixels: [0, 0, 0, 255], width: 1, height: 1, x: 3, y: 4)
+        let cursor = OutputCursor(
+            pixels: [0, 0, 0, 255], width: 1, height: 1, x: 3, y: 4, generation: 1)
         var drawn = cursor
         let id = scene.scheduler.copy(
             RenderFrameCopy(
@@ -152,7 +154,8 @@ private final class CopyScene {
         #expect(id == 1)
         #expect(scene.server.layout.display(id: CopyScene.output)?.clock.hasDemand == false)
 
-        drawn = RenderCaptureCursor(pixels: [0, 0, 0, 255], width: 1, height: 1, x: 9, y: 9)
+        drawn = OutputCursor(
+            pixels: [0, 0, 0, 255], width: 1, height: 1, x: 9, y: 9, generation: 1)
         scene.scheduler.cursorMoved(on: CopyScene.output)
         #expect(scene.service.releasedFrameCopies.map(\.id) == [1])
         #expect(scene.service.releasedFrameCopies.first?.cursor == drawn)
@@ -161,6 +164,28 @@ private final class CopyScene {
         // Released once: a second move leaves it alone.
         scene.scheduler.cursorMoved(on: CopyScene.output)
         #expect(scene.service.releasedFrameCopies.count == 1)
+    }
+
+    @Test func anInitiallyHiddenCursorUpdatesUntilTheFrameTakesTheCopy() throws {
+        let scene = CopyScene()
+        var image: OutputCursor?
+        let id = try #require(
+            scene.scheduler.copy(
+                RenderFrameCopy(
+                    outputID: CopyScene.output, width: 640, height: 480, destination: .pixels,
+                    cursor: nil, waitsForChange: true), cursor: { image }
+            ) { _ in })
+        image = OutputCursor(
+            pixels: [1, 2, 3, 255], width: 1, height: 1, x: 6, y: 4, generation: 1)
+        #expect(scene.scheduler.refreshCursor(on: CopyScene.output))
+        image = OutputCursor(
+            pixels: [1, 2, 3, 255], width: 1, height: 1, x: 8, y: 7, generation: 1)
+        #expect(!scene.scheduler.refreshCursor(on: CopyScene.output))
+        #expect(scene.service.releasedFrameCopies.last?.cursor == image)
+        scene.event(.presented(directScanout: false, frame: 1, damage: []), for: id)
+        image = nil
+        #expect(!scene.scheduler.refreshCursor(on: CopyScene.output))
+        #expect(scene.service.releasedFrameCopies.count == 2)
     }
 
     /// A copy's damage covers what changed since an earlier copy only when

@@ -132,6 +132,7 @@ import Testing
         #expect(frame.rgb(x: 99, y: 152) == 0x00FF00, "the square ends where it was drawn")
         #expect(frame.rgb(x: 132, y: 184) == 0x00FF00, "the square ends where it was drawn")
 
+        try checkComposedCursor(presenter, output: output.id)
         let next = try requireValue(presenter.proposeConnectedOutputTopology(), "no inventory")
         let replacement = try requireValue(next.outputs.first, "display disappeared")
         var change = OutputDeviceChanges(generation: next.generation)
@@ -165,6 +166,60 @@ import Testing
             retired = presenter.prepareShutdown()
         }
         #expect(retired == .complete, "the virtual display's output did not retire")
+    }
+
+    /// A translucent pointer distinguishes one blend from two and a
+    /// cursor-free copy from a copy of the final scanout image.
+    private func checkComposedCursor(_ presenter: DRMScanoutPresenter, output: UInt64) throws {
+        let width = Int32(presenter.cursorPlaneSize.width) + 1
+        let pixel: [UInt8] = [0, 0, 128, 128]
+        let pixels = Array(repeating: pixel, count: Int(width) * 8).flatMap { $0 }
+        let image = OutputCursor(pixels: pixels, width: width, height: 8, x: 4, y: 4, generation: 1)
+        #expect(presenter.updateCursor(outputID: output, image: image))
+        var copies: [Bool: [UInt8]] = [:]
+        for draw in [false, true] {
+            let source = FrameCopyRegion(x: 0, y: 0, width: 16, height: 16)
+            _ = try requireValue(
+                presenter.core.requestFrameCopy(
+                    FrameCopyRequest(
+                        outputID: output, source: source,
+                        width: 16, height: 16, destination: .pixels,
+                        overlay: draw ? image.overlay : nil)
+                ) { event in
+                    if case .copied(let readback) = event { copies[draw] = readback?.bytes() }
+                }, "the frame copy was refused")
+        }
+        func scanout() throws -> WritebackFrame {
+            var result: WritebackFrame??
+            try requireTrue(
+                presenter.captureNextScannedOutFrame(outputID: output) {
+                    result = .some($0)
+                }, "writeback unavailable")
+            try requireTrue(
+                presenter.renderOutput(output).outcome == .submitted, "cursor did not submit")
+            let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+            while (result == nil || copies.count < 2), ContinuousClock.now < deadline {
+                presenter.handleDrmEvents()
+                presenter.core.pollCaptureWork()
+                usleep(1_000)
+            }
+            return try requireValue(result ?? nil, "no cursor writeback")
+        }
+        let visible = try scanout()
+        let offset = 4 * (16 * 6 + 6)
+        let clean = try requireValue(copies[false], "no clean copy")
+        let included = try requireValue(copies[true], "no cursor copy")
+        #expect(Array(clean[offset...offset + 2]) == [0, 255, 0])
+        let red = Int(included[offset + 2])
+        let green = Int(included[offset + 1])
+        #expect(red > 0 && green > 0 && abs(red - green) <= 3)
+        let scan = visible.rgb(x: 6, y: 6)
+        #expect(abs(Int((scan >> 16) & 255) - red) <= 3)
+        #expect(abs(Int((scan >> 8) & 255) - green) <= 3)
+        #expect(!presenter.showsCursorOnPlane(outputID: output))
+        #expect(presenter.updateCursor(outputID: output, image: nil))
+        let hidden = try scanout()
+        #expect(hidden.rgb(x: 6, y: 6) == 0x00FF00)
     }
 
     /// vkms's default device, whose planes carry color pipelines, converts a

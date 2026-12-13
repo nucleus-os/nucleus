@@ -1,7 +1,7 @@
 # Module dependency enforcement in Collider
 
 Status: active. Phase 1 lands with [system architecture](nucleus-system-architecture-plan.md)
-Phase 1 after [presentation correctness](../desktop/compositor/compositor-presentation-correctness-plan.md).
+Phase 1.
 Complete Phases 2–4 in system architecture Phase 2 before
 [Collider performance](../collider/collider-build-performance-plan.md) Phase 5.
 

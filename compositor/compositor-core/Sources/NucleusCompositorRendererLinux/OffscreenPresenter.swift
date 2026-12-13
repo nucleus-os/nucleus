@@ -27,6 +27,8 @@ internal import VulkanC
     private let gbm: GbmDeviceLifetime
     private var targets: [UInt64: ScanoutBuffer] = [:]
     private var forced: Set<UInt64> = []
+    private var desiredCursors: [UInt64: OutputCursor] = [:]
+    private var displayedCursors: [UInt64: OutputCursor] = [:]
 
     private init(renderer: CompositorRenderer, gbm: GbmDeviceLifetime) {
         self.renderer = renderer
@@ -127,6 +129,8 @@ internal import VulkanC
         core.waitForGpuIdle()
         core.detachOutputGeometry(outputID: outputID)
         targets[outputID] = nil
+        desiredCursors[outputID] = nil
+        displayedCursors[outputID] = nil
         forced.remove(outputID)
     }
 
@@ -181,12 +185,21 @@ internal import VulkanC
     package func present(_ outputID: UInt64) -> Bool {
         guard targets[outputID] != nil else { return false }
         forced.remove(outputID)
+        displayedCursors[outputID] = desiredCursors[outputID]
         _ = renderer.takeAcquireFenceDiagnostics(for: core.lastFrameAcquiredSurfaceIDs)
         return true
     }
 
     package func wantsPresent(_ outputID: UInt64) -> Bool {
-        forced.contains(outputID)
+        forced.contains(outputID) || desiredCursors[outputID] != displayedCursors[outputID]
+    }
+
+    package func setComposedCursor(_ image: OutputCursor?, on outputID: UInt64) {
+        desiredCursors[outputID] = image
+    }
+
+    package func cursorComposition(_ outputID: UInt64) -> CursorComposition {
+        CursorComposition(previous: displayedCursors[outputID], image: desiredCursors[outputID])
     }
 
     package func didPresentFrame() {}

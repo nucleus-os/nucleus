@@ -39,8 +39,8 @@ until the high-water mark stabilizes and report the actual repetition count.
 
 ## Presentation failure cases
 
-Run these deterministic cases on the existing loop for
-[presentation correctness](compositor-presentation-correctness-plan.md).
+Run these deterministic cases against the
+[presentation contract](../../architecture/nucleus-runtime-architecture.md#rendering-and-presentation).
 Replay them when an owner, executor, import cache or display path changes.
 Start with the owning Swift fixture and a controlled completion order.
 Use a wire client for timing and release, GPU readback for pixels and
@@ -48,13 +48,20 @@ KMS or seat observations for display claims. Record the first divergence
 with its input sequence. A fixture that rejects a commit establishes
 recovery behavior only.
 
+The reference review used wlroots `faba98df61` for pending output
+state, Smithay `5e6ce1423` for the lifetime of prepared and displayed
+buffers, niri `c4a10faf` for the distinction between skipped and unchanged
+frames and Umbriel `bfb0d7d2` for callbacks without a commit. Revisit
+those choices if a case below exposes a gap in the contract. The source
+review establishes no performance ranking.
+
 Trace the output and device generations, allocation, attachment, slot,
 scene revision, submission, copy and flip identities. Mark reservation,
 first write, last read, release and the evidence for each transition.
 Check pixels against distinct numbered patterns, including the previous
 front. Use a stable image with small changing markers on a physical seat.
 
-The Phase 1 fixtures cover reservation and release order, delayed copies,
+The output fixtures cover reservation and release order, delayed copies,
 mixed outcomes, bounded retry, cursor storage and lock acknowledgement.
 Run `collider test gpu-drm.linux-x86_64 --filter VirtualDisplayTests`
 for the PRIME path. On 2026-12-13 with Vulkan validation, an RTX 4090
@@ -108,6 +115,16 @@ staged replacement under Vulkan validation. The probe retained the
 old binding. The real modeset carried a cleared PRIME buffer, installed
 a new active binding without generating feedback, rejected the expired
 proposal and accepted another rendered frame.
+
+For case 8 run `DrmColorCursorTests`, `CursorOutputTests`,
+`FrameCopySchedulerTests` and `VirtualDisplayTests`. The fixtures cover
+plane rejection and return, mixed-scale crossing, lock and unlock,
+and a pointer that appears between a copy request and the frame latch.
+On 2026-12-13 an RTX 4090 with vkms displayed an oversized translucent
+cursor through composition. Writeback matched a copy with exactly one
+blend. The cursor-free copy preserved the background and hiding the
+cursor restored it on the next frame. Physical cursor-plane rejection
+and recovery still need device evidence.
 
 1. **Rejected replacement.** Display A from a two-slot pool. Acquire B
    and separately fail recording, fence export and atomic submission.

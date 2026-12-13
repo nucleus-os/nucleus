@@ -157,7 +157,7 @@ extension CompositorRenderer: CompositorRenderService {
             FrameCopyRequest(
                 outputID: copy.outputID, source: source, width: width, height: height,
                 destination: destination,
-                overlay: copy.cursor.map(Self.overlay), waitsForChange: copy.waitsForChange)
+                overlay: copy.cursor?.overlay, waitsForChange: copy.waitsForChange)
         ) { event in
             switch event {
             case .presented(let scannedOutDirectly, let frame, let damage):
@@ -225,17 +225,8 @@ extension CompositorRenderer: CompositorRenderService {
         }
     }
 
-    package func releaseWaitingFrameCopy(_ id: UInt64, cursor: RenderCaptureCursor?) -> Bool {
-        releaseWaitingFrameCopy(id, overlay: cursor.map(Self.overlay))
-    }
-
-    /// `cursor` as the RGBA image a copy draws.
-    private static func overlay(_ cursor: RenderCaptureCursor) -> CaptureOverlay {
-        var rgba = cursor.pixels
-        for index in stride(from: 0, to: rgba.count - 3, by: 4) { rgba.swapAt(index, index + 2) }
-        return CaptureOverlay(
-            rgbaPixels: rgba, width: cursor.width, height: cursor.height, x: cursor.x,
-            y: cursor.y)
+    package func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool {
+        releaseWaitingFrameCopy(id, overlay: cursor?.overlay)
     }
 
     package func beginReadSurface(

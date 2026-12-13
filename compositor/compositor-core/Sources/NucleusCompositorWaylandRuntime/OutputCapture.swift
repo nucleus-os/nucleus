@@ -5,6 +5,7 @@
 // changed since the frame the consumer copied before.
 
 import NucleusCompositorServer
+import NucleusRenderer
 import NucleusLinuxPrimitives
 import WaylandServer
 import WaylandServerDispatch
@@ -34,6 +35,7 @@ struct OutputCaptureMark: Equatable {
     var frame: UInt64
     /// The cursor's rectangle in output pixels; nil when none was drawn.
     var cursor: WlRect?
+    var cursorGeneration: UInt64?
 }
 
 /// A finished output capture.
@@ -62,11 +64,11 @@ extension RouterRenderDriver {
         }
         let drawnCursor = DrawnCursor()
         let outputID = request.outputID
-        var cursor: (@MainActor () -> RenderCaptureCursor?)?
+        var cursor: (@MainActor () -> OutputCursor?)?
         if request.paintsCursor {
             let server = server
             cursor = {
-                let drawn = Self.cursor(server: server, outputId: outputID)
+                let drawn = server.outputCursor(on: outputID)
                 drawnCursor.value = drawn
                 return drawn
             }
@@ -90,7 +92,7 @@ extension RouterRenderDriver {
                 frame: delivered.frame,
                 cursor: drawnCursor.value.map {
                     WlRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
-                })
+                }, cursorGeneration: drawnCursor.value?.generation)
             completion(
                 OutputCaptureResult(
                     presentationNs: delivered.presentation?.presentationNs
@@ -157,7 +159,7 @@ extension RouterRenderDriver {
         guard let previous, var changed = delivered.damage(since: previous.frame) else {
             return nil
         }
-        if previous.cursor != mark.cursor {
+        if previous.cursor != mark.cursor || previous.cursorGeneration != mark.cursorGeneration {
             changed += [previous.cursor, mark.cursor].compactMap {
                 $0.map {
                     RenderCaptureRegion(x: $0.x, y: $0.y, width: $0.width, height: $0.height)
@@ -197,5 +199,5 @@ struct WindowCaptureLayers: Equatable {
 /// move drew instead.
 @MainActor
 private final class DrawnCursor {
-    var value: RenderCaptureCursor?
+    var value: OutputCursor?
 }

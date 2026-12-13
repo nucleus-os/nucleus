@@ -187,6 +187,10 @@ package final class Desktop<Backend: OutputBackend> {
         let lock = wayland.sessionLockComposition()
         backend.setLockComposition(lock)
         wayland.choosePacingOutputs(tree: store.snapshot(), lock: lock)
+        for display in due {
+            backend.updateCursor(outputID: display.id, image: server.outputCursor(on: display.id))
+            wayland.latchCaptureCursor(outputID: display.id)
+        }
         prepare(backend)
         let attempts = backend.renderOutputs(presentations)
         composingLock = nil
@@ -340,6 +344,7 @@ extension Desktop: OutputPresentationSink {
     private func commitPendingCursor(_ display: Display) {
         guard !outputs.draining.contains(display.id) else { return }
         guard display.clock.takeCursorCommit(nowNs: backend.time.nowNs) else { return }
+        backend.updateCursor(outputID: display.id, image: server.outputCursor(on: display.id))
         let events = server.events
         if backend.commitCursor(outputID: display.id, x: events.cursorX, y: events.cursorY) {
             display.clock.cursorCommitted()

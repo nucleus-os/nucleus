@@ -101,15 +101,21 @@ enum RenderBridge {
             points.append((previousX, previousY))
         }
         let cursor = server.cursor
-        for display in server.layout.displays
-        where points.contains(where: {
-            cursorIntersects(
-                display: display, x: $0.0, y: $0.1,
-                width: cursor.width,
-                height: cursor.height,
-                hotspotX: cursor.hotSpotX,
-                hotspotY: cursor.hotSpotY)
-        }) {
+        for display in server.layout.displays {
+            let changed =
+                server.cursorPlane?.updateCursor(
+                    outputID: display.id, image: server.outputCursor(on: display.id)) ?? false
+            guard
+                changed
+                    || points.contains(where: {
+                        cursorIntersects(
+                            display: display, x: $0.0, y: $0.1,
+                            width: cursor.width,
+                            height: cursor.height,
+                            hotspotX: cursor.hotSpotX,
+                            hotspotY: cursor.hotSpotY)
+                    })
+            else { continue }
             guard let plane = server.cursorPlane,
                 plane.showsCursorOnPlane(outputID: display.id)
             else {

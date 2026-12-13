@@ -22,8 +22,7 @@ creates two independent readers of one client attachment.
 3. **A compositor write needs a free slot.** A primary or cursor image
    stays unavailable while a GPU, transfer or display use conflicts.
 
-The [presentation correctness plan](compositor-presentation-correctness-plan.md)
-owns the gaps below. The [failure cases](compositor-hardware-qualification.md#presentation-failure-cases)
+The [failure cases](compositor-hardware-qualification.md#presentation-failure-cases)
 check the required completion orders.
 
 ## The per-frame pipeline
@@ -138,8 +137,9 @@ recovery. Only the matching binding can use the wakeup.
 
 ## Hardware cursor plane
 
-A scanned client buffer carries no cursor, so the cursor lives on a dedicated KMS plane (it is also
-the *only* cursor path — there is no software cursor):
+A visible pointer requires a separate plane for direct scanout. Each
+output [selects one path](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/CursorPresentation.swift)
+from the image and position authorized for that output.
 
 - [DrmCursorPlane](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmCursorPlane.swift)
   prepares the newest image at commit time. The output reserves a free
@@ -153,9 +153,16 @@ the *only* cursor path — there is no software cursor):
 - A free CRTC can take a cursor-only commit without changing the primary
   framebuffer. A pending flip defers movement. A due frame can carry the
   latest cursor state with either a client or composed framebuffer.
-- A rejected combination cannot establish a cursor-plane failure.
-  [Cursor fallback](compositor-presentation-correctness-plan.md#phase-6--keep-the-cursor-visible-without-a-plane)
-  owns composition when the cursor cannot use the plane.
+- An absent plane, oversized image or failed upload sends the frame
+  through composition. On rejection keep the old front and recompose
+  the pointer into the next primary image, clearing the plane in that
+  commit. A rejected combination alone cannot identify a faulty plane.
+  The next image generation may use it again. A validated full commit
+  must replace the primary containing the pointer before independent
+  cursor movement resumes.
+- The CPU and GPU paths use the same pixel position. A pointer spanning
+  two displays is clipped on each. The accumulator stays clean so a
+  capture can include the pointer once or omit it.
 
 ## Variable refresh
 

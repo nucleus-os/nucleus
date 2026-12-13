@@ -498,7 +498,7 @@ final class DrmOutput {
     struct Proposal {
         var state: DrmAtomicOutputState.Active
         let modeset: Bool
-        let promotion: Bool
+        let requiresTest: Bool
 
         func request(testing: Bool) -> DrmAtomicOutputState.Active {
             var active = state
@@ -509,7 +509,7 @@ final class DrmOutput {
 
     func commitScanout(
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
-        promotion: Bool = false, inFenceFd: Int32 = -1,
+        requiresTest: Bool = false, inFenceFd: Int32 = -1,
         cursor: DrmCursorCommit? = nil,
         writeback: DrmAtomicOutputState.WritebackRequest? = nil,
         planeColor: DrmPlaneColorSolution? = nil,
@@ -519,7 +519,7 @@ final class DrmOutput {
             state: .init(
                 framebufferID: fbId, inFenceFD: inFenceFd,
                 vrrEnabled: requestedVrr, cursor: cursor?.state, writeback: writeback,
-                planeColor: planeColor), modeset: modeset, promotion: promotion)
+                planeColor: planeColor), modeset: modeset, requiresTest: requiresTest)
         return submit(
             proposal, retaining: buffer, cursor: cursor?.reservation, authorized: authorized
         ) {
@@ -552,7 +552,7 @@ final class DrmOutput {
             let flags = commitFlags(
                 requestedVrr: variable, pageFlipEvent: false, modeset: proposal.modeset)
             var result: Int32 = 0
-            if proposal.promotion || flags != 0 || attempt > 0 {
+            if proposal.requiresTest || flags != 0 || attempt > 0 {
                 result = issue(proposal.request(testing: true), flags, true)
             }
             if result == 0 {

@@ -170,25 +170,6 @@ package enum RenderFrameCopyDestination: Equatable, Sendable {
     case pixels
 }
 
-/// A cursor image drawn into a frame copy.
-package struct RenderCaptureCursor: Equatable, Sendable {
-    /// Premultiplied ARGB8888 pixels: blue, green, red, alpha bytes.
-    package let pixels: [UInt8]
-    package let width: Int32
-    package let height: Int32
-    /// The image's top-left corner in output pixels.
-    package let x: Int32
-    package let y: Int32
-
-    package init(pixels: [UInt8], width: Int32, height: Int32, x: Int32, y: Int32) {
-        self.pixels = pixels
-        self.width = width
-        self.height = height
-        self.x = x
-        self.y = y
-    }
-}
-
 /// A copy of an output's next frame, scaled on the GPU to `width`×`height`.
 package struct RenderFrameCopy: Equatable, Sendable {
     package let outputID: UInt64
@@ -198,7 +179,7 @@ package struct RenderFrameCopy: Equatable, Sendable {
     package let height: UInt32
     package let destination: RenderFrameCopyDestination
     /// The cursor drawn into the copy; nil for none.
-    package let cursor: RenderCaptureCursor?
+    package let cursor: OutputCursor?
     /// Whether the copy waits for a frame that changes what the output
     /// shows, rather than asking for a frame.
     package let waitsForChange: Bool
@@ -206,7 +187,7 @@ package struct RenderFrameCopy: Equatable, Sendable {
     package init(
         outputID: UInt64, sourceRegion: RenderCaptureRegion? = nil, width: UInt32,
         height: UInt32, destination: RenderFrameCopyDestination,
-        cursor: RenderCaptureCursor? = nil, waitsForChange: Bool = false
+        cursor: OutputCursor? = nil, waitsForChange: Bool = false
     ) {
         self.outputID = outputID
         self.sourceRegion = sourceRegion
@@ -386,7 +367,7 @@ package protocol CompositorRenderService: AnyObject {
     /// frame instead, with `cursor` drawn into it. False when it no longer
     /// waits.
     @discardableResult
-    func releaseWaitingFrameCopy(_ id: UInt64, cursor: RenderCaptureCursor?) -> Bool
+    func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool
     /// Draw `copy`'s layers as they are now into its destination, without
     /// waiting for a frame. `onEvent` reports `.unchanged(frame: 0)` then the
     /// outcome; it is never called from this call. Returns the copy's id for

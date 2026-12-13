@@ -169,7 +169,7 @@ allocation out of the pure graph. Require every backend to preserve a
 trace from an encoded pass to its source operations and outstanding uses.
 
 Represent each appearance of a surface once. Preserve the
-[per-output contribution record](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-3--preserve-changes-on-every-output)
+[per-output contribution record](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 through culling, cache reuse and pass fusion. Share immutable content
 between appearances with independent clips. Carry each source use,
 visible region, transform, opacity, color, sampling constraints and

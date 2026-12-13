@@ -242,7 +242,7 @@ Carry slot reservations, attachment identities, per-appearance source
 commits and the tested atomic proposal across the handoff. Keep one
 explicit outcome per target. A blocked target retains its wakeup,
 and callback-only demand uses its clock without a presentation offer.
-Preserve the [presentation invariants](../desktop/compositor/compositor-presentation-correctness-plan.md)
+Preserve the [presentation invariants](../architecture/nucleus-runtime-architecture.md#rendering-and-presentation)
 under out-of-order completions. Replay the [failure cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
 with each owner paused separately before enabling import reuse.
 

@@ -249,10 +249,13 @@ in that commit. Otherwise commit the plane alone when free. A pending flip
 holds the CRTC. Retain the latest movement and reconsider it at completion.
 A cursor-only flip updates cursor timing without acknowledging scene damage,
 client presentation or a frame copy. Prevent continuous movement from
-starving full frames. Preserve the [composed fallback](compositor/compositor-presentation-correctness-plan.md#phase-6--keep-the-cursor-visible-without-a-plane)
+starving full frames. Preserve the [composed fallback](compositor/direct-scanout.md#hardware-cursor-plane)
 and keep cursor storage reserved through display retirement. Transition
 visibility exactly once across outputs, plane fallback, pointer lock,
 hiding and session revocation.
+Replay [cursor storage and fallback](compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+with a delayed renderer. Match the clipped image on mixed-scale outputs
+and check cursor-free and cursor-inclusive copies during the handoff.
 
 Under VRR compare immediate cursor motion with folding position-only
 changes into an imminent frame. Smithay can skip cursor-only updates

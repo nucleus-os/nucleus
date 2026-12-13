@@ -169,7 +169,7 @@ mediates applications and grants each one only the node it was given.
 - **Hidden windows.** Exercise a callback-paced client on another
   workspace. A permitted live window stream with consumer credit can
   request progress on its own clock, capped at the negotiated rate.
-  Use the [callback pacing rules](compositor/compositor-presentation-correctness-plan.md#phase-4--give-a-surface-one-presentation-clock)
+  Use the [callback pacing rules](../architecture/nucleus-runtime-architecture.md#presentation-clocks)
   and coalesce multiple streams with visible demand. Keep display
   membership, focus and input unchanged. A stalled reader, picker
   thumbnail or remembered grant alone cannot sustain redraws. Stop on

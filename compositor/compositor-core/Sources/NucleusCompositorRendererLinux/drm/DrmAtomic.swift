@@ -65,7 +65,9 @@ import NucleusCompositorDrmC
         -> Int32
     {
         guard !failed else { return -EINVAL }
-        return unsafe drmModeAtomicCommit(fd, req, flags, userData)
+        let result = unsafe drmModeAtomicCommit(fd, req, flags, userData)
+        // Normalize the ioctl form as well as negative errno returns.
+        return result == -1 ? -max(1, rendererErrno()) : result
     }
 
     /// Validate the staged request as a kernel test-only commit (no scanout

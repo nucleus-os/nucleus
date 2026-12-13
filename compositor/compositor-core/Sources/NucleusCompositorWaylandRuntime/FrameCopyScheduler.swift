@@ -1,5 +1,6 @@
 import NucleusDiagnostics
 package import NucleusCompositorServer
+package import NucleusRenderer
 package import WaylandServer
 
 /// The presentation that showed a copied frame.
@@ -55,7 +56,8 @@ package final class FrameCopyScheduler {
         let completion: @MainActor (DeliveredFrameCopy?) -> Void
         /// The cursor to draw when a cursor move releases the copy from
         /// waiting for a change; nil when the copy draws no cursor.
-        let cursor: (@MainActor () -> RenderCaptureCursor?)?
+        var cursor: (@MainActor () -> OutputCursor?)?
+        var image: OutputCursor?
         /// Called at the end of the render pass whose frame took the copy.
         let taken: (@MainActor () -> Void)?
         var id: UInt64 = 0
@@ -74,7 +76,7 @@ package final class FrameCopyScheduler {
 
         init(
             outputID: UInt64, waitsForChange: Bool,
-            cursor: (@MainActor () -> RenderCaptureCursor?)?,
+            cursor: (@MainActor () -> OutputCursor?)?,
             taken: (@MainActor () -> Void)?,
             completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
         ) {
@@ -121,7 +123,7 @@ package final class FrameCopyScheduler {
     package func copy(
         _ request: RenderFrameCopy,
         writeTo: WaylandShmBuffer? = nil,
-        cursor: (@MainActor () -> RenderCaptureCursor?)? = nil,
+        cursor: (@MainActor () -> OutputCursor?)? = nil,
         taken: (@MainActor () -> Void)? = nil,
         completion: @escaping @MainActor (DeliveredFrameCopy?) -> Void
     ) -> UInt64? {
@@ -135,7 +137,8 @@ package final class FrameCopyScheduler {
         }
         let copy = Copy(
             outputID: request.outputID, waitsForChange: request.waitsForChange,
-            cursor: request.cursor == nil ? nil : cursor, taken: taken, completion: completion)
+            cursor: cursor, taken: taken, completion: completion)
+        copy.image = request.cursor
         copy.writeTo = writeTo
         guard
             let id = service.requestFrameCopy(
@@ -181,17 +184,31 @@ package final class FrameCopyScheduler {
     /// The cursor moved on `outputID` without a frame: copies that draw the
     /// cursor stop waiting for a change and take the output's next frame.
     package func cursorMoved(on outputID: UInt64) {
-        guard let service = server.renderService,
-            let display = server.layout.display(id: outputID)
-        else { return }
-        var released = false
-        for copy in copies.values
-        where copy.outputID == outputID && copy.waitsForChange {
-            guard let cursor = copy.cursor else { continue }
-            copy.waitsForChange = false
-            released = service.releaseWaitingFrameCopy(copy.id, cursor: cursor()) || released
+        if refreshCursor(on: outputID) {
+            server.layout.display(id: outputID)?.requestRedraw(.screencopy)
         }
-        if released { display.requestRedraw(.screencopy) }
+    }
+
+    /// Freeze the same image the display pass sees, even for a copy
+    /// requested while the pointer was hidden. Stop consulting the
+    /// producer once the renderer has taken its copy.
+    @discardableResult
+    func refreshCursor(on outputID: UInt64) -> Bool {
+        guard let service = server.renderService,
+            server.layout.display(id: outputID) != nil
+        else { return false }
+        var released = false
+        for copy in copies.values where copy.outputID == outputID {
+            guard let cursor = copy.cursor else { continue }
+            let image = cursor()
+            guard image != copy.image,
+                service.releaseWaitingFrameCopy(copy.id, cursor: image)
+            else { continue }
+            copy.image = image
+            released = released || copy.waitsForChange
+            copy.waitsForChange = false
+        }
+        return released
     }
 
     /// Drop the copy `id`: its completion is not called.
@@ -263,6 +280,7 @@ package final class FrameCopyScheduler {
         guard copies[copy.id] === copy else { return }
         switch event {
         case .presented(let directScanout, let frame, let damage):
+            copy.cursor = nil
             copy.waitsForChange = false
             copy.directScanout = directScanout
             copy.frame = frame
@@ -270,6 +288,7 @@ package final class FrameCopyScheduler {
             takenThisPass[copy.outputID, default: []].append(copy)
             if let taken = copy.taken { takenCallbacks.append(taken) }
         case .unchanged(let frame):
+            copy.cursor = nil
             copy.waitsForChange = false
             copy.frame = frame
             copy.presentation = .some(latest[copy.outputID])

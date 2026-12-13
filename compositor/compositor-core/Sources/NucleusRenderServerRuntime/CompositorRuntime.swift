@@ -93,10 +93,6 @@ final class CompositorRuntime {
     // present, corrected by real page-flip timestamps); `frameIntervalNs` is only the fallback
     // wait before any output exists. There is no free-running frame clock.
 
-    /// The cursor-image generation last uploaded to the hardware cursor planes; a bump
-    /// in `CursorServer.generation` triggers a re-upload.
-    private var lastCursorGeneration: UInt64 = 0
-
     private var loopTurns: UInt64 = 0
     private var idleWakeupWindowStartNs =
         CompositorRuntime.monotonicNowNs()
@@ -805,24 +801,12 @@ final class CompositorRuntime {
     }
 
     /// Give the DRM backend what only it uses before it renders: the
-    /// fullscreen surfaces each output may scan out directly, and the
-    /// hardware cursor's image and position.
+    /// fullscreen surfaces each output may scan out directly.
     private func prepareScanout(_ backend: DRMOutputBackend) {
         let facts = desktop.wayland.scanoutFacts()
         backend.setScanoutCandidates(scanoutCandidates(facts))
         desktop.wayland.refreshDmabufScanoutCandidates(facts)
-        let cursorModel = desktop.server.cursor
-        if cursorModel.generation != lastCursorGeneration {
-            lastCursorGeneration = cursorModel.generation
-            backend.setCursorImage(
-                pixels: cursorModel.pixels,
-                width: cursorModel.width,
-                height: cursorModel.height,
-                hotspotX: cursorModel.hotSpotX,
-                hotspotY: cursorModel.hotSpotY)
-        }
-        let events = desktop.server.events
-        backend.setCursorPosition(x: events.cursorX, y: events.cursorY)
+
     }
 
     /// Build this frame's per-output direct-scanout candidates (M2) by combining the

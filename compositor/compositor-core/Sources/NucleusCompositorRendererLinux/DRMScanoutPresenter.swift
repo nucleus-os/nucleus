@@ -149,17 +149,6 @@ internal import VulkanC
             [:]
     var scanoutEligibilityChangeCount: UInt64 = 0
 
-    // Hardware cursor plane. The compositor-global cursor image (retained
-    // ARGB pixels + hotspot + size) and live pointer position, pushed by the composition
-    // root. Each plane uploads the latest pixels on its next visible commit.
-    // A position change alone reuses the image.
-    var cursorPixels: [UInt8] = []
-    var cursorImageWidth: UInt32 = 0
-    var cursorImageHeight: UInt32 = 0
-    var cursorHotspotX: Int32 = 0
-    var cursorHotspotY: Int32 = 0
-    var cursorX: Double = 0
-    var cursorY: Double = 0
     /// Outputs that need a present this pass to carry a cursor-plane update with no
     /// tree damage (the pointer moved / the image changed). Consumed by `wantsPresent`
     /// and cleared per output on a successful present.

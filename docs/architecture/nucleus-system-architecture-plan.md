@@ -1,6 +1,7 @@
 # Nucleus system architecture plan
 
-Status: active. Start after [compositor presentation correctness](../desktop/compositor/compositor-presentation-correctness-plan.md).
+Status: active. Phase 1 measures the current graph with the
+[presentation contract](nucleus-runtime-architecture.md#rendering-and-presentation) in place.
 Complete Phases 1 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 

@@ -188,6 +188,7 @@ final class RouterSeatDriver {
 
     /// The session locked: remember the focus to restore and clear it.
     func sessionLocked() {
+        resetPointerImage()
         focusBeforeLock = focusedSurfaceId
         moveKeyboardFocus(toSurfaceId: 0)
     }
@@ -195,6 +196,7 @@ final class RouterSeatDriver {
     /// The session unlocked: return focus to the window that held it before the
     /// lock, if that window can still take it.
     func sessionUnlocked() {
+        resetPointerImage()
         let restore = focusBeforeLock
         focusBeforeLock = 0
         let focused = focusedSurfaceId
@@ -207,5 +209,13 @@ final class RouterSeatDriver {
         } else if canTakeFocus(restore) {
             setKeyboardFocus(toSurfaceId: restore)
         }
+    }
+
+    /// Revoke the old client's image and any outstanding DMA-BUF read
+    /// before either path can show a cursor from the previous session.
+    private func resetPointerImage() {
+        model.pointerCursorSurface.clear()
+        server.cursor.hide()
+        server.policy?.cursorApplyDefault()
     }
 }

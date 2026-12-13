@@ -5,7 +5,7 @@ package import NucleusCompositorServer
 internal import NucleusLayers
 import NucleusRenderHost
 package import NucleusRenderModel
-internal import NucleusRenderer
+package import NucleusRenderer
 import Tracy
 
 // The DRM output backend: brings up the Swift render path over a DRM master fd,
@@ -447,20 +447,8 @@ package final class DRMOutputBackend: OutputBackend {
         presenter?.setScanoutCandidates(perOutput)
     }
 
-    /// Upload a new cursor image to every output's hardware cursor plane.
-    /// The composition root calls this only when the cursor image changes.
-    package func setCursorImage(
-        pixels: [UInt8], width: UInt32, height: UInt32, hotspotX: Int32, hotspotY: Int32
-    ) {
-        presenter?.setCursorImage(
-            pixels: pixels, width: width, height: height,
-            hotspotX: hotspotX, hotspotY: hotspotY)
-    }
-
-    /// Update the live pointer position for the hardware cursor plane. Called each
-    /// frame; re-places the plane on the next commit with no upload.
-    package func setCursorPosition(x: Double, y: Double) {
-        presenter?.setCursorPosition(x: x, y: y)
+    package func updateCursor(outputID: UInt64, image: OutputCursor?) -> Bool {
+        presenter?.updateCursor(outputID: outputID, image: image) ?? false
     }
 
     package func showsCursorOnPlane(outputID: UInt64) -> Bool {
@@ -469,7 +457,6 @@ package final class DRMOutputBackend: OutputBackend {
 
     package func commitCursor(outputID: UInt64, x: Double, y: Double) -> Bool {
         guard let presenter else { return false }
-        presenter.setCursorPosition(x: x, y: y)
         return presenter.commitCursor(outputID: outputID)
     }
 }

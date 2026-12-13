@@ -163,7 +163,7 @@ final class RenderServiceSpy: CompositorRenderService {
         return dmabufReadiness.map { dup($0) }
     }
 
-    var releasedFrameCopies: [(id: UInt64, cursor: RenderCaptureCursor?)] = []
+    var releasedFrameCopies: [(id: UInt64, cursor: OutputCursor?)] = []
     var layerCopies:
         [(request: RenderLayerCopy, onEvent: @MainActor (RenderFrameCopyEvent) -> Void)] = []
 
@@ -185,7 +185,7 @@ final class RenderServiceSpy: CompositorRenderService {
 
     func cancelFrameCopy(_ id: UInt64) { cancelledFrameCopies.append(id) }
 
-    func releaseWaitingFrameCopy(_ id: UInt64, cursor: RenderCaptureCursor?) -> Bool {
+    func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool {
         releasedFrameCopies.append((id, cursor))
         return true
     }

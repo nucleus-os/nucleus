@@ -146,7 +146,7 @@ The owning rule is in [the compositor architecture](../compositor/shell-agnostic
 | Display-wide limits other than connections engaging in a session | A workload reaches one. The fixtures reach each with reduced budgets. |
 | Layer-shell acknowledgements withheld across unmap, destruction and disconnect, and fragmented or nested commits beside a presenting client | A defect reproduces there. The runtime suite covers serial wrap, layer remap and 256 fragments a region with one client. |
 | Predicted against observed rebuilds for the server cutover | [System architecture Phase 1](../../architecture/nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph) measures the graph. |
-| Wait reasons for acquire, storage and CPU service in desktop measurements | [Compositor presentation correctness](../compositor/compositor-presentation-correctness-plan.md) attributes a missed frame to one of them. |
+| Wait reasons for acquire, storage and CPU service in desktop measurements | [Presentation qualification](../compositor/compositor-hardware-qualification.md#presentation-failure-cases) attributes a missed frame to one of them. |
 
 DRM, device loss and physical display behavior belong to the
 [residual compositor qualification](wayland-compositor-residual-qualification-plan.md)

@@ -97,6 +97,9 @@ package protocol PresentationBackend: AnyObject {
     /// damage gate alongside the forced-present cases (session lock). Default: false.
     func wantsPresent(_ outputID: UInt64) -> Bool
 
+    /// A pointer the output pass must blend over the clean scene.
+    func cursorComposition(_ outputID: UInt64) -> CursorComposition
+
     /// Called after a render pass in which at least one output presented, so the
     /// backend can release any per-frame resources it deferred (e.g. signal a
     /// client buffer's release syncobj).
@@ -118,6 +121,8 @@ extension PresentationBackend {
     /// Default: no extra present demand. The DRM backend overrides this to force a
     /// present when the hardware cursor moved with no tree damage.
     package func wantsPresent(_ outputID: UInt64) -> Bool { false }
+
+    package func cursorComposition(_ outputID: UInt64) -> CursorComposition { .init() }
 
     /// Default: never direct-scanout. The DRM backend overrides this; the WSI/Android
     /// backend always composites.

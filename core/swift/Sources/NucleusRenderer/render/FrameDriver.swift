@@ -623,6 +623,7 @@ package protocol FrameResourceResolver: AnyObject {
         _ planned: PlannedFrame,
         scanout: nucleus.skia.Surface,
         resolver: any FrameResourceResolver,
+        cursor: CursorComposition = .init(),
         copying: ((nucleus.skia.Image, _ damage: [FrameCopyRegion]?) -> Void)? = nil,
         submit: (
             _ recording: nucleus.skia.Recording,
@@ -672,7 +673,7 @@ package protocol FrameResourceResolver: AnyObject {
             plan: plan, previous: previous,
             forceFull: plan.frame.fullDamage || accumulator.needsFullRedraw,
             width: target.pixelSize.width,
-            height: target.pixelSize.height)
+            height: target.pixelSize.height, cursorDamage: cursor.damage)
         plan.frame.fullDamage = damage.full
         plan.frame.damageBounds = damage.bounds.map(planRectFromDamageRect)
         for rect in damage.rects { plan.appendDamageRect(planRectFromDamageRect(rect)) }
@@ -727,13 +728,35 @@ package protocol FrameResourceResolver: AnyObject {
         phaseStart = clock.now
         let presented: Bool
         if let colorPipeline = planned.colorPipeline {
+            // Blend in working space before color conversion. The retained
+            // accumulator must stay cursor-free for later frames and copies.
+            var input = unsafe accumulator.snapshotImage()
+            if let image = cursor.image {
+                let composite = unsafe recorder.makeOffscreenSurface(
+                    Int32(target.pixelSize.width), Int32(target.pixelSize.height),
+                    planned.compositionRange.surfaceRange)
+                guard unsafe composite.isValid(), unsafe accumulator.present(onto: composite),
+                    unsafe image.overlay.draw(
+                        onto: composite, recorder: recorder,
+                        source: nil, sourceWidth: composite.width(),
+                        sourceHeight: composite.height())
+                else { return nil }
+                unsafe input = composite.snapshotImage()
+            }
             if finalPass == nil { finalPass = unsafe FinalPass(recorder: recorder) }
             presented =
                 unsafe finalPass?.draw(
-                    accumulator.snapshotImage(), onto: scanout, outputID: target.outputId,
+                    input, onto: scanout, outputID: target.outputId,
                     pipeline: colorPipeline) ?? false
         } else {
             presented = unsafe accumulator.present(onto: scanout)
+            if presented, let image = cursor.image {
+                guard
+                    unsafe image.overlay.draw(
+                        onto: scanout, recorder: recorder, source: nil,
+                        sourceWidth: scanout.width(), sourceHeight: scanout.height())
+                else { return nil }
+            }
         }
         // Copies of the composed frame draw in the same recording, knowing
         // what the frame changed.
@@ -815,7 +838,7 @@ package protocol FrameResourceResolver: AnyObject {
 
     static func planFrameDamage(
         plan: FramePlan, previous: [LayerAppearance: LayerFrameSnapshot]?,
-        forceFull: Bool, width: UInt32, height: UInt32
+        forceFull: Bool, width: UInt32, height: UInt32, cursorDamage: [FrameCopyRegion] = []
     ) -> FrameDamage {
         let fullRect = PhysicalRect(x: 0, y: 0, width: width, height: height)
         guard !forceFull, let previous else {
@@ -863,6 +886,14 @@ package protocol FrameResourceResolver: AnyObject {
                 height: UInt32(max(0, (rect.y + rect.h).rounded(.up) - rect.y.rounded(.down))))
         }
         reconcileBackdropBlurDamage(accumulator, blurRegions)
+        // A cursor is above the backdrops. Its motion cannot change a
+        // blur input, even where the image overlaps the blur region.
+        for rect in cursorDamage {
+            accumulator.addRect(
+                PhysicalRect(
+                    x: rect.x, y: rect.y,
+                    width: UInt32(clamping: rect.width), height: UInt32(clamping: rect.height)))
+        }
         let rects = accumulator.rects.compactMap { clampDamageRectToTarget($0, width, height) }
         let bounds = DamageAccumulatorBounds.bounds(rects)
         let full = bounds.map { damageBoundsCoverTarget($0, width, height) } ?? false

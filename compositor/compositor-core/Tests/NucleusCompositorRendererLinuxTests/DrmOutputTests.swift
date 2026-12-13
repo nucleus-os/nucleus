@@ -42,7 +42,7 @@ import Testing
                 framebufferID: 3, inFenceFD: 8, vrrEnabled: false,
                 cursor: .init(fbId: 55, placement: nil),
                 writeback: .init(framebufferID: 7, outFencePointer: 42)), modeset: false,
-            promotion: true)
+            requiresTest: true)
         var calls = 0
         let result = output.submit(
             proposed, retaining: Frame(), cursor: Frame(), authorized: { true }
@@ -83,7 +83,7 @@ import Testing
                     framebufferID: 54, inFenceFD: 12,
                     vrrEnabled: output.requestedVrr(clientFillsOutput: true),
                     cursor: .init(fbId: 77, placement: nil)), modeset: !output.active,
-                promotion: false)
+                requiresTest: false)
             var calls = 0
             let result = output.submit(
                 proposed, retaining: Frame(), cursor: Frame(), authorized: { true }

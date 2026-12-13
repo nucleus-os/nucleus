@@ -119,14 +119,16 @@ final class DrmCursorPlane {
         images.invalidate()
     }
 
-    func prepare(
-        pixels: [UInt8], srcWidth: Int, srcHeight: Int, placement: CursorPlacement?
-    ) -> DrmCursorCommit? {
-        guard let placement else { return .hidden }
-        guard !pixels.isEmpty else { return .hidden }
+    func prepare(_ image: OutputCursor) -> DrmCursorCommit? {
+        guard
+            let placement = cursorPlanePlacement(
+                x: image.x, y: image.y,
+                imageWidth: image.width, imageHeight: image.height, width: width, height: height)
+        else { return nil }
         let reservation = images.image { buffer in
             let packed = packCursorPixels(
-                source: pixels, sourceWidth: srcWidth, sourceHeight: srcHeight,
+                source: image.pixels, sourceWidth: Int(image.width),
+                sourceHeight: Int(image.height),
                 destinationStride: Int(buffer.stride),
                 destinationWidth: Int(width), destinationHeight: Int(height))
             return packed.withUnsafeBytes { raw in
@@ -140,18 +142,4 @@ final class DrmCursorPlane {
             reservation: reservation)
     }
 
-    /// Compute this plane's placement for the atomic commit from the live pointer
-    /// position, or nil when the pointer is off this output (the plane is cleared). The
-    /// BO size is used for src/crtc extent so the whole plane is presented with the
-    /// image packed top-left and the theme hotspot applied.
-    func placement(
-        outputRect: OutputRect, fractionalScale: Double,
-        cursorX: Double, cursorY: Double, hotspotX: Int32, hotspotY: Int32
-    ) -> CursorPlacement? {
-        cursorPlanePlacement(
-            rect: outputRect, fractionalScale: fractionalScale,
-            cursorX: cursorX, cursorY: cursorY,
-            hotspotX: hotspotX, hotspotY: hotspotY,
-            width: width, height: height)
-    }
 }

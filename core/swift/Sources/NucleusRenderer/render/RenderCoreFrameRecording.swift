@@ -92,7 +92,7 @@ extension RenderCore {
     /// submitted.
     func recordFrame(
         _ planned: PlannedOutputFrame, target: GPU.FrameTarget,
-        copies: [PendingFrameCopy<GPU.FrameTarget>]
+        copies: [PendingFrameCopy<GPU.FrameTarget>], cursor: CursorComposition = .init()
     ) -> ([RecordedFrameCopy], [FrameCopyRegion]?)? {
         let renderStarted = telemetryClock.now
         lastFrameRenderStarted = renderStarted
@@ -135,6 +135,7 @@ extension RenderCore {
             planned.frame,
             scanout: surface,
             resolver: RenderCoreFrameResourceResolver(owner: self),
+            cursor: cursor,
             copying: copies.isEmpty
                 ? nil
                 : { composed, damage in
@@ -420,7 +421,8 @@ extension RenderCore {
             let recordStarted = telemetryClock.now
             guard
                 let (recordedCopies, damage) = recordFrame(
-                    planned, target: target, copies: copies)
+                    planned, target: target, copies: copies,
+                    cursor: backend.cursorComposition(outputID))
             else {
                 // The frame failed its copies.
                 // The acquire succeeded but the frame could not be recorded. Let the

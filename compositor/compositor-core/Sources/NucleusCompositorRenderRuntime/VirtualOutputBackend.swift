@@ -133,6 +133,8 @@ package final class VirtualOutputBackend: OutputBackend {
         var lastFlipNs: UInt64?
         /// Where the output's cursor plane last committed the cursor.
         var presentedCursor: (x: Double, y: Double)?
+        var desiredImage: OutputCursor?
+        var presentedImage: OutputCursor?
         var sequence: UInt64 = 0
     }
 
@@ -476,7 +478,9 @@ package final class VirtualOutputBackend: OutputBackend {
             guard
                 output.presentedRevision != store.revision || lockComposition != nil
                     || output.presentedLockGeneration != lockGeneration || cursorMoved
+                    || output.desiredImage != output.presentedImage
             else { return .unchanged }
+            output.presentedImage = output.desiredImage
             if showsCursorOnPlane(outputID: id) { output.presentedCursor = cursor }
             let attachment = output.attachment
             let lockContexts = lockComposition.map {
@@ -517,6 +521,16 @@ package final class VirtualOutputBackend: OutputBackend {
 
     // MARK: The cursor plane
 
+    package func updateCursor(outputID: UInt64, image: OutputCursor?) -> Bool {
+        guard var output = attached[outputID], output.desiredImage != image else { return false }
+        output.desiredImage = image
+        attached[outputID] = output
+        if !showsCursorOnPlane(outputID: outputID) {
+            presenter?.setComposedCursor(image, on: outputID)
+        }
+        return true
+    }
+
     package func showsCursorOnPlane(outputID: UInt64) -> Bool {
         attached[outputID]?.output.cursorPlaneID != 0 && declared[outputID]?.cursorPlane == true
     }
@@ -530,6 +544,7 @@ package final class VirtualOutputBackend: OutputBackend {
             submissionID: nil, targetNs: presentationNs, readyNs: nowNs,
             presentationNs: presentationNs, variableRefresh: false)
         output.presentedCursor = (x, y)
+        output.presentedImage = output.desiredImage
         attached[outputID] = output
         cursorCommits.append(
             CursorCommit(outputID: outputID, commitNs: nowNs, presentationNs: nil, x: x, y: y))

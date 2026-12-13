@@ -285,27 +285,4 @@ extension RouterRenderDriver: ScreencopyDelegate {
             })
     }
 
-    /// The cursor as `outputId` shows it, in output pixels; nil when it has
-    /// no image or the output is unknown.
-    static func cursor(
-        server: NucleusCompositorServer, outputId: UInt64
-    ) -> RenderCaptureCursor? {
-        guard let output = server.layout.display(id: outputId) else { return nil }
-        let cursor = server.cursor
-        let width = Int(cursor.width)
-        let height = Int(cursor.height)
-        guard width > 0, height > 0, cursor.pixels.count >= width * height * 4 else {
-            return nil
-        }
-        let scale = output.fractionalScale
-        let x =
-            Int32(((server.events.cursorX - output.logicalRect.x) * scale).rounded())
-            - Int32(cursor.hotSpotX)
-        let y =
-            Int32(((server.events.cursorY - output.logicalRect.y) * scale).rounded())
-            - Int32(cursor.hotSpotY)
-        return RenderCaptureCursor(
-            pixels: Array(cursor.pixels.prefix(width * height * 4)), width: Int32(width),
-            height: Int32(height), x: x, y: y)
-    }
 }

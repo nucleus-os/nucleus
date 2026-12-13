@@ -180,7 +180,9 @@ final class DiagnosticSyncFile {
     let height: Int32
     var logicalRect: OutputRect
     var fractionalScale: Double
-    var cursorPlane: DrmCursorPlane?
+    let cursorPlane: DrmCursorPlane?
+    var cursor = CursorPresentation()
+    var cursorPlan = CursorPlan.hidden
     var recording: CompositeFrame?
     var promotionRejected = false
     var waitingForSlot = false

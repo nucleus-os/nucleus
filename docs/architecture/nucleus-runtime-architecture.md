@@ -233,6 +233,24 @@ unchanged image settles motion against an earlier flip. A copy taken for
 a new submission must match that pass. A subsequent frame cannot supply
 its timestamp.
 
+Each display gets one [cursor image](../../compositor/compositor-core/Sources/NucleusCompositorServer/CursorPlane.swift)
+in output pixels. Project the hot spot with that display's scale and
+clip the image at its edges. Lock and unlock revoke the previous
+client's cursor binding and outstanding image read. A hardware plane
+can carry a pointer move independently. Otherwise the
+[output pass](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
+repairs both cursor bounds and blends the image before color conversion.
+The retained scene stays cursor-free. A capture that includes the
+pointer takes the latched image once and freezes it with the copy.
+Returning to the [plane](../desktop/compositor/direct-scanout.md#hardware-cursor-plane)
+requires a validated replacement of the primary image.
+
+The [topology owner](../desktop/compositor/shell-agnostic-compositor-architecture.md#outputs)
+keeps output-management edits tentative across a pending flip. Device
+validation and submission share a full [atomic proposal](../desktop/compositor/direct-scanout.md#stage-3--promotion-trydirectscanout).
+Only application changes the advertised layout. A cleared modeset
+buffer establishes no client timing or session-lock evidence.
+
 The [clock](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
 preserves demand on failure. A blocked output waits for credit from its
 binding. A rejected commit or failed attempt gets up to two automatic
