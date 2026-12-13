@@ -1505,17 +1505,19 @@ Without input the RTX 4090 idles in its [slow state](#a-shared-texture-beside-gr
 on both paths: frames reached 35 ms from start to rendered at the 90th
 percentile on `main` and 18 to 34 ms through the shared texture.
 
-Capture is slower by what the lead shortened. A capture's frame starts
-at the frame clock's deadline, which moved later, and costs what it
-did. Start a frame that only a capture needs at once, and keep capture
-frames out of the content estimate: on the RTX 4090 the lead held
-7.8 ms over frames that cost 4.0 ms.
+Capture was slower by what the lead shortened, because a capture's
+frame started at the frame clock's deadline, which moved later. A frame
+wanted only for a capture now composes at once, at the output's pace
+while nothing changes. On the RTX 4090 a capture of the 3840×2160
+client fell from 16.7 to 7.1 ms after complete images and from 18.8 to
+7.1 ms after changed rows, below the 14.8 and 15.3 ms it took before
+this path. Frame cost and lead are unchanged.
 
-One of about 100 sessions on this path ignored its stop for 20 s, on
-complete images with no input. It left no log. Sixteen further sessions
-of the same test with a stack dump armed stopped cleanly. The renderer
-waits without limit for its transfers at teardown, as it already waits
-for the queue. Record the stacks if it recurs.
+About one session in a hundred ignores its stop for 20 s. The
+compositor has finished by then: it logs its shutdown complete and the
+renderer released, so the transfers' teardown is not what waits. The
+session supervisor is. The session harness names the processes the
+supervisor still holds when it happens.
 
 The fixture, logs and scripts are archived locally in
 `.nucleus/wayland-reference/native-2/evidence.tar.gz`
@@ -1527,8 +1529,8 @@ submission to a frame that carries a transfer. Graphite keeps
 composition.
 
 **Open.** Several busy clients, continuous resizing and scrolling, and
-a directly driven display with a sustained client. Capture scheduling.
-Worker-owned pools with row-only staging.
+a directly driven display with a sustained client. Worker-owned pools
+with row-only staging.
 
 ## Adoption record
 

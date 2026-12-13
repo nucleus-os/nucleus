@@ -273,6 +273,59 @@ import Testing
         #expect(clock.nextTickNs == Self.flip + 2 * Self.refresh - Self.margin)
     }
 
+    /// A capture of an output with nothing new to show waits for no deadline.
+    @Test func aCaptureAloneComposesAtOnce() {
+        var clock = Self.clock()
+        let now = Self.flip + 2_000_000
+        clock.request(.screencopy, nowNs: now)
+        #expect(clock.nextTickNs == now)
+        let target = clock.tick(nowNs: now)
+        #expect(target == Self.flip + Self.refresh)
+        #expect(clock.composing?.scheduledNs == now)
+    }
+
+    /// Content that arrives while a capture's frame is armed is latched at
+    /// its own deadline, and the capture takes that frame.
+    @Test func aCaptureJoinsContentAtTheRepaintDeadline() {
+        let deadline = Self.flip + Self.refresh - Self.margin
+        var contentFirst = Self.clock()
+        contentFirst.request(.surfaceDamage, nowNs: Self.flip + 1_000_000)
+        contentFirst.request(.screencopy, nowNs: Self.flip + 2_000_000)
+        #expect(contentFirst.nextTickNs == deadline)
+
+        var captureFirst = Self.clock()
+        captureFirst.request(.screencopy, nowNs: Self.flip + 1_000_000)
+        #expect(captureFirst.nextTickNs == Self.flip + 1_000_000)
+        captureFirst.request(.surfaceDamage, nowNs: Self.flip + 1_000_001)
+        #expect(captureFirst.nextTickNs == deadline)
+        let target = captureFirst.tick(nowNs: deadline)
+        #expect(target == Self.flip + Self.refresh)
+        #expect(captureFirst.demand.isEmpty)
+    }
+
+    /// Captures of a still output compose no faster than it refreshes, and
+    /// never later than the repaint deadline would have composed them.
+    @Test func capturesOfAStillOutputKeepItsPace() {
+        var clock = Self.clock()
+        let first = Self.flip + 2_000_000
+        clock.request(.screencopy, nowNs: first)
+        let composedFirst = clock.tick(nowNs: first)
+        #expect(composedFirst != nil)
+        clock.finishComposing(nowNs: first)
+
+        let deadline = Self.flip + Self.refresh - Self.margin
+        clock.request(.screencopy, nowNs: first + 1_000_000)
+        #expect(clock.nextTickNs == deadline)
+        let composedSecond = clock.tick(nowNs: deadline)
+        #expect(composedSecond != nil)
+        clock.finishComposing(nowNs: deadline)
+
+        // A refresh after the last one, it composes at once again.
+        let later = Self.flip + 3 * Self.refresh
+        clock.request(.screencopy, nowNs: later)
+        #expect(clock.nextTickNs == later)
+    }
+
     @Test func suspensionHoldsDemandAndResumeRepaintsWithoutAGrid() {
         var clock = Self.clock()
         clock.request(.surfaceDamage, nowNs: Self.flip + 1_000_000)

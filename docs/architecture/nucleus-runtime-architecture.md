@@ -383,7 +383,11 @@ everything in the frame is sampled at that presentation's time.
   choosing a target, so a late wakeup need not skip a refresh. Expensive
   frames can start as early as that preceding flip, once demand or a
   timer permits. An output's first frame after a mode set leaves the
-  cost window alone. A Wayland surface ticks on `wl_surface.frame` and
+  cost window alone. A frame wanted only for a capture presents nothing,
+  so it composes at once instead of at the deadline, no sooner than a
+  refresh after the last frame that presented nothing; demand to show
+  something moves it to the deadline. A Wayland surface ticks on
+  `wl_surface.frame` and
   aims at the next refresh
   on the grid its `wp_presentation` feedback reports. macOS uses the display
   link's target timestamp, and Android the expected presentation and

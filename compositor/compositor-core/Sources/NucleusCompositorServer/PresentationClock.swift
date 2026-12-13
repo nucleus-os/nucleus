@@ -8,6 +8,8 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
     package static let cursor = Self(rawValue: 1 << 2)
     package static let shellOverlay = Self(rawValue: 1 << 3)
     package static let outputChange = Self(rawValue: 1 << 4)
+    /// A copy of the output for a capture. It changes nothing the output
+    /// shows, so a frame wanted for it alone presents nothing.
     package static let screencopy = Self(rawValue: 1 << 5)
     package static let lockTransition = Self(rawValue: 1 << 6)
     package static let recovery = Self(rawValue: 1 << 7)
@@ -27,6 +29,11 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
 /// frame, later ones wait for the next. Under variable refresh the target is
 /// the earliest moment the panel accepts after the last flip, or the moment
 /// the frame can be ready, whichever is later.
+///
+/// A frame wanted only for a capture has no vblank to catch: it composes at
+/// once, and no sooner than a refresh after the last frame that presented
+/// nothing, so captures of a still output keep the output's pace. Demand to
+/// show something moves it to that demand's deadline.
 ///
 /// When a frame was composed, against the presentation it aimed at, on
 /// `CLOCK_MONOTONIC`.
@@ -110,6 +117,8 @@ package struct PresentationClock: Sendable {
     /// What the next frame must show.
     package private(set) var demand: RedrawReasons = []
     private var requestedNs: UInt64?
+    /// When the last frame that committed nothing was composed.
+    private var lastUnchangedNs: UInt64?
     /// The earliest time a timer wants a frame composed at or after.
     package private(set) var timerNs: UInt64?
     /// The armed frame: the presentation it aims at and when to compose it.
@@ -220,8 +229,18 @@ package struct PresentationClock: Sendable {
     package mutating func request(_ reasons: RedrawReasons, nowNs: UInt64) {
         guard !reasons.isEmpty else { return }
         if demand.isEmpty { requestedNs = nowNs }
+        let onlyCopied = copiesOnly
         demand.formUnion(reasons)
+        // A frame armed for a capture alone now has something to show, and
+        // composes at the deadline that latches it.
+        if onlyCopied, !copiesOnly { armed = nil }
         arm(nowNs: nowNs)
+    }
+
+    /// Whether the demand is for a capture alone, whose frame presents
+    /// nothing.
+    private var copiesOnly: Bool {
+        !demand.isEmpty && RedrawReasons.screencopy.isSuperset(of: demand)
     }
 
     /// Ask for a frame composed at the first deadline at or after `atNs`.
@@ -273,8 +292,9 @@ package struct PresentationClock: Sendable {
     /// latest flip.
     @discardableResult
     package mutating func finishComposing(nowNs: UInt64) -> Bool {
-        guard composing != nil else { return false }
+        guard let unchanged = composing else { return false }
         composing = nil
+        lastUnchangedNs = unchanged.latchNs
         arm(nowNs: nowNs)
         return true
     }
@@ -401,7 +421,13 @@ package struct PresentationClock: Sendable {
         } else {
             return
         }
-        let next = schedule(composingNoEarlierThan: notBefore)
+        var next = schedule(composingNoEarlierThan: notBefore)
+        if copiesOnly {
+            // Nothing to latch and no vblank to catch: compose now, at the
+            // output's pace when the last frame also presented nothing.
+            let paced = lastUnchangedNs.map { $0 &+ refreshNs } ?? notBefore
+            next.tickNs = min(next.tickNs, max(notBefore, paced))
+        }
         if let armed, armed.tickNs <= next.tickNs { return }
         // Use the lead that selected the target. The tick can be earlier
         // on a saturated output or later for a timer. After a flip the cost
