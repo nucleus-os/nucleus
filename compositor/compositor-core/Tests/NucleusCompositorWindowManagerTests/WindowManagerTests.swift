@@ -1061,6 +1061,42 @@ struct WindowManagerBehaviorTests {
     }
 
     @MainActor
+    @Test func theFrontLayerSurfaceAskingExclusivelyHoldsTheKeyboard() {
+        windowManager.reset()
+        func record(
+            _ id: UInt64, layer: UInt32, keyboard: Int32, mapped: Bool = true
+        ) -> LayerSurfaceRecord {
+            var record = layerSurfaceRecord(
+                id: id, outputID: 7, anchor: 0, exclusiveZone: 0, mapped: mapped)
+            record.layer = layer
+            record.keyboardInteractivity = keyboard
+            return record
+        }
+        var policy = windowManager.layerShellPolicy
+        defer { windowManager.reset() }
+
+        // No keyboard, on demand, beneath the windows, or unmapped: none holds it.
+        policy.register(record(1, layer: 2, keyboard: 0))
+        policy.register(record(2, layer: 3, keyboard: 2))
+        policy.register(record(3, layer: 1, keyboard: 1))
+        policy.register(record(4, layer: 3, keyboard: 1, mapped: false))
+        #expect(policy.exclusiveKeyboardSurface(holding: nil) == nil)
+
+        // The higher layer wins; on one layer the holder keeps it.
+        policy.register(record(6, layer: 2, keyboard: 1))
+        #expect(policy.exclusiveKeyboardSurface(holding: nil) == 6)
+        policy.register(record(5, layer: 2, keyboard: 1))
+        #expect(policy.exclusiveKeyboardSurface(holding: 6) == 6)
+        #expect(policy.exclusiveKeyboardSurface(holding: nil) == 5)
+        policy.register(record(7, layer: 3, keyboard: 1))
+        #expect(policy.exclusiveKeyboardSurface(holding: 6) == 7)
+
+        policy.unregister(id: 7)
+        policy.unregister(id: 6)
+        #expect(policy.exclusiveKeyboardSurface(holding: 6) == 5)
+    }
+
+    @MainActor
     @Test func layerShellPolicyComputesExclusiveZones() throws {
         server.serverReset()
         windowManager.reset()

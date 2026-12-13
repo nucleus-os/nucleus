@@ -93,6 +93,22 @@ package struct LayerShellPolicy {
         return false
     }
 
+    /// The layer surface that holds the keyboard for itself: a mapped one on
+    /// the top or overlay layer that asks for it exclusively, the one on the
+    /// higher layer when several do. Among those on one layer `holder` keeps
+    /// it while it still asks; otherwise the lowest identifier takes it.
+    package func exclusiveKeyboardSurface(holding holder: LayerSurfaceID?) -> LayerSurfaceID? {
+        let exclusive: Int32 = 1
+        let topLayer: UInt32 = 2
+        let asking = records.values.filter {
+            $0.mapped && $0.keyboardInteractivity == exclusive && $0.layer >= topLayer
+        }
+        guard let highest = asking.map(\.layer).max() else { return nil }
+        let front = asking.filter { $0.layer == highest }.map(\.id)
+        if let holder, front.contains(holder) { return holder }
+        return front.min()
+    }
+
     package func recalcZones(outputID: DisplayID) -> LayerExclusiveZones? {
         var zones = LayerExclusiveZones()
         for record in records.values

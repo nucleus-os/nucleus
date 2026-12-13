@@ -620,9 +620,12 @@ still reads the keyboard, and the next X terminal starts the server again.
 Ghostty and Chrome each open on an output at scale 1.5 at that scale, fill
 the half they are tiled to, and fill their frame on the other output, at its
 scale, once their own is unplugged. Text dragged out of Chrome's page drops
-into Ghostty's terminal, and the click after it lands on the terminal. A Qt
-client, fullscreen and resume, layer shell and lock under output churn, and
-a security context remain.
+into Ghostty's terminal, and the click after it lands on the terminal.
+fuzzel 1.12, a launcher on a layer surface, takes the keyboard from the
+focused terminal, prints the entry typed into it and gives the keyboard
+back; grim 1.5 captures an output at its size, showing what it shows. A Qt
+client, fullscreen and resume, a lock client under output churn, and a
+security context remain.
 
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active

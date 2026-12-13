@@ -21,6 +21,12 @@ final class RouterSeatDriver {
     private let compositor: WlCompositor
     /// The surface that held focus when the session locked, restored on unlock.
     private var focusBeforeLock: UInt32 = 0
+    /// The layer surface that holds the keyboard for itself while it is
+    /// mapped (0 = none): a launcher, a prompt.
+    private var keyboardLayerSurface: UInt32 = 0
+    /// The surface that takes focus when that layer surface leaves: what held
+    /// it before, or what was given it since.
+    private var focusBeneathLayer: UInt32 = 0
 
     private var server: NucleusCompositorServer { model.server }
 
@@ -58,12 +64,68 @@ final class RouterSeatDriver {
     }
 
     /// Move keyboard focus to the surface with `newId` (0 clears it). While the
-    /// session is locked only a lock surface may take focus. Sends
+    /// session is locked only a lock surface may take focus. While a layer
+    /// surface holds the keyboard for itself, a lock surface takes focus from
+    /// it and any other surface waits beneath it for it to leave. Sends
     /// wl_keyboard.leave then .enter, records the focus in
     /// `NucleusCompositorServer.seatFocus`, focuses the owning window in the model, and
     /// reconfigures the toplevels whose `activated` state changed.
     func setKeyboardFocus(toSurfaceId newId: UInt32) {
         if newId != 0, model.sessionLockGate.blocksSurface(surfaceID: UInt64(newId)) { return }
+        if keyboardLayerSurface != 0, newId != keyboardLayerSurface,
+            !model.sessionLockGate.admitsMappedLockSurface(surfaceID: UInt64(newId))
+        {
+            focusBeneathLayer = newId
+            return
+        }
+        moveKeyboardFocus(toSurfaceId: newId)
+    }
+
+    /// Give the keyboard as the mapped layer surfaces ask for it. The one
+    /// that asks for it exclusively on the top or overlay layer takes focus
+    /// and holds it while it is mapped; when none asks any longer, focus
+    /// returns to the surface beneath, or to the frontmost window that can
+    /// take it. A layer surface that asks for no keyboard gives up a focus it
+    /// held.
+    func layerSurfacesChanged() {
+        let policy = model.windowManager.layerShellPolicy
+        let holder = UInt32(
+            truncatingIfNeeded: policy.exclusiveKeyboardSurface(
+                holding: keyboardLayerSurface == 0 ? nil : UInt64(keyboardLayerSurface)) ?? 0)
+        let previous = keyboardLayerSurface
+        if holder != previous {
+            if previous == 0 { focusBeneathLayer = focusedSurfaceId }
+            keyboardLayerSurface = holder
+            if holder != 0 {
+                setKeyboardFocus(toSurfaceId: holder)
+                return
+            }
+            let beneath = focusBeneathLayer
+            focusBeneathLayer = 0
+            if focusBeforeLock == previous { focusBeforeLock = beneath }
+            if focusedSurfaceId == previous || focusedSurfaceId == 0 {
+                setKeyboardFocus(toSurfaceId: canTakeFocus(beneath) ? beneath : nextFocus())
+            }
+            return
+        }
+        let focused = focusedSurfaceId
+        if focused != 0, focused != holder,
+            let window = server.windows.window(bySurfaceObjectId: focused),
+            window.source == .layerShell, !window.wantsKeyboardFocus
+        {
+            setKeyboardFocus(toSurfaceId: nextFocus())
+        }
+    }
+
+    private func canTakeFocus(_ surfaceId: UInt32) -> Bool {
+        guard surfaceId != 0, let window = server.windows.window(bySurfaceObjectId: surfaceId)
+        else { return false }
+        return window.eligibleForInput() && window.wantsKeyboardFocus
+    }
+
+    private func nextFocus() -> UInt32 { windowDriver?.nextFocusSurface() ?? 0 }
+
+    private func moveKeyboardFocus(toSurfaceId newId: UInt32) {
         let oldId = focusedSurfaceId
         if oldId == newId { return }
         if oldId != 0, let previous = compositor.surface(id: oldId) {
@@ -116,7 +178,7 @@ final class RouterSeatDriver {
     /// The session locked: remember the focus to restore and clear it.
     func sessionLocked() {
         focusBeforeLock = focusedSurfaceId
-        setKeyboardFocus(toSurfaceId: 0)
+        moveKeyboardFocus(toSurfaceId: 0)
     }
 
     /// The session unlocked: return focus to the window that held it before the
@@ -126,12 +188,13 @@ final class RouterSeatDriver {
         focusBeforeLock = 0
         let focused = focusedSurfaceId
         if focused != 0, server.windows.window(bySurfaceObjectId: focused)?.source == .lock {
-            setKeyboardFocus(toSurfaceId: 0)
+            moveKeyboardFocus(toSurfaceId: 0)
         }
-        guard restore != 0, focusedSurfaceId == 0,
-            let window = server.windows.window(bySurfaceObjectId: restore),
-            window.eligibleForInput(), window.wantsKeyboardFocus
-        else { return }
-        setKeyboardFocus(toSurfaceId: restore)
+        guard focusedSurfaceId == 0 else { return }
+        if keyboardLayerSurface != 0 {
+            setKeyboardFocus(toSurfaceId: keyboardLayerSurface)
+        } else if canTakeFocus(restore) {
+            setKeyboardFocus(toSurfaceId: restore)
+        }
     }
 }

@@ -212,7 +212,12 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   focus in `NucleusCompositorServer` is the only stored focus; the driver keeps the model's
   focused window, the `wl_keyboard` leave/enter pair, and the xdg `activated` state in step
   with it. While the session is locked only a lock surface takes focus, and unlocking
-  returns focus to the window that held it. The X server routes keys by its own input
+  returns focus to the window that held it. A layer surface gets the keyboard as it asks:
+  never when it asks for none, on a press when it asks on demand, and for as long as it is
+  mapped when it asks for it exclusively on the top or overlay layer, as a launcher does.
+  While one holds it so, a surface given focus waits beneath it and takes focus when it
+  leaves; of several, the one on the higher layer holds it, and a lock surface takes it
+  from any of them. The X server routes keys by its own input
   focus, which follows the seat's: to the X window that took keyboard focus, and to no
   window when another client's surface did.
 - **An X window is a window.** The X server gives a window its surface once the window is

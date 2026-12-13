@@ -93,7 +93,7 @@ final class RouterWindowDriver {
         self.compositor = compositor
         self.feeder = feeder
         self.sceneDriver = RouterSurfaceSceneDriver(
-            compositor: compositor, feeder: feeder, model: model)
+            compositor: compositor, feeder: feeder, seatDriver: seatDriver, model: model)
     }
 
     /// Scale Xwayland's outputs through the running integration, or stop with
@@ -455,6 +455,9 @@ final class RouterWindowDriver {
         guard let windowID = windowID(forSurfaceId: surfaceId),
             let window = server.window(id: windowID)
         else { return false }
+        // A layer surface that asks for no keyboard, a bar, leaves focus
+        // where it is.
+        if window.source == .layerShell, !window.wantsKeyboardFocus { return false }
         server.windows.raise(id: windowID)
         server.windows.focus(id: windowID)
         return window.wantsKeyboardFocus
@@ -668,7 +671,7 @@ final class RouterWindowDriver {
 
     /// The root surface of the frontmost application window that can take
     /// keyboard focus, or 0.
-    private func nextFocusSurface() -> UInt32 {
+    func nextFocusSurface() -> UInt32 {
         for window in server.windows.windowsFrontToBack
         where (window.source == .xdg || window.source == .xwayland)
             && window.eligibleForInput() && window.wantsKeyboardFocus
@@ -951,11 +954,17 @@ extension RouterWindowDriver: LayerShellDelegate {
     func layerSurfaceMapped(_ surface: ZwlrLayerSurface) {
         // The window + scene are authored from the content path (publishLayerSurfaceContent,
         // which runs on the map commit before this fires); here the surface's exclusive
-        // zone is published to the layout policy so toplevels avoid the panel band.
+        // zone is published to the layout policy so toplevels avoid the panel band, and
+        // the keyboard is given as the surface asks for it: never to one that asks for
+        // none, on a press to one that asks on demand, at once to one that asks for it
+        // exclusively.
         guard let surfaceId = surface.surface?.objectId else { return }
         let arrangement = surface.arrangement
         registerLayerExclusiveZone(
             surfaceId: surfaceId, arrangement: arrangement)
+        server.windows.window(bySurfaceObjectId: surfaceId)?.wantsKeyboardFocus =
+            arrangement.keyboardInteractivity != 0
+        seatDriver.layerSurfacesChanged()
     }
     func layerSurfaceUnmapped(surfaceID: UInt32) {
         // The role object was destroyed (or a null buffer committed) while the

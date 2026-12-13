@@ -102,14 +102,20 @@ final class RouterSurfaceSceneDriver {
     private let feeder: SceneFeeder?
     /// The running Xwayland integration, attached once it is brought up.
     weak var xwaylandHost: XwaylandHost?
+    /// The owner of keyboard focus, told when a layer surface leaves.
+    private weak var seatDriver: RouterSeatDriver?
     private var reportedImports: Set<UInt32> = []
     private var reportedLayerMaps: Set<UInt32> = []
     private var reportedRootMaps: Set<UInt32> = []
 
-    init(compositor: WlCompositor, feeder: SceneFeeder?, model: RouterModel) {
+    init(
+        compositor: WlCompositor, feeder: SceneFeeder?, seatDriver: RouterSeatDriver,
+        model: RouterModel
+    ) {
         self.model = model
         self.compositor = compositor
         self.feeder = feeder
+        self.seatDriver = seatDriver
     }
 
     private func diagnostic(_ message: String) {
@@ -622,6 +628,7 @@ final class RouterSurfaceSceneDriver {
         wm.layerShellPolicy.unregister(id: UInt64(surfaceId))
         xwaylandHost?.updateScale()
         _ = wm.server.destroyWindow(id: window.id)
+        seatDriver?.layerSurfacesChanged()
     }
 
     /// A content sample for a subsurface (no model window): the source rect is the

@@ -12,6 +12,8 @@ private enum Application {
     static let ghostty = find("ghostty")
     static let xterm = find("xterm")
     static let vkcube = find("vkcube")
+    static let fuzzel = find("fuzzel")
+    static let grim = find("grim")
 
     /// `name` where a package or a user's own build installs it. A snap is
     /// left out: snapd refuses to start one outside the user's own session,
@@ -224,6 +226,152 @@ extension SessionTests {
                     session.keyboard.strike(Key.enter)
                     try await Self.expectText("dropped\n", in: typed)
                 }
+            }
+        }
+
+        /// fuzzel, a launcher on a layer surface, takes the keyboard from the
+        /// focused window while it shows, prints the entry typed into it, and
+        /// gives the keyboard back when it leaves.
+        @Test(.enabled(if: Application.fuzzel != nil))
+        func fuzzelTakesTheKeyboardOnALayerAndGivesItBack() async throws {
+            let fuzzel = try #require(Application.fuzzel)
+            let panel = TestColor(red: 0x30, green: 0x30, blue: 0x50)
+            try await Self.withScratch { scratch in
+                let typed = scratch.appendingPathComponent("typed")
+                let chosen = scratch.appendingPathComponent("chosen")
+                try await TestSession.run { session in
+                    _ = try Kitty.launch(
+                        in: session, title: "compat-under",
+                        command: ["sh", "-c", "cat > \(typed.path)"])
+                    let window = try await session.awaitWindow(timeoutSeconds: 30) {
+                        $0.title == "compat-under" && $0.focused && !$0.animating
+                    }
+                    let output = try #require(
+                        try session.outputs().first { $0.id == window.output })
+
+                    let colors = "--background-color=\(Self.hex(panel))ff"
+                    _ = try session.launch(
+                        "/bin/sh",
+                        arguments: [
+                            "-c",
+                            "printf 'alpha\\nnucleus\\n' | \(fuzzel) --config=/dev/null"
+                                + " --dmenu \(colors) --lines=12 > \(chosen.path)",
+                        ])
+                    // The launcher shows at its output's middle, over the window.
+                    let x = Int((Double(output.width) / 2 * output.scale).rounded())
+                    let y = Int((Double(output.height) / 2 * output.scale).rounded())
+                    let deadline = Date().addingTimeInterval(15)
+                    var shown = try session.capture(output.id, source: .composited)
+                        .color(x: x, y: y)
+                    while !shown.isNear(panel, tolerance: 6), Date() < deadline {
+                        try await Task.sleep(for: .milliseconds(50))
+                        shown = try session.capture(output.id, source: .composited)
+                            .color(x: x, y: y)
+                    }
+                    try #require(
+                        shown.isNear(panel, tolerance: 6),
+                        "the output's middle shows \(shown), not fuzzel's \(panel)")
+
+                    for key in Key.word.prefix(3) { session.keyboard.strike(key) }
+                    session.keyboard.strike(Key.enter)
+                    try await Self.expectText("nucleus\n", in: chosen)
+
+                    // The window under it read none of that, and reads again.
+                    for key in Key.word { session.keyboard.strike(key) }
+                    session.keyboard.strike(Key.enter)
+                    try await Self.expectText("nucleus\n", in: typed)
+                }
+            }
+        }
+
+        /// grim, a screenshot tool, captures an output through the capture
+        /// protocols: its image is the output's size and shows what the
+        /// output shows.
+        @Test(.enabled(if: Application.grim != nil))
+        func grimCapturesWhatAnOutputShows() async throws {
+            let grim = try #require(Application.grim)
+            try await Self.withScratch { scratch in
+                let image = scratch.appendingPathComponent("capture.ppm")
+                try await TestSession.run { session in
+                    _ = try Kitty.launch(in: session, title: "compat-captured")
+                    let window = try await session.awaitWindow(timeoutSeconds: 30) {
+                        $0.title == "compat-captured" && $0.focused && !$0.animating
+                    }
+                    let output = try #require(
+                        try session.outputs().first { $0.id == window.output })
+                    try await session.awaitQuiet(output.id)
+                    let expected = try session.capture(output.id, source: .composited)
+
+                    let client = try session.launch(
+                        grim, arguments: ["-t", "ppm", "-o", output.name, image.path])
+                    let deadline = Date().addingTimeInterval(15)
+                    while client.isRunning, Date() < deadline {
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    let data = try Data(contentsOf: image)
+                    let captured = try #require(
+                        PortablePixmap(data), "grim wrote no pixmap: \(client.log)")
+                    let size = "\(captured.width)x\(captured.height)"
+                    try #require(
+                        captured.width == expected.width && captured.height == expected.height,
+                        "grim captured \(size) of an output of \(expected.width)x\(expected.height)"
+                    )
+
+                    // A grid across the output, the window's body among it.
+                    var differing: [String] = []
+                    for row in 1..<8 {
+                        for column in 1..<8 {
+                            let x = expected.width * column / 8
+                            let y = expected.height * row / 8
+                            let theirs = captured.color(x: x, y: y)
+                            let ours = expected.color(x: x, y: y)
+                            if !theirs.isNear(ours, tolerance: 4) {
+                                differing.append("(\(x), \(y)): \(theirs) for \(ours)")
+                            }
+                        }
+                    }
+                    #expect(differing.isEmpty, "grim's image differs at \(differing)")
+                }
+            }
+        }
+
+        /// A binary portable pixmap of 8-bit samples, which grim writes.
+        private struct PortablePixmap {
+            let width: Int
+            let height: Int
+            private let pixels: Data
+
+            init?(_ data: Data) {
+                // "P6", width, height and the largest sample, each ended by
+                // white space, then three bytes a pixel.
+                var fields: [String] = []
+                var index = data.startIndex
+                var field = ""
+                while fields.count < 4, index < data.endIndex {
+                    let byte = data[index]
+                    index += 1
+                    if byte == 0x20 || byte == 0x0a || byte == 0x0d || byte == 0x09 {
+                        if !field.isEmpty {
+                            fields.append(field)
+                            field = ""
+                        }
+                    } else {
+                        field.append(Character(UnicodeScalar(byte)))
+                    }
+                }
+                guard fields.count == 4, fields[0] == "P6", fields[3] == "255",
+                    let width = Int(fields[1]), let height = Int(fields[2]),
+                    data.endIndex - index == width * height * 3
+                else { return nil }
+                self.width = width
+                self.height = height
+                pixels = data[index...]
+            }
+
+            func color(x: Int, y: Int) -> TestColor {
+                let offset = pixels.startIndex + (y * width + x) * 3
+                return TestColor(
+                    red: pixels[offset], green: pixels[offset + 1], blue: pixels[offset + 2])
             }
         }
 
