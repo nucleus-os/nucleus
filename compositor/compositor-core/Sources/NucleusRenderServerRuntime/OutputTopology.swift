@@ -146,30 +146,167 @@ package final class OutputTopology {
         return enabled.isEmpty && !records.isEmpty ? .lastEnabledOutput : nil
     }
 
-    /// Apply an output-management configuration atomically. Returns false,
-    /// changing nothing, when it is rejected; otherwise whether every output
-    /// it enables is shown.
-    package func apply(_ requests: [OutputConfigurationRequest]) -> Bool {
-        guard rejection(requests) == nil else { return false }
-        for request in requests {
-            guard let record = records[request.outputID] else { continue }
-            let prior = protocolOverrides[request.outputID]
-            // A tool that leaves the mode alone keeps the configured one.
-            let configured = configuredOutputs.entry(
-                connector: record.hardware.name, make: record.hardware.make,
-                model: record.hardware.model, serial: record.hardware.serial)
-            protocolOverrides[request.outputID] = OutputConfig(
-                name: record.state.name,
-                enabled: request.enabled,
-                mode: request.mode ?? prior?.mode ?? configured?.mode,
-                scale: request.scale ?? prior?.scale,
-                position: request.positionX.flatMap { x in
-                    request.positionY.map { y in OutputPosition(x: Double(x), y: Double(y)) }
-                } ?? prior?.position,
-                adaptiveSync: request.adaptiveSync ?? prior?.adaptiveSync)
+    /// A display tool edits a snapshot. Only the terminal success path
+    /// may replace the applied overrides and publish layout changes.
+    private struct Application {
+        let requests: [OutputConfigurationRequest]
+        let testing: Bool
+        let isLive: @MainActor () -> Bool
+        let finish: @MainActor (OutputConfigurationResult) -> Void
+    }
+    private var pending: Application?
+    private(set) var draining: Set<DisplayID> = []
+
+    private func cancelApplication() {
+        let previous = pending
+        pending = nil
+        draining.removeAll()
+        previous?.finish(.cancelled)
+    }
+
+    /// True means accepted for processing. Only finish reports success.
+    @discardableResult
+    package func apply(
+        _ requests: [OutputConfigurationRequest], testing: Bool = false,
+        isLive: @escaping @MainActor () -> Bool = { true },
+        finish: @escaping @MainActor (OutputConfigurationResult) -> Void = { _ in }
+    ) -> Bool {
+        if !testing { cancelApplication() }
+        return advance(
+            Application(requests: requests, testing: testing, isLive: isLive, finish: finish))
+    }
+
+    private func advance(_ application: Application) -> Bool {
+        let requests = application.requests
+        guard application.isLive(), !reconcilePending else {
+            application.finish(.cancelled)
+            return false
         }
-        guard reconcile() else { return false }
-        return requests.allSatisfy { !$0.enabled || records[$0.outputID]?.isShown == true }
+        guard rejection(requests) == nil,
+            Set(requests.map(\.outputID)).count == requests.count,
+            let proposal = backend.proposeTopology()
+        else {
+            application.finish(.failed)
+            return false
+        }
+        // Discovery assigns a new serial on every scan. Compare all
+        // connector facts and routing against the published inventory.
+        guard proposal.outputs.count == records.count,
+            proposal.outputs.allSatisfy({ output in
+                guard let record = records[output.id] else { return false }
+                var expected = record.hardware
+                expected.topologyGeneration = proposal.generation
+                expected.driven = record.isShown
+                return output == expected
+            })
+        else {
+            application.finish(.cancelled)
+            if !application.testing { reconcile() }
+            return false
+        }
+
+        var overrides = protocolOverrides
+        var candidates = records
+        var changes = OutputDeviceChanges(generation: proposal.generation)
+        let byID = Dictionary(uniqueKeysWithValues: requests.map { ($0.outputID, $0) })
+        for output in proposal.outputs {
+            let id = output.id
+            guard let request = byID[id], var record = records[id] else { continue }
+            let configured = configuredOutputs.entry(
+                connector: output.name, make: output.make,
+                model: output.model, serial: output.serial)
+            let prior = overrides[id]
+            let position =
+                request.positionX.flatMap { x in
+                    request.positionY.map { y in OutputPosition(x: Double(x), y: Double(y)) }
+                } ?? prior?.position ?? configured?.position
+            let edit = OutputConfig(
+                name: output.name, enabled: request.enabled,
+                mode: request.mode ?? prior?.mode ?? configured?.mode,
+                scale: request.scale ?? prior?.scale ?? configured?.scale, position: position,
+                adaptiveSync: request.adaptiveSync ?? prior?.adaptiveSync
+                    ?? configured?.adaptiveSync)
+            overrides[id] = edit
+            record.hardware = output
+            record.state.enabled = request.enabled
+            if !request.enabled {
+                if record.isShown { changes.disable.insert(id) }
+                record.attachment = nil
+                record.state.adaptiveSync = false
+            } else {
+                guard
+                    case .success(let choice) = Self.modeChoice(
+                        edit.mode, on: output,
+                        current: record.attachment?.mode)
+                else {
+                    application.finish(.failed)
+                    return false
+                }
+                record.state.mode = DisplayMode(choice.mode)
+                if case .custom = choice {
+                    record.state.customMode = true
+                } else {
+                    record.state.customMode = false
+                }
+                record.state.fractionalScale = OutputState.quantizedScale(
+                    edit.scale ?? defaultScale)
+                if let position {
+                    record.state.logicalX = position.x
+                    record.state.logicalY = position.y
+                }
+                if record.home == nil {
+                    record.home = (record.state.logicalX, record.state.logicalY)
+                }
+                let attachment = Self.attachment(
+                    for: record.state, mode: choice, adaptiveSync: edit.adaptiveSync)
+                if record.attachment?.mode != choice {
+                    changes.replace.append(.init(output, attachment))
+                } else if record.attachment != attachment {
+                    changes.adjust.append(.init(output, attachment))
+                }
+                record.attachment = attachment
+                record.attachFailure = nil
+            }
+            candidates[id] = record
+        }
+
+        switch backend.configure(changes, testing: application.testing) {
+        case .failed:
+            application.finish(.failed)
+            return false
+        case .draining:
+            guard !application.testing else {
+                application.finish(.failed)
+                return false
+            }
+            pending = application
+            draining = changes.retiring
+            return true
+        case .complete:
+            break
+        }
+        if !application.testing {
+            let previous = records
+            let shown = Set(candidates.values.filter(\.isShown).map(\.state.id))
+            let generations = backend.commit(
+                generation: proposal.generation, appliedOutputIDs: shown)
+            for id in shown {
+                candidates[id]?.state.adaptiveSync = backend.adaptiveSyncEnabled(outputID: id)
+            }
+            records = candidates
+            protocolOverrides = overrides
+            // Install destinations before migrating a window off a head
+            // disabled in the same request.
+            for state in states where state.enabled && previous[state.id]?.state != state {
+                show(state)
+            }
+            for id in changes.disable.sorted() { withdraw(id) }
+            waylandRuntime.appliedOutputBindings(generations)
+            refreshDerivedOutputState()
+            waylandRuntime.publishOutputHeads(states)
+        }
+        application.finish(.succeeded)
+        return true
     }
 
     // MARK: Reconciling
@@ -177,6 +314,7 @@ package final class OutputTopology {
     /// Bring every output to what is connected and configured.
     @discardableResult
     package func reconcile() -> Bool {
+        cancelApplication()
         reconcilePending = true
         return continuePendingReconcile()
     }
@@ -186,6 +324,11 @@ package final class OutputTopology {
     /// hotplug changes collapses into one transaction.
     @discardableResult
     package func continuePendingReconcile() -> Bool {
+        if let application = pending {
+            pending = nil
+            draining.removeAll()
+            return advance(application)
+        }
         guard reconcilePending else { return true }
         guard let proposal = backend.proposeTopology() else {
             logRuntime("output topology: discovery failed; preserving applied outputs")
@@ -316,6 +459,7 @@ package final class OutputTopology {
     }
 
     package func cancelPendingReconcile() {
+        cancelApplication()
         reconcilePending = false
     }
 
@@ -512,12 +656,19 @@ package final class OutputTopology {
 
     /// What the backend drives `state` with.
     private static func attachment(for state: OutputState, _ want: Desired) -> OutputAttachment {
+        attachment(for: state, mode: want.mode, adaptiveSync: want.adaptiveSync)
+    }
+
+    private static func attachment(
+        for state: OutputState, mode: OutputModeChoice,
+        adaptiveSync: Bool?
+    ) -> OutputAttachment {
         let rect = state.logicalRect
         return OutputAttachment(
-            mode: want.mode,
+            mode: mode,
             logicalX: rect.x, logicalY: rect.y,
             logicalWidth: rect.width, logicalHeight: rect.height,
-            fractionalScale: state.fractionalScale, adaptiveSync: want.adaptiveSync,
+            fractionalScale: state.fractionalScale, adaptiveSync: adaptiveSync,
             color: state.color)
     }
 

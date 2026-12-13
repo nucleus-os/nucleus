@@ -63,7 +63,7 @@ owns both and edits both in one place.
 Show the [display diagnostics](../compositor/display-composition-plan.md#explain-the-active-display-path)
 beside each output. Explain why a requested mode, color or presentation
 path is unavailable. Drive preview and confirmation through the same
-[output transaction](../compositor/compositor-presentation-correctness-plan.md#apply-display-configurations-as-transactions)
+[output transaction](../compositor/shell-agnostic-compositor-architecture.md#outputs)
 as display tools. Start confirmation after preview succeeds. Keep the
 previous applied settings with the owner so timeout or client exit can
 restore them. Expose [capture exclusions](../screen-recording-plan.md#phase-5--share-picker-sharing-indicator-and-capture-exclusion)

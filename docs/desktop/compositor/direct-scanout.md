@@ -75,9 +75,8 @@ This duplicates descriptors even for windowed content.
   for the same underlying dmabuf, so a raw `drmCloseBufferHandle` per buffer would double-close a
   handle another buffer still uses. The table refcounts handles per device fd and closes only at
   zero.
-- `clientScanoutFramebuffer(clientSurfaceID:validateWith:)` imports on demand and gates through
-  `DrmOutput.testScanoutCommit` (atomic TEST_ONLY) — the promotion seam. Returns 0 (→ composite) if
-  there's no retained buffer or the buffer can't be scanned by this output.
+- `clientScanoutFramebuffer(clientSurfaceID:)` imports on demand and
+  verifies that the renderer still owns the same attachment.
 
 ### Stage 3 — Promotion: `tryDirectScanout`
 
@@ -85,12 +84,15 @@ Before acquiring a render target, [RenderCore](../../../core/swift/Sources/Nucle
 asks the presenter to try direct scanout. The backend and output must
 admit a commit and the eligible surface must have an explicit release
 point. [DrmOutput](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/drm/DrmOutput.swift)
-tests the framebuffer with VRR off and no cursor. The actual commit
-includes requested VRR, acquire fence, cursor, writeback and plane color
-as applicable. Only acceptance returns the surface ID. Presentation
-feedback follows the flip. Test success therefore covers only part of
-the requested state. [Atomic validation](compositor-presentation-correctness-plan.md#phase-5--validate-the-state-intended-for-display)
-brings the test and commit together.
+builds one atomic proposal with the framebuffer, geometry, color,
+cursor, VRR, borrowed acquire fence and writeback destination.
+Promotion and modeset tests carry the same modeset permission.
+Only the real request arms the writeback fence and nonblocking flip
+event. Recheck the binding, authority and client attachment after
+testing. An ordinary composition with unchanged mode permission goes
+straight to submission. Only acceptance returns the surface ID. On
+rejection composition keeps the capture request and its own acquire.
+Presentation feedback follows the flip.
 
 ### Buffer lifetime and deferred release
 
@@ -151,10 +153,9 @@ the *only* cursor path — there is no software cursor):
 - A free CRTC can take a cursor-only commit without changing the primary
   framebuffer. A pending flip defers movement. A due frame can carry the
   latest cursor state with either a client or composed framebuffer.
-- A rejected direct commit falls through to composition. The composed
-  path can retry without the cursor and disable the plane. The scene
-  can progress with no visible pointer. [Cursor fallback](compositor-presentation-correctness-plan.md#phase-6--keep-the-cursor-visible-without-a-plane)
-  requires a composed cursor in that case.
+- A rejected combination cannot establish a cursor-plane failure.
+  [Cursor fallback](compositor-presentation-correctness-plan.md#phase-6--keep-the-cursor-visible-without-a-plane)
+  owns composition when the cursor cannot use the plane.
 
 ## Variable refresh
 
@@ -164,6 +165,10 @@ one client fills the output at rest without a blocking overlay. This
 includes a fullscreen client composed for color conversion. Other frames
 request fixed refresh. A change in requested state allows a modeset.
 The presenter records the new state only on commit acceptance.
+For an invalid or over-budget variable proposal, retest once at fixed
+refresh with the same image and dependencies. Two fixed-only successes
+without a successful variable presentation request suspend VRR for that
+binding until reconfiguration.
 
 ## Fallback and transitions
 

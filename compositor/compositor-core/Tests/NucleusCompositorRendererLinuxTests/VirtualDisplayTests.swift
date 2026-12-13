@@ -132,6 +132,31 @@ import Testing
         #expect(frame.rgb(x: 99, y: 152) == 0x00FF00, "the square ends where it was drawn")
         #expect(frame.rgb(x: 132, y: 184) == 0x00FF00, "the square ends where it was drawn")
 
+        let next = try requireValue(presenter.proposeConnectedOutputTopology(), "no inventory")
+        let replacement = try requireValue(next.outputs.first, "display disappeared")
+        var change = OutputDeviceChanges(generation: next.generation)
+        change.replace = [
+            .init(
+                replacement,
+                OutputAttachment(
+                    mode: .listed(replacement.preferredMode),
+                    logicalX: 0, logicalY: 0, logicalWidth: Double(width),
+                    logicalHeight: Double(height),
+                    fractionalScale: 1, adaptiveSync: nil, color: .sRGBDefault))
+        ]
+        let before = presented
+        #expect(presenter.configure(change, testing: true) == .complete)
+        #expect(presenter.bindings[output.id] === binding)
+        try requireTrue(
+            presenter.configure(change, testing: false) == .complete,
+            "the staged modeset did not apply")
+        presenter.commitProposedTopology(generation: next.generation, appliedOutputIDs: [output.id])
+        #expect(presenter.bindings[output.id] !== binding)
+        #expect(presenter.bindings[output.id]?.drm.lifecycleState == .active)
+        #expect(presented == before)
+        #expect(presenter.configure(change, testing: false) == .failed)
+        #expect(presenter.renderOutput(output.id).outcome == .submitted)
+
         var retired = presenter.prepareShutdown()
         let shutdownDeadline = ContinuousClock.now.advanced(by: .seconds(5))
         while retired == .draining, ContinuousClock.now < shutdownDeadline {
@@ -243,7 +268,7 @@ import Testing
             writeback: DrmAtomicOutputState.WritebackRequest(
                 framebufferID: capture.framebuffer.id,
                 outFencePointer: UInt64(UInt(bitPattern: unsafe capture.outFence))),
-            planeColor: solution)
+            planeColor: solution, authorized: { presenter.bindings[binding.outputId] === binding })
         try requireTrue(result == 0, "the kernel refused the pipeline: \(result)")
         drain { capture.finishIfWritten() }
         let converted = try requireValue(written ?? nil, "the converted frame was not written back")

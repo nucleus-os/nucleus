@@ -50,24 +50,17 @@ package struct OutputConfigurationRequest: Equatable, Sendable {
     }
 }
 
-/// Where a configuration is checked and applied.
+package enum OutputConfigurationResult: Equatable, Sendable {
+    case succeeded, failed, cancelled
+}
+
 @MainActor
 package protocol OutputManagementDelegate: AnyObject {
-    /// Why the configuration cannot apply, or nil when it can. `test` reports
-    /// this alone; `apply` checks it before applying.
-    func outputConfigurationRejection(
-        _ requests: [OutputConfigurationRequest]
-    ) -> OutputConfigurationRejection?
-
-    /// Apply atomically. Returning false fails the whole configuration.
-    ///
-    /// The compositor applies this to live state only; persistence belongs to
-    /// the client, which is why kanshi re-applies on hotplug. A configuration
-    /// file reload therefore overwrites what a tool applied, matching how
-    /// every other compositor behaves.
-    func applyOutputConfiguration(
-        _ requests: [OutputConfigurationRequest]
-    ) -> Bool
+    func configureOutputs(
+        _ requests: [OutputConfigurationRequest], testing: Bool,
+        isLive: @escaping @MainActor () -> Bool,
+        finish: @escaping @MainActor (OutputConfigurationResult) -> Void
+    )
 }
 
 /// Why a requested change cannot be honored. Carried so the reason can be
@@ -125,17 +118,6 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
         }
     }
 
-    func rejection(
-        _ requests: [OutputConfigurationRequest]
-    ) -> OutputConfigurationRejection? {
-        delegate?.outputConfigurationRejection(requests)
-    }
-
-    func apply(
-        _ requests: [OutputConfigurationRequest]
-    ) -> Bool {
-        delegate?.applyOutputConfiguration(requests) ?? false
-    }
 }
 
 /// One bound zwlr_output_manager_v1: the heads it published, and the serial
@@ -202,10 +184,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
                 resource: handle,
                 manager: manager,
                 client: self,
-                // A stale serial does not error: the client raced a topology
-                // change, which is ordinary, so the configuration is created
-                // and immediately cancelled.
-                isStale: serial != self.publishedSerial)
+                serial: serial)
         })
     }
 
@@ -318,7 +297,8 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
     private let resource: WaylandResourceHandle<ZwlrOutputConfigurationV1Server>
     private let manager: OutputManagement
     private let client: OutputManagementClient
-    private let isStale: Bool
+    private let serial: UInt32
+    private var finished = false
     private var configured: [UInt64: OutputConfigurationHead] = [:]
     private var disabled: Set<UInt64> = []
     private var rejections: [OutputConfigurationRejection] = []
@@ -328,12 +308,12 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
         resource: WaylandResourceHandle<ZwlrOutputConfigurationV1Server>,
         manager: OutputManagement,
         client: OutputManagementClient,
-        isStale: Bool
+        serial: UInt32
     ) {
         self.resource = resource
         self.manager = manager
         self.client = client
-        self.isStale = isStale
+        self.serial = serial
     }
 
     func enableHead(
@@ -390,45 +370,28 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
     }
 
     func apply(_ request: WaylandRequest<ZwlrOutputConfigurationV1Server>) {
-        guard guardUnused(request) else { return }
-        used = true
-        guard !isStale else {
-            _ = resource.sendCancelled()
-            return
-        }
-        guard let requests = validatedRequests() else {
-            _ = resource.sendFailed()
-            return
-        }
-        if manager.apply(requests) {
-            _ = resource.sendSucceeded()
-        } else {
-            _ = resource.sendFailed()
-        }
+        submit(request, testing: false)
     }
 
     func test(_ request: WaylandRequest<ZwlrOutputConfigurationV1Server>) {
-        guard guardUnused(request) else { return }
-        used = true
-        guard !isStale else {
-            _ = resource.sendCancelled()
-            return
-        }
-        // A test answers whether apply *would* work without touching hardware,
-        // so it reports the same validation apply performs and stops there.
-        if validatedRequests() != nil {
-            _ = resource.sendSucceeded()
-        } else {
-            _ = resource.sendFailed()
-        }
+        submit(request, testing: true)
     }
 
-    /// The configuration's requests when every check passes. Every head the
-    /// client did not mention keeps its current state.
-    private func validatedRequests() -> [OutputConfigurationRequest]? {
+    private func submit(_ request: WaylandRequest<ZwlrOutputConfigurationV1Server>, testing: Bool) {
+        guard guardUnused(request) else { return }
+        used = true
+        guard serial == manager.serial, serial == client.publishedSerial else {
+            finish(.cancelled)
+            return
+        }
         if let rejection = rejections.first {
             logOutputConfiguration(rejection)
-            return nil
+            finish(.failed)
+            return
+        }
+        guard configured.count + disabled.count == manager.heads.count else {
+            request.postError(.unconfiguredHead, message: "each head needs an explicit state")
+            return
         }
         let requests =
             configured.map { outputID, entry in
@@ -442,11 +405,27 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
                     adaptiveSync: entry.adaptiveSync)
             }
             + disabled.map { OutputConfigurationRequest(outputID: $0, enabled: false) }
-        if let rejection = manager.rejection(requests) {
-            logOutputConfiguration(rejection)
-            return nil
+        guard let delegate = manager.delegate else {
+            finish(.failed)
+            return
         }
-        return requests
+        delegate.configureOutputs(
+            requests, testing: testing,
+            isLive: { [weak self] in
+                guard let self else { return false }
+                return resource.isLive && !finished && serial == manager.serial
+            }
+        ) { [weak self] result in self?.finish(result) }
+    }
+
+    private func finish(_ result: OutputConfigurationResult) {
+        guard resource.isLive, !finished else { return }
+        finished = true
+        switch result {
+        case .succeeded: _ = resource.sendSucceeded()
+        case .failed: _ = resource.sendFailed()
+        case .cancelled: _ = resource.sendCancelled()
+        }
     }
 
     private func logOutputConfiguration(_ rejection: OutputConfigurationRejection) {
@@ -473,7 +452,7 @@ package enum OutputConfigurationRejection: Equatable, Sendable {
 final class OutputConfigurationHead:
     ZwlrOutputConfigurationHeadV1Requests
 {
-    private let configuration: OutputConfiguration
+    private weak var configuration: OutputConfiguration?
     private let head: OutputHead?
     private(set) var mode: OutputMode?
     private(set) var scale: Double?
@@ -500,7 +479,7 @@ final class OutputConfigurationHead:
         guard once(request, &setMode) else { return }
         guard let mode = mode.owner(as: OutputHeadMode.self), let head, head.advertises(mode)
         else {
-            configuration.reject(.modeUnavailable)
+            configuration?.reject(.modeUnavailable)
             return
         }
         // The exact refresh, so the nearest listed timing is this one; a
@@ -516,7 +495,7 @@ final class OutputConfigurationHead:
     ) {
         guard once(request, &setMode) else { return }
         guard width > 0, height > 0, refresh >= 0 else {
-            configuration.reject(.modeUnavailable)
+            configuration?.reject(.modeUnavailable)
             return
         }
         // A zero refresh lets the compositor choose.
@@ -545,7 +524,7 @@ final class OutputConfigurationHead:
         // Only the identity transform is achievable today; the renderer does
         // not rotate scanout.
         if transform != .normal {
-            configuration.reject(.transformUnsupported)
+            configuration?.reject(.transformUnsupported)
         }
     }
 

@@ -56,16 +56,10 @@ extension DRMScanoutPresenter: RendererPresenter {
         clientScanoutBuffers.removeValue(forKey: clientSurfaceID)
     }
 
-    func clientScanoutFramebuffer(
-        clientSurfaceID: UInt64,
-        validateWith drm: DrmOutput
-    ) -> UInt32 {
+    func clientScanoutFramebuffer(clientSurfaceID: UInt64) -> UInt32 {
         guard let buffer = clientScanoutBuffers[clientSurfaceID],
             core.gpu.hasImport(forClientSurface: clientSurfaceID, retaining: buffer.attachment)
         else { return 0 }
-        let framebufferID = buffer.framebufferId()
-        guard framebufferID != 0, drm.testScanoutCommit(fbId: framebufferID)
-        else { return 0 }
-        return framebufferID
+        return buffer.framebufferId()
     }
 }

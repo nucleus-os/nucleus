@@ -251,7 +251,7 @@ their dependencies wherever a split would change pixels. Use RGB for
 direct client planes. [YCbCr sampling](../../graphics/gpu-driver-capability-adoption-plan.md#phase-5--multiplanar-ycbcr-client-buffers)
 has its own consumer gate.
 
-Extend the [tested atomic proposal](compositor-presentation-correctness-plan.md#phase-5--validate-the-state-intended-for-display)
+Extend the [tested atomic proposal](direct-scanout.md#stage-3--promotion-trydirectscanout)
 to every assigned plane, including clearing obsolete planes. Reserve
 time and resources for composition on rejection. Recheck
 authority, generations and plane availability at commit. On rejection

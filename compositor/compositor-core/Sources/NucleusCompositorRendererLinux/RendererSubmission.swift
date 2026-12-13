@@ -332,8 +332,12 @@ extension DRMScanoutPresenter {
                 "output \(outputID): failed to allocate required explicit render fence")
             return nil
         }
-        let slot = reservation.buffer
         binding.recording = frame
+        return target(for: binding, frame: frame)
+    }
+
+    func target(for binding: RenderOutputBinding, frame: CompositeFrame) -> VulkanFrameTarget {
+        let slot = frame.reservation.buffer
         // A copied frame signals its copy, which signals the fence KMS waits on.
         return unsafe VulkanFrameTarget(
             image: slot.imageHandle,
@@ -354,6 +358,13 @@ extension DRMScanoutPresenter {
         _ outputID: UInt64
     ) -> Bool {
         guard let binding = bindings[outputID], let frame = binding.recording else { return false }
+        return finalize(binding, frame: frame, clientSurfaces: core.lastFrameAcquiredSurfaceIDs)
+    }
+
+    func finalize(_ binding: RenderOutputBinding, frame: CompositeFrame, clientSurfaces: [UInt64])
+        -> Bool
+    {
+        let outputID = binding.outputId
         let sync = frame.sync
         let slot = frame.reservation.buffer
         precondition(sync.submissionSerial == 0 && core.lastSubmittedSerial != 0)
@@ -379,12 +390,12 @@ extension DRMScanoutPresenter {
                 "output \(outputID): "
                     + (copied ? "vkGetSemaphoreFdKHR failed" : "the frame's copy was refused"))
             _ = renderer.takeAcquireFenceDiagnostics(
-                for: core.lastFrameAcquiredSurfaceIDs)
+                for: clientSurfaces)
             return false
         }
         sync.attachClientAcquireFenceDiagnostics(
             renderer.takeAcquireFenceDiagnostics(
-                for: core.lastFrameAcquiredSurfaceIDs))
+                for: clientSurfaces))
         return true
     }
 
@@ -411,7 +422,7 @@ extension DRMScanoutPresenter {
         let vrr = binding.drm.requestedVrr(
             clientFillsOutput: scanoutCandidates[outputID]?.clientFillsOutput ?? false)
         let planeColor = compositionPlaneColors.removeValue(forKey: outputID)
-        var result = binding.drm.commitScanout(
+        let result = binding.drm.commitScanout(
             retaining: frame.reservation,
             fbId: slot.fbId,
             requestedVrr: vrr,
@@ -419,22 +430,10 @@ extension DRMScanoutPresenter {
             inFenceFd: sync.syncFd,
             cursor: cursor,
             writeback: writeback,
-            planeColor: planeColor)
-        if result != 0, cursor?.reservation != nil {
-            result = binding.drm.commitScanout(
-                retaining: frame.reservation,
-                fbId: slot.fbId,
-                requestedVrr: vrr,
-                modeset: needsModeset,
-                inFenceFd: sync.syncFd,
-                cursor: nil,
-                writeback: writeback,
-                planeColor: planeColor)
-            if result == 0 {
-                logScanout(
-                    "output \(outputID): cursor-plane commit rejected; disabling hardware cursor")
-                binding.cursorPlane = nil
-            }
+            planeColor: planeColor
+        ) {
+            backendState.admitsPresentation && bindings[outputID] === binding
+                && !staleBindings.contains(outputID)
         }
         noteWritebackCommitted(outputID, accepted: result == 0)
         if result == 0 {
@@ -476,9 +475,7 @@ extension DRMScanoutPresenter {
                 evaluateScanout(outputID),
             clientSurfaceID != 0
         else { return nil }
-        let framebufferID = clientScanoutFramebuffer(
-            clientSurfaceID: clientSurfaceID,
-            validateWith: binding.drm)
+        let framebufferID = clientScanoutFramebuffer(clientSurfaceID: clientSurfaceID)
         guard framebufferID != 0,
             let clientBuffer =
                 clientScanoutBuffers[clientSurfaceID]
@@ -489,16 +486,23 @@ extension DRMScanoutPresenter {
             retaining: clientBuffer,
             fbId: framebufferID,
             requestedVrr: vrr,
-            modeset: false,
+            modeset: !binding.drm.active,
+            promotion: true,
             inFenceFd: clientBuffer.acquireFenceFd,
             cursor: cursorCommitState(for: binding),
             writeback: writebackRequest(outputID),
-            planeColor: planeColor)
-        noteWritebackCommitted(outputID, accepted: result == 0)
+            planeColor: planeColor
+        ) {
+            backendState.admitsPresentation && bindings[outputID] === binding
+                && !staleBindings.contains(outputID)
+                && clientScanoutBuffers[clientSurfaceID] === clientBuffer
+        }
         guard result == 0 else {
             binding.promotionRejected = true
+            // Composition carries the same capture and its own acquire.
             return nil
         }
+        noteWritebackCommitted(outputID, accepted: true)
 
         let acceptedNs = rendererMonotonicNowNs()
         let presentationSubmissionID =

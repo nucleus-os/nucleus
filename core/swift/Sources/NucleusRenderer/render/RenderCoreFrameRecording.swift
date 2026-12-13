@@ -249,6 +249,27 @@ extension RenderCore {
         return (recordedCopies, copiedDamage)
     }
 
+    /// Initialize a new output before a blocking modeset. The old scene may
+    /// be private and the new allocation contains no authorized pixels.
+    /// This writes opaque black without sampling, acknowledging a revision,
+    /// advancing the damage ledger or creating presentation feedback.
+    package func clearForModeset(_ target: GPU.FrameTarget) -> Bool {
+        guard let driver = frameDriver,
+            let surface = unsafe gpu.makeSurface(for: target, recorder: driver.recorder),
+            unsafe surface.isValid()
+        else { return false }
+        var black = nucleus.skia.Color()
+        black.a = 1
+        unsafe surface.getCanvas().clear(black)
+        frameSerial &+= 1
+        let result = unsafe gpu.submit(
+            driver.recorder.snapRecording(), into: target, surface: surface,
+            waitingOnClientSurfaces: [], submissionSerial: frameSerial)
+        guard acceptGraphiteSubmission(result) else { return false }
+        lastSubmittedSerial = frameSerial
+        return true
+    }
+
     /// Drain telemetry produced by actual frame records since the previous call.
     /// A queue, rather than a "last frame" slot, preserves every output in a
     /// multi-output render pass and prevents idle reactor turns from republishing

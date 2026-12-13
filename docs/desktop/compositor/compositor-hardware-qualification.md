@@ -91,6 +91,24 @@ submissions on an idle output and checks the first subsequent change.
 Measure CPU cost with many clients and physical VRR cadence separately.
 The synthetic consumer gives no evidence of portal authorization.
 
+For cases 7, 13 and 14 use `DrmOutputTests`,
+`OutputStateOwnershipTests` and `outputApplicationWaitsForItsOwnerAndRepliesOnce`.
+Reject the real ioctl independently of its successful probe. Two VRR
+rejections followed by fixed successes should produce three atomic
+calls per attempt and one call on the next ordinary fixed frame.
+The output owner fixture holds two edits across one virtual flip,
+rejects the second allocation and rescans after failure, supersession,
+disconnect and unplug. The wire fixture holds both heads through a
+deferred reply. The bandwidth fixture uses a synthetic competing plane.
+Real overlay contention, driver rejection and physical deadline margins
+remain device checks.
+
+On 2026-12-13 `VirtualDisplayTests` on an RTX 4090 and vkms passed a
+staged replacement under Vulkan validation. The probe retained the
+old binding. The real modeset carried a cleared PRIME buffer, installed
+a new active binding without generating feedback, rejected the expired
+proposal and accepted another rendered frame.
+
 1. **Rejected replacement.** Display A from a two-slot pool. Acquire B
    and separately fail recording, fence export and atomic submission.
    Where submitted, hold B's GPU completion and any PRIME transfer.

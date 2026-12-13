@@ -179,6 +179,93 @@ private let hdmi = VirtualOutputBackend.Output(
 /// follows that state.
 @MainActor
 @Suite struct OutputStateOwnershipTests {
+    @Test func aPendingDisplayEditPublishesOnlyAfterDrainAndOnlyOnce() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        topology.backend.connect(hdmi)
+        #expect(topology.owner.reconcile())
+        let edit = [request(1, scale: 1.5, x: 200, y: 0), request(2, enabled: false)]
+        let before = topology.owner.states
+        var replies: [OutputConfigurationResult] = []
+        let sink = RecordingSink()
+        topology.backend.presentationSink = sink
+        #expect(topology.backend.renderOutputs([2: 1_000_000_000])[2]?.outcome == .submitted)
+        topology.owner.apply(edit, finish: { replies.append($0) })
+        #expect(replies.isEmpty)
+        #expect(topology.owner.states == before)
+        #expect(topology.owner.draining == [2])
+        #expect(topology.backend.appliedOutputIDs == [1, 2])
+        #expect(topology.policy.outputsWillRemove.isEmpty)
+        topology.backend.advance(toNanoseconds: 1_100_000_000)
+        #expect(sink.presented.map(\.outputID) == [2])
+        #expect(topology.owner.continuePendingReconcile())
+        #expect(topology.owner.continuePendingReconcile())
+        #expect(replies == [.succeeded])
+        #expect(topology.policy.outputsWillRemove == [2])
+        #expect(topology.display(1)?.fractionalScale == 1.5)
+        #expect(topology.display(1)?.logicalRect.x == 200)
+    }
+
+    @Test func rejectedOrCancelledEditsCannotReturnOnTheNextHardwareEvent() {
+        @MainActor final class Client { var live = true }
+        for cause in ["retirement", "testThenReject", "disconnect", "supersede", "unplug"] {
+            let topology = Topology()
+            topology.backend.connect(dp1)
+            topology.backend.connect(hdmi)
+            #expect(topology.owner.reconcile())
+            let edit = [request(1, scale: 1.75), request(2, enabled: false)]
+            let client = Client()
+            var replies: [OutputConfigurationResult] = []
+            if cause == "testThenReject" {
+                #expect(topology.owner.apply(edit, testing: true))
+                #expect(topology.displayIDs == [1, 2])
+                topology.backend.rejectNextConfiguration = true
+            } else {
+                topology.backend.nextRetirement = .draining
+            }
+            topology.owner.apply(edit, isLive: { client.live }, finish: { replies.append($0) })
+            switch cause {
+            case "retirement": topology.backend.nextRetirement = .failed
+            case "disconnect": client.live = false
+            case "supersede": #expect(topology.owner.apply([request(1, scale: 1.25)]))
+            case "unplug": topology.backend.disconnect(2)
+            default: break
+            }
+            _ = topology.owner.continuePendingReconcile()
+            #expect(
+                replies
+                    == (cause == "retirement" || cause == "testThenReject"
+                        ? [.failed] : [.cancelled]))
+            #expect(topology.owner.reconcile())
+            #expect(topology.displayIDs == (cause == "unplug" ? [1] : [1, 2]))
+            #expect(topology.display(1)?.fractionalScale == (cause == "supersede" ? 1.25 : 1))
+            #expect(topology.backend.appliedOutputIDs == Set(topology.displayIDs))
+            #expect(topology.owner.draining.isEmpty)
+        }
+    }
+
+    @Test func failingTheSecondAllocationPreservesBothOriginalHeads() {
+        let topology = Topology()
+        topology.backend.connect(dp1)
+        topology.backend.connect(hdmi)
+        #expect(topology.owner.reconcile())
+        let before = topology.owner.states
+        let modesets = topology.backend.modesets
+        let edit = [UInt64(1), 2].map {
+            OutputConfigurationRequest(
+                outputID: $0, enabled: true,
+                mode: OutputMode(width: 1024, height: 768, refresh: 60, custom: true))
+        }
+        topology.backend.failingAttaches = [2]
+        #expect(!topology.owner.apply(edit, testing: true))
+        #expect(!topology.owner.apply(edit))
+        topology.backend.failingAttaches = []
+        #expect(topology.owner.reconcile())
+        #expect(topology.owner.states == before)
+        #expect(topology.backend.modesets == modesets)
+        #expect(topology.policy.outputsWillRemove.isEmpty)
+    }
+
     private func request(
         _ id: UInt64, enabled: Bool = true, scale: Double? = nil, x: Int32? = nil, y: Int32? = nil
     ) -> OutputConfigurationRequest {

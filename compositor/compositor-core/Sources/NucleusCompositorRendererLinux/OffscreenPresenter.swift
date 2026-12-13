@@ -60,7 +60,23 @@ internal import VulkanC
         logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
         fractionalScale: Double, color: OutputColorState
     ) -> Bool {
-        detach(outputID)
+        guard
+            let install = prepareAttachment(
+                outputID: outputID, pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+                logicalX: logicalX, logicalY: logicalY, logicalWidth: logicalWidth,
+                logicalHeight: logicalHeight,
+                fractionalScale: fractionalScale, color: color)
+        else { return false }
+        install()
+        return true
+    }
+
+    /// Keep allocation failure on the reversible side of a multi-head change.
+    package func prepareAttachment(
+        outputID: UInt64, pixelWidth: UInt32, pixelHeight: UInt32,
+        logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
+        fractionalScale: Double, color: OutputColorState
+    ) -> (@MainActor () -> Void)? {
         let format = drmFormatXRGB8888
         let modifiers = core.gpu.renderTargetDmaBufFormats.filter { $0.format == format }
             .map(\.modifier)
@@ -71,18 +87,20 @@ internal import VulkanC
                 device: core.gpu.device)
         else {
             rendererDrmLog.error("virtual output \(outputID): render target allocation failed")
-            return false
+            return nil
         }
-        targets[outputID] = buffer
-        core.attachOutputGeometry(
-            outputID: outputID,
-            logicalX: logicalX, logicalY: logicalY,
-            logicalWidth: logicalWidth, logicalHeight: logicalHeight,
-            pixelWidth: pixelWidth, pixelHeight: pixelHeight,
-            fractionalScale: fractionalScale)
-        core.setOutputColor(
-            outputID: outputID, color: color, targetBits: drmBitsPerComponent(format))
-        return true
+        return { [self] in
+            detach(outputID)
+            targets[outputID] = buffer
+            core.attachOutputGeometry(
+                outputID: outputID,
+                logicalX: logicalX, logicalY: logicalY,
+                logicalWidth: logicalWidth, logicalHeight: logicalHeight,
+                pixelWidth: pixelWidth, pixelHeight: pixelHeight,
+                fractionalScale: fractionalScale)
+            core.setOutputColor(
+                outputID: outputID, color: color, targetBits: drmBitsPerComponent(format))
+        }
     }
 
     /// Move or rescale `outputID` without reallocating its target.

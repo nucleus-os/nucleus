@@ -15,6 +15,7 @@
 // `discover(connector:crtc:plane:)` overload and `hasRequired` gates are exercised
 // without DRM hardware.
 
+import Glibc
 import NucleusCompositorDrmC
 
 // MARK: - Atomic request builder
@@ -35,6 +36,7 @@ import NucleusCompositorDrmC
 
     private let req: drmModeAtomicReqPtr
     private(set) var entries: [Entry] = []
+    private var failed = false
 
     init?() {
         guard let r = unsafe drmModeAtomicAlloc() else { return nil }
@@ -50,6 +52,7 @@ import NucleusCompositorDrmC
     mutating func add(objectId: UInt32, propertyId: UInt32, value: UInt64, label: String) -> Bool {
         let rc = unsafe drmModeAtomicAddProperty(
             req, objectId, propertyId, value)
+        if rc < 0 { failed = true }
         entries.append(
             Entry(objectId: objectId, propertyId: propertyId, value: value, label: label))
         return rc >= 0
@@ -61,13 +64,15 @@ import NucleusCompositorDrmC
     borrowing func commit(fd: Int32, flags: UInt32, userData: UnsafeMutableRawPointer? = nil)
         -> Int32
     {
-        unsafe drmModeAtomicCommit(fd, req, flags, userData)
+        guard !failed else { return -EINVAL }
+        return unsafe drmModeAtomicCommit(fd, req, flags, userData)
     }
 
     /// Validate the staged request as a kernel test-only commit (no scanout
     /// change). True when the kernel would accept it.
     borrowing func validates(fd: Int32, flags: UInt32 = 0) -> Bool {
-        unsafe drmModeAtomicCommit(
+        guard !failed else { return false }
+        return unsafe drmModeAtomicCommit(
             fd,
             req,
             flags | UInt32(DRM_MODE_ATOMIC_TEST_ONLY),

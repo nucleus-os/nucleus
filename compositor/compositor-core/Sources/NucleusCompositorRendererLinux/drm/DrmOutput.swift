@@ -426,9 +426,12 @@ final class DrmOutput {
                         objectId: writeback.connectorId,
                         propertyId: writeback.framebufferProperty,
                         value: UInt64(request.framebufferID), label: "writeback.WRITEBACK_FB_ID")
-                    builder.add(
-                        objectId: writeback.connectorId, propertyId: writeback.outFenceProperty,
-                        value: request.outFencePointer, label: "writeback.WRITEBACK_OUT_FENCE_PTR")
+                    if request.outFencePointer != 0 {
+                        builder.add(
+                            objectId: writeback.connectorId, propertyId: writeback.outFenceProperty,
+                            value: request.outFencePointer,
+                            label: "writeback.WRITEBACK_OUT_FENCE_PTR")
+                    }
                 }
             }
             OutputColorSignal.add(
@@ -489,72 +492,91 @@ final class DrmOutput {
         vrr.requestedFor(clientFillsOutput: clientFillsOutput)
     }
 
-    /// Validate a scanout commit against the kernel without changing scanout
-    /// (DRM_MODE_ATOMIC_TEST_ONLY). The dormant-stack verification path.
-    func testScanoutCommit(fbId: UInt32) -> Bool {
-        guard var builder = AtomicRequestBuilder() else { return false }
-        guard
-            addAtomicState(
-                .active(
-                    DrmAtomicOutputState.Active(
-                        framebufferID: fbId,
-                        vrrEnabled: false,
-                        cursor: nil)),
-                into: &builder)
-        else { return false }
-        return builder.validates(
-            fd: deviceFd,
-            flags: drmModeAtomicAllowModeset)
+    /// A test borrows the acquire fence and never arms an output fence or
+    /// a flip. Plane assignments, mode permissions and writeback destination
+    /// are identical to those used by the following real request.
+    struct Proposal {
+        var state: DrmAtomicOutputState.Active
+        let modeset: Bool
+        let promotion: Bool
+
+        func request(testing: Bool) -> DrmAtomicOutputState.Active {
+            var active = state
+            if testing { active.writeback?.outFencePointer = 0 }
+            return active
+        }
     }
 
-    /// Submit a real scanout commit (page-flip event delivery, user_data = the
-    /// flip token), retaining `buffer` for the duration of the kernel's scanout.
-    /// `buffer` is the render-pool slot that owns `fbId`'s framebuffer; holding it
-    /// here keeps that framebuffer alive while the CRTC scans it, regardless of
-    /// the render ring rotating or the binding being torn down. Returns libdrm's
-    /// result; the buffer is only retained on a successful commit.
     func commitScanout(
         retaining buffer: AnyObject, fbId: UInt32, requestedVrr: Bool, modeset: Bool,
-        inFenceFd: Int32 = -1,
+        promotion: Bool = false, inFenceFd: Int32 = -1,
         cursor: DrmCursorCommit? = nil,
         writeback: DrmAtomicOutputState.WritebackRequest? = nil,
-        planeColor: DrmPlaneColorSolution? = nil
+        planeColor: DrmPlaneColorSolution? = nil,
+        authorized: () -> Bool
     ) -> Int32 {
-        guard lifecycleState.admitsScanoutCommit else { return -EBUSY }
-        guard var builder = AtomicRequestBuilder() else { return -22 }
-        guard
-            addAtomicState(
-                .active(
-                    DrmAtomicOutputState.Active(
-                        framebufferID: fbId,
-                        inFenceFD: inFenceFd,
-                        vrrEnabled: requestedVrr,
-                        cursor: cursor?.state,
-                        writeback: writeback,
-                        planeColor: planeColor)),
-                into: &builder)
-        else { return -EINVAL }
-        if modeset,
-            !builder.validates(
-                fd: deviceFd,
-                flags: drmModeAtomicAllowModeset)
-        {
-            let code = rendererErrno()
-            return -(code == 0 ? EINVAL : code)
+        let proposal = Proposal(
+            state: .init(
+                framebufferID: fbId, inFenceFD: inFenceFd,
+                vrrEnabled: requestedVrr, cursor: cursor?.state, writeback: writeback,
+                planeColor: planeColor), modeset: modeset, promotion: promotion)
+        return submit(
+            proposal, retaining: buffer, cursor: cursor?.reservation, authorized: authorized
+        ) {
+            state, flags, testing in
+            guard var builder = AtomicRequestBuilder(),
+                addAtomicState(.active(state), into: &builder)
+            else { return -EINVAL }
+            if testing {
+                if builder.validates(fd: deviceFd, flags: flags) { return 0 }
+                let code = rendererErrno()
+                return -(code == 0 ? EINVAL : code)
+            }
+            // The output owns the token until the DRM descriptor closes.
+            return unsafe builder.commit(
+                fd: deviceFd, flags: flags, userData: flipToken.commitUserData())
         }
-        let flags = commitFlags(requestedVrr: requestedVrr, pageFlipEvent: true, modeset: modeset)
-        // The output owns the callback token; the runtime preserves tokens from
-        // replaced bindings until the DRM device itself is torn down.
-        let userData = unsafe flipToken.commitUserData()
-        let rc = unsafe builder.commit(
-            fd: deviceFd, flags: flags, userData: userData)
-        if rc == 0 {
-            noteScanoutCommitAccepted(
-                retaining: buffer,
-                cursor: cursor?.reservation,
-                requestedVrr: requestedVrr)
+    }
+
+    /// Only an accepted real request transfers ownership. Retry one
+    /// rejected VRR combination at fixed refresh, changing nothing else.
+    func submit(
+        _ proposed: Proposal, retaining buffer: AnyObject, cursor: AnyObject?,
+        authorized: () -> Bool,
+        issue: (DrmAtomicOutputState.Active, UInt32, Bool) -> Int32
+    ) -> Int32 {
+        var proposal = proposed
+        for attempt in 0...1 {
+            guard lifecycleState.admitsScanoutCommit, authorized() else { return -EBUSY }
+            let variable = proposal.state.vrrEnabled
+            let flags = commitFlags(
+                requestedVrr: variable, pageFlipEvent: false, modeset: proposal.modeset)
+            var result: Int32 = 0
+            if proposal.promotion || flags != 0 || attempt > 0 {
+                result = issue(proposal.request(testing: true), flags, true)
+            }
+            if result == 0 {
+                guard lifecycleState.admitsScanoutCommit, authorized() else { return -EBUSY }
+                result = issue(
+                    proposal.request(testing: false),
+                    commitFlags(
+                        requestedVrr: variable, pageFlipEvent: true, modeset: proposal.modeset),
+                    false)
+            }
+            if result == 0 {
+                noteScanoutCommitAccepted(retaining: buffer, cursor: cursor, requestedVrr: variable)
+                if attempt > 0 { vrr.noteFixedFallback() }
+                return 0
+            }
+            guard variable, result == -EINVAL || result == -ENOSPC || result == -ERANGE else {
+                return result
+            }
+            rendererDrmLog.info(
+                "connector \(connectorId): VRR proposal rejected rc=\(result), retrying fixed refresh"
+            )
+            proposal.state.vrrEnabled = false
         }
-        return rc
+        return -EINVAL
     }
 
     /// Commit the cursor plane alone, leaving the primary plane's framebuffer
@@ -594,6 +616,14 @@ final class DrmOutput {
         pendingCursorOnly = false
         vrr.applyAfterCommit(requestedVrr: requestedVrr)
         recovery.resetBusy()
+    }
+
+    /// A synchronous modeset has already replaced the previous front.
+    /// No page flip event or client submission belongs to the blank image.
+    func noteBlockingModeset(retaining buffer: AnyObject) {
+        precondition(lifecycleState == .disabled)
+        lifecycleState = .active
+        frontScanout = buffer
     }
 
     /// Apply a drained page-flip completion and rotate the retained scanout buffers.

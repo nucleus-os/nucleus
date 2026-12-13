@@ -2,36 +2,6 @@ package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
 package import NucleusRenderer
 
-/// Where an attached output sits in the desktop and how it is driven.
-package struct OutputAttachment: Sendable, Equatable {
-    /// The timing the output is driven at; changing it takes a modeset.
-    package var mode: OutputModeChoice
-    package var logicalX: Double
-    package var logicalY: Double
-    package var logicalWidth: Double
-    package var logicalHeight: Double
-    package var fractionalScale: Double
-    /// The requested variable-refresh state; nil leaves the backend's default.
-    package var adaptiveSync: Bool?
-    /// How the display shows color, which its final pass converts into.
-    package var color: OutputColorState
-
-    package init(
-        mode: OutputModeChoice,
-        logicalX: Double, logicalY: Double, logicalWidth: Double, logicalHeight: Double,
-        fractionalScale: Double, adaptiveSync: Bool?, color: OutputColorState
-    ) {
-        self.color = color
-        self.mode = mode
-        self.logicalX = logicalX
-        self.logicalY = logicalY
-        self.logicalWidth = logicalWidth
-        self.logicalHeight = logicalHeight
-        self.fractionalScale = fractionalScale
-        self.adaptiveSync = adaptiveSync
-    }
-}
-
 /// Evidence for one requested target. A missing binding or renderer has
 /// no generation or revision to acknowledge.
 package struct OutputAttempt: Sendable, Equatable {
@@ -125,6 +95,9 @@ package protocol OutputBackend: CursorPlane {
     var time: DesktopTimeSource { get }
     /// Discover every connected output without changing what is applied.
     func proposeTopology() -> OutputTopologyProposal?
+    /// Validate the entire display request. A test allocates no live
+    /// binding. A draining application is rebuilt on the next flip.
+    func configure(_ changes: OutputDeviceChanges, testing: Bool) -> RendererRetirementResult
     /// Retire `outputIDs` from presentation, all or none.
     func retire(_ outputIDs: Set<UInt64>) -> RendererRetirementResult
     /// Attach one output of the current proposal: a modeset.

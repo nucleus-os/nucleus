@@ -10,6 +10,105 @@ import Testing
 // against synthetic props — hardware-independent. The fixture's best-effort real
 // discover + KMS test-only commit (which asserted nothing) is dropped.
 @Suite struct DrmOutputTests {
+    private final class Frame {}
+
+    @Test func aJointBandwidthFailureTriesCompositionThenCompatibleLayouts() {
+        typealias Layout = DeviceLayoutSearch.Layout
+        var attempts: [[UInt64: Layout]] = []
+        let valid = DeviceLayoutSearch.validate(modifiers: [1: [7], 2: [9]], overlays: [1]) {
+            attempts.append($0)
+            return $0 == [1: .explicit(7), 2: .explicit(9)]
+        }
+        #expect(valid)
+        #expect(attempts.first == [1: .withOverlay, 2: .composed])
+        #expect(attempts[1] == [1: .composed, 2: .composed])
+        #expect(attempts.allSatisfy { $0.count == 2 })
+        #expect(attempts.last == [1: .explicit(7), 2: .explicit(9)])
+        let impossible = DeviceLayoutSearch.validate(modifiers: [1: [], 2: [9]], overlays: [1]) {
+            _ in false
+        }
+        #expect(!impossible)
+    }
+
+    @Test func aSuccessfulProbeReservesNothingAndTheRealRequestCanFail() {
+        let output = Self.makeOutput()
+        var old: Frame? = Frame()
+        weak let front = old
+        output.noteScanoutCommitAccepted(retaining: old!)
+        output.notePageFlipComplete()
+        old = nil
+        let proposed = DrmOutput.Proposal(
+            state: .init(
+                framebufferID: 3, inFenceFD: 8, vrrEnabled: false,
+                cursor: .init(fbId: 55, placement: nil),
+                writeback: .init(framebufferID: 7, outFencePointer: 42)), modeset: false,
+            promotion: true)
+        var calls = 0
+        let result = output.submit(
+            proposed, retaining: Frame(), cursor: Frame(), authorized: { true }
+        ) {
+            state, flags, testing in
+            calls += 1
+            var expected = proposed.state
+            if testing { expected.writeback?.outFencePointer = 0 }
+            #expect(state == expected)
+            #expect(flags & drmModeAtomicAllowModeset == 0)
+            #expect((flags & drmModeAtomicNonblock == 0) == testing)
+            return testing ? 0 : -EINVAL
+        }
+        #expect(result == -EINVAL)
+        #expect(calls == 2)
+        #expect(front != nil)
+        #expect(!output.notePageFlipComplete())
+        var authorized = true
+        let stale = output.submit(
+            proposed, retaining: Frame(), cursor: Frame(), authorized: { authorized }
+        ) {
+            _, _, testing in
+            #expect(testing)
+            authorized = false
+            return 0
+        }
+        #expect(stale == -EBUSY)
+        #expect(front != nil)
+        #expect(!output.pageFlipPending)
+    }
+
+    @Test func boundedFixedRetryPreservesTheFrameAndStopsProbing() {
+        let output = Self.makeOutput(vrrCapable: true)
+        var counts: [Int] = []
+        for _ in 0..<3 {
+            let proposed = DrmOutput.Proposal(
+                state: .init(
+                    framebufferID: 54, inFenceFD: 12,
+                    vrrEnabled: output.requestedVrr(clientFillsOutput: true),
+                    cursor: .init(fbId: 77, placement: nil)), modeset: !output.active,
+                promotion: false)
+            var calls = 0
+            let result = output.submit(
+                proposed, retaining: Frame(), cursor: Frame(), authorized: { true }
+            ) {
+                state, flags, testing in
+                calls += 1
+                var expected = proposed.state
+                expected.vrrEnabled = state.vrrEnabled
+                #expect(state == expected)
+                if state.vrrEnabled {
+                    #expect(testing)
+                    #expect(flags & drmModeAtomicAllowModeset != 0)
+                    return -ENOSPC
+                }
+                return 0
+            }
+            counts.append(calls)
+            #expect(result == 0)
+            #expect(output.notePageFlipComplete())
+            #expect(!output.vrr.enabled)
+        }
+        #expect(counts == [3, 3, 1])
+        #expect(!output.requestedVrr(clientFillsOutput: true))
+    }
+
     /// Synthetic props with every required id present (distinct non-zero ids).
     static func syntheticProps() -> AtomicProps {
         AtomicProps(

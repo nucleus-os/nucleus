@@ -184,14 +184,18 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   fixed when it first joins and a replug returns there. A request that would disable every
   output, or names an unknown head, is refused.
 - **Pending changes.** [Output management](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/OutputManagement.swift)
-  tests the requested values without trying the hardware. On apply,
-  [topology](../../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/OutputTopology.swift)
-  installs overrides before reconciling. A draining retirement can
-  return failure to the client while a later DRM event still retries
-  those overrides. Retirement covers the affected set together, but
-  attachment proceeds per output and a failed attachment can withdraw
-  a display. [Configuration transactions](compositor-presentation-correctness-plan.md#apply-display-configurations-as-transactions)
-  address both cases.
+  requires every head and the published serial. [Topology](../../../compositor/compositor-core/Sources/NucleusRenderServerRuntime/OutputTopology.swift)
+  stages the edits separately from applied overrides. A test validates
+  all changed pipelines on their device without publishing them.
+  While flips drain the request remains pending. Recheck the client
+  and inventory on wake. Supersession or a stale inventory cancels
+  the request. Physical loss starts fresh discovery. The device
+  allocates every replacement before changing any CRTC, tests the
+  joint assignment and commits the modesets together with safe black
+  fronts. Failure leaves the previous bindings and layout in place.
+  On success publish overrides, destination displays, window moves
+  and heads in the same turn and reply once. Nucleus drives one DRM
+  device. This guarantee applies within that device.
 - **Modes.** An output runs one progressive timing. No configured mode means the display's
   preferred one. A configured size without a refresh takes the fastest timing listed at that
   size; with a refresh, the listed one nearest it within 1 Hz. A timing the display does not

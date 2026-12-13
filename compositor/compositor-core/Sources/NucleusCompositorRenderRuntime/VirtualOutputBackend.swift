@@ -171,6 +171,8 @@ package final class VirtualOutputBackend: OutputBackend {
     package var refusingHDR: Set<UInt64> = []
     /// What the next retirement reports; it then returns to `.complete`.
     package var nextRetirement: RendererRetirementResult = .complete
+    /// A real application may be refused even after its test succeeded.
+    package var rejectNextConfiguration = false
     /// The backend's time, on `CLOCK_MONOTONIC`, which moves only when the
     /// backend advances.
     package let time: DesktopTimeSource
@@ -321,6 +323,13 @@ package final class VirtualOutputBackend: OutputBackend {
     package func attach(
         _ output: ConnectedOutput, _ attachment: OutputAttachment
     ) throws(OutputAttachFailure) {
+        let install = try prepare(output, attachment)
+        install()
+    }
+
+    private func prepare(
+        _ output: ConnectedOutput, _ attachment: OutputAttachment
+    ) throws(OutputAttachFailure) -> @MainActor () -> Void {
         guard !failingAttaches.contains(output.id) else { throw .modeRejected }
         if attachment.color.hdr != nil, refusingHDR.contains(output.id) {
             throw .hdrUnavailable("the connector has no HDR_OUTPUT_METADATA")
@@ -329,21 +338,55 @@ package final class VirtualOutputBackend: OutputBackend {
             throw .modeRejected
         }
         let mode = attachment.mode.mode
-        if let presenter,
-            !presenter.attach(
-                outputID: output.id, pixelWidth: mode.pixelWidth,
-                pixelHeight: mode.pixelHeight,
-                logicalX: attachment.logicalX, logicalY: attachment.logicalY,
-                logicalWidth: attachment.logicalWidth,
-                logicalHeight: attachment.logicalHeight,
-                fractionalScale: attachment.fractionalScale, color: attachment.color)
-        {
+        let publish = presenter?.prepareAttachment(
+            outputID: output.id, pixelWidth: mode.pixelWidth,
+            pixelHeight: mode.pixelHeight,
+            logicalX: attachment.logicalX, logicalY: attachment.logicalY,
+            logicalWidth: attachment.logicalWidth,
+            logicalHeight: attachment.logicalHeight,
+            fractionalScale: attachment.fractionalScale, color: attachment.color)
+        if presenter != nil && publish == nil {
             throw .scanoutAllocationFailed
         }
-        outputGeneration &+= 1
-        modesets[output.id, default: 0] += 1
-        attached[output.id] = Attached(
-            output: output, attachment: attachment, generation: outputGeneration)
+        return { [self] in
+            publish?()
+            outputGeneration &+= 1
+            modesets[output.id, default: 0] += 1
+            attached[output.id] = Attached(
+                output: output, attachment: attachment, generation: outputGeneration)
+        }
+    }
+
+    package func configure(_ changes: OutputDeviceChanges, testing: Bool)
+        -> RendererRetirementResult
+    {
+        guard changes.generation == proposalGeneration,
+            changes.adjust.allSatisfy({ attached[$0.output.id] != nil })
+        else { return .failed }
+        let retiring = changes.retiring
+        if !testing && retiring.contains(where: { attached[$0]?.inFlight != nil }) {
+            return .draining
+        }
+        var installations: [@MainActor () -> Void] = []
+        for update in changes.replace {
+            guard let apply = try? prepare(update.output, update.attachment) else { return .failed }
+            installations.append(apply)
+        }
+        if testing { return .complete }
+        if rejectNextConfiguration {
+            rejectNextConfiguration = false
+            return .failed
+        }
+        if !retiring.isEmpty {
+            let result = retire(retiring)
+            guard result == .complete else { return result }
+        }
+        for install in installations { install() }
+        for update in changes.adjust {
+            let applied = reconfigure(update.output.id, update.attachment)
+            precondition(applied)
+        }
+        return .complete
     }
 
     package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {

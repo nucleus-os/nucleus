@@ -134,7 +134,9 @@ package final class Desktop<Backend: OutputBackend> {
     package func nextTickNs(outputIDs: Set<UInt64>? = nil) -> UInt64? {
         guard server.outputAvailability == .available else { return nil }
         let repaint = server.layout.displays.compactMap { display -> UInt64? in
-            guard outputIDs?.contains(display.id) ?? true else { return nil }
+            guard !outputs.draining.contains(display.id),
+                outputIDs?.contains(display.id) ?? true
+            else { return nil }
             return display.clock.nextTickNs
         }.min()
         return [repaint, wayland.nextCallbackNs(outputs: outputIDs)].compactMap { $0 }.min()
@@ -161,6 +163,7 @@ package final class Desktop<Backend: OutputBackend> {
         var due: [Display] = []
         var presentations: [UInt64: UInt64] = [:]
         for display in server.layout.displays where outputIDs?.contains(display.id) ?? true {
+            guard !outputs.draining.contains(display.id) else { continue }
             let demand = display.clock.demand
             guard let target = display.clock.tick(nowNs: nowNs) else { continue }
             due.append(display)
@@ -335,6 +338,7 @@ extension Desktop: OutputPresentationSink {
     /// The cursor that moved while `display`'s pipeline was busy commits now,
     /// once per flip, unless a frame due before the next vblank carries it.
     private func commitPendingCursor(_ display: Display) {
+        guard !outputs.draining.contains(display.id) else { return }
         guard display.clock.takeCursorCommit(nowNs: backend.time.nowNs) else { return }
         let events = server.events
         if backend.commitCursor(outputID: display.id, x: events.cursorX, y: events.cursorY) {
@@ -349,13 +353,11 @@ extension Desktop: OutputPresentationSink {
 /// output topology owner, which validates it against every connected output
 /// and applies it atomically.
 extension Desktop: OutputManagementDelegate {
-    package func outputConfigurationRejection(
-        _ requests: [OutputConfigurationRequest]
-    ) -> OutputConfigurationRejection? {
-        outputs.rejection(requests)
-    }
-
-    package func applyOutputConfiguration(_ requests: [OutputConfigurationRequest]) -> Bool {
-        outputs.apply(requests)
+    package func configureOutputs(
+        _ requests: [OutputConfigurationRequest], testing: Bool,
+        isLive: @escaping @MainActor () -> Bool,
+        finish: @escaping @MainActor (OutputConfigurationResult) -> Void
+    ) {
+        outputs.apply(requests, testing: testing, isLive: isLive, finish: finish)
     }
 }

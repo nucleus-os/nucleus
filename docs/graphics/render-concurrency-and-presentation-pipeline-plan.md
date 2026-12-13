@@ -200,7 +200,7 @@ Keep hotplug discovery and topology policy on the compositor. Send the
 display owner a generation-tagged proposal. Publish the applied layout
 only after successful reconciliation. A rejected modeset leaves the
 previous coherent configuration or a reported device-loss transition.
-Preserve the [configuration transaction](../desktop/compositor/compositor-presentation-correctness-plan.md#apply-display-configurations-as-transactions)
+Preserve the [configuration transaction](../desktop/compositor/shell-agnostic-compositor-architecture.md#outputs)
 through a pending flip. Only its owner can publish the result and
 complete the originating request. Retry shared-resource conflicts
 without serializing unrelated frame preparation.

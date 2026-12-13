@@ -103,6 +103,17 @@ package final class DRMOutputBackend: OutputBackend {
             adaptiveSync: attachment.adaptiveSync, color: attachment.color)
     }
 
+    package func configure(_ changes: OutputDeviceChanges, testing: Bool)
+        -> RendererRetirementResult
+    {
+        guard let presenter else { return .failed }
+        let result = presenter.configure(changes, testing: testing)
+        if !testing && result == .complete {
+            for id in changes.retiring { acceptedNs[id] = nil }
+        }
+        return result
+    }
+
     package func reconfigure(_ outputID: UInt64, _ attachment: OutputAttachment) -> Bool {
         presenter?.reconfigureOutput(
             outputID,

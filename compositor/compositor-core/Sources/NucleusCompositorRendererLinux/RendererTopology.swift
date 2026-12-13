@@ -8,10 +8,15 @@ internal import VulkanC
 
 @MainActor
 extension DRMScanoutPresenter {
-    /// Attach one globally allocated KMS pipeline. A replacement is retired before
-    /// its new scanout owners become visible, so no framebuffer is destroyed while
-    /// the kernel can still reference it.
-    package func attachOutput(
+    private struct PreparedOutput {
+        let binding: RenderOutputBinding
+        let layouts: [UInt64]
+        let publish: () -> Void
+    }
+
+    /// Allocate the complete replacement without touching the applied
+    /// binding, its scanout owners or the renderer's geometry.
+    private func prepareBinding(
         outputId: UInt64,
         logicalX: Double, logicalY: Double,
         logicalWidth: Double, logicalHeight: Double,
@@ -22,8 +27,9 @@ extension DRMScanoutPresenter {
         modeBlobId: UInt32, vrrCapable: Bool,
         adaptiveSync: Bool? = nil,
         color: OutputColorState,
+        modifier: UInt64?,
         ringDepth: Int = 2
-    ) throws(OutputAttachFailure) {
+    ) throws(OutputAttachFailure) -> PreparedOutput {
         let generation = nextBindingGeneration
         nextBindingGeneration &+= 1
         guard
@@ -62,9 +68,9 @@ extension DRMScanoutPresenter {
         // The slots allocate in layouts the primary plane scans out and the
         // renderer draws into, never in the driver's implicit choice.
         let planeFormats = collectPlaneFormats(fd: drmDeviceFd, planeId: planeId)
-        let scanoutFormat: ScanoutFormat
+        var selected: ScanoutFormat
         do {
-            scanoutFormat = try selectScanoutFormat(
+            selected = try selectScanoutFormat(
                 plane: planeFormats,
                 renderTarget: FormatSet(
                     core.gpu.renderTargetDmaBufFormats.map { ($0.format, $0.modifier) }),
@@ -82,6 +88,12 @@ extension DRMScanoutPresenter {
             throw .noScanoutFormat
         }
 
+        let layouts = selected.modifiers
+        if let modifier {
+            guard layouts.contains(modifier) else { throw .noScanoutFormat }
+            selected.modifiers = [modifier]
+        }
+        let scanoutFormat = selected
         guard ringDepth >= 2 else { throw .scanoutAllocationFailed }
         var slots: [ScanoutSlot] = []
         slots.reserveCapacity(ringDepth)
@@ -99,11 +111,6 @@ extension DRMScanoutPresenter {
             slots.append(slot)
         }
 
-        if bindings[outputId] != nil {
-            guard retireOutputs(Set([outputId])) == .complete else {
-                throw .priorFlipPending
-            }
-        }
         let cursorPlane = DrmCursorPlane.create(
             gbm: gbm,
             planeId: cursorPlaneId,
@@ -112,7 +119,7 @@ extension DRMScanoutPresenter {
             props: drm.cursorProps,
             width: cursorPlaneSize.width,
             height: cursorPlaneSize.height)
-        bindings[outputId] = RenderOutputBinding(
+        let binding = RenderOutputBinding(
             outputId: outputId,
             generation: generation,
             drm: drm,
@@ -126,36 +133,39 @@ extension DRMScanoutPresenter {
                 width: logicalWidth, height: logicalHeight),
             fractionalScale: fractionalScale,
             cursorPlane: cursorPlane)
-        if !scanoutAllocation.crossesDevices { primaryPlaneFormats[outputId] = planeFormats }
-        staleBindings.remove(outputId)
-        core.attachOutputGeometry(
-            outputID: outputId,
-            logicalX: logicalX,
-            logicalY: logicalY,
-            logicalWidth: logicalWidth,
-            logicalHeight: logicalHeight,
-            pixelWidth: pixelWidth,
-            pixelHeight: pixelHeight,
-            fractionalScale: fractionalScale)
-        core.setOutputColor(
-            outputID: outputId, color: color,
-            targetBits: drmBitsPerComponent(scanoutFormat.format))
-        rendererDrmLog.info(
-            "connector \(connectorId): attached \(pixelWidth)x\(pixelHeight) crtc=\(crtcId) "
-                + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
-                + "scanout=\(drmFourccName(scanoutFormat.format)) "
-                + "link_bpc=\(drm.props.linkBitsPerComponent) "
-                + (color.hdr != nil
-                    ? "hdr10 sdr_white=\(Int(color.luminance.referenceWhite)) " : "")
-                + "preserves_srgb=\(core.outputScanoutSpace(outputId)?.isSRGB == true) "
-                + "color_pipelines=\(drm.colorPipelines?.pipelines.map(\.name) ?? []) "
-                + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
-                + (scanoutFormat.copySourceModifiers.isEmpty
-                    ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))")
-                + passedOver(
-                    scanoutFormat.format, plane: planeFormats,
-                    linkBitsPerComponent: drm.props.linkBitsPerComponent,
-                    hdr: color.hdr != nil, crossesDevices: scanoutAllocation.crossesDevices))
+        return PreparedOutput(binding: binding, layouts: layouts) { [self] in
+            bindings[outputId] = binding
+            if !scanoutAllocation.crossesDevices { primaryPlaneFormats[outputId] = planeFormats }
+            staleBindings.remove(outputId)
+            core.attachOutputGeometry(
+                outputID: outputId,
+                logicalX: logicalX,
+                logicalY: logicalY,
+                logicalWidth: logicalWidth,
+                logicalHeight: logicalHeight,
+                pixelWidth: pixelWidth,
+                pixelHeight: pixelHeight,
+                fractionalScale: fractionalScale)
+            core.setOutputColor(
+                outputID: outputId, color: color,
+                targetBits: drmBitsPerComponent(scanoutFormat.format))
+            rendererDrmLog.info(
+                "connector \(connectorId): attached \(pixelWidth)x\(pixelHeight) crtc=\(crtcId) "
+                    + "primary_plane=\(planeId) explicit_render_fence=\(drm.supportsInFence) "
+                    + "scanout=\(drmFourccName(scanoutFormat.format)) "
+                    + "link_bpc=\(drm.props.linkBitsPerComponent) "
+                    + (color.hdr != nil
+                        ? "hdr10 sdr_white=\(Int(color.luminance.referenceWhite)) " : "")
+                    + "preserves_srgb=\(core.outputScanoutSpace(outputId)?.isSRGB == true) "
+                    + "color_pipelines=\(drm.colorPipelines?.pipelines.map(\.name) ?? []) "
+                    + "modifiers=\(slots.map { "0x" + String($0.modifier, radix: 16) })"
+                    + (scanoutFormat.copySourceModifiers.isEmpty
+                        ? "" : " copied_from=0x\(String(slots[0].buffer.modifier, radix: 16))")
+                    + passedOver(
+                        scanoutFormat.format, plane: planeFormats,
+                        linkBitsPerComponent: drm.props.linkBitsPerComponent,
+                        hdr: color.hdr != nil, crossesDevices: scanoutAllocation.crossesDevices))
+        }
     }
 
     /// The preferred formats the output passed over for `chosen`, and which
@@ -344,6 +354,21 @@ extension DRMScanoutPresenter {
         adaptiveSync: Bool? = nil,
         color: OutputColorState
     ) throws(OutputAttachFailure) {
+        let prepared = try prepareOutput(
+            proposed,
+            attachment: OutputAttachment(
+                mode: choice,
+                logicalX: logicalX, logicalY: logicalY, logicalWidth: logicalWidth,
+                logicalHeight: logicalHeight,
+                fractionalScale: fractionalScale, adaptiveSync: adaptiveSync, color: color))
+        guard bindings[proposed.id] == nil else { throw .priorFlipPending }
+        prepared.publish()
+    }
+
+    private func prepareOutput(
+        _ proposed: ConnectedOutput, attachment: OutputAttachment,
+        modifier: UInt64? = nil
+    ) throws(OutputAttachFailure) -> PreparedOutput {
         switch backendState {
         case .active, .resuming:
             break
@@ -375,7 +400,7 @@ extension DRMScanoutPresenter {
             throw .staleProposal
         }
         let mode: DrmModeInfo
-        switch choice {
+        switch attachment.mode {
         case .listed(let listed):
             // Among duplicates of one timing the driver's preferred wins.
             guard
@@ -391,15 +416,15 @@ extension DRMScanoutPresenter {
         guard let modeBlobID = mode.createModeBlob(fd: drmDeviceFd) else {
             throw .modeRejected
         }
-        try attachOutput(
+        return try prepareBinding(
             outputId: proposed.id,
-            logicalX: logicalX,
-            logicalY: logicalY,
-            logicalWidth: logicalWidth,
-            logicalHeight: logicalHeight,
+            logicalX: attachment.logicalX,
+            logicalY: attachment.logicalY,
+            logicalWidth: attachment.logicalWidth,
+            logicalHeight: attachment.logicalHeight,
             pixelWidth: UInt32(mode.hdisplay),
             pixelHeight: UInt32(mode.vdisplay),
-            fractionalScale: fractionalScale,
+            fractionalScale: attachment.fractionalScale,
             connectorId: assignment.connectorID.rawValue,
             crtcId: assignment.crtcID.rawValue,
             planeId: assignment.primaryPlaneID.rawValue,
@@ -407,7 +432,127 @@ extension DRMScanoutPresenter {
                 assignment.cursorPlaneID?.rawValue ?? 0,
             modeBlobId: modeBlobID,
             vrrCapable: connector.vrrCapable,
-            adaptiveSync: adaptiveSync, color: color)
+            adaptiveSync: attachment.adaptiveSync, color: attachment.color, modifier: modifier)
+    }
+
+    /// Validate the complete set of physical changes on this device. An
+    /// active CRTC outside the request keeps its kernel state, so the
+    /// driver's shared-resource check includes its bandwidth as well.
+    package func configure(_ changes: OutputDeviceChanges, testing: Bool)
+        -> RendererRetirementResult
+    {
+        func authorized() -> Bool {
+            backendState.admitsPresentation
+                && pendingTopology?.result.snapshot.generation == changes.generation
+                && changes.adjust.allSatisfy {
+                    bindings[$0.output.id] != nil && !staleBindings.contains($0.output.id)
+                }
+        }
+        guard authorized() else { return .failed }
+        let retiring = changes.retiring.sorted().compactMap { bindings[$0] }
+        if !testing && retiring.contains(where: { $0.drm.pageFlipPending }) { return .draining }
+        if !retiring.isEmpty || !changes.replace.isEmpty {
+            var defaults: [UInt64: PreparedOutput] = [:]
+            var modifiers: [UInt64: [UInt64]] = [:]
+            for update in changes.replace {
+                let id = update.output.id
+                do {
+                    let prepared = try prepareOutput(update.output, attachment: update.attachment)
+                    defaults[id] = prepared
+                    let preferred = prepared.binding.slots.reserve()?.buffer.modifier
+                    modifiers[id] = prepared.layouts.filter { $0 != preferred }
+                } catch {
+                    rendererDrmLog.error("output \(id): preparation failed: \(error)")
+                    return .failed
+                }
+            }
+            var selected: [(PreparedOutput, OutputBufferPool<ScanoutSlot>.Reservation)] = []
+            let disabling = retiring.filter { changes.disable.contains($0.outputId) }
+            func addDisables(to builder: inout AtomicRequestBuilder) -> Bool {
+                for binding in disabling {
+                    guard binding.drm.addAtomicState(.disabled, into: &builder) else {
+                        return false
+                    }
+                }
+                return true
+            }
+            let valid = DeviceLayoutSearch.validate(modifiers: modifiers, overlays: []) { layouts in
+                guard var probe = AtomicRequestBuilder(), addDisables(to: &probe) else {
+                    return false
+                }
+                selected.removeAll()
+                for update in changes.replace {
+                    let id = update.output.id
+                    var candidate = defaults[id]
+                    if case .explicit(let modifier) = layouts[id] {
+                        rendererDrmLog.info(
+                            "output \(id): shared state rejected, testing modifier \(modifier)")
+                        candidate = try? prepareOutput(
+                            update.output, attachment: update.attachment, modifier: modifier)
+                    }
+                    guard let candidate, let slot = candidate.binding.slots.reserve(),
+                        candidate.binding.drm.addAtomicState(
+                            .active(
+                                .init(
+                                    framebufferID: slot.buffer.fbId, vrrEnabled: false, cursor: nil)
+                            ), into: &probe)
+                    else { return false }
+                    selected.append((candidate, slot))
+                }
+                return probe.validates(fd: drmDeviceFd, flags: drmModeAtomicAllowModeset)
+            }
+            guard valid else { return .failed }
+            if testing { return .complete }
+            guard authorized(), var builder = AtomicRequestBuilder(), addDisables(to: &builder)
+            else { return .failed }
+            // Only the real modeset initializes the selected buffers. Hold
+            // every reservation through the blocking ioctl and separately
+            // through GPU and PRIME completion, even on kernel rejection.
+            var frames: [CompositeFrame] = []
+            for (prepared, slot) in selected {
+                let binding = prepared.binding
+                guard
+                    let frame = CompositeFrame(
+                        binding: binding, reservation: slot, device: core.gpu.device),
+                    core.clearForModeset(target(for: binding, frame: frame)),
+                    finalize(binding, frame: frame, clientSurfaces: []),
+                    binding.drm.addAtomicState(
+                        .active(
+                            .init(
+                                framebufferID: slot.buffer.fbId,
+                                inFenceFD: frame.sync.syncFd, vrrEnabled: false, cursor: nil)),
+                        into: &builder)
+                else { return .failed }
+                frames.append(frame)
+            }
+            // Blocking commit. No userspace event token crosses this ioctl.
+            guard authorized(),
+                unsafe builder.commit(fd: drmDeviceFd, flags: drmModeAtomicAllowModeset) == 0
+            else { return .failed }
+            for frame in frames { frame.sync.closeSyncFd() }
+            for binding in retiring {
+                precondition(binding.drm.beginRetirement())
+                binding.drm.noteScanoutDisabled()
+                retiredFlipTokens.append(binding.drm.flipToken)
+                removeRetiredBinding(binding)
+            }
+            for (prepared, slot) in selected {
+                prepared.binding.drm.noteBlockingModeset(retaining: slot)
+                prepared.publish()
+            }
+        }
+        if !testing {
+            for update in changes.adjust {
+                let a = update.attachment
+                let applied = reconfigureOutput(
+                    update.output.id,
+                    logicalX: a.logicalX, logicalY: a.logicalY, logicalWidth: a.logicalWidth,
+                    logicalHeight: a.logicalHeight, fractionalScale: a.fractionalScale,
+                    adaptiveSync: a.adaptiveSync, color: a.color)
+                precondition(applied)
+            }
+        }
+        return .complete
     }
 
     /// Move or rescale an attached output, or change its variable-refresh

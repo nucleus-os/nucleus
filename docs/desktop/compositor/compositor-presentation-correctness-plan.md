@@ -1,6 +1,6 @@
 # Compositor presentation correctness
 
-Status: active. Phases 1 through 4 are complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 5 is in progress.
+Status: active. Phases 1 through 5 are complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 6 is in progress.
 Finish on the current frame loop before [system architecture Phase 1](../../architecture/nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph).
 
 ## Invariant
@@ -108,50 +108,20 @@ retains physical cadence and CPU checks.
 
 ## Phase 5 — Validate the state intended for display
 
-Build one proposal per output for each direct or composed frame. Follow
-the pending state test in wlroots `types/scene/wlr_scene.c`. Derive
-the atomic test and commit from the same geometry, framebuffer, color,
-cursor, VRR, writeback and synchronization decisions. Preserve modeset
-permissions. Account explicitly for flags and fence operations specific
-to a real submission. Testing consumes no use or one-shot fence. Keep
-the fast path for unchanged, proven configurations. Measure atomic
-calls and deadline margin before adding probes to ordinary frames.
+[Frame proposals](direct-scanout.md#stage-3--promotion-trydirectscanout)
+carry full state through test, authority check and submission. A
+[configuration request](shell-agnostic-compositor-architecture.md#outputs)
+can wait on a flip. Its staged bindings replace the old ones only
+after the device accepts the entire change.
 
-Recheck authority and generations before submission. Test success
-reserves nothing. On rejection keep the old authorized front, preserve
-damage and retire submitted work. Bound retries, fall back to composition
-for failed promotion and to fixed refresh for persistent VRR rejection.
-Preserve acquire ordering, color and capture semantics through every
-retry. A rejected combination alone cannot identify a faulty cursor
-plane. Rebuild the proposal whenever a fallback changes the image.
-
-### Apply display configurations as transactions
-
-Keep proposed overrides, the in-progress application and the last
-applied configuration separate. The topology owner validates the whole
-request against one inventory generation. A test changes nothing.
-The device owner tests the affected CRTCs together where resources
-interact. Preserve independent frame progress on unrelated outputs.
-Follow the shared bandwidth reasoning in Smithay
-`src/backend/drm/output.rs`. Before sacrificing a requested mode,
-try composing optional overlays on competing outputs, then compatible
-explicit layouts. Preserve the requested color and synchronization
-contract. Reconsider assignments when contention ends.
-
-Keep the [output-management request](../../../swift-wayland/Protocols/protocols/wlr-output-management-unstable-v1.xml)
-pending while flips drain. Revalidate on wake. Publish overrides,
-layout, heads and resulting window moves together on success. Cancel
-a stale proposal. On failure restore the previous working configuration
-and discard tentative overrides, even if some device operations succeeded.
-If a device disappeared, reconcile actual hardware and report the loss.
-Never imply a simultaneous physical commit across devices. Send one
-terminal reply per live request. A failed or cancelled request must
-never take effect on a later hotplug or DRM event.
-
-**Gate.** Pass atomic rejection after a successful test, configuration
-rollback and shared bandwidth contention. Require a
-matching accepted state, a recorded reason for every changed proposal
-and no acknowledgement from a rejected one.
+**Gate evidence.** The real submission path rejected a synthetic
+commit after a successful test without releasing the old front.
+Fixed refresh retries preserved synchronization. Two-head tests
+covered joint bandwidth rejection, rollback, cancellation and one
+wire reply. On vkms, testing preserved the binding, the blocking
+replacement installed a new front and the next frame submitted.
+[Qualification](compositor-hardware-qualification.md#presentation-failure-cases)
+retains physical checks.
 
 ## Phase 6 — Keep the cursor visible without a plane
 

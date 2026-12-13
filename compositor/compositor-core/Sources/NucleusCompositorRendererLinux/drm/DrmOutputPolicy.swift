@@ -37,6 +37,14 @@ struct VrrState: Sendable, Equatable {
     /// Cached last-committed `VRR_ENABLED`; drives whether toggling needs a
     /// modeset on the next commit.
     var enabled: Bool
+    private var fixedFallbacks = 0
+
+    /// Two otherwise identical proposals accepted solely at fixed
+    /// refresh suspend VRR until the preference or binding changes.
+    mutating func noteFixedFallback() {
+        fixedFallbacks += 1
+        if fixedFallbacks >= 2 { policy = .disabled }
+    }
 
     /// `adaptiveSync` is the user's stated preference: nil means none was
     /// stated, so a capable output keeps the default of driving VRR for a
@@ -53,6 +61,7 @@ struct VrrState: Sendable, Equatable {
     /// Adopt a new preference. The committed state follows on the next
     /// frame's commit, which forces a modeset only when it toggles VRR.
     mutating func setAdaptiveSync(_ adaptiveSync: Bool?) {
+        fixedFallbacks = 0
         policy =
             capable && (adaptiveSync ?? true)
             ? .fullscreenClient
@@ -76,6 +85,7 @@ struct VrrState: Sendable, Equatable {
     }
 
     mutating func applyAfterCommit(requestedVrr: Bool) {
+        if requestedVrr { fixedFallbacks = 0 }
         enabled = requestedVrr
     }
 }
