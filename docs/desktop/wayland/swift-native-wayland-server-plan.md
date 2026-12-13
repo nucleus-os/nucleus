@@ -527,7 +527,9 @@ changed rows against the texture's accepted generation. A
 [probe on the compositor queue](../../graphics/native-render-qualification.md#native-frames-on-the-compositor-device)
 transferred complete images and row lists from leased staging and drew
 them in one submission beside Graphite frames. A 4K upload left the main
-actor. Next transfer into a texture Graphite samples and join
+actor. Graphite then [sampled that texture](../../graphics/native-render-qualification.md#a-shared-texture-beside-graphite)
+with the transfer in its own submission ahead of its frame. Deliver
+worker-owned staging to that path and join
 [frame target selection](../../graphics/native-render-qualification.md#observed-target-selection).
 Preserve early release and immutable snapshots. Keep
 [host import](../../graphics/native-render-qualification.md#host-import-and-full-image-decision)

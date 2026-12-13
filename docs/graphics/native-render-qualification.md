@@ -1274,7 +1274,8 @@ loops and 1.6 to 2.2 ms in the rest. Graphite's light loops finished in
 1.8 to 2.2 ms in 20 of 24 and 9.1 to 9.6 ms in four. Measured GPU time
 for identical commands rose with it, from 0.2 to 1.4 ms. Clock samples
 every 250 ms showed the GPU between 0.3 and 2.8 GHz during these runs
-and did not separate fast loops from slow ones. No loop was
+and did not separate fast loops from slow ones. The
+[lease check](#a-shared-texture-beside-graphite) does. No loop was
 slow on the 1024×768 output. Loop order was fixed, so these counts
 confound the path with the state the preceding loop left.
 
@@ -1323,8 +1324,9 @@ timing and input latency. The storage thread stands in for a copier
 process, which [worker-owned staging](#worker-owned-staging) covered.
 
 Local sources, logs, clock samples, analysis scripts and Collider
-inputs are in `.nucleus/wayland-reference/native-1/evidence.tar.gz`
-(SHA-256 `9eb3d21a84e2fcf0dc67b0b8b586ce82a94139a1259ddf6620d5de293125a7ef`).
+inputs for this check and the next are in
+`.nucleus/wayland-reference/native-1/evidence.tar.gz`
+(SHA-256 `a6092bf85a2217825117648c7dd3bb5d5c0dfb98734d6f57bf503b1636cf32ce`).
 
 **Decision.** Swift command encoding adds no measurable cost. Native
 frames present, capture and alternate with Graphite on the production
@@ -1333,13 +1335,97 @@ the main actor and a row list replaces a complete image. Composition of
 one window gains about 0.1 ms of main-actor time. Keep Graphite for
 composition.
 
-**Next comparison.** Transfer natively into a texture Graphite samples.
-Submit the transfer ahead of Graphite's frame on the same queue and
-compare every output pixel for complete images and row lists. Count the
-added submission. Record or hold the GPU performance state in every
-light-load comparison, and alternate the paths. Couple this with the
-[frame clock measurements](#observed-target-selection). Keep Graphite
-in production until the integrated result passes.
+[A shared texture beside Graphite](#a-shared-texture-beside-graphite)
+tests the upload alone and identifies the regime.
+
+#### A shared texture beside Graphite
+
+The same probe transfers into its texture and Graphite draws the
+window from it. The compositor creates the texture, fills its first
+image and wraps it for Graphite in the sampled layout. Each later
+transfer is its own submission ahead of Graphite's frame on the same
+queue and returns the texture to that layout. The layer's content damage
+covers the transferred rows. Graphite keeps the whole frame.
+
+**Pixels.** Under the validation layer, twelve captured frames per run
+matched the texture's expected content within Graphite's one code.
+They covered the texture without a transfer, six row lists and two
+complete images under a still window with only those rows damaged, row
+lists under a moving window, and three alternations with Graphite's own
+SHM upload on the same surface. All twelve leases retired at their page
+flips and no flip preceded its transfer's fence. The layer reported no
+errors and no warnings. Three runs passed on the RTX 4090 and one on
+the RTX 4070 Ti.
+
+**Costs.** Graphite's upload and the shared texture alternate frame by
+frame on the RTX 4090, with a 3840×2160 texture on the 4096×2160
+output. Medians of 150 frames per loop over 27 loops for a complete
+image and 3 for rows, in the fast regime. Both paths damage only the
+64 rows in the last pair and Graphite still uploads the complete image.
+
+| Frame | Path | Main | GPU | Rendered |
+|---|---|---:|---:|---:|
+| Complete image | Graphite upload | 2.16–2.30 ms | 1.71–2.09 ms | 5.32–5.84 ms |
+| Complete image | Shared texture | 0.27–0.36 ms | 1.78–2.14 ms | 3.30–3.73 ms |
+| 64 rows, still window | Graphite upload | 1.97–2.06 ms | 1.87–2.49 ms | 5.32–6.17 ms |
+| 64 rows, still window | Shared texture | 0.19–0.23 ms | 0.52–0.56 ms | 2.09–2.22 ms |
+
+Encoding and submitting the transfer took under 0.03 ms. The complete
+transfer took 1.47 to 1.50 ms of the GPU time and the rows 0.07 to
+0.09 ms. The storage thread's fill took 1.84 to 1.98 ms and 0.06 ms
+before the frame. Drawing the shared texture without a transfer cost what
+Graphite's resident image costs. On the RTX 4070 Ti twelve pairs put a
+complete image at 0.27 to 0.38 ms of main-actor time against 2.2 to
+2.6 ms, with 5.6 ms of GPU time on both, and rendered it in 11.2 ms
+against 13.3 to 13.7 ms.
+
+**Performance regime.** The slow regime is the GPU's idle performance
+state, which [input and GPU performance](#input-and-gpu-performance)
+measured through the shipped path. The probe opened the
+[performance lease](../architecture/nucleus-runtime-architecture.md#gpu-clocks)
+itself and ran light loops with it released, held and released again.
+On an idle RTX 4090, 8 of 48 light loops without the lease rendered in
+6.7 to 10.2 ms and the rest in 1.6 to 2.4 ms. None of 24 did with it
+held, at 1.7 to 2.2 ms. Every sample under the lease showed 900 MHz
+graphics, 5001 MHz memory and 16 GT/s. Without it the clocks ranged
+from 255 to 2805 MHz and the link dropped to 5 GT/s. Complete-image
+pairs stayed fast in all 18 loops across the three states. In one
+earlier run five of eight complete-image loops ran slow: 17.6 to
+17.9 ms through Graphite and 15.6 to 15.9 ms through the shared
+texture. The shared texture led in both regimes.
+
+Other work on the GPU sets the state. While a browser decoded video on
+the same RTX 4090 it held 2535 MHz in all 762 samples, all 42 loops
+were fast and the lease changed nothing. Record the desktop's own GPU
+use with every comparison on a GPU that also drives a display.
+
+The lease cost the RTX 4070 Ti performance. Left alone the driver ran
+this load at 10501 MHz memory. Under the lease the memory clock stayed
+at the 5001 MHz floor. Light Graphite frames took 1.29 to 1.31 ms of
+GPU time in 7 of 8 loops against 0.64 ms in all 8 without it, and a
+64-row transfer with its frame 1.14 to 1.15 ms against 0.63 to
+0.65 ms. On the RTX 4090 light Graphite frames took 0.59 to 0.63 ms
+under the lease against 0.29 to 0.31 ms at the driver's best. The
+lease's lock holds the range from the floor to the maximum; the driver
+then stays at the floor for this load. Reopen the floor when a
+sustained client holds the lease.
+
+About 5.6 ms of every frame on the RTX 4070 Ti, and the larger part of
+the slow regime on the RTX 4090, is the copy to the virtual display
+across the PCIe link. A directly driven display has no such copy. Its
+slow state costs the GPU time alone.
+
+**Decision.** Graphite samples a texture the compositor fills outside
+it. Take client uploads to that path: worker-owned staging, a transfer
+of a complete image or a row list ahead of Graphite's frame, and
+content damage over the transferred rows. It adds one submission to a
+frame that carries an upload. Graphite keeps composition.
+
+**Next comparison.** Give native submissions serials and completion in
+the renderer's ledger and retire leases there. Fill staging from the
+copier process. Repeat with several clients, resizing and capture, and
+on a directly driven display with a sustained client and no input.
+Couple this with the [frame clock measurements](#observed-target-selection).
 
 ## Adoption record
 

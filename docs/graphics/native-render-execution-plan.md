@@ -2,7 +2,8 @@
 
 Status: active. [Worker-owned staging](native-render-qualification.md#worker-owned-staging)
 passed in isolation and a [probe on the compositor device](native-render-qualification.md#native-frames-on-the-compositor-device)
-presented native frames beside Graphite. Both enter Phase 3. Start the full execution plan in [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
+presented native frames beside Graphite. Graphite also [samples a texture](native-render-qualification.md#a-shared-texture-beside-graphite)
+the compositor fills outside it. All three enter Phase 3. Start the full execution plan in [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phase 1 after the [system architecture](../architecture/nucleus-system-architecture-plan.md)
 contracts and desktop isolation. Complete Phases 2 and 3 during render
 Phase 4, Phase 4 during render Phase 6 and Phase 5 during render Phase 8.
@@ -142,13 +143,15 @@ upload source. Measure registration, target selection, latch, readiness
 and actual flip for each path.
 
 The [probe](native-render-qualification.md#native-frames-on-the-compositor-device)
-found the gain in uploads and little in composing one window. Compare
-the upload alone next: transfer natively into a texture Graphite
-samples, submitted ahead of Graphite's frame on the same queue, and
-count the added submission. Give native submissions serials and
-completion in the renderer's ledger before any lease retires outside a
-page flip. Alternate the paths frame by frame and record or hold the
-GPU performance state in every light-load comparison.
+found the gain in uploads and little in composing one window.
+[Graphite samples a texture](native-render-qualification.md#a-shared-texture-beside-graphite)
+the compositor fills in its own submission ahead of Graphite's frame,
+and a 4K upload then leaves the main actor. Take client uploads to that
+path first. Give native submissions serials and completion in the
+renderer's ledger and retire staging leases there. Fill worker-owned
+staging from the copier process and damage only the transferred rows.
+Alternate the paths frame by frame and record the GPU performance state
+and the desktop's own GPU use in every light-load comparison.
 
 First change only the encoder. Then compare rendering straight to an
 acquired target, preserving an accumulator and using regional intermediates.
