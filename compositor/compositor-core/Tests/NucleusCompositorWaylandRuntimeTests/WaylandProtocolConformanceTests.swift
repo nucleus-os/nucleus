@@ -690,6 +690,79 @@ struct WaylandProtocolConformanceTests {
         try run(opcode: .setBufferTransform, value: 99, expectedCode: 1)
     }
 
+    /// SDL attaches nothing and commits before it asks for an xdg_surface.
+    /// Only a buffer, attached or committed, makes a surface unconstructible.
+    @Test func xdgSurfaceIsConstructedAfterABufferlessCommitAndRefusedOverABuffer() throws {
+        let compositorID: UInt32 = 3
+        let wmBaseID: UInt32 = 4
+        let shmID: UInt32 = 5
+        let surfaceID: UInt32 = 6
+        // A client names its new objects in order, so each half numbers its own.
+        func session(
+            _ router: NucleusWaylandRouter
+        ) throws -> (WaylandTestClient, WireBuilder) {
+            graph.compositor().register(in: router)
+            XdgShell(display: router.display).register(in: router)
+            let client = try #require(WaylandTestClient(display: router.display))
+            let globals = client.globals()
+            var request = WireBuilder()
+            try bind(&request, "wl_compositor", compositorID, globals)
+            try bind(&request, "xdg_wm_base", wmBaseID, globals)
+            try bind(&request, "wl_shm", shmID, globals)
+            request.request(
+                object: compositorID, opcode: WlCompositorRequestOpcode.createSurface
+            ) {
+                $0.newId(surfaceID)
+            }
+            return (client, request)
+        }
+        func getXdgSurface(_ request: inout WireBuilder, as id: UInt32) {
+            request.request(object: wmBaseID, opcode: XdgWmBaseRequestOpcode.getXdgSurface) {
+                $0.newId(id)
+                $0.object(surfaceID)
+            }
+        }
+        let xdgSurfaceID: UInt32 = 7
+        let toplevelID: UInt32 = 8
+
+        let bufferless = try #require(NucleusWaylandRouter())
+        var (client, request) = try session(bufferless)
+        request.request(object: surfaceID, opcode: WlSurfaceRequestOpcode.attach) {
+            $0.object(0)
+            $0.int(0)
+            $0.int(0)
+        }
+        request.request(object: surfaceID, opcode: WlSurfaceRequestOpcode.commit) { _ in }
+        getXdgSurface(&request, as: xdgSurfaceID)
+        request.request(object: xdgSurfaceID, opcode: XdgSurfaceRequestOpcode.getToplevel) {
+            $0.newId(toplevelID)
+        }
+        request.request(object: surfaceID, opcode: WlSurfaceRequestOpcode.commit) { _ in }
+        #expect(client.send(request))
+        client.pump()
+        let events = client.drainEvents()
+        #expect(WireError.first(events) == nil)
+        #expect(events.contains { $0.objectId == xdgSurfaceID && $0.opcode == 0 })
+
+        let buffered = try #require(NucleusWaylandRouter())
+        (client, request) = try session(buffered)
+        let bufferID: UInt32 = 8
+        let fd = try appendShmBuffer(
+            &request, shmId: shmID, poolId: 7, bufId: bufferID,
+            width: 16, height: 16, stride: 64, format: 0)
+        request.request(object: surfaceID, opcode: WlSurfaceRequestOpcode.attach) {
+            $0.object(bufferID)
+            $0.int(0)
+            $0.int(0)
+        }
+        getXdgSurface(&request, as: 9)
+        try client.send(request, fds: fd)
+        client.pump()
+        let error = try #require(WireError.first(client.drainEvents()))
+        #expect(error.objectID == wmBaseID)
+        #expect(error.code == 4)
+    }
+
     @Test func xdgToplevelRejectsSelfParent() throws {
         let router = try #require(NucleusWaylandRouter())
         graph.compositor().register(in: router)

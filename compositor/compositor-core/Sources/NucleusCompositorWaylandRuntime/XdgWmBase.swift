@@ -38,7 +38,7 @@ extension XdgWmBaseBinding: XdgWmBaseRequests {
             request.postError(
                 surface.hasRole ? .role : .invalidSurfaceState,
                 message:
-                    "wl_surface already has an XDG construction or committed state")
+                    "wl_surface already has an XDG construction or a buffer")
             return
         }
         guard

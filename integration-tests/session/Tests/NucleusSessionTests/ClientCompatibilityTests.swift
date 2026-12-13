@@ -15,6 +15,23 @@ private enum Application {
     static let fuzzel = find("fuzzel")
     static let grim = find("grim")
     static let swaylock = find("swaylock")
+    /// SDL's own Vulkan test program, which the distribution's
+    /// `libsdl3-tests` installs: the windowing layer most native games use.
+    static let sdlVulkan = ["/usr/libexec/installed-tests/SDL3/testvulkan"]
+        .first { FileManager.default.isExecutableFile(atPath: $0) }
+    /// Flatpak with a freedesktop runtime, which carries Python, installed
+    /// for the user: where its installation is, and the runtime to run.
+    static let flatpak: (executable: String, userDirectory: String, runtime: String)? = {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let directory = "\(home)/.local/share/flatpak"
+        let branches = try? FileManager.default.contentsOfDirectory(
+            atPath: "\(directory)/runtime/org.freedesktop.Platform/x86_64")
+        guard let flatpak = find("flatpak"), let branch = branches?.sorted().last else {
+            return nil
+        }
+        return (flatpak, directory, "org.freedesktop.Platform//\(branch)")
+    }()
+    static let python = find("python3")
     /// A Qt Widgets example the distribution's `qt6-base-examples` installs.
     static let qtWidgets = ["/usr/lib/x86_64-linux-gnu/qt6/examples/widgets/tools"]
         .map { "\($0)/regularexpression/bin/regularexpression" }
@@ -710,15 +727,7 @@ extension SessionTests {
                     $0.title == "vkcube" && $0.focused && !$0.animating
                 }
                 let output = try #require(window.output)
-                let seconds = 2.0
-                let before = try Self.frames(of: output, in: session)
-                try await Task.sleep(for: .seconds(seconds))
-                let after = try Self.frames(of: output, in: session)
-                let presented = after.presentedFrames - before.presentedFrames
-                let refreshes = seconds * 1e9 / Double(after.refreshNanoseconds)
-                #expect(
-                    Double(presented) >= refreshes * 0.9,
-                    "vkcube's output presented \(presented) frames in \(refreshes) refreshes")
+                try await Self.expectPresenting(on: output, in: session, "vkcube")
             }
         }
 
@@ -751,6 +760,218 @@ extension SessionTests {
             for key in Key.word { session.keyboard.strike(key) }
             session.keyboard.strike(Key.enter)
             try await expectText("nucleus\n", in: file)
+        }
+
+        /// An SDL program is a game's window: it presents through a Vulkan
+        /// swapchain at its output's refresh, goes fullscreen at its own
+        /// request, and after it is minimized and brought back it is
+        /// fullscreen and presenting again.
+        @Test(.enabled(if: Application.sdlVulkan != nil))
+        func anSDLProgramGoesFullscreenAndResumesAfterItIsMinimized() async throws {
+            let program = try #require(Application.sdlVulkan)
+            let leftAlt: UInt16 = 56
+            try await TestSession.run { session in
+                _ = try session.launch(
+                    program,
+                    arguments: ["--video", "wayland", "--title", "compat-sdl", "--vsync"])
+                let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                    $0.title == "compat-sdl" && $0.focused && !$0.animating
+                }
+                let output = try #require(try session.outputs().first { $0.id == window.output })
+                try await Self.expectPresenting(on: output.id, in: session, "windowed")
+
+                // SDL's test programs toggle fullscreen on Alt+Enter.
+                session.keyboard.press(leftAlt)
+                session.keyboard.strike(Key.enter)
+                session.keyboard.release(leftAlt)
+                let filling = try await session.awaitWindow(timeoutSeconds: 10) {
+                    $0.id == window.id && $0.fullscreen && !$0.animating
+                }
+                #expect(
+                    filling.frame.x == Double(output.x) && filling.frame.y == Double(output.y)
+                        && filling.frame.width == Double(output.width)
+                        && filling.frame.height == Double(output.height),
+                    "fullscreen, the program's frame is \(filling.frame) on \(output.name)")
+                try await Self.expectPresenting(on: output.id, in: session, "fullscreen")
+
+                try session.perform(.minimizeWindow)
+                _ = try await session.awaitWindow(timeoutSeconds: 10) {
+                    $0.id == window.id && $0.minimized && !$0.animating
+                }
+                _ = try session.client.send(.activateWindow(window.id))
+                let resumed = try await session.awaitWindow(timeoutSeconds: 10) {
+                    $0.id == window.id && !$0.minimized && $0.focused && !$0.animating
+                }
+                #expect(resumed.fullscreen, "brought back, the program is no longer fullscreen")
+                try await Self.expectPresenting(on: output.id, in: session, "resumed")
+            }
+        }
+
+        /// Flatpak gives a sandboxed application its display through a
+        /// security context. Such a client sees the globals an application
+        /// needs and none of the privileged ones, cannot bind one by the name
+        /// an unconfined client learned, and leaves later unconfined clients
+        /// unrestricted.
+        @Test(.enabled(if: Application.flatpak != nil && Application.python != nil))
+        func aFlatpakSandboxSeesNoPrivilegedGlobals() async throws {
+            let flatpak = try #require(Application.flatpak)
+            let python = try #require(Application.python)
+            try await TestSession.run { session in
+                func unconfined() async throws -> Registry {
+                    try await Self.registry(
+                        of: try session.launch(python, arguments: ["-c", Self.registryScript]))
+                }
+                let before = try await unconfined()
+                let privileged = before.globals.filter {
+                    Self.privilegedInterfaces.contains($0.interface)
+                }
+                let capture = try #require(
+                    privileged.first { $0.interface == "zwlr_screencopy_manager_v1" },
+                    "an unconfined client sees \(before.globals.map(\.interface))")
+
+                let sandboxed = try await Self.registry(
+                    of: try session.launch(
+                        flatpak.executable,
+                        arguments: [
+                            "run", "--socket=wayland", "--command=python3", flatpak.runtime,
+                            "-c", Self.registryScript,
+                            "\(capture.name)", capture.interface, "\(capture.version)",
+                        ],
+                        environment: ["FLATPAK_USER_DIR": flatpak.userDirectory]))
+                let seen = Set(sandboxed.globals.map(\.interface))
+                #expect(
+                    seen.isDisjoint(with: Self.privilegedInterfaces),
+                    "the sandbox sees \(seen.intersection(Self.privilegedInterfaces))")
+                #expect(
+                    seen.isSuperset(of: ["wl_compositor", "wl_shm", "wl_seat", "xdg_wm_base"]),
+                    "the sandbox sees only \(seen.sorted())")
+                #expect(
+                    sandboxed.bind?.hasPrefix("error") == true,
+                    "a bind of \(capture.interface) answered \(sandboxed.bind ?? "nothing")")
+
+                let after = try await unconfined()
+                #expect(
+                    Set(after.globals.map(\.interface)) == Set(before.globals.map(\.interface)),
+                    "afterwards an unconfined client sees \(after.globals.map(\.interface))")
+            }
+        }
+
+        /// The globals a confined client must not reach: those that capture
+        /// the screen, read the clipboard unasked, list or manage other
+        /// clients' windows, workspaces and outputs, take over text input,
+        /// stand in for the X server, or confine further clients.
+        private static let privilegedInterfaces: Set<String> = [
+            "ext_data_control_manager_v1", "zwlr_data_control_manager_v1",
+            "zwlr_screencopy_manager_v1", "ext_image_copy_capture_manager_v1",
+            "ext_output_image_capture_source_manager_v1",
+            "ext_foreign_toplevel_image_capture_source_manager_v1",
+            "zwlr_foreign_toplevel_manager_v1", "ext_foreign_toplevel_list_v1",
+            "ext_workspace_manager_v1", "zwlr_gamma_control_manager_v1",
+            "zwlr_output_manager_v1", "zwlr_output_power_manager_v1",
+            "zwp_input_method_manager_v2", "xwayland_shell_v1",
+            "wp_security_context_manager_v1",
+        ]
+
+        /// What a client's registry advertised, and how the display answered
+        /// its attempt to bind one global.
+        private struct Registry {
+            var globals: [(name: UInt32, interface: String, version: UInt32)] = []
+            var bind: String?
+        }
+
+        /// Lists the display's globals, one `global <name> <interface>
+        /// <version>` a line. Given a name, an interface and a version it
+        /// then binds that global and prints `bind error <code>` or `bind
+        /// accepted`. It speaks the wire itself: the runtime carries Python
+        /// and no Wayland client library for it.
+        private static let registryScript = """
+            import os, socket, struct, sys
+            path = os.environ["WAYLAND_DISPLAY"]
+            if not path.startswith("/"):
+                path = os.path.join(os.environ["XDG_RUNTIME_DIR"], path)
+            display = socket.socket(socket.AF_UNIX)
+            display.settimeout(10)
+            display.connect(path)
+            def request(target, opcode, body):
+                display.sendall(struct.pack("<IHH", target, opcode, 8 + len(body)) + body)
+            def events():
+                pending = b""
+                while True:
+                    while len(pending) >= 8:
+                        target, opcode, size = struct.unpack_from("<IHH", pending)
+                        if len(pending) < size:
+                            break
+                        yield target, opcode, pending[8:size]
+                        pending = pending[size:]
+                    data = display.recv(65536)
+                    if not data:
+                        return
+                    pending += data
+            request(1, 1, struct.pack("<I", 2))
+            request(1, 0, struct.pack("<I", 3))
+            for target, opcode, body in events():
+                if target == 2 and opcode == 0:
+                    name, length = struct.unpack_from("<II", body)
+                    interface = body[8:8 + length - 1].decode()
+                    version = struct.unpack_from("<I", body, 8 + (length + 3) // 4 * 4)[0]
+                    print("global", name, interface, version, flush=True)
+                elif target == 3:
+                    break
+            if len(sys.argv) == 4:
+                interface = sys.argv[2].encode() + b"\\0"
+                padded = interface + b"\\0" * (-len(interface) % 4)
+                request(2, 0, struct.pack("<II", int(sys.argv[1]), len(interface)) + padded
+                    + struct.pack("<II", int(sys.argv[3]), 4))
+                request(1, 0, struct.pack("<I", 5))
+                answer = "bind closed"
+                for target, opcode, body in events():
+                    if target == 1 and opcode == 0:
+                        answer = "bind error %d" % struct.unpack_from("<I", body, 4)[0]
+                        break
+                    if target == 5:
+                        answer = "bind accepted"
+                        break
+                print(answer, flush=True)
+            """
+
+        /// The registry `client`, running `registryScript`, printed before it
+        /// exited.
+        private static func registry(of client: TestClient) async throws -> Registry {
+            let deadline = Date().addingTimeInterval(60)
+            while client.isRunning, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            var registry = Registry()
+            for line in client.log.split(separator: "\n") {
+                let words = line.split(separator: " ")
+                if words.count == 4, words[0] == "global", let name = UInt32(words[1]),
+                    let version = UInt32(words[3])
+                {
+                    registry.globals.append((name, String(words[2]), version))
+                } else if words.first == "bind" {
+                    registry.bind = words.dropFirst().joined(separator: " ")
+                }
+            }
+            try #require(
+                !client.isRunning && !registry.globals.isEmpty,
+                "\(client.executable) listed no globals: \(client.log.suffix(1500))")
+            return registry
+        }
+
+        /// Expect `output` to present at nine in ten of its refreshes over
+        /// two seconds, as it does while a client draws every frame.
+        private static func expectPresenting(
+            on output: OutputID, in session: TestSession, _ label: String
+        ) async throws {
+            let seconds = 2.0
+            let before = try frames(of: output, in: session)
+            try await Task.sleep(for: .seconds(seconds))
+            let after = try frames(of: output, in: session)
+            let presented = after.presentedFrames - before.presentedFrames
+            let refreshes = seconds * 1e9 / Double(after.refreshNanoseconds)
+            #expect(
+                Double(presented) >= refreshes * 0.9,
+                "\(label): the output presented \(presented) frames in \(refreshes) refreshes")
         }
 
         /// The frame counts of `output`.

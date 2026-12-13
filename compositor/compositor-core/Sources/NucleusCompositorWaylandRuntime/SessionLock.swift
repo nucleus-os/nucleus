@@ -152,9 +152,9 @@ extension ExtSessionLock: ExtSessionLockV1Requests {
             request.postError(.role, message: "surface already has a role")  // role
             return
         }
-        guard !surface.committed, !surface.hasCurrentBuffer else {
+        guard !surface.hasBufferAttachedOrCommitted else {
             // already_constructed
-            request.postError(.alreadyConstructed, message: "surface already committed a buffer")
+            request.postError(.alreadyConstructed, message: "surface already has a buffer")
             return
         }
         if let output {

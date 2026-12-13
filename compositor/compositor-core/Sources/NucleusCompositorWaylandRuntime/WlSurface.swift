@@ -342,9 +342,14 @@ import WaylandServerDispatch
         roleIdentity = nil
     }
 
+    /// Whether a buffer is attached or committed, which is what a shell role
+    /// refuses to be constructed on. A commit that carried no buffer leaves
+    /// the surface constructible: SDL attaches nothing and commits before it
+    /// asks for an xdg_surface.
+    var hasBufferAttachedOrCommitted: Bool { hasCurrentBuffer || pending.buffer != nil }
+
     func claimXdgConstruction() -> Bool {
-        guard !hasXdgConstructionClaim, roleIdentity == nil,
-            !hasCurrentBuffer, !committed
+        guard !hasXdgConstructionClaim, roleIdentity == nil, !hasBufferAttachedOrCommitted
         else { return false }
         hasXdgConstructionClaim = true
         return true

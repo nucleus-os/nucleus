@@ -610,8 +610,19 @@ back to its frame. A Qt 6.11 Widgets dialog, drawing through shared memory,
 reads the keyboard and copies to a terminal focused afterwards. swaylock
 1.8.6 covers both outputs, keeps what is typed from the window beneath,
 stays through one output being unplugged, and on unlocking the window shows
-and reads the keyboard again. A game's fullscreen and resume and a security
-context remain.
+and reads the keyboard again. SDL 3.4's Vulkan test program, the windowing
+layer most native games use, presents at its output's refresh, fills the
+output at its own request, and after it is minimized and brought back is
+fullscreen and presenting again. A script in Flatpak 1.18's sandbox, given
+the display through a security context, sees the globals an application
+needs and none of the privileged ones, is refused a bind of the screen
+capture global by the name an unconfined client learned, and unconfined
+clients afterwards see what they saw before.
+
+SDL commits a surface with nothing attached before it asks for an
+xdg_surface. A surface is unconstructible only while a buffer is attached or
+committed, so that commit leaves it constructible; refusing it closed every
+SDL program at startup.
 
 Chrome 159 sizes its first window without the bounds xdg-shell 4 tells it:
 1004 by 748 beneath its titlebar on a 1024 by 768 output, 36 points past
