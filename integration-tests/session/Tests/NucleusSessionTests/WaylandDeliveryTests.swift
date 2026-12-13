@@ -154,12 +154,21 @@ private final class DeliveryClient {
         return memory
     }
 
+    /// What even and odd frames paint, as ARGB: two dark greys that differ
+    /// only in blue, by an eighth of its range. Consecutive frames fill a
+    /// display with them at its refresh rate, so they must be nearly the
+    /// same brightness: nothing a session test shows may flash.
+    static let evenColor: UInt32 = 0xff_30_30_50
+    static let oddColor: UInt32 = 0xff_30_30_30
+    /// The blue above which a captured pixel shows an even frame.
+    static let evenBlueThreshold: UInt32 = 0x40
+
     /// Repaint the image and commit it, or only `rows` of it, damaging no
     /// more than was repainted.
     func present(rows: Range<Int>? = nil) throws -> UInt64 {
         let image = try #require(image)
         frameNumber += 1
-        let color: UInt32 = frameNumber.isMultiple(of: 2) ? 0xff_22_cc_22 : 0xff_cc_22_22
+        let color = frameNumber.isMultiple(of: 2) ? Self.evenColor : Self.oddColor
         let painted = rows ?? 0..<height
         let pixels = [UInt32](repeating: color, count: painted.count * width)
         let written = pixels.withUnsafeBytes {
@@ -249,7 +258,7 @@ private final class DeliveryClient {
             let count = unsafe pread(
                 memory.rawValue, &pixel, 4, off_t(row * stride + width / 2 * 4))
             try #require(count == 4)
-            return (pixel >> 8) & 255 > (pixel >> 16) & 255
+            return pixel & 255 > Self.evenBlueThreshold
         }
         if let band, fullOutput {
             // Inside the window, clear of its titlebar, the rows that differ
@@ -439,7 +448,9 @@ extension SessionTests {
                     try pressure?.begin()
                     _ = try client.input(session)
                     _ = try client.present(rows: band)
-                    _ = try client.capture(window.frame, fullOutput: fullOutput)
+                    // Phased commits read no pixels, so they also run where
+                    // a capture of the display is not taken.
+                    if !phases { _ = try client.capture(window.frame, fullOutput: fullOutput) }
                     try pressure?.finish()
                 }
                 let recorder = recordTiming ? TestEventRecorder(session.client) : nil
@@ -548,6 +559,19 @@ extension SessionTests {
                 loaded: false, width: 3840,
                 height: 2160, fullOutput: true, recordTiming: true, band: band, phases: true,
                 keys: keys)
+        }
+    }
+
+    /// The phased commits on the machine's own display, which the compositor
+    /// drives itself, in the display's own mode: alone, and after a key each
+    /// time.
+    @MainActor @Suite(.seatTier)
+    struct WaylandSeatTimingTests {
+        @Test(arguments: [false, true])
+        func commitPhasesOnTheOwnDisplay(keys: Bool) async throws {
+            try await WaylandDeliveryTests.measure(
+                loaded: false, width: 3840, height: 2160, fullOutput: false,
+                recordTiming: true, phases: true, keys: keys)
         }
     }
 }

@@ -177,6 +177,10 @@ implementation and qualification records.
 - Do not launch apps, start interactive sessions, or leave long-running
   foreground processes unless asked. Avoid full cache wipes unless everything
   else is ruled out.
+- Someone sits at the machine's own display. Before running anything that
+  shows on it (the seat lane, `collider run`), read what it draws. Nothing
+  shown there may flash: content that changes every frame changes by
+  little, at nearly the same brightness.
 - When debugging, read the newest logs first, add diagnostics before guessing,
   and make at most one speculative fix without evidence.
 - Work through tasks without stopping to check in; ask only about genuine

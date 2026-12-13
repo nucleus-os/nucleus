@@ -744,7 +744,9 @@ than `tools/session-testing`, fails naming it.
   `--interrupt-desktop`; a confirmation at the terminal makes the run
   attended, which checks needing the user's hands require. Afterwards it
   stops any remaining test session and activates the session that was in
-  front, even when a test died.
+  front, even when a test died. The seat tier shows on a display someone
+  sits at, so nothing a session test paints may flash: content that
+  changes every frame changes by little, at nearly the same brightness.
 - **Tiers.** Each test or suite declares `.kmsTier` or `.seatTier`; one that
   declares neither runs on both. The seat tier measures through frame
   reports only, since a capture at 4K stalls the compositor; checks that read
