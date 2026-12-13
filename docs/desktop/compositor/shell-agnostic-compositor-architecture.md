@@ -83,10 +83,12 @@ change updates it.
 
 A request that claims the user's intent quotes the serial of the input that caused it, and
 the seat's serial ledger checks it against what that client was sent. A grab, move, resize,
-or drag needs the press still held. Setting the selection or asking for an activation token
-needs only that the user acted: a key, button, or touch the client received, pressed or
-released, until its keyboard focus leaves. Applications run a menu's Copy when the button
-comes up and copy asynchronously after a key, so a released press must still authorize them.
+or drag needs the press still held. Asking for an activation token needs only that the user
+acted: a key, button, or touch the client received, pressed or released, until its keyboard
+focus leaves. Setting the selection needs the seat's attention on the client: it holds
+keyboard focus, whatever serial it quotes, or it quotes a button or touch it received. A
+terminal copies for a program it runs long after the last key, and some applications quote
+a serial that names no input, so a focused client's serial is not consulted.
 Applications copy and paste through the core data device's selection; `ext-data-control`
 serves clipboard managers and the shell, and confined clients never see it.
 

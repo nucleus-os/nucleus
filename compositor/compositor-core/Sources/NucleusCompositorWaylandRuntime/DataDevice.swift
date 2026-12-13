@@ -787,12 +787,17 @@ extension WlDataDevice: WlDataDeviceRequests {
         source sourceRes: WaylandBorrowedObject<WlDataSourceServer>?, serial: UInt32
     ) {
         let source = sourceRes?.owner(as: WlDataSource.self)
+        // The seat's attention is on the client: it holds keyboard focus, or
+        // it quotes a button or touch the user gave it. A focused client's
+        // serial is not consulted: applications copy long after the key that
+        // asked for it, and some quote a serial that names no input at all.
         guard
-            seat?.authorize(
-                serial: serial,
-                clientKey: clientKey,
-                kinds: [.pointerButton, .touchDown, .keyboardKey],
-                held: false) == true
+            manager?.delegate?.dataDeviceClientFocused(clientKey) == true
+                || seat?.authorize(
+                    serial: serial,
+                    clientKey: clientKey,
+                    kinds: [.pointerButton, .touchDown],
+                    held: false) == true
         else { return }
         if let source, !source.claimForSelection() {
             request.postError(.usedSource, message: "data source was already used")

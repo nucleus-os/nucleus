@@ -279,4 +279,62 @@ extension WaylandProtocolConformanceTests {
         let selection = try #require(WireMessage.first(events, object: 7, opcode: 5))
         #expect(selection.u32(0) == offer.u32(0))
     }
+
+    /// The client that holds keyboard focus sets the selection whatever
+    /// serial it quotes: a terminal copies for a program it runs long after
+    /// the last key, quoting a serial that names no input. A client without
+    /// focus that quotes no button or touch of its own sets nothing.
+    @Test func theClientWithKeyboardFocusSetsTheSelection() throws {
+        let sink = InMemoryCommitSink()
+        let author = WindowSceneAuthor(commitSinkFactory: { sink })
+        let runtime = try #require(graph.routerRuntime(author: author))
+        runtime.seat.updateCapabilities(pointer: true, keyboard: true, touch: false)
+        /// A serial the seat never gave any client.
+        let unissued: UInt32 = 3_000_000
+
+        /// A client with a surface (6), a source (7) offering `mimeType`,
+        /// and a data device (8).
+        func client(offering mimeType: String) throws -> WaylandTestClient {
+            let client = try #require(WaylandTestClient(display: runtime.router.display))
+            var setup = WireBuilder()
+            let globals = client.globals()
+            try bind(&setup, "wl_seat", 3, globals)
+            try bind(&setup, "wl_compositor", 4, globals)
+            try bind(&setup, "wl_data_device_manager", 5, globals)
+            setup.message(object: 4, opcode: 0) { $0.newId(6) }
+            setup.message(object: 5, opcode: 0) { $0.newId(7) }
+            setup.message(object: 5, opcode: 1) {
+                $0.newId(8)
+                $0.object(3)
+            }
+            setup.message(object: 7, opcode: 0) { $0.string(mimeType) }
+            try #require(client.send(setup))
+            client.pump()
+            return client
+        }
+        func setSelection(_ client: WaylandTestClient) throws {
+            var request = WireBuilder()
+            request.message(object: 8, opcode: 1) {
+                $0.object(7)
+                $0.uint(unissued)
+            }
+            try #require(client.send(request))
+            client.pump()
+        }
+
+        let focused = try client(offering: "text/focused")
+        defer { focused.destroy() }
+        // Looked up while it is the only surface with wire id 6.
+        let focusedSurface = try #require(surface(in: runtime.compositor, withWireObjectID: 6))
+        let background = try client(offering: "text/background")
+        defer { background.destroy() }
+        runtime.seatDriver.setKeyboardFocus(toSurfaceId: focusedSurface.objectId)
+
+        try setSelection(background)
+        #expect(runtime.dataDevice.currentSelection == nil)
+        try setSelection(focused)
+        #expect(runtime.dataDevice.currentSelection?.selectionMimeTypes == ["text/focused"])
+        try setSelection(background)
+        #expect(runtime.dataDevice.currentSelection?.selectionMimeTypes == ["text/focused"])
+    }
 }
