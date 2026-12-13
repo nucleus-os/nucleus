@@ -41,7 +41,7 @@ extension SessionTests {
                 let tiled = try await session.awaitWindow {
                     $0.id == second.id && !$0.animating && $0.frame.x == Double(output.x)
                 }
-                let half = Double(output.width) / output.scale / 2
+                let half = Double(output.width) / 2
                 #expect(
                     abs(tiled.frame.width - half) <= 1,
                     "the chord tiled to \(tiled.frame), not the left half of \(output.width)")

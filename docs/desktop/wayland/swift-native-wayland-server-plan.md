@@ -617,7 +617,10 @@ at its output's refresh. `XwaylandTests` runs the role's terminal as an X
 client beside a Wayland one: 160 KiB copied in either pastes whole in the
 other; with the X server killed, its window leaves, a Wayland terminal
 still reads the keyboard, and the next X terminal starts the server again.
-Resize, fractional scale, drag and drop, output removal and the other rows
+Ghostty and Chrome each open on an output at scale 1.5 at that scale, fill
+the half they are tiled to, and fill their frame on the other output, at its
+scale, once their own is unplugged. Drag and drop, a Qt client, fullscreen
+and resume, layer shell and lock under output churn, and a security context
 remain.
 
 Record client versions, negotiated globals, backing types, pixel correctness,

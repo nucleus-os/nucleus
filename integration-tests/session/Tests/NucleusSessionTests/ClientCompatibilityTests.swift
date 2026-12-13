@@ -142,6 +142,127 @@ extension SessionTests {
             }
         }
 
+        /// Two outputs side by side, the first at a fractional scale.
+        private static let fractionalFirst = """
+            {"config_version": 1,
+             "outputs": [
+                {"name": "@CONNECTOR-1@", "position": {"x": 0, "y": 0}, "scale": 1.5},
+                {"name": "@CONNECTOR-2@"}
+             ]}
+            """
+
+        /// Ghostty follows the desktop: it fills a tiled frame on an output
+        /// at a fractional scale, and the other output once its own is gone.
+        @Test(.enabled(if: Application.ghostty != nil))
+        func ghosttyFollowsATileAFractionalScaleAndItsOutputGoing() async throws {
+            let ghostty = try #require(Application.ghostty)
+            try await TestSession.run(connectors: 2, configuration: Self.fractionalFirst) {
+                session in
+                _ = try session.launch(
+                    ghostty,
+                    arguments: [
+                        "--config-default-files=false", "--gtk-single-instance=false",
+                        "--confirm-close-surface=false", "--title=compat-ghostty",
+                        "--background=#\(Self.hex(Self.body))",
+                        "-e", "sh", "-c", "cat > /dev/null",
+                    ])
+                try await Self.expectFollowsTheDesktop(
+                    titled: "compat-ghostty", shows: Self.body, in: session)
+            }
+        }
+
+        /// Chrome follows the desktop the same way.
+        @Test(.enabled(if: Application.chrome != nil))
+        func chromeFollowsATileAFractionalScaleAndItsOutputGoing() async throws {
+            let chrome = try #require(Application.chrome)
+            try await Self.withScratch { scratch in
+                try await TestSession.run(connectors: 2, configuration: Self.fractionalFirst) {
+                    session in
+                    _ = try session.launch(
+                        chrome,
+                        arguments: [
+                            "--ozone-platform=wayland",
+                            "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
+                            "--no-first-run", "--no-default-browser-check",
+                            "--disable-search-engine-choice-screen", "--password-store=basic",
+                            "--disable-background-networking", "--disable-component-update",
+                            "--app=data:text/html;base64,"
+                                + Data(Self.page.utf8).base64EncodedString(),
+                        ])
+                    try await Self.expectFollowsTheDesktop(
+                        titled: "compat-chrome",
+                        shows: TestColor(red: 0x30, green: 0x30, blue: 0x30), in: session)
+                }
+            }
+        }
+
+        /// Expect the window titled `title`, which draws `body` to its bottom
+        /// corners, to open on the session's fractional output at that
+        /// output's scale, fill the left half it is tiled to, and, once that
+        /// output is unplugged, fill its frame on the other at that one's scale.
+        private static func expectFollowsTheDesktop(
+            titled title: String, shows body: TestColor, in session: TestSession
+        ) async throws {
+            let outputs = try session.outputs().sorted { $0.x < $1.x }
+            let fractional = try #require(outputs.first)
+            let whole = try #require(outputs.last)
+            try #require(fractional.scale == 1.5 && whole.id != fractional.id)
+
+            let opened = try await session.awaitWindow(timeoutSeconds: 60) {
+                $0.title == title && $0.focused && !$0.animating
+                    && $0.preferredScale == fractional.scale
+            }
+            #expect(opened.output == fractional.id)
+
+            try session.perform(.tile(.left))
+            let half = Double(fractional.width) / 2
+            let tiled = try await session.awaitWindow(timeoutSeconds: 10) {
+                $0.id == opened.id && !$0.animating && $0.frame.x == Double(fractional.x)
+                    && abs($0.frame.width - half) <= 1
+            }
+            try await expectFilled(tiled, with: body, in: session)
+
+            guard let connector = session.connectorNames.firstIndex(of: fractional.name) else {
+                throw TestSessionFailure("\(fractional.name) names no connector of the session's")
+            }
+            try await session.unplug(connector: connector)
+            let moved = try await session.awaitWindow(timeoutSeconds: 10) {
+                $0.id == opened.id && $0.output == whole.id && !$0.animating
+                    && $0.preferredScale == whole.scale
+            }
+            try await expectFilled(moved, with: body, in: session)
+        }
+
+        /// Expect `window` to show `body` just inside both bottom corners of
+        /// its frame and at its middle: it drew the size it was given.
+        private static func expectFilled(
+            _ window: ControlWindow, with body: TestColor, in session: TestSession
+        ) async throws {
+            let output = try #require(try session.outputs().first { $0.id == window.output })
+            let frame = window.frame
+            let inset = 16.0
+            let points = [
+                (frame.x + inset, frame.y + frame.height - inset),
+                (frame.x + frame.width - inset, frame.y + frame.height - inset),
+                (frame.x + frame.width / 2, frame.y + frame.height / 2),
+            ].map {
+                (
+                    x: Int((($0.0 - Double(output.x)) * output.scale).rounded()),
+                    y: Int((($0.1 - Double(output.y)) * output.scale).rounded())
+                )
+            }
+            let deadline = Date().addingTimeInterval(10)
+            var shown: [TestColor] = []
+            repeat {
+                let capture = try session.capture(output.id, source: .composited)
+                shown = points.map { capture.color(x: $0.x, y: $0.y) }
+                if shown.allSatisfy({ $0.isNear(body, tolerance: 6) }) { return }
+                try await Task.sleep(for: .milliseconds(50))
+            } while Date() < deadline
+            Issue.record(
+                "\(window.title) shows \(shown) inside \(frame) on \(output.name), not \(body)")
+        }
+
         /// xterm, an X11 client, maps through Xwayland a window that shows its
         /// own color where a native window would open, in the middle of its
         /// output, and its shell reads what the seat's keyboard types.
@@ -162,7 +283,7 @@ extension SessionTests {
                     let window = try await session.awaitWindow { $0.title == "compat-xterm" }
                     let output = try #require(
                         try session.outputs().first { $0.id == window.output })
-                    let middle = Double(output.x) + Double(output.width) / output.scale / 2
+                    let middle = Double(output.x) + Double(output.width) / 2
                     #expect(
                         abs(window.frame.x + window.frame.width / 2 - middle) <= 1,
                         "xterm's window is at \(window.frame), not across its output's middle")
