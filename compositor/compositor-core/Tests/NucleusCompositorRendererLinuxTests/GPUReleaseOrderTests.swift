@@ -89,7 +89,6 @@ import VulkanC
     private static func release(
         in order: [Held], syncFiles: Bool, replacingContext: Bool = false
     ) throws {
-        let order = syncFiles ? order : order.filter { $0 != .renderSync && $0 != .acquire }
         try withExclusiveVulkan {
             weak var instance: VulkanInstanceLifetime?
             weak var device: VulkanDeviceLifetime?
@@ -97,6 +96,9 @@ import VulkanC
             do {
                 var slots = try build(
                     syncFiles: syncFiles, instance: &instance, device: &device, report: &report)
+                // The order names only what this device built: the last of
+                // those, not the last name, is what the device ends with.
+                let order = order.filter { slots[$0.rawValue] != nil }
                 if replacingContext,
                     let core = slots[Held.core.rawValue] as? RenderCore<VulkanRenderGPU>
                 {
