@@ -10,10 +10,11 @@ observation on hardware offering the capability.
 ## Procedure
 
 Run the applicable Collider fixture and GPU suites, then
-`collider test 'session-kms.*'` and the relevant
-`collider test 'session-seat.*'` cases. Use the shipped session and its
-normal control, capture, input and trace interfaces. Coordinate seat use
-before taking the display and arrange a recovery path before unplugging
+`collider test session-kms.linux-x86_64`. Select the relevant physical
+cases with `collider test session-seat.linux-x86_64 --filter <test>`.
+Collider requires the exact lane name to take the display. Use the shipped
+session and its normal control, capture, input and trace interfaces.
+Coordinate seat use before taking the display. Arrange recovery before unplugging
 the last output or suspending. Check which GPU owns the connector and
 which devices are reserved for other workloads before selecting a pair.
 
@@ -323,6 +324,39 @@ capability. An unsupported feature's explicit rejection can pass its
 negative case. Its positive hardware case stays open. Repeat affected rows
 after changes to the renderer, protocol endpoint, shell, driver or package
 cohort. A prior run cannot qualify different binaries.
+
+### Presentation checks on 2026-12-13
+
+At `73b41672` the virtual and physical runs used the same runtime
+and session tests (SHA-256 prefixes `b99cb179827b` and `1674e8d08c0c`).
+The RTX 4090 ran NVIDIA 620.73.04 on Linux 7.3.0-15-generic.
+Each case ran once per selected argument under normal desktop load.
+
+- Virtual KMS run `20261213T221053.074Z-967739483` passed all 59
+  applicable tests. Ten physical tests were excluded. The cases include
+  PRIME, capture, cursor tracking during a drag, output removal under
+  lock, independent output timing and fractional-scale transitions.
+- Physical run `20261213T221202.344Z-1248701116` passed six tests
+  across seven logind sessions on one HDMI display at 3840 × 2160 and
+  120 Hz. Rendering and scanout used the same GPU with explicit render
+  fences, AB30, a ten-bit link and modifier `0x300000000606014`.
+  The window move and resize sequence met its pacing checks. In the VRR
+  case the slow fullscreen client's median interval fell more than
+  1.5 ms from the nearest multiple of the fixed refresh interval.
+- Fullscreen kitty at 1× and 1.75× required composition for color
+  conversion. With the test sRGB profile and 3000 K night light the
+  primary plane converted the image and direct scanout succeeded.
+  These cases leave native application scanout open.
+- On VT switch the atomic disable returned `EACCES`. The presenter
+  retained the scanout owners, stopped presenting while away and
+  reattached on return. Presentation resumed and the focused window
+  received input. The original desktop was active after the run.
+  The test unit reported exit 143 on stop after the compositor logged
+  shutdown and DRM release. No test session remained.
+
+Physical cursor rejection, a locked VT transition, mixed displays,
+hotplug, delayed direct copies and sustained resource counts remain
+open. Repeat the affected cases on hardware that exercises those paths.
 
 ## Cursor and presentation independence
 
