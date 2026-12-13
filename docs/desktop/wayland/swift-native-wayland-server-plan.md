@@ -619,9 +619,10 @@ other; with the X server killed, its window leaves, a Wayland terminal
 still reads the keyboard, and the next X terminal starts the server again.
 Ghostty and Chrome each open on an output at scale 1.5 at that scale, fill
 the half they are tiled to, and fill their frame on the other output, at its
-scale, once their own is unplugged. Drag and drop, a Qt client, fullscreen
-and resume, layer shell and lock under output churn, and a security context
-remain.
+scale, once their own is unplugged. Text dragged out of Chrome's page drops
+into Ghostty's terminal, and the click after it lands on the terminal. A Qt
+client, fullscreen and resume, layer shell and lock under output churn, and
+a security context remain.
 
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active

@@ -136,6 +136,8 @@ extension InputDispatch {
             deliverPointerButton(event, button: button, down: down)
             if !down, seatFocus.buttonCount == 0 {
                 _ = graph.dataDevice.dropActiveDrag()
+                // The grab is over: the pointer belongs to what it rests on.
+                retargetPointer()
             }
             return
         }

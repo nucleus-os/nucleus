@@ -142,6 +142,91 @@ extension SessionTests {
             }
         }
 
+        /// A dark page that is one draggable block carrying the word "dropped".
+        private static let draggablePage = """
+            <title>compat-drag</title>
+            <body style="margin:0;background:#303030">
+            <div draggable="true" style="width:100vw;height:100vh"
+              ondragstart="event.dataTransfer.setData('text/plain','dropped')"></div>
+            """
+
+        /// The pointer moves one logical pixel per device unit.
+        private static let flatPointer = """
+            {"config_version": 1, "input": {"mouse": {"accel_profile": "flat", "accel_speed": 0}}}
+            """
+
+        /// Text dragged out of Chrome's page and dropped on Ghostty's
+        /// terminal reaches the terminal's shell: a drag between two
+        /// toolkits' clients.
+        @Test(.enabled(if: Application.chrome != nil && Application.ghostty != nil))
+        func textDraggedFromChromeDropsIntoGhostty() async throws {
+            let chrome = try #require(Application.chrome)
+            let ghostty = try #require(Application.ghostty)
+            try await Self.withScratch { scratch in
+                let typed = scratch.appendingPathComponent("typed")
+                try await TestSession.run(configuration: Self.flatPointer) { session in
+                    _ = try session.launch(
+                        ghostty,
+                        arguments: [
+                            "--config-default-files=false", "--gtk-single-instance=false",
+                            "--confirm-close-surface=false", "--title=compat-ghostty",
+                            "--background=#\(Self.hex(Self.body))",
+                            "-e", "sh", "-c", "cat > \(typed.path)",
+                        ])
+                    let terminal = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title == "compat-ghostty" && $0.focused && !$0.animating
+                    }
+                    try session.perform(.tile(.right))
+                    _ = try session.launch(
+                        chrome,
+                        arguments: [
+                            "--ozone-platform=wayland",
+                            "--user-data-dir=\(scratch.appendingPathComponent("profile").path)",
+                            "--no-first-run", "--no-default-browser-check",
+                            "--disable-search-engine-choice-screen", "--password-store=basic",
+                            "--disable-background-networking", "--disable-component-update",
+                            "--app=data:text/html;base64,"
+                                + Data(Self.draggablePage.utf8).base64EncodedString(),
+                        ])
+                    let browser = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title == "compat-drag" && $0.focused && !$0.animating
+                    }
+                    try session.perform(.tile(.left))
+                    let source = try await session.awaitWindow(timeoutSeconds: 10) {
+                        $0.id == browser.id && !$0.animating && $0.frame != browser.frame
+                    }
+                    let target = try await session.awaitWindow(timeoutSeconds: 10) {
+                        $0.id == terminal.id && !$0.animating
+                            && $0.frame.x >= source.frame.x + source.frame.width
+                    }
+
+                    let from = (
+                        x: source.frame.x + source.frame.width / 2,
+                        y: source.frame.y + source.frame.height / 2
+                    )
+                    let across = target.frame.x + target.frame.width / 2 - from.x
+                    session.pointer.move(dx: -10_000, dy: -10_000)
+                    session.pointer.move(dx: Int32(from.x.rounded()), dy: Int32(from.y.rounded()))
+                    try await Task.sleep(for: .milliseconds(200))
+                    session.pointer.press(TestSeatInputDevice.Code.buttonLeft)
+                    let steps = 40
+                    for _ in 0..<steps {
+                        session.pointer.move(dx: Int32((across / Double(steps)).rounded()), dy: 0)
+                        try await Task.sleep(for: .milliseconds(16))
+                    }
+                    try await Task.sleep(for: .milliseconds(200))
+                    session.pointer.release(TestSeatInputDevice.Code.buttonLeft)
+
+                    // The shell reads the dropped word once its line ends.
+                    try await Task.sleep(for: .milliseconds(300))
+                    session.pointer.strike(TestSeatInputDevice.Code.buttonLeft)
+                    _ = try await session.awaitWindow { $0.id == terminal.id && $0.focused }
+                    session.keyboard.strike(Key.enter)
+                    try await Self.expectText("dropped\n", in: typed)
+                }
+            }
+        }
+
         /// Two outputs side by side, the first at a fractional scale.
         private static let fractionalFirst = """
             {"config_version": 1,

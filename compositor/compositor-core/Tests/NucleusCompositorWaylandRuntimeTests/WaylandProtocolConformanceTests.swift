@@ -1037,6 +1037,14 @@ struct WaylandProtocolConformanceTests {
             WireMessage.first(
                 dropped, object: sourceID, opcode: 3) != nil)
 
+        // The drop ends the grab, though the receiver has yet to finish:
+        // motion is the pointer's again and a second release drops nothing.
+        #expect(!dataDevice.dragActive)
+        #expect(!dataDevice.dragMotion(surfaceID: 0, x: 0, y: 0, timeMsec: 0))
+        #expect(!dataDevice.dropActiveDrag())
+        router.flushClients()
+        #expect(WireMessage.first(client.drainEvents(), object: deviceID, opcode: 4) == nil)
+
         var finish = WireBuilder()
         finish.message(object: offerID, opcode: 3) { _ in }
         #expect(client.send(finish))

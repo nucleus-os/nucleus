@@ -30,6 +30,9 @@ private final class ActiveWaylandDrag {
     var targetSurfaceID: UInt32 = 0
     var targetDevices: [WeakReference<WlDataDevice>] = []
     var targetOffers: [WeakReference<WlDataOffer>] = []
+    /// The drop was delivered: the receiver reads what it accepted, and the
+    /// source waits to hear it finished. The drag no longer grabs input.
+    var dropped = false
 
     init(
         source: WlDataSource?,
@@ -83,7 +86,10 @@ private final class WeakSelectionObserver {
     private var devices = WeakObjectList<WlDataDevice>()
     private let display: WaylandDisplay
     private var activeDrag: ActiveWaylandDrag?
-    var dragActive: Bool { activeDrag != nil }
+    /// Whether a drag grabs the pointer and touch: from its start until its
+    /// drop or cancellation. A dropped drag whose receiver still reads grabs
+    /// nothing.
+    var dragActive: Bool { activeDrag?.dropped == false }
     /// The current clipboard selection source (held weakly — owned by its resource).
     /// Abstracted so an ext-data-control source can become the wl clipboard too.
     private weak var selection: (any SelectionSource)?
@@ -207,7 +213,7 @@ private final class WeakSelectionObserver {
         y: Double,
         timeMsec: UInt32
     ) -> Bool {
-        guard let drag = activeDrag else { return false }
+        guard let drag = activeDrag, !drag.dropped else { return false }
         let surface =
             surfaceID == 0
             ? nil
@@ -240,7 +246,7 @@ private final class WeakSelectionObserver {
     /// released.
     @discardableResult
     func dropActiveDrag() -> Bool {
-        guard let drag = activeDrag else { return false }
+        guard let drag = activeDrag, !drag.dropped else { return false }
         let offers = drag.targetOffers.compactMap(\.value)
         let accepted = offers.contains { $0.canDrop }
         guard drag.targetSurfaceID != 0,
@@ -263,13 +269,16 @@ private final class WeakSelectionObserver {
         }
         if offers.allSatisfy({ $0.version < 3 }) {
             activeDrag = nil
+        } else {
+            drag.dropped = true
         }
         return true
     }
 
     func cancelActiveDrag(notifySource: Bool) {
         guard let drag = activeDrag else { return }
-        leaveCurrentTarget(drag)
+        // A receiver that was sent the drop is never sent a leave after it.
+        if !drag.dropped { leaveCurrentTarget(drag) }
         if notifySource {
             drag.source?.sendDndCancelled()
             if let source = drag.source {

@@ -92,6 +92,11 @@ a serial that names no input, so a focused client's serial is not consulted.
 Applications copy and paste through the core data device's selection; `ext-data-control`
 serves clipboard managers and the shell, and confined clients never see it.
 
+A drag grabs the pointer from its start to its drop or cancellation, and no longer. The
+drop ends the grab while the receiver still reads what it accepted: the pointer belongs at
+once to what it rests on, so the next click lands there, and the source waits apart for
+the receiver to finish.
+
 The desktop has one clipboard, which X clients share. While a Wayland client's source is the
 selection, the window manager owns the X `CLIPBOARD` selection and converts it for an X
 requestor from what the source writes. While an X client owns it, a source of the window
