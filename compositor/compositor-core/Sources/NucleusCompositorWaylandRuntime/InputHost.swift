@@ -103,7 +103,11 @@ final class InputHost {
     }
 
     /// Pump the seat FD until the initial enable arrives (libseat activates async).
+    /// A backend that enables the seat as it dispatches, with nothing more to
+    /// read, is seen without waiting: a wait on its descriptor would last the
+    /// whole timeout.
     func waitForActivation() {
+        guard seat.dispatch(timeoutMs: 0) >= 0 else { return }
         var spins = 0
         while !active && spins < 1000 {
             if seat.dispatch(timeoutMs: 1000) < 0 { break }
