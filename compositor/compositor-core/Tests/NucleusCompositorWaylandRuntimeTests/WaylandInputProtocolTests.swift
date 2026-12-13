@@ -208,4 +208,75 @@ extension WaylandProtocolConformanceTests {
         idle.noteUserInput(atMs: 3500)
         #expect(notifications(1) == [9, 10])
     }
+
+    /// What one client copied is offered to the client that takes keyboard
+    /// focus next, whether or not that client holds a `wl_keyboard`.
+    @Test func aClientGainingKeyboardFocusIsOfferedTheSelection() throws {
+        let sink = InMemoryCommitSink()
+        let author = WindowSceneAuthor(commitSinkFactory: { sink })
+        let runtime = try #require(graph.routerRuntime(author: author))
+        let seat = runtime.seat
+        seat.updateCapabilities(pointer: true, keyboard: true, touch: false)
+
+        // The copying client: a pointer for the press that authorizes the
+        // copy, a surface, a source offering text, and a data device.
+        let copier = try #require(WaylandTestClient(display: runtime.router.display))
+        defer { copier.destroy() }
+        var copierSetup = WireBuilder()
+        let copierGlobals = copier.globals()
+        try bind(&copierSetup, "wl_seat", 3, copierGlobals)
+        try bind(&copierSetup, "wl_compositor", 4, copierGlobals)
+        try bind(&copierSetup, "wl_data_device_manager", 5, copierGlobals)
+        copierSetup.message(object: 3, opcode: 0) { $0.newId(6) }
+        copierSetup.message(object: 4, opcode: 0) { $0.newId(7) }
+        copierSetup.message(object: 5, opcode: 0) { $0.newId(8) }
+        copierSetup.message(object: 5, opcode: 1) {
+            $0.newId(9)
+            $0.object(3)
+        }
+        copierSetup.message(object: 8, opcode: 0) { $0.string("text/plain") }
+        try #require(copier.send(copierSetup))
+        copier.pump()
+        let copied = try #require(surface(in: runtime.compositor, withWireObjectID: 7))
+        let copierKey = try #require(copied.protocolResource?.clientID)
+        _ = seat.pointerEnter(copied, surfaceX: 1, surfaceY: 1)
+        let press = seat.pointerButton(
+            clientKey: copierKey, surface: copied, timeMsec: 100, button: 0x110, state: 1)
+        var copy = WireBuilder()
+        copy.message(object: 9, opcode: 1) {
+            $0.object(8)
+            $0.uint(press)
+        }
+        try #require(copier.send(copy))
+        copier.pump()
+
+        // The pasting client holds only a surface and a data device.
+        let paster = try #require(WaylandTestClient(display: runtime.router.display))
+        defer { paster.destroy() }
+        var pasterSetup = WireBuilder()
+        let pasterGlobals = paster.globals()
+        try bind(&pasterSetup, "wl_seat", 3, pasterGlobals)
+        try bind(&pasterSetup, "wl_compositor", 4, pasterGlobals)
+        try bind(&pasterSetup, "wl_data_device_manager", 5, pasterGlobals)
+        // Its surface is the only one with wire id 6: the copier's 6 is a
+        // pointer.
+        pasterSetup.message(object: 4, opcode: 0) { $0.newId(6) }
+        pasterSetup.message(object: 5, opcode: 1) {
+            $0.newId(7)
+            $0.object(3)
+        }
+        try #require(paster.send(pasterSetup))
+        paster.pump()
+        #expect(!paster.drainEvents().contains { $0.objectId == 7 })
+
+        let focused = try #require(surface(in: runtime.compositor, withWireObjectID: 6))
+        seat.keyboardEnter(focused)
+        runtime.router.flushClients()
+        let events = paster.drainEvents()
+        let offer = try #require(WireMessage.first(events, object: 7, opcode: 0))
+        let mime = try #require(WireMessage.first(events, object: offer.u32(0), opcode: 0))
+        #expect(mime.string(0) == "text/plain")
+        let selection = try #require(WireMessage.first(events, object: 7, opcode: 5))
+        #expect(selection.u32(0) == offer.u32(0))
+    }
 }

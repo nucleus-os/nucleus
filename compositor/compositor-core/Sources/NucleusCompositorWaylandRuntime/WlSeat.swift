@@ -619,9 +619,11 @@ import WaylandServerDispatch
     func keyboardEnter(_ surface: WlSurface) {
         textInputSeat?.keyboardEnter(surface)
         keyboardFocusSurface = surface
-        guard let (key, _) = client(of: surface),
-            let resources = keyboards[key], !resources.isEmpty
-        else { return }
+        guard let (key, _) = client(of: surface) else { return }
+        // The client learns the selection before its keyboard enters, so
+        // what was copied elsewhere is there to paste.
+        dataDeviceManager?.deliverSelection(toClient: key)
+        guard let resources = keyboards[key], !resources.isEmpty else { return }
         sendKeyboardEnter(surface, to: resources)
         // An inhibitor on the surface gaining focus goes active (after enter).
         setInhibitorActive(clientKey: key, surfaceId: surface.objectId, true)
