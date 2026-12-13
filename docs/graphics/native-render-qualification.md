@@ -872,9 +872,8 @@ the assigned mapping inaccessible and no writable shared mappings. All
 varied, so compare paths within this run. A separate 1/2/4/6-client sweep
 passed 384 readbacks. With six clients the median direct worker interval
 reached 8.55 and 8.80 ms respectively. Keep contention and source
-turnover in scope. The fixture uses client affinity. The
-[actual scheduler](../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
-takes the last idle worker and can migrate a client.
+turnover in scope. The fixture pins clients to copiers. The
+[scheduler comparison](#idle-worker-selection) allows migration.
 
 **One submission.** On both GPUs with validation enabled, transfer to
 optimal BGRA8, transition to shader read, fetch every texel in a compute
@@ -894,22 +893,67 @@ The fence covers readback too. It cannot locate the GPU operation in
 flight. No wait or extra submission separated upload and shader use.
 This offscreen test omits composition, Graphite interoperation and flips.
 
-**Next comparison.** Exercise the real worker scheduler, keeping its
-four-worker bound and per-client serialization. Compare last-idle selection
-with preferring an idle copier that already holds the destination. Count
-migrations, mapping changes, queue delay, CPU and snapshot age through
-resize, eviction, cancellation and stalled readers. Verify retirement
-before another copier can enable a migrated mapping. Then compare a
-resident and changing textured window with identical draws and capture
-on the device owner's queue. Couple this with the
+Local probe sources, results and Collider inputs are in
+`.nucleus/wayland-reference/worker-stage-2/evidence.tar.gz`
+(SHA-256 `93861dae23eb5c9a6f3940c9ffb4f663ba4fbd25a10bca47c62c0a1f5f09fedb`).
+
+#### Idle worker selection
+
+Use the [real scheduler](../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+with four readers and one unsealed 3840 × 2160 pool per client. Retain
+each current image until its successor arrives. Submit each client in
+turn or queue the whole group, rotating the first client each round.
+Time admission through actor delivery, including the harness polling
+interval of 25 µs. Discard four of 24 rounds. Compare last-idle assignment
+with preferring the last client of an idle worker. Keep the order of
+eligible jobs fixed.
+
+Median ms per snapshot on the RTX 4090 workstation follow. The first
+pair uses the production memfd destination. The second uses protected
+exported Vulkan storage. Both stop before GPU submission or Graphite
+staging. Compare assignments within each pair. These separate runs
+cannot rank the two upload paths.
+
+| Clients | memfd last idle | memfd preferred | Vulkan last idle | Vulkan preferred |
+| --- | ---: | ---: | ---: | ---: |
+| One | 1.39 | 1.46 | 1.60 | 2.14 |
+| Two alternating | 7.21 | 2.10 | 7.85 | 2.48 |
+| Four alternating | 7.99 | 2.07 | 8.23 | 2.38 |
+| Two concurrent | 6.67 | 3.45 | 7.29 | 3.98 |
+| Four concurrent | 9.60 | 7.03 | 9.92 | 7.54 |
+| Six concurrent | 11.68 | 11.57 | 11.42 | 11.90 |
+
+Last-idle assignment sent all alternating jobs to one copier, replacing
+its single source and displacing destinations. In four-client batches
+56 of 80 memfd and 61 of 80 Vulkan deliveries changed the destination's
+reader. The preference reduced both counts to zero. Median time to begin
+the fill stayed below 0.02 ms for those batches. Repeating with a height
+change, held prior images and cancellation reduced both migration counts
+to zero across 77 measured deliveries per path. No six-client latency
+gain is established. The hint records the client, not actual mapping
+residency. Keep the worker bound and allow immediate spill.
+
+In a separate validation run, queue six clients, vary the height between
+1080 and 2160, retain older images and cancel three of 144 jobs. Overwrite
+the client generation marker after delivery. Hold each snapshot through
+its own fence, poll completion and compare every output pixel after
+transfer and shader fetch in one submission. All 141 delivered XRGB
+images matched. Up to six leases awaited checking. All storage, slot
+and operation charges returned to zero. The actor checked readbacks
+inline, so exclude this run from latency comparisons.
+
+Local sources, logs and Collider inputs are in
+`.nucleus/wayland-reference/scheduler-1/evidence.tar.gz`
+(SHA-256 `ec3b1280bf2b36f72517db6731bc8da86c96e6042d2d24683460d80008c528ce`).
+
+**Next comparison.** Trace mapping retirement on migration and eviction,
+including stalled readers. Count remaps, CPU and snapshot age at saturation.
+Compare resident and changing textured windows with identical draws and
+capture on the device owner's queue. Couple this with the
 [frame clock measurements](#scheduling-in-the-unpinned-session).
 Keep Graphite in production until the integrated result passes. Carry
 the experiment into [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity)
 for ordered draws, external synchronization and recorder exchange.
-
-Local probe sources, results and Collider inputs are in
-`.nucleus/wayland-reference/worker-stage-2/evidence.tar.gz`
-(SHA-256 `93861dae23eb5c9a6f3940c9ffb4f663ba4fbd25a10bca47c62c0a1f5f09fedb`).
 
 ## Adoption record
 

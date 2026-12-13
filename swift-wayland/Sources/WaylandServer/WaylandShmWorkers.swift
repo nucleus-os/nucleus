@@ -7,8 +7,13 @@ import WaylandSocketC
 /// stack only after consuming the completion. Stop adds one wakeup so
 /// that even a job which has yet to start runs before the thread exits.
 private final class ShmThread: Sendable {
-    private let slot = Lock<(@Sendable (ShmReader) -> Void)?>(nil)
+    typealias Outcome = Result<[UInt8], ShmFailure>
+    typealias Work = @Sendable (ShmReader) -> Outcome
+    typealias Post = @Sendable (Outcome) -> Void
+
+    private let slot = Lock<(work: Work, post: Post)?>(nil)
     private let wake = DispatchSemaphore(value: 0)
+    @MainActor weak var lastClient: WaylandAccounts?
 
     static func start() -> ShmThread? {
         let worker = ShmThread()
@@ -31,10 +36,10 @@ private final class ShmThread: Sendable {
         return worker
     }
 
-    func submit(_ work: @escaping @Sendable (ShmReader) -> Void) {
+    func submit(_ work: @escaping Work, post: @escaping Post) {
         slot.withLock { current in
             precondition(current == nil)
-            current = work
+            current = (work, post)
         }
         wake.signal()
     }
@@ -43,15 +48,18 @@ private final class ShmThread: Sendable {
 
     private func run() {
         let reader = ShmReader()
-        while true {
-            wake.wait()
-            let work = slot.withLock { current in
-                defer { current = nil }
-                return current
-            }
-            guard let work else { return }
-            work(reader)
+        while let (post, result) = performNext(reader) {
+            post(result)
         }
+    }
+
+    // Release the worker's copy of the transfer closure before publishing
+    // completion. Once signalled, the actor may immediately retire the pool
+    // and count its file descriptor and snapshot storage as available.
+    private func performNext(_ reader: ShmReader) -> (Post, Outcome)? {
+        wake.wait()
+        guard let job = slot.withLock({ $0.take() }) else { return nil }
+        return (job.post, job.work(reader))
     }
 }
 
@@ -141,7 +149,7 @@ final class ShmWorkers: WaylandScheduler.Source {
         let client: ObjectIdentifier
         let ticket: Ticket
         let reservation: Reservation
-        let work: @Sendable (ShmReader) -> Result<[UInt8], ShmFailure>
+        let work: ShmThread.Work
         let finish: @MainActor (Result<Image, ShmFailure>) -> Void
     }
 
@@ -214,6 +222,20 @@ final class ShmWorkers: WaylandScheduler.Source {
         job.reservation.retire()
     }
 
+    /// Each copier caches one source and two alternating destinations.
+    /// Prefer a warm copier, then an unclaimed one. Only idle workers
+    /// participate so a cache preference never delays an eligible job.
+    private func takeWorker(for pool: ShmPool?) -> ShmThread {
+        guard let client = pool?.accounts else { return idle.removeLast() }
+        let index =
+            idle.lastIndex { $0.lastClient === client }
+            ?? idle.lastIndex { $0.lastClient?.disconnected != false }
+            ?? idle.index(before: idle.endIndex)
+        let worker = idle.remove(at: index)
+        worker.lastClient = client
+        return worker
+    }
+
     /// One active job per connection preserves read/write order on a
     /// shared pool. Skip blocked clients while retaining global FIFO order.
     private func pump() {
@@ -221,12 +243,11 @@ final class ShmWorkers: WaylandScheduler.Source {
             let index = pending.firstIndex(where: { active[$0.client] == nil })
         {
             let job = pending.remove(at: index)
-            let worker = idle.removeLast()
+            let worker = takeWorker(for: job.reservation.pool)
             active[job.client] = (job, worker)
             mailbox.reservations[job.client] = job.reservation
-            worker.submit {
-                [mailbox, client = job.client, work = job.work] reader in
-                mailbox.post(Completion(client: client, result: work(reader)))
+            worker.submit(job.work) { [mailbox, client = job.client] result in
+                mailbox.post(Completion(client: client, result: result))
             }
         }
     }

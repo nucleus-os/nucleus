@@ -4,6 +4,80 @@ import Testing
 @testable import WaylandServer
 
 extension WaylandResourceOwnershipTests {
+    @Test func deliveryReleasesTheWorkersReferenceToThePoolFile() throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(scheduler.shmWorkers())
+        let accounts = WaylandAccounts()
+        weak var retained: ShmFile?
+        var done = false
+        let deadline = ContinuousClock.now + .seconds(5)
+        for _ in 0..<100 {
+            done = false
+            do {
+                let fd = unsafe memfd_create("pool-lifetime", UInt32(MFD_CLOEXEC))
+                try #require(fd >= 0)
+                let pool = try ShmPool(
+                    accounts: accounts, descriptor: WaylandOwnedFileDescriptor(fd), size: 4)
+                try #require(ftruncate(fd, 4) == 0)
+                retained = pool.file
+                let ticket = pool.validate(on: workers) { result in
+                    if case .failure = result { Issue.record("pool validation failed") }
+                    done = true
+                }
+                try #require(ticket != nil)
+            }
+            while !done && ContinuousClock.now < deadline { try scheduler.dispatch() }
+            try #require(done)
+            try #require(retained == nil)
+        }
+    }
+
+    @Test func alternatingClientsReuseIdleReadersWithoutWaitingForABusyReader() throws {
+        let scheduler = try #require(WaylandScheduler())
+        let workers = try #require(scheduler.shmWorkers())
+        let display = WaylandAccounts()
+        func makePool() throws -> ShmPool {
+            let fd = unsafe memfd_create("reader-reuse", UInt32(MFD_CLOEXEC))
+            try #require(fd >= 0)
+            return try ShmPool(
+                accounts: WaylandAccounts(parent: display),
+                descriptor: WaylandOwnedFileDescriptor(fd), size: 4)
+        }
+        func reader(for pool: ShmPool) throws -> [UInt8] {
+            var identity: [UInt8]?
+            let ticket = workers.submit(
+                accounts: pool.accounts, bytes: 0, pool: pool,
+                work: { reader in
+                    .success(Array(String(UInt(bitPattern: ObjectIdentifier(reader))).utf8))
+                },
+                finish: { identity = try? $0.get().pixels })
+            try #require(ticket != nil)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while identity == nil && ContinuousClock.now < deadline { try scheduler.dispatch() }
+            return try #require(identity)
+        }
+        let first = try makePool()
+        let second = try makePool()
+        let a = try reader(for: first)
+        let b = try reader(for: second)
+        #expect(a != b)
+        #expect(try reader(for: first) == a)
+        #expect(try reader(for: second) == b)
+
+        // Occupy the most recently returned thread with independent work.
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        let blocker = workers.submit(
+            accounts: WaylandAccounts(parent: display), bytes: 0,
+            work: { _ in
+                _ = gate.wait(timeout: .now() + 5)
+                return .success([])
+            }, finish: { _ in })
+        try #require(blocker != nil)
+        #expect(try reader(for: second) != b)
+        #expect(try reader(for: first) == a)
+    }
+
     @Test func truncatedMappingFailsOneTransferAndReaderRecovers() throws {
         let fd = unsafe memfd_create("snapshot-shrink", UInt32(MFD_CLOEXEC))
         try #require(fd >= 0)

@@ -517,11 +517,12 @@ presentations compare staging and post-submission readiness against
 resident images. Keep delivery under pressure and the full-image tails
 open until the paired runs pass.
 
-Continue [worker-filled Vulkan staging](../../graphics/native-render-qualification.md#protected-reuse-and-native-sampling)
-with the isolated reader fixed and Graphite as the control. Protected
-reuse recovered the four-client loss. Transfer and shader fetch passed
-in one offscreen submission. Next test real worker assignment, slot
-migration and cancellation, then measure the dependent draw and
+Continue [worker-filled Vulkan staging](../../graphics/native-render-qualification.md#idle-worker-selection)
+with the isolated reader fixed and Graphite as the control. Preferring
+an idle reader from the same connection eliminated migrations in the
+four-client comparison. All 141 offscreen images matched under six-client
+contention, resize and cancellation. Check mapping retirement and
+CPU at saturation, then measure the dependent draw and
 [frame target selection](../../graphics/native-render-qualification.md#scheduling-in-the-unpinned-session)
 together. Preserve early release and immutable snapshots. Keep
 [host import](../../graphics/native-render-qualification.md#host-import-and-full-image-decision)

@@ -43,6 +43,15 @@ token identifies each mapping within that copier. Retire it on migration
 or final release. Keep at most one source and two destinations mapped per
 copier. Remap a growing source before touching the new extent.
 
+The [scheduler](../../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+selects the first eligible job before choosing a worker. Serialize pool
+access per connection. Prefer an idle worker that last served the same
+connection, then an unclaimed one, then the most recently idle worker.
+The preference is weak and never reserves a thread or guarantees a mapping
+hit. Release the worker's transfer closure before posting the result.
+Once the actor drains that completion it can retire the pool and reuse
+its descriptor and storage credits immediately.
+
 Check the file before dispatch and its extent again after copying. A
 shrink within the last page can return zeros without a fault. A missing
 page raises SIGBUS in the copier alone. On a failed handoff, lost reply
