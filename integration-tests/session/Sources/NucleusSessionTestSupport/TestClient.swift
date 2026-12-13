@@ -1,5 +1,6 @@
 import Foundation
 import Glibc
+import NucleusLinuxSessionC
 internal import NucleusControlProtocol
 
 /// An application a test launched through its session, such as kitty. The
@@ -28,6 +29,27 @@ package final class TestClient {
     /// What the client wrote to its standard output and error.
     package var log: String {
         (try? String(contentsOf: logFile, encoding: .utf8)) ?? ""
+    }
+
+    /// Send `signal` to the client's main process. The harness signals only
+    /// through a pidfd whose process it verified, after opening it, runs in
+    /// the client's unit, so a stale process ID never reaches another process.
+    package func signal(_ signal: Int32) throws {
+        let descriptor = nucleus_session_pidfd_open(processID)
+        guard descriptor >= 0 else {
+            throw TestSessionFailure("opening \(executable)'s pidfd failed: errno \(errno)")
+        }
+        defer { _ = close(descriptor) }
+        let membership =
+            (try? String(contentsOfFile: "/proc/\(processID)/cgroup", encoding: .utf8)) ?? ""
+        guard membership.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("/\(unit)")
+        else {
+            throw TestSessionFailure(
+                "process \(processID) is not \(unit)'s: its cgroup is \(membership)")
+        }
+        guard nucleus_session_pidfd_send_signal(descriptor, signal) == 0 else {
+            throw TestSessionFailure("signalling \(executable) failed: errno \(errno)")
+        }
     }
 
     /// A report of the client for a failing test: whether it runs and its log.

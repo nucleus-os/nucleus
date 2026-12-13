@@ -14,6 +14,11 @@ private enum Application {
     static let vkcube = find("vkcube")
     static let fuzzel = find("fuzzel")
     static let grim = find("grim")
+    static let swaylock = find("swaylock")
+    /// A Qt Widgets example the distribution's `qt6-base-examples` installs.
+    static let qtWidgets = ["/usr/lib/x86_64-linux-gnu/qt6/examples/widgets/tools"]
+        .map { "\($0)/regularexpression/bin/regularexpression" }
+        .first { FileManager.default.isExecutableFile(atPath: $0) }
 
     /// `name` where a package or a user's own build installs it. A snap is
     /// left out: snapd refuses to start one outside the user's own session,
@@ -80,24 +85,89 @@ extension SessionTests {
                     for key in Key.word { session.keyboard.strike(key) }
                     _ = try await session.awaitWindow { $0.title == "nucleus" }
 
+                    try await Self.expectCopiedWordPastes(into: pasted, in: session)
+                }
+            }
+        }
+
+        /// A Qt application maps a dialog that draws through shared memory,
+        /// reads typed text from the seat's keyboard, and what it copies
+        /// pastes into a terminal focused afterwards.
+        @Test(.enabled(if: Application.qtWidgets != nil))
+        func aQtApplicationReadsTheKeyboardAndCopiesToAnotherApplication() async throws {
+            let qt = try #require(Application.qtWidgets)
+            try await Self.withScratch { scratch in
+                let pasted = scratch.appendingPathComponent("pasted")
+                try await TestSession.run { session in
+                    _ = try session.launch(qt, arguments: ["-platform", "wayland"])
+                    _ = try await session.awaitWindow(timeoutSeconds: 60) {
+                        $0.title.hasPrefix("QRegularExpression") && $0.focused && !$0.animating
+                    }
+                    // The dialog opens with its pattern field focused and
+                    // filled: the typed word replaces what it holds.
                     session.keyboard.press(Key.leftControl)
                     session.keyboard.strike(Key.a)
-                    session.keyboard.strike(Key.c)
                     session.keyboard.release(Key.leftControl)
+                    for key in Key.word { session.keyboard.strike(key) }
+                    try await Self.expectCopiedWordPastes(into: pasted, in: session)
+                }
+            }
+        }
 
+        /// swaylock covers every output and holds the keyboard while it
+        /// locks, through an output leaving, and the window beneath shows and
+        /// reads the keyboard again once it unlocks.
+        @Test(.enabled(if: Application.swaylock != nil))
+        func swaylockHoldsTheSessionThroughAnOutputGoing() async throws {
+            let swaylock = try #require(Application.swaylock)
+            let curtain = TestColor(red: 0x30, green: 0x30, blue: 0x50)
+            try await Self.withScratch { scratch in
+                let typed = scratch.appendingPathComponent("typed")
+                try await TestSession.run(connectors: 2) { session in
                     _ = try Kitty.launch(
-                        in: session, title: "compat-paste",
-                        command: ["sh", "-c", "cat > \(pasted.path)"])
-                    _ = try await session.awaitWindow {
-                        $0.title == "compat-paste" && $0.focused && !$0.animating
+                        in: session, title: "compat-locked",
+                        command: ["sh", "-c", "cat > \(typed.path)"],
+                        options: ["background=#\(Self.hex(Self.body))"])
+                    let window = try await session.awaitWindow {
+                        $0.title == "compat-locked" && $0.focused && !$0.animating
                     }
-                    session.keyboard.press(Key.leftControl)
-                    session.keyboard.press(Key.leftShift)
-                    session.keyboard.strike(Key.v)
-                    session.keyboard.release(Key.leftShift)
-                    session.keyboard.release(Key.leftControl)
+                    // A first window opens at the middle of its output.
+                    let home = try #require(window.output)
+                    try await Self.expectMiddle(of: home, shows: Self.body, in: session)
+
+                    let locker = try session.launch(
+                        swaylock,
+                        arguments: [
+                            "--config", "/dev/null", "--color", Self.hex(curtain),
+                            "--no-unlock-indicator",
+                        ])
+                    for output in try session.outputs() {
+                        try await Self.expectMiddle(of: output.id, shows: curtain, in: session)
+                    }
+                    // Nothing typed at the lock reaches the window beneath.
+                    for key in Key.word { session.keyboard.strike(key) }
+
+                    let outputs = try session.outputs()
+                    let leaving = try #require(outputs.first { $0.id != home })
+                    guard let connector = session.connectorNames.firstIndex(of: leaving.name)
+                    else {
+                        throw TestSessionFailure(
+                            "\(leaving.name) names no connector of the session's")
+                    }
+                    try await session.unplug(connector: connector)
+                    let deadline = Date().addingTimeInterval(10)
+                    while try session.outputs().count > 1, Date() < deadline {
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    #expect(locker.isRunning, "swaylock left with an output: \(locker.log)")
+                    try await Self.expectMiddle(of: home, shows: curtain, in: session)
+
+                    // swaylock unlocks and leaves at this signal.
+                    try locker.signal(SIGUSR1)
+                    try await Self.expectMiddle(of: home, shows: Self.body, in: session)
+                    for key in Key.word { session.keyboard.strike(key) }
                     session.keyboard.strike(Key.enter)
-                    try await Self.expectText("nucleus\n", in: pasted)
+                    try await Self.expectText("nucleus\n", in: typed)
                 }
             }
         }
@@ -654,6 +724,47 @@ extension SessionTests {
         ) throws -> ControlOutputFrames {
             let all = try session.frames()
             return try #require(all.first { $0.output == output })
+        }
+
+        /// The focused application selects all it holds, the typed word, and
+        /// copies it; expect a terminal launched afterwards, writing what it
+        /// reads to `file`, to paste that word.
+        private static func expectCopiedWordPastes(
+            into file: URL, in session: TestSession
+        ) async throws {
+            session.keyboard.press(Key.leftControl)
+            session.keyboard.strike(Key.a)
+            session.keyboard.strike(Key.c)
+            session.keyboard.release(Key.leftControl)
+
+            _ = try Kitty.launch(
+                in: session, title: "compat-paste",
+                command: ["sh", "-c", "cat > \(file.path)"])
+            _ = try await session.awaitWindow {
+                $0.title == "compat-paste" && $0.focused && !$0.animating
+            }
+            session.keyboard.press(Key.leftControl)
+            session.keyboard.press(Key.leftShift)
+            session.keyboard.strike(Key.v)
+            session.keyboard.release(Key.leftShift)
+            session.keyboard.release(Key.leftControl)
+            session.keyboard.strike(Key.enter)
+            try await expectText("nucleus\n", in: file)
+        }
+
+        /// Expect `output` to show `color` at its middle within ten seconds.
+        private static func expectMiddle(
+            of output: OutputID, shows color: TestColor, in session: TestSession
+        ) async throws {
+            let deadline = Date().addingTimeInterval(10)
+            var shown = TestColor(red: 0, green: 0, blue: 0)
+            repeat {
+                let capture = try session.capture(output, source: .composited)
+                shown = capture.color(x: capture.width / 2, y: capture.height / 2)
+                if shown.isNear(color, tolerance: 6) { return }
+                try await Task.sleep(for: .milliseconds(50))
+            } while Date() < deadline
+            Issue.record("output \(output) shows \(shown) at its middle, not \(color)")
         }
 
         /// Expect `file` to hold `text` within ten seconds.

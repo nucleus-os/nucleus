@@ -625,8 +625,12 @@ fuzzel 1.12, a launcher on a layer surface, takes the keyboard from the
 focused terminal, prints the entry typed into it and gives the keyboard
 back; grim 1.5 captures an output at its size, showing what it shows.
 Chrome goes fullscreen at its own request, filling its output, and comes
-back to its frame. A Qt client, a game's fullscreen and resume, a lock
-client under output churn, and a security context remain.
+back to its frame. A Qt 6.11 Widgets dialog, drawing through shared memory,
+reads the keyboard and copies to a terminal focused afterwards. swaylock
+1.8.6 covers both outputs, keeps what is typed from the window beneath,
+stays through one output being unplugged, and on unlocking the window shows
+and reads the keyboard again. A game's fullscreen and resume and a security
+context remain.
 
 Chrome 159 sizes its first window without the bounds xdg-shell 4 tells it:
 1004 by 748 beneath its titlebar on a 1024 by 768 output, 36 points past
