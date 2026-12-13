@@ -53,7 +53,12 @@ final class XwaylandHost {
     /// was one of our listen sockets (the loop then stops polling it).
     func handleDisplayReadable(_ fd: Int32) -> Bool {
         guard let d = display, d.isFirstClient(fd) else { return false }
-        guard !processActive else { return true }
+        spawnServer(on: d)
+        return true
+    }
+
+    private func spawnServer(on d: XwaylandDisplay) {
+        guard !processActive else { return }
         let p = XwaylandProcess(
             display: graph.router.display,
             executablePath: executablePath,
@@ -63,7 +68,24 @@ final class XwaylandHost {
             process = p
             processActive = true
         }
-        return true
+    }
+
+    /// The X server is gone, or of no use: release its window manager, whose
+    /// windows leave the desktop, and its process. One that `ran` starts
+    /// again for the next X client. One that never became ready is not tried
+    /// again, since the client that woke it still waits and would wake it
+    /// without end.
+    private func serverEnded(ran: Bool) {
+        xwm = nil
+        process = nil
+        guard ran, let display else { return }
+        processActive = false
+        display.startListening()
+        // A client that connected as the server was leaving woke nobody.
+        if display.hasWaitingClient {
+            display.stopListening()
+            spawnServer(on: display)
+        }
     }
 
     /// The readiness pipe fd, polled until Xwayland reports its display number.
@@ -77,22 +99,40 @@ final class XwaylandHost {
     /// Xwayland is ready: take the WM fd and bring the XWM up.
     func handleReadyReadable() {
         guard let p = process else { return }
-        let wmFd = p.takeWmFdOnReady()
-        guard wmFd >= 0 else { return }
-        guard let x = XwaylandXWM(wmFd: wmFd, graph: graph) else {
-            NucleusLogger(subsystem: "xwayland").warning(
-                "the X server is ready but its window manager could not connect")
+        let log = NucleusLogger(subsystem: "xwayland")
+        switch p.pollStartup() {
+        case .pending:
             return
+        case .failed:
+            log.warning("the X server exited before it was ready: no X11 support")
+            serverEnded(ran: false)
+        case .ready(let wmFd):
+            guard let x = XwaylandXWM(wmFd: wmFd, graph: graph) else {
+                log.warning(
+                    "the X server is ready but its window manager could not connect:"
+                        + " no X11 support")
+                serverEnded(ran: false)
+                return
+            }
+            xwm = x
+            x.refreshDesktopState()
         }
-        xwm = x
-        x.refreshDesktopState()
     }
 
     /// The XCB connection fd, polled once the XWM is live.
     func xwmFd() -> Int32? { xwm?.pollFd }
 
-    /// Pump XCB events. Returns false on a fatal connection error (drop the token).
-    func dispatch() -> Bool { xwm?.dispatchReadable() ?? false }
+    /// Pump XCB events. False once the X server's connection ended: the
+    /// server exited, and what served it is released.
+    func dispatch() -> Bool {
+        // No reference outlives the call: releasing the window manager
+        // below is what disconnects it, before the process is released.
+        guard xwm != nil else { return false }
+        if xwm?.dispatchReadable() == true { return true }
+        NucleusLogger(subsystem: "xwayland").info("the X server exited")
+        serverEnded(ran: true)
+        return false
+    }
 
     /// The Wayland client the X server connected as, while it runs.
     var clientID: WaylandClientID? { process?.clientID }

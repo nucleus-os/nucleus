@@ -615,8 +615,10 @@ read the keyboard; xterm does the same through Xwayland, opening where a
 native window would; vkcube presents through its driver's Vulkan swapchain
 at its output's refresh. `XwaylandTests` runs the role's terminal as an X
 client beside a Wayland one: 160 KiB copied in either pastes whole in the
-other. Resize, fractional scale, drag and drop, output removal, Xwayland
-exit and restart, and the other rows remain.
+other; with the X server killed, its window leaves, a Wayland terminal
+still reads the keyboard, and the next X terminal starts the server again.
+Resize, fractional scale, drag and drop, output removal and the other rows
+remain.
 
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active

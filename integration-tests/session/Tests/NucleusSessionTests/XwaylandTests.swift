@@ -68,6 +68,55 @@ extension SessionTests {
             }
         }
 
+        /// When the X server is killed its windows go, a Wayland client
+        /// carries on, and the next X client starts the server again.
+        @Test func theXServerStartsAgainAfterItExits() async throws {
+            let scratch = FileManager.default.temporaryDirectory
+                .appendingPathComponent("nucleus-xwayland-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            let typed = scratch.appendingPathComponent("typed")
+            let asX = ["linux_display_server=x11"]
+            try await TestSession.run { session in
+                _ = try Kitty.launch(in: session, title: "x-first", options: asX)
+                _ = try await session.awaitWindow(timeoutSeconds: 30) {
+                    $0.title == "x-first" && $0.focused && !$0.animating
+                }
+
+                // The X server is killed under a window.
+                try session.signal("Xwayland", SIGKILL)
+                try await Self.expectNoXServer(in: session)
+                let deadline = Date().addingTimeInterval(10)
+                while try session.windows().contains(where: { $0.title == "x-first" }),
+                    Date() < deadline
+                {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                #expect(try !session.windows().contains { $0.title == "x-first" })
+
+                // A Wayland client carries on: it maps and reads the keyboard.
+                _ = try Kitty.launch(
+                    in: session, title: "wayland-beside",
+                    command: ["sh", "-c", "read go && touch \(typed.path); sleep 600"])
+                try await Self.strikeEnter(in: "wayland-beside", session)
+                try await Self.expectFile(typed)
+
+                _ = try Kitty.launch(in: session, title: "x-second", options: asX)
+                _ = try await session.awaitWindow(timeoutSeconds: 30) {
+                    $0.title == "x-second" && $0.focused && !$0.animating
+                }
+            }
+        }
+
+        /// Expect the session's X server to have exited.
+        private static func expectNoXServer(in session: TestSession) async throws {
+            let deadline = Date().addingTimeInterval(20)
+            while session.processID(of: "Xwayland") != nil, Date() < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(session.processID(of: "Xwayland") == nil, "the X server still runs")
+        }
+
         /// About 110 KiB of numbered lines carrying `mark`: more than the
         /// 64 KiB one piece of a transfer holds, and different wherever a
         /// piece could be lost, repeated or reordered.

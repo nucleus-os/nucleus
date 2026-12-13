@@ -259,18 +259,28 @@ final class XwaylandProcess {
         return remainsOpen
     }
 
-    /// Drain the readiness pipe and surrender the WM fd to the XWM (ownership
-    /// transferred). Returns -1 if not ready.
-    func takeWmFdOnReady() -> Int32 {
-        guard displayPipeRd >= 0 else { return -1 }
+    /// How far the X server's start has got.
+    enum Startup {
+        /// It has not yet said it is ready.
+        case pending
+        /// It exited, or wrote something else, before it was ready.
+        case failed
+        /// It serves its display. The window manager's descriptor is the
+        /// caller's from here.
+        case ready(windowManagerFD: Int32)
+    }
+
+    /// Read what the X server wrote to its readiness pipe.
+    func pollStartup() -> Startup {
+        guard displayPipeRd >= 0 else { return .pending }
         let result = readiness.read(from: displayPipeRd)
-        guard result != .pending else { return -1 }
+        guard result != .pending else { return .pending }
         close(displayPipeRd)
         displayPipeRd = -1
-        guard result == .ready else { return -1 }
+        guard result == .ready else { return .failed }
         let fd = wmFd
         wmFd = -1
-        return fd
+        return .ready(windowManagerFD: fd)
     }
 
     /// The Wayland client Xwayland connected as, while it runs.

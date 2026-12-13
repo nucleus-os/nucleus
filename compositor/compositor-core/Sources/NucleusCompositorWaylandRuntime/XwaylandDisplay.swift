@@ -60,6 +60,16 @@ private let maxDisplay: UInt8 = 32
     }
 
     func startListening() { listening = true }
+
+    /// Whether a client's connection waits on either socket for a server to
+    /// accept it.
+    var hasWaitingClient: Bool {
+        var sockets = [
+            pollfd(fd: abstractFd, events: Int16(POLLIN), revents: 0),
+            pollfd(fd: fsFd, events: Int16(POLLIN), revents: 0),
+        ]
+        return unsafe poll(&sockets, nfds_t(sockets.count), 0) > 0
+    }
     func stopListening() { listening = false }
 
     /// True if `fd` is one of our listen sockets and we were still listening (the

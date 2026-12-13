@@ -216,6 +216,10 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   unless its user chose a position. Its title is its UTF-8 name, or its ICCCM name while
   it has no UTF-8 one. A buffer in a format without alpha, which is what the X server
   attaches, covers what is behind it whatever its unused bits hold.
+- **The X server is a client that can leave.** It starts for the first X client and runs
+  until the session ends. If it exits, its windows leave the desktop, a selection it owned
+  is cleared, every Wayland client carries on, and the next X client starts it again. One
+  that exits before it is ready is not started again in that session.
 - **One minimize verb.** The traffic light, the window menu, a client's `set_minimized`,
   and a taskbar all call `RouterWindowDriver.minimize`. It takes the window out of input at
   once, hands keyboard focus to the frontmost application window that can take it, and
