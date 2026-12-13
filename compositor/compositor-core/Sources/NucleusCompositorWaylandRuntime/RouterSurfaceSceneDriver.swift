@@ -169,6 +169,8 @@ final class RouterSurfaceSceneDriver {
                 importFailed(surface)
                 return
             }
+            // Rows change in place only in the texture the surface kept.
+            let changedRows = newId == surface.renderIosurfaceId ? upload.rows : nil
             surface.renderIosurfaceId = newId
             surface.didUploadContent(
                 generation: commit.bufferGeneration, image: snapshot.generation, receipt: receipt)
@@ -184,7 +186,7 @@ final class RouterSurfaceSceneDriver {
                 surfaceId: surfaceId,
                 width: UInt32(metadata.width),
                 height: UInt32(metadata.height))
-            publishContent(surface, commit: commit)
+            publishContent(surface, commit: commit, changedRows: changedRows)
             return
         }
 
@@ -446,7 +448,29 @@ final class RouterSurfaceSceneDriver {
     /// a window/root surface publishes to its own backing layer. The author resolves
     /// the backing layer from its scene map and no-ops until the scene exists — so
     /// this is safe to call on every commit.
-    private func publishContent(_ surface: WlSurface, commit: SurfaceCommit) {
+    /// The part of a surface's layer that `rows` of its buffer cover, with
+    /// the neighbouring pixel that filtering blends them into. Nil, for all
+    /// of it, when every row changed or the surface shows its buffer other
+    /// than whole and upright.
+    private static func contentDamage(rows: [Range<Int>]?, commit: SurfaceCommit) -> GeometryRect? {
+        let logical = commit.logicalContentSize
+        let height = Double(commit.bufferPixelSize.height)
+        guard let rows, let first = rows.map(\.lowerBound).min(),
+            let last = rows.map(\.upperBound).max(), height > 0, logical.height > 0,
+            !surfaceRemapsBuffer(
+                pixels: commit.bufferPixelSize, bufferScale: commit.bufferScale,
+                bufferTransform: commit.bufferTransform,
+                viewportSource: commit.aux.viewportSource)
+        else { return nil }
+        let perRow = logical.height / height
+        let top = (Double(first) * perRow).rounded(.down) - 1
+        let bottom = (Double(last) * perRow).rounded(.up) + 1
+        return GeometryRect(x: 0, y: top, width: logical.width, height: bottom - top)
+    }
+
+    private func publishContent(
+        _ surface: WlSurface, commit: SurfaceCommit, changedRows: [Range<Int>]? = nil
+    ) {
         defer { publishAlpha(surface) }
         let bufferWidth = commit.bufferPixelSize.width
         let bufferHeight = commit.bufferPixelSize.height
@@ -498,7 +522,8 @@ final class RouterSurfaceSceneDriver {
         feeder?.surfaceContent(
             surfaceID: surface.objectId,
             iosurfaceID: surface.renderIosurfaceId,
-            sample: contentSample(for: surface))
+            sample: contentSample(for: surface),
+            damage: Self.contentDamage(rows: changedRows, commit: commit))
     }
 
     private func publishAlpha(_ surface: WlSurface) {

@@ -195,36 +195,6 @@ import VulkanC
             try requireTrue(
                 vocabularySubmitted,
                 "Graphite draw-vocabulary submission did not complete")
-
-            // Upload and draw share one recorder and become one insertion for
-            // each generation.
-            let texture = unsafe recorder.makeUploadTextureBGRA(2, 2, false)
-            let textureIsValid = unsafe texture.isValid()
-            #expect(textureIsValid, "upload-texture-created")
-            var uploadPixels = srcPixels
-            for generation in 1...2 {
-                if generation == 2 { uploadPixels[0] = 32 }
-                let updated = unsafe texture.updateBGRA(uploadPixels.span, 8)
-                #expect(updated, "upload-texture-updated-\(generation)")
-                let target = unsafe recorder.makeOffscreenSurface(8, 8, .standard)
-                let image = unsafe texture.image()
-                let targetIsValid = unsafe target.isValid()
-                let imageIsValid = unsafe image.isValid()
-                #expect(
-                    targetIsValid && imageIsValid,
-                    "upload-generation-valid-\(generation)")
-                var uploadDst = nucleus.skia.RectF()
-                uploadDst.width = 8
-                uploadDst.height = 8
-                unsafe target.getCanvas().drawImage(image, uploadDst, 1)
-                let submission = unsafe recorder.snapRecording()
-                let generationSubmitted = unsafe submitGraphiteAndWait(
-                    context: context, recording: submission,
-                    serial: UInt64(generation + 2))
-                #expect(
-                    generationSubmitted,
-                    "upload-generation-submit-\(generation)")
-            }
         }
     }
 

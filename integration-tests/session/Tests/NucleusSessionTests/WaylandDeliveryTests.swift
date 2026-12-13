@@ -21,6 +21,10 @@ private final class DeliveryClient {
     private var image: OwnedTestFD?
     private var capture: OwnedTestFD?
     private var frameNumber = 0
+    /// The frame that last repainted the whole image, and the rows the
+    /// newest frame repainted when it repainted fewer.
+    private var wholeFrameNumber = 0
+    private var band: Range<Int>?
     private(set) var lastPresentation: UInt64 = 0
     private let width: Int
     private let height: Int
@@ -150,15 +154,21 @@ private final class DeliveryClient {
         return memory
     }
 
-    func present() throws -> UInt64 {
+    /// Repaint the image and commit it, or only `rows` of it, damaging no
+    /// more than was repainted.
+    func present(rows: Range<Int>? = nil) throws -> UInt64 {
         let image = try #require(image)
         frameNumber += 1
         let color: UInt32 = frameNumber.isMultiple(of: 2) ? 0xff_22_cc_22 : 0xff_cc_22_22
-        let pixels = [UInt32](repeating: color, count: bytes / 4)
+        let painted = rows ?? 0..<height
+        let pixels = [UInt32](repeating: color, count: painted.count * width)
         let written = pixels.withUnsafeBytes {
-            unsafe pwrite(image.rawValue, $0.baseAddress, $0.count, 0)
+            unsafe pwrite(
+                image.rawValue, $0.baseAddress, $0.count, off_t(painted.lowerBound * stride))
         }
-        try #require(written == bytes)
+        try #require(written == painted.count * stride)
+        if rows == nil { wholeFrameNumber = frameNumber }
+        band = rows
         var commit = WireBuilder()
         commit.message(object: 10, opcode: 1) {
             $0.object(15)
@@ -167,9 +177,9 @@ private final class DeliveryClient {
         }
         commit.message(object: 10, opcode: 2) {
             $0.int(0)
-            $0.int(0)
+            $0.int(Int32(painted.lowerBound))
             $0.int(Int32(width))
-            $0.int(Int32(height))
+            $0.int(Int32(painted.count))
         }
         commit.message(object: 6, opcode: 1) {
             $0.object(10)
@@ -233,13 +243,35 @@ private final class DeliveryClient {
         _ = try event(17, 2)
         let elapsed = monotonicNS() - start
         let memory = try #require(capture)
-        var pixel: UInt32 = 0
-        let count = unsafe pread(
-            memory.rawValue, &pixel, 4, off_t(height / 2 * stride + width / 2 * 4))
-        try #require(count == 4)
-        let red = (pixel >> 16) & 255
-        let green = (pixel >> 8) & 255
-        try #require(frameNumber.isMultiple(of: 2) ? green > red : red > green, "pixel \(pixel)")
+        /// Whether the captured pixel in `row` holds the color an even frame paints.
+        func even(row: Int) throws -> Bool {
+            var pixel: UInt32 = 0
+            let count = unsafe pread(
+                memory.rawValue, &pixel, 4, off_t(row * stride + width / 2 * 4))
+            try #require(count == 4)
+            return (pixel >> 8) & 255 > (pixel >> 16) & 255
+        }
+        if let band, fullOutput {
+            // Inside the window, clear of its titlebar, the rows that differ
+            // from the last whole image are the band the newest frame
+            // painted, in one run, and none when it painted the same color.
+            let rows =
+                max(0, Int(frame.y + 48))..<min(height, Int(frame.y + frame.height - 48))
+            let whole = wholeFrameNumber.isMultiple(of: 2)
+            let changed = try rows.filter { try even(row: $0) != whole }
+            if frameNumber.isMultiple(of: 2) == whole {
+                try #require(changed.isEmpty, "stale from row \(changed.first ?? 0)")
+            } else {
+                let first = try #require(changed.first)
+                let last = try #require(changed.last)
+                try #require(last - first + 1 == changed.count, "rows \(first)...\(last) in pieces")
+                try #require(
+                    (band.count / 2...band.count + 2).contains(changed.count),
+                    "\(changed.count) rows changed for a band of \(band.count)")
+            }
+        } else {
+            try #require(try even(row: height / 2) == frameNumber.isMultiple(of: 2))
+        }
         var release = WireBuilder()
         release.message(object: 17, opcode: 1) { _ in }
         release.message(object: 1, opcode: 0) { $0.newId(20) }
@@ -362,9 +394,16 @@ extension SessionTests {
                 loaded: false, width: width, height: width == 800 ? 600 : 2160, fullOutput: true)
         }
 
+        /// A client that repaints 64 rows of a 3840×2160 image and damages
+        /// only those shows them, and nothing else changes.
+        @Test func changedRows() async throws {
+            try await Self.measure(
+                loaded: false, width: 3840, height: 2160, fullOutput: true, band: 1000..<1064)
+        }
+
         fileprivate static func measure(
             loaded: Bool, width: Int, height: Int, fullOutput: Bool,
-            recordTiming: Bool = false
+            recordTiming: Bool = false, band: Range<Int>? = nil
         )
             async throws
         {
@@ -385,11 +424,13 @@ extension SessionTests {
                 try await session.awaitQuiet(output)
                 let pressure = loaded ? try DeliveryPressure(session) : nil
                 let label =
-                    fullOutput ? "full-\(width)x\(height)" : (loaded ? "pressure" : "delivery")
+                    band != nil
+                    ? "rows-\(width)x\(height)"
+                    : fullOutput ? "full-\(width)x\(height)" : (loaded ? "pressure" : "delivery")
                 for _ in 0..<3 {
                     try pressure?.begin()
                     _ = try client.input(session)
-                    _ = try client.present()
+                    _ = try client.present(rows: band)
                     _ = try client.capture(window.frame, fullOutput: fullOutput)
                     try pressure?.finish()
                 }
@@ -405,7 +446,7 @@ extension SessionTests {
                         for _ in 0..<perSide {
                             try pressure?.begin()
                             let key = try client.input(session)
-                            let present = try client.present()
+                            let present = try client.present(rows: band)
                             let capture = try client.capture(window.frame, fullOutput: fullOutput)
                             try pressure?.finish()
                             samples.append([key, present, capture])
@@ -473,6 +514,12 @@ extension SessionTests {
             try await WaylandDeliveryTests.measure(
                 loaded: false, width: 3840,
                 height: 2160, fullOutput: true, recordTiming: true)
+        }
+
+        @Test func changedRowsComposition() async throws {
+            try await WaylandDeliveryTests.measure(
+                loaded: false, width: 3840,
+                height: 2160, fullOutput: true, recordTiming: true, band: 1000..<1064)
         }
     }
 }

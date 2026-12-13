@@ -229,7 +229,6 @@ class Surface;
 class Canvas;
 class RasterImage;
 class Image;
-class UploadTexture;
 class ColorSpace;
 
 /// The color space an image's values are interpreted in: Skia converts an
@@ -355,26 +354,6 @@ public:
 
 private:
     friend struct GraphiteInternalAccess;
-    std::shared_ptr<Impl> impl_;
-};
-
-/// A Graphite-owned, sampleable BGRA8 backend texture whose pixels can be
-/// replaced through a dedicated recorder. Copyable facade values share the
-/// texture; its backend allocation is deleted when the last value/image drops.
-class UploadTexture {
-public:
-    struct Impl;
-    explicit UploadTexture(std::shared_ptr<Impl> impl) noexcept;
-    bool isValid() const noexcept;
-    int32_t width() const noexcept;
-    int32_t height() const noexcept;
-    bool isOpaque() const noexcept;
-    /// Graphite consumes the visible bytes of each row before returning.
-    bool updateBGRA(
-        std::span<const uint8_t> pixels [[clang::noescape]], size_t rowBytes) const noexcept;
-    Image image() const noexcept;
-
-private:
     std::shared_ptr<Impl> impl_;
 };
 
@@ -781,8 +760,6 @@ public:
     /// recorder. The upload is ordered before later draws in the same recording.
     /// Returned invalid when `image` is invalid or the texture cannot be made.
     Image makeTextureImage(const RasterImage &image) const noexcept;
-    /// The sampled image ignores X for opaque BGRX and preserves premultiplied BGRA otherwise.
-    UploadTexture makeUploadTextureBGRA(int32_t width, int32_t height, bool opaque) const noexcept;
 #if defined(__APPLE__)
     /// Wrap a borrowed Metal texture as a sampleable `Image`. Invalid on an
     /// unusable descriptor.

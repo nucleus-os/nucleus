@@ -565,8 +565,16 @@ package enum TransactionApplier: Sendable {
             to: &node)
 
         if let sample = pu.contentSample {
+            // Damage inside the content stands only where the layer shows the
+            // same sample at the layer's own size: a sample that changed, or
+            // content stretched across other bounds, moves every pixel.
+            let bounds = node.model.properties.bounds
+            let inPlace =
+                pu.contentDamage != nil && sample == node.presentation.contentSample
+                && abs(sample.logicalSize.w - bounds.w) <= 0.5
+                && abs(sample.logicalSize.h - bounds.h) <= 0.5
             node.presentation.contentSample = sample
-            node.damage.markContent(nil)
+            if !inPlace { node.damage.markContent(nil) }
         } else if case .none = pu.content {
             node.presentation.contentSample = ContentSample()
         }

@@ -627,13 +627,15 @@ final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {
     func surfaceContent(
         surfaceID: UInt32,
         iosurfaceID: UInt32,
-        sample: ContentSample? = nil
+        sample: ContentSample? = nil,
+        damage: GeometryRect? = nil
     ) {
         guard iosurfaceID != 0 else { return }
         authoring("publish content", surfaceID: UInt64(surfaceID)) {
             try author.setContent(
                 surfaceID: UInt64(surfaceID),
                 content: .external(IOSurfaceContent(handle: UInt64(iosurfaceID))),
+                contentDamage: damage,
                 contentSample: sample)
         }
         windowContentChanged(surfaceID: UInt64(surfaceID))

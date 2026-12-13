@@ -710,23 +710,6 @@ struct ColorSpace::Impl {
     sk_sp<SkColorSpace> space;
 };
 
-struct UploadTexture::Impl {
-    bool opaque = false;
-    std::shared_ptr<GraphiteContext::Impl> context;
-    std::shared_ptr<Recorder::Impl> recorder;
-    skgpu::graphite::BackendTexture texture;
-    sk_sp<SkImage> image;
-    int32_t width = 0;
-    int32_t height = 0;
-
-    ~Impl() {
-        image.reset();
-        if (context && context->context && texture.isValid()) {
-            context->context->deleteBackendTexture(texture);
-        }
-    }
-};
-
 struct Shader::Impl {
     sk_sp<SkShader> shader;
 };
@@ -901,46 +884,6 @@ ColorSpace makeColorSpaceFromICC(std::span<const uint8_t> profile [[clang::noesc
             return ColorSpace();
         }
         return wrapColorSpace(SkColorSpace::Make(parsed));
-    });
-}
-
-// MARK: - UploadTexture
-
-UploadTexture::UploadTexture(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
-bool UploadTexture::isValid() const noexcept {
-    return impl_ && impl_->texture.isValid() && impl_->image != nullptr;
-}
-int32_t UploadTexture::width() const noexcept { return isValid() ? impl_->width : 0; }
-int32_t UploadTexture::height() const noexcept { return isValid() ? impl_->height : 0; }
-
-bool UploadTexture::isOpaque() const noexcept {
-    return isValid() && impl_->opaque;
-}
-
-bool UploadTexture::updateBGRA(
-    std::span<const uint8_t> pixels [[clang::noescape]], size_t rowBytes) const noexcept {
-    return interopOr(false, [&] {
-        if (!isValid() || pixels.empty() || !impl_->recorder || !impl_->recorder->recorder) {
-            return false;
-        }
-        const SkImageInfo info = SkImageInfo::Make(
-            impl_->width, impl_->height, kBGRA_8888_SkColorType, kPremul_SkAlphaType,
-            workingColorSpace());
-        if (rowBytes < info.minRowBytes() || pixels.size() / rowBytes < size_t(impl_->height)) {
-            return false;
-        }
-        const SkPixmap pixmap(info, pixels.data(), rowBytes);
-        return impl_->recorder->recorder->updateBackendTexture(impl_->texture, &pixmap, 1);
-    });
-}
-
-Image UploadTexture::image() const noexcept {
-    return interopOr(Image(nullptr), [&] {
-        if (!isValid()) return Image(nullptr);
-        auto image = std::make_shared<Image::Impl>();
-        image->image = impl_->image;
-        image->owner = impl_;
-        return Image(std::move(image));
     });
 }
 
@@ -2271,53 +2214,6 @@ Image Recorder::makeTextureImage(const RasterImage &image) const noexcept {
             target->gainmapInfo = source->gainmapInfo;
         }
         return uploaded;
-    });
-}
-
-UploadTexture Recorder::makeUploadTextureBGRA(
-    int32_t width, int32_t height, bool opaque) const noexcept {
-    return interopOr(UploadTexture(nullptr), [&] {
-    if (!isValid() || width <= 0 || height <= 0) return UploadTexture(nullptr);
-#if defined(__APPLE__)
-    // The backend's own sampled BGRA8 description: a Metal texture descriptor
-    // is Objective-C, and the caps already choose the usage an update needs.
-    const skgpu::graphite::TextureInfo textureInfo =
-        impl_->recorder->priv().caps()->getDefaultSampledTextureInfo(
-            kBGRA_8888_SkColorType, skgpu::Mipmapped::kNo, skgpu::Protected::kNo,
-            skgpu::Renderable::kNo);
-#else
-    skgpu::graphite::VulkanTextureInfo info;
-    info.fSampleCount = skgpu::graphite::SampleCount::k1;
-    info.fMipmapped = skgpu::Mipmapped::kNo;
-    info.fFormat = VK_FORMAT_B8G8R8A8_UNORM;
-    info.fImageTiling = VK_IMAGE_TILING_OPTIMAL;
-    info.fImageUsageFlags = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-    info.fSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    const skgpu::graphite::TextureInfo textureInfo =
-        skgpu::graphite::TextureInfos::MakeVulkan(info);
-#endif
-
-    auto texture = impl_->recorder->createBackendTexture(
-        SkISize::Make(width, height), textureInfo);
-    if (!texture.isValid()) return UploadTexture(nullptr);
-    // Graphite forces RGB1 when alpha is unknown. kOpaque would assume
-    // the X byte already contains 255, which XRGB clients need not write.
-    sk_sp<SkImage> image = SkImages::WrapTexture(
-        impl_->recorder.get(), texture, opaque ? kUnknown_SkAlphaType : kPremul_SkAlphaType,
-        workingColorSpace());
-    if (!image) {
-        impl_->recorder->deleteBackendTexture(texture);
-        return UploadTexture(nullptr);
-    }
-    auto upload = std::make_shared<UploadTexture::Impl>();
-    upload->opaque = opaque;
-    upload->context = impl_->context;
-    upload->recorder = impl_;
-    upload->texture = texture;
-    upload->image = std::move(image);
-    upload->width = width;
-    upload->height = height;
-    return UploadTexture(std::move(upload));
     });
 }
 

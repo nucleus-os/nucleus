@@ -946,9 +946,13 @@ package final class WindowSceneAuthor {
         }
     }
 
+    /// Show `content` on the surface's backing layer. `contentDamage`, in the
+    /// layer's coordinates, bounds what changed when the same content is
+    /// shown again through the same sample; nil damages all of it.
     package func setContent(
         surfaceID: UInt64,
         content: LayerContent,
+        contentDamage: GeometryRect? = nil,
         contentSample: ContentSample? = nil
     ) throws {
         guard let context = contexts[surfaceID], let scene = scenes[surfaceID] else {
@@ -960,7 +964,9 @@ package final class WindowSceneAuthor {
                 return
             }
             try transaction.setProperties(
-                LayerPropertyUpdate(content: content, contentSample: contentSample), for: target)
+                LayerPropertyUpdate(
+                    content: content, contentDamage: contentDamage, contentSample: contentSample),
+                for: target)
         }
     }
 

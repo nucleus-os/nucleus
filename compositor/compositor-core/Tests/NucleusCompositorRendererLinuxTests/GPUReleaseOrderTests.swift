@@ -12,8 +12,9 @@ import VulkanC
 // Every object built on a Vulkan device retains it, so no order of releases
 // reaches a destroyed device. Each case builds a render core on a device with
 // the Khronos validation layer, leaves Graphite work in flight, and releases
-// the core, Graphite's recorder, surface, upload texture, and snapshot image,
-// and a device fence in one order; on a hardware GPU, also an exportable
+// the core, Graphite's recorder, surface and snapshot image, client staging
+// where the device exports it, and a device fence in one order; on a hardware
+// GPU, also an exportable
 // render semaphore and the acquire semaphore imported from its sync_file,
 // which Mesa's software driver cannot export. The layer must report no error,
 // and the device and instance must end with the last of them.
@@ -21,19 +22,19 @@ import VulkanC
 @Suite(.serialized) struct GPUReleaseOrderTests {
     /// The objects each case builds, by index, as the orders name them.
     enum Held: Int, CaseIterable, Sendable {
-        case core, recorder, surface, uploadTexture, image, fence, renderSync, acquire
+        case core, recorder, surface, staging, image, fence, renderSync, acquire
     }
 
     nonisolated static let orders: [[Held]] = [
         // The GPU's owner first, then the rest in each direction.
-        [.core, .recorder, .surface, .uploadTexture, .image, .fence, .renderSync, .acquire],
-        [.core, .acquire, .renderSync, .fence, .image, .uploadTexture, .surface, .recorder],
+        [.core, .recorder, .surface, .staging, .image, .fence, .renderSync, .acquire],
+        [.core, .acquire, .renderSync, .fence, .image, .staging, .surface, .recorder],
         // The GPU's owner last.
-        [.recorder, .surface, .uploadTexture, .image, .fence, .renderSync, .acquire, .core],
-        [.acquire, .renderSync, .fence, .image, .uploadTexture, .surface, .recorder, .core],
+        [.recorder, .surface, .staging, .image, .fence, .renderSync, .acquire, .core],
+        [.acquire, .renderSync, .fence, .image, .staging, .surface, .recorder, .core],
         // Interleaved.
-        [.image, .core, .fence, .recorder, .acquire, .surface, .renderSync, .uploadTexture],
-        [.surface, .acquire, .core, .uploadTexture, .renderSync, .recorder, .image, .fence],
+        [.image, .core, .fence, .recorder, .acquire, .surface, .renderSync, .staging],
+        [.surface, .acquire, .core, .staging, .renderSync, .recorder, .image, .fence],
     ]
 
     /// Retains a C++ value so it releases when its slot does.
@@ -172,8 +173,7 @@ import VulkanC
         unsafe surface.getCanvas().clear(nucleus.skia.Color(r: 0, g: 0.5, b: 1, a: 1))
         let image = unsafe surface.snapshotImage()
         try requireTrue(unsafe image.isValid(), "could not snapshot the surface")
-        let uploadTexture = unsafe recorder.makeUploadTextureBGRA(16, 16, false)
-        try requireTrue(unsafe uploadTexture.isValid(), "could not create an upload texture")
+        let staging = gpu.makeClientStaging(byteCount: 16 * 16 * 4)
         let recording = unsafe recorder.snapRecording()
         let result = unsafe gpu.submitOffscreen(
             recording, waitingOnClientSurfaces: [], submissionSerial: 1)
@@ -188,7 +188,7 @@ import VulkanC
         slots[Held.core.rawValue] = core
         slots[Held.recorder.rawValue] = unsafe Box(recorder)
         slots[Held.surface.rawValue] = unsafe Box(surface)
-        slots[Held.uploadTexture.rawValue] = unsafe Box(uploadTexture)
+        slots[Held.staging.rawValue] = staging
         slots[Held.image.rawValue] = unsafe Box(image)
         slots[Held.fence.rawValue] = fence
         slots[Held.renderSync.rawValue] = syncObjects?.0

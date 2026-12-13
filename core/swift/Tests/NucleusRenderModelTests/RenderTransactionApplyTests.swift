@@ -239,6 +239,71 @@ extension Result where Success == Void {
         #expect(tree2.get(50)?.model.properties.bounds == Bounds(w: 100, h: 50), "pu-frame-bounds")
     }
 
+    /// Rows of a surface damage their own part of the layer only while the
+    /// layer shows the same sample at its own size.
+    @Test func surfaceContentDamageStaysLocalOnlyForAnUnmovedSample() {
+        let ctx = ContextID(raw: 7)
+        let surface = IOSurfaceID(raw: 9)
+        let rows = RenderRect(x: 0, y: 10, w: 100, h: 4)
+        func sample(height: Float) -> ContentSample {
+            ContentSample(
+                sourceSurfaceId: 3, srcSize: (100, height),
+                logicalSize: Bounds(w: 100, h: height))
+        }
+        /// Damage after a frame of `surface` arrives carrying `damage` and
+        /// `next`, on a layer of `bounds` that showed `shown`.
+        func damage(
+            bounds: Bounds, shown: ContentSample, next: ContentSample, damage: RenderRect?
+        ) -> DamageState {
+            var tree = LayerTree()
+            tree.insertLayer(Layer(id: 1, kind: .container))
+            var first = Transaction(contextId: ctx)
+            var attach = LayerPropertyUpdate(nodeId: 1)
+            attach.bounds = bounds
+            attach.content = .external(surface)
+            attach.contentSample = shown
+            first.propertyUpdates.append(attach)
+            TransactionApplier.apply(first, to: &tree)
+            var presented = tree.get(1)!
+            presented.damage = DamageState()
+            tree.insertLayer(presented)
+            var second = Transaction(contextId: ctx)
+            var frame = LayerPropertyUpdate(nodeId: 1)
+            frame.content = .external(surface)
+            frame.contentDamage = damage
+            frame.contentSample = next
+            second.propertyUpdates.append(frame)
+            TransactionApplier.apply(second, to: &tree)
+            return tree.get(1)!.damage
+        }
+        /// Whether `state` damages all of the layer's content.
+        func whole(_ state: DamageState) -> Bool {
+            state.flags.content && state.localContentRect == nil
+        }
+        let fitted = Bounds(w: 100, h: 50)
+        let local = damage(
+            bounds: fitted, shown: sample(height: 50), next: sample(height: 50), damage: rows)
+        #expect(local.flags.content && local.localContentRect == rows)
+        // No rows named: every pixel may have changed.
+        #expect(
+            whole(
+                damage(
+                    bounds: fitted, shown: sample(height: 50), next: sample(height: 50),
+                    damage: nil)))
+        // The sample changed, so the rows moved on the layer.
+        #expect(
+            whole(
+                damage(
+                    bounds: fitted, shown: sample(height: 40), next: sample(height: 50),
+                    damage: rows)))
+        // The layer stretches the content across other bounds.
+        #expect(
+            whole(
+                damage(
+                    bounds: Bounds(w: 100, h: 80), shown: sample(height: 50),
+                    next: sample(height: 50), damage: rows)))
+    }
+
     @Test func orderedInsertionsRejectAnIntroducedCycleAtomically() {
         let context = ContextID(raw: 7)
         var tree = LayerTree()
