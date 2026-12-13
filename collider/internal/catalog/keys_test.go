@@ -76,32 +76,13 @@ func TestEveryKeyDerivesFromTheDeclarations(t *testing.T) {
 // module everywhere, and with it the package Android builds.
 func TestADeclarationReachesOnlyWhatReadsIt(t *testing.T) {
 	declared := modules.Declared()
-	graph, err := framework.NewGraph(declared)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A Swift module of the Android library that every platform builds, and
-	// a Wayland module declared below it that it does not reach.
-	android := graph.Closure([]string{"NucleusAndroidDeployment"}, framework.Android)
-	linux, macOS := graph.Present(framework.Linux), graph.Present(framework.MacOS)
-	subject, wayland := -1, ""
-	for index := len(declared.Modules) - 1; index >= 0 && subject < 0; index-- {
-		module := declared.Modules[index]
-		if module.Kind != framework.Library || module.Package != "" || !linux[module.Name] || !macOS[module.Name] || !slices.Contains(android, module.Name) {
-			continue
-		}
-		reached := graph.Closure([]string{module.Name}, framework.Linux)
-		for _, below := range declared.Modules[:index] {
-			if strings.HasPrefix(below.Name, "Wayland") && linux[below.Name] && !slices.Contains(reached, below.Name) {
-				subject, wayland = index, below.Name
-				break
-			}
-		}
-	}
+	// The render model builds on both desktops and Android. Pick
+	// independent providers by identity, not declaration order.
+	name, wayland := "NucleusRenderModel", "WaylandWire"
+	subject := slices.IndexFunc(declared.Modules, func(m framework.Module) bool { return m.Name == name })
 	if subject < 0 {
-		t.Fatal("no module of the Android library that every platform builds sits above a Wayland module")
+		t.Fatal("missing shared render model")
 	}
-	name := declared.Modules[subject].Name
 	before := keys(t, declared)
 	compiled := func(module, owner string) string { return "framework." + module + ".release." + owner }
 
@@ -114,7 +95,7 @@ func TestADeclarationReachesOnlyWhatReadsIt(t *testing.T) {
 			t.Errorf("a Linux import by %s changed %s", name, task)
 		}
 	}
-	for _, unrelated := range []string{compiled(wayland, role.Linux), compiled("WaylandWire", role.Linux), compiled("NucleusTypes", role.Linux), "framework.WaylandWire.library.release." + role.Linux} {
+	for _, unrelated := range []string{compiled(wayland, role.Linux), compiled("NucleusTypes", role.Linux), "framework.WaylandWire.library.release." + role.Linux} {
 		if _, ok := before[unrelated]; !ok {
 			t.Fatalf("the catalog has no %s", unrelated)
 		}
@@ -123,16 +104,7 @@ func TestADeclarationReachesOnlyWhatReadsIt(t *testing.T) {
 		}
 	}
 
-	// A module below the subject on every platform that it does not yet
-	// import by name.
-	portable := slices.IndexFunc(declared.Modules[:subject], func(module framework.Module) bool {
-		return module.Kind == framework.Library && len(module.Platforms) == 0 && module.Package == "" &&
-			!slices.ContainsFunc(declared.Modules[subject].Imports, func(imported framework.Import) bool { return imported.Name == module.Name })
-	})
-	if portable < 0 {
-		t.Fatalf("%s imports every module below it", name)
-	}
-	everywhere := changed(before, keys(t, importing(declared, subject, framework.Import{Name: declared.Modules[portable].Name})))
+	everywhere := changed(before, keys(t, importing(declared, subject, framework.Import{Name: "NucleusDiagnostics"})))
 	for _, reached := range []string{compiled(name, role.Linux), compiled(name, role.MacOS), "android.host"} {
 		if !slices.Contains(everywhere, reached) {
 			t.Errorf("an import by %s on every platform left %s unchanged", name, reached)

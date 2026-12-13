@@ -109,32 +109,58 @@ keep their order, and a description names no path outside the checkout.
 output digests; Collider's tests use it to hold the
 [invalidation matrix](collider-build-qualification.md#invalidation-matrix).
 
-Checks that read more than one task does run where they are read. The
-planner checks each module's Swift imports against the whole graph when it
-resolves the module, once for each state of its sources, whether or not a
-product exists for its key. The check that a public framework's interface
-imports no implementation module is a task of its own over the interface
-the compile produced: its description lists the modules that framework can
-reach that are not public, so a change of policy runs the check again over
-cached evidence and rebuilds nothing.
+The planner checks domain rules before selecting work. It also checks
+resolved imports on hits and fresh builds. A change to a direct edge that
+leaves the compiler inputs unchanged reuses the observed imports. The
+expected set follows the new declaration. A mismatch rejects the result
+and blocks its consumers. A public framework's interface verification
+has its own key over the policy, toolchain and compiled interfaces.
 
 ## Frameworks
 
-`internal/modules` declares every Nucleus module in Go: its sources, imports,
-settings, platforms, system libraries, resources, executables, tests, and
-benchmarks (`nucleus.go`), the libraries Nucleus ships, and the pinned
-third-party packages whose modules Nucleus imports (`packages.go`), in the
-vocabulary `internal/framework` defines (`module.go`). No SwiftPM manifest
-describes Nucleus's own build. For each configuration (debug, release,
-address, thread, undefined) Collider compiles each Nucleus Swift module once
-with library evolution and `-package-name Nucleus` into a framework product
-of its interfaces, binary module, and shared library, and checks Swift
-imports against the union of the declared transitive closures for macOS,
-Linux and Android. This permits an import through an intermediate
-framework. The [module dependency plan](../architecture/module-dependency-plan.md)
-defines the transition to direct checks per target.
+[Module declarations](../../collider/internal/modules/nucleus.go) are grouped
+by owner. One graph orders them by prerequisite, rejects cycles with an
+edge path and supplies the SDK, editor, development runtime, tests and
+packaging. `collider graph MODULE [DEPENDENCY] --platform linux` explains
+a shortest path and lists affected roots. Select `macos` or `android` for
+the other targets. `--json` includes the closure, direct edges, owner
+paths, public surface, native modules, link units and migration reasons.
+Use `collider plan` and `collider explain` for action inputs and actual
+reuse. Declared test reach alone says nothing about execution.
 
-A framework's compile writes four outputs. Its clients' compiles key on its
+The [domain rules](../../collider/internal/modules/policy.go) apply to
+each consumer, including link-only edges and runtime helpers. Portable
+values and controls cannot select a graphics backend. A binding cannot
+import its client. The compositor cannot acquire the application host or
+Wayland client through another owner. Keep test helpers out of production.
+The shared GPU mechanisms, public GPU product and desktop renderer remain
+independently usable. Each temporary mixed responsibility names its exact
+edge, reason and [system phase](../architecture/nucleus-system-architecture-plan.md).
+Removing that edge requires deleting its exception.
+
+A first-party Swift source import requires an active direct declaration
+on that target. A re-export permits clients to use the vocabulary. An
+explicit import of its defining module still needs its own edge. For
+debug, release and each sanitizer configuration, compile with the
+module's search closure. After compilation the Swift driver reports
+active imports from the same files, including generated sources.
+Compare first-party and pinned package names against source edges.
+System modules and implicit overlays stay separate. Clang dependency
+files identify reads of staged headers. A link-only edge contributes no
+compiler search path. An executable dependency supplies a runtime helper.
+The Android host reads the destination Swift Build source lists after
+JNI generation and checks them with the cross-compiler and target SDK.
+Preserve the original compiler error when a source fails.
+
+A public framework must load in an external consumer with only supported
+public interfaces and system modules. Check its printed imports and load
+the interface with the compiler in a fresh cache without access to binary,
+package or private modules. This checks serialized bodies, constraints,
+re-exports and defaults.
+
+A Swift framework compiles with library evolution and
+`-package-name Nucleus`. First-party compiles also write the normalized
+`imports` evidence. Its clients' compiles key on its
 `interface`, which library evolution makes a complete description of what
 they may depend on, and load its binary `module`. Where its declarations
 sit in its sources is the separate `locations` output, which only an editor

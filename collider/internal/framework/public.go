@@ -11,6 +11,7 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -22,7 +23,8 @@ import (
 // rejects the import without a recompile.
 type exposure struct {
 	variant
-	Module string `json:"module"`
+	Module string   `json:"module"`
+	Public []string `json:"public,omitempty"`
 	// Implementation are the modules on its search paths that are not
 	// public, in name order: a set.
 	Implementation []string `json:"implementation,omitempty"`
@@ -33,8 +35,11 @@ func (build Build) exposure(module Module) exposure {
 	for _, name := range build.dependencies(module) {
 		if !build.Graph.Module(name).Public {
 			e.Implementation = append(e.Implementation, name)
+		} else {
+			e.Public = append(e.Public, name)
 		}
 	}
+	slices.Sort(e.Public)
 	slices.Sort(e.Implementation)
 	return e
 }
@@ -43,29 +48,60 @@ func (build Build) exposure(module Module) exposure {
 // implementation module, and records what it does import.
 func (build Build) public(module Module) task.Task {
 	e := build.exposure(module)
-	compiled := e.compileTask(e.Module)
+	names := append(slices.Clone(e.Public), e.Module)
+	var needs []string
+	for _, name := range names {
+		needs = append(needs, e.compileTask(name))
+	}
 	return task.Task{
 		Name: e.publicTask(e.Module), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
-		Needs: []string{compiled}, Recipe: recipe, Outputs: []string{"record"},
+		Needs: needs, Recipe: recipe, Outputs: []string{"record"}, Tools: build.tools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			consumed := map[string]string{}
-			if err := consume(env, consumed, "interface", compiled); err != nil {
+			if err := consume(env, consumed, "interface", needs...); err != nil {
 				return identity.Inputs{}, err
 			}
 			arguments, err := described(e)
 			return identity.Inputs{Arguments: arguments, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
-			path, err := env.Fetch(ctx, compiled, "interface")
-			if err != nil {
+			// Load as a client without any binary, private or package
+			// modules. The compiler resolves constraints and serialized
+			// bodies here as well as the printed imports.
+			interfaces := filepath.Join(directory, "public")
+			if err := os.Mkdir(interfaces, 0755); err != nil {
 				return nil, err
 			}
-			interfaces := filepath.Join(directory, "interface")
-			if err := archive.Extract(path, interfaces); err != nil {
-				return nil, err
+			for _, name := range names {
+				path, err := env.Fetch(ctx, e.compileTask(name), "interface")
+				if err != nil {
+					return nil, err
+				}
+				staging := filepath.Join(directory, name)
+				if err := archive.Extract(path, staging); err != nil {
+					return nil, err
+				}
+				file := name + ".swiftinterface"
+				if err := os.Rename(filepath.Join(staging, file), filepath.Join(interfaces, file)); err != nil {
+					return nil, err
+				}
 			}
 			imported, err := e.check(filepath.Join(interfaces, e.Module+".swiftinterface"))
 			if err != nil {
+				return nil, err
+			}
+			chain, err := newToolchain(ctx, e.Role, env.Workspace)
+			if err != nil {
+				return nil, err
+			}
+			source := filepath.Join(directory, "Consumer.swift")
+			if err := os.WriteFile(source, []byte("import "+e.Module+"\n"), 0644); err != nil {
+				return nil, err
+			}
+			args := append(slices.Clone(chain.swiftTarget), "-typecheck", "-swift-version", "6", "-I", interfaces, "-module-cache-path", filepath.Join(directory, "cache"))
+			args = append(args, cxxInterop...)
+			cmd := process.Command{Path: chain.swiftc, Args: append(args, source), Env: chain.variables, Dir: directory, Isolated: chain.isolated}
+			if err := env.Execute(ctx, []task.Action{{Name: e.publicTask(e.Module) + ".load", Command: cmd}}); err != nil {
 				return nil, err
 			}
 			record, err := json.Marshal(struct {

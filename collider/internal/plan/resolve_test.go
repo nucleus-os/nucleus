@@ -492,3 +492,35 @@ func TestConcurrentTasksShareOneExtractedTree(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPolicyRechecksStoredEvidence(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	builds := 0
+	recipe := task.Task{Name: "evidence", Role: role.Linux, Recipe: identity.Module + "/internal/recipe", Outputs: []string{"imports"},
+		Run: func(_ context.Context, _ *task.Env, dir string) (map[string]string, error) {
+			builds++
+			name := filepath.Join(dir, "imports")
+			return map[string]string{"imports": name}, os.WriteFile(name, []byte("Provider"), 0644)
+		},
+	}
+	first := testPlanner(t, root, baseline, role.Linux, Options{})
+	if err := first.resolveReady(t.Context(), recipe); err != nil {
+		t.Fatal(err)
+	}
+	recipe.Verify = func(outputs map[string]string, read func(string) (string, error)) error {
+		name, err := read("imports")
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("undeclared %s", data)
+	}
+	next := testPlanner(t, root, baseline, role.Linux, Options{})
+	err := next.resolveReady(t.Context(), recipe)
+	if err == nil || err.Error() != "undeclared Provider" || builds != 1 || next.results["evidence"].State != StateFailed || first.results["evidence"].Key != next.results["evidence"].Key {
+		t.Fatalf("cached policy change: %v, %d builds", err, builds)
+	}
+}

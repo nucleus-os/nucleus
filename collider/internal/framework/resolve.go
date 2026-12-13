@@ -2,14 +2,9 @@ package framework
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -194,10 +189,18 @@ func (build Build) closure(roots []string) []string {
 // closure on the role, without itself and without executables or what
 // only they import.
 func (build Build) dependencies(module Module) []string {
+	return build.reachable(module, true)
+}
+
+func (build Build) reachable(module Module, link bool) []string {
 	platform := build.platform()
 	reached := map[string]bool{}
-	var visit func(name string)
-	visit = func(name string) {
+	var visit func(edge Import)
+	visit = func(edge Import) {
+		if !on(edge.Platforms, platform) || (!link && edge.Use == LinkOnly) {
+			return
+		}
+		name := edge.Name
 		if reached[name] {
 			return
 		}
@@ -206,12 +209,12 @@ func (build Build) dependencies(module Module) []string {
 			return
 		}
 		reached[name] = true
-		for _, next := range build.Graph.imports(imported, platform) {
+		for _, next := range imported.Imports {
 			visit(next)
 		}
 	}
-	for _, name := range build.Graph.imports(module, platform) {
-		visit(name)
+	for _, edge := range module.Imports {
+		visit(edge)
 	}
 	var ordered []string
 	for _, candidate := range build.Graph.Modules {
@@ -296,62 +299,6 @@ func described(description any) ([]string, error) {
 	return []string{string(encoded)}, err
 }
 
-// imported checks, once for each state of a module's sources, that they
-// import only what the module declares. It is the planner's check: it reads
-// the whole graph, which no key holds, and it runs whether or not a product
-// exists for the key, so a declaration that stops allowing an import fails
-// the next resolution rather than the next recompile.
-func (build Build) imported(module Module, workspace string, sources []identity.Source) error {
-	if module.Package != "" {
-		// A package's sources are its release's, checked where it is built.
-		return nil
-	}
-	hash := sha256.New()
-	fmt.Fprintf(hash, "%s\x00%s\x00", module.Name, build.platform())
-	for _, source := range sources {
-		fmt.Fprintf(hash, "%s\x00%s\x00", source.Path, source.Object)
-	}
-	check := build.Graph.checks.of(hex.EncodeToString(hash.Sum(nil)))
-	check.once.Do(func() { check.err = build.CheckImports(workspace, module) })
-	return check.err
-}
-
-// CheckImports fails when one of module's Swift sources in workspace
-// imports a declared module its declaration does not reach.
-func (build Build) CheckImports(workspace string, module Module) error {
-	files, err := build.compilation(module).sourceFiles(filepath.Join(workspace, module.Path), ".swift")
-	if err != nil {
-		return err
-	}
-	return build.Graph.checkImports(module, files)
-}
-
-type importCheck struct {
-	once sync.Once
-	err  error
-}
-
-// importChecks holds each check a graph has made, by the state of the
-// sources it read.
-type importChecks struct {
-	mu    sync.Mutex
-	state map[string]*importCheck
-}
-
-func (checks *importChecks) of(state string) *importCheck {
-	if checks == nil {
-		return new(importCheck)
-	}
-	checks.mu.Lock()
-	defer checks.mu.Unlock()
-	check := checks.state[state]
-	if check == nil {
-		check = new(importCheck)
-		checks.state[state] = check
-	}
-	return check
-}
-
 // sources returns a module's source inputs: its own directory in the
 // checkout, or its package's tree.
 func (build Build) sources(ctx context.Context, env *task.Env, module Module) ([]identity.Source, map[string]string, error) {
@@ -361,7 +308,7 @@ func (build Build) sources(ctx context.Context, env *task.Env, module Module) ([
 		if err != nil {
 			return nil, nil, err
 		}
-		return sources, consumed, build.imported(module, env.Workspace, sources)
+		return sources, consumed, nil
 	}
 	digest, err := env.Digest(PackageTask(module.Package), "tree")
 	consumed["package"] = digest

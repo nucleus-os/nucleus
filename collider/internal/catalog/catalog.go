@@ -40,6 +40,9 @@ func Graph() framework.Graph {
 	if err != nil {
 		panic(err)
 	}
+	if err := modules.Validate(graph); err != nil {
+		panic(err)
+	}
 	return graph
 }
 

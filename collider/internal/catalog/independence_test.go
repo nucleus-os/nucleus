@@ -1,0 +1,78 @@
+package catalog
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
+	"github.com/nucleus-os/nucleus/collider/internal/modules"
+)
+
+// Follow actual reads in producer order. A body edit changes objects and
+// products but preserves interfaces and binary modules. An interface edit
+// exercises the wider invalidation bound.
+func TestIndependentEdits(t *testing.T) {
+	baseline := keys(t, modules.Declared())
+	tasks := Tasks(framework.Release)
+	const linux = ".linux-x86_64"
+	const mac = ".macos-arm64"
+	const android = "android.host"
+	type row struct {
+		path         string
+		reach, leave []string
+		signature    bool
+	}
+	tests := []row{
+		{"swift-wayland/Sources/WaylandClientDispatch/Support/WaylandClientSupport.swift",
+			[]string{"framework.NucleusShell.release" + linux, "test.WaylandClientTests" + linux, "test.NucleusLinuxHostIntegrationTests" + linux},
+			[]string{"framework.NucleusCompositor.release" + linux, "framework.NucleusCompositorPolicy.library.release" + linux, "test.WaylandServerTests" + linux, "test.NucleusRenderServerRuntimeTests" + linux, android}, false},
+		{"core/swift/Sources/NucleusUI/Event.swift", []string{"test.NucleusUITests" + linux}, []string{"framework.NucleusRenderModel.release" + linux, "framework.NucleusCompositor.release" + linux, android}, false},
+		{"core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp", []string{"test.NucleusRendererTests" + linux, android}, []string{"framework.NucleusUI.release" + linux, "framework.NucleusRenderModel.release" + linux, "test.EngineGPUTests" + mac}, false},
+		{"core/platform-android/swift-core/AndroidRenderEngine.swift", []string{android}, []string{"runtime" + linux, "test.NucleusRendererVulkanTests" + linux}, false},
+		{"core/swift/Sources/NucleusRendererVulkan/NucleusVulkanDmaBuf.swift", []string{"framework.NucleusCompositor.release" + linux, "test.NucleusLinuxHostIntegrationTests" + linux}, []string{"test.NucleusRendererTests" + mac}, false},
+		{"engine/Sources/EngineGPU/Device.swift", []string{"test.EngineGPUTests" + mac, "test.apple-gpu" + mac}, []string{"test.NucleusRendererTests" + mac, "framework.NucleusRenderer.release" + linux, android}, false},
+		{"core/swift/Sources/NucleusRendererVulkan/NucleusVulkanRequirements.swift", []string{android, "test.NucleusRendererVulkanTests" + linux}, []string{"test.NucleusRendererTests" + mac}, false},
+		{"foundation/Sources/NucleusTypes/HostContracts.swift", []string{"framework.NucleusUI.release" + mac, "framework.NucleusUI.release" + linux, android}, []string{"framework.WaylandWire.release" + linux}, true},
+	}
+	changed := make([]map[string]bool, len(tests))
+	for i := range changed {
+		changed[i] = map[string]bool{}
+	}
+	for _, task := range tasks {
+		record := baseline[task.Name]
+		var inputs identity.Inputs
+		if err := json.Unmarshal(record.Inputs, &inputs); err != nil {
+			t.Fatal(err)
+		}
+		for i, edit := range tests {
+			for _, src := range inputs.Sources {
+				if src.Path == edit.path {
+					changed[i][task.Name] = true
+				}
+			}
+			for _, read := range record.Reads {
+				if !edit.signature && (read.Slot == "interface" || read.Slot == "module") {
+					continue
+				}
+				if changed[i][read.Producer] {
+					changed[i][task.Name] = true
+				}
+			}
+		}
+	}
+	for i, edit := range tests {
+		check := func(names []string, want bool) {
+			for _, name := range names {
+				if _, ok := baseline[name]; !ok {
+					t.Errorf("missing consumer %s", name)
+				}
+				if changed[i][name] != want {
+					t.Errorf("%s reaches %s = %v, want %v", edit.path, name, !want, want)
+				}
+			}
+		}
+		check(edit.reach, true)
+		check(edit.leave, false)
+	}
+}

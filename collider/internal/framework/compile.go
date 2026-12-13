@@ -83,7 +83,7 @@ func (build Build) compilation(module Module) compilation {
 	if platform == MacOS {
 		c.Resources = module.Resources
 	}
-	names := build.dependencies(module)
+	names := build.reachable(module, false)
 	for _, name := range names {
 		imported := build.Graph.Module(name)
 		entry := dependency{Module: name, Kind: imported.Kind}
@@ -204,14 +204,14 @@ func (build Build) compile(module Module) task.Task {
 	outputs := map[Kind][]string{
 		Library: {"interface", "module", "objects", "locations"}, CLibrary: {"interface", "objects"}, SystemLibrary: {"interface"},
 	}[module.Kind]
-	return task.Task{
+	return build.checked(module, c, task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
 		Needs: c.needs(), Recipe: recipe, Outputs: outputs, Tools: build.tools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.compileInputs(ctx, env, module, c)
 		},
 		Run: c.run,
-	}
+	})
 }
 
 // objects compiles an executable's or a test suite's sources into the
@@ -220,14 +220,14 @@ func (build Build) compile(module Module) task.Task {
 // what the compiler loads, the link on the objects and the libraries.
 func (build Build) objects(module Module) task.Task {
 	c := build.compilation(module)
-	return task.Task{
+	return build.checked(module, c, task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
 		Needs: c.needs(), Recipe: recipe, Outputs: []string{"objects"}, Tools: build.tools(),
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			return build.compileInputs(ctx, env, module, c)
 		},
 		Run: c.run,
-	}
+	})
 }
 
 // run compiles the module as described.
@@ -511,11 +511,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	if err := relativeSources(env.Workspace, files); err != nil {
 		return nil, err
 	}
-	command.Args = append(args, files...)
-	if err := env.Execute(ctx, []task.Action{{
-		Name: c.task() + ".compile", Class: task.Compile,
-		Command: command,
-	}}); err != nil {
+	if err := c.swiftActions(ctx, env, command, args, files, work); err != nil {
 		return nil, err
 	}
 	if err := (linking{Swift: true, Testing: testing}).write(objects); err != nil {
@@ -589,6 +585,9 @@ func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain t
 			return err
 		}
 		args := append(slices.Clone(flags), "-c", source, "-o", filepath.Join(work, "objects", fmt.Sprintf("%03d-%s.o", i, filepath.Base(file))))
+		if c.Package == "" {
+			args = append(args, "-MD", "-MF", filepath.Join(work, fmt.Sprintf("headers-%d.d", i)))
+		}
 		if ext := filepath.Ext(file); ext == ".cpp" || ext == ".cc" || ext == ".mm" {
 			args = append([]string{"-x", "c++", "-std=c++20"}, args...)
 		}
@@ -600,6 +599,11 @@ func (c compilation) compileCSources(ctx context.Context, env *task.Env, chain t
 	}
 	if err := env.Execute(ctx, actions); err != nil {
 		return err
+	}
+	if c.Package == "" {
+		if err := c.headerReads(filepath.Dir(objects), len(files)); err != nil {
+			return err
+		}
 	}
 	return (linking{}).write(objects)
 }

@@ -35,6 +35,10 @@ type Task struct {
 	Inputs func(context.Context, *Env) (identity.Inputs, error)
 	// Run writes each declared output under directory and returns its path.
 	Run func(ctx context.Context, env *Env, directory string) (map[string]string, error)
+	// Verify applies the current consumer policy to output digests, even
+	// on verified hits. A change in policy need not change the producer.
+	// Read is for diagnosing a mismatch without fetching every product.
+	Verify func(outputs map[string]string, read func(slot string) (string, error)) error
 	// Group gathers the tasks of a role that hosted CI builds together,
 	// because they build the same tree: a test configuration, a sanitizer,
 	// or a platform. The role's other tasks share the empty group.

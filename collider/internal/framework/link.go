@@ -538,11 +538,7 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 	args = append(args, "-output-file-map", filepath.Join(work, "outputs.json"), "-emit-module-path", filepath.Join(work, "objects", name+".swiftmodule"),
 		"-emit-module-source-info-path", filepath.Join(work, name+".swiftsourceinfo"),
 		"-Xfrontend", "-no-serialize-debugging-options")
-	command.Args = append(args, files...)
-	if err := env.Execute(ctx, []task.Action{{
-		Name: c.task() + ".compile", Class: task.Compile,
-		Command: command,
-	}}); err != nil {
+	if err := c.swiftActions(ctx, env, command, args, files, work); err != nil {
 		return err
 	}
 	return (linking{Swift: true, Testing: testing}).write(objects)

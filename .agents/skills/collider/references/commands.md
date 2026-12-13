@@ -14,6 +14,7 @@ Subcommands:
 - `ci`: Product and SDK plumbing for hosted CI
 - `explain`: Show which inputs changed a task's key, down to the first change on each path
 - `generate`: Write generated sources into the checkout
+- `graph`: Show direct dependencies, affected roots and shortest paths for a target
 - `logs`: Print a recorded task log
 - `lsp`: Run this host's SourceKit-LSP over standard input and output
 - `plan`: Show what build would fetch, reuse, and execute, and why
@@ -151,6 +152,17 @@ Flags:
 
 - `--repository` `<string>`: Product repository (default `ghcr.io/nucleus-os/products`)
 - `--trusted-root` `<string>`: Local Sigstore trusted root JSON (default: public-good TUF root)
+
+## `collider graph`
+
+Inspect the declared closure on a target, including public frameworks, native dependencies, link units and runtime helpers. Supply a dependency to explain one path. Use plan and explain for the actual task keys and selected test lanes.
+
+Usage: `collider graph MODULE [DEPENDENCY] [flags]`
+
+Flags:
+
+- `--json`: Emit the closure, direct edges and paths as JSON
+- `--platform` `<string>`: Target platform (linux, macos, android) (default `linux`)
 
 ## `collider logs`
 

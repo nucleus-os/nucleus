@@ -8,7 +8,8 @@ separately. A dependency path alone cannot establish runtime behavior.
 ## Reproduce the graph
 
 Use the [catalog report](../../collider/internal/catalog/architecture_test.go)
-from the change that added this record. To measure an older revision, bring
+at `4feb2a22` for the original baseline. Use the current test when
+measuring the current graph. To measure an older revision, bring
 only that test into its clean measurement checkout. From `collider/` run
 the following with a fresh absolute output path.
 
@@ -350,3 +351,41 @@ or first-frame timing. Repeat on application fixtures before judging those
 hosts. Keep the [native render workloads](../graphics/native-render-qualification.md)
 and the [server client matrix](../desktop/wayland/wayland-server-qualification.md#client-matrix)
 for changes that affect delivery or interoperability.
+
+## Phase 2 graph
+
+Compare `collider graph NucleusCompositor --json` with the baseline and
+repeat for each client and the Android deployment root. The current
+release catalog gives the following declared closures including the
+root.
+
+| Target | Root | Baseline | Corrected |
+| --- | --- | ---: | ---: |
+| Linux | NucleusCompositor | 88 | 63 |
+| Linux | NucleusShell | 75 | 70 |
+| Linux | Nucleus | 60 | 49 |
+| Linux | NucleusDesktop | 61 | 50 |
+| macOS | Nucleus | 24 | 23 |
+| Android | NucleusAndroidDeployment | 32 | 22 |
+
+The Linux compositor has no path to Nucleus, NucleusUI or
+WaylandClientDispatch. The shell retains its client path. The compositor
+still reaches drawing through NucleusCompositorServer. Inspect
+`collider graph NucleusCompositorPolicy NucleusRenderer` for the exact
+Phase 7 edge. The Linux SDK no longer includes the theme asset reader's
+collections dependency.
+
+The Linux runtime, public interfaces, external SDK consumers, Wayland
+release and address sanitizer lanes, renderer, UI and Linux host tests
+passed. The GPU checks covered first responder delivery, pixel readback
+and mid-frame teardown. Two virtual KMS refresh checks passed. The Mac
+host, Apple GPU, interface and SDK consumer checks passed. Android built
+the host, checked imports including generated JNI sources and verified
+the project. Device lifecycle execution remains open.
+
+[Catalog fixtures](../../collider/internal/catalog/independence_test.go)
+trace body edits through consumed output slots, holding interfaces and
+binary modules stable. The shared Vulkan case reaches Android and Linux.
+A public contract change also reaches the two desktop UI compiles.
+These bounds supplement real compiler edits. They do not establish
+reproducibility, hosted scheduling or device coverage.

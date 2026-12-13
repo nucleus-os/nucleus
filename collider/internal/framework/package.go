@@ -18,7 +18,7 @@ type Package struct {
 // packages that build hold none: the planner resolves these into each
 // task's inputs, so a declaration reaches exactly the tasks that read it.
 type Declarations struct {
-	// Modules are every module, each after the modules it imports.
+	// NewGraph orders Modules after their dependencies.
 	Modules []Module
 	// Products are the libraries Nucleus ships, the roots every platform
 	// builds beside its tests and executables.

@@ -1018,6 +1018,14 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 		return nil
 	}
 	result, err := p.resolve(ctx, t)
+	if err == nil && t.Verify != nil {
+		switch result.State {
+		case StateHit, StateCached, StateHanded, StateExecuted, StateReproduced:
+			err = t.Verify(result.Outputs, func(slot string) (string, error) {
+				return p.fetch(ctx, t.Name, slot)
+			})
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if result == nil {

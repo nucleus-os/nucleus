@@ -69,8 +69,8 @@ implementation and qualification records.
   is provisional. Keep existing installed identifiers and commands.
 
 - Declare each direct import for its actual platforms. Check both the
-  source and Collider graph. Today's import check accepts transitive
-  reachability. Keep build tools, tests and link-only inputs distinct.
+  source and Collider graph. Use `collider graph` for target paths.
+  Keep build tools, tests and link-only inputs distinct.
 - Give each change a domain owner. Keep platform details in adapters,
   select implementations at product assembly and preserve explicit
   state ownership, cancellation and lifetime rules. Document unchecked

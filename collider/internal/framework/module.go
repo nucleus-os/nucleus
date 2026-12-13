@@ -105,7 +105,18 @@ type Module struct {
 type Import struct {
 	Name      string
 	Platforms []Platform
+	// Use is empty for a source import. An executable dependency is
+	// always a runtime helper, never a compiler search path.
+	Use Use
 }
+
+// Use distinguishes dependencies that grant no Swift import.
+type Use string
+
+const (
+	LinkOnly Use = "link"
+	Header   Use = "header"
+)
 
 // Setting is a group of arguments, on every platform or on Platforms.
 type Setting struct {

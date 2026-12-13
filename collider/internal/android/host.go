@@ -58,7 +58,7 @@ func Host(graph framework.Graph, name, prebuilt string) task.Task {
 		Role:    role.Linux,
 		Needs:   []string{prebuilt},
 		Recipe:  recipe,
-		Outputs: []string{"tree"},
+		Outputs: []string{"tree", "imports"},
 		Tools:   []string{"swift", role.AndroidNDKTool},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sdk, err := readSwiftSDK(env.Workspace)
@@ -161,6 +161,14 @@ func Host(graph framework.Graph, name, prebuilt string) task.Task {
 				return nil, fmt.Errorf("locate the Android products: %w", err)
 			}
 			products := strings.TrimSpace(string(binary))
+			imports, err := checkImports(ctx, env, graph, androidBuild{
+				scratch: scratch, staged: staged, products: products, directory: directory,
+				sdk: filepath.Join(sdks, sdk.bundle(), "swift-android"), variables: variables,
+				compiler: filepath.Join(filepath.Dir(swift), "swiftc"),
+			})
+			if err != nil {
+				return nil, err
+			}
 			contract, err := os.ReadFile(filepath.Join(env.Workspace, kotlinContract))
 			if err != nil {
 				return nil, err
@@ -189,7 +197,7 @@ func Host(graph framework.Graph, name, prebuilt string) task.Task {
 				return nil, err
 			}
 			output := filepath.Join(directory, "tree.tar")
-			return map[string]string{"tree": output}, archive.Write(stage, output)
+			return map[string]string{"tree": output, "imports": imports}, archive.Write(stage, output)
 		},
 	}
 }

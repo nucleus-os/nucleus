@@ -11,32 +11,12 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/explain"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
 var architectureReport = flag.String("architecture-report", "", "write the catalog and modeled build inputs to a new JSON file")
-
-// A path witnesses why a root reaches a module. Keep one shortest path,
-// including the root, and retain all alternative edges in the declarations.
-func pathsFrom(graph framework.Graph, platform framework.Platform, root string) map[string][]string {
-	paths := map[string][]string{root: {root}}
-	queue := []string{root}
-	for len(queue) > 0 {
-		name := queue[0]
-		queue = queue[1:]
-		for _, edge := range graph.Module(name).Imports {
-			if len(edge.Platforms) != 0 && !slices.Contains(edge.Platforms, platform) {
-				continue
-			}
-			if _, seen := paths[edge.Name]; !seen {
-				paths[edge.Name] = append(slices.Clip(paths[name]), edge.Name)
-				queue = append(queue, edge.Name)
-			}
-		}
-	}
-	return paths
-}
 
 type buildEvidence struct {
 	explain.Record
@@ -51,22 +31,13 @@ func TestArchitectureBaseline(t *testing.T) {
 	graph := Graph()
 	paths := map[framework.Platform]map[string]map[string][]string{}
 	for _, platform := range []framework.Platform{framework.Linux, framework.MacOS, framework.Android} {
-		roots := graph.Roots(platform)
-		if platform == framework.Android {
-			// android.Host builds the deployment package in place of the
-			// desktop products. Keep declared test roots visible even where
-			// the catalog has no corresponding lane.
-			roots = slices.DeleteFunc(roots, func(name string) bool {
-				return graph.Module(name).Kind == framework.Library
-			})
-			roots = append(roots, "NucleusAndroidDeployment")
-		}
+		roots := modules.Roots(graph, platform)
 		paths[platform] = map[string]map[string][]string{}
 		for _, root := range roots {
 			if !graph.Declared(root) {
 				t.Fatalf("undeclared root %s", root)
 			}
-			paths[platform][root] = pathsFrom(graph, platform, root)
+			paths[platform][root] = modules.Paths(graph, platform, root)
 			closure := graph.Closure([]string{root}, platform)
 			if len(paths[platform][root]) != len(closure) {
 				t.Fatalf("%s %s: path count differs from closure", platform, root)

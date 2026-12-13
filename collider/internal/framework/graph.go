@@ -2,8 +2,6 @@ package framework
 
 import (
 	"fmt"
-	"os"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -14,16 +12,14 @@ import (
 type Graph struct {
 	Declarations
 	index map[string]int
-	// checks remembers the import checks made of the graph's modules.
-	checks *importChecks
 }
 
-// NewGraph indexes declarations after checking that module names are
-// unique, that every module imports only modules declared before it, and
-// that every product and package a module names is declared.
+// NewGraph checks identities and orders modules after their prerequisites.
+// Preserve declaration order among independent traversals. A gray vertex
+// identifies the exact portion of the traversal that closes a cycle.
 func NewGraph(declared Declarations) (Graph, error) {
-	modules := declared.Modules
-	graph := Graph{Declarations: declared, index: map[string]int{}, checks: &importChecks{state: map[string]*importCheck{}}}
+	g := Graph{Declarations: declared, index: map[string]int{}}
+	g.Modules = nil
 	packages := map[string]bool{}
 	for _, pkg := range declared.Packages {
 		if packages[pkg.Name] {
@@ -31,29 +27,51 @@ func NewGraph(declared Declarations) (Graph, error) {
 		}
 		packages[pkg.Name] = true
 	}
-	for i, module := range modules {
-		if module.Package != "" && !packages[module.Package] {
-			return Graph{}, fmt.Errorf("%s comes from package %s, which is not declared", module.Name, module.Package)
+	modules := make(map[string]Module, len(declared.Modules))
+	for _, m := range declared.Modules {
+		if m.Package != "" && !packages[m.Package] {
+			return Graph{}, fmt.Errorf("%s comes from package %s, which is not declared", m.Name, m.Package)
 		}
-		if _, ok := graph.index[module.Name]; ok {
-			return Graph{}, fmt.Errorf("%s is declared twice", module.Name)
+		if _, ok := modules[m.Name]; ok {
+			return Graph{}, fmt.Errorf("%s is declared twice", m.Name)
 		}
-		for _, imported := range module.Imports {
-			if _, ok := graph.index[imported.Name]; !ok {
-				if slices.ContainsFunc(modules[i+1:], func(m Module) bool { return m.Name == imported.Name }) {
-					return Graph{}, fmt.Errorf("%s imports %s, which is not below it", module.Name, imported.Name)
-				}
-				return Graph{}, fmt.Errorf("%s imports %s, which is not declared", module.Name, imported.Name)
+		modules[m.Name] = m
+	}
+	var stack []string
+	var visit func(Module) error
+	visit = func(m Module) error {
+		if g.Declared(m.Name) {
+			return nil
+		}
+		if i := slices.Index(stack, m.Name); i >= 0 {
+			return fmt.Errorf("dependency cycle: %s", strings.Join(append(stack[i:], m.Name), " -> "))
+		}
+		stack = append(stack, m.Name)
+		for _, edge := range m.Imports {
+			next, ok := modules[edge.Name]
+			if !ok {
+				return fmt.Errorf("%s imports %s, which is not declared", m.Name, edge.Name)
+			}
+			if err := visit(next); err != nil {
+				return err
 			}
 		}
-		graph.index[module.Name] = i
+		stack = stack[:len(stack)-1]
+		g.index[m.Name] = len(g.Modules)
+		g.Modules = append(g.Modules, m)
+		return nil
+	}
+	for _, m := range declared.Modules {
+		if err := visit(m); err != nil {
+			return Graph{}, err
+		}
 	}
 	for _, product := range declared.Products {
-		if _, ok := graph.index[product.Name]; !ok {
+		if !g.Declared(product.Name) {
 			return Graph{}, fmt.Errorf("product %s is not a declared module", product.Name)
 		}
 	}
-	return graph, nil
+	return g, nil
 }
 
 // Declared reports whether a module is named name.
@@ -168,44 +186,4 @@ func (graph Graph) members(unit string) []string {
 		}
 	}
 	return names
-}
-
-// swiftImport matches a Swift import declaration's module name, after any
-// attributes, access level, and declaration kind.
-var swiftImport = regexp.MustCompile(`^\s*(?:@\w+\s+)*(?:(?:public|package|internal|fileprivate|private)\s+)?import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?([A-Za-z_][A-Za-z0-9_]*)`)
-
-// checkImports fails when one of module's sources imports a declared
-// module its declaration does not reach on any platform: an undeclared
-// import, or an upward one, which would make the graph a cycle. Sources may
-// guard a platform's imports with #if, so every platform's closure counts.
-func (graph Graph) checkImports(module Module, files []string) error {
-	declared := map[string]bool{}
-	for _, platform := range []Platform{MacOS, Linux, Android} {
-		for _, name := range graph.Closure(graph.imports(module, platform), platform) {
-			declared[name] = true
-		}
-	}
-	for _, file := range files {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return err
-		}
-		for line := range strings.Lines(string(data)) {
-			match := swiftImport.FindStringSubmatch(line)
-			if match == nil {
-				continue
-			}
-			name := match[1]
-			if _, ok := graph.index[name]; !ok || name == module.Name || declared[name] {
-				continue
-			}
-			for _, platform := range []Platform{MacOS, Linux, Android} {
-				if slices.Contains(graph.Closure([]string{name}, platform), module.Name) {
-					return fmt.Errorf("%s imports %s, which is above it: %s depends on %s, and a framework imports only frameworks below it", module.Name, name, name, module.Name)
-				}
-			}
-			return fmt.Errorf("%s imports %s, which its declaration does not list; add it to %s's Imports", module.Name, name, module.Name)
-		}
-	}
-	return nil
 }

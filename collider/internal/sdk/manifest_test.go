@@ -29,11 +29,10 @@ func TestEachPlatformRendersItsSection(t *testing.T) {
 				t.Errorf("%s section declares no %s target", platform.Name, product)
 			}
 		}
-		// Linux's host reaches swift-collections; macOS's reaches no
-		// third-party package.
-		depends := strings.Contains(section, `.package(url: "https://github.com/apple/swift-collections.git", exact:`)
-		if depends != (platform == Linux) {
-			t.Errorf("%s section's dependencies:\n%s", platform.Name, section)
+		// The Linux client no longer drags in theme asset I/O. Neither
+		// SDK slice should require its collections package.
+		if strings.Contains(section, `.package(url: "https://github.com/apple/swift-collections.git", exact:`) {
+			t.Errorf("%s SDK unexpectedly requires swift-collections", platform.Name)
 		}
 	}
 }

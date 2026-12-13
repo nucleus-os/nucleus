@@ -19,7 +19,7 @@ const fillsCache = "fills-cache"
 func rootCommand() *cobra.Command {
 	root := &cobra.Command{Use: "collider", Short: "Build, test, and operate the Nucleus repository", SilenceUsage: true}
 	root.AddCommand(
-		buildCommand(), testCommand(), planCommand(), generateCommand(), runCommand(), setupCommand(),
+		buildCommand(), testCommand(), planCommand(), graphCommand(), generateCommand(), runCommand(), setupCommand(),
 		runsCommand(), logsCommand(), reportCommand(), explainCommand(), cacheCommand(), ciCommand(), bspCommand(), lspCommand(),
 	)
 	root.CompletionOptions.DisableDefaultCmd = true

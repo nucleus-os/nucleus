@@ -1,6 +1,6 @@
 # Module dependency enforcement in Collider
 
-Status: active. Phase 1 is complete. Complete Phases 2–4 in
+Status: active. Phase 1 is complete. Phases 2–4 are under qualification in
 [system architecture Phase 2](nucleus-system-architecture-plan.md#phase-2--enforce-the-graph) before
 [Collider performance](../collider/collider-build-performance-plan.md) Phase 5.
 
@@ -26,13 +26,10 @@ measure all six independence rows and the shared Vulkan control. The
 Android lifecycle suite has a declaration but no runnable lane. Separate
 declared reach from proven direct use when applying the following rules.
 
-Start from [Graph](../../collider/internal/framework/graph.go). Its declaration
-order rules out cycles. Its source check accepts a Swift import reachable
-transitively on any platform. For example, the application umbrella
-re-exports Diagnostics through a graph that reaches it via Foundation.
-The compositor server, window manager and window scene declare broad host
-and UI dependencies. Inspect conditional code, generated inputs and native
-linkage before classifying any edge as unnecessary.
+The baseline accepted a Swift import reachable transitively on any
+platform. It carried the application umbrella into the compositor. The
+[corrected graph](system-architecture-qualification.md#phase-2-graph)
+removes that dependency and checks each target separately.
 
 Record stable module identity, source owner, domain, role, product exposure,
 platforms, language, native access, test scope and shared library membership.
