@@ -611,8 +611,10 @@ The session lane's `ClientCompatibilityTests` hold the first observations,
 each on a machine that has the application: Chrome 159 maps, reads the
 keyboard and copies to a terminal focused afterwards; Ghostty 1.4.1, through
 GTK, and foot 1.27, through shared memory, each show their own color and
-read the keyboard. Resize, fractional scale, drag and drop, output removal
-and the other rows remain.
+read the keyboard; xterm does the same through Xwayland, opening where a
+native window would; vkcube presents through its driver's Vulkan swapchain
+at its output's refresh. Resize, fractional scale, drag and drop, output
+removal, X selection transfer and restart, and the other rows remain.
 
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active

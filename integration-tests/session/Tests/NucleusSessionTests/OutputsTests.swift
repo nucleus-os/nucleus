@@ -93,7 +93,9 @@ extension SessionTests {
                 // Callbacks at 60 Hz: the fast output, showing nothing new,
                 // stays still.
                 #expect((before[fast.id] ?? []).count <= 3)
-                #expect((before[slow.id] ?? []).count >= 45)
+                let slowTimes = before[slow.id] ?? []
+                #expect(
+                    slowTimes.count >= 45, "the slow output presented \(Self.summary(slowTimes))")
 
                 try await Self.drag(window, onto: fast, in: session)
                 let moved = try await session.awaitWindow {
@@ -110,7 +112,7 @@ extension SessionTests {
                 let after = try await Self.presentations(in: session, seconds: 1)
                 let fastTimes = after[fast.id] ?? []
                 #expect(
-                    fastTimes.count >= 66, "the fast output presented \(fastTimes.count) frames")
+                    fastTimes.count >= 66, "the fast output presented \(Self.summary(fastTimes))")
                 Self.expectPacing(fastTimes, refreshNs: 1e12 / 74_900, name: fast.name)
                 #expect((after[slow.id] ?? []).count <= 3)
             }
@@ -276,6 +278,19 @@ extension SessionTests {
                 times[output, default: []].append(presentation.presentationNanoseconds)
             }
             return times.mapValues { $0.sorted() }
+        }
+
+        /// How many frames `times` holds and where its longest pause is, for a
+        /// failure to say whether frames were slow throughout or stopped once.
+        private static func summary(_ times: [UInt64]) -> String {
+            guard let first = times.first,
+                let pause = zip(times, times.dropFirst()).max(by: { $0.1 - $0.0 < $1.1 - $1.0 })
+            else { return "\(times.count) frames" }
+            let length = Double(pause.1 - pause.0) / 1e6
+            let start = Double(pause.0 - first) / 1e6
+            return String(
+                format: "%d frames, the longest pause %.1f ms, %.0f ms after the first",
+                times.count, length, start)
         }
 
         /// Expect every interval between `times` to be a whole number of

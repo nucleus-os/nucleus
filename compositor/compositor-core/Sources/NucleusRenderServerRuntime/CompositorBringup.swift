@@ -177,7 +177,7 @@ extension CompositorRuntime {
                     "[xwayland] init failed — continuing without X11 support")
             }
         } else {
-            logRuntime("[xwayland] init failed — continuing without X11 support")
+            logRuntime("[xwayland] no Xwayland executable configured: no X11 support")
         }
 
         // ── Hardware cursor + first frame ─────────────────────────────────

@@ -245,7 +245,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Suites: sessionTests, RenderNode: true,
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
 			Hardware: "a GPU's DRM render node and the test seat's virtual displays",
-			Tools:    []string{"mesa-vulkan-drivers", "kitty", "dbus-daemon"},
+			Tools:    []string{"mesa-vulkan-drivers", "kitty", "dbus-daemon", "xwayland"},
 		},
 		// The same session on this machine's own GPU, connectors, and seat0,
 		// from a VT with a logind session: the suites that make sense on real
@@ -256,7 +256,7 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Suites: sessionTests, RenderNode: true, OwnSeat: true,
 			Runtime:  devruntime.Selection{Debug: test.Name == framework.Debug.Name}.Name(),
 			Hardware: "this machine's own GPU, connectors, and seat",
-			Tools:    []string{"kitty", "dbus-daemon"},
+			Tools:    []string{"kitty", "dbus-daemon", "xwayland"},
 		},
 		// Only the client loopback and independent C oracle load libwayland.
 		// Each pin runs the same binaries with its own negotiation assertion.

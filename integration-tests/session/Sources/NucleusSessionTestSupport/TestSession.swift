@@ -164,9 +164,11 @@ package final class TestSession {
         // reaches the session and captures have a known background.
         let wallpaper = directory.appendingPathComponent("wallpaper.bmp")
         try pattern.bitmap.write(to: wallpaper)
+        // The role installs Xwayland, and a session started for a developer
+        // always names it, so the session under test serves X11 clients too.
         var arguments = [
             "session", "--status-file", directory.appendingPathComponent("status").path,
-            "--wallpaper", wallpaper.path,
+            "--wallpaper", wallpaper.path, "--xwayland", "/usr/bin/Xwayland",
         ]
         var variables = environment
         variables["XDG_RUNTIME_DIR"] = directory.path

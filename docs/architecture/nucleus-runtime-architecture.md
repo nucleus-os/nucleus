@@ -732,7 +732,8 @@ than `tools/session-testing`, fails naming it.
 - **Start.** Build the display device and the test's uinput keyboard and
   pointer before the session starts, since a sandboxed lane hears no udev
   announcement of a device added later. Start `nucleus session` with a
-  private runtime directory, home, and state root, and wait for the
+  private runtime directory, home, and state root, and the Xwayland the
+  role installs, as a developer's session has, and wait for the
   `shellReady` milestone.
 - **Stop.** Whether the test body returns or throws, send the supervisor
   SIGTERM, then require that nothing the session started survives and remove

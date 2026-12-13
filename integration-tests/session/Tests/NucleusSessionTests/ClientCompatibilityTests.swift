@@ -1,5 +1,6 @@
 import Foundation
 import NucleusControlProtocol
+import NucleusFoundation
 import NucleusSessionTestSupport
 import Testing
 
@@ -9,6 +10,8 @@ private enum Application {
     static let chrome = find("google-chrome")
     static let foot = find("foot")
     static let ghostty = find("ghostty")
+    static let xterm = find("xterm")
+    static let vkcube = find("vkcube")
 
     /// `name` where a package or a user's own build installs it. A snap is
     /// left out: snapd refuses to start one outside the user's own session,
@@ -139,6 +142,58 @@ extension SessionTests {
             }
         }
 
+        /// xterm, an X11 client, maps through Xwayland a window that shows its
+        /// own color where a native window would open, in the middle of its
+        /// output, and its shell reads what the seat's keyboard types.
+        @Test(.enabled(if: Application.xterm != nil))
+        func xtermDrawsThroughXwaylandAndReadsTheKeyboard() async throws {
+            let xterm = try #require(Application.xterm)
+            try await Self.withScratch { scratch in
+                let typed = scratch.appendingPathComponent("typed")
+                try await TestSession.run { session in
+                    _ = try session.launch(
+                        xterm,
+                        arguments: [
+                            "-title", "compat-xterm", "-bg", "#\(Self.hex(Self.body))",
+                            "-fg", "#c0c0c0", "-e", "sh", "-c", "cat > \(typed.path)",
+                        ])
+                    try await Self.expectTerminal(titled: "compat-xterm", in: session, reads: typed)
+
+                    let window = try await session.awaitWindow { $0.title == "compat-xterm" }
+                    let output = try #require(
+                        try session.outputs().first { $0.id == window.output })
+                    let middle = Double(output.x) + Double(output.width) / output.scale / 2
+                    #expect(
+                        abs(window.frame.x + window.frame.width / 2 - middle) <= 1,
+                        "xterm's window is at \(window.frame), not across its output's middle")
+                }
+            }
+        }
+
+        /// vkcube presents through its Vulkan driver's Wayland swapchain,
+        /// which paces itself to the compositor: its window maps, and its
+        /// output presents a frame at nearly every refresh while it draws.
+        @Test(.enabled(if: Application.vkcube != nil))
+        func vkcubePresentsThroughAVulkanSwapchainAtItsOutputsRefresh() async throws {
+            let vkcube = try #require(Application.vkcube)
+            try await TestSession.run { session in
+                _ = try session.launch(vkcube, arguments: ["--wsi", "wayland"])
+                let window = try await session.awaitWindow(timeoutSeconds: 60) {
+                    $0.title == "vkcube" && $0.focused && !$0.animating
+                }
+                let output = try #require(window.output)
+                let seconds = 2.0
+                let before = try Self.frames(of: output, in: session)
+                try await Task.sleep(for: .seconds(seconds))
+                let after = try Self.frames(of: output, in: session)
+                let presented = after.presentedFrames - before.presentedFrames
+                let refreshes = seconds * 1e9 / Double(after.refreshNanoseconds)
+                #expect(
+                    Double(presented) >= refreshes * 0.9,
+                    "vkcube's output presented \(presented) frames in \(refreshes) refreshes")
+            }
+        }
+
         /// Expect the terminal window titled `title` to show `body` at its
         /// middle, and its shell, which writes what it reads to `file`, to
         /// read the word the keyboard types.
@@ -168,6 +223,14 @@ extension SessionTests {
             for key in Key.word { session.keyboard.strike(key) }
             session.keyboard.strike(Key.enter)
             try await expectText("nucleus\n", in: file)
+        }
+
+        /// The frame counts of `output`.
+        private static func frames(
+            of output: OutputID, in session: TestSession
+        ) throws -> ControlOutputFrames {
+            let all = try session.frames()
+            return try #require(all.first { $0.output == output })
         }
 
         /// Expect `file` to hold `text` within ten seconds.
