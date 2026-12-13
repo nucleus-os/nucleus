@@ -31,6 +31,13 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
 /// When a frame was composed, against the presentation it aimed at, on
 /// `CLOCK_MONOTONIC`.
 package struct FrameTiming: Sendable, Equatable {
+    /// First redraw request consumed at this tick. Timer-only frames have none.
+    package var requestedNs: UInt64?
+    /// When the clock selected this target and the earliest permitted start.
+    package var armedNs: UInt64
+    package var earliestNs: UInt64
+    /// Last eligible start for the preceding vblank, if the grid skipped it.
+    package var previousCutoffNs: UInt64?
     /// The presentation the frame aimed at.
     package var targetNs: UInt64
     /// When the clock meant composition to start: the repaint deadline.
@@ -49,7 +56,14 @@ package struct FrameTiming: Sendable, Equatable {
     /// When the frame presented.
     package var presentationNs: UInt64?
 
-    package init(targetNs: UInt64, scheduledNs: UInt64, latchNs: UInt64) {
+    init(
+        requestedNs: UInt64?, armedNs: UInt64, earliestNs: UInt64, previousCutoffNs: UInt64?,
+        targetNs: UInt64, scheduledNs: UInt64, latchNs: UInt64
+    ) {
+        self.requestedNs = requestedNs
+        self.armedNs = armedNs
+        self.earliestNs = earliestNs
+        self.previousCutoffNs = previousCutoffNs
         self.targetNs = targetNs
         self.scheduledNs = scheduledNs
         self.latchNs = latchNs
@@ -95,10 +109,15 @@ package struct PresentationClock: Sendable {
     package var compositionCostNs: UInt64 { recentCostsNs.max() ?? 0 }
     /// What the next frame must show.
     package private(set) var demand: RedrawReasons = []
+    private var requestedNs: UInt64?
     /// The earliest time a timer wants a frame composed at or after.
     package private(set) var timerNs: UInt64?
     /// The armed frame: the presentation it aims at and when to compose it.
-    package private(set) var armed: (targetNs: UInt64, tickNs: UInt64)?
+    package private(set) var armed:
+        (
+            targetNs: UInt64, tickNs: UInt64, armedNs: UInt64, earliestNs: UInt64,
+            previousCutoffNs: UInt64?
+        )?
     /// The frame being composed: when it latched and what it aims at.
     package private(set) var composing: FrameTiming?
     /// The timing of the latest frame that presented.
@@ -200,6 +219,7 @@ package struct PresentationClock: Sendable {
     /// deadline `nowNs` has not passed.
     package mutating func request(_ reasons: RedrawReasons, nowNs: UInt64) {
         guard !reasons.isEmpty else { return }
+        if demand.isEmpty { requestedNs = nowNs }
         demand.formUnion(reasons)
         arm(nowNs: nowNs)
     }
@@ -215,8 +235,12 @@ package struct PresentationClock: Sendable {
     package mutating func tick(nowNs: UInt64) -> UInt64? {
         guard let frame = armed, nowNs >= frame.tickNs else { return nil }
         armed = nil
-        composing = FrameTiming(targetNs: frame.targetNs, scheduledNs: frame.tickNs, latchNs: nowNs)
+        composing = FrameTiming(
+            requestedNs: requestedNs, armedNs: frame.armedNs, earliestNs: frame.earliestNs,
+            previousCutoffNs: frame.previousCutoffNs, targetNs: frame.targetNs,
+            scheduledNs: frame.tickNs, latchNs: nowNs)
         demand = []
+        requestedNs = nil
         if let timer = timerNs, timer <= nowNs { timerNs = nil }
         return frame.targetNs
     }
@@ -229,7 +253,11 @@ package struct PresentationClock: Sendable {
     /// The composed frame was committed, having compiled
     /// `compiledPipelines` GPU pipelines. Returns its serial.
     package mutating func submitted(nowNs: UInt64, compiledPipelines: UInt64) -> UInt64 {
-        var timing = composing ?? FrameTiming(targetNs: 0, scheduledNs: 0, latchNs: 0)
+        var timing =
+            composing
+            ?? FrameTiming(
+                requestedNs: nil, armedNs: 0, earliestNs: 0, previousCutoffNs: nil,
+                targetNs: 0, scheduledNs: 0, latchNs: 0)
         timing.commitNs = nowNs
         timing.compiledPipelines = compiledPipelines
         composing = nil
@@ -292,8 +320,7 @@ package struct PresentationClock: Sendable {
     package mutating func discarded(nowNs: UInt64) {
         guard case .frame = flight else { return }
         flight = nil
-        demand.insert(.surfaceDamage)
-        arm(nowNs: nowNs)
+        request(.surfaceDamage, nowNs: nowNs)
     }
 
     // MARK: The cursor
@@ -376,6 +403,15 @@ package struct PresentationClock: Sendable {
         }
         let next = schedule(composingNoEarlierThan: notBefore)
         if let armed, armed.tickNs <= next.tickNs { return }
-        armed = next
+        // Use the lead that selected the target. The tick can be earlier
+        // on a saturated output or later for a timer. After a flip the cost
+        // window can change before an observer reads this frame.
+        var cutoff: UInt64?
+        if !variableRefresh, let phase = lastFlipNs, next.targetNs > phase,
+            next.targetNs - phase > refreshNs
+        {
+            cutoff = next.targetNs - refreshNs - targetLeadNs
+        }
+        armed = (next.targetNs, next.tickNs, nowNs, notBefore, cutoff)
     }
 }

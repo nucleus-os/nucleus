@@ -41,6 +41,8 @@ import Testing
         #expect(clock.nextTickNs == vblank + Self.refresh - Self.margin)
         let target = clock.tick(nowNs: vblank + Self.refresh - Self.margin)
         #expect(target == vblank + Self.refresh)
+        #expect(clock.composing?.previousCutoffNs == vblank - Self.margin)
+        #expect(clock.composing?.armedNs == vblank - Self.margin + 1)
     }
 
     @Test func aFrameHoldsItsTargetWhenComposedLate() {
@@ -66,6 +68,10 @@ import Testing
         clock.presented(atNs: vblank, readyNs: nil, nowNs: vblank)
         #expect(clock.nextTickNs == vblank + Self.refresh - Self.margin)
         #expect(clock.demand == .animation)
+        _ = clock.tick(nowNs: vblank + Self.refresh - Self.margin)
+        #expect(clock.composing?.requestedNs == vblank - 500_000)
+        #expect(clock.composing?.armedNs == vblank)
+        #expect(clock.composing?.previousCutoffNs == nil)
     }
 
     @Test func theFirstFrameAfterAModeSetLeavesTheLeadAlone() {
@@ -138,6 +144,8 @@ import Testing
         clock.request(.surfaceDamage, nowNs: due - 1)
         #expect(clock.nextTickNs == due - 1)
         #expect(clock.tick(nowNs: due - 1) == target)
+        #expect(clock.composing?.armedNs == due - 1)
+        #expect(clock.composing?.earliestNs == due - 1)
         #expect(clock.timerNs == due)
         _ = clock.submitted(nowNs: target - 2_000_000, compiledPipelines: 0)
         clock.presented(atNs: target, readyNs: target - 100_000, nowNs: target + 100_000)
@@ -181,6 +189,7 @@ import Testing
         clock.request(.surfaceDamage, nowNs: later)
         #expect(clock.nextTickNs == later)
         #expect(clock.armed?.targetNs == later + Self.margin)
+        #expect(clock.armed?.previousCutoffNs == nil)
     }
 
     @Test func aTimerComposesAtTheFirstDeadlineAtOrAfterItsTime() {
@@ -194,6 +203,10 @@ import Testing
         let target = clock.tick(nowNs: tick)
         #expect(target != nil)
         #expect(clock.timerNs == nil)
+        #expect(clock.composing?.requestedNs == nil)
+        #expect(clock.composing?.armedNs == Self.flip)
+        #expect(clock.composing?.earliestNs == due)
+        #expect(clock.composing?.previousCutoffNs == tick - Self.refresh)
     }
 
     @Test func aTimerLaterThanAnArmedFrameWaitsForItsOwnDeadline() {

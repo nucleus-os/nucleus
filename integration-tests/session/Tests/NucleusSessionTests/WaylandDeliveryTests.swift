@@ -429,7 +429,17 @@ extension SessionTests {
                     }
                     for stamp in presentations {
                         let frame = try #require(timings[stamp])
+                        #expect(frame.armedNanoseconds <= frame.earliestNanoseconds)
+                        #expect(frame.earliestNanoseconds <= frame.scheduledNanoseconds)
+                        if let cutoff = frame.previousCutoffNanoseconds {
+                            #expect(cutoff < frame.earliestNanoseconds)
+                        }
                         #expect(frame.scheduledNanoseconds <= frame.targetNanoseconds)
+                        let selection = [
+                            stamp, frame.requestedNanoseconds ?? 0, frame.armedNanoseconds,
+                            frame.earliestNanoseconds, frame.previousCutoffNanoseconds ?? 0,
+                        ]
+                        print("Wayland selection ns=\(selection)")
                         let timeline = [
                             frame.scheduledNanoseconds, frame.startNanoseconds,
                             frame.sceneNanoseconds ?? 0, frame.commitNanoseconds ?? 0,

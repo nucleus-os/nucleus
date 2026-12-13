@@ -75,6 +75,13 @@ package struct ControlWindow: Codable, Equatable, Sendable {
 /// compositor's main thread; one whose `readyNanoseconds` came after its
 /// target was slow to compose.
 package struct ControlComposition: Codable, Equatable, Sendable {
+    /// First redraw request consumed at the tick, absent for a timer alone.
+    package var requestedNanoseconds: UInt64?
+    /// When the clock selected the target and when work could first start.
+    package var armedNanoseconds: UInt64
+    package var earliestNanoseconds: UInt64
+    /// Cutoff for the immediately preceding refresh if the fixed grid skipped it.
+    package var previousCutoffNanoseconds: UInt64?
     /// The presentation the frame aimed at.
     package var targetNanoseconds: UInt64
     /// When composition was due to start: the repaint deadline.
@@ -91,10 +98,16 @@ package struct ControlComposition: Codable, Equatable, Sendable {
     package var compiledPipelines: UInt64
 
     package init(
+        requestedNanoseconds: UInt64?, armedNanoseconds: UInt64, earliestNanoseconds: UInt64,
+        previousCutoffNanoseconds: UInt64?,
         targetNanoseconds: UInt64, scheduledNanoseconds: UInt64, startNanoseconds: UInt64,
         sceneNanoseconds: UInt64?, commitNanoseconds: UInt64?, readyNanoseconds: UInt64?,
         compiledPipelines: UInt64
     ) {
+        self.requestedNanoseconds = requestedNanoseconds
+        self.armedNanoseconds = armedNanoseconds
+        self.earliestNanoseconds = earliestNanoseconds
+        self.previousCutoffNanoseconds = previousCutoffNanoseconds
         self.targetNanoseconds = targetNanoseconds
         self.scheduledNanoseconds = scheduledNanoseconds
         self.startNanoseconds = startNanoseconds

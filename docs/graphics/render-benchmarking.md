@@ -1195,6 +1195,18 @@ Zero denotes an absent optional timestamp. Count a miss when presentation
 falls more than half a refresh after the target. Compare target minus
 ready time separately from target minus commit time.
 
+Join each `Wayland selection ns=` record by its first value, the same
+presentation timestamp. The other four values are the first redraw
+request consumed at the tick, the time the winning target was armed,
+the earliest permitted composition time and the selection cutoff for
+the preceding refresh. Zero denotes no request on timer-only frames
+or no skipped grid interval. A timer can arm before demand arrives.
+Demand during an outstanding commit can precede arming. Compare the
+earliest permitted time with the cutoff to measure how much earlier
+work would have to arrive. Count a previous refresh as a candidate
+only if the measured start-to-ready duration and commit margin also
+fit. Confirm any improvement with actual flips.
+
 At 3840 × 2160 the [clock](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
 scheduled all 500 compositions at its maximum lead of 15.672 ms. All
 committed before target and none compiled pipelines. Of 209 misses, 204
