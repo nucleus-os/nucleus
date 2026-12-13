@@ -192,7 +192,7 @@ struct WaylandProtocolConformanceTests {
             "wl_shm": 3,
             "wl_subcompositor": 1,
             "xdg_activation_v1": 1,
-            "xdg_wm_base": 3,
+            "xdg_wm_base": 4,
             "zxdg_decoration_manager_v1": 2,
             "zxdg_exporter_v2": 1,
             "zxdg_importer_v2": 1,

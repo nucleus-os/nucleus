@@ -453,4 +453,21 @@ extension WindowManager {
             height: h
         )
     }
+
+    /// The size a window's content fits within on the output it will open
+    /// on: that output's work area less the frame drawn around the content.
+    /// A client told it before it first sizes itself opens wholly on its
+    /// output. Nil while no output can take the window.
+    package func contentBounds(windowID: UInt64) -> (width: Int32, height: Int32)? {
+        guard let window = server.window(id: windowID),
+            let output = server.spaces.placementOutput(
+                for: window, layout: server.layout, fullscreen: false)
+        else { return nil }
+        let usable = usableArea(for: output)
+        let insets = window.chromeInsets
+        let width = Int32((Double(usable.w) - insets.left - insets.right).rounded(.down))
+        let height = Int32((Double(usable.h) - insets.top - insets.bottom).rounded(.down))
+        guard width > 0, height > 0 else { return nil }
+        return (width, height)
+    }
 }

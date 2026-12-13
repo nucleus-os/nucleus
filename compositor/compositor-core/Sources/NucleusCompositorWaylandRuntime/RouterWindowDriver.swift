@@ -171,9 +171,12 @@ final class RouterWindowDriver {
         else { return XdgToplevelConfigure() }
         if initial {
             // First configure: 0×0 (the client self-sizes) carrying the rectangular
-            // states. The empty pending configure is queued in toplevelConfigureSent.
+            // states, and the bounds a self-sized window fits its output's work area
+            // within. The empty pending configure is queued in toplevelConfigureSent.
+            let bounds = wm.contentBounds(windowID: windowID)
             return XdgToplevelConfigure(
-                width: 0, height: 0, states: wireStates(rectangularStateMask(window)))
+                width: 0, height: 0, states: wireStates(rectangularStateMask(window)),
+                boundsWidth: bounds?.width ?? 0, boundsHeight: bounds?.height ?? 0)
         }
         if let plan = toplevelState[toplevel.id]?.pendingPlan {
             let content = window.contentRect(

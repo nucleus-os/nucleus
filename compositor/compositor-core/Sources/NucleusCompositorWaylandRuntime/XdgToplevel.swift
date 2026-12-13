@@ -42,6 +42,10 @@ import WaylandServerDispatch
     /// Send xdg_toplevel.configure(width, height, states) — the states serialized
     /// into the configure's wl_array as little-endian u32s.
     func sendConfigure(_ plan: XdgToplevelConfigure) {
+        // xdg-shell 4: the bounds precede the configure they belong to.
+        if plan.boundsWidth > 0, plan.boundsHeight > 0 {
+            resource.sendConfigureBounds(width: plan.boundsWidth, height: plan.boundsHeight)
+        }
         resource.sendConfigure(
             width: plan.width,
             height: plan.height,

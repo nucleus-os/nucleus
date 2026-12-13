@@ -24,6 +24,10 @@ struct XdgToplevelConfigure: Equatable {
     var width: Int32 = 0
     var height: Int32 = 0
     var states: [UInt32] = []
+    /// The size the window's geometry should stay within, told to the client
+    /// before this configure; zero when there is none to tell.
+    var boundsWidth: Int32 = 0
+    var boundsHeight: Int32 = 0
 }
 
 enum XdgRoleConfigure: Equatable {

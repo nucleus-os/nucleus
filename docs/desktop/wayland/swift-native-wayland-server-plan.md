@@ -630,10 +630,10 @@ client under output churn, and a security context remain.
 
 One observation is open. Chrome's first window, 1004 by 748 beneath its
 titlebar on a 1024 by 768 output, opens 36 points past the output's bottom
-edge. The compositor offers xdg-shell 3, which cannot tell a client the
-bounds to fit, and first-map placement moves a window but never sizes it.
-Offering `configure_bounds` with xdg-shell 4 and fitting a first map to its
-work area closes it.
+edge. The compositor tells a new toplevel its bounds, the work area less
+its frame, through xdg-shell 4, and Chrome 159 sizes itself without them.
+First-map placement moves a window but never sizes it: fitting a first map
+that exceeds its work area closes the observation.
 
 Record client versions, negotiated globals, backing types, pixel correctness,
 event order and resource recovery. Include suspend and resume with active

@@ -216,7 +216,7 @@ package final class WaylandRouterRuntime {
         router.addGlobal(
             XdgWmBaseServer.global(
                 implementation: xdgShell,
-                advertisedVersion: 3,
+                advertisedVersion: 4,
                 owner: { shell, resource in
                     XdgWmBaseBinding(shell, resource: resource)
                 }))
