@@ -401,12 +401,15 @@ extension SessionTests {
                 loaded: false, width: 3840, height: 2160, fullOutput: true, band: 1000..<1064)
         }
 
-        /// `phases` commits alone, each a further step of the refresh after
-        /// the last presentation, so the samples cover every point a client
-        /// can commit at; otherwise each commit follows a key and a capture.
+        /// `phases` commits each a further step of the refresh after the last
+        /// presentation, so the samples cover every point a client can
+        /// commit at, with a key before each when `keys`, which holds the
+        /// GPU's performance lease; otherwise each commit follows a key and
+        /// a capture.
         fileprivate static func measure(
             loaded: Bool, width: Int, height: Int, fullOutput: Bool,
-            recordTiming: Bool = false, band: Range<Int>? = nil, phases: Bool = false
+            recordTiming: Bool = false, band: Range<Int>? = nil, phases: Bool = false,
+            keys: Bool = false
         )
             async throws
         {
@@ -427,7 +430,7 @@ extension SessionTests {
                 try await session.awaitQuiet(output)
                 let pressure = loaded ? try DeliveryPressure(session) : nil
                 let label =
-                    (phases ? "phases-" : "")
+                    (phases ? (keys ? "keyed-phases-" : "phases-") : "")
                     + (band != nil
                         ? "rows-\(width)x\(height)"
                         : fullOutput
@@ -450,11 +453,12 @@ extension SessionTests {
                         var samples = [[UInt64]]()
                         for step in 0..<perSide {
                             if phases {
+                                let key = keys ? try client.input(session) : 0
                                 usleep(
                                     useconds_t(
                                         UInt64(step) * before.refreshNanoseconds
                                             / UInt64(perSide) / 1000))
-                                samples.append([0, try client.present(rows: band), 0])
+                                samples.append([key, try client.present(rows: band), 0])
                                 if recordTiming { presentations.append(client.lastPresentation) }
                                 continue
                             }
@@ -537,12 +541,13 @@ extension SessionTests {
         }
 
         /// A client that commits at every point of the refresh, with nothing
-        /// else asking for frames.
-        @Test(arguments: [nil, 1000..<1064])
-        func commitPhases(band: Range<Int>?) async throws {
+        /// else asking for frames: alone, and after a key each time.
+        @Test(arguments: [nil, 1000..<1064], [false, true])
+        func commitPhases(band: Range<Int>?, keys: Bool) async throws {
             try await WaylandDeliveryTests.measure(
                 loaded: false, width: 3840,
-                height: 2160, fullOutput: true, recordTiming: true, band: band, phases: true)
+                height: 2160, fullOutput: true, recordTiming: true, band: band, phases: true,
+                keys: keys)
         }
     }
 }
