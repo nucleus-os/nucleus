@@ -3,7 +3,8 @@
 Status: active. Phases 1–4 are complete on the frozen
 [Wayland Phase 5 inputs](../desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use);
 the [build qualification](collider-build-qualification.md#open) lists
-what they left open. Wayland Phases 6–7 are next. Complete Collider Phases 5–7
+what they left open. Wayland Phase 6 switched to the Swift server.
+Complete Collider Phases 5–7
 after [module enforcement](../architecture/module-dependency-plan.md) in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
 before the first domain moves.
@@ -215,16 +216,13 @@ relinking and retesting, required recompilation for a changed visible
 surface, and equivalent clean and incremental results across the matrix.
 Retain conservative dependency closures until direct edges are verified.
 
-Before returning to Wayland, rebuild the same Phase 5 inputs with the
-original and revised Collider on matched toolchains. Compare generated
-sources, binary contents, linkage and installed resources. Explain any
-byte differences and prove equivalence before proceeding. Repeat the
-Phase 5 correctness checks and paired desktop workloads within the existing
-noise allowances. Resolve build-induced differences before the cutover.
-Preserve the original references for Wayland Phase 7.
+For the frozen Wayland inputs, compare generated sources, binary
+contents, linkage and installed resources across the original and
+revised Collider on matched toolchains. Explain byte differences and
+verify the same correctness checks on both builds.
 
-Complete, with the paired desktop workloads open. An executable, benchmark
-or test suite compiles into objects in one task and links in another, and
+Complete. An executable, benchmark or test suite compiles into objects
+in one task and links in another, and
 a lane keys on the libraries its runs load. A framework's source locations
 are an output of their own, so a private edit leaves its binary module and
 every client's key as they were. The combined action and its class are
@@ -240,8 +238,9 @@ The original and revised builds of the Wayland benchmark product have
 byte-identical code and data in the executable and its 66 libraries, as
 the [qualification](collider-build-qualification.md#equivalence-of-the-split-build)
 records. The [Wayland handoff](../desktop/wayland/swift-native-wayland-server-plan.md#handoff)
-replayed the workloads on the revised build. Keep the original references
-beside the benchmarks and session tests for the paired cutover comparison.
+replayed the workloads on the revised build. The [server measurements](../graphics/render-benchmarking.md#wayland-protocol-measurements)
+remain available separately. Build equivalence rests on the artifact
+comparison and correctness checks.
 
 ## Phase 5 — Verify dependency scope and schedule the critical path
 

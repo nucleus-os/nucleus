@@ -21,8 +21,8 @@ Correct ownership before moving executors or expanding plane eligibility.
 
 The [qualification cases](compositor-hardware-qualification.md#presentation-failure-cases)
 come from source review. Frequency, visible effects and cost remain
-unmeasured. Keep the server comparison as a separate baseline. At each
-phase trace the existing behavior first, keep a reproducer with its
+unmeasured. Use the qualified Swift server throughout. At each phase
+trace the existing behavior first, keep a reproducer with its
 owner and change only what fails the invariant. Repeat affected client
 and presentation cases. Record missing physical evidence in hardware
 qualification.

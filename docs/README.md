@@ -81,8 +81,8 @@ verification below.
    inputs; the [build qualification](collider/collider-build-qualification.md#open)
    lists what they left open. [Phase 6](desktop/wayland/swift-native-wayland-server-plan.md#cutover-decision)
    switched the compositor to the Swift server. Validate build reuse,
-   compare performance against the frozen server and qualify independent
-   desktop clients in [Phase 7](desktop/wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan).
+   service under load and independent desktop clients in
+   [Phase 7](desktop/wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan).
 2. Complete [compositor presentation correctness](desktop/compositor/compositor-presentation-correctness-plan.md)
    on the existing frame loop. Establish explicit per-output outcomes,
    writable buffers, last-reader release, independent damage and surface

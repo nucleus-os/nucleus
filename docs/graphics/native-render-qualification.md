@@ -247,15 +247,14 @@ contains the delivery and one-key logs, probe sources and PCIe samples
 
 ### Full-image delivery on the RTX 4090
 
-Keep Niri's renderer and physical output on the RTX 4090 as in the
+Niri's renderer and physical output used the RTX 4090 as in the
 [one-key diagnostic](#rendering-and-displaying-on-the-rtx-4090).
-Run the unchanged `fullImage` client against the library server at
+The unchanged `fullImage` client ran against the library server at
 `e557320f` and the integrated Swift server with shared table lifetime.
-Each process tests 800 × 600 and 3840 × 2160, sends a key every cycle
-and captures after presentation. Verify the selected GPU and PRIME
-path from session logs. The virtual refresh periods were 16,579,074
-and 16,671,946 ns respectively. Preserve run order and report median
-and nearest-rank p99 in ms over 500 cycles per size per session.
+Each process tested 800 × 600 and 3840 × 2160, sent a key every cycle
+and captured after presentation. The virtual refresh periods were
+16,579,074 and 16,671,946 ns respectively. The table shows median
+and nearest-rank p99 in ms over 500 cycles per size in run order.
 
 | Server | 800 × 600 presentation | 4K presentation | 4K capture | 4K misses |
 | --- | ---: | ---: | ---: | ---: |
@@ -268,8 +267,9 @@ At 800 × 600 no session missed a deadline. At 4K, 806 of 1,000
 library commits reached presentation within one refresh. All 1,000
 Swift commits took longer. Misses count late flips relative to the
 chosen target. Choosing a later target can add a refresh without a
-miss. Track both measures. These two pairs identify a regression
-and leave the formal comparison open. The session logs and Collider
+miss. Track both measures. These two pairs identified the delay later
+addressed by the [isolated reader](#isolated-reads-with-unsealed-clients).
+The session logs and Collider
 records are in `.nucleus/wayland-reference/paired-4090-1/full-output.tar.gz`
 (SHA-256 `b557c8b201dad119c663f9945a2d4199ec48ee81a7c2c50c897dfb7969f7af37`).
 
@@ -456,8 +456,8 @@ recovered the earlier refresh in 814 of 1,000 4K cycles. The earlier
 positional runs reached it in zero and the library in 806. Three flips
 missed their targets against two positional and zero library misses.
 Loaded keyboard p99 also exceeded the earlier 0.805 ms. Keep the worker
-fixed for upload comparisons. Repeat paired trials before drawing a
-conclusion about tails or parity.
+fixed for upload comparisons. The measurements leave the difference
+in tail latency unresolved.
 
 During the first 4K run the copier held only standard streams and the
 packet socket between jobs. Its 105,336 KiB RSS included 32,400 KiB of

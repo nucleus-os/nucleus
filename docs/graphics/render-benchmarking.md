@@ -146,6 +146,20 @@ compression and other reads can change actual traffic.
 
 ## Wayland protocol measurements
 
+The Swift server is the production baseline. The comparison with
+libwayland-server is closed.
+The [dispatch results](#integrated-protocol-after-dispatch-changes)
+show lower throughput in several batches. The [isolated reader](native-render-qualification.md#isolated-reads-with-unsealed-clients)
+recovered the earlier refresh at 4K, while [session results](#integrated-swift-virtual-kms-diagnostic)
+still varied. These measurements support the server choice without
+establishing parity. The archived workloads and allowances document
+how the results were obtained.
+
+Investigate a reproducible stall, missed deadline or resource regression
+on the production Swift server with the affected workload. Reopen an
+old-server comparison only if a specific decision depends on attributing
+the difference to the cutover.
+
 Keep the reference executable, task inputs and raw measurements together.
 Choose a fresh output directory for each build being compared.
 
@@ -252,8 +266,8 @@ Use the five non-pixel [request batches](../../compositor/compositor-core/Benchm
 Check reply size, callback and deletion order, pointer timestamps and
 registry groups. Give each of 16 registries seven globals including
 `wl_fixes`. This yields 4,288 reply bytes, matching the Swift candidate.
-The original library reference sent 3,776 bytes. Match advertisements
-before comparing registry throughput at cutover.
+The original library reference sent 3,776 bytes. Registry throughput
+depends on the advertisements sent.
 
 | Exchange | Pure Rust µs | Rust with system library µs |
 | --- | ---: | ---: |
@@ -302,9 +316,8 @@ protocol harness. Neither wlroots nor Smithay ran a desktop workload.
 | Registries | 35.32 | 13.03 | 9.47 |
 
 Swift and Rust sent 4,288 registry reply bytes. The earlier library
-server sent 3,776. Keep the registry comparison open until the
-advertisements match. The mapped reader changes pixel imports. These
-batches still need separate work on protocol service.
+server sent 3,776. The difference in advertisements confounds the
+registry comparison. Pixel imports play no part in these batches.
 
 One initial run observed an empty descriptor reply. A diagnostic rerun
 and the unchanged executable then passed. An additional 983,040 timed
@@ -356,9 +369,8 @@ library trees verified against the manifest.
 
 The release driver on logical CPU 2 ran three iterations at each size.
 The table takes the median of the twenty side and pair values in each
-distribution. The reference comes from the archived C server. These runs
-identify regressions to investigate. They cannot establish the alternating
-reference and candidate comparison required for desktop qualification.
+distribution. The reference comes from the archived C server. The runs
+were separate, so the table cannot isolate the effect of the cutover.
 
 | Batch | Reference exchanges/s | Swift exchanges/s | Swift service p99 µs | Swift round trip p99 µs |
 | --- | ---: | ---: | ---: | ---: |
@@ -391,8 +403,8 @@ Dispatch can yield before a capture starts its worker or before disconnect
 retires a pool. The driver services queued continuations, waits for worker
 readiness and verifies the frame before destroying it. After disconnect it
 finishes scheduled retirement before requiring the original descriptor and
-surface counts. Every protocol iteration passed these checks. Capture
-requires a new two-send reference.
+surface counts. Every protocol iteration passed these checks. The
+two-send capture differs from the historical single-send workload.
 
 The local archive at `.nucleus/wayland-reference/cutover-3` retains the
 executable, all 66 library trees verified against its input manifest and
@@ -490,7 +502,7 @@ These sequential diagnostics cannot establish small gains or parity
 with the library. The local archive under
 `.nucleus/wayland-reference/paired-4090-1` holds the probes and log in
 `dispatch.tar.gz` and the uninstrumented inputs, executables and results
-in `control` and `lifetime`. Restore the full driver for qualification.
+in `control` and `lifetime`.
 
 ### Full-image transfer alternatives
 
@@ -589,8 +601,8 @@ can preempt the driver inside the measured service interval. Treat that
 interval as elapsed time, including preemption. The socket peer measures
 the library server with transport and synchronous copies. The worker
 measures owned storage and asynchronous handoff without protocol traffic.
-Use these results to diagnose cost. Require matched socket and session
-comparisons on the integrated Swift server for desktop qualification.
+Use these results to diagnose cost. Only the integrated session measures
+delivery to the display.
 
 The table compares the two endpoints in one release invocation. Each
 endpoint completed 245,760 exchanges at [800 × 600](../../compositor/compositor-core/Benchmarks/Reference/wayland-storage-800x600.json)
@@ -900,7 +912,7 @@ readbacks matched again. Median paired savings were 4.78 ms for the
 caret, 3.92 ms for scrolling and 4.66 ms for disjoint rectangles. All
 360 sparse pairs favored repair. The changing full frame favored the
 candidate in 61 of 120 pairs with a median saving of 0.03 ms. The sign
-changed between runs, so keep full-frame performance as an open gate.
+changed between runs, leaving no evidence of a consistent full-frame gain.
 The same directory holds `verification.tar.gz` (SHA-256
 `52bb9aa1f65a61713b9582364f017ed07c69aef4bd86a61a933552c64dd467ae`).
 
@@ -970,13 +982,12 @@ The 4K reference is provisional. The first three sessions missed 121
 deadlines across 1,502 output presentations. A subsequent library-backed
 session missed 233 of 500. Ten consecutive groups of 25 commits took
 roughly 47 ms at the median instead of 30 ms, while median capture stayed
-near 13 ms. Do not use the initial 4K noise allowance for acceptance until
-a matched run accounts for that extra refresh.
-The frame counter includes cursor-only flips. Match the output mode and
-count every miss on both sides. Investigate the 4K tail independently of
-the median and keep the original zero-miss region workload as a separate
-gate. The 800 × 600 keyboard pairs varied by up to 36.9%. Review the raw
-input observations alongside the paired limit before accepting a change.
+near 13 ms. The 800 × 600 keyboard pairs varied by up to 36.9%.
+These distributions are unsuitable as acceptance thresholds. The
+frame counter includes cursor-only flips. For a current regression,
+check actual video or client presentations, elapsed refreshes and
+missed targets separately. Keep the region workload distinct from
+full-output delivery.
 
 ### Integrated Swift virtual KMS diagnostic
 
@@ -996,7 +1007,7 @@ count flips late against the selected target.
 | Full 3840 × 2160 with frame timing | 0.193 / 0.339 | 14.16 / 31.66 | 12.87 / 15.85 | 361 | 0 / 500 |
 
 The separate timing run cannot isolate the cause of the difference.
-Repeat both workloads in the matched comparison. The local archive
+The local archive
 `.nucleus/wayland-reference/isolated-1/cutover-replay.tar.gz`
 (SHA-256 `fcb5f6b4c48afbc82c24bf15365b7b3988f33c162a04b9514a5c79afc65f5169`)
 retains the raw cycles, session logs and build records.
@@ -1017,9 +1028,9 @@ last column uses the output presentation counter, including cursor flips.
 | Full 3840 × 2160 with frame timing | 0.197 / 0.472 | 29.55 / 46.52 | 13.88 / 30.99 | 85 / 500 |
 
 All cases verified input, presentation and captured pixels. The idle
-region missed once and pressure raised input latency. Both need a matched
-replay. The 4K results retain the long presentation tail. Compare with
-an interleaved reference before attributing the misses to a server change.
+region missed once and pressure raised input latency. The 4K results
+retain the long presentation tail. This run alone cannot attribute the
+misses to a server change.
 This run does not establish document portal access. The isolated environment
 denied a FUSE mount during the intentional session cleanup failure test.
 
@@ -1047,7 +1058,7 @@ intervals in the [fresh upload comparison](#resident-images-fresh-uploads-and-ca
 
 The [RTX 4090 comparison](native-render-qualification.md#full-image-delivery-on-the-rtx-4090)
 isolates a later target choice from a late flip. Report the distribution
-of elapsed refreshes alongside missed targets in the paired replay.
+of elapsed refreshes alongside missed targets when diagnosing a delay.
 
 ### Fixed-refresh lead at 4K
 

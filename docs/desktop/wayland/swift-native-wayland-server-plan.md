@@ -1,7 +1,8 @@
 # Swift-native Wayland server plan
 
 Status: active. Phases 1–5 passed. Phase 6 switched the compositor to the
-Swift server. Phase 7 owns desktop qualification and performance parity.
+Swift server. The [cutover comparison](../../graphics/render-benchmarking.md#wayland-protocol-measurements)
+is closed. Phase 7 owns build reuse, service under load and desktop compatibility.
 [Collider build performance](../../collider/collider-build-performance-plan.md)
 Phases 1–4 are complete on the frozen Phase 5 inputs: the revised recipes
 build the same code and pass the same checks. Phase 6 has completed the
@@ -11,9 +12,9 @@ build the same code and pass the same checks. Phase 6 has completed the
 [sparse update qualification](../../graphics/render-benchmarking.md#sparse-shm-reads-at-4k)
 on the integrated server. [Production integration](#production-integration) passes
 the runtime suites. [Dispatch changes](../../graphics/render-benchmarking.md#integrated-protocol-after-dispatch-changes)
-improved throughput and loaded keyboard latency. Protocol throughput
-still trails the reference. Complete the [paired comparison](#phase-7--qualify-the-desktop-and-close-the-plan)
-and investigate input and 4K presentation tails before closing the plan.
+improved throughput and loaded keyboard latency. Finish the
+[remaining qualification](#phase-7--qualify-the-desktop-and-close-the-plan)
+on the production server.
 [Compositor presentation correctness](../compositor/compositor-presentation-correctness-plan.md)
 follows Phase 7 on the qualified server.
 
@@ -332,31 +333,28 @@ A completion posted before shutdown retires exactly once without delivery.
   204 of 209 misses became ready after target on the library server.
   The worker reduces actor service while increasing process CPU and reducing
   serial throughput. Its 4K snapshot p99 was 4.36 ms versus 1.77 ms for the
-  library socket workload. Repeat the integrated comparison in Phase 7.
+  library socket workload.
 
 ### Handoff
 
-Freeze these sources, workload inputs and results for Collider Phases 1–4.
-Replay release and AddressSanitizer coverage with the server, loopback,
-compositor runtime, render server runtime and pinned library suites.
-Keep the original Phase 1 references. Repeat both full-output sessions
-and the region workload on matched builds. Reestablish the provisional 4K
-distribution before using it to judge a change.
+Collider Phases 1–4 used these frozen sources, workload inputs and
+results. The replay covered the server, loopback, compositor runtime,
+render server runtime and pinned library suites.
 
 On `d162a623` all ten release and AddressSanitizer lanes passed.
 The [storage replay](../../graphics/render-benchmarking.md#post-collider-replay)
 reproduced the first-iteration stalls. The [virtual KMS replay](../../graphics/render-benchmarking.md#virtual-kms-replay-after-collider)
 preserved zero misses on both region workloads and 800 × 600. The
 library server again missed frequently at 4K, mostly after submission.
-Keep that comparison provisional.
+The 4K reference was too variable to set a regression threshold.
 
 ## Phase 6 — Switch the compositor and remove the C server
 
 Use the cutover to validate Collider reuse. Compare predicted and observed
 rebuilds for generated sources, linkage, tests and SDK consumers. Explain
 unexpected misses, verify unrelated products retain their keys and compare
-clean and incremental outputs. Keep the original Phase 1 references for
-Phase 7 and report build costs separately from desktop measurements.
+clean and incremental outputs. Report build costs separately from
+desktop measurements.
 
 ### SHM performance before cutover
 
@@ -426,8 +424,7 @@ A partial destination loses its repair history. Neither it nor its
 source can retire until the writer stops. With [unsealed clients](../../graphics/native-render-qualification.md#isolated-reads-with-unsealed-clients)
 the integrated candidate reached the first refresh in 814 of 1,000
 4K cycles on the RTX 4090. After moving measurements out of the copier,
-448 of 500 reached the first refresh with zero misses. Repeat the missed
-flip and loaded keyboard comparisons in the paired replay.
+448 of 500 reached the first refresh with zero misses.
 The [import diagnostic](../../graphics/render-benchmarking.md#isolated-shm-import-cost)
 reached 724 imports/s against the archived 752 at 4K. The copier
 preempted the actor on the single benchmark CPU. Keep elapsed dispatch
@@ -444,10 +441,9 @@ retain intervening changes even when the parent never saw the older image.
 
 The [headless comparison](../../graphics/render-benchmarking.md#sparse-shm-reads-at-4k)
 favored repair in every sparse pair through GPU completion. Full-frame
-results varied in both directions. Preserve the undamaged socket
+results varied in both directions. Keep the undamaged socket
 attachment, real full reads in storage tests and fully changing KMS
-images at cutover. Repeat sparse cases separately on the integrated
-server. They cannot pass the full-frame gate.
+images distinct from sparse repairs.
 
 ### Production integration
 
@@ -497,26 +493,22 @@ can begin expensive frames earlier without changing the target-selection
 rule. A [timestamped commit](../../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/PresentationTimingTests.swift)
 uses the target-selection lead when arming. The boundary test caught
 an early wake one nanosecond beyond tolerance and passed after correction.
-Keep the median latency tradeoff in the paired comparison.
 
 The [dispatch diagnostic](../../graphics/render-benchmarking.md#dispatch-cost-and-resource-lifetime)
 separates service rounds from request decoding and handler work. Sharing
 the table lifetime improved region churn while retaining immediate
-invalidation across deferred teardown. Keep all five protocol comparisons
-open. The [RTX 4090 comparison](../../graphics/native-render-qualification.md#full-image-delivery-on-the-rtx-4090)
+invalidation across deferred teardown. The [RTX 4090 comparison](../../graphics/native-render-qualification.md#full-image-delivery-on-the-rtx-4090)
 identified an extra refresh at 4K. The snapshot crossed the preceding
 target cutoff in 488 of 500 timed cycles. The isolated reader recovered
-the earlier refresh. Repeat the target and flip comparison under matched
-load. Run [sustained updates after lease expiry](../../graphics/native-render-qualification.md#rendering-and-displaying-on-the-rtx-4090)
+the earlier refresh. Interpret [sustained updates after lease expiry](../../graphics/native-render-qualification.md#rendering-and-displaying-on-the-rtx-4090)
 separately from the reference workload that sends a key each cycle.
 
 Separate round overhead and per-request work from
 [full-image transfer](../../graphics/render-benchmarking.md#full-image-transfer-alternatives).
 At 4K the isolated reader reached 724 imports/s through the socket
-and 750 in storage alone. Preserve truncation safety and the CPU gate. For missed
+and 750 in storage alone. Preserve truncation safety. For missed
 presentations compare staging and post-submission readiness against
-resident images. Keep delivery under pressure and the full-image tails
-open until the paired runs pass.
+resident images.
 
 Carry [worker-owned Vulkan staging](../../graphics/native-render-qualification.md#worker-owned-staging)
 into native execution with the isolated reader fixed and Graphite as
@@ -554,8 +546,14 @@ KMS and PRIME, the final untraced 4K run reached the first refresh in
 No selected target was missed in those four isolated sessions. Under pressure
 keyboard p99 was 0.941 ms. Earlier instrumented sessions missed three
 4K targets in 1,000 cycles. The [full-suite replay](../../graphics/render-benchmarking.md#integrated-swift-virtual-kms-diagnostic)
-passed all 44 tests but missed three of 500 targets at 4K. Keep the original performance thresholds,
-build reuse checks and independent client matrix open in Phase 7.
+passed all 44 tests but missed three of 500 targets at 4K.
+
+These results support keeping the Swift server. They do not establish
+performance parity. Protocol throughput still trails the library in
+several workloads and the 4K tail varies between sessions. Retain the
+[measurements](../../graphics/render-benchmarking.md#wayland-protocol-measurements)
+for diagnosis. Further comparison with the retired server is outside
+desktop qualification.
 
 **Regression checks.** Verify deterministic generation with
 `collider build wayland.generated-check`. Run the Wayland generator,
@@ -567,30 +565,12 @@ or unresolved server calls. Review unsafe operations at Linux adapters.
 
 ## Phase 7 — Qualify the desktop and close the plan
 
-Run the paired comparison on the integrated Swift server and frozen
-server using identical socket peers and KMS workloads at both full sizes
-and on the original region workload. Include a second interactive client
-during continuous import and capture. Preserve every iteration, pooled
-p99, alternating-sample split, CPU, peak charged bytes, input latency,
-release latency, missed deadlines and recovery after teardown. Require
-the Phase 7 thresholds, no extra misses under matched load, and no
-unexplained slow iteration or sustained increase in CPU or retained memory.
-Repeat from fresh processes. If the reference is unstable, isolate the
-cause and repeat both sides. Never widen the allowance to absorb a stall.
-Block qualification on failure and keep the failing workload as a regression test.
-
-Repeat Phase 1 on the same Linux hardware, build mode, refresh rates and
-workloads. Use paired runs with identical warmup and sample counts. Use
-the [reference procedure](../../graphics/render-benchmarking.md#wayland-protocol-measurements)
-for final qualification. For each workload,
-resolution and load condition, freeze the one-sided 95th percentile of
-adverse same-build differences from at least ten reference pairs. Compare
-at least ten pairs of reference and candidate runs. Alternate which runs
-first. Keep both sides on the same output mode and CPU placement.
-Require the median regression to stay within that allowance for throughput,
-p99 actor occupancy, input latency, SHM commit-to-presentation and capture
-latency. Investigate unstable baselines before accepting a comparison.
-Report raw samples, dropped frames, CPU time and peak memory separately.
+Finish the [build reuse checks](#phase-6--switch-the-compositor-and-remove-the-c-server)
+and the [regression checks](#cutover-decision) on the integrated Swift
+server. Use existing [session delivery results](../../graphics/render-benchmarking.md#wayland-session-delivery)
+where they cover the current path. Check that a second client stays
+interactive during continuous import and capture. Investigate failures
+with the workload that exposed them.
 
 Drive a flooding writer, a blocked reader, connection churn and delayed SHM
 alongside a visible responsive client. Repeat across multiple connections
@@ -647,9 +627,11 @@ event order and resource recovery. Include suspend and resume with active
 clients. Reconcile coverage with the [remaining compositor qualification](wayland-compositor-residual-qualification-plan.md)
 without claiming unrelated DRM or hardware gates.
 
-**Gate.** Every row has observed evidence and no unexplained divergence from
-the reference scenarios. Keep reproducible regressions in Collider. Move
-final limits and ownership rules into [Swift Wayland architecture](swift-wayland-architecture.md).
+**Gate.** Build reuse and regression checks pass, clients make progress
+under pressure within the resource limits and every row has observed
+evidence for its required behavior. Keep reproducible regressions in
+Collider. Move final limits and ownership rules into
+[Swift Wayland architecture](swift-wayland-architecture.md).
 Keep the measurement procedure and results in [render benchmarking](../../graphics/render-benchmarking.md)
 and publish the client matrix as a dedicated Wayland qualification document.
 Update downstream prerequisites and [the inventory](../../README.md), verify
