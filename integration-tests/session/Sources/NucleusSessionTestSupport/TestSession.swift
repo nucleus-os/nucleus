@@ -312,7 +312,14 @@ package final class TestSession {
         case .child(let process):
             process.send(SIGTERM)
             if !(await process.wait(seconds: 20)) {
-                problems.append("the supervisor ignored SIGTERM for 20 s")
+                // Where the supervisor's threads sleep, and what the
+                // session still holds, name what it waits for.
+                var held = [process.processID]
+                if let cgroup { held += Self.processes(inCgroup: cgroup) }
+                var seen = Set<pid_t>()
+                let waiting = held.filter { seen.insert($0).inserted }.map(Self.describeWaiting)
+                problems.append(
+                    "the supervisor ignored SIGTERM for 20 s; it and its session: \(waiting)")
                 await process.stop(grace: 0)
             }
         case .unit(let own):
@@ -352,6 +359,8 @@ package final class TestSession {
         try? FileManager.default.copyItem(
             at: directory.appendingPathComponent("session.log"), to: keptLog)
         print("session \(sessionID) log kept at \(keptLog.path)")
+        // Read before the directory that holds it goes.
+        let log = log
         try? FileManager.default.removeItem(at: directory)
         if !problems.isEmpty {
             print(log)
@@ -427,6 +436,21 @@ package final class TestSession {
             ?? ""
         let parent = parentProcessID(of: processID).map(String.init) ?? "?"
         return "\(processID) (\(command)) parent \(parent): \(arguments.prefix(160))"
+    }
+
+    /// `describe`, with the kernel function each of the process's threads
+    /// sleeps in, for a report of a process that did not exit.
+    static func describeWaiting(_ processID: pid_t) -> String {
+        let tasks =
+            (try? FileManager.default.contentsOfDirectory(atPath: "/proc/\(processID)/task")) ?? []
+        let channels = tasks.sorted().map { task in
+            let channel =
+                (try? String(
+                    contentsOfFile: "/proc/\(processID)/task/\(task)/wchan", encoding: .utf8))
+                ?? "?"
+            return channel.isEmpty || channel == "0" ? "running" : channel
+        }
+        return describe(processID) + " threads in \(channels)"
     }
 
     // MARK: Clients and observation
