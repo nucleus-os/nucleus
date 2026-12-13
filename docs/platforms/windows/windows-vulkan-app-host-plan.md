@@ -7,9 +7,8 @@ and the [hosted CI plan](../../collider/hosted-ci-plan.md) are complete.
 
 A Nucleus application builds for Windows 11 on x86_64 from the same `App`,
 `Scene`, and view source that runs on Linux, Android, and macOS. It renders
-through the Vulkan render backend produced by Phase 3 of the
-[macOS Metal app host plan](../macos/macos-metal-app-host-plan.md), presents through a
-Win32 surface swapchain, and receives windows, input, text services,
+through the [shared Vulkan backend](../../architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence),
+presents through a Win32 surface swapchain, and receives windows, input, text services,
 accessibility, clipboard, menus, and run-loop ownership from Win32. Windows on
 arm64 is not a supported target.
 
@@ -127,9 +126,10 @@ Keep surface and handle transfer policy with the Win32 adapter.
 `clang-cl` and the MSVC toolset, from the same pinned checkout and the same
 recipe as the other roles, with Graphite on Vulkan and the DirectWrite font
 manager, and without fontconfig and FreeType. Its tree holds the same headers
-and one `.lib` per archive the other roles produce. `TextRegistry.cpp` creates
-its platform font manager with `SkFontMgr_New_DirectWrite` on Windows, and the
-Skia bridge links the archives on Windows as it does on Linux.
+and one `.lib` per archive the other roles produce. The Windows font
+integration supplies the text backend with a font manager created by
+`SkFontMgr_New_DirectWrite`. The Skia bridge links the archives on Windows
+as it does on Linux.
 
 Gate: the Skia tests that need no GPU pass on the GitHub-hosted runner, and on
 the dual-boot installation the user's run of the Graphite tests and the
@@ -138,22 +138,23 @@ images.
 
 ## Phase 3 — Add Win32 swapchain presentation to the Vulkan backend
 
-`NucleusRendererVulkan` gains a Win32 presenter modeled on the Android
-swapchain presenter. It:
+Connect a minimal `PlatformAppHost` to a Win32 presenter in the Windows
+platform tree. The presenter supplies the Win32 requirements, creates the
+surface from an `HWND` and qualifies the queue against that surface. Reuse
+the Vulkan device selection algorithm and the swapchain operations Android
+uses. Keep Windows handles and pacing out of both shared implementations.
 
-- creates the surface from an `HWND`;
-- recreates the swapchain on resize and DPI change;
-- presents with FIFO by default and mailbox where frame pacing selects it;
-- paces frames with `DCompositionWaitForCompositorClock`.
+Vendor drivers implement the swapchain with DXGI flip-model presentation.
+Recreate the swapchain on resize and DPI change. Present with FIFO by
+default and mailbox where frame pacing selects it. Pace frames with
+`DCompositionWaitForCompositorClock`.
 
-Vendor drivers implement the swapchain with DXGI flip-model presentation. The
-Linux-only DMA-BUF, DRM syncobj, and GBM paths remain absent from Windows
-builds. The presenter connects to a minimal `PlatformAppHost` in
-`core/platform-windows/`.
-
-Gate: on the dual-boot installation the presenter passes the presentation-
-backend contract tests, and the user qualifies the Swift sample's live resize,
-multi-monitor DPI, minimize, restore, and teardown.
+Gate on the presentation contract tests on the dual-boot installation.
+Use the shared selection algorithm unchanged with the Win32 requirements.
+Keep Android surface, DMA-BUF, DRM syncobj and GBM implementations out
+of the Windows build. A Win32 presenter edit must leave
+the Linux and Android products reusable. The user qualifies the Swift
+sample's live resize, multi-monitor DPI, minimize, restore and teardown.
 
 ## Phase 4 — Complete the Win32 platform host
 

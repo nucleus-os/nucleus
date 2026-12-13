@@ -91,10 +91,11 @@ verification below.
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
 3. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
-   Measure the qualified graph in Phase 1. In Phase 2 finish
+   Measure the qualified graph and map [platform and backend ownership](architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence)
+   in Phase 1. In Phase 2 finish
    [module dependency enforcement](architecture/module-dependency-plan.md), then
-   Collider Phases 5–7. Establish ownership and direct import rules, move
-   each domain with its consumers and review the SDK. Phases 4 and 5 define
+   Collider Phases 5–7. Prove independence and review the affected SDK
+   surface as each domain moves with its consumers. Phases 4 and 5 define
    the visual and presentation contracts used below. With Phase 6
    complete [Swift Vulkan bindings](graphics/swift-vulkan-bindings-plan.md)
    Phases 1 and 2 before moving the binding. Phase 9 completes

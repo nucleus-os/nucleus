@@ -18,9 +18,11 @@ content outside the platform.
 
 Migrate math, GPU interfaces, Metal and profiling as part of the source
 split. Keep native queue capabilities explicit. Make library selection
-the caller's responsibility. Test a standalone consumer with its own
-small shader library and no checkout access. Exercise missing libraries,
-resource retirement, device failure and image exchange with the UI.
+the caller's responsibility. Apply the [system independence checks](../architecture/nucleus-system-architecture-plan.md#phase-9--separate-the-public-gpu-platform-from-the-engine)
+to Metal before adding a second public backend. A standalone consumer
+supplies its own small shader library and exercises missing libraries,
+resource retirement and device failure without checkout access. A separate
+consumer exchanges images with the UI and observes final release.
 
 Gate on a staged SDK consumer, Cutaway on macOS and the dependency
 and interface checks in the product boundary plan. Repeat against the

@@ -27,8 +27,10 @@ Use the [application host boundary](../frameworks/application-framework-architec
 each window a UIWindowScene. Support touch, Apple Pencil, UITextInput,
 safe areas, keyboard avoidance, accessibility, memory pressure and
 suspension of rendering in the background. Provide device and simulator
-arm64 XCFramework slices, Metal presentation, GameController and native
-audio session integration. Verify NitroUI with ahead-of-time code.
+arm64 XCFramework slices, GameController and native audio session integration.
+Connect each scene's drawable lifetime and timing to the [shared Metal backend](../architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence).
+Keep AppKit and macOS window integration out of both mobile builds.
+Verify NitroUI with ahead-of-time code.
 
 Gate on the reference application on iPhone 12 and iPad, including
 background recovery and a signed archive accepted for distribution.

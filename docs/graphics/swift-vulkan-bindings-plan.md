@@ -18,7 +18,8 @@ of other commands explicit at the call site.
 | `VulkanC` | Vendored C layout, calling conventions, platform declarations and loader ABI |
 | `VulkanGen` | Interpret the matching registry and generate Swift declarations and checked call boundaries |
 | `Vulkan` | Typed identities, scoped borrows, dispatch, result values and structural ownership |
-| Vulkan renderer adapter | Device requirements, imports, barriers, physical resources and command encoding |
+| Platform integration | Native surface lifetime, presentation and image exchange requirements, platform evidence for queue selection |
+| Vulkan renderer backend | Rendering requirements, capability negotiation, device creation, imports, barriers, physical resources and command encoding |
 | Render device owner | Queue access, submission order, completion and retirement across Graphite and native work |
 | [GPU platform](nucleus-gpu-plan.md) | General device capabilities and shader tools for independent consumers |
 
@@ -39,6 +40,15 @@ still folds the reported bit into device acceptance while creation leaves
 it disabled. Reproduce that disagreement with synthetic reports first.
 Keep this correction independent of introducing a command that uses it.
 
+Replace `platformDefault` with explicit requirements from the selected
+[integration](../architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence).
+Supply instance requirements before instance creation and surface or
+queue evidence before device selection. Keep the selection algorithm
+independent of OS switches. Android supplies its surface and requests
+swapchain support. Linux requests external memory and synchronization
+for its actual uses. Keep modifier discovery with the Linux integration.
+Headless rendering requests neither presentation nor image exchange.
+
 Use one renderer declaration per capability for the API version, extension
 or promotion route, queue requirements, feature bits and commands. Derive
 the query, selection predicate, exact enable set and missing-capability
@@ -50,8 +60,11 @@ floor and existing presentation contracts.
 **Gate.** For headless, Linux external images and Android swapchains,
 vary support and requirement independently. Prove an unused feature
 cannot veto selection, a missing requirement prevents creation and an
-enabled bit was both requested and supported. Compare actual create inputs
-and device selection with the existing host fixtures.
+enabled bit was both requested and supported. Use recording probes to
+reject DMA-BUF queries on Android and swapchain requirements on Linux.
+Exercise selection without either capability on the headless path.
+Compare actual create inputs and device selection with the existing
+host fixtures. Repeat after the system Phase 6 move.
 
 ## Phase 2 — Make registry interpretation verifiable
 

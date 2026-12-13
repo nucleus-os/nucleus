@@ -5,14 +5,17 @@ Status: active.
 ## Invariant
 
 Android uses the shared retained render core and Vulkan execution path.
-Android owns lifecycle, input, `ANativeWindow`, swapchain presentation
-and Choreographer integration. The [native execution plan](../../graphics/native-render-execution-plan.md)
+The host owns lifecycle, input, `ANativeWindow` and Choreographer.
+The [Android integration](../../architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence)
+supplies surface requirements and handles replacement. The Vulkan
+backend owns reusable swapchain operations and synchronization.
+The [native execution plan](../../graphics/native-render-execution-plan.md)
 qualifies application operations in Phase 5 after this baseline.
 
 ## Landed foundation
 
 - The Android host package Collider generates from its framework declarations cross-compiles the portable render modules and Skia Graphite for Android/arm64.
-- `AndroidVulkanPresenter` owns swapchain acquire, render-target handoff, presentation, resize, and surface replacement.
+- `AndroidVulkanPresenter` adapts the shared `SwapchainPresenter` to the Android surface lifecycle.
 - `AndroidRenderEngine` drives the retained scene through the shared renderer.
 - The JNI host and Gradle packaging consume the Swift artifact; no software-framebuffer path remains.
 

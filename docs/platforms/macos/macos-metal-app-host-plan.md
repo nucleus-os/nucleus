@@ -13,9 +13,11 @@ qualifies individual operations. AppKit supplies run-loop ownership, windows, in
 pasteboard, accessibility, menus, and appearance. `@main struct MyApp: App`
 launches on the AppKit host without host-installation code.
 
-The render core contains no GPU-API types outside a backend module. Vulkan and
-Metal backends implement one GPU backend contract. Linux and Android behavior
-does not change when the Metal backend is added.
+Keep GPU types inside backends and their integrations. Preserve the
+Phase 3 rendering behavior through the [system split](../../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation).
+The macOS integration owns drawable acquisition and transaction timing.
+Metal device and queue operations also serve offscreen targets without
+AppKit. Preserve Linux and Android behavior as these responsibilities move.
 
 macOS products build natively on the host with the Xcode toolchain through
 Collider. The Mac runs no containers, and macOS needs no Nucleus-built Swift

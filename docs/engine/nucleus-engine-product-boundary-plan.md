@@ -99,8 +99,10 @@ Phase 9 ownership review. Record the intentional product replacement
 against the last published SDK before establishing ABI baselines. Align the SDK skill, public documentation,
 consumer fixtures, Collider declarations, CI and agent guide.
 
-- The platform portion of `engine/` moves to `frameworks/gpu/`, and the `NucleusEngine` product becomes
-  `NucleusGPU`.
+- Follow the [target repository](../architecture/nucleus-system-architecture-plan.md#target-repository).
+  Move general GPU contracts, math and profiling to `frameworks/gpu/`,
+  the Metal implementation to `backends/` and the `NucleusGPU` facade
+  that replaces `NucleusEngine` to `products/`. Keep tests with their owners.
 - Its modules are renamed:
   - `EngineMath` becomes `GPUMath`;
   - `EngineGPU` becomes `GPUCore`;
@@ -110,8 +112,8 @@ consumer fixtures, Collider declarations, CI and agent guide.
 - Its profiling switches become `GPU_PROFILE` and `GPU_PIPELINE_STATS`.
 - `MetalDevice.ShaderSource.bundled` is deleted: a device's creator names its
   shader library.
-- The agent guide's repository map and list of supported external products
-  replace `engine/` and `NucleusEngine` with `frameworks/gpu/` and `NucleusGPU`.
+- Update the agent guide's repository map for each owner and replace
+  `NucleusEngine` with `NucleusGPU` in the supported external products.
 
 Move `EngineShaders`, `EngineShaderTypes` and their tests to the private
 consumer with their provenance and notices. Remove engine-specific shader

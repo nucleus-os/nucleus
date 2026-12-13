@@ -35,6 +35,13 @@ build tools, resources and runtime loading as distinct reasons. One edge
 may carry several reasons. Classify external system libraries separately.
 Keep the graph declaration and its derived reports in one direction.
 
+Classify the [platform and backend roles](nucleus-system-architecture-plan.md#platform-and-backend-independence)
+independently of paths and build hosts. Record the capability a backend
+implements, the native facilities a platform supplies, the dependencies
+each integration joins and the product or runtime that selects them.
+Identify mixed responsibilities inside a single module. A legal import
+graph cannot establish that a Swift value carries portable semantics.
+
 For each role and configuration record product and executable closures,
 test-only reachability, interface dependencies, loaded libraries and paths
 to foreign code. Include Android targets built on Linux. Preserve the
@@ -52,6 +59,30 @@ Gate on reproducible reports for both roles. Explain a path from each
 shipped root to every dependency and identify every test or tool that
 would otherwise ship. Use the existing Collider skill and task catalog
 for verification. Introduce no second build manifest.
+
+### Independence fixtures
+
+Extend the [invalidation matrix](../collider/collider-build-qualification.md#invalidation-matrix)
+with isolated implementation edits that leave consumer interfaces unchanged.
+In system Phase 1 record actual reach, including excess work. In system
+Phase 2 enforce each row on a small graph and reject wider invalidation
+on the real catalog. Require the stated independence on the real products by
+the indicated system phase. Keep the fixtures with their owners thereafter.
+
+| Edit | Must rebuild and revalidate | Must remain reusable | System phase |
+| --- | --- | --- | --- |
+| Wayland client dispatch | Client dispatch and affected application and shell links and tests | Compositor policy and server builds | 2 |
+| Linux evdev translation | Linux translator and affected input paths | Portable input and UI compiles, macOS translator | 3 |
+| Skia drawing implementation | Drawing backend and its rendering workloads | Scene planning and application semantics compiles and device-free tests | 4 |
+| Android surface lifecycle | Android host and affected lifecycle checks | Linux products and their tests | 6 |
+| Linux DMA-BUF import | Linux integration and affected client and compositor checks | Android host and its shared Vulkan compilation | 6 |
+| Public GPU device implementation | GPU backend and affected standalone and exchange fixtures | Desktop renderer compilation and independent renderer tests | 9 |
+
+Compare actual compile, link and validation keys and run the affected
+consumers. A combined interoperability test follows both participants.
+Change a shared Vulkan capability used on Linux and Android as a positive
+control and verify that both consumers see the change. Record missing
+device evidence separately from build coverage.
 
 ## Phase 2 — Determine direct imports for each build
 
@@ -102,19 +133,30 @@ where a domain must remain independently usable.
 | Consumer | Required independence |
 | --- | --- |
 | Foundation and portable values | No application host, UI, desktop service or graphics backend |
-| Portable models and policy | No OS adapter, native protocol binding or renderer implementation |
-| Compositor policy | No Wayland, XCB, DRM, libinput or GPU implementation |
-| Protocol bindings | No compositor or shell policy |
-| UI controls and shell features | No native rendering, device or protocol dispatch |
+| Portable frameworks, models and policy | No platform adapter, foreign protocol binding, concrete backend, integration or product assembly |
+| Reusable backend | Only its contracts, required mechanisms and foreign dependencies. No host, platform integration, unrelated backend or desktop policy |
+| Platform host lifecycle | No concrete drawing or device backend, presentation integration or product facade |
 | Platform adapter | Only its declared platforms, capabilities and foreign dependencies |
+| Integration | Only the declared participants and their required contracts and mechanisms. No unrelated host, backend or product assembly |
+| Foreign binding | No framework policy, host, backend, compositor or shell |
+| Desktop renderer and general GPU implementation | Neither depends on the other's programming model. Shared mechanisms depend on neither |
+| Compositor policy | No Wayland, XCB, DRM, libinput or GPU implementation |
+| UI controls and shell features | No native rendering, device or protocol dispatch |
 | Production closure | No test helpers, harnesses or build-time generators at runtime |
 | Public interface | Only reviewed public frameworks and supported system interfaces |
 
-Apply each rule to the appropriate graph. A public product may link a
-private implementation while exporting a clean interface. A test may link
-two competing implementations. A generator may run on the host while its
-output targets Android. A product assembly point may select platform
-implementations. None of these authorizes a reverse dependency.
+Check independent consumers as roots. Follow compile inputs, link units
+and runtime loads separately, including native libraries reached through
+a shared library. Test a forbidden indirect path and a forbidden link-only
+path even when every direct import is declared. Accept a product that
+assembles those participants through an allowed integration. Reject the
+same dependency in the portable consumer or shared backend.
+
+A public product may link a private implementation while exporting a
+clean interface. A test may link two competing implementations.
+A generator may run on the host while its output targets Android.
+A product assembly point may select platform implementations. None of
+these authorizes a reverse dependency.
 
 Represent existing domain violations as exact paths or offending edges
 with the owning migration phase and rationale. Reject new paths, wider
@@ -156,5 +198,7 @@ Gate on clean and cached builds, a policy-only change that rejects a
 previously cached violation, and agreement between the installed product,
 SDK consumer and graph report. Run Collider's Go tests and applicable
 framework, SDK and sanitizer lanes. Transfer the durable enforcement rules
-to [Collider architecture](../collider/collider-architecture.md#frameworks). Continue
-shrinking the domain exceptions through system architecture Phase 10.
+to [Collider architecture](../collider/collider-architecture.md#frameworks)
+and the [independence fixtures](#independence-fixtures) to
+[build qualification](../collider/collider-build-qualification.md#invalidation-matrix).
+Continue shrinking the domain exceptions through system architecture Phase 10.
