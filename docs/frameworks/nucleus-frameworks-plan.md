@@ -99,8 +99,8 @@ builds and the [system plan](../architecture/nucleus-system-architecture-plan.md
 target boundaries. Foundation, graphics, application and desktop domains
 own their contracts. Hosts and native adapters implement them. Products
 select the implementations. The compiler's build order follows the
-evaluated graph for each target. The [dependency plan](../architecture/module-dependency-plan.md)
-defines how Collider verifies each direct edge.
+evaluated graph for each target. [Collider](../collider/collider-architecture.md#frameworks)
+verifies each direct edge.
 
 Each framework's tests, benchmarks, and sanitizer harnesses belong to it and
 build against its own testable build and its dependencies' products.
@@ -134,18 +134,18 @@ for testing, since tests and the sanitizer workloads import their modules
 Complete on both roles. Foundation compiles under Collider. A public
 Foundation edit recompiled its render-model client on macOS. Preserve
 the body versus interface invalidation checks in the
-[module dependency plan](../architecture/module-dependency-plan.md).
+[invalidation matrix](../collider/collider-build-qualification.md#invalidation-matrix).
 
 ## Phase 2 — Declare all of Nucleus and remove its SwiftPM build
 
 Complete. Collider owns the framework graph. The installed development
 runtime started from an Ubuntu VT with normal and profiled launch and
-through the seat lane. Source imports outside the declared closure fail.
+through the seat lane. Active source imports require direct edges.
 A body-only edit in WaylandClientDispatch rebuilt only that module.
 A package interface edit rebuilt its dependent window-client frameworks.
 Retain the last pre-migration release benchmark results as the Phase 6
 comparison baseline. The [current graph rules](../collider/collider-architecture.md#frameworks) describe
-the check that precedes per-target direct import enforcement.
+per-target direct import enforcement.
 
 ## Phase 3 — Draw the public boundary
 

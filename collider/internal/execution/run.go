@@ -24,7 +24,8 @@ import (
 // Action runs either a command or a Go function that writes its diagnostics
 // to log.
 type Action struct {
-	Task graph.Task
+	Task     graph.Task
+	Priority int
 	// Class says what kind of work the action does, for the run's trace.
 	Class   string
 	Command process.Command
@@ -55,8 +56,7 @@ type Session struct {
 	stop      func()
 	ctx       context.Context
 	cancel    context.CancelFunc
-	slots     chan struct{}
-	heavy     chan struct{}
+	slots     admission
 
 	// admission guards lock, the checkout's, which the first action takes.
 	admission sync.Mutex
@@ -110,8 +110,7 @@ func Open(ctx context.Context, workspace string, report *Report, header trace.He
 	if session.trace, err = trace.Create(session.dir, header, report.Redact); err != nil {
 		return fail(err)
 	}
-	session.slots = make(chan struct{}, runtime.GOMAXPROCS(0))
-	session.heavy = make(chan struct{}, 1)
+	session.slots.available = runtime.GOMAXPROCS(0)
 
 	session.ctx, session.cancel = context.WithCancel(ctx)
 	session.escalate = make(chan struct{})
@@ -226,7 +225,7 @@ func (session *Session) Run(ctx context.Context, owner string, actions []Action)
 		action := byName[task.Name]
 		detail := trace.Event{Action: task.Name, Class: action.Class}
 		waiting := session.trace.Begin(owner, trace.SpanSlot, detail)
-		release, err := session.admit(ctx, task.Exclusive)
+		release, err := session.slots.acquire(ctx, task.Exclusive, action.Priority)
 		waiting.Fail(err, ctx.Err() != nil)
 		if err != nil {
 			return err
@@ -303,32 +302,6 @@ func acquire(ctx context.Context, lock *os.File, report *Report) error {
 			return err
 		}
 	}
-}
-
-// admit holds one of the session's slots, and for an exclusive action the
-// machine, until release.
-func (session *Session) admit(ctx context.Context, exclusive bool) (func(), error) {
-	if exclusive {
-		select {
-		case session.heavy <- struct{}{}:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	select {
-	case session.slots <- struct{}{}:
-	case <-ctx.Done():
-		if exclusive {
-			<-session.heavy
-		}
-		return nil, ctx.Err()
-	}
-	return func() {
-		<-session.slots
-		if exclusive {
-			<-session.heavy
-		}
-	}, nil
 }
 
 func (session *Session) record(event Event) error {

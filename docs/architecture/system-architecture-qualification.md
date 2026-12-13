@@ -121,9 +121,9 @@ The [SDK manifest](../../collider/internal/sdk/manifest.go) selects the
 first three products. The Linux-only products have in-tree client coverage.
 Keep their staged distribution evidence open. Public framework checks also
 cover dependencies such as NucleusConfig and NucleusWindowClientWayland.
-The [Nucleus facade](../../core/swift/Sources/Nucleus/Nucleus.swift)
-re-exports Diagnostics through a transitive declaration via Foundation.
-Use that as a direct-edge failure case in Phase 2. A stable fingerprint
+At the baseline the [Nucleus facade](../../core/swift/Sources/Nucleus/Nucleus.swift)
+re-exported Diagnostics without declaring it directly. Phase 2 corrected
+the declaration. A stable fingerprint
 alone gives no assurance about client behavior.
 
 ## Build comparison
@@ -389,3 +389,55 @@ binary modules stable. The shared Vulkan case reaches Android and Linux.
 A public contract change also reaches the two desktop UI compiles.
 These bounds supplement real compiler edits. They do not establish
 reproducibility, hosted scheduling or device coverage.
+
+### Real client and control edits
+
+On `fdd0640f` with the same Linux toolchains and render node as Phase 1,
+select the runtime and the Wayland client, Wayland server, UI, renderer,
+Vulkan renderer, render server runtime and Linux host integration suites.
+Change one file at a time in a separate checkout. Use the corresponding
+[Phase 1 edits](#real-compiler-edits). Compare `--results` by task,
+including the exact key and each output digest.
+
+- The client dispatch edit executed 19 of 255 tasks. Only dispatch
+  recompiled. The shell and client libraries and fixtures relinked.
+  WaylandClientTests and NucleusLinuxHostIntegrationTests ran. All
+  compositor, render server and Wayland server keys stayed fixed. The
+  compositor executable retained key prefix `efb3fa069d9f`. Restoring
+  the source reused all 255 tasks.
+- The public NucleusTypes edit added the Nucleus public check and SDK
+  consumer to the selection. It executed 119 of 259 tasks, including
+  NucleusUI, NucleusRenderer and NucleusCompositorServer compilation
+  and the staged SDK consumer.
+- The native Graphite edit executed 36 of 255 tasks. The bridge rebuilt,
+  Skia relinked and the UI, renderer, Vulkan renderer, render server
+  runtime and host integration suites ran.
+
+### Matched cache trials
+
+Repeat the [build comparison](#build-comparison) on `fdd0640f` with
+the original seeds, background desktop load and two independent caches
+per host. The Linux selection contracted from 343 to 232 tasks. Both
+cold builds executed 227, reused two seeds and fetched three package
+hits. All 232 keys and 565 output digests matched. Both warm runs
+executed nothing. The median critical path fell from 184.2 to 151.4 s
+(range 150.4–152.4). Summed execution was 569.1 s and compile actions
+543.5 s. Warm critical paths were 1.4 and 1.5 s.
+
+The two Mac trials each executed 64 tasks and reused one seed. The
+65 tasks were warm on both repeats. Eight library trees differed at
+equal keys and 23 downstream keys changed. The NucleusTypes and
+TracyBridge Mach-O files differed in the object modification times
+in their debug maps, their UUIDs and signature blocks. The timestamp
+difference tracked the interval between object extractions.
+
+With Apple's `-reproducible` on Collider Mac links, two fresh caches
+gave the same 65 keys and 169 of 170 output digests. Every library and
+program tree matched. Only the EngineShaders editor location archive
+differed. Its five changed bytes fall in the source timestamp of the
+generated resource accessor. They decode to the two compilation times. Cold critical paths were 60.4 and 60.2 s. Warm repeats
+reused all 65 tasks in 1.2 and 1.3 s. The catalog comparison changed
+74 Mac link and consumer keys in each configuration. No compile,
+Android host or Linux product key changed. This comparison holds the
+checkout path constant. Keep editor relocation and other checkout
+paths separate from this result.

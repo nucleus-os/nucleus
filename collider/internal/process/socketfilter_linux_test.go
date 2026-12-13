@@ -46,7 +46,16 @@ func TestMain(m *testing.M) {
 }
 
 func TestSocketFilterRefusesTheNetworkAndKeepsLocalSockets(t *testing.T) {
-	probe := exec.Command(os.Args[0])
+	for range 8 {
+		t.Run("concurrent start", func(t *testing.T) {
+			t.Parallel()
+			probeSocketFilter(t)
+		})
+	}
+}
+
+func probeSocketFilter(t *testing.T) {
+	probe := exec.CommandContext(t.Context(), os.Args[0])
 	probe.Env = append(os.Environ(), socketFilterRole+"=filter")
 	output, err := probe.CombinedOutput()
 	if err != nil {

@@ -1,8 +1,10 @@
 # Nucleus system architecture plan
 
-Status: active. Phase 1 is complete. Phase 2 is in progress with
-[module enforcement](module-dependency-plan.md) and the
-[client separation checks](system-architecture-qualification.md#phase-2-graph).
+Status: active. Phase 1 is complete. Phase 2 is in progress. The
+[client separation checks](system-architecture-qualification.md#phase-2-graph)
+pass. Finish hosted [module verification](module-dependency-plan.md)
+and [Collider performance](../collider/collider-build-performance-plan.md)
+before moving framework code.
 Complete Phases 2 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 

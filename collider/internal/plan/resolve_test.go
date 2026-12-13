@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	digest "github.com/opencontainers/go-digest"
@@ -436,6 +437,21 @@ func TestDevelopersWaitForTheCIRunProducingTheirRevision(t *testing.T) {
 		t.Fatalf("want the finished run named, got %v", err)
 	}
 
+	// A final lookup after the producer stops must still verify the proof.
+	rejected := testPlanner(t, root, baseline, role.Linux, Options{WaitForCI: time.Minute})
+	rejected.producing = building
+	tries := 0
+	rejected.lookup = func(context.Context, string) (product.VerifiedProduct, error) {
+		tries++
+		if tries <= 2 {
+			return product.VerifiedProduct{}, product.ErrMissing
+		}
+		return product.VerifiedProduct{}, fmt.Errorf("invalid proof")
+	}
+	if _, err := rejected.resolve(ctx, recipe); err == nil || !strings.Contains(err.Error(), "invalid proof") {
+		t.Fatalf("final verification: %v", err)
+	}
+
 	var log strings.Builder
 	told := testPlanner(t, root, baseline, role.Linux, Options{})
 	told.producing, told.Log = building, &log
@@ -522,5 +538,50 @@ func TestPolicyRechecksStoredEvidence(t *testing.T) {
 	err := next.resolveReady(t.Context(), recipe)
 	if err == nil || err.Error() != "undeclared Provider" || builds != 1 || next.results["evidence"].State != StateFailed || first.results["evidence"].Key != next.results["evidence"].Key {
 		t.Fatalf("cached policy change: %v, %d builds", err, builds)
+	}
+}
+
+func TestAwaitVisibilityAndDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name                   string
+		limit, manifest, proof time.Duration
+		wantPolls              int
+	}{
+		{"late proof", time.Minute, 0, 500 * time.Millisecond, 2},
+		{"at deadline", 2 * time.Second, time.Second, 2 * time.Second, 2},
+		{"slow producer", 10 * time.Minute, 9 * time.Minute, 9*time.Minute + time.Second, 40},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				p := &planner{Options: Options{Log: io.Discard}, poll: 20 * time.Second}
+				p.lookup = func(context.Context, string) (product.VerifiedProduct, error) {
+					elapsed := time.Since(start)
+					if elapsed < tc.manifest {
+						return product.VerifiedProduct{}, product.ErrMissing
+					}
+					if elapsed < tc.proof {
+						return product.VerifiedProduct{}, product.ErrUnproven
+					}
+					return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: "verified"}}, nil
+				}
+				got, polls, err := p.await(t.Context(), task.Task{Name: "producer"}, "0123456789abcdef", tc.limit, false)
+				if err != nil || got.TaskKey != "verified" || polls > tc.wantPolls || time.Since(start) > tc.limit || time.Since(start) > tc.proof+24*time.Second {
+					t.Fatalf("after %s, %d polls: %v", time.Since(start), polls, err)
+				}
+			})
+		})
+	}
+}
+
+func TestDownstreamDepth(t *testing.T) {
+	order := []task.Task{
+		{Name: "base"}, {Name: "leaf", Needs: []string{"base"}},
+		{Name: "library", Needs: []string{"base"}}, {Name: "runtime", Needs: []string{"library"}},
+		{Name: "validation", Needs: []string{"runtime", "base"}},
+	}
+	d := downstreamDepth(order)
+	if d["base"] != 3 || d["library"] != 2 || d["runtime"] != 1 || d["leaf"] != 0 {
+		t.Fatal(d)
 	}
 }

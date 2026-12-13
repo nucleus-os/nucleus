@@ -14,6 +14,7 @@ import (
 	"html"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/exec"
@@ -203,6 +204,7 @@ type planner struct {
 	leave    func()
 	tasks    map[string]task.Task
 	order    []string
+	priority map[string]int
 	named    map[string]bool
 	report   *execution.Report
 	// handoff holds what the run's other jobs shared, with Run.
@@ -223,7 +225,7 @@ type planner struct {
 	session *execution.Session
 	// record streams each settled result into the run's directory.
 	record *resultStream
-	// poll is how often an awaited product is looked up again.
+	// poll caps the backoff before jitter.
 	poll time.Duration
 	// producing finds the protected CI run still producing the checkout's
 	// revision; once caches its answer.
@@ -857,6 +859,7 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 		p.order = append(p.order, t.Name)
 		order = append(order, t)
 	}
+	p.priority = downstreamDepth(order)
 	var failures []error
 	var failuresMu sync.Mutex
 	var wait sync.WaitGroup
@@ -880,6 +883,19 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 	wait.Wait()
 	slices.SortFunc(failures, func(a, b error) int { return strings.Compare(a.Error(), b.Error()) })
 	return errors.Join(failures...)
+}
+
+// downstreamDepth counts remaining edges, a cost-independent estimate
+// available on a cold build. This only controls admission of ready work.
+// Neither keys nor the order in which prerequisites settle depend on it.
+func downstreamDepth(order []task.Task) map[string]int {
+	depth := make(map[string]int, len(order))
+	for _, t := range slices.Backward(order) {
+		for _, need := range t.Needs {
+			depth[need] = max(depth[need], depth[t.Name]+1)
+		}
+	}
+	return depth
 }
 
 // timed is a span of a task's resolution, traced and clocked.
@@ -1096,7 +1112,13 @@ func (p *planner) await(ctx context.Context, t task.Task, key string, limit time
 func (p *planner) pollProduct(ctx context.Context, t task.Task, key string, limit time.Duration, watch bool, polls *int) (product.VerifiedProduct, error) {
 	deadline := time.Now().Add(limit)
 	fmt.Fprintf(p.Log, "%-30s %s  awaiting its product\n", t.Name, key[:12])
+	interval := min(p.poll, 5*time.Second)
+	proof := false
 	for {
+		if err := ctx.Err(); err != nil {
+			return product.VerifiedProduct{}, err
+		}
+		final := !time.Now().Before(deadline)
 		*polls++
 		verified, err := p.lookup(ctx, key)
 		if err == nil || !(errors.Is(err, product.ErrMissing) || errors.Is(err, product.ErrUnproven)) {
@@ -1129,17 +1151,28 @@ func (p *planner) pollProduct(ctx context.Context, t task.Task, key string, limi
 			p.mu.Unlock()
 			if refreshed, refreshErr := cirun.Refresh(ctx, http.DefaultClient, run); refreshErr == nil && !refreshed.Active() {
 				// It may have published on its way out.
-				if verified, err = p.lookup(ctx, key); err == nil {
-					return verified, nil
+				*polls++
+				if verified, err = p.lookup(ctx, key); err == nil || (!errors.Is(err, product.ErrMissing) && !errors.Is(err, product.ErrUnproven)) {
+					return verified, err
 				}
 				return verified, fmt.Errorf("CI run %d finished without publishing product %s: %s", run.ID, key, run.URL)
 			}
 		}
-		if !time.Now().Add(p.poll).Before(deadline) {
+		if final {
 			return verified, fmt.Errorf("no job published product %s within %s (%v)", key, limit, err)
 		}
+		// Seeing the manifest is progress. Its proof usually follows
+		// shortly. Reset once so a delayed signer cannot cause a spin.
+		if !proof && errors.Is(err, product.ErrUnproven) {
+			proof = true
+			interval = min(p.poll, time.Second)
+		}
+		// Spread lookups around the steady interval. Always check the
+		// product again at the deadline, including for short waits.
+		delay := interval - interval/5 + rand.N(max(time.Nanosecond, 2*interval/5))
+		interval = min(p.poll, interval*2)
 		select {
-		case <-time.After(p.poll):
+		case <-time.After(min(delay, time.Until(deadline))):
 		case <-ctx.Done():
 			return verified, ctx.Err()
 		}
@@ -1235,10 +1268,11 @@ func (p *planner) execute(ctx context.Context, owner string, actions []task.Acti
 	converted := make([]execution.Action, 0, len(actions))
 	for _, action := range actions {
 		converted = append(converted, execution.Action{
-			Task:    graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive},
-			Class:   action.Class,
-			Command: action.Command,
-			Func:    action.Func,
+			Task:     graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive},
+			Priority: p.priority[owner],
+			Class:    action.Class,
+			Command:  action.Command,
+			Func:     action.Func,
 		})
 	}
 	session, err := p.open(ctx)

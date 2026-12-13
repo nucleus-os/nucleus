@@ -8,8 +8,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 )
 
-// Paths returns paths from one module. A path witnesses why a root reaches a module. Keep one shortest path,
-// including the root, and retain all alternative edges in the declarations.
+// Paths returns one shortest path from the root to each dependency.
+// The declarations retain all alternative edges.
 func Paths(graph framework.Graph, platform framework.Platform, root string) map[string][]string {
 	paths := map[string][]string{root: {root}}
 	queue := []string{root}
@@ -74,7 +74,7 @@ func Domain(m framework.Module) string {
 		return "text"
 	case "NucleusDmaBuf", "NucleusMetal":
 		return "surface"
-	case "NucleusAppHost", "NucleusLinuxHost", "NucleusMacHost", "NucleusWindowClientHost", "NucleusAndroidCore":
+	case "NucleusLinuxHost", "NucleusMacHost", "NucleusWindowClientHost", "NucleusAndroidCore":
 		return "host"
 	case "NucleusWindowClientRender":
 		return "presentation"
@@ -95,7 +95,11 @@ func Domain(m framework.Module) string {
 		return "client"
 	case strings.HasPrefix(n, "NucleusCompositor"):
 		return "compositor"
-	case strings.HasPrefix(n, "NucleusLinux"), strings.HasPrefix(n, "NucleusDrm"), strings.HasPrefix(n, "NucleusGPUPerformance"):
+	case strings.HasPrefix(n, "NucleusDrm"):
+		return "drm"
+	case strings.HasPrefix(n, "NucleusGPUPerformance"):
+		return "gpu-performance"
+	case strings.HasPrefix(n, "NucleusLinux"):
 		return "platform"
 	case strings.HasPrefix(n, "NucleusIPC"), strings.HasPrefix(n, "NucleusControl"), strings.HasPrefix(n, "NucleusConfig"), n == "NucleusSessionProtocol":
 		return "service"
@@ -124,13 +128,15 @@ var grants = map[string]string{
 	"gpu":             "foundation instrumentation",
 	"surface":         "ui",
 	"platform":        "foundation package",
+	"drm":             "",
+	"gpu-performance": "",
 	"desktop-adapter": "ui platform",
 	"service":         "foundation model platform",
 	"client":          "foundation model wayland-client wayland-types platform ui",
-	"presentation":    "foundation model client wayland-client wayland-types surface ui drawing vulkan vulkan-binding instrumentation platform",
+	"presentation":    "foundation model client wayland-client wayland-types surface ui drm drawing vulkan vulkan-binding instrumentation platform",
 	"host":            "foundation model ui client platform wayland-client",
 	"policy":          "foundation model service package instrumentation",
-	"compositor":      "foundation model policy platform drawing vulkan vulkan-binding wayland-server wayland-types instrumentation package",
+	"compositor":      "foundation model policy platform drm drawing vulkan vulkan-binding wayland-server wayland-types instrumentation package",
 	"shell":           "foundation model service ui platform",
 }
 
@@ -190,6 +196,19 @@ func validate(g framework.Graph, exceptions []Migration) error {
 		}
 		for _, e := range m.Imports {
 			to := Domain(g.Module(e.Name))
+			switch e.Use {
+			case "":
+			case framework.LinkOnly:
+				if g.Module(e.Name).Kind == framework.Executable {
+					return fmt.Errorf("%s cannot link runtime helper %s", m.Name, e.Name)
+				}
+			case framework.Header:
+				if len(m.Resources) == 0 || g.Module(e.Name).Kind != framework.CLibrary {
+					return fmt.Errorf("%s: no resource compiler consumes %s", m.Name, e.Name)
+				}
+			default:
+				return fmt.Errorf("%s: invalid dependency use %q", m.Name, e.Use)
+			}
 			if allowed(from, to) {
 				continue
 			}
@@ -223,12 +242,16 @@ func validate(g framework.Graph, exceptions []Migration) error {
 		}
 	}
 	for _, m := range g.Modules {
-		if m.Unit == "" {
+		if m.Unit == "" && !slices.ContainsFunc(g.Modules, func(other framework.Module) bool { return other.Unit == m.Name }) {
 			continue
 		}
+		unit := m.Unit
+		if unit == "" {
+			unit = m.Name
+		}
 		for _, other := range g.Modules {
-			if other.Name != m.Name && (other.Unit == m.Unit || other.Name == m.Unit) && !allowed(Domain(m), Domain(other)) && !sharedSkia(m, other) {
-				return fmt.Errorf("%s links forbidden %s through unit %s", m.Name, other.Name, m.Unit)
+			if other.Name != m.Name && (other.Unit == unit || other.Name == unit) && !allowed(Domain(m), Domain(other)) && !sharedSkia(m, other) {
+				return fmt.Errorf("%s links forbidden %s through unit %s", m.Name, other.Name, unit)
 			}
 		}
 	}
@@ -243,7 +266,7 @@ func sharedSkia(m, other framework.Module) bool {
 func supports(name string, p framework.Platform) bool {
 	switch {
 	case strings.HasPrefix(name, "Wayland"), strings.HasPrefix(name, "NucleusLinux"), strings.HasPrefix(name, "NucleusCompositor"),
-		strings.HasPrefix(name, "NucleusDrm"), name == "NucleusDmaBuf", strings.HasPrefix(name, "NucleusWindowClient") && name != "NucleusWindowClientContracts":
+		strings.HasPrefix(name, "NucleusDrm"), strings.HasPrefix(name, "NucleusGPUPerformance"), name == "NucleusDmaBuf", strings.HasPrefix(name, "NucleusWindowClient") && name != "NucleusWindowClientContracts":
 		return p == framework.Linux
 	case strings.HasPrefix(name, "NucleusAndroid"):
 		return p == framework.Android

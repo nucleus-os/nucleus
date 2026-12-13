@@ -1,6 +1,7 @@
 # Module dependency enforcement in Collider
 
-Status: active. Phase 1 is complete. Phases 2–4 are under qualification in
+Status: active. Phases 1–3 are complete locally. Phase 4 awaits full hosted
+verification in
 [system architecture Phase 2](nucleus-system-architecture-plan.md#phase-2--enforce-the-graph) before
 [Collider performance](../collider/collider-build-performance-plan.md) Phase 5.
 
@@ -63,32 +64,14 @@ shipped root to every dependency and identify every test or tool that
 would otherwise ship. Use the existing Collider skill and task catalog
 for verification. Introduce no second build manifest.
 
-### Independence fixtures
-
-Extend the [invalidation matrix](../collider/collider-build-qualification.md#invalidation-matrix)
-with isolated implementation edits that leave consumer interfaces unchanged.
-Use the [Phase 1 measurements](system-architecture-qualification.md#real-compiler-edits)
-as bounds on excess work. In system Phase 2 enforce each row on a small
-graph and reject wider invalidation on the real catalog. Require the
-stated independence on the real products by
-the indicated system phase. Keep the fixtures with their owners thereafter.
-
-| Edit | Must rebuild and revalidate | Must remain reusable | System phase |
-| --- | --- | --- | --- |
-| Wayland client dispatch | Client dispatch and affected application and shell links and tests | Compositor policy and server builds | 2 |
-| Linux evdev translation | Linux translator and affected input paths | Portable input and UI compiles, macOS translator | 3 |
-| Skia drawing implementation | Drawing backend and its rendering workloads | Scene planning and application semantics compiles and device-free tests | 4 |
-| Android surface lifecycle | Android host and affected lifecycle checks | Linux products and their tests | 6 |
-| Linux DMA-BUF import | Linux integration and affected client and compositor checks | Android host and its shared Vulkan compilation | 6 |
-| Public GPU device implementation | GPU backend and affected standalone and exchange fixtures | Desktop renderer compilation and independent renderer tests | 9 |
-
-Compare actual compile, link and validation keys and run the affected
-consumers. A combined interoperability test follows both participants.
-Change a shared Vulkan capability used on Linux and Android as a positive
-control and verify that both consumers see the change. Record missing
-device evidence separately from build coverage.
+The [independence fixtures](../collider/collider-build-qualification.md#independence-fixtures)
+hold the required and forbidden reach for each migration.
 
 ## Phase 2 — Determine direct imports for each build
+
+The [compiler and cache fixtures](../../collider/internal/framework/imports_test.go)
+pass on both roles. The external interface, SDK and Android trials are in
+[system qualification](system-architecture-qualification.md#phase-2-graph).
 
 Use compiler-resolved direct dependency information with the exact target,
 SDK, search paths, feature settings and generated sources of the build.
@@ -118,6 +101,10 @@ link-only dependency. Preserve the compiler's original error when source
 cannot be resolved. Retire the old source-line check at cutover.
 
 ## Phase 3 — Correct declarations and enforce domain rules
+
+The [domain policy](../../collider/internal/modules/policy.go) validates the
+assembled graph. The [real control edits](system-architecture-qualification.md#real-client-and-control-edits)
+confirm client separation, interface invalidation and native relinking.
 
 Split declarations by owning area with one assembled graph. Derive a
 deterministic topological order and report cycles with the actual edges.
@@ -174,6 +161,10 @@ that a native library change still reaches its link and test consumers.
 
 ## Phase 4 — Keep enforcement in ordinary work
 
+[Collider](../collider/collider-architecture.md#frameworks) checks the graph
+and cached evidence. The [fresh-cache runs](system-architecture-qualification.md#matched-cache-trials)
+passed on both roles. Complete the hosted roles before claiming coverage.
+
 Derive five views from the same evaluated declarations. Domain rules
 govern allowed access. Compilation follows consumed modules, headers
 and generated sources. Linking follows objects, libraries and flags.
@@ -203,6 +194,6 @@ previously cached violation, and agreement between the installed product,
 SDK consumer and graph report. Run Collider's Go tests and applicable
 framework, SDK and sanitizer lanes. Transfer the durable enforcement rules
 to [Collider architecture](../collider/collider-architecture.md#frameworks)
-and the [independence fixtures](#independence-fixtures) to
+and the [independence fixtures](../collider/collider-build-qualification.md#independence-fixtures) to
 [build qualification](../collider/collider-build-qualification.md#invalidation-matrix).
 Continue shrinking the domain exceptions through system architecture Phase 10.

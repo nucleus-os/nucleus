@@ -46,15 +46,14 @@ The [desktop vision](docs/strategy/nucleus-desktop-vision.md) sets the goals for
 responsiveness, visual coherence, compatibility, memory safety and power.
 The [system architecture plan](docs/architecture/nucleus-system-architecture-plan.md)
 separates portable contracts, platform adapters and product assembly.
-It introduces [direct dependency checks](docs/architecture/module-dependency-plan.md)
+It enforces [direct dependencies](docs/collider/collider-architecture.md#frameworks)
 and requires a review of the public SDK before establishing ABI baselines.
 
-The [execution order](docs/README.md#active-execution-plans) continues with
-[Collider build performance and reuse](docs/collider/collider-build-performance-plan.md)
-Phases 1–4 on the frozen Wayland Phase 5 inputs. The Swift server cutover
-and desktop qualification follow those checks. Direct
-dependency enforcement and Collider Phases 5–7 follow qualification before
-modules move. Desktop scheduling follows the restructuring.
+The [execution order](docs/README.md#active-execution-plans) puts
+[Collider performance and reuse](docs/collider/collider-build-performance-plan.md)
+Phases 5–7 alongside dependency enforcement in system Phase 2. Verify
+the affected builds and tests before moving domain boundaries. Desktop
+scheduling follows the restructuring.
 
 ## Toolchains and native SDKs
 

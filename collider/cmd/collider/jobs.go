@@ -51,13 +51,14 @@ func jobsCommand() *cobra.Command {
 				// never delay a build or turn an unknown scope into a skip.
 				ctx, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
 				defer cancel()
-				results := make(chan cirun.Coverage, 1)
+				type observation struct {
+					coverage cirun.Coverage
+					err      error
+				}
+				results := make(chan observation, 1)
 				go func() {
 					coverage, err := cirun.CheckCoverage(ctx, http.DefaultClient, options.Workspace)
-					if err != nil {
-						coverage = cirun.Coverage{}
-					}
-					results <- coverage
+					results <- observation{coverage, err}
 				}()
 				defer func() {
 					file, err := os.OpenFile(os.Getenv("GITHUB_STEP_SUMMARY"), os.O_APPEND|os.O_WRONLY, 0)
@@ -67,8 +68,14 @@ func jobsCommand() *cobra.Command {
 					defer file.Close()
 					var coverage cirun.Coverage
 					select {
-					case coverage = <-results:
+					case result := <-results:
+						if result.err != nil {
+							fmt.Fprintf(cmd.ErrOrStderr(), "check selection requires full verification: %v\n", result.err)
+						} else {
+							coverage = result.coverage
+						}
 					default:
+						fmt.Fprintln(cmd.ErrOrStderr(), "check selection requires full verification: coverage not ready when planning finished")
 					}
 					cijobs.ReportCheckScope(io.MultiWriter(file, cmd.ErrOrStderr()), coverage)
 				}()
