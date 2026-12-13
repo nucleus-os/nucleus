@@ -1,0 +1,86 @@
+# Shell window navigation plan
+
+Status: active. Start after Phase 2 of
+[bar and widgets](shell-bar-and-widgets-plan.md), whose application and
+window model the dock shares.
+
+## Invariant
+
+The compositor owns windows, focus and the keys that move between them.
+The shell draws the ways a person finds a window: the dock, the switcher
+and the screen's corners. One product model lists applications with their
+windows; the taskbar and the dock are two views of it. The shell changes
+focus only through the compositor's action API, and a switch in progress
+belongs to the compositor from the first key to the release.
+
+## Current state
+
+The taskbar lists foreign toplevels. There is no dock, the compositor has
+no window switcher and publishes no focus history, and nothing uses the
+screen corners. The compositor holds gesture policy and state for a windows
+overview and presents nothing.
+
+## Phase 1 — Dock
+
+Add a dock per output on a configured edge, as a layer surface with an
+optional exclusive zone.
+
+- **Content.** Pinned applications, then running ones, with a running
+  indicator, a window count and a mark when every window is minimized.
+- **Activation.** Launch an application with no window; focus or restore
+  its only window, or minimize it when already focused; cycle through
+  several. Each window's minimize rectangle is its dock icon.
+- **Menu.** Pin or unpin, the application's desktop actions, each window
+  with activate, minimize and close, and close all.
+- **Reorder.** A press-and-hold drag reorders pinned applications and
+  writes the order to the configuration.
+- **Presentation.** Magnification under the pointer, labels on hover,
+  auto-hide with a reveal delay, and a mode that hides while the workspace
+  has windows. The icon row scrolls when it overflows.
+
+Gate: fixtures pin, launch, cycle, minimize into the icon and restore from
+it; reorder by drag; hide and reveal across a fullscreen window; and remove
+the dock's output with a menu open. The dock and taskbar agree on every
+window at every step.
+
+## Phase 2 — Window switcher
+
+The compositor owns the sequence. Add a `switch-windows` bind action with a
+direction and a scope (all windows, this output or this workspace). While
+its modifier is held the compositor keeps the candidates in most recently
+used order and the selection, publishes both as a control watch event, and
+on release focuses the selection. A quick tap selects the previous window.
+
+The shell presents the switcher as an interactive overlay: a thumbnail,
+icon and title per candidate, the selection, and minimized windows marked.
+A click or a close button sends the compositor a selection or a close
+request. Thumbnails are small copies through `ext-image-copy-capture`'s
+toplevel source and `ext-foreign-toplevel-list`, registered for this
+consumer; a window that cannot be copied shows its icon.
+
+Gate: a session fixture holds the modifier, cycles forward and back, and
+releases onto the selected window; a tap returns to the previous window;
+with the shell stopped the same keys still switch windows without an
+overlay; thumbnails never include an excluded window.
+
+## Phase 3 — Hot corners and screen corners
+
+Add an action per screen corner: a shell command or a launched command,
+after a dwell delay. A corner with no action creates no surface. Corners
+are inert while a window is fullscreen and during a drag. Optionally round
+each output's corners with an overlay that takes no input.
+
+Gate: each corner fires once per dwell at mixed scales; a fullscreen window
+and a drag suppress it; the rounding overlay stays above the bar and dock
+and out of captures.
+
+## Phase 4 — Overview integration
+
+When a compositor plan presents the windows overview: typing in the
+overview opens the launcher with that text, and the dock and bar stay
+visible above it where configured. The overview's backdrop comes from
+[wallpaper](shell-wallpaper-plan.md) Phase 5.
+
+Gate: typing in the overview launches by keyboard alone and Escape returns
+to the overview. Record the navigation rules in
+[shell architecture](shell-architecture.md).

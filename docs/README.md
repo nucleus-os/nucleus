@@ -171,7 +171,8 @@ use.
    clipboard, and DMA-BUF external images.
 2. Phase 1 of the [native shell completion plan](desktop/shell/native-shell-completion-plan.md):
    night light from sunset to sunrise, computed locally, with overrides,
-   live warmth preview, and the shell's controls.
+   live warmth preview, and the shell's controls. The panel host of the
+   [shell order](#desktop-shell-parity) lands with it.
 3. Phases 4 through 9 of [screen capture and recording](desktop/screen-recording-plan.md):
    portal screen and window sharing over PipeWire, the share picker,
    sharing indicator, and capture exclusion, screenshots, global shortcuts,
@@ -181,7 +182,8 @@ use.
    [Swift SDK distribution plan](distribution/swift-sdk-distribution-plan.md): the Linux
    manifest closure, the static-library artifact bundle, and Linux consumer
    and samples checks.
-5. Complete Phases 2 through 6 of [native shell completion](desktop/shell/native-shell-completion-plan.md).
+5. Complete Phases 2 through 6 of [native shell completion](desktop/shell/native-shell-completion-plan.md)
+   in the [shell order](#desktop-shell-parity).
    Qualify everyday workflows, service failure, accessibility and lock recovery.
 6. Complete [desktop competitive benchmarking](desktop/desktop-competitive-benchmarking-plan.md).
    Compare independent workloads across Linux sessions and record macOS
@@ -190,6 +192,59 @@ use.
 7. Run Phase 1 of the [Swift-native Wayland client plan](desktop/wayland/swift-native-wayland-client-plan.md).
    Proceed through Phase 6 when the measured replacement case passes.
    Otherwise retain the qualified client and record the reopening condition.
+
+### Desktop shell parity
+
+`nucleus-shell` does what a daily Noctalia user expects of a shell. The
+[parity inventory](desktop/shell/noctalia-parity-inventory.md) lists every
+gap and its owning plan. This order places those plans inside the Linux
+sequence above. Build in Swift everything that survives a change of
+authoring model: surface hosting, commands, configuration, services, trusted
+surfaces and the daily-driver views. Write the view-dominated remainder once,
+after the [NitroUI decision](desktop/shell/nitroui-shell-plan.md).
+
+1. With native shell completion Phase 1: Phase 1 of
+   [shell surface hosting](desktop/shell/shell-surface-hosting-plan.md), the
+   panel host that presents the night light control and the battery panel.
+2. Before screen capture Phase 4: Phase 1 of
+   [shell system services](desktop/shell/shell-system-services-plan.md), the
+   D-Bus name ownership and object export the portal backend uses.
+3. Before screen capture Phase 5: surface hosting Phases 2 and 3 for menus,
+   toasts, modal panels and overlays, and Phase 1 of
+   [shell configuration and control](desktop/shell/shell-configuration-and-control-plan.md)
+   for the shell command table, bind actions and `nucleus msg` route the
+   picker, indicator and screenshot shortcuts use.
+4. Native shell completion Phase 2, the foundations: configuration and
+   control Phases 2 through 4; Phase 1 of
+   [shell theming](desktop/shell/shell-theming-plan.md) and of
+   [shell localization](desktop/shell/shell-localization-plan.md), so later
+   views are born on tokens and string catalogs; then system services
+   Phases 2 through 8.
+5. Native shell completion Phase 3, the daily-driver surfaces:
+   - [Bar and widgets](desktop/shell/shell-bar-and-widgets-plan.md)
+     Phases 1 and 2.
+   - [Notifications and OSD](desktop/shell/shell-notifications-and-osd-plan.md).
+   - Bar and widgets Phases 3 and 4 with
+     [control center](desktop/shell/shell-control-center-plan.md) Phases 1
+     and 2, then control center Phase 3.
+   - [Launcher and clipboard](desktop/shell/shell-launcher-and-clipboard-plan.md).
+   - [Lock, idle and session](desktop/shell/shell-lock-idle-and-session-plan.md).
+   - [Wallpaper](desktop/shell/shell-wallpaper-plan.md) Phases 1 through 4,
+     then theming Phases 2 through 4.
+6. Native shell completion Phase 4:
+   [window navigation](desktop/shell/shell-window-navigation-plan.md)
+   Phases 1 through 3,
+   [calendar and weather](desktop/shell/shell-calendar-and-weather-plan.md),
+   Phase 1 of [capture tools](desktop/shell/shell-capture-tools-plan.md)
+   and localization Phases 2 through 4.
+7. Native shell completion Phases 5 and 6: accessibility, security and
+   daily-driver qualification across every surface above. Repeat the
+   parity inventory.
+8. Wallpaper Phase 5 and window navigation Phase 4 start when a compositor
+   plan presents the windows overview. No plan owns that yet.
+9. After the [first-party shell qualification](#first-party-shell-qualification)
+   decides the authoring model, the deferred plans below, bar and widgets
+   Phase 5 and capture tools Phase 2.
 
 ### NitroUI SDK
 
@@ -336,6 +391,13 @@ Public builds require only platform sources and independent fixtures.
   engine adopts CEF. The [shell media surface](desktop/shell/shell-media-surface-plan.md)
   requires qualified CEF and the completed native shell.
 
+- Three shell plans wait for the [NitroUI decision](desktop/shell/nitroui-shell-plan.md),
+  so their views are written once. Then proceed in this order:
+  1. The [shell settings application](desktop/shell/shell-settings-application-plan.md).
+  2. [Shell extensions](desktop/shell/shell-extensions-plan.md), whose
+     settings and catalog appear in that application.
+  3. [Shell desktop widgets](desktop/shell/shell-desktop-widgets-plan.md).
+
 - [Multi-channel release promotion](distribution/multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](platforms/windows/windows-vulkan-app-host-plan.md) waits until the
   engine core and hosted CI plans are complete; a native Windows build role
@@ -354,4 +416,5 @@ current behavior before using one to change a requirement or claim support.
 - [Collider build qualification](collider/collider-build-qualification.md)
 - [Native render qualification](graphics/native-render-qualification.md)
 - [Swift Vulkan qualification](graphics/swift-vulkan-qualification.md)
+- [Noctalia parity inventory](desktop/shell/noctalia-parity-inventory.md)
 - [CEF](../cef/README.md) states how the official distributions are acquired, packaged, and moved to a new release.

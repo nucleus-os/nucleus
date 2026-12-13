@@ -159,6 +159,13 @@ mechanisms. Remove the qualification-only assembly. On failure, retain
 the current Swift-authored shell, remove the candidate and record the failed requirement
 and evidence needed to reopen it. Keep reusable behavioral tests.
 
+Either outcome starts the plans that waited to be authored once: the
+[settings application](shell-settings-application-plan.md),
+[extensions](shell-extensions-plan.md),
+[desktop widgets](shell-desktop-widgets-plan.md), Phase 5 of
+[bar and widgets](shell-bar-and-widgets-plan.md) and Phase 2 of
+[capture tools](shell-capture-tools-plan.md).
+
 Gate on a single installed first-party shell, a clean compositor-only
 dependency closure, independent shell replacement and a repeat of installed
 session qualification. Update the runtime, shell, session, packaging and

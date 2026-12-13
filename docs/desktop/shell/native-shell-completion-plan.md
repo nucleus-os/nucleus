@@ -1,6 +1,6 @@
 # Native shell completion plan
 
-Status: active. Phase 1 follows the [Linux application host plan](../../platforms/linux/linux-app-host-plan.md). Resume at Phase 2 after [screen capture and recording](../screen-recording-plan.md) and Linux SDK qualification.
+Status: active. Phase 1 follows the [Linux application host plan](../../platforms/linux/linux-app-host-plan.md). Resume at Phase 2 after [screen capture and recording](../screen-recording-plan.md) and Linux SDK qualification. Phases 2 through 4 complete the workstream plans in the [shell order](../../README.md#desktop-shell-parity).
 
 ## Invariant
 
@@ -15,14 +15,45 @@ service projections own system integration; views never own D-Bus, process, or
 privileged clients. There is no Noctalia runtime, fallback, launcher, asset, or
 compatibility path.
 
-The native bar framework, per-output surfaces, taskbar, clock, battery widget
-and panel, notification surfaces, launcher service, application index, UPower,
-lock screen, configuration subscription, accessibility bridge, and
-demand-driven rendering are implemented.
+The native bar framework, per-output surfaces, taskbar, clock, battery
+widget, application index, launch through the session, UPower's display
+device, the idle-triggered lock screen, configuration subscription,
+accessibility bridge, and demand-driven rendering are implemented. The
+battery panel and the notification store and list are built and not yet
+reachable: no host presents the panel and nothing owns the notification
+bus name. The [parity inventory](noctalia-parity-inventory.md) records the
+state of every surface against Noctalia.
 
-Retain the completed Swift workflows, traces and fixture inputs as the
-baseline for the later [NitroUI decision](nitroui-shell-plan.md). This
-plan requires no JavaScript tooling or second shell implementation.
+This plan owns the sequence and the closing gates. Each feature belongs to
+one workstream plan, and a phase here completes when its plans' gates and
+its own gate pass:
+
+| Workstream | Plan |
+| --- | --- |
+| Panels, menus, toasts, overlays | [Surface hosting](shell-surface-hosting-plan.md) |
+| Commands, control requests, configuration, state | [Configuration and control](shell-configuration-and-control-plan.md) |
+| System integrations | [System services](shell-system-services-plan.md) |
+| Tokens, palettes, application theming | [Theming](shell-theming-plan.md) |
+| Strings, formats, layout direction | [Localization](shell-localization-plan.md) |
+| Bars, widgets, tray | [Bar and widgets](shell-bar-and-widgets-plan.md) |
+| Notification service, toasts, history, OSD | [Notifications and OSD](shell-notifications-and-osd-plan.md) |
+| Quick toggles and modules | [Control center](shell-control-center-plan.md) |
+| Search, providers, clipboard history | [Launcher and clipboard](shell-launcher-and-clipboard-plan.md) |
+| Lock, idle stages, session menu, polkit | [Lock, idle and session](shell-lock-idle-and-session-plan.md) |
+| Wallpaper | [Wallpaper](shell-wallpaper-plan.md) |
+| Dock, switcher, corners | [Window navigation](shell-window-navigation-plan.md) |
+| Weather and calendars | [Calendar and weather](shell-calendar-and-weather-plan.md) |
+| Color picker, capture destinations | [Capture tools](shell-capture-tools-plan.md) |
+
+Every workstream keeps its state model and typed commands apart from its
+views and gates on behavior through fixtures. Retain the completed Swift
+workflows, traces and fixture inputs as the baseline for the later
+[NitroUI decision](nitroui-shell-plan.md). This plan requires no JavaScript
+tooling or second shell implementation. The
+[settings application](shell-settings-application-plan.md),
+[extensions](shell-extensions-plan.md) and
+[desktop widgets](shell-desktop-widgets-plan.md) are view-dominated and wait
+for that decision, so they are written once.
 
 ## Phase 1 — Night light from sunset to sunrise, with shell controls
 
@@ -73,8 +104,9 @@ dragged, even by day, and ends when the drag does; the committed warmth is
 written to the configuration through the configuration owner, as any
 setting is.
 
-**Shell.** A night light control joins the bar's panels, built on the
-battery panel's surface lifecycle until Phase 3 unifies panel hosting: the
+**Shell.** A night light control joins the bar's panels, presented by the
+panel host of [surface hosting](shell-surface-hosting-plan.md) Phase 1,
+which lands with this phase: the
 toggle with its state ("On until sunrise", "Off until 21:14"), a warmth slider
 that previews live, and the schedule choice (sunset to sunrise, custom times,
 manual) with the precise-location preference. Every control is reachable by
@@ -91,36 +123,58 @@ the compositor's watch events and the written configuration; and in the
 session lane, `nucleus msg night-light on` and a preview change what the
 virtual display is sent while a capture stays unshifted.
 
-## Phase 2 — Complete bar services and widgets
+## Phase 2 — Complete the shell foundations
 
-Add volume, network, StatusNotifierItem tray, and workspace projections with
-typed snapshots and actions. Add per-output bar configuration before consuming
-it. Preserve output-keyed retained widget identity, service-loss state, and idle
-operation without per-frame polling.
+Complete what every surface stands on, in this order. Surface hosting
+Phases 1 through 3, configuration and control Phase 1 and system services
+Phase 1 precede this phase: they land with Phase 1 and
+[screen capture](../screen-recording-plan.md).
 
-Gate: behavioral fixtures cover reconnect, output replacement, configuration
-replacement, malformed service data, widget actions, and idle wakeups.
-
-## Phase 3 — Unify transient panel hosting
-
-Extract the shared lifecycle already proven by the battery and notification
-surfaces into one panel host for placement, constrained geometry, scrolling,
-focus dismissal, keyboard navigation, clipping, and teardown. Move battery,
-notifications, and night light onto it, then add network, volume, tray-menu, and launcher panels.
-
-Gate: every panel behaves across fractional scale, multiple outputs, focus loss,
-output removal, service restart, and constrained geometry without duplicate
-surface ownership.
-
-## Phase 4 — Complete native service ownership
-
-Finish StatusNotifierItem/dbusmenu, NetworkManager, PipeWire audio control,
-freedesktop notifications, provider-neutral application search/launch, power
-actions, clipboard-mediated actions, and shell preferences. Each adapter
-publishes immutable typed state and accepts typed commands.
+1. [Configuration and control](shell-configuration-and-control-plan.md)
+   Phases 2 through 4: configuration mutation, the state store, the shell
+   schema rules, events and hooks.
+2. [Theming](shell-theming-plan.md) Phase 1 and
+   [localization](shell-localization-plan.md) Phase 1, so every later view
+   draws from tokens and a string catalog. Move the bar, lock screen, night
+   light panel and capture surfaces onto both.
+3. [System services](shell-system-services-plan.md) Phases 2 through 8.
 
 Gate: private fixture services prove reconnection, malformed peer handling,
-cancellation, authorization, and teardown without a live desktop.
+cancellation, authorization, and teardown for every adapter without a live
+desktop. No shell view holds a literal color or string. The same command
+has one effect from a bind, a control request and a view.
+
+## Phase 3 — Complete the daily-driver surfaces
+
+Build the surfaces a person uses every day, in this order.
+
+1. [Bar and widgets](shell-bar-and-widgets-plan.md) Phases 1 and 2.
+2. [Notifications and OSD](shell-notifications-and-osd-plan.md).
+3. Bar and widgets Phases 3 and 4, with
+   [control center](shell-control-center-plan.md) Phases 1 and 2, whose
+   modules are the widgets' panels.
+4. Control center Phase 3.
+5. [Launcher and clipboard](shell-launcher-and-clipboard-plan.md).
+6. [Lock, idle and session](shell-lock-idle-and-session-plan.md).
+7. [Wallpaper](shell-wallpaper-plan.md) Phases 1 through 4, then theming
+   Phases 2 through 4, whose palettes derive from the wallpaper.
+
+Gate: behavioral fixtures cover reconnect, output replacement,
+configuration replacement, malformed service data, widget actions, and idle
+wakeups. Every panel behaves across fractional scale, multiple outputs,
+focus loss, output removal, service restart, and constrained geometry
+without duplicate surface ownership.
+
+## Phase 4 — Complete navigation, information and languages
+
+1. [Window navigation](shell-window-navigation-plan.md) Phases 1 through 3.
+2. [Calendar and weather](shell-calendar-and-weather-plan.md).
+3. [Capture tools](shell-capture-tools-plan.md) Phase 1.
+4. Localization Phases 2 through 4.
+
+Gate: every row of the [parity inventory](noctalia-parity-inventory.md)
+owned by a plan in Phases 2 through 4 is closed and deleted, or names the
+compositor work it waits for.
 
 ## Phase 5 — Complete shell accessibility and security
 
