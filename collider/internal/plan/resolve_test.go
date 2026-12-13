@@ -378,6 +378,26 @@ func TestAwaitedDependenciesComeFromTheRepository(t *testing.T) {
 		t.Fatalf("producer %s, built %v", p.results["producer"].State, built)
 	}
 
+	// A reproduction checks the named consumer against its published
+	// output. Its same-role prerequisite is still another job's product.
+	clear(built)
+	p = testPlanner(t, root, baseline, role.Linux, Options{Await: time.Minute, Reproduce: true})
+	p.named["consumer"] = true
+	p.lookup = func(_ context.Context, key string) (product.VerifiedProduct, error) {
+		content := "consumer"
+		if p.results["producer"].Key == key {
+			content = "published"
+		}
+		return product.VerifiedProduct{Metadata: product.Metadata{TaskKey: key,
+			Outputs: map[string]oci.Descriptor{"out": {Digest: digest.FromString(content)}}}}, nil
+	}
+	if err := p.resolveAll(t.Context(), catalog, selected); err != nil {
+		t.Fatal(err)
+	}
+	if p.results["producer"].State != StateHit || built["producer"] || !built["consumer"] || p.results["consumer"].State != StateReproduced {
+		t.Fatalf("producer %s, consumer %s, built %v", p.results["producer"].State, p.results["consumer"].State, built)
+	}
+
 	p = testPlanner(t, root, baseline, role.Linux, Options{Await: 10 * time.Millisecond})
 	p.named["consumer"], p.poll = true, time.Millisecond
 	err := p.resolveAll(context.Background(), catalog, selected)

@@ -59,8 +59,8 @@ A run is protected when it is a push to `refs/heads/main` of
 build jobs get a token that writes the product store and an OIDC token that
 signs proofs; the proof binds each product to that workflow and ref, and
 every reader verifies it. Jobs persist no checkout credentials and receive no
-other secret. A pull request runs the same jobs anonymously: it reads the
-store, and its jobs exchange the products it changes, and its failures,
+other secret. A pull request reads the product store anonymously. Its
+jobs exchange the products it changes, and its failures,
 through the run's artifacts, which never reach the store.
 
 A protected product published before cancellation remains available to
@@ -94,7 +94,9 @@ defines the trust and recovery checks for sharing work across revisions.
 ### Check selection trial
 
 The planning job also compares the complete checked-out tree with a
-successful protected push. Require successful hygiene and both role
+successful protected push. Only its planning step receives the job token
+for read-only Actions and contents queries to this repository. Require
+successful hygiene and both role
 checks from that workflow. Compare paths, modes and Git objects, so
 deletions, renames, cancelled revisions and a changed merge base count.
 The [coverage reader](../../collider/internal/cirun/coverage.go) ignores

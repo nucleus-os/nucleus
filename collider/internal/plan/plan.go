@@ -1431,7 +1431,7 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 		for slot, output := range verified.Outputs {
 			result.Outputs[slot] = output.Digest.String()
 		}
-		if !p.Reproduce || !p.runsHere(t.Role) {
+		if !p.Reproduce || !p.runsHere(t.Role) || p.awaited(t) {
 			result.State = StateHit
 			p.mu.Lock()
 			p.remote[t.Name] = verified

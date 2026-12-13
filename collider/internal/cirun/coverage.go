@@ -29,6 +29,30 @@ type protected struct {
 
 type entry struct{ Path, Mode, Type, SHA string }
 
+// CoverageClient keeps the planning job's read-only credential separate
+// from product requests and anonymous developer lookups. Check the
+// destination on every request, including redirects.
+func CoverageClient(token string) *http.Client {
+	return &http.Client{Transport: coverageTransport{token, http.DefaultTransport}}
+}
+
+type coverageTransport struct {
+	token string
+	base  http.RoundTripper
+}
+
+func (c coverageTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.URL.Host != "api.github.com" ||
+		!strings.HasPrefix(r.URL.Path, "/repos/"+Repository+"/") {
+		return nil, errors.New("unexpected coverage endpoint")
+	}
+	if c.token != "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	return c.base.RoundTrip(r)
+}
+
 func validSHA(s string) bool {
 	_, err := hex.DecodeString(s)
 	return len(s) == 40 && err == nil
