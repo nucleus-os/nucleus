@@ -34,6 +34,7 @@ extension RenderCore {
             // because no output was ready. Materialize it before resolving the
             // transition boundary.
             drainPendingShmUpload(iosurfaceID: iosurfaceID)
+            submitPendingClientUploads(only: iosurfaceID)
             guard iosurfaceID != 0,
                 let driver = frameDriver,
                 let source = unsafe stagedShmUploads[iosurfaceID]?.image

@@ -688,6 +688,7 @@ struct VulkanImageDescriptor {
     uint32_t sampleCount = 1;       // VkSampleCountFlagBits (1 for scanout/imports)
     uint32_t queueFamilyIndex = 0;  // VK_QUEUE_FAMILY_FOREIGN_EXT / _IGNORED for imports
     bool hasAlpha = true;           // premultiplied RGBA vs opaque
+    bool alphaUndefined = false;    // the alpha byte holds nothing (XRGB): sample RGB1
 };
 #endif
 

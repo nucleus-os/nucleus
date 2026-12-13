@@ -97,6 +97,22 @@ import Tracy
     var clientUploadTextures: [UInt64: nucleus.skia.UploadTexture] = unsafe [:]
     var retiredClientUploadTextures: [(serial: UInt64, texture: nucleus.skia.UploadTexture)] =
         unsafe []
+    /// A staged client image waiting for the next frame, with the content
+    /// revision its surface takes when the GPU owner transfers it.
+    struct PendingClientUpload {
+        var upload: ClientUpload
+        var generation: UInt64
+    }
+    /// The newest upload of each client surface not yet transferred. A newer
+    /// upload replaces a waiting one, whose rows its producer staged again.
+    var pendingClientUploads: [UInt64: PendingClientUpload] = [:]
+    /// An upload the GPU owner staged, with the image of the texture that
+    /// holds it once the staged transfers are submitted.
+    @safe struct StagedClientUpload {
+        var iosurfaceID: UInt64
+        var pending: PendingClientUpload
+        var image: nucleus.skia.Image
+    }
     var nextSnapshotContentRevision: UInt64 = 1
     package internal(set) var snapshotTelemetry = RenderCoreSnapshotTelemetry()
     package internal(set) var outputAcquisitionCount: UInt64 = 0

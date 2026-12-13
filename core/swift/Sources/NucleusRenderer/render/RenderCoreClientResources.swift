@@ -53,6 +53,7 @@ extension RenderCore {
         _ = pendingShmUploads.remove(iosurfaceID)
         stagedShmUploads[iosurfaceID] = nil
         clientUploadStats.pendingBytes = pendingShmUploads.byteCount
+        dropPendingClientUpload(iosurfaceID: iosurfaceID)
         if let old = unsafe clientUploadTextures.removeValue(forKey: iosurfaceID) {
             unsafe retiredClientUploadTextures.append(
                 (
@@ -182,12 +183,124 @@ extension RenderCore {
         stagedShmUploads.removeAll(keepingCapacity: true)
         clientUploadStats.pendingBytes = pendingShmUploads.byteCount
     }
+
+    // MARK: - Uploads the GPU owner transfers
+
+    /// Storage of `byteCount` bytes for a client image, which a writer
+    /// outside the renderer fills before `registerClientUpload` takes it, or
+    /// nil when the GPU owner stages none.
+    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
+        gpu.makeClientStaging(byteCount: byteCount)
+    }
+
+    /// Display `upload` as the content of `iosurfaceID` from the next frame.
+    /// The transfer waits for that frame, outside Wayland dispatch; a newer
+    /// upload for the surface replaces one still waiting. The upload's
+    /// receipt says what became of it.
+    @discardableResult
+    package func registerClientUpload(iosurfaceID: UInt64, upload: ClientUpload) -> Bool {
+        let commitInstant = telemetryClock.now
+        guard iosurfaceID != 0, frameDriver != nil else {
+            upload.receipt.resolve(.refused)
+            return false
+        }
+        let pending = PendingClientUpload(upload: upload, generation: nextGeneration())
+        if let replaced = pendingClientUploads.updateValue(pending, forKey: iosurfaceID) {
+            clientUploadStats.coalesced &+= 1
+            clientUploadStats.pendingBytes &-= replaced.upload.transferBytes
+        }
+        clientUploadStats.enqueued &+= 1
+        clientUploadStats.pendingBytes &+= upload.transferBytes
+        clientCommitInstants[iosurfaceID] = commitInstant
+        return true
+    }
+
+    /// Transfer the waiting uploads into their surfaces' textures in one
+    /// submission, ahead of the frame that samples them, and show those
+    /// textures. With `iosurfaceID`, only that surface's upload: a transition
+    /// capture of one surface must not transfer every client's image.
+    ///
+    /// A submitted transfer stands whatever becomes of the frame after it, so
+    /// the surfaces show their new content from here on.
+    func submitPendingClientUploads(only iosurfaceID: UInt64? = nil) {
+        guard !pendingClientUploads.isEmpty, let driver = frameDriver else { return }
+        var uploads: [(id: UInt64, pending: PendingClientUpload)] = []
+        if let iosurfaceID {
+            guard let pending = pendingClientUploads.removeValue(forKey: iosurfaceID) else {
+                return
+            }
+            uploads.append((iosurfaceID, pending))
+        } else {
+            uploads = pendingClientUploads.map { ($0.key, $0.value) }
+            pendingClientUploads.removeAll(keepingCapacity: true)
+        }
+        // The previous content's last possible use is the most recent
+        // submission, as for a GPU import.
+        let retirement = ClientResourceRetirement.atMutation(
+            lastSubmittedSerial: lastSubmittedSerial)
+        var staged: [StagedClientUpload] = []
+        for (id, pending) in uploads {
+            clientUploadStats.pendingBytes &-= pending.upload.transferBytes
+            guard
+                let image = unsafe gpu.stageClientUpload(
+                    pending.upload, forClientSurface: id, recorder: driver.recorder,
+                    retiringPreviousAt: retirement.submissionSerial)
+            else {
+                pending.upload.receipt.resolve(.refused)
+                clientUploadStats.failed &+= 1
+                continue
+            }
+            unsafe staged.append(
+                StagedClientUpload(iosurfaceID: id, pending: pending, image: image))
+        }
+        guard !staged.isEmpty else { return }
+        guard gpu.submitClientUploads() else {
+            // Nothing reached the queue. The uploads wait for the next frame.
+            for entry in staged {
+                pendingClientUploads[entry.iosurfaceID] = entry.pending
+                clientUploadStats.pendingBytes &+= entry.pending.upload.transferBytes
+                clientUploadStats.failed &+= 1
+            }
+            return
+        }
+        for entry in staged {
+            let id = entry.iosurfaceID
+            let upload = entry.pending.upload
+            upload.receipt.resolve(.accepted)
+            // A surface switching from a GPU import or a Graphite upload
+            // stops displaying it with this submission.
+            gpu.retireClientImage(forClientSurface: id, at: retirement.submissionSerial)
+            _ = pendingShmUploads.remove(id)
+            stagedShmUploads[id] = nil
+            if let old = unsafe clientUploadTextures.removeValue(forKey: id) {
+                unsafe retiredClientUploadTextures.append((retirement.submissionSerial, old))
+            }
+            let shown = unsafe shownImage(entry.image, iosurfaceID: id)
+            unsafe driver.registry.register(
+                key: .clientSurface(id), image: shown.image,
+                width: upload.width, height: upload.height,
+                contentRevision: entry.pending.generation,
+                extendedRange: shown.extendedRange)
+            clientUploadStats.stagedBytes &+= upload.transferBytes
+            clientUploadStats.uploaded &+= 1
+        }
+    }
+
+    /// Forget `iosurfaceID`'s waiting upload: the surface is gone or shows
+    /// other content.
+    private func dropPendingClientUpload(iosurfaceID: UInt64) {
+        guard let pending = pendingClientUploads.removeValue(forKey: iosurfaceID) else { return }
+        pending.upload.receipt.resolve(.refused)
+        clientUploadStats.pendingBytes &-= pending.upload.transferBytes
+    }
+
     /// Drop a client surface's imported texture (surface destroyed / content
     /// detached). Evicts the registry entry and retires the GPU import.
     package func releaseSurfaceTexture(iosurfaceID: UInt64) {
         clientCommitInstants[iosurfaceID] = nil
         clientColorSpaces[iosurfaceID] = nil
         _ = frameDriver?.registry.release(.clientSurface(iosurfaceID))
+        dropPendingClientUpload(iosurfaceID: iosurfaceID)
         _ = pendingShmUploads.remove(iosurfaceID)
         stagedShmUploads[iosurfaceID] = nil
         clientUploadStats.pendingBytes = pendingShmUploads.byteCount

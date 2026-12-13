@@ -6,7 +6,7 @@
 
 #if canImport(Metal)
 package import Metal
-internal import NucleusRenderer
+package import NucleusRenderer
 import NucleusSkiaGraphiteBridge
 package import QuartzCore
 
@@ -215,6 +215,18 @@ package struct MetalClientImage {
     /// Metal compositions wait on a client's shared event value, never on a
     /// held acquire object, so there is nothing to drop.
     package func discardPendingAcquire(forClientSurface clientSurfaceID: UInt64) {}
+
+    /// Metal clients share IOSurfaces. Nothing stages pixels for upload.
+    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? { nil }
+
+    package func stageClientUpload(
+        _ upload: ClientUpload,
+        forClientSurface clientSurfaceID: UInt64,
+        recorder: nucleus.skia.Recorder,
+        retiringPreviousAt previousRetirementSerial: UInt64
+    ) -> nucleus.skia.Image? { unsafe nil }
+
+    package func submitClientUploads() -> Bool { true }
 
     package func importClientImage(
         _ image: MetalClientImage,

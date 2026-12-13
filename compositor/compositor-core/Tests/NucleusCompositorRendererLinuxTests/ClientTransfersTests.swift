@@ -1,0 +1,218 @@
+import Glibc
+import NucleusSkiaGraphiteBridge
+import Testing
+import Vulkan
+import VulkanC
+
+@testable import NucleusRenderer
+@testable import NucleusRendererVulkan
+
+/// Client images staged in exported memory reach the textures Graphite
+/// samples in the renderer's own submissions: complete images, row lists
+/// over an image the texture holds, and the lease each transfer keeps.
+@Suite struct ClientTransfersTests {
+    private final class Lease {}
+
+    /// One BGRA pixel of a test image.
+    private typealias Pixel = (b: UInt8, g: UInt8, r: UInt8, a: UInt8)
+
+    /// Storage for `height` rows of `stride` bytes, every byte 0xEE, then
+    /// `rows` written with `pixel` through a mapping of the export, as a
+    /// writer in another process fills it.
+    @MainActor
+    private static func staging(
+        device: VulkanDeviceLifetime, width: Int, height: Int, stride: Int, rows: [Range<Int>],
+        pixel: (_ x: Int, _ y: Int) -> Pixel
+    ) throws -> ClientStagingBuffer {
+        let staging = try requireValue(
+            ClientStagingBuffer.allocate(device: device, byteCount: stride * height),
+            "could not allocate client staging")
+        let mapped = unsafe mmap(
+            nil, staging.byteCount, PROT_READ | PROT_WRITE, MAP_SHARED, staging.descriptor, 0)
+        try requireTrue(unsafe mapped != MAP_FAILED, "could not map client staging")
+        let bytes = unsafe UnsafeMutableRawBufferPointer(start: mapped, count: staging.byteCount)
+        unsafe bytes.initializeMemory(as: UInt8.self, repeating: 0xEE)
+        for y in rows.joined() {
+            for x in 0..<width {
+                let value = pixel(x, y)
+                let offset = y * stride + x * 4
+                unsafe bytes[offset] = value.b
+                unsafe bytes[offset + 1] = value.g
+                unsafe bytes[offset + 2] = value.r
+                unsafe bytes[offset + 3] = value.a
+            }
+        }
+        unsafe munmap(mapped, staging.byteCount)
+        return staging
+    }
+
+    /// An upload of `rows` (nil for every row) whose storage holds `pixel`
+    /// in those rows alone.
+    @MainActor
+    private static func upload(
+        device: VulkanDeviceLifetime, width: Int, height: Int, stride: Int, format: UInt32,
+        rows: [Range<Int>]?, lease: AnyObject? = nil, pixel: (_ x: Int, _ y: Int) -> Pixel
+    ) throws -> ClientUpload {
+        let staging = try staging(
+            device: device, width: width, height: height, stride: stride,
+            rows: rows ?? [0..<height], pixel: pixel)
+        return try requireValue(
+            ClientUpload(
+                staging: staging, width: width, height: height, stride: stride,
+                drmFormat: format, rows: rows, lease: lease, receipt: ClientUploadReceipt()),
+            "could not describe the upload")
+    }
+
+    /// `image` drawn over a transparent surface of its size, as RGBA.
+    private static func drawn(
+        _ image: nucleus.skia.Image, context: nucleus.skia.GraphiteContext,
+        recorder: nucleus.skia.Recorder, serial: inout UInt64
+    ) throws -> [UInt8] {
+        let width = unsafe image.width()
+        let height = unsafe image.height()
+        let surface = unsafe recorder.makeOffscreenSurface(width, height, .standard)
+        try requireTrue(unsafe surface.isValid(), "could not create the readback surface")
+        let canvas = unsafe surface.getCanvas()
+        unsafe canvas.clear(nucleus.skia.Color())
+        var rect = nucleus.skia.RectF()
+        rect.width = Float(width)
+        rect.height = Float(height)
+        unsafe canvas.drawImage(image, rect, 1)
+        serial += 1
+        let completed = unsafe submitGraphiteAndWait(
+            context: context, recording: recorder.snapRecording(), serial: serial)
+        try requireTrue(completed, "the sampling frame did not complete")
+        return try requireValue(
+            unsafe readGraphiteSurfaceRGBA(context: context, surface: surface),
+            "readback failed")
+    }
+
+    /// Whether `pixels`, RGBA rows of `width`, hold `expected` at every
+    /// position, within the one code Graphite's color conversion moves.
+    private static func matches(
+        _ pixels: [UInt8], width: Int, height: Int, expected: (_ x: Int, _ y: Int) -> Pixel
+    ) -> Bool {
+        guard pixels.count == width * height * 4 else { return false }
+        func near(_ a: UInt8, _ b: UInt8) -> Bool { abs(Int(a) - Int(b)) <= 1 }
+        for y in 0..<height {
+            for x in 0..<width {
+                let want = expected(x, y)
+                let at = (y * width + x) * 4
+                guard near(pixels[at], want.r), near(pixels[at + 1], want.g),
+                    near(pixels[at + 2], want.b), near(pixels[at + 3], want.a)
+                else { return false }
+            }
+        }
+        return true
+    }
+
+    @MainActor
+    @Test func gpuDRM_stagedImagesAndRowsReachTheTextureGraphiteSamples() throws {
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .platformDefault, applicationName: "ClientTransfersTests"
+        ) { device, context, recorder in
+            let transfers = try requireValue(
+                ClientTransfers(device: device), "could not create the client transfers")
+            defer { transfers.releaseAll() }
+            var serial: UInt64 = 0
+            let width = 16
+            let height = 12
+            // Rows wider than the image: the padding never reaches the texture.
+            let stride = 80
+            let first: (Int, Int) -> Pixel = { x, y in
+                (UInt8(x * 8), UInt8(y * 16), 200, 255)
+            }
+            let second: (Int, Int) -> Pixel = { x, y in
+                (40, UInt8(255 - x * 8), UInt8(y * 20), 255)
+            }
+            let changed = [2..<4, 9..<10]
+
+            // Rows alone have no image to update before a complete one.
+            do {
+                let rowsOnly = try Self.upload(
+                    device: device, width: width, height: height, stride: stride,
+                    format: DrmFourcc.argb8888, rows: changed, pixel: second)
+                let refused = unsafe transfers.stage(
+                    rowsOnly, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0)
+                #expect(unsafe refused == nil)
+                #expect(transfers.submit())
+            }
+
+            weak var firstLease: Lease?
+            do {
+                let lease = Lease()
+                firstLease = lease
+                let complete = try Self.upload(
+                    device: device, width: width, height: height, stride: stride,
+                    format: DrmFourcc.argb8888, rows: nil, lease: lease, pixel: first)
+                let image = try unsafe requireValue(
+                    unsafe transfers.stage(
+                        complete, forClientSurface: 1, recorder: recorder,
+                        retiringPreviousAt: 0),
+                    "the complete image was not staged")
+                try requireTrue(transfers.submit(), "the transfer was not submitted")
+                let pixels = try unsafe Self.drawn(
+                    image, context: context, recorder: recorder, serial: &serial)
+                #expect(Self.matches(pixels, width: width, height: height, expected: first))
+            }
+            // The sampling frame followed the transfer on the queue, so the
+            // transfer finished, and seeing that returns its lease.
+            transfers.poll()
+            #expect(firstLease == nil)
+
+            // Listed rows change; every other row keeps the image it held.
+            do {
+                let rows = try Self.upload(
+                    device: device, width: width, height: height, stride: stride,
+                    format: DrmFourcc.argb8888, rows: changed, pixel: second)
+                let image = try unsafe requireValue(
+                    unsafe transfers.stage(
+                        rows, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0),
+                    "the rows were not staged")
+                try requireTrue(transfers.submit(), "the transfer was not submitted")
+                let pixels = try unsafe Self.drawn(
+                    image, context: context, recorder: recorder, serial: &serial)
+                #expect(
+                    Self.matches(pixels, width: width, height: height) { x, y in
+                        changed.contains { $0.contains(y) } ? second(x, y) : first(x, y)
+                    })
+            }
+
+            // Rows of another size have no image to update; a complete image
+            // of another size takes a new texture, and X bytes read as opaque.
+            do {
+                let small = 8
+                let mismatched = try Self.upload(
+                    device: device, width: small, height: small, stride: small * 4,
+                    format: DrmFourcc.argb8888, rows: [0..<1], pixel: second)
+                let refused = unsafe transfers.stage(
+                    mismatched, forClientSurface: 1, recorder: recorder, retiringPreviousAt: serial)
+                #expect(unsafe refused == nil)
+
+                let undefinedAlpha: (Int, Int) -> Pixel = { x, y in
+                    (UInt8(x * 30), UInt8(y * 30), 90, 0)
+                }
+                let resized = try Self.upload(
+                    device: device, width: small, height: small, stride: small * 4,
+                    format: DrmFourcc.xrgb8888, rows: nil, pixel: undefinedAlpha)
+                let image = try unsafe requireValue(
+                    unsafe transfers.stage(
+                        resized, forClientSurface: 1, recorder: recorder,
+                        retiringPreviousAt: serial),
+                    "the resized image was not staged")
+                #expect(unsafe image.width() == Int32(small))
+                try requireTrue(transfers.submit(), "the transfer was not submitted")
+                let pixels = try unsafe Self.drawn(
+                    image, context: context, recorder: recorder, serial: &serial)
+                #expect(
+                    Self.matches(pixels, width: small, height: small) { x, y in
+                        let value = undefinedAlpha(x, y)
+                        return (value.b, value.g, value.r, 255)
+                    })
+                // The replaced texture goes once the frames that sampled it
+                // have completed.
+                transfers.release(completedThrough: serial)
+            }
+        }
+    }
+}

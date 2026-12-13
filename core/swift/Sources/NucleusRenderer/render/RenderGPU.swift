@@ -86,6 +86,31 @@ package protocol RenderGPU: AnyObject {
         retiringPreviousAt previousRetirementSerial: UInt64
     ) -> nucleus.skia.Image?
 
+    /// Storage of `byteCount` bytes that a writer outside the renderer fills
+    /// with a client image, or nil when the backend stages none.
+    func makeClientStaging(byteCount: Int) -> (any ClientStaging)?
+
+    /// Add `upload` to the transfers the next `submitClientUploads` carries
+    /// and return the image of the client surface's texture, which holds the
+    /// upload once that submission is made. A texture the upload replaces
+    /// retires at `previousRetirementSerial`. Returns nil when the upload
+    /// carries rows alone and the surface has no texture holding their
+    /// image, or when the backend cannot make a texture; nothing is then
+    /// added.
+    func stageClientUpload(
+        _ upload: ClientUpload,
+        forClientSurface clientSurfaceID: UInt64,
+        recorder: nucleus.skia.Recorder,
+        retiringPreviousAt previousRetirementSerial: UInt64
+    ) -> nucleus.skia.Image?
+
+    /// Submit the staged uploads as one submission on the queue, ahead of the
+    /// frame that samples their textures. The backend keeps each upload's
+    /// lease until its transfer completes. Returns false when nothing was
+    /// submitted; the staged uploads are then dropped and every client
+    /// surface displays what it did.
+    func submitClientUploads() -> Bool
+
     /// The client surface no longer displays its import: retire it at
     /// `submissionSerial`, the last submission that may sample it.
     func retireClientImage(

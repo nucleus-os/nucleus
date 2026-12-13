@@ -6,7 +6,7 @@
 
 #if os(Linux) || os(Android)
 import NucleusDiagnostics
-internal import NucleusRenderer
+package import NucleusRenderer
 import NucleusSkiaGraphiteBridge
 package import Vulkan
 import VulkanC
@@ -83,6 +83,11 @@ import Android
     private var pendingClientAcquireSemaphores: [UInt64: ClientAcquireSemaphore] = [:]
     private var retiredClientAcquireSemaphores:
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
+    #if os(Linux)
+    /// The transfers of staged client images into their textures, made with
+    /// the first upload.
+    private var clientTransfers: ClientTransfers?
+    #endif
 
     /// The file the Graphite context's pipeline cache loads from and syncs
     /// to; nil keeps none across runs.
@@ -365,6 +370,10 @@ import Android
                     releaseID: clientSurfaceID))
         }
         importedSurfaceImages[clientSurfaceID] = unsafe VkOwnedImageBox(consuming: imported)
+        #if os(Linux)
+        // The surface displays its import now, not a texture uploads filled.
+        clientTransfers?.release(clientSurface: clientSurfaceID, at: previousRetirementSerial)
+        #endif
         pendingClientAcquireSemaphores[clientSurfaceID] = image.acquire
         return unsafe wrapped
     }
@@ -464,6 +473,38 @@ import Android
         pendingClientAcquireSemaphores[clientSurfaceID] = nil
     }
 
+    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
+        #if os(Linux)
+        ClientStagingBuffer.allocate(device: device, byteCount: byteCount)
+        #else
+        nil
+        #endif
+    }
+
+    package func stageClientUpload(
+        _ upload: ClientUpload,
+        forClientSurface clientSurfaceID: UInt64,
+        recorder: nucleus.skia.Recorder,
+        retiringPreviousAt previousRetirementSerial: UInt64
+    ) -> nucleus.skia.Image? {
+        #if os(Linux)
+        if clientTransfers == nil { clientTransfers = ClientTransfers(device: device) }
+        return unsafe clientTransfers?.stage(
+            upload, forClientSurface: clientSurfaceID, recorder: recorder,
+            retiringPreviousAt: previousRetirementSerial)
+        #else
+        return nil
+        #endif
+    }
+
+    package func submitClientUploads() -> Bool {
+        #if os(Linux)
+        clientTransfers?.submit() ?? true
+        #else
+        true
+        #endif
+    }
+
     package func retireClientImage(
         forClientSurface clientSurfaceID: UInt64,
         at submissionSerial: UInt64
@@ -481,6 +522,9 @@ import Android
     package func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64) {
         pendingClientAcquireSemaphores[clientSurfaceID] = nil
         retireClientImage(forClientSurface: clientSurfaceID, at: submissionSerial)
+        #if os(Linux)
+        clientTransfers?.release(clientSurface: clientSurfaceID, at: submissionSerial)
+        #endif
     }
 
     package func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64] {
@@ -512,10 +556,16 @@ import Android
                 submissionSerial: $0.serial
             ).isComplete(completedSubmissionSerial: completedSerial)
         }
+        #if os(Linux)
+        clientTransfers?.release(completedThrough: completedSerial)
+        #endif
         return releasedIDs.reversed()
     }
 
     package func releaseAllClientResources() -> [UInt64] {
+        #if os(Linux)
+        clientTransfers?.releaseAll()
+        #endif
         pendingClientAcquireSemaphores.removeAll()
         retiredClientAcquireSemaphores.removeAll()
         for box in importedSurfaceImages.values { box.release() }

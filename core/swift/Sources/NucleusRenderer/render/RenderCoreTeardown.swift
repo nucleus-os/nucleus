@@ -43,6 +43,8 @@ extension RenderCore {
         frameDriver?.shutdown()
         pendingShmUploads.removeAll()
         stagedShmUploads.removeAll()
+        for pending in pendingClientUploads.values { pending.upload.receipt.resolve(.refused) }
+        pendingClientUploads.removeAll()
         unsafe clientUploadTextures.removeAll()
         unsafe retiredClientUploadTextures.removeAll()
         clientUploadStats.pendingBytes = 0

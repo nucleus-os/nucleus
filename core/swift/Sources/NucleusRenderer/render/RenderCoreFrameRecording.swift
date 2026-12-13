@@ -118,6 +118,9 @@ extension RenderCore {
         // and its submission contract are both valid. Uploads and frame work share
         // this recorder and the one recording snapped below.
         drainPendingShmUploads()
+        // The transfers of staged client images go to the queue here, ahead
+        // of the frame, so the GPU copies them while the frame records.
+        submitPendingClientUploads()
         // A warm-up still compiling (just after the context came up, before
         // anything is on screen) finishes first, so the frame finds its
         // pipelines rather than compiling them one by one.

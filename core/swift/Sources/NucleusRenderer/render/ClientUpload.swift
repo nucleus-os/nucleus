@@ -1,0 +1,82 @@
+// Client pixels on their way to a texture the GPU backend owns. A writer
+// outside the renderer fills backend storage; the backend transfers the rows
+// that changed into the surface's texture ahead of the frame that samples it.
+
+/// Backend storage a client image is staged in. A writer maps `descriptor`
+/// and fills rows; the backend reads them in a transfer.
+@MainActor
+package protocol ClientStaging: AnyObject {
+    /// The storage's file descriptor, which the storage keeps open.
+    var descriptor: Int32 { get }
+    var byteCount: Int { get }
+}
+
+/// What became of an upload. A producer stages, in its next upload, the rows
+/// of every upload still pending, so the renderer may drop a pending upload
+/// for a newer one. After a refusal it stages every row.
+@MainActor
+package final class ClientUploadReceipt {
+    package enum State: Sendable {
+        /// Not yet in the surface's texture, and it may never be.
+        case pending
+        /// Submitted into the surface's texture.
+        case accepted
+        /// Dropped: the renderer holds no image its rows could update, or no
+        /// texture for it.
+        case refused
+    }
+    package private(set) var state = State.pending
+
+    package init() {}
+
+    func resolve(_ state: State) { self.state = state }
+}
+
+/// Little-endian BGRA with premultiplied alpha, or BGRX with ignored X, staged
+/// in backend storage at `stride` bytes a row.
+@MainActor
+package struct ClientUpload {
+    package let staging: any ClientStaging
+    package let width: Int32
+    package let height: Int32
+    package let stride: Int
+    package let opaque: Bool
+    /// The rows staged: those that changed since an image the surface's
+    /// texture held when the producer read them. Nil stages every row.
+    package let rows: [Range<Int>]?
+    /// Kept alive until the transfer that reads the staging completes, or
+    /// until the upload is dropped. Its owner reuses the staging after that.
+    package let lease: AnyObject?
+    package let receipt: ClientUploadReceipt
+
+    package init?(
+        staging: any ClientStaging, width: Int, height: Int, stride: Int, drmFormat: UInt32,
+        rows: [Range<Int>]?, lease: AnyObject?, receipt: ClientUploadReceipt
+    ) {
+        guard let w = Int32(exactly: width), let h = Int32(exactly: height),
+            w > 0, h > 0, stride >= width * 4, stride % 4 == 0,
+            drmFormat == DrmFourcc.xrgb8888 || drmFormat == DrmFourcc.argb8888
+        else { return nil }
+        let (size, overflow) = stride.multipliedReportingOverflow(by: height)
+        guard !overflow, size <= staging.byteCount else { return nil }
+        if let rows {
+            guard !rows.isEmpty,
+                rows.allSatisfy({ $0.lowerBound >= 0 && !$0.isEmpty && $0.upperBound <= height })
+            else { return nil }
+        }
+        self.staging = staging
+        self.width = w
+        self.height = h
+        self.stride = stride
+        self.opaque = drmFormat == DrmFourcc.xrgb8888
+        self.rows = rows
+        self.lease = lease
+        self.receipt = receipt
+    }
+
+    /// The bytes the transfer reads.
+    var transferBytes: UInt64 {
+        let count = rows?.reduce(0) { $0 + $1.count } ?? Int(height)
+        return UInt64(count) * UInt64(width) * 4
+    }
+}

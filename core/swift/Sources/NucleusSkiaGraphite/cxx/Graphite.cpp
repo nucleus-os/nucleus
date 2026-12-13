@@ -2426,7 +2426,11 @@ Image Recorder::wrapBackendImage(const VulkanImageDescriptor &desc) const noexce
         static_cast<VkImage>(desc.image), alloc);
     if (!backend.isValid()) return Image(nullptr);
 
-    const SkAlphaType alphaType = desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
+    // Graphite forces RGB1 when alpha is unknown. kOpaque would assume the X
+    // byte already contains 255, which XRGB clients need not write.
+    const SkAlphaType alphaType = desc.alphaUndefined
+        ? kUnknown_SkAlphaType
+        : desc.hasAlpha ? kPremul_SkAlphaType : kOpaque_SkAlphaType;
     return wrapImage(
         SkImages::WrapTexture(impl_->recorder.get(), backend, alphaType, workingColorSpace()),
         impl_);
