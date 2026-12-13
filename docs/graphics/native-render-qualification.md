@@ -567,6 +567,36 @@ effect of a shorter recording on the subsequent 64-frame cost window
 separately. A faster upload after selection cannot move the same frame
 to the previous target.
 
+**Estimator replay.** Replay that timing session's 500 selections
+against other cost estimators. Keep each frame's observed
+scheduled-to-ready duration and move only its tick and target. Feed
+every estimator the samples the [clock](../../compositor/compositor-core/Sources/NucleusCompositorServer/PresentationClock.swift)
+records. The model reproduces the recorded target and flip of all 436
+frames after the first window. Earlier and later flips are relative to
+the first row.
+
+| Estimator | Within one refresh | Earlier | Later | Missed | Mean ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Maximum of 64, as shipped | 318 | 0 | 0 | 2 | 14.38 |
+| Maximum of 16 | 354 | 37 | 2 | 6 | 13.04 |
+| Maximum of 8 | 366 | 50 | 3 | 8 | 12.58 |
+| 95th percentile of 64 | 364 | 46 | 2 | 9 | 12.70 |
+| Smoothed mean plus four deviations | 332 | 30 | 17 | 4 | 13.88 |
+| Each frame's own cost | 393 | 75 | 0 | 0 | 11.51 |
+
+Seventeen frames cost over 1 ms more than the 6.71 ms median. CPU
+recording caused thirteen, rising from 2.58 ms to about 5 ms. They are
+isolated and 337 of the 436 windows hold one. The shipped lead
+therefore sits a median 1.91 ms above the typical cost. No shorter
+memory predicts an isolated frame. Every candidate that flips earlier
+also misses more, at six to nine earlier flips per added miss. The
+last row bounds any estimator. Keep the window. Attribute the recording
+spikes first, then compare a candidate on KMS under continuous
+animation as well as single requests. The saturated session cannot
+rank estimators because its costs exceed a refresh. The replay script
+is `.nucleus/wayland-reference/clock-replay-1/replay.py`
+(SHA-256 `27db3435e0ab05bbe33a8068c6b79b439507fdaaf4041b2d23c0304504f6f965`).
+
 A separate compilation saturated the host during the first full-image
 replay. Its 4K session reported 181 misses in 501 presentations and the
 timing session reported 120 in 500. Exclude both from idle comparisons.
@@ -1035,14 +1065,129 @@ Local sources, logs and Collider inputs are in
 `.nucleus/wayland-reference/scheduler-1/handoff.tar.gz`
 (SHA-256 `c7f8254345f7f785246d2971dac1ad0eaae62562bcdda500f7f0ac0f7a5625c5`).
 
-**Next comparison.** Qualify allocation ownership and costs with
-the display's actual storage budget. Compare resident and changing
-textured windows with identical draws and capture on the device
-owner's queue. Couple this with the
-[frame clock measurements](#observed-target-selection).
-Keep Graphite in production until the integrated result passes. Carry
-the experiment into [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity)
-for ordered draws, external synchronization and recorder exchange.
+#### Worker-owned staging
+
+Each storage thread owns the allocations its copier fills. Bind storage
+when a job reaches a worker, never at admission. A snapshot leases the
+allocation and its final CPU or GPU reader returns it to that thread.
+Charge the client's share at admission and release it when the lease
+ends. Keep the display's reservation while the allocation idles. Evict
+idle storage before refusing a client that is within its own limit.
+A copier maps only its own thread's allocations, so no mapping changes
+process. Idle storage holds another connection's stale pixels and never
+leaves the compositor without a complete overwrite or a row list.
+
+Use the [real scheduler](../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+with four workers and one unsealed 3840 × 2160 pool per client on the
+RTX 4090 workstation. Queue every client each round and rotate the
+first. Run 28 rounds per case, discard four and repeat the whole matrix
+three times in rotating policy order. Time admission through actor
+delivery. Stop before GPU submission. The first value in each pair is
+the sealed memfd and the second is protected exported Vulkan storage.
+Counts are per 144 measured deliveries.
+
+| Six concurrent 4K clients | Median ms | Mappings moved | New allocations |
+| --- | ---: | ---: | ---: |
+| Protected migration | 10.34, 10.82 | 90–94 | 0 |
+| Replace on migration | 16.62, 17.22 | 0 | 92–96 |
+| One reserve per copier | 12.82, 14.33 | 0 | 29–35 |
+| Owned, one idle per worker | 11.38, 10.86 | 0 | 40–42 |
+| Owned, two idle per worker | 9.07, 8.57 | 0 | 5–6 |
+| Owned, three idle per worker | 8.73, 8.56 | 0 | 2–4 |
+
+Three idle allocations per worker removed migration and nearly all
+allocation. The remaining few follow a burst that leaves one worker
+short while another holds idle storage. One idle allocation churns.
+Median copier CPU per fill fell from 8.39 and 9.16 ms to 6.92 and 6.38.
+The same matrix covers the other loads. All values are median ms.
+
+| Load | Migration | Owned, three idle |
+| --- | ---: | ---: |
+| Four clients | 7.37, 6.87 | 7.42, 6.86 |
+| Six clients | 10.34, 10.82 | 8.73, 8.56 |
+| Readers holding two older images | 10.12, 10.29 | 8.98, 8.42 |
+| Three client buffers in rotation | 10.75, 11.28 | 9.21, 8.84 |
+| Height changes, cancellation and 20 ms stalls | 11.93, 12.66 | 10.36, 11.02 |
+| Two clients resizing every round | 11.05, 11.90 | 11.96, 12.76 |
+
+Continuous resizing is the one loss. Storage matches by exact size, so
+each new height allocates on every worker that serves it: 65–68
+allocations against 48. Peak display charge rose from 380 to 570 MiB
+with six clients and from 759 to 949 MiB with lagging readers. Idle
+storage reached its bound of twelve images, 380 MiB. Live storage never
+exceeded the charge. Every storage, slot and operation charge returned
+to zero and every delivered image passed its pixel check. Write
+protection costs the sealed memfd 0.2 to 0.7 ms per fill once a mapping
+is fully populated. Unprotected owned storage delivered six clients in
+8.25 ms.
+
+**Row repair.** A repair needs the one allocation that holds the
+client's earlier image. Strict ownership makes its worker the only
+place to run. Change 64 of 2160 rows per round for six clients, then
+for three clients beside three that replace the whole image. Repaired
+counts are out of 432 and 216 deliveries.
+
+| Policy | Sparse ms | Repaired | Mixed, repairing clients ms | Repaired |
+| --- | ---: | ---: | ---: | ---: |
+| Protected migration | 0.86, 0.93 | 432, 432 | 1.84, 1.94 | 216, 216 |
+| Owned | 2.41, 1.69 | 248, 243 | 4.26, 2.43 | 121, 119 |
+| Owned, wait for the owner | 1.17, 0.77 | 428, 425 | 4.52, 2.08 | 139, 166 |
+| Owned, wait, then move the repair | 1.19, 1.02 | 432, 424 | 2.97, 2.82 | 206, 208 |
+| Owned, changed rows only | 0.70, 0.57 | 432, 432 | 2.20, 1.25 | 216, 216 |
+
+The wait holds a repair for up to 2 ms while its owner finishes a read
+of at most 8 MiB. It recovers a sparse desktop. It fails beside
+full-image clients because a 7 ms read occupies the owner and another
+client's read overwrites the base. Waiting 4 ms behind any read kept
+188 and 176 repairs and delayed the rest. Moving a repair after the
+wait kept most of them and brought back seven cross-copier mappings
+per 144 deliveries. Reject both. A lost repair costs a 7 ms read where
+a kept one costs about 1 ms.
+
+The last row removes the dependency. Staging holds only the rows that
+changed since the last delivered generation. The consumer keeps the
+complete image. Any storage on any idle worker serves the job and it
+reads 64 rows where a repair of a two-generation-old slot reads 128.
+Full-image clients beside it delivered in 6.36 and 5.78 ms against 7.90
+and 9.20 with migration. The fixture checks only the delivered rows
+there. A resident texture is that consumer. Graphite's upload needs a
+complete image, so production keeps client-keyed slots until the
+native path replaces it.
+
+Two repetitions of the Vulkan half on the RTX 4070 Ti agree. Six
+clients delivered in 8.83 ms with owned storage against 11.33 with
+migration, 18.88 with replacement and 15.61 with the reserve. Row lists
+delivered sparse updates in 0.63 ms against 1.07 and kept 144 of 144
+beside full-image clients, whose median fell from 9.33 to 5.97 ms.
+
+**Graphics check.** Repeat the [clipped draw](#migration-and-offscreen-draws)
+with owned storage and validation enabled. Hold each lease through its
+own fence, then return the allocation to its worker. All 280 frames on
+the RTX 4090 and 560 on the RTX 4070 Ti matched every output pixel. No
+fill changed copier. Six clients drew 240 frames from 15 or 16
+allocations with at most 531 MiB live under a 597 MiB charge. This
+check delivers complete images on a separate device. It omits row
+lists, Graphite and KMS.
+
+Local sources, logs, analysis scripts and Collider inputs are in
+`.nucleus/wayland-reference/ownership-1/evidence.tar.gz`
+(SHA-256 `6af15f01135f4c8579c6c19e0ea7591499ea2da2062e528be894901e57313a82`).
+
+**Decision.** Use worker-owned staging with three idle allocations per
+worker for the native path. Do not migrate mappings, wait for an owner
+or keep repair bases in staging. Deliver a complete image or a row list
+against the texture's accepted generation, and fall back to a complete
+image on uncertain history. Reopen the idle bound if resizing or a
+burst of new sizes dominates a real trace. Keep protection for exported
+storage, where it costs nothing measurable.
+
+**Next comparison.** Carry worker-owned staging into
+[native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity).
+Compare resident and changing textured windows with identical draws and
+capture on the device owner's queue. Transfer a row list into a resident
+texture and compare every output pixel against a complete upload.
+Couple this with the [frame clock measurements](#observed-target-selection).
+Keep Graphite in production until the integrated result passes.
 
 ## Adoption record
 

@@ -517,17 +517,18 @@ presentations compare staging and post-submission readiness against
 resident images. Keep delivery under pressure and the full-image tails
 open until the paired runs pass.
 
-Continue [worker-filled Vulkan staging](../../graphics/native-render-qualification.md#idle-worker-selection)
-with the isolated reader fixed and Graphite as the control. Preferring
-an idle reader from the same connection eliminated migrations in the
-four-client comparison. [Clipped draws](../../graphics/native-render-qualification.md#migration-and-offscreen-draws)
-passed on both GPUs. Protected mappings can outlive migration and
-keeping storage on one copier costs time and memory at saturation.
-Bound all retired storage before joining the draw and
+Carry [worker-owned Vulkan staging](../../graphics/native-render-qualification.md#worker-owned-staging)
+into native execution with the isolated reader fixed and Graphite as
+the control. Each worker keeps the allocations its copier fills. With
+six 4K clients that removed mapping migration and nearly all allocation
+and delivered faster than protected migration. [Clipped draws](../../graphics/native-render-qualification.md#migration-and-offscreen-draws)
+passed on both GPUs. Owned staging cannot also hold repair bases. Deliver
+changed rows against the texture's accepted generation. Join the draw and
 [frame target selection](../../graphics/native-render-qualification.md#observed-target-selection)
 on the compositor queue. Preserve early release and immutable snapshots. Keep
 [host import](../../graphics/native-render-qualification.md#host-import-and-full-image-decision)
-closed. Decide full-image ownership before optimizing texture damage.
+closed. Production keeps client-keyed slots while Graphite uploads
+complete images.
 
 Confirm the provisional limits against observed bursts. Exercise withheld
 and delayed layer-shell acknowledgements across wrap, unmap, destruction

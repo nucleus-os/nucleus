@@ -1,8 +1,7 @@
 # Native render execution
 
-Status: active. Wayland Phase 6 is testing
-[worker-filled staging](native-render-qualification.md#protected-reuse-and-native-sampling)
-in isolation. Start the full execution plan in [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
+Status: active. [Worker-owned staging](native-render-qualification.md#worker-owned-staging)
+passed in isolation and enters Phase 3. Start the full execution plan in [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phase 1 after the [system architecture](../architecture/nucleus-system-architecture-plan.md)
 contracts and desktop isolation. Complete Phases 2 and 3 during render
 Phase 4, Phase 4 during render Phase 6 and Phase 5 during render Phase 8.
@@ -133,6 +132,10 @@ Carry the [offscreen upload and shader test](native-render-qualification.md#prot
 into this fixture. Replace its verification readback and host fence
 wait with the output's existing completion. Order the transfer and
 dependent draw in one submission. Keep CPU and GPU leases distinct.
+Lease [worker-owned staging](native-render-qualification.md#worker-owned-staging)
+and return it to the worker that filled it once the transfer retires.
+Transfer changed rows into the resident texture against its accepted
+generation. Use a complete image on uncertain history.
 Compare the same draws with a resident image before changing the
 upload source. Measure registration, target selection, latch, readiness
 and actual flip for each path.
