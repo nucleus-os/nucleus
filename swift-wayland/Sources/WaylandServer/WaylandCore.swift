@@ -1,11 +1,11 @@
 import WaylandWire
 
-/// The generated module supplies the four interface types. The runtime
+/// The generated module supplies the core interface types. The runtime
 /// owns semantics and never imports generated dispatch.
 @MainActor
 final class WaylandCore<
     Display: WaylandServerInterface, Registry: WaylandServerInterface,
-    Callback: WaylandServerInterface, Fixes: WaylandServerInterface
+    Fixes: WaylandServerInterface
 > {
     let directory = WaylandDirectory()
     private(set) var serial: UInt32
@@ -40,13 +40,9 @@ final class WaylandCore<
         }
         do {
             if request.header.opcode == 0 {
-                let callback = try connection.objects.create(
-                    id: id, interface: Callback.self, version: 1
-                ) { _ in
-                    WaylandDispatchBox(owner: self, handler: nil)
-                }
-                connection.send(sender: id, opcode: 0, signature: [.uint], values: [.uint(serial)])
-                callback.destroy()
+                try connection.objects.consumeSyncID(id)
+                connection.sendWord(sender: id, opcode: 0, value: serial)
+                connection.sendWord(sender: 1, opcode: 1, value: id)
             } else {
                 var registry: WaylandServerRegistry?
                 _ = try connection.objects.create(id: id, interface: Registry.self, version: 1) {
@@ -68,7 +64,7 @@ final class WaylandCore<
             }
         } catch {
             connection.fail(
-                .protocolError, object: target.id, code: 0, message: "Cannot create object")
+                .protocolError, object: target.id, code: 1, message: "Cannot create object")
         }
     }
 

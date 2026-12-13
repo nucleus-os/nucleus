@@ -1,8 +1,7 @@
 // wp_viewporter on the router. Lets a client crop (set_source) and scale
 // (set_destination) its surface content. Both are double-buffered surface state:
 // the requests write the surface's pending viewport fields, latched on commit
-// (boundary plan line 205 — the router owns viewport). libwayland owns the
-// resource mechanics; WlSurface owns the latched state.
+// by WlSurface.
 //
 // Source/destination validation
 // raises bad_value, a request after the wl_surface is gone raises no_surface, and

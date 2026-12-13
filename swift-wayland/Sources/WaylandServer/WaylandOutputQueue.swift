@@ -8,6 +8,7 @@ struct WaylandOutputQueue: ~Copyable {
     private struct Boundary {
         var start: Int
         let count: Int
+        let transfer: WaylandCharge?
     }
 
     private var bytes: [UInt8] = []
@@ -31,21 +32,32 @@ struct WaylandOutputQueue: ~Copyable {
         return first.count
     }
 
+    private mutating func makeRoom(for count: Int) {
+        if offset > 0 && bytes.capacity - bytes.count < count { reserve(byteCount + count) }
+    }
+
+    mutating func appendUInt(sender: UInt32, opcode: UInt16, value: UInt32) {
+        makeRoom(for: 12)
+        WireBatch.appendUInt(to: &bytes, sender: sender, opcode: opcode, value: value)
+    }
+
+    mutating func announce(_ selection: WaylandDirectory.Selection, registry: UInt32) {
+        makeRoom(for: selection.bytes)
+        selection.forEach { $0.event.append(to: &bytes, sender: registry) }
+    }
+
     mutating func append(
         _ batch: WireBatch, rights incoming: consuming WaylandRights,
-        byteCredit: Int, rightCredit: Int
+        byteCredit: Int, rightCredit: Int, transfer: WaylandCharge? = nil
     ) throws(WireFailure) {
         guard batch.descriptorCount == incoming.count else { throw .wrongSignature }
         guard batch.bytes.count <= byteCredit, incoming.count <= rightCredit else {
             throw .capacity
         }
-        if offset > 0 && bytes.capacity - bytes.count < batch.bytes.count {
-            bytes.removeFirst(offset)
-            for i in boundaries.indices { boundaries[i].start -= offset }
-            offset = 0
-        }
+        makeRoom(for: batch.bytes.count)
         if incoming.count > 0 {
-            boundaries.append(Boundary(start: bytes.count, count: incoming.count))
+            boundaries.append(
+                Boundary(start: bytes.count, count: incoming.count, transfer: transfer))
             rights.append(contentsOf: incoming)
         }
         bytes.append(contentsOf: batch.bytes)

@@ -1,9 +1,7 @@
-// It owns the wl_display/event-loop through WaylandDisplay and a lifetime-managed
-// registry of globals; each protocol plugs in by registering a global whose
-// The shared generated-global binder recovers per-protocol state through userdata.
-// Binds reach Swift through libwayland's own vtables directly.
+// Own the Swift display and the registrations published by each protocol.
 
 import WaylandServer
+import WaylandServerDispatch
 
 @MainActor
 final class NucleusWaylandRouter {
@@ -72,11 +70,7 @@ final class NucleusWaylandRouter {
         // Destroy clients first: their resources' destroy handlers reach the
         // objects the globals' registrations own.
         display.destroyClients()
-        // Destroy globals before the display. wl_display_destroy frees every
-        // remaining global itself, so releasing the WaylandGlobal wrappers
-        // afterwards would wl_global_destroy freed memory. Running this in the
-        // deinit body guarantees the display (a stored property, released only
-        // after the body) is still alive here.
+        // Keep registrations alive through the last client destructor.
         registrations.removeAll()
     }
 }

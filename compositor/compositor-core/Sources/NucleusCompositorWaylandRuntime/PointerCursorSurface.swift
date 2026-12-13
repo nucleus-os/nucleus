@@ -121,45 +121,14 @@ final class PointerCursorSurface {
         }
     }
 
-    /// Read an SHM buffer into tightly-packed ARGB8888 pixels. Accepts the 32-bit
-    /// ARGB8888 (0) / XRGB8888 (1) wl_shm formats — whose byte order matches the cursor
-    /// plane's ARGB8888 — repacking away any stride padding. Returns nil otherwise. The
-    /// libwayland access is here; the format gate + repack are the pure, tested units.
-    static func cursorImageFromShm(
-        _ buffer: WaylandResourceReference<WlBufferServer>
-    ) -> (pixels: [UInt8], width: UInt32, height: UInt32)? {
-        (try? buffer.withShmBytes { metadata, bytes in
-            guard isReadableCursorShmFormat(metadata.format),
-                metadata.stride >= metadata.width * 4
-            else { return nil }
-            guard
-                var pixels = bytes.copiedRows(
-                    rowBytes: metadata.width * 4,
-                    rowCount: metadata.height,
-                    sourceStride: metadata.stride)
-            else { return nil }
-            if metadata.format == 1 { forceOpaque(&pixels) }
-            return (
-                pixels,
-                UInt32(metadata.width),
-                UInt32(metadata.height)
-            )
-        }) ?? nil
-    }
-
     static func cursorImage(from snapshot: WaylandShmSnapshot)
         -> (pixels: [UInt8], width: UInt32, height: UInt32)
     {
         let metadata = snapshot.metadata
-        let rowBytes = metadata.width * 4
         var pixels = snapshot.withPixels { bytes in
-            var result = [UInt8]()
-            result.reserveCapacity(rowBytes * metadata.height)
-            for row in 0..<metadata.height {
-                let start = row * metadata.stride
-                for index in start..<(start + rowBytes) { result.append(bytes[index]) }
-            }
-            return result
+            repackTightARGB(
+                source: bytes, width: metadata.width, height: metadata.height,
+                sourceStride: metadata.stride)
         }
         if metadata.format == 1 { forceOpaque(&pixels) }
         return (pixels, UInt32(metadata.width), UInt32(metadata.height))
@@ -170,18 +139,12 @@ final class PointerCursorSurface {
         for index in stride(from: 3, to: pixels.count, by: 4) { pixels[index] = 255 }
     }
 
-    /// Whether a wl_shm format is a 32-bit ARGB/XRGB variant readable as ARGB8888 (the
-    /// cursor plane's byte order): ARGB8888 (0) or XRGB8888 (1). Pure — isolation-free.
-    nonisolated static func isReadableCursorShmFormat(_ format: UInt32) -> Bool {
-        format == 0 || format == 1
-    }
-
     /// Repack a `width`×`height` ARGB8888 source with `sourceStride` bytes per row into a
     /// tightly-packed `width*height*4` buffer, stripping stride padding. Copies one full
     /// `width*4`-byte row per line, clamped to the source length; short/degenerate inputs
     /// yield a zero-filled buffer of the correct size (never over-reads).
     nonisolated static func repackTightARGB(
-        source: [UInt8], width: Int, height: Int, sourceStride: Int
+        source: borrowing Span<UInt8>, width: Int, height: Int, sourceStride: Int
     ) -> [UInt8] {
         let rowBytes = width * 4
         var out = [UInt8](repeating: 0, count: max(0, rowBytes * height))
@@ -189,9 +152,10 @@ final class PointerCursorSurface {
         for row in 0..<height {
             let sourceOffset = row * sourceStride
             guard sourceOffset + rowBytes <= source.count else { break }
-            out.replaceSubrange(
-                row * rowBytes..<(row + 1) * rowBytes,
-                with: source[sourceOffset..<sourceOffset + rowBytes])
+            let destinationOffset = row * rowBytes
+            for index in 0..<rowBytes {
+                out[destinationOffset + index] = source[sourceOffset + index]
+            }
         }
         return out
     }

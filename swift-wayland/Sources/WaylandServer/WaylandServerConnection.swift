@@ -4,7 +4,7 @@ import WaylandWire
 /// Bound once at resource creation. The two closures capture the same
 /// typed implementation. Dispatch needs no cast or global handler map.
 @MainActor
-struct WaylandMethods {
+package struct WaylandMethods {
     let signature: (UInt16, Int32) -> [WireKind]?
     let invoke:
         (WaylandServerConnection, WaylandObjectIdentity, consuming WaylandInputQueue.Request) ->
@@ -70,9 +70,10 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         self.scheduler = scheduler
         let deletion = Deletion()
         objects = WaylandObjectTable(client: id, budget: slots, limit: objectLimit) {
-            deletion.connection?.send(sender: 1, opcode: 1, signature: [.uint], values: [.uint($0)])
+            deletion.connection?.sendWord(sender: 1, opcode: 1, value: $0)
         }
         deletion.connection = self
+        objects.connection = self
         guard let token = scheduler.add(self) else { return nil }
         self.token = token
     }
@@ -86,14 +87,29 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         do { try scheduler.schedule(token) } catch { scheduler.remove(token) }
     }
 
+    func sendWord(sender: UInt32, opcode: UInt16, value: UInt32) {
+        guard end == nil else { return }
+        if !delivering && !batches.isEmpty {
+            send(sender: sender, opcode: opcode, signature: [.uint], values: [.uint(value)])
+            return
+        }
+        do {
+            try ensureOutputSpace(12)
+            output.appendUInt(sender: sender, opcode: opcode, value: value)
+            if !wantsWrite { wake() }
+        } catch { fail(.capacity) }
+    }
+
     func send(
         sender: UInt32, opcode: UInt16, signature: [WireKind], values: [WireValue],
-        rights: consuming WaylandRights = WaylandRights()
+        rights: consuming WaylandRights = WaylandRights(), transfer: WaylandCharge? = nil
     ) {
         guard end == nil else { return }
         do {
             try enqueue(
-                sender: sender, opcode: opcode, signature: signature, values: values, rights: rights
+                sender: sender, opcode: opcode, signature: signature, values: values,
+                rights: rights,
+                transfer: transfer
             )
             if !wantsWrite { wake() }
         } catch {
@@ -103,9 +119,9 @@ final class WaylandServerConnection: WaylandScheduler.Source {
 
     private func enqueue(
         sender: UInt32, opcode: UInt16, signature: [WireKind], values: [WireValue],
-        rights: consuming WaylandRights
+        rights: consuming WaylandRights, transfer: WaylandCharge?
     ) throws(WireFailure) {
-        let credit = min(accounts.credit(.rights), rightsPerTurn)
+        let credit = rights.count == 0 ? 0 : min(accounts.credit(.rights), rightsPerTurn)
         if !delivering && !batches.isEmpty {
             let batch = try WireCodec.encode(
                 sender: sender, opcode: opcode, signature: signature,
@@ -133,7 +149,7 @@ final class WaylandServerConnection: WaylandScheduler.Source {
                     do {
                         try self.output.append(
                             frame.batch, rights: rights, byteCredit: count,
-                            rightCredit: frame.batch.descriptorCount)
+                            rightCredit: frame.batch.descriptorCount, transfer: transfer)
                     } catch {
                         self.accounts.release(.rights, frame.batch.descriptorCount)
                         self.fail(.capacity)
@@ -149,16 +165,35 @@ final class WaylandServerConnection: WaylandScheduler.Source {
             values: values, byteCredit: available + accounts.credit(.output),
             descriptorCredit: credit)
         guard batch.descriptorCount == rights.count else { throw .wrongSignature }
-        if batch.bytes.count > available {
-            let grow = min(accounts.credit(.output), max(4096, outputReservation))
-            guard accounts.reserve(.output, grow) else { throw .capacity }
-            outputReservation += grow
-            output.reserve(outputReservation)
-        }
+        try ensureOutputSpace(batch.bytes.count)
         guard accounts.reserve(.rights, rights.count) else { throw .capacity }
         try output.append(
             batch, rights: rights, byteCredit: outputReservation - output.byteCount,
-            rightCredit: credit)
+            rightCredit: credit, transfer: transfer)
+    }
+
+    private func ensureOutputSpace(_ count: Int) throws(WireFailure) {
+        let available = outputReservation - output.byteCount
+        guard count > available else { return }
+        let grow = min(
+            accounts.credit(.output),
+            max(count - available, WireHeader.maximumSize, outputReservation))
+        guard grow >= count - available, accounts.reserve(.output, grow) else { throw .capacity }
+        outputReservation += grow
+        output.reserve(outputReservation)
+    }
+
+    /// Called only from the head of the ordered registry queue. Reuse the
+    /// immutable payload while charging the full size to each recipient.
+    func announce(_ event: WaylandDirectory.Selection, registry: UInt32) {
+        precondition(delivering)
+        guard end == nil else { return }
+        do {
+            try ensureOutputSpace(event.bytes)
+            output.announce(event, registry: registry)
+        } catch {
+            fail(.capacity)
+        }
     }
 
     func fail(_ reason: End, object: UInt32 = 1, code: UInt32? = nil, message: String = "") {
@@ -183,16 +218,10 @@ final class WaylandServerConnection: WaylandScheduler.Source {
     }
 
     private func dispatch(_ header: WireHeader) {
-        guard let key = objects.identity(header.sender) else {
-            fail(.invalidObject, object: header.sender, code: 0, message: "Unknown object")
-            return
-        }
-        objects.dispatch(key) { box in
-            guard let methods = box.methods,
-                let signature = methods.signature(header.opcode, key.version)
-            else {
+        let found = objects.dispatch(id: header.sender) { key, methods in
+            guard let methods, let signature = methods.signature(header.opcode, key.version) else {
                 fail(
-                    .wire(.unknownOpcode), object: header.sender, code: 1, message: "Invalid method"
+                    .wire(.unknownOpcode), object: 1, code: 1, message: "Invalid method"
                 )
                 return
             }
@@ -202,9 +231,10 @@ final class WaylandServerConnection: WaylandScheduler.Source {
                 defer { accounts.release(.rights, count) }
                 methods.invoke(self, key, request)
             } catch let failure as WireFailure {
-                fail(.wire(failure), object: header.sender, code: 1, message: "Invalid arguments")
+                fail(.wire(failure), object: 1, code: 1, message: "Invalid arguments")
             } catch { fail(.protocolError) }
         }
+        if !found { fail(.invalidObject, object: 1, code: 0, message: "Unknown object") }
     }
 
     func enqueueBatch(_ body: @escaping () -> Bool) {
@@ -215,6 +245,7 @@ final class WaylandServerConnection: WaylandScheduler.Source {
     }
 
     private func receive(turn: inout WaylandScheduler.Turn) {
+        var mayRead = turn.readBytes > 0
         while end == nil && !turn.expired && (turn.requests > 0 || !batches.isEmpty) {
             turn.operations -= 1
             if let batch = batches.first {
@@ -232,19 +263,28 @@ final class WaylandServerConnection: WaylandScheduler.Source {
                     continue
                 }
             } catch {
-                fail(.wire(error))
+                fail(
+                    .wire(error), code: error == .invalidSender ? 0 : 1,
+                    message: "Invalid request header")
                 return
             }
             // Do not truncate an otherwise admissible rights group just
             // because earlier work used part of this turn's allowance.
             // Unread kernel bytes keep level-triggered interest active.
-            guard turn.readBytes > 0, turn.rights == rightsPerTurn else { return }
+            // Probe incomplete frames for immediate EOF, including a
+            // half-close after the first bytes of a fragmented header.
+            guard mayRead || input.byteCount > 0,
+                turn.readBytes > 0, turn.rights == rightsPerTurn
+            else { return }
             let previous = input.rightCount
             let result = input.read(
                 descriptor, limit: turn.readBytes,
                 credit: descriptors.credit(upTo: min(turn.rights, accounts.credit(.rights))))
             switch result {
             case .progress(let bytes):
+                // A short stream read does not promise EOF. Process its
+                // frames now and let level-triggered epoll report any tail.
+                mayRead = bytes == min(turn.readBytes, WireHeader.maximumSize)
                 let acquired = input.rightCount - previous
                 descriptors.acquired(acquired)
                 guard accounts.reserve(.rights, acquired) else { fail(.capacity); return }
@@ -257,6 +297,16 @@ final class WaylandServerConnection: WaylandScheduler.Source {
                 do { try input.finish(); fail(.peer) } catch { fail(.wire(error)) }
             }
         }
+    }
+
+    /// Registry fan-out is outbound work. Zero request credit lets its
+    /// ordered batches run without taking input or calling a handler.
+    func flushScheduled(turn: inout WaylandScheduler.Turn) {
+        guard !active else { return }
+        active = true
+        defer { active = false }
+        if !batches.isEmpty { receive(turn: &turn) }
+        flush(turn: &turn)
     }
 
     private func flush(turn: inout WaylandScheduler.Turn) {
@@ -314,12 +364,20 @@ final class WaylandServerConnection: WaylandScheduler.Source {
         return wantsWrite ? .output : .input
     }
 
+    var onDisconnect: ((WaylandClientID) -> Void)?
+    func close() {
+        if let token { scheduler?.remove(token) }
+    }
+    func workers() -> ShmWorkers? { scheduler?.shmWorkers() }
+
     func removed() {
         guard token != nil else { return }
         token = nil
         if end == nil { end = .local }
         WaylandDiagnostics.disconnected(end ?? .local)
         socket = nil
+        onDisconnect?(client)
+        onDisconnect = nil
         batches = []
         accounts.release(.rights, input.rightCount + output.rightCount + delayedRights)
         delayedRights = 0

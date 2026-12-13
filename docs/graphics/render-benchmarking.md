@@ -128,9 +128,14 @@ The [driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmark
 runs the production handlers on a single thread pinned within the process's
 allowed CPU set. One independent socketpair client sends one batch, waits
 for its responses and verifies them before proceeding. Each timing starts
-before send and ends after decoding. The nested dispatch interval includes
-the server's event loop, input emission and flush. Setup, response checks
-and teardown fall outside both intervals. Measure CPU across
+before send and ends after decoding. The nested dispatch interval sums
+the server's event loop, input emission, completion service and flush.
+Only round-trip latency includes the wait for storage readiness. The
+Swift server retains the imported snapshot through verification. Destroy
+a screencopy frame after ready, since earlier destruction cancels the
+write. Compare with a reference using the same two sends. Historical
+single-send capture measurements cannot establish that comparison.
+Setup, response checks and teardown fall outside both intervals. Measure CPU across
 the sample loop. Read copier process clocks on either side and include
 their deltas in total CPU. Record the copier component separately. Report
 the maximum single copier `VmHWM` and the parent RSS as separate peaks.
@@ -307,6 +312,175 @@ library trees verified against the manifest.
 | Input manifest | `f30db7c12d36bc2ab1a3183e528e85a0064680c6cfe679d9b827480b0af71870` |
 | Raw results | `48f8ea1a46bd101f37d499cf543d967ca450dea34c0dc935e6833d8c79a8728c` |
 
+### Integrated Swift server diagnostic
+
+The release driver on logical CPU 2 ran three iterations at each size.
+The table takes the median of the twenty side and pair values in each
+distribution. The reference comes from the archived C server. These runs
+identify regressions to investigate. They cannot establish the alternating
+reference and candidate comparison required for desktop qualification.
+
+| Batch | Reference exchanges/s | Swift exchanges/s | Swift service p99 µs | Swift round trip p99 µs |
+| --- | ---: | ---: | ---: | ---: |
+| Sync | 424,044 | 170,394 | 4.7 | 6.1 |
+| Churn | 26,690 | 10,639 | 94.9 | 97.2 |
+| Input | 238,964 | 88,336 | 11.4 | 13.0 |
+| Descriptors | 231,849 | 64,438 | 14.7 | 17.1 |
+| Registries | 60,733 | 12,108 | 87.0 | 91.8 |
+| Import 640 × 360 | 36,736 | 17,198 | 24.9 | 67.4 |
+| Import 800 × 600 | 14,952 | 9,442 | 25.2 | 122.5 |
+| Import 3840 × 2160 | 752 | 258 | 61.9 | 4,287.1 |
+| Capture 640 × 360 | — | 16,128 | 28.6 | 73.9 |
+| Capture 800 × 600 | — | 9,146 | 29.8 | 130.0 |
+| Capture 3840 × 2160 | — | 283 | 71.8 | 3,950.3 |
+
+In the same process the isolated worker achieved 261 imports/s and
+288 captures/s at 3840 × 2160. The respective round-trip p99 values
+were 4.19 and 3.77 ms. Storage alone accounts for most of the serial
+full-image cost at this size. At 800 × 600 the isolated worker reached
+11,463 imports/s and 11,900 captures/s. The protocol adds a larger
+fraction of the cost for smaller images.
+
+The registry workload improved from 10,732 to 12,108 exchanges/s after
+encoding immutable advertisements once per global. The remaining gap
+also occurs without pixel work. Profile request decoding, per-object
+lifetime, descriptor accounting and scheduler service separately from
+storage. Keep the 16-registry burst and the 32-region churn cases intact.
+
+Dispatch can yield before a capture starts its worker or before disconnect
+retires a pool. The driver services queued continuations, waits for worker
+readiness and verifies the frame before destroying it. After disconnect it
+finishes scheduled retirement before requiring the original descriptor and
+surface counts. Every protocol iteration passed these checks. Capture
+requires a new two-send reference.
+
+The local archive at `.nucleus/wayland-reference/cutover-3` retains the
+executable, all 66 library trees verified against its input manifest and
+the [virtual KMS log](#integrated-swift-virtual-kms-diagnostic).
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Benchmark executable tree | `3ac66ce5b44bbc47da1db94a10b7de0e9044ab8517a162f3b908b8308dec243f` |
+| Input manifest | `b83efb0387bfca984c73053d837a445f6cb8fc12c6d14ae3bb968d2998c5ae4e` |
+| Raw results | `803f216f4aca325304509a38fa16fd7196770a285822091d3e9bc9dbaed7c34f` |
+| Compositor executable tree | `50ab3885d64d4518e4cacf3666a30db054a10180fb783edba80425a223a741dd` |
+| Session logs | `a0d670eb950485f8a08d7298316e4d961f3f63335afefb06e7f48964a290fd72` |
+
+### Integrated protocol after dispatch changes
+
+Repeat the [integrated diagnostic](#integrated-swift-server-diagnostic)
+on CPU 2 with the same release driver, three iterations, all batch sizes
+and unchanged checks. The last column compares throughput with the first
+integrated Swift measurement. The runs were sequential.
+
+| Batch | Exchanges/s | Service p99 µs | Round trip p99 µs | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Sync | 214,617 | 3.5 | 5.0 | +26% |
+| Churn | 15,736 | 64.6 | 66.9 | +48% |
+| Input | 102,344 | 9.7 | 11.4 | +16% |
+| Descriptors | 78,584 | 11.6 | 14.5 | +22% |
+| Registries | 22,920 | 42.4 | 47.3 | +89% |
+| Import 640 × 360 | 18,063 | 21.1 | 65.1 | +5% |
+| Import 800 × 600 | 9,334 | 25.4 | 121.4 | −1% |
+| Import 3840 × 2160 | 257 | 58.2 | 4,568.7 | −0.4% |
+| Capture 640 × 360 | 17,714 | 23.8 | 67.1 | +10% |
+| Capture 800 × 600 | 9,146 | 29.2 | 125.8 | 0% |
+| Capture 3840 × 2160 | 279 | 60.1 | 4,275.7 | −1% |
+
+The server decodes complete requests in place, looks up the sender
+once, avoids allocating handles and retires immediate sync IDs without
+creating persistent owners. Registry walks batch visibility and capacity
+checks. Descriptor credit uses a pinned directory and a fresh sample on
+first admission each round. These changes improved all five non-pixel
+workloads together. Each still trails the archived library result.
+Measure per-round costs separately from per-request decoding and object
+creation before changing budgets. Preserve the loaded
+[delivery workload](#integrated-delivery-after-dispatch-changes).
+
+The isolated worker reached 11,562 imports/s and 11,877 captures/s at
+800 × 600, and 262 imports/s and 291 captures/s at 3840 × 2160.
+At 4K the median trial CPU cost per exchange was 3.91 ms for import
+and 3.58 ms for capture, against 3.81 and 3.43 ms in isolation. Peak
+process RSS reached 228,552,704 bytes across the run. Neither the
+worker nor the protocol reached the archived 752 imports/s at 4K.
+
+The local archive at `.nucleus/wayland-reference/cutover-4` retains the
+measured binaries, all 66 verified library trees, session logs and
+transfer probe logs. These measurements precede the
+[timestamp regression fix](../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/PresentationTimingTests.swift).
+The measured clients do not request commit timestamps.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Benchmark executable tree | `ad70219f079af859a260bd0ef5b3f1333dd1c3eacc4419efa90383777c769cad` |
+| Input manifest | `484ce87627212dbfb0ab4474f76b784a5bffddef427aa6fc4de4ef757187b072` |
+| Raw results | `96b4933fc3dcfc0c78e333300fc2344971b40e4c4a0b3282a414db2c61c213a3` |
+| Compositor executable tree | `dbd5d4029b9ca80ef4b8fe7b662e1a4aa379945283758888f52c4993f78a0acf` |
+| Session and probe logs | `2c0749b381a340949084932d5a1837abcf81a93399c9ca551e63b4255ac48ba2` |
+
+### Dispatch cost and resource lifetime
+
+Run the five non-pixel workloads on CPU 2 with the standard three
+iterations and ten pairs. First instrument the scheduler and connection
+with monotonic timestamps. Report the median of 60 trial means per
+workload. Intervals nest and include probe overhead.
+
+One sync exchange took 3.34 µs in the scheduler. Polling and queueing
+took 0.29 µs, descriptor credit 0.65 µs, receive 0.43 µs, request
+dispatch 0.59 µs and final flush 0.55 µs. The batch creating and
+destroying 32 regions took 65.95 µs in the scheduler. Its handlers
+took 40.90 µs and argument decoding took 3.94 µs. Profile ownership
+work separately from round overhead. Keep the first descriptor sample
+and the time check between requests.
+
+Remove the probes. Compare one weak reference per resource with one
+shared table lifetime per connection. Both runs use the same shortened
+driver and client checks. Rates are exchanges per second.
+
+| Workload | Per resource | Shared | Shared service p99 µs |
+| --- | ---: | ---: | ---: |
+| Sync | 220,299 | 221,909 | 3.28 |
+| Churn | 16,116 | 18,747 | 53.93 |
+| Input | 104,815 | 107,716 | 9.14 |
+| Descriptors | 79,647 | 81,181 | 11.33 |
+| Registries | 24,043 | 24,933 | 38.62 |
+
+Churn used 56.25 µs of process CPU per exchange, down from 64.96 µs.
+These sequential diagnostics cannot establish small gains or parity
+with the library. The local archive under
+`.nucleus/wayland-reference/paired-4090-1` holds the probes and log in
+`dispatch.tar.gz` and the uninstrumented inputs, executables and results
+in `control` and `lifetime`. Restore the full driver for qualification.
+
+### Full-image transfer alternatives
+
+Three transfer-only probes used 33,177,600 bytes in a populated tmpfs
+memfd. Each rotated the order after four warmups. Times below are lower
+medians. These probes omit protocol, rendering and presentation.
+
+On CPU 2, 26 reads per variant took 4.76, 4.27, 4.29 and 4.20 ms with
+destination offsets of 16, 256, 2,048 and zero bytes from page alignment.
+Staging through 32, 128 and 512 KiB with non-temporal stores took 3.98,
+3.82 and 3.94 ms. In a second run, copying to a private memfd with
+`copy_file_range` took 4.54 ms against 4.08 ms for a direct read.
+Splitting each into 128 KiB requests took 4.59 and 4.14 ms respectively.
+
+The third probe split one image into disjoint stripes on physical cores
+with logical CPU IDs 2, 4 and 6. The driver ran on CPU 8. Each cell
+reports elapsed time and process CPU time over 64 samples, in ms.
+
+| Transfer | One worker | Two workers | Three workers |
+| --- | ---: | ---: | ---: |
+| Read | 4.08 / 4.00 | 2.70 / 5.08 | 2.31 / 6.40 |
+| Write | 3.76 / 3.71 | 3.82 / 5.47 | 3.76 / 7.10 |
+
+The write probe used `pwrite` on a controlled file. Production capture
+still requires `pwritev2` with `RWF_NOAPPEND`. Keep one ordered stream per
+connection. Striping consumes more CPU, competes with independent clients
+and gives no write benefit. Revisit a transfer change when it can reduce
+both full-image latency and CPU at the same placement while preserving
+truncation safety, cancellation and buffer release.
+
 ### Isolated SHM import cost
 
 Use the integrated Swift server on CPU 2. Select only `shmImport` at both
@@ -364,8 +538,8 @@ instrumentation. Keep them separate.
 The [worker driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/StorageMeasurements.swift)
 runs after the socket workloads with the same dimensions, warmups, pair
 counts, iterations and byte patterns. Each exchange admits one job and
-waits for the scheduler to deliver its result. Only this isolated driver
-waits. Include the poll in round-trip time and exclude it from the sum of
+waits for the scheduler to deliver its result. Include the poll in
+round-trip time and exclude it from the sum of
 admission and delivery intervals stored as `dispatchAndFlushNS`. Measure
 process CPU over the entire sample loop. Verify pixels, outstanding snapshot
 and operation charges, and descriptor counts outside the timed interval.
@@ -376,7 +550,7 @@ interval as elapsed time, including preemption. The socket peer measures
 the library server with transport and synchronous copies. The worker
 measures owned storage and asynchronous handoff without protocol traffic.
 Use these results to diagnose cost. Require matched socket and session
-comparisons on the integrated Swift server before accepting the switch.
+comparisons on the integrated Swift server for desktop qualification.
 
 The table compares the two endpoints in one release invocation. Each
 endpoint completed 245,760 exchanges at [800 × 600](../../compositor/compositor-core/Benchmarks/Reference/wayland-storage-800x600.json)
@@ -395,8 +569,8 @@ With global dispatch, serial reads spread over more than a dozen threads.
 Four dedicated threads with reuse of the most recently idle worker reduced
 800 × 600 import throughput variation from 40.8% to 2.0%. Actor service
 fell in every workload. Single-client throughput remained lower and process
-CPU higher in every workload. At 4K, total import latency remains a cutover
-risk. Review raw tails before drawing conclusions. The worker's 4K capture
+CPU higher in every workload. At 4K, review total import latency against
+the integrated reader. The worker's 4K capture
 round-trip p99 varied by 17.2% and the socket's 4K import p99 by 65.5%.
 Keep the original protocol allowances. These diagnostics cannot relax them.
 
@@ -764,6 +938,103 @@ the median and keep the original zero-miss region workload as a separate
 gate. The 800 × 600 keyboard pairs varied by up to 36.9%. Review the raw
 input observations alongside the paired limit before accepting a change.
 
+### Integrated Swift virtual KMS diagnostic
+
+The cutover replay passed all 44 virtual KMS tests. The RTX 4090 used
+PRIME scanout with NVIDIA 620.73.04. Keep this full-suite run separate
+from the [isolated delivery runs](native-render-qualification.md#isolated-reads-with-unsealed-clients).
+Each row reports median and nearest-rank p99 in ms across 500 cycles.
+First refresh counts client intervals no longer than one period. Misses
+count flips late against the selected target.
+
+| Cutover workload | Keyboard | Presentation | Capture | First refresh | Misses / presentations |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Region, idle | 0.169 / 0.409 | 17.97 / 19.07 | 14.78 / 15.51 | 4 | 0 / 500 |
+| Region, pressure | 0.610 / 0.749 | 17.34 / 18.50 | 14.77 / 15.48 | 12 | 0 / 501 |
+| Full 800 × 600 | 0.173 / 0.495 | 17.97 / 18.77 | 14.40 / 15.59 | 14 | 0 / 500 |
+| Full 3840 × 2160 | 0.192 / 0.442 | 14.38 / 33.62 | 13.31 / 16.43 | 270 | 3 / 500 |
+| Full 3840 × 2160 with frame timing | 0.193 / 0.339 | 14.16 / 31.66 | 12.87 / 15.85 | 361 | 0 / 500 |
+
+The separate timing run cannot isolate the cause of the difference.
+Repeat both workloads in the matched comparison. The local archive
+`.nucleus/wayland-reference/isolated-1/cutover-replay.tar.gz`
+(SHA-256 `fcb5f6b4c48afbc82c24bf15365b7b3988f33c162a04b9514a5c79afc65f5169`)
+retains the raw cycles, session logs and build records.
+
+#### Earlier integrated server
+
+One complete session suite exercised the integrated server. Each row
+summarizes 500 cycles on the isolated virtual seat. Durations are the
+median and nearest-rank p99 over the raw cycles, in milliseconds. The
+last column uses the output presentation counter, including cursor flips.
+
+| Workload | Keyboard | Presentation | Capture | Misses / presentations |
+| --- | ---: | ---: | ---: | ---: |
+| Region, idle | 0.159 / 0.391 | 18.29 / 20.81 | 14.54 / 15.07 | 1 / 500 |
+| Region, pressure | 1.278 / 1.667 | 17.21 / 18.52 | 14.31 / 15.00 | 0 / 500 |
+| Full 800 × 600 | 0.151 / 0.331 | 17.83 / 19.10 | 14.74 / 15.88 | 0 / 500 |
+| Full 3840 × 2160 | 0.205 / 0.398 | 29.71 / 46.93 | 13.70 / 30.88 | 76 / 501 |
+| Full 3840 × 2160 with frame timing | 0.197 / 0.472 | 29.55 / 46.52 | 13.88 / 30.99 | 85 / 500 |
+
+All cases verified input, presentation and captured pixels. The idle
+region missed once and pressure raised input latency. Both need a matched
+replay. The 4K results retain the long presentation tail. Compare with
+an interleaved reference before attributing the misses to a server change.
+This run does not establish document portal access. The isolated environment
+denied a FUSE mount during the intentional session cleanup failure test.
+
+### Integrated delivery after dispatch changes
+
+The complete virtual KMS suite passed all 44 tests. Use the same units,
+sample count and presentation counters as the
+[first diagnostic](#integrated-swift-virtual-kms-diagnostic).
+
+| Workload | Keyboard | Presentation | Capture | Misses / presentations |
+| --- | ---: | ---: | ---: | ---: |
+| Region, idle | 0.170 / 0.433 | 18.64 / 19.67 | 14.09 / 14.87 | 0 / 500 |
+| Region, pressure | 0.606 / 0.810 | 17.91 / 18.99 | 14.14 / 15.97 | 0 / 500 |
+| Full 800 × 600 | 0.181 / 0.434 | 17.88 / 21.36 | 14.52 / 15.82 | 0 / 500 |
+| Full 3840 × 2160 | 0.212 / 0.401 | 29.28 / 46.44 | 13.51 / 30.37 | 29 / 501 |
+| Full 3840 × 2160 with frame timing | 0.226 / 0.431 | 29.55 / 45.29 | 13.51 / 30.88 | 14 / 500 |
+
+Loaded median keyboard latency fell from 1.278 ms to 0.606 ms. The
+archived library median was 0.601 ms. The 4K presentation tail remains.
+In the separate timing session all commits preceded the target, 12 of
+14 misses were late at readiness and no pipelines compiled. Median
+start-to-commit time was 4.94 ms on misses and 2.63 ms on hits. Median
+commit-to-ready time was 12.20 and 11.51 ms respectively. Keep both
+intervals in the [fresh upload comparison](#resident-images-fresh-uploads-and-capture-at-4k).
+
+The [RTX 4090 comparison](native-render-qualification.md#full-image-delivery-on-the-rtx-4090)
+isolates a later target choice from a late flip. Report the distribution
+of elapsed refreshes alongside missed targets in the paired replay.
+
+### Fixed-refresh lead at 4K
+
+The first integrated timing run missed 85 of 500 targets. Every frame
+committed before its target. Of the misses, 83 became ready after target.
+The clock used the same cap for choosing a target and starting work. It
+left up to 1 ms unused after the previous flip even when the cost history
+called for the full interval.
+
+Keep the late-wakeup tolerance for choosing a target. Allow a phased,
+fixed-refresh output to spend the full interval composing when needed.
+Never start before the demand or timer. With the optimized protocol
+implementation held fixed, three timing sessions ran with the revised
+clock, then three with the earlier clock. Each session timed 500 frames
+at 16,671,946 ns per refresh. Each column lists the three session values.
+
+| Clock | Misses | Median target minus ready, ms | Median presentation, ms | Presentation p99, ms |
+| --- | --- | --- | --- | --- |
+| Revised | 4, 3, 3 | 2.33, 2.11, 2.06 | 29.83, 29.75, 29.62 | 31.23, 31.13, 31.22 |
+| Earlier | 2, 5, 11 | 1.38, 1.49, 1.50 | 29.25, 29.17, 29.34 | 30.18, 30.36, 43.42 |
+
+Every miss in these sessions was late at readiness. Earlier starts bought
+more time before target and raised median commit-to-presentation latency
+by about half a millisecond. Both clocks missed fewer targets than the
+initial run. Repeat in alternating order before attributing changes in
+miss rate or tail latency to the clock.
+
 ### Virtual KMS replay after Collider
 
 On the [replay build](#post-collider-replay), idle region, loaded region
@@ -885,8 +1156,9 @@ The paired increase was 8.022 ms and positive in all 36 blocks. Even
 among sends within 0.5 ms, fresh frames missed 140 of 269 and resident
 frames missed 0 of 283.
 
-The [router](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RouterSurfaceSceneDriver.swift)
-copies newly attached rows before queueing the image.
+The reference router copied newly attached rows before queueing the
+image. The [integrated router](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RouterSurfaceSceneDriver.swift)
+queues the worker's immutable snapshot.
 [Frame recording](../../core/swift/Sources/NucleusRenderer/render/RenderCoreFrameRecording.swift)
 stages coalesced uploads after target validation, on the drawing recorder.
 In the sequential comparison the paired increase was 2.095 ms from

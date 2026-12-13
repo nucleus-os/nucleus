@@ -151,7 +151,7 @@ extension CompositorRuntime {
             logRuntime("router add_socket failed; no Wayland socket available")
             return false
         }
-        logRuntime("Wayland compositor listening on the libwayland router")
+        logRuntime("Swift Wayland server listening")
         policyServices.adoptConfiguration(
             binds: sessionConfiguration.binds,
             epoch: configurationEpoch,

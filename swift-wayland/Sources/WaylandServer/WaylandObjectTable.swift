@@ -17,27 +17,55 @@
     fileprivate func release(_ slots: Int) { count -= slots }
 }
 
+/// All identities on a connection share one weak link. Closing the table
+/// invalidates them together before any deferred owner cleanup runs.
+@MainActor fileprivate final class WaylandTableLifetime {
+    weak var table: WaylandObjectTable?
+    var closed = false
+}
+
 /// Identity survives cleanup, while the owner and table are never kept
 /// alive by a handle. ID reuse always creates a different identity.
 @MainActor final class WaylandObjectIdentity {
+    var retention: WaylandCharge?
     let client: WaylandClientID
     let id: UInt32
     let version: Int32
     let interface: ObjectIdentifier
-    fileprivate weak var table: WaylandObjectTable?
+    fileprivate var lifetime: WaylandTableLifetime?
+    private var table: WaylandObjectTable? { lifetime?.table }
 
     fileprivate init<I: WaylandServerInterface>(
         table: WaylandObjectTable,
         id: UInt32, interface: I.Type, version: Int32
     ) {
         self.client = table.client
-        self.table = table
+        lifetime = table.lifetime
         self.id = id
         self.interface = ObjectIdentifier(interface)
         self.version = version
     }
 
-    var isLive: Bool { table?.binding(for: self) != nil }
+    var connection: WaylandServerConnection? { table?.connection }
+    // Removing one slot detaches only that identity, even if its ID is reused.
+    fileprivate var published = false
+    var isValid: Bool { lifetime?.closed == false }
+    var isLive: Bool { published && isValid }
+
+    func owner<I: WaylandServerInterface, Owner: AnyObject>(
+        _ interface: I.Type, as type: Owner.Type
+    ) -> Owner? {
+        guard let owner = table?.owner(self, interface: interface, since: 1, as: type),
+            !(owner is BareResource)
+        else { return nil }
+        return owner
+    }
+
+    func cancelCreation() -> Bool {
+        guard !published, isValid else { return false }
+        lifetime = nil
+        return true
+    }
 
     @discardableResult
     func destroy() -> Bool { table?.destroy(self) ?? false }
@@ -59,6 +87,7 @@
     static let serverBase: UInt32 = 0xff00_0000
     let client: WaylandClientID
     private let budget: WaylandObjectBudget
+    weak var connection: WaylandServerConnection?
     private let limit: Int
     private let deleteID: (UInt32) -> Void
     // A failed append leaves charged storage but does not advance the
@@ -92,7 +121,8 @@
     private var freeServerIDs: [UInt32] = []
     private var callbackDepth = 0
     private var draining = false
-    private(set) var closed = false
+    fileprivate let lifetime = WaylandTableLifetime()
+    var closed: Bool { lifetime.closed }
     private(set) var liveCount = 0
 
     init(
@@ -106,6 +136,7 @@
         self.budget = budget
         self.limit = limit
         self.deleteID = deleteID
+        lifetime.table = self
     }
 
     isolated deinit { disconnect() }
@@ -182,20 +213,37 @@
         self[id] = .reserved(key)
         callbackDepth += 1
         defer { leaveCallback() }
-        guard let box = make(key), !closed else {
-            key.table = nil
+        guard let box = make(key), !closed, key.lifetime === lifetime else {
+            key.lifetime = nil
             vacate(id)
             throw closed ? .closed : .unfulfilled
         }
         if id == nextClientID && requested != nil { nextClientID += 1 }
+        key.published = true
         self[id] = .live(key, box)
         liveCount += 1
         return key
     }
 
+    func canCreate(_ id: UInt32) -> Bool {
+        guard !closed, id > 1, id <= nextClientID, id < Self.serverBase,
+            case .vacant = self[id]
+        else { return false }
+        return true
+    }
+
     func identity(_ id: UInt32) -> WaylandObjectIdentity? {
         guard !closed, case .live(let key, _) = self[id] else { return nil }
         return key
+    }
+
+    /// A sync callback is created and retired in one non-reentrant step.
+    /// Account its slot and enforce the same namespace as persistent objects.
+    /// No request or owner callback can observe an intermediate binding.
+    func consumeSyncID(_ id: UInt32) throws(Failure) {
+        guard canCreate(id), identity(1) != nil else { throw .invalidID }
+        try reserveSlot(id)
+        if id == nextClientID { nextClientID += 1 }
     }
 
     fileprivate func binding(for key: WaylandObjectIdentity) -> (any WaylandDispatchBoxOwning)? {
@@ -215,6 +263,14 @@
 
     /// End table access before user code runs. A callback may invalidate
     /// this entry or request teardown of every entry on the connection.
+    func dispatch(id: UInt32, _ body: (WaylandObjectIdentity, WaylandMethods?) -> Void) -> Bool {
+        guard !closed, case .live(let key, let box) = self[id] else { return false }
+        callbackDepth += 1
+        defer { leaveCallback() }
+        body(key, box.methods)
+        return true
+    }
+
     @discardableResult
     func dispatch(_ key: WaylandObjectIdentity, _ body: (any WaylandDispatchBoxOwning) -> Void)
         -> Bool
@@ -228,7 +284,7 @@
 
     @discardableResult
     func destroy(_ key: WaylandObjectIdentity) -> Bool {
-        guard key.id != 1, binding(for: key) != nil else { return false }
+        guard key.id != 1, key.published, key.lifetime === lifetime, !closed else { return false }
         retire(key.id)
         return true
     }
@@ -236,7 +292,7 @@
     private func retire(_ id: UInt32) {
         guard case .live(let key, let box) = self[id] else { return }
         self[id] = .destroying
-        key.table = nil
+        key.lifetime = nil
         liveCount -= 1
         callbackDepth += 1
         defer { leaveCallback() }
@@ -251,14 +307,14 @@
     }
 
     func disconnect() {
-        closed = true
+        lifetime.closed = true
         if callbackDepth == 0 && !draining { _ = drain(upTo: .max) }
     }
 
     /// Invalidate every lookup immediately, even when the owner callbacks
     /// must span several host turns. Slot credit stays charged until done.
     func scheduleDisconnect() {
-        closed = true
+        lifetime.closed = true
         scheduled = true
     }
 

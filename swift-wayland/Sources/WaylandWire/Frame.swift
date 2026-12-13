@@ -71,9 +71,15 @@ package struct WireFramer {
     package func decode(_ signature: [WireKind]?, availableRights: Int) throws(WireFailure)
         -> [WireValue]
     {
-        guard complete != nil else { throw .truncated }
+        try arguments(signature, availableRights: availableRights).values
+    }
+
+    package func arguments(_ signature: [WireKind]?, availableRights: Int) throws(WireFailure)
+        -> (values: [WireValue], rights: Int)
+    {
+        guard let header = complete else { throw .truncated }
         guard let signature else { throw .unknownOpcode }
-        return try WireCodec.decode(
+        return try header.decode(
             bytes.span, signature: signature, availableRights: availableRights)
     }
 

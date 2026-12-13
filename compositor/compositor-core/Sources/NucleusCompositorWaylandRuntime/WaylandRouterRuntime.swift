@@ -13,9 +13,7 @@
 // the socket, seeds outputs and seat state, and registers the display event-loop
 // fd with the reactor.
 //
-// SHM is libwayland-owned (WaylandDisplay calls wl_display_init_shm), so there is
-// no wl_shm impl here — committed SHM pixels are read back through
-// wl_shm_buffer_get at commit time.
+// WaylandDisplay publishes wl_shm. Surface commits retain immutable snapshots.
 
 internal import NucleusCompositorServer
 internal import NucleusCompositorWindowScene
@@ -421,6 +419,8 @@ package final class WaylandRouterRuntime {
     package func attachClient(fileDescriptor: Int32) -> Bool {
         router.display.adoptClient(fd: WaylandOwnedFileDescriptor(fileDescriptor)) != nil
     }
+
+    package var hasPendingStorage: Bool { router.display.hasPendingStorage }
 
     /// Process all currently-ready client requests and flush queued events
     /// without waiting for new work.

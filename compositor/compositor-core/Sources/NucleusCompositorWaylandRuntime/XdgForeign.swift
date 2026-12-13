@@ -4,9 +4,7 @@
 // parent (e.g. a portal dialog declaring the app it belongs to).
 //
 // One XdgForeign owns both globals and the process-wide handle→surface registry.
-// libwayland hands surfaces as live resources; the surface→window resolution and
-// the parent apply use the RouterWindowDriver delegate seam. (v2, not v1: v1's
-// export/import request names are C++ keywords the importer cannot parse.)
+// The router resolves the borrowed surface and applies parenting through RouterWindowDriver.
 
 import WaylandServer
 import WaylandServerDispatch
@@ -19,7 +17,7 @@ protocol XdgForeignDelegate: AnyObject {
 }
 
 /// Tags a foreign resource's binding back to the shared manager. Exporter and
-/// importer resources share it; their vtables route to the right handlers.
+/// importer resources share it and bind their own typed handlers.
 @MainActor
 @safe final class XdgForeignBinding {
     let foreign: XdgForeign

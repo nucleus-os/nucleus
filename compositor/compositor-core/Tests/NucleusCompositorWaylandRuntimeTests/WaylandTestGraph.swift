@@ -2,6 +2,7 @@ import NucleusCompositorServer
 import NucleusCompositorWindowManager
 import NucleusCompositorWindowScene
 import WaylandServer
+import WaylandServerDispatch
 
 @testable import NucleusCompositorWaylandRuntime
 

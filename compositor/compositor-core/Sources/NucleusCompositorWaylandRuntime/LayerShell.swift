@@ -141,8 +141,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     private(set) var configuredHeight: UInt32 = 1
 
     private var configured = false
-    private var outstandingConfigureSerials: [UInt32] = []
-    private var acknowledgedConfigureSerial: UInt32?
+    private lazy var configures = WaylandConfigures<WlRect>(resource: resource)
     private(set) var mapped = false
     private var reportedMap = false
     /// Set once the compositor sends `closed`; further client changes are ignored.
@@ -216,8 +215,8 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
             }
             return true
         }
-        if context.willHaveBuffer,
-            acknowledgedConfigureSerial == nil
+        if context.willHaveBuffer, case .layerSurface(let selected) = context.roleState,
+            selected.acknowledged == nil
         {
             postSurfaceError(
                 .invalidSurfaceState,
@@ -262,8 +261,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
                 mapped = false
                 configured = false
                 reportedMap = false
-                acknowledgedConfigureSerial = nil
-                outstandingConfigureSerials = []
+                configures?.reset()
                 pending = LayerSurfaceCommitState(layer: initialLayer)
                 applyAndArrange(pending)
                 shell?.delegate?.layerSurfaceUnmapped(surfaceID: surfaceObjectID)
@@ -288,7 +286,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     func roleSurfaceDestroyed(_ surface: WlSurface) { self.surface = nil }
 
     /// zwlr_layer_surface_v1.destroy runs as the resource's semantic teardown (the
-    /// owner is released when libwayland destroys the resource): unmap first —
+    /// owner is released at resource destruction): unmap first —
     /// tearing down the model window + exclusive zone even when the client keeps the
     /// underlying wl_surface. Without the unmap the reserved exclusive band leaks.
     isolated deinit {
@@ -340,7 +338,7 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
         outputRect = rect
         guard configured else { return }
         arrange()
-        acknowledgedConfigureSerial = nil
+        pending.acknowledged = nil
         sendConfigure()
         if mapped {
             shell?.delegate?.layerSurfaceMapped(self)
@@ -419,11 +417,17 @@ extension ZwlrLayerShell: ZwlrLayerShellV1Requests {
     private func sendConfigure() {
         guard let shell else { return }
         let serial = shell.nextSerial()
-        outstandingConfigureSerials.append(serial)
-        resource.sendConfigure(
-            serial: serial,
-            width: configuredWidth,
-            height: configuredHeight)
+        let size = WlRect(
+            x: 0, y: 0, width: Int32(configuredWidth), height: Int32(configuredHeight))
+        if configures?.issue(
+            serial: serial, make: { size },
+            emit: { selected in
+                resource.sendConfigure(
+                    serial: serial, width: UInt32(selected.width), height: UInt32(selected.height))
+            }) != true
+        {
+            resource.postNoMemory()
+        }
     }
 
 }
@@ -498,31 +502,25 @@ extension ZwlrLayerSurface: ZwlrLayerSurfaceV1Requests {
         _ request: WaylandRequest<ZwlrLayerSurfaceV1Server>,
         popup popupRes: WaylandBorrowedObject<XdgPopupServer>
     ) {
-        // Adopt a same-client xdg popup: re-drive its configure so it maps under the
-        // layer surface. libwayland hands the popup as a live resource — the retired
-        // cross-client XdgWmBaseTable lookup is gone.
+        // Reconfigure the same-client popup under the layer surface.
         guard let popup = popupRes.owner(as: XdgPopup.self) else { return }
         popup.adoptLayerParent(surface)
     }
 
     func ackConfigure(_ request: WaylandRequest<ZwlrLayerSurfaceV1Server>, serial: UInt32) {
-        guard
-            let index = outstandingConfigureSerials.firstIndex(
-                of: serial)
-        else {
+        guard let selected = configures?.acknowledge(serial) else {
             request.postError(
                 .invalidSurfaceState,
                 message: "configure serial was not issued by this layer surface")
             return
         }
-        acknowledgedConfigureSerial = serial
-        outstandingConfigureSerials.removeSubrange(
-            ...index)
+        pending.acknowledged = selected
     }
 }
 
 /// The layer-surface state one content update carries.
 struct LayerSurfaceCommitState {
+    var acknowledged: WaylandConfigures<WlRect>.Record?
     var width: Int32 = 0
     var height: Int32 = 0
     var anchor: UInt32 = 0

@@ -273,6 +273,7 @@ struct PointerGesturesWireTests {
         ) { _ in }
         #expect(context.client.send(destroy))
         context.client.pump()
+        #expect(context.client.drainEvents().map(\.objectId) == [1])
 
         manager.handle(
             .swipeUpdated(

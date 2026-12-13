@@ -29,7 +29,7 @@ import WaylandServerDispatch
     }
 
     func removeResource(_ resource: WaylandResourceHandle<WlOutputServer>) {
-        resources.removeAll { $0 === resource }
+        resources.removeAll { $0.identifiesSameObject(as: resource) }
     }
 
     func resources(

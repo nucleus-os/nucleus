@@ -1,7 +1,7 @@
 /// The protocol resource is one reference. Each buffer and each queued
 /// access retains the same backing and the full declared pool reservation.
 @MainActor
-final class ShmPool {
+package final class ShmPool {
     enum Failure: Error { case invalidSize, exhausted }
     let accounts: WaylandAccounts
     let file: ShmFile
@@ -180,4 +180,77 @@ package final class WaylandShmRead {
     }
 
     isolated deinit { ticket?.cancel() }
+}
+
+extension ShmPool {
+    package static func create<I>(
+        request: WaylandRequest<I>, fd: consuming WaylandOwnedFileDescriptor, size: Int32
+    ) -> ShmPool? {
+        let key = request.key
+        guard let client = key.connection else { return nil }
+        do {
+            let pool = try ShmPool(accounts: client.accounts, descriptor: fd, size: size)
+            guard pool.check(client, origin: .createPool(key)) else { return nil }
+            return pool
+        } catch {
+            if error == .invalidSize {
+                ShmRequestOrigin.createPool(key).fail(client, .geometry)
+            } else {
+                client.fail(.capacity)
+            }
+            return nil
+        }
+    }
+
+    private func check(_ client: WaylandServerConnection, origin: ShmRequestOrigin) -> Bool {
+        guard let workers = client.workers(),
+            validate(
+                on: workers,
+                finish: { [weak client] result in
+                    if case .failure(let reason) = result, let client {
+                        origin.fail(client, reason)
+                    }
+                }) != nil
+        else {
+            client.fail(.capacity)
+            return false
+        }
+        return true
+    }
+
+    package func resize<I>(request: WaylandRequest<I>, size: Int32) {
+        let key = request.key
+        guard let client = key.connection else { return }
+        do {
+            try resize(size)
+            _ = check(client, origin: .resize(key))
+        } catch {
+            if error == .invalidSize {
+                ShmRequestOrigin.resize(key).fail(client, .geometry)
+            } else {
+                client.fail(.capacity)
+            }
+        }
+    }
+
+    package func buffer<I>(
+        request: WaylandRequest<I>, format: UInt32, offset: Int32, width: Int32, height: Int32,
+        stride: Int32
+    ) -> WaylandShmBuffer? {
+        let key = request.key
+        guard let client = key.connection else { return nil }
+        guard let workers = client.workers() else { client.fail(.capacity); return nil }
+        let origin = ShmRequestOrigin.createBuffer(key)
+        do {
+            let buffer = try ShmBuffer(
+                pool: self, format: format, offset: offset, width: width, height: height,
+                stride: stride)
+            return WaylandShmBuffer(buffer, workers: workers) { [weak client] error in
+                if let client { origin.fail(client, error) }
+            }
+        } catch {
+            origin.fail(client, error)
+            return nil
+        }
+    }
 }

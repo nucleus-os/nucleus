@@ -7,7 +7,7 @@
 // Selection delivery is keyed on keyboard focus: a client learns the current
 // selection when it gains focus and when the selection changes while it holds
 // focus. This driver answers "is this client focused" by resolving the one focus
-// truth (NucleusCompositorServer.seatFocus's keyboard surface id) back to its libwayland
+// truth (NucleusCompositorServer.seatFocus's keyboard surface id) back to its Wayland
 // client and comparing client keys.
 //
 // Drag sessions stay in WlDataDeviceManager and are advanced by InputDispatch's
@@ -30,7 +30,7 @@ final class RouterDataDeviceDriver {
     /// Whether `clientKey` owns the surface that currently holds keyboard focus.
     /// Resolves the focused surface id (NucleusCompositorServer.seatFocus — the single focus
     /// truth the seat driver mirrors into) to its WlSurface and compares the
-    /// surface's libwayland client key against `clientKey`.
+    /// surface's connection identity against `clientKey`.
     private func clientIsFocused(_ clientKey: WaylandClientID) -> Bool {
         let focused = server.seatFocus.keyboardSurfaceID
         guard focused != 0,

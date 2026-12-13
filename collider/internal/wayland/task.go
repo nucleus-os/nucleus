@@ -33,7 +33,6 @@ const (
 // The committed roots generation writes.
 const (
 	wireVectors    = "swift-wayland/Tests/WaylandWireTests/Generated"
-	serverC        = "swift-wayland/Sources/WaylandServerC"
 	clientC        = "swift-wayland/Sources/WaylandClientC"
 	protocolsC     = "swift-wayland/protocol-runtime/Sources/WaylandProtocolsC"
 	protocolTypes  = "swift-wayland/protocol-runtime/Sources/WaylandProtocolTypes/Generated"
@@ -42,7 +41,7 @@ const (
 )
 
 // Roots are the committed directories the generated tree covers.
-var Roots = []string{serverC, clientC, protocolsC, protocolTypes, serverDispatch, clientDispatch, wireVectors}
+var Roots = []string{clientC, protocolsC, protocolTypes, serverDispatch, clientDispatch, wireVectors}
 
 // Generator is the generator's own package: its manifest, pins, sources,
 // and tests.
@@ -58,21 +57,38 @@ var excluded = []string{
 
 var protocolName = regexp.MustCompile(`<protocol\s+name\s*=\s*"([^"]+)"`)
 
-// Generate builds the generator and writes every generated root. Ubuntu's
-// wayland-scanner, beside the libwayland the build links, writes the C
-// headers and protocol code.
-func Generate(name string) task.Task {
+// Generate uses the scanner built from the same pinned release as the
+// current-client lane. The distribution headers remain the client ABI floor.
+func Generate(name, current string) task.Task {
 	return task.Task{
 		Name:    name,
 		Role:    role.Linux,
 		Recipe:  recipe,
 		Outputs: []string{"tree"},
-		Tools:   []string{"swift", "libwayland-bin"},
+		Needs:   []string{current},
+		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{protocols, Generator})
-			return identity.Inputs{Sources: sources}, err
+			if err != nil {
+				return identity.Inputs{}, err
+			}
+			digest, err := env.Digest(current, "scanner")
+			return identity.Inputs{Sources: sources, Consumed: map[string]string{"scanner": digest}}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
+			product, err := env.Fetch(ctx, current, "scanner")
+			if err != nil {
+				return nil, err
+			}
+			// The store holds immutable bytes. Set execute permission on a private copy.
+			binary, err := os.ReadFile(product)
+			if err != nil {
+				return nil, err
+			}
+			scanner := filepath.Join(directory, "wayland-scanner")
+			if err := os.WriteFile(scanner, binary, 0755); err != nil {
+				return nil, err
+			}
 			records, err := protocolRecords(env.Workspace)
 			if err != nil {
 				return nil, err
@@ -112,8 +128,8 @@ func Generate(name string) task.Task {
 			if err := writeSignatures(xml, filepath.Join(at(wireVectors), "Signatures.swift")); err != nil {
 				return nil, err
 			}
-			server := append(append([]string{"--mode", "server", "--module", "WaylandServerC"}, search...),
-				append([]string{"--types", at(protocolTypes), "--dispatch", at(serverDispatch), at(serverC)}, xml...)...)
+			server := append(append([]string{"--mode", "server"}, search...),
+				append([]string{"--types", at(protocolTypes), at(serverDispatch)}, xml...)...)
 			client := append(append([]string{"--mode", "client", "--module", "WaylandClientC"}, search...),
 				append([]string{"--dispatch", at(clientDispatch), at(clientC)}, xml...)...)
 			err = env.Execute(ctx, []task.Action{
@@ -131,11 +147,10 @@ func Generate(name string) task.Task {
 						for _, record := range records {
 							input := filepath.Join(env.Workspace, record.path)
 							for _, output := range [][2]string{
-								{"server-header", filepath.Join(at(serverC), record.name+"-server-protocol.h")},
 								{"client-header", filepath.Join(at(clientC), record.name+"-client-protocol.h")},
 								{"public-code", filepath.Join(at(protocolsC), record.name+"-protocol.c")},
 							} {
-								scan := process.Isolated(ctx, "wayland-scanner", output[0], input, output[1])
+								scan := process.Isolated(ctx, scanner, output[0], input, output[1])
 								scan.Stdout, scan.Stderr = log, log
 								if err := scan.Run(); err != nil {
 									return fmt.Errorf("wayland-scanner %s %s: %w", output[0], record.path, err)
@@ -154,12 +169,6 @@ func Generate(name string) task.Task {
 			})
 			if err != nil {
 				return nil, err
-			}
-			// The generator records each mode's protocols for its own use.
-			for _, root := range []string{serverC, clientC} {
-				if err := os.Remove(filepath.Join(stage, root, "generated-protocols.tsv")); err != nil && !os.IsNotExist(err) {
-					return nil, err
-				}
 			}
 			tree := filepath.Join(directory, "tree")
 			return map[string]string{"tree": tree}, archive.Write(stage, tree)

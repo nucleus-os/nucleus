@@ -7,23 +7,18 @@ they do not run protocol generation themselves.
 Generated dispatch isolation, handler binding, and resource ownership are
 defined by [Swift Wayland Architecture](../docs/desktop/wayland/swift-wayland-architecture.md).
 
-Unlike [`swift-vulkan`](../swift-vulkan) (a fixed API generated
-once and shipped), Wayland is a *menu* of protocols consumed in one of two modes. This package
-ships **both modes pre-built over the full vendored protocol set**, so protocol selection is a
-runtime decision (which globals a consumer advertises / binds), not a compile-time one.
-
 ## Modules
 
 | product | for | contents |
 |---|---|---|
-| **`WaylandServerC`** | compositors | server-side event senders + request-handler vtables, façading `<wayland-server.h>` |
-| **`WaylandClientC`** | clients | client-side proxy inlines, façading `<wayland-client.h>` |
-| **`WaylandProtocolsC`** | both | the `wl_interface` marshalling (mode-independent) — linked alongside either mode module |
+| **`WaylandWire`** | servers | Framing, checked arguments and event encoding |
+| **`WaylandServer`** | compositors | Socket scheduling, objects, registries, resource lifetime and SHM |
+| **`WaylandServerDispatch`** | compositors | Generated Swift request dispatch and typed event senders |
+| **`WaylandClientC`** and **`WaylandProtocolsC`** | clients | Native proxy inlines and protocol descriptors |
+| **`WaylandClient`** and **`WaylandClientDispatch`** | clients | Typed proxies and generated event listeners |
 
-A compositor depends on `WaylandServerC` + `WaylandProtocolsC` and `import WaylandServerC`; a
-client depends on `WaylandClientC` + `WaylandProtocolsC` and `import WaylandClientC`. The modules
-are systemLibraries façading libwayland's own headers, so a consumer needs libwayland at
-build/link time but nothing else.
+Collider builds the client scanner from a checksum-pinned Wayland release.
+Only the independent wire test oracle links libwayland-server.
 
 ## Protocol set
 
@@ -48,5 +43,5 @@ swift-syntax, never Nucleus's modules or system libraries. Its tests run there t
 
 ## Consumers
 
-- A Wayland compositor imports `WaylandServerC`.
-- A Wayland client imports `WaylandClientC`.
+- A compositor imports `WaylandServer` and `WaylandServerDispatch`.
+- A client imports `WaylandClient` and `WaylandClientDispatch`.

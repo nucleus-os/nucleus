@@ -16,24 +16,23 @@ final class PixelTransfer: SurfaceSceneDelegate, ScreencopyDelegate {
     private(set) var imports = 0
     private(set) var captures = 0
     let pattern: [UInt8]
-    private(set) var pixels: [UInt8]
+    var image: WaylandShmSnapshot?
 
     init(compositor: WlCompositor, width: Int, height: Int) {
         self.compositor = compositor
         self.width = width
         self.height = height
         pattern = (0..<(width * height * 4)).map { UInt8(truncatingIfNeeded: $0 ^ ($0 >> 12)) }
-        pixels = pattern
     }
 
     func surfaceCommitted(_ commit: SurfaceCommit) {
-        guard commit.bufferAttached, let buffer = commit.buffer,
-            let copy = try? buffer.withShmBytes({ _, source in source.copiedBytes() }),
-            copy.count == self.byteCount
+        guard commit.bufferAttached,
+            let surface = compositor.surface(id: commit.surfaceID.rawValue),
+            let image = surface.currentShmSnapshot
         else { return }
-        pixels = copy
+        self.image = image
         imports += 1
-        compositor.surface(id: commit.surfaceID.rawValue)?.releaseCurrentBufferImmediately()
+        surface.releaseCurrentBufferImmediately()
     }
 
     func surfaceDestroyed(surfaceID: WlSurfaceID, iosurfaceID: UInt32) {}
@@ -52,16 +51,31 @@ final class PixelTransfer: SurfaceSceneDelegate, ScreencopyDelegate {
         previous: OutputCaptureMark?,
         completion: @escaping @MainActor (ScreencopyResult) -> Void
     ) -> UInt64? {
-        let ok =
-            (try? buffer.withMutableShmBytes { _, destination in
-                destination.copyRows(
-                    from: pixels, sourceOffset: 0, sourceStride: self.stride,
-                    destinationStride: self.stride, rowBytes: self.stride, rowCount: self.height)
-            }) == true
-        if ok { captures += 1 }
-        completion(ScreencopyResult(ok: ok, tvSecHi: 0, tvSecLo: 1, tvNsec: 0, flags: 0))
-        return nil
+        guard let owner = buffer.retainedSemanticOwner(as: WaylandShmBuffer.self) else {
+            return nil
+        }
+        nextID += 1
+        let id = nextID
+        let bytes = pattern
+        guard
+            let cancel = owner.write(
+                width: width, height: height, sourceStride: stride,
+                rows: { $0(bytes.span) },
+                finished: { [weak self] ok in
+                    self?.pending[id] = nil
+                    if ok { self?.captures += 1 }
+                    completion(
+                        ScreencopyResult(ok: ok, tvSecHi: 0, tvSecLo: 1, tvNsec: 0, flags: 0))
+                })
+        else { return nil }
+        pending[id] = cancel
+        return id
     }
 
-    func screencopyCancelCapture(_ requestID: UInt64) {}
+    private var nextID: UInt64 = 0
+    private var pending: [UInt64: @MainActor () -> Void] = [:]
+
+    func screencopyCancelCapture(_ requestID: UInt64) {
+        pending.removeValue(forKey: requestID)?()
+    }
 }

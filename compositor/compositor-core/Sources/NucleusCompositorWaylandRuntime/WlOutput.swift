@@ -1,7 +1,6 @@
 // wl_output on the router. Advertises a compositor output through wl_output: on
 // bind it sends geometry + mode, then (v2+) scale + done, then (v4+) name +
-// description + done. libwayland owns the
-// resource/wire mechanics; this owns the advertisement semantics.
+// description + done. This owner controls the advertised state.
 //
 // The output is the `OutputState` the output topology owner applies; every
 // change replaces it whole and re-advertises it to each binding.

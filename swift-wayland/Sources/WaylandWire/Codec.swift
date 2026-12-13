@@ -19,7 +19,18 @@ package enum WireCodec {
         guard let header = try WireHeader.parse(bytes), bytes.count >= header.size else {
             throw .truncated
         }
-        guard bytes.count == header.size else { throw .trailingBytes }
+        return try header.decode(bytes, signature: signature, availableRights: availableRights)
+            .values
+    }
+}
+
+extension WireHeader {
+    /// Decode a frame whose header has already been checked by the transport.
+    package func decode(
+        _ bytes: Span<UInt8>, signature: [WireKind], availableRights: Int
+    ) throws(WireFailure) -> (values: [WireValue], rights: Int) {
+        guard bytes.count >= size else { throw .truncated }
+        guard bytes.count == size else { throw .trailingBytes }
         var cursor = 8
         var rights = 0
         var values: [WireValue] = []
@@ -31,7 +42,7 @@ package enum WireCodec {
                 rights += 1
                 continue
             }
-            guard header.size - cursor >= 4 else { throw .truncated }
+            guard size - cursor >= 4 else { throw .truncated }
             let value = word(bytes, at: cursor)
             cursor += 4
             switch kind {
@@ -45,10 +56,10 @@ package enum WireCodec {
                 guard value != 0 || nullable else { throw .nullArgument }
                 values.append(.object(value == 0 ? nil : value))
             case .array, .string:
-                guard value <= UInt32(header.size - cursor) else { throw .invalidLength }
+                guard value <= UInt32(size - cursor) else { throw .invalidLength }
                 let length = Int(value)
                 let padded = (length + 3) & ~3
-                guard padded <= header.size - cursor else { throw .invalidLength }
+                guard padded <= size - cursor else { throw .invalidLength }
                 if kind == .array {
                     values.append(.array((cursor..<(cursor + length)).map { bytes[$0] }))
                 } else if length == 0 {
@@ -68,7 +79,7 @@ package enum WireCodec {
             case .descriptor: throw .wrongSignature
             }
         }
-        guard cursor == header.size else { throw .trailingBytes }
-        return values
+        guard cursor == size else { throw .trailingBytes }
+        return (values, rights)
     }
 }

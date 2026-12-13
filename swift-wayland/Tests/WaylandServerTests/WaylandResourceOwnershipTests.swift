@@ -296,22 +296,6 @@ struct WaylandResourceOwnershipTests {
             #expect(visited == Array(Stage.allCases.prefix { $0 != stage }) + [stage])
         }
 
-        var allocationConstructedOwner = false
-        let allocationFailure: ChildOwner? =
-            unsafe WaylandResource.installCreatedChild(
-                nil,
-                parent: parent,
-                interface: WlCallbackServer.self,
-                owner: {
-                    allocationConstructedOwner = true
-                    return ChildOwner(resource: $0)
-                },
-                handler: { $0 },
-                installed: { _ in },
-                publish: { _ in true })
-        #expect(allocationFailure == nil)
-        #expect(!allocationConstructedOwner)
-
         #expect(parent.destroy())
         let afterParentDestruction: ChildOwner? =
             WaylandResource.createChild(
@@ -323,5 +307,27 @@ struct WaylandResourceOwnershipTests {
                 installed: { _ in },
                 publish: { _ in true })
         #expect(afterParentDestruction == nil)
+    }
+
+    @Test func exhaustedServerIDsFailBeforeConstructingAnOwner() throws {
+        let fixture = try Fixture()
+        let parent = try fixture.callback().handle
+        var count = 0
+        while parent.isLive {
+            var constructed = false
+            let child: ChildOwner? = WaylandResource.createChild(
+                parent: parent, interface: WlCallbackServer.self, version: 1,
+                owner: {
+                    constructed = true; return ChildOwner(resource: $0)
+                },
+                handler: { $0 }, installed: { _ in }, publish: { _ in true })
+            if child == nil {
+                #expect(!constructed)
+                #expect(count > 0)
+                return
+            }
+            count += 1
+        }
+        Issue.record("parent invalidated before allocation failed")
     }
 }

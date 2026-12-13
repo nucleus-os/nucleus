@@ -1,14 +1,19 @@
 # Swift-native Wayland server plan
 
-Status: active. Phases 1–5 passed. The production server still uses
-libwayland-server. [Collider build performance](../../collider/collider-build-performance-plan.md)
+Status: active. Phases 1–5 passed. Phase 6 switched the compositor to the
+Swift server. Phase 7 owns desktop qualification and performance parity.
+[Collider build performance](../../collider/collider-build-performance-plan.md)
 Phases 1–4 are complete on the frozen Phase 5 inputs: the revised recipes
 build the same code and pass the same checks. Phase 6 has completed the
 [handoff replay](#handoff), [SHM stall attribution](../../graphics/render-benchmarking.md#4k-destination-page-faults),
 [bounded snapshot reuse and native upload](../../graphics/render-benchmarking.md#snapshot-reuse-and-native-upload),
 [overlapping SHM work](#shm-performance-before-cutover) and
 [sparse update qualification](../../graphics/render-benchmarking.md#sparse-shm-reads-at-4k)
-on the candidate. Continue with [production integration](#production-integration).
+on the integrated server. [Production integration](#production-integration) passes
+the runtime suites. [Dispatch changes](../../graphics/render-benchmarking.md#integrated-protocol-after-dispatch-changes)
+improved throughput and loaded keyboard latency. Protocol throughput
+still trails the reference. Complete the [paired comparison](#phase-7--qualify-the-desktop-and-close-the-plan)
+and investigate input and 4K presentation tails before closing the plan.
 [System architecture](../../architecture/nucleus-system-architecture-plan.md) follows Phase 7.
 
 ## Invariant
@@ -72,8 +77,8 @@ The peer drives both socketpairs and the separate KMS session. Its byte
 builder and event parser stay independent of production dispatch. Bound every
 pump. Compare variable serials and timestamps by their relationships.
 
-1. All 23 excluded fixtures now have running coverage. Collider includes
-   the entire runtime suite in both the host and pinned libwayland lanes.
+1. All 23 excluded fixtures now have running coverage. Collider runs
+   the compositor suite against the independent socket peer.
    The table maps the removed fixtures to their replacements in
    [the runtime tests](../../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests).
 
@@ -92,10 +97,10 @@ pump. Compare variable serials and timestamps by their relationships.
    and closure of unused rights at EOF or protocol error. The compositor
    suite covers nullable state, output withdrawal, SHM and teardown. With
    libwayland 1.26, EOF after any of the eleven incomplete prefixes of a sync
-   request leaves the connection open. Remove the known issue in Phase 6
-   and require closure.
+   request left the connection open. The Swift transport requires closure
+   for all eleven prefixes.
 3. Each new connection receives a process-unique monotonic identity.
-   Sandbox cleanup follows resource teardown. Keep automatic acceptance,
+   Sandbox cleanup follows connection removal. Keep automatic acceptance,
    PID lookup, managed clients, Xwayland and client-keyed caches in the
    lifetime audit. Popup stacks now retain the connection identity through
    teardown. Both XDG and layer parents lost that identity on abrupt
@@ -121,7 +126,7 @@ a separate foreground peer. Preserve the workload and timing boundaries.
 
 Apply these starting limits in Phases 4 and 5. A client must satisfy both
 columns. Charge allocated capacity, including retired resources. Revisit
-with the client matrix and stress results before cutover.
+with the Phase 7 client matrix and stress results.
 
 | Account | One connection | Display |
 | --- | ---: | ---: |
@@ -206,8 +211,7 @@ consumer would accept a prefix or uninterpreted bytes.
 ## Phase 3 — Close the typed boundary and define resource lifetime
 
 The compositor, loopback fixtures and ownership tests use typed server
-operations. Only the runtime and generated dispatch import `WaylandServerC`
-in Swift. The independent C echo peer links libwayland for interoperability.
+operations. The independent C echo peer links libwayland for interoperability.
 The obsolete import-only suite is gone. Synthetic input and generated
 destructors call `request.destroy()`. Socket adoption consumes the descriptor
 on every outcome. The lifecycle suite covers display teardown with a live
@@ -232,14 +236,13 @@ teardown visits client then server IDs in ascending order without sending.
 handles, cyclic peers, nested destruction, rejected construction, disconnect
 inside dispatch and descriptor release. Socketpair tests exercised handler
 destruction and immutable request identity. Host and pinned compositor tests
-passed, including split Xwayland display readiness. The Swift tables run
-independently until Phase 4 attaches the transport. Production dispatch
-continues through libwayland until Phase 6.
+passed, including split Xwayland display readiness. Phase 4 attached the
+transport to these tables. Phase 6 moved production dispatch to them.
 
 ## Phase 4 — Prove bounded transport, scheduling and registry behavior
 
-The Swift display core serves typed socketpair fixtures. The desktop keeps
-its existing display until Phase 6. The core handles sync, registries and
+The Swift display core serves typed socketpair fixtures. The core handles
+sync, registries and
 `wl_fixes` v2 independently of the host library's version. Release and
 AddressSanitizer tests cover competing listeners, peer credentials, partial
 reads and writes, control truncation, delayed binds across multiple registries,
@@ -281,7 +284,7 @@ both limits for every account. Nested synchronized commits, withheld
 acknowledgements and queued transfers retained their charges until final use.
 A second client reached presentation callbacks on the in-memory target.
 This evidence covers the Swift fixtures. Physical delivery, production
-handler accounting and measured application limits remain cutover gates.
+handler accounting and measured application limits remain qualification gates.
 
 ## Phase 5 — Make SHM access safe through the last buffer use
 
@@ -328,7 +331,7 @@ A completion posted before shutdown retires exactly once without delivery.
   204 of 209 misses became ready after target on the library server.
   The worker reduces actor service while increasing process CPU and reducing
   serial throughput. Its 4K snapshot p99 was 4.36 ms versus 1.77 ms for the
-  library socket workload. Require the integrated comparison before cutover.
+  library socket workload. Repeat the integrated comparison in Phase 7.
 
 ### Handoff
 
@@ -383,8 +386,7 @@ showed no alternating 4K stalls after warmup. Keep the first two reads
 and disconnect visible in latency reports. Native BGRA staging beat
 in-place conversion in the offscreen comparison. The [renderer](../../../core/swift/Sources/NucleusRenderer/render/RenderCoreClientResources.swift)
 coalesces owned images before staging. The Swift adapter retains the
-snapshot. Production still copies borrowed libwayland rows once. Neither
-path converts a full frame on the actor. [GPU readback](../../../compositor/compositor-core/Tests/NucleusCompositorRendererLinuxTests/FrameDriverTests.swift)
+snapshot without a full-frame conversion on the actor. [GPU readback](../../../compositor/compositor-core/Tests/NucleusCompositorRendererLinuxTests/FrameDriverTests.swift)
 checks padded rows, premultiplied channels and ignored X across format
 changes. Preserve transition captures, color space, release ordering and
 per-commit callbacks when moving submission earlier.
@@ -407,8 +409,7 @@ surface and renderer leave scope. The worker borrows the rows without
 a second image or a renderer lock. Compare the Tracy plot
 `Wayland SHM commit to pixels (ns)` with the separate
 [post-submission diagnostic](../../graphics/render-benchmarking.md#diagnosing-full-output-misses)
-on matched builds before attributing misses to SHM. The production server
-still uses libwayland's mapped buffer access. In the
+on matched builds before attributing misses to SHM. In the
 [4K comparison](../../graphics/render-benchmarking.md#resident-images-fresh-uploads-and-capture-at-4k)
 fresh attachments added about 8 ms from composition start to readiness
 even with capture after presentation. Keep the full-upload control when
@@ -431,16 +432,6 @@ reached 724 imports/s against the archived 752 at 4K. The copier
 preempted the actor on the single benchmark CPU. Keep elapsed dispatch
 and the separate actor CPU measurement visible.
 
-Continue [worker-filled Vulkan staging](../../graphics/native-render-qualification.md#protected-reuse-and-native-sampling)
-with the isolated reader fixed and Graphite as the control. Protected
-reuse recovered the four-client loss. Transfer and shader fetch passed
-in one offscreen submission. Next test real worker assignment, slot
-migration and cancellation, then measure the dependent draw and
-[frame target selection](../../graphics/native-render-qualification.md#scheduling-in-the-unpinned-session)
-together. Preserve early release and immutable snapshots. Keep
-[host import](../../graphics/native-render-qualification.md#host-import-and-full-image-decision)
-closed. Decide full-image ownership before optimizing texture damage.
-
 **4. Qualify sparse updates separately.** Complete on the candidate.
 [Row repair](swift-wayland-architecture.md#shm-snapshot-ownership) uses
 the last successful contents of an idle slot. [Storage tests](../../../swift-wayland/Tests/WaylandServerTests/WaylandShmDamageTests.swift)
@@ -459,57 +450,114 @@ server. They cannot pass the full-frame gate.
 
 ### Production integration
 
-Bind the Swift [buffer owner](../../../swift-wayland/Sources/WaylandServer/WaylandShmBuffer.swift)
-to each SHM resource with its connection's workers and failure policy.
-Delete the borrowed client mapping API. Preserve the tested
-[snapshot and capture lifetimes](swift-wayland-architecture.md#shm-snapshot-ownership).
-Never wait on the actor or suspend a borrowed request frame.
+The compositor now uses the Swift socket scheduler, typed dispatch and
+SHM workers exclusively. Only the independent test oracle links the C
+server. Collider selects the scanner built from the pinned 1.26 release.
+The [compatibility matrix](swift-wayland-architecture.md#generated-surface)
+checks clients at 1.24, 1.25 and 1.26 on the same server implementation.
+The executable still loads the application frameworks and their client
+library. The loader requires the 1.24 client ABI independently of server
+protocol negotiation.
 
-Advertise only implemented formats. Qualify any additional local backing
-against the Phase 5 blocking, truncation and error tests before admitting it.
-Reject devices, streams, remote and userspace filesystems. Preserve shared
-flags and use the originating live object for versioned errors.
+The [buffer owner](../../../swift-wayland/Sources/WaylandServer/WaylandShmBuffer.swift)
+binds SHM to its connection's workers and failure policy. The actor
+consumes [owned snapshots](swift-wayland-architecture.md#shm-snapshot-ownership)
+and queues capture writes. Only ARGB8888 and XRGB8888 on validated tmpfs
+backing are admitted. Qualify additional formats and backing against the
+Phase 5 blocking, truncation and error tests before admission.
 
-Connect the tested machinery and generate the Swift server
-path in one change. Implement display sync and registry ordering, callbacks,
-fixes, SHM and buffer services. Keep the shared `wl_buffer` interface usable
-by SHM and DMA-BUF owners without confusing their backing. Generate typed
-request decoding and event encoding with no C vtables, trampolines, raw
-senders, unsafe casts or runtime isolation assertions.
+Generated decoders check request availability, new IDs and object types.
+The server advertises the lower of the XML and implemented versions.
+The library matrix exercises a client at each supported version alongside
+a socket peer using v7 compositor destruction and surface release.
+The wire suites cover nullable objects, illegal nulls and ID reuse.
+The independent oracle and reference transcripts remain available.
 
-Advertise the lower of the XML and implemented server versions. Negotiate
-children by factory semantics, including frozen interfaces. Reject newer
-requests before dispatch and suppress unsupported events. Keep client-side
-clamping to the loaded library. Test a distribution client binding its
-supported subset while a newer peer exercises v7 compositor destruction and
-surface release on that same server. Exercise nullable surface attachments,
-regions, selections and cursors as well as illegal nulls.
+The compositor accounts for XDG and layer-shell configures, region
+fragments, frame callbacks, presentation feedback, synchronized commits
+and queued selection transfers. The security listener shares the display's
+accept budget. The socket tests exercise 2,048 withheld frame callbacks
+and 1,024 outstanding XDG configures with a surviving peer. A delayed
+acknowledgement releases its superseded prefix and retains the selected
+state through commit.
 
-Remove `WaylandServerC`, server-side `WaylandProtocolsC` imports, native
-listeners, version clamps and libwayland-server linkage. Update SwiftWaylandGen,
-Collider's `internal/wayland/task.go`, framework declarations, test selection
-and generated roots together. Preserve client C generation and ABI checks.
-Remove transitional reference-server setup from production and keep the
-independent transcripts. Update the package README, Swift Wayland architecture
-and the socket-read recommendation in [Linux kernel leverage](../../platforms/linux/linux-kernel-leverage.md)
-with the cutover. Recheck remaining qualification work against the result.
+The integrated candidate passed the generator and regeneration checks,
+280 compositor Wayland tests, the three client library lanes, selected
+address, undefined behavior and thread sanitizer lanes, and all 44
+[virtual KMS session tests](../../graphics/render-benchmarking.md#integrated-swift-virtual-kms-diagnostic).
+The executable has no direct libwayland-server dependency or unresolved
+server calls.
 
-Apply the Phase 4 accounts to every production owner. Measure outstanding
-XDG and layer-shell configures, region fragments, frame callbacks, presentation
-feedback, synchronized subsurface commits and queued selection transfers.
-Charge capacity and shared payloads through the final consumer. Reserve
-before sending a configure, retain every valid serial through acknowledgement
-and carry the selected state through its commit. Bound traversal and cleanup
-as well as storage. Exercise withheld and delayed acknowledgements across
-wrap, unmap, role destruction and disconnect. Repeat fragmentation and nested
-commit tests with another client presenting. Confirm the provisional limits
-against observed bursts before the switch. Replace the compositor's security
-listener drain with the single scheduled accept budget. Carry wait reasons
-for acquire, storage and CPU service into the desktop measurements.
+The [delivery replay](../../graphics/render-benchmarking.md#integrated-delivery-after-dispatch-changes)
+had zero misses at idle, under pressure and at 800 × 600. Loaded keyboard
+latency fell from 1.278 to 0.606 ms at the median. The
+[fixed-refresh clock](../../graphics/render-benchmarking.md#fixed-refresh-lead-at-4k)
+can begin expensive frames earlier without changing the target-selection
+rule. A [timestamped commit](../../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/PresentationTimingTests.swift)
+uses the target-selection lead when arming. The boundary test caught
+an early wake one nanosecond beyond tolerance and passed after correction.
+Keep the median latency tradeoff in the paired comparison.
+
+The [dispatch diagnostic](../../graphics/render-benchmarking.md#dispatch-cost-and-resource-lifetime)
+separates service rounds from request decoding and handler work. Sharing
+the table lifetime improved region churn while retaining immediate
+invalidation across deferred teardown. Keep all five protocol comparisons
+open. The [RTX 4090 comparison](../../graphics/native-render-qualification.md#full-image-delivery-on-the-rtx-4090)
+identified an extra refresh at 4K. The snapshot crossed the preceding
+target cutoff in 488 of 500 timed cycles. The isolated reader recovered
+the earlier refresh. Repeat the target and flip comparison under matched
+load. Run [sustained updates after lease expiry](../../graphics/native-render-qualification.md#rendering-and-displaying-on-the-rtx-4090)
+separately from the reference workload that sends a key each cycle.
+
+Separate round overhead and per-request work from
+[full-image transfer](../../graphics/render-benchmarking.md#full-image-transfer-alternatives).
+At 4K the isolated reader reached 724 imports/s through the socket
+and 750 in storage alone. Preserve truncation safety and the CPU gate. For missed
+presentations compare staging and post-submission readiness against
+resident images. Keep delivery under pressure and the full-image tails
+open until the paired runs pass.
+
+Continue [worker-filled Vulkan staging](../../graphics/native-render-qualification.md#protected-reuse-and-native-sampling)
+with the isolated reader fixed and Graphite as the control. Protected
+reuse recovered the four-client loss. Transfer and shader fetch passed
+in one offscreen submission. Next test real worker assignment, slot
+migration and cancellation, then measure the dependent draw and
+[frame target selection](../../graphics/native-render-qualification.md#scheduling-in-the-unpinned-session)
+together. Preserve early release and immutable snapshots. Keep
+[host import](../../graphics/native-render-qualification.md#host-import-and-full-image-decision)
+closed. Decide full-image ownership before optimizing texture damage.
+
+Confirm the provisional limits against observed bursts. Exercise withheld
+and delayed layer-shell acknowledgements across wrap, unmap, destruction
+and disconnect. Repeat fragmentation and nested commit tests with another
+client presenting. Carry wait reasons for acquire, storage and CPU service
+into desktop measurements.
 
 ### Cutover decision
 
-Run the Phase 7 paired comparison on the integrated candidate and frozen
+The Swift server is the only compositor implementation. The [runtime and
+compatibility checks](#production-integration) and [unsealed SHM delivery
+replay](../../graphics/native-render-qualification.md#isolated-reads-with-unsealed-clients)
+support using it for desktop development. On the RTX 4090 with virtual
+KMS and PRIME, the final untraced 4K run reached the first refresh in
+448 of 500 cycles. Median and p99 presentation were 13.15 and 28.20 ms.
+No selected target was missed in those four isolated sessions. Under pressure
+keyboard p99 was 0.941 ms. Earlier instrumented sessions missed three
+4K targets in 1,000 cycles. The [full-suite replay](../../graphics/render-benchmarking.md#integrated-swift-virtual-kms-diagnostic)
+passed all 44 tests but missed three of 500 targets at 4K. Keep the original performance thresholds,
+build reuse checks and independent client matrix open in Phase 7.
+
+**Regression checks.** Verify deterministic generation with
+`collider build wayland.generated-check`. Run the Wayland generator,
+wire, server, loopback, runtime, integration and session suites, the
+three client library lanes and address, undefined behavior and thread
+sanitizer lanes. Run `collider --go-tool test ./...` from `collider/`.
+Verify that the compositor has no direct libwayland-server dependency
+or unresolved server calls. Review unsafe operations at Linux adapters.
+
+## Phase 7 — Qualify the desktop and close the plan
+
+Run the paired comparison on the integrated Swift server and frozen
 server using identical socket peers and KMS workloads at both full sizes
 and on the original region workload. Include a second interactive client
 during continuous import and capture. Preserve every iteration, pooled
@@ -519,25 +567,12 @@ the Phase 7 thresholds, no extra misses under matched load, and no
 unexplained slow iteration or sustained increase in CPU or retained memory.
 Repeat from fresh processes. If the reference is unstable, isolate the
 cause and repeat both sides. Never widen the allowance to absorb a stall.
-Block cutover on failure and keep the failing workload as a regression test.
-
-**Gate.** Regeneration is deterministic. Run `collider generate wayland`, the
-Wayland generator, wire, server and loopback suites,
-`collider test 'libwayland-current.*'`, the runtime, integration and session
-suites and the address, undefined behavior and
-thread sanitizer lanes. Run `collider --go-tool test ./...` from `collider/`.
-Verify the linked compositor has no direct libwayland-server dependency or
-unresolved server calls. Review unsafe operations at Linux adapters. Run
-the prior gates against the integrated server, including matched protocol
-and full-output comparisons using the Phase 7 acceptance rule. Resolve
-regressions before switching the desktop. No alternate backend remains.
-
-## Phase 7 — Qualify the desktop and close the plan
+Block qualification on failure and keep the failing workload as a regression test.
 
 Repeat Phase 1 on the same Linux hardware, build mode, refresh rates and
 workloads. Use paired runs with identical warmup and sample counts. Use
 the [reference procedure](../../graphics/render-benchmarking.md#wayland-protocol-measurements)
-for both the Phase 6 decision and final qualification. For each workload,
+for final qualification. For each workload,
 resolution and load condition, freeze the one-sided 95th percentile of
 adverse same-build differences from at least ten reference pairs. Compare
 at least ten pairs of reference and candidate runs. Alternate which runs

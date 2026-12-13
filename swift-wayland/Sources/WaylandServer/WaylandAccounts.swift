@@ -1,8 +1,8 @@
 /// Count retained work against both budgets until the last consumer
 /// releases its charge. Objects can outlive their connection.
 @MainActor
-final class WaylandAccounts {
-    enum Item: CaseIterable {
+package final class WaylandAccounts {
+    package enum Item: Int, CaseIterable {
         case connections, input, output, terminalBytes, rights, listeners, registries,
             advertisements
         case callbacks, pools, snapshots, snapshotSlots, operations
@@ -35,13 +35,24 @@ final class WaylandAccounts {
 
     private let parent: WaylandAccounts?
     var disconnected = false
-    private let limits: [Item: Int]
-    private(set) var used: [Item: Int] = [:]
-    private(set) var peak: [Item: Int] = [:]
+    // Dense counters avoid hashing and dictionary growth on each event.
+    struct Counts {
+        private(set) var values = [Int](repeating: 0, count: Item.allCases.count)
+        subscript(item: Item) -> Int {
+            get { values[item.rawValue] }
+            set { values[item.rawValue] = newValue }
+        }
+    }
+    private var limits = Counts()
+    private(set) var used = Counts()
+    private(set) var peak = Counts()
 
     init(parent: WaylandAccounts? = nil, limits: [Item: Int] = [:]) {
         self.parent = parent
-        self.limits = limits
+        for item in Item.allCases {
+            self.limits[item] =
+                limits[item] ?? (parent == nil ? item.limits.display : item.limits.client)
+        }
     }
 
     func credit(_ item: Item) -> Int {
@@ -49,16 +60,16 @@ final class WaylandAccounts {
     }
 
     func localCredit(_ item: Item) -> Int {
-        let limit = limits[item] ?? (parent == nil ? item.limits.display : item.limits.client)
-        return limit - used[item, default: 0]
+        limits[item] - used[item]
     }
 
     func reserve(_ item: Item, _ amount: Int = 1) -> Bool {
-        guard amount >= 0, amount <= credit(item) else { return false }
+        if amount == 0 { return true }
+        guard amount > 0, amount <= localCredit(item) else { return false }
         if let parent, !parent.reserve(item, amount) { return false }
-        used[item, default: 0] += amount
-        let charged = used[item, default: 0]
-        if charged > peak[item, default: 0] {
+        used[item] += amount
+        let charged = used[item]
+        if charged > peak[item] {
             peak[item] = charged
             WaylandDiagnostics.peak(item, charged, aggregate: parent == nil)
         }
@@ -66,13 +77,14 @@ final class WaylandAccounts {
     }
 
     func release(_ item: Item, _ amount: Int = 1) {
-        precondition(amount >= 0 && amount <= used[item, default: 0])
-        used[item, default: 0] -= amount
+        if amount == 0 { return }
+        precondition(amount > 0 && amount <= used[item])
+        used[item] -= amount
         parent?.release(item, amount)
     }
 
     isolated deinit {
         guard let parent else { return }
-        for (item, count) in used where count != 0 { parent.release(item, count) }
+        for item in Item.allCases where used[item] != 0 { parent.release(item, used[item]) }
     }
 }

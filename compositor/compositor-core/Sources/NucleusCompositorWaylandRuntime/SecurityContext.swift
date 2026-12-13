@@ -78,8 +78,6 @@ package enum PrivilegedGlobals {
 @MainActor
 @safe final class SecurityContextManager: WpSecurityContextManagerV1Requests {
     private let display: WaylandDisplay
-    /// Committed listeners, each accepting for one identity.
-    private(set) var listeners: [SecurityContextListener] = []
     /// Identity per connected client. Cleared when the client goes away.
     private var identities: [WaylandClientID: SecurityContextIdentity] = [:]
 
@@ -144,99 +142,20 @@ package enum PrivilegedGlobals {
         return result == 0 && accepting != 0
     }
 
-    func activate(_ listener: SecurityContextListener) {
-        listeners.append(listener)
-    }
-
-    /// Accept everything queued on every committed listener, tagging each new
-    /// client with the identity of the socket it arrived on.
-    ///
-    /// Returns true when any client was adopted, so the caller can treat it
-    /// like any other reactor source that made progress.
-    @discardableResult
-    func acceptPendingClients() -> Bool {
-        var adopted = false
-        for listener in listeners {
-            while let connection = listener.acceptOne() {
-                guard
-                    let clientID = display.adoptClient(
-                        fd: WaylandOwnedFileDescriptor(connection),
-                        onDisconnect: { [weak self] id in self?.identities[id] = nil })
-                else { continue }
-                identities[clientID] = listener.identity
-                adopted = true
-            }
-        }
-        // A closed close_fd is the sandbox manager saying it is done handing
-        // out this socket; the listener stops accepting but existing clients
-        // keep their identity for as long as they live.
-        listeners.removeAll { $0.isClosedByPeer() }
-        return adopted
+    func activate(
+        owner: WaylandClientID, identity: SecurityContextIdentity, listenFD: Int32, closeFD: Int32
+    ) -> Bool {
+        display.listen(
+            for: owner, socket: WaylandOwnedFileDescriptor(listenFD),
+            revoke: WaylandOwnedFileDescriptor(closeFD),
+            admitted: { [weak self] id in self?.identities[id] = identity },
+            disconnected: { [weak self] id in self?.identities[id] = nil })
     }
 
     /// Whether a client may see a global. Installed as the display filter.
     func allows(client: WaylandClientID, interface: String) -> Bool {
         PrivilegedGlobals.allows(
             interface: interface, identity: identities[client])
-    }
-}
-
-/// One committed listening socket and the identity it confers.
-@MainActor
-@safe final class SecurityContextListener {
-    let identity: SecurityContextIdentity
-    let listenFD: Int32
-    let closeFD: Int32
-
-    /// Takes ownership of both descriptors; releasing the listener closes them.
-    init(identity: SecurityContextIdentity, listenFD: Int32, closeFD: Int32) {
-        self.identity = identity
-        self.listenFD = listenFD
-        self.closeFD = closeFD
-        // The client handed us these; nothing guarantees they are nonblocking,
-        // and a blocking accept on a drained queue would wedge the compositor's
-        // main actor permanently.
-        Self.makeNonBlocking(listenFD)
-        Self.makeNonBlocking(closeFD)
-    }
-
-    isolated deinit {
-        _ = Glibc.close(listenFD)
-        _ = Glibc.close(closeFD)
-    }
-
-    private static func makeNonBlocking(_ descriptor: Int32) {
-        let flags = fcntl(descriptor, F_GETFL, 0)
-        guard flags >= 0 else { return }
-        _ = fcntl(descriptor, F_SETFL, flags | O_NONBLOCK)
-    }
-
-    func acceptOne() -> Int32? {
-        while true {
-            let connection = accept(listenFD, nil, nil)
-            if connection >= 0 { return connection }
-            if errno == EINTR { continue }
-            return nil
-        }
-    }
-
-    /// True once the sandbox manager closes its end of close_fd.
-    func isClosedByPeer() -> Bool {
-        var byte: UInt8 = 0
-        while true {
-            let count = withUnsafeMutablePointer(to: &byte) {
-                unsafe read(closeFD, $0, 1)
-            }
-            if count == 0 { return true }
-            if count < 0 {
-                if errno == EINTR { continue }
-                // EAGAIN: still open with nothing to say.
-                return false
-            }
-            // The protocol sends no data on this fd; anything readable is
-            // noise, so keep draining rather than treating it as closure.
-            return false
-        }
     }
 }
 
@@ -328,17 +247,15 @@ package enum PrivilegedGlobals {
                 message: "sandbox engine must be set before commit")
             return
         }
+        guard let owner = request.clientID else { return }
         committed = true
-        let listener = SecurityContextListener(
+        let accepted = manager.activate(
+            owner: owner,
             identity: SecurityContextIdentity(
-                sandboxEngine: sandboxEngine,
-                appID: appID ?? "",
-                instanceID: instanceID ?? ""),
-            listenFD: listenFD,
-            closeFD: closeFD)
-        // Ownership moves to the listener.
+                sandboxEngine: sandboxEngine, appID: appID ?? "", instanceID: instanceID ?? ""),
+            listenFD: listenFD, closeFD: closeFD)
         listenFD = -1
         closeFD = -1
-        manager.activate(listener)
+        if !accepted { request.postNoMemory() }
     }
 }

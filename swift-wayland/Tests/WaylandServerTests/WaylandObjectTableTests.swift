@@ -51,6 +51,27 @@ extension WaylandResourceOwnershipTests {
         }
     }
 
+    @Test func immediateSyncReusesOnlyVacantIDsAndPaysForSlots() throws {
+        let history = History()
+        let budget = WaylandObjectBudget(limit: 3)
+        let objects = try table(history, limit: 3, budget: budget)
+        #expect(throws: WaylandObjectTable.Failure.invalidID) { try objects.consumeSyncID(3) }
+        try objects.consumeSyncID(2)
+        #expect(objects.identity(2) == nil)
+        #expect(budget.count == 2)
+        let callback = try callback(objects, 2, history)
+        #expect(throws: WaylandObjectTable.Failure.invalidID) { try objects.consumeSyncID(2) }
+        #expect(callback.isLive)
+        try objects.consumeSyncID(3)
+        #expect(throws: WaylandObjectTable.Failure.capacity) { try objects.consumeSyncID(4) }
+        #expect(callback.destroy())
+        try objects.consumeSyncID(2)
+        #expect(!callback.isLive)
+        #expect(objects.liveCount == 1)
+        objects.disconnect()
+        #expect(budget.count == 0)
+    }
+
     @Test func denseNamespacesAndReservations() throws {
         let history = History()
         let budget = WaylandObjectBudget(limit: 5)
@@ -109,6 +130,28 @@ extension WaylandResourceOwnershipTests {
         _ = try callback(second, 2, history)
         second.disconnect()
         #expect(budget.count == 0)
+    }
+
+    @Test func retainedIdentitiesDoNotKeepTheirTableAliveOrAffectAnotherClient() throws {
+        let history = History()
+        let survivor = try table(history)
+        let other = try callback(survivor, 2, history)
+        let retained: WaylandObjectIdentity
+        weak var released: WaylandObjectTable?
+        do {
+            let connection = try table(history)
+            released = connection
+            retained = try callback(connection, 2, history)
+            #expect(!survivor.destroy(retained))
+            #expect(retained.isLive && other.isLive)
+        }
+        #expect(released == nil)
+        #expect(!retained.isValid)
+        #expect(!retained.destroy())
+        #expect(history.destroyed == [1, 2])
+        #expect(other.isLive)
+        #expect(other.destroy())
+        #expect(history.deleted == [2])
     }
 
     @Test func nestedDestructionAndDeferredDisconnect() throws {

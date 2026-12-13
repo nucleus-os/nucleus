@@ -75,6 +75,7 @@ final class WaylandScheduler {
     private var servicing = false
     var observe: ((Observation) -> Void)?
     var descriptor: Int32 { poller.descriptor }
+    var hasRunnableWork: Bool { !queue.isEmpty || !retiring.isEmpty }
 
     init?(
         limits: Limits = Limits(), descriptors: WaylandDescriptorBudget = WaylandDescriptorBudget()
@@ -148,7 +149,7 @@ final class WaylandScheduler {
         }
     }
 
-    private func finishRetirements() {
+    func finishRetirements() {
         while !retiring.isEmpty {
             let (objects, accounts) = retiring.removeFirst()
             objects.disconnect()
@@ -169,6 +170,27 @@ final class WaylandScheduler {
         }
     }
 
+    /// The host can publish events after dispatch. Flush only already
+    /// scheduled clients, without reentering input handlers or accepting
+    /// another round of connections. The wake remains armed for blocked
+    /// writers, continuations and any clients we did not reach.
+    func flushClients() {
+        guard !servicing, !queue.isEmpty else { return }
+        let end = ContinuousClock.now + limits.round
+        for token in queue {
+            guard let client = entries[token]?.source as? WaylandServerConnection,
+                !client.wantsWrite
+            else { continue }
+            let start = ContinuousClock.now
+            guard start < end else { break }
+            var turn = Turn(
+                requests: 0, readBytes: 0, writeBytes: limits.writeBytes,
+                rights: limits.rights, operations: limits.operations, accepts: 0,
+                deadline: min(end, start + limits.turn))
+            client.flushScheduled(turn: &turn)
+        }
+    }
+
     func dispatch() throws {
         guard !servicing else { return }
         servicing = true
@@ -180,7 +202,7 @@ final class WaylandScheduler {
             entry.writable = entry.writable || event.writable
             enqueue(event.token, entry)
         }
-        if !queue.isEmpty { descriptors.refresh() }
+        descriptors.beginRound()
         var accepts = limits.accepts
         generation &+= 1
         let count = queue.count
@@ -225,7 +247,7 @@ final class WaylandScheduler {
             observe?(observation)
             if ContinuousClock.now >= end { break }
         }
-        serviceRetirements()
+        if !retiring.isEmpty { serviceRetirements() }
         if !queue.isEmpty || !retiring.isEmpty { try poller.signal() }
     }
 }

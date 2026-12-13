@@ -17,8 +17,7 @@ import WaylandServerDispatch
     }
 }
 
-// The xdg_wm_base request handlers, recovered by XdgWmBaseServer.vtable from the
-// per-resource XdgWmBaseBinding owner and forwarded to the shared XdgShell.
+// Each XdgWmBaseBinding forwards requests to the shared XdgShell.
 extension XdgWmBaseBinding: XdgWmBaseRequests {
     func createPositioner(
         _ request: WaylandRequest<XdgWmBaseServer>,

@@ -66,7 +66,7 @@ package final class Display {
     /// When the output next latches client content: the repaint deadline of
     /// the first presentation a frame composed from now can make.
     package var nextLatchNs: UInt64 {
-        clock.target(composingNoEarlierThan: now()) &- clock.leadNs
+        clock.schedule(composingNoEarlierThan: now()).tickNs
     }
 
     /// Withhold the output from presentation, as across a VT switch.

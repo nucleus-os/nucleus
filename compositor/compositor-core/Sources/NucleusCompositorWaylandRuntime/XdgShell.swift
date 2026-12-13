@@ -2,10 +2,7 @@
 // factory; xdg_positioner accumulates popup placement input; xdg_surface is the
 // per-wl_surface configure hinge; xdg_toplevel and xdg_popup are the two roles.
 //
-// libwayland owns the wire/resource mechanics: object arguments arrive as live
-// wl_resource pointers, so a popup's parent + positioner and a decoration's
-// toplevel resolve directly through WaylandResource.owner — none of the retired
-// per-client object maps (XdgWmBaseTable) are needed.
+// The connection resolves popup, positioner and toplevel arguments before dispatch.
 //
 // This file owns the *protocol* half: the configure↔ack↔commit serial handshake,
 // window-geometry tracking, the positioner's base anchor/gravity/offset math, and
@@ -35,6 +32,10 @@ enum XdgRoleConfigure: Equatable {
 }
 
 struct XdgConfigureRecord: Equatable {
+    var retention: WaylandCharge? = nil
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.serial == rhs.serial && lhs.roleState == rhs.roleState && lhs.initial == rhs.initial
+    }
     let serial: XdgConfigureSerial
     let roleState: XdgRoleConfigure
     let initial: Bool

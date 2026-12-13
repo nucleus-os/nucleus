@@ -1,313 +1,72 @@
-// Resource ownership: each resource created here has exactly one Swift owner object, retained
-// through the resource's user_data and released by libwayland's destroy callback. Interface and
-// implementation identity distinguish these resources from foreign resources whose user_data
-// belongs to libwayland or another subsystem. libwayland owns the resource's wire/object
-// mechanics; the Swift owner holds the server-side semantic state for it.
+final class BareResource {}
 
-package import WaylandServerC
-
-@MainActor
-package enum WaylandResource {
-    /// Create, construct, install, and publish a typed resource owner as one
-    /// transaction. Generated `WlNewId` factories supply the interface and
-    /// request vtable so policy code cannot mismatch either value.
-    static func create<
-        Interface: WaylandServerInterface, Owner: AnyObject
-    >(
-        client: OpaquePointer,
-        interface _: Interface.Type,
-        version: Int32,
-        id: UInt32,
-        owner makeOwner: (WaylandResourceHandle<Interface>) -> Owner?,
-        handler bindHandler: (Owner) -> Interface.Requests?,
-        installed: (Owner) -> Void
+/// Reserve before calling user code. Publish only after the owner is
+/// installed. A callback may destroy either resource or the connection.
+@MainActor package enum WaylandResource {
+    static func create<I: WaylandServerInterface, Owner: AnyObject>(
+        client: WaylandServerConnection, interface: I.Type, version: Int32, id: UInt32?,
+        owner: (WaylandResourceHandle<I>) -> Owner?, handler: (Owner) -> I.Requests?,
+        installed: (Owner) -> Void, publish: (WaylandResourceHandle<I>) -> Bool = { _ in true }
     ) -> Owner? {
-        let resource = unsafe wl_resource_create(
-            client, Interface.descriptor.nativeInterface, version, id)
-        return unsafe installCreatedResource(
-            resource,
-            owner: makeOwner,
-            handler: bindHandler,
-            installed: installed)
+        var created: Owner?
+        do {
+            let key = try client.objects.create(id: id, interface: interface, version: version) {
+                key in
+                let handle = WaylandResourceReference<I>(key).handle
+                guard let value = owner(handle), handle.isLive else { return nil }
+                let bound = handler(value)
+                guard handle.isLive else { return nil }
+                created = value
+                return WaylandDispatchBox(owner: value, handler: bound)
+            }
+            guard let created, publish(WaylandResourceReference<I>(key).handle), key.isLive else {
+                key.destroy()
+                return nil
+            }
+            installed(created)
+            return key.isLive ? created : nil
+        } catch {
+            if error == .capacity { client.fail(.capacity) }
+            return nil
+        }
     }
 
-    /// Allocate and publish a server-created child from its live parent as one
-    /// transaction. The parent determines the native client. Owner construction
-    /// and event publication failures destroy the child before returning.
     package static func createChild<
-        Parent: WaylandServerInterface,
-        Child: WaylandServerInterface,
-        Owner: AnyObject
+        P: WaylandServerInterface, I: WaylandServerInterface, Owner: AnyObject
     >(
-        parent: WaylandResourceHandle<Parent>,
-        interface _: Child.Type,
-        version: Int32,
-        owner makeOwner: (WaylandResourceHandle<Child>) -> Owner?,
-        handler bindHandler: (Owner) -> Child.Requests?,
-        installed: (Owner) -> Void,
-        publish: (WaylandResourceHandle<Child>) -> Bool
+        parent: WaylandResourceHandle<P>, interface: I.Type, version: Int32,
+        owner: (WaylandResourceHandle<I>) -> Owner?, handler: (Owner) -> I.Requests?,
+        installed: (Owner) -> Void, publish: (WaylandResourceHandle<I>) -> Bool
     ) -> Owner? {
-        guard let parentResource = unsafe parent.resource,
-            let client = unsafe wl_resource_get_client(parentResource)
-        else { return nil }
-        let resource = unsafe wl_resource_create(
-            client,
-            Child.descriptor.nativeInterface,
-            Swift.min(version, Child.maximumVersion),
-            0)
-        return unsafe installCreatedChild(
-            resource,
-            parent: parent,
-            interface: Child.self,
-            owner: makeOwner,
-            handler: bindHandler,
-            installed: installed,
-            publish: publish)
-    }
-
-    /// Finish both client-created and server-created resources in the same order.
-    private static func installCreatedResource<
-        Interface: WaylandServerInterface, Owner: AnyObject
-    >(
-        _ resource: UnsafeMutablePointer<wl_resource>?,
-        owner makeOwner: (WaylandResourceHandle<Interface>) -> Owner?,
-        handler bindHandler: (Owner) -> Interface.Requests?,
-        installed: (Owner) -> Void,
-        publish: (WaylandResourceHandle<Interface>) -> Bool = { _ in true }
-    ) -> Owner? {
-        guard let resource = unsafe resource else { return nil }
-        guard let handle = unsafe WaylandResourceHandle<Interface>(resource) else {
-            unsafe wl_resource_destroy(resource)
-            return nil
-        }
-        // Each callback may destroy this object, including indirectly by
-        // closing its connection. Only the original live handle can commit.
-        guard let owner = makeOwner(handle), handle.isLive else {
-            handle.destroy()
-            return nil
-        }
-        let handler = bindHandler(owner)
-        guard let live = unsafe handle.resource else { return nil }
-        let box = WaylandDispatchBox<Interface>(
-            owner: owner, handler: handler, nativeHandle: handle)
-        let retained = unsafe Unmanaged.passRetained(box).toOpaque()
-        unsafe wl_resource_set_implementation(
-            live, Interface.descriptor.nativeRequestVtable, retained,
-            swiftWaylandResourceDestroy)
-        guard publish(handle), handle.isLive else {
-            handle.destroy()
-            return nil
-        }
-        installed(owner)
-        return handle.isLive ? owner : nil
-    }
-
-    /// Complete a server-created child transaction from the native allocation
-    /// result. A missing allocation reports no-memory on the still-live parent;
-    /// later owner or publication failures destroy the allocated child.
-    static func installCreatedChild<
-        Parent: WaylandServerInterface,
-        Child: WaylandServerInterface,
-        Owner: AnyObject
-    >(
-        _ resource: UnsafeMutablePointer<wl_resource>?,
-        parent: WaylandResourceHandle<Parent>,
-        interface _: Child.Type,
-        owner makeOwner: (WaylandResourceHandle<Child>) -> Owner?,
-        handler bindHandler: (Owner) -> Child.Requests?,
-        installed: (Owner) -> Void,
-        publish: (WaylandResourceHandle<Child>) -> Bool
-    ) -> Owner? {
-        guard let resource = unsafe resource else {
-            parent.postNoMemory()
-            return nil
-        }
-        return unsafe installCreatedResource(
-            resource, owner: makeOwner, handler: bindHandler,
-            installed: installed,
-            publish: { child in
-                parent.isLive && publish(child)
-            })
-    }
-
-    /// A foreign resource may have arbitrary user data. Only inspect a box
-    /// after validating both the interface and implementation identity.
-    static func binding<Interface: WaylandServerInterface>(
-        of resource: UnsafeMutablePointer<wl_resource>,
-        interface _: Interface.Type
-    ) -> WaylandDispatchBox<Interface>? {
-        guard let requestVtable = unsafe Interface.descriptor.nativeRequestVtable,
-            unsafe wl_resource_instance_of(
-                resource,
-                Interface.descriptor.nativeInterface,
-                requestVtable) != 0,
-            let userData = unsafe wl_resource_get_user_data(resource)
-        else { return nil }
-        return unsafe Unmanaged<WaylandDispatchBox<Interface>>
-            .fromOpaque(userData).takeUnretainedValue()
+        guard parent.isLive, let client = parent.key.connection else { return nil }
+        return create(
+            client: client, interface: interface, version: min(version, I.maximumVersion),
+            id: nil, owner: owner, handler: handler, installed: installed,
+            publish: { parent.isLive && publish($0) })
     }
 }
 
-/// A checked cross-request reference to a `wl_resource`. A destroy listener
-/// clears `resource` before libwayland frees it, so callers never need to probe or
-/// dereference a stale raw pointer. `semanticOwner` optionally keeps the object
-/// behind the wire resource alive (for example DMA-BUF plane storage).
-///
-/// The listener stores an unretained `self` because listener registration,
-/// explicit listener release, and libwayland resource destruction are serialized
-/// on the Wayland event-loop owner. The listener cannot race this reference's
-/// deinitialization on another thread.
-@MainActor
-@safe private final class WaylandResourceLifetime {
-    private(set) var resource: UnsafeMutablePointer<wl_resource>?
-    let semanticOwner: AnyObject?
-    private var listener: UnsafeMutablePointer<swift_wayland_resource_lifetime_listener>?
-
-    init?(
-        _ resource: UnsafeMutablePointer<wl_resource>?, retaining semanticOwner: AnyObject? = nil
-    ) {
-        guard let resource = unsafe resource else { return nil }
-        unsafe self.resource = resource
-        self.semanticOwner = semanticOwner
-        unsafe self.listener = nil
-        guard
-            let listener = unsafe swift_wayland_resource_lifetime_listener_create(
-                Unmanaged.passUnretained(self).toOpaque(),
-                waylandResourceReferenceDestroyed)
-        else { return nil }
-        unsafe self.listener = listener
-        unsafe swift_wayland_resource_lifetime_listener_attach(
-            listener, resource)
+/// An object identity never aliases a replacement at the same wire number.
+/// Only explicitly retained semantic state survives destruction.
+@MainActor package struct WaylandResourceReference<Interface: WaylandServerInterface> {
+    let key: WaylandObjectIdentity
+    private let semanticOwner: AnyObject?
+    init(_ key: WaylandObjectIdentity, retaining owner: AnyObject? = nil) {
+        self.key = key
+        semanticOwner = owner
     }
-
-    isolated deinit {
-        if let listener = unsafe listener {
-            unsafe swift_wayland_resource_lifetime_listener_destroy(listener)
-        }
+    package var handle: WaylandResourceHandle<Interface> { WaylandResourceHandle(reference: self) }
+    package var isLive: Bool { key.isValid }
+    package var version: Int32? { isLive ? key.version : nil }
+    package var clientID: WaylandClientID? { isLive ? key.client : nil }
+    package var objectID: UInt32? { isLive ? key.id : nil }
+    package func retainedSemanticOwner<Owner: AnyObject>(as _: Owner.Type) -> Owner? {
+        semanticOwner as? Owner
     }
-
-    fileprivate func resourceDestroyed(
-        _ listener: UnsafeMutablePointer<swift_wayland_resource_lifetime_listener>
-    ) {
-        unsafe self.listener = nil
-        unsafe resource = nil
-        unsafe swift_wayland_resource_lifetime_listener_destroy(listener)
-    }
-}
-
-/// An interface-typed, checked cross-request reference to a `wl_resource`.
-///
-/// Native destruction clears the shared lifetime state before libwayland frees
-/// the resource. The interface parameter is fixed when the reference is created,
-/// so retained resources cannot be reconstructed as another protocol type.
-@MainActor
-@safe
-package final class WaylandResourceReference<
-    Interface: WaylandServerInterface
-> {
-    private let lifetime: WaylandResourceLifetime
-
-    @unsafe
-    package init?(
-        _ resource: UnsafeMutablePointer<wl_resource>?,
-        retaining semanticOwner: AnyObject? = nil
-    ) {
-        guard
-            let lifetime = unsafe WaylandResourceLifetime(
-                resource,
-                retaining: semanticOwner)
-        else { return nil }
-        self.lifetime = lifetime
-    }
-
-    package var handle: WaylandResourceHandle<Interface> {
-        WaylandResourceHandle(reference: self)
-    }
-
-    package var isLive: Bool {
-        unsafe lifetime.resource != nil
-    }
-
-    package var version: Int32? {
-        guard let resource = unsafe lifetime.resource else { return nil }
-        return unsafe wl_resource_get_version(resource)
-    }
-
-    package var clientID: WaylandClientID? {
-        guard let resource = unsafe lifetime.resource else { return nil }
-        return unsafe WaylandClientID(wl_resource_get_client(resource))
-    }
-
-    package var objectID: UInt32? {
-        guard let resource = unsafe lifetime.resource else { return nil }
-        return unsafe wl_resource_get_id(resource)
-    }
-
-    package func retainedSemanticOwner<Owner: AnyObject>(
-        as _: Owner.Type
-    ) -> Owner? {
-        lifetime.semanticOwner as? Owner
-    }
-
-    @discardableResult
-    package func destroy() -> Bool {
-        guard let resource = unsafe lifetime.resource else { return false }
-        unsafe wl_resource_destroy(resource)
+    @discardableResult package func destroy() -> Bool { key.destroy() }
+    @discardableResult package func postNoMemory() -> Bool {
+        guard let client = key.connection, isLive else { return false }
+        client.fail(.capacity)
         return true
-    }
-
-    @discardableResult
-    package func postNoMemory() -> Bool {
-        guard let resource = unsafe lifetime.resource else { return false }
-        unsafe wl_resource_post_no_memory(resource)
-        return true
-    }
-
-    package var nativeResource: UnsafeMutablePointer<wl_resource>? {
-        unsafe lifetime.resource
-    }
-}
-
-private let waylandResourceReferenceDestroyed:
-    @convention(c) (
-        UnsafeMutablePointer<wl_listener>?, UnsafeMutableRawPointer?
-    ) -> Void = { listener, _ in
-        guard let listener = unsafe listener,
-            let owner = unsafe swift_wayland_resource_lifetime_listener_owner(
-                listener)
-        else { return }
-        let reference = unsafe Unmanaged<WaylandResourceLifetime>
-            .fromOpaque(owner).takeUnretainedValue()
-        guard
-            let box = unsafe swift_wayland_resource_lifetime_listener_box(
-                listener)
-        else { return }
-        let actorReference = reference
-        nonisolated(unsafe) let actorBox = unsafe box
-        MainActor.assumeIsolated {
-            unsafe actorReference.resourceDestroyed(actorBox)
-        }
-    }
-
-// One destroy callback serves every resource: release the retained owner box.
-// Semantic teardown runs in the owner's deinit.
-let swiftWaylandResourceDestroy: @convention(c) (UnsafeMutablePointer<wl_resource>?) -> Void = {
-    resource in
-    guard let resource = unsafe resource,
-        let ud = unsafe wl_resource_get_user_data(resource)
-    else { return }
-    nonisolated(unsafe) let actorOwner = unsafe ud
-    MainActor.assumeIsolated {
-        let box = unsafe Unmanaged<AnyObject>.fromOpaque(actorOwner)
-        // Before the release, not after: this is the last moment at which the
-        // owner and everything it references are all still alive. An owner that
-        // has outward work to do at destruction does it now, so its `deinit`
-        // never has to reach for something already gone.
-        if let owning = unsafe box.takeUnretainedValue() as? WaylandDispatchBoxOwning,
-            let lifetime = owning.dispatchBoxOwner as? WaylandResourceOwnerLifetime
-        {
-            lifetime.willDestroyResourceOwner()
-        }
-        unsafe box.release()
     }
 }

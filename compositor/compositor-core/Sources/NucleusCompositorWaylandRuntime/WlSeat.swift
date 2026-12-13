@@ -8,10 +8,7 @@
 // (client, surface) and goes active/inactive exactly as that surface gains/loses
 // keyboard focus — which the seat already drives through keyboardEnter/Leave.
 //
-// The send methods port the retired SeatProtocol encoding 1:1 (opcodes, argument
-// order, fixed-point scaling, the version-gated axis sequence, the keymap fd), but
-// the wire bytes now flow through libwayland's own wl_*_send_* inlines (Rule 7)
-// rather than a handwritten codec.
+// Typed senders encode version-gated events and transfer the keymap descriptor.
 
 internal import NucleusCompositorServer
 import NucleusLinuxPrimitives
@@ -130,7 +127,7 @@ import WaylandServerDispatch
         _ resource: WaylandResourceHandle<WlSeatServer>
     ) {
         let clientKey = resource.clientID
-        seatResources.removeAll { $0 === resource }
+        seatResources.removeAll { $0.identifiesSameObject(as: resource) }
         if let clientKey,
             !seatResources.contains(where: { $0.clientID == clientKey })
         {
@@ -161,21 +158,21 @@ import WaylandServerDispatch
         _ key: WaylandClientID,
         _ res: WaylandResourceHandle<WlPointerServer>
     ) {
-        pointers[key]?.removeAll { $0 === res }
+        pointers[key]?.removeAll { $0.identifiesSameObject(as: res) }
         if pointers[key]?.isEmpty == true { pointers[key] = nil }
     }
     fileprivate func unregisterKeyboard(
         _ key: WaylandClientID,
         _ res: WaylandResourceHandle<WlKeyboardServer>
     ) {
-        keyboards[key]?.removeAll { $0 === res }
+        keyboards[key]?.removeAll { $0.identifiesSameObject(as: res) }
         if keyboards[key]?.isEmpty == true { keyboards[key] = nil }
     }
     fileprivate func unregisterTouch(
         _ key: WaylandClientID,
         _ res: WaylandResourceHandle<WlTouchServer>
     ) {
-        touches[key]?.removeAll { $0 === res }
+        touches[key]?.removeAll { $0.identifiesSameObject(as: res) }
         if touches[key]?.isEmpty == true { touches[key] = nil }
     }
 
@@ -318,7 +315,7 @@ import WaylandServerDispatch
     }
 
     /// Start a new serial-validity epoch. Session loss invalidates every user-intent
-    /// token, even if libwayland's display serial itself continues increasing.
+    /// token, even if the display serial itself continues increasing.
     func invalidateSerialsForSessionTransition() {
         dataDeviceManager?.cancelActiveDrag(
             notifySource: true)
@@ -788,9 +785,7 @@ import WaylandServerDispatch
 
 // MARK: - wl_seat global + device handlers
 
-// The wl_seat request handlers, recovered from the per-resource SeatBinding owner.
-// get_pointer mints a migrated wl_pointer (WlPointerServer.vtable); get_keyboard /
-// get_touch mint devices whose release requests use generated dispatch.
+// Each seat binding creates typed device resources.
 extension SeatBinding: WlSeatRequests {
     func getPointer(
         _ request: WaylandRequest<WlSeatServer>,

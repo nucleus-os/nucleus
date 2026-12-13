@@ -13,6 +13,7 @@ enum SurfacePendingField<T> {
 /// `wl_surface.commit`. It can be applied immediately or cached as one unit by a
 /// synchronized subsurface.
 struct SurfaceTransaction {
+    var charges: [WaylandCharge] = []
     let commitID: UInt64
     let bufferAttached: Bool
     let buffer: WaylandResourceReference<WlBufferServer>?
@@ -59,6 +60,7 @@ struct SurfaceTransaction {
         from previous: SurfaceTransaction
     ) -> SurfaceTransaction {
         SurfaceTransaction(
+            charges: previous.charges + charges,
             commitID: commitID,
             bufferAttached:
                 bufferAttached || previous.bufferAttached,
@@ -146,8 +148,17 @@ struct SurfaceTransaction {
     /// Whether every buffer the update and its synchronized descendants
     /// attach may be shown.
     @MainActor var buffersAreReady: Bool {
-        (bufferUse?.read?.isReady ?? true) && (readiness?.isReady ?? true)
-            && descendants.allSatisfy { $0.update.buffersAreReady }
+        if bufferUse?.read?.isReady == false {
+            WaylandDiagnostics.bufferWait(.storage)
+            return false
+        }
+        if readiness?.isReady == false {
+            WaylandDiagnostics.bufferWait(.acquire)
+            return false
+        }
+        guard descendants.allSatisfy({ $0.update.buffersAreReady }) else { return false }
+        WaylandDiagnostics.bufferWait(.ready)
+        return true
     }
 
     @MainActor var hasFailedRead: Bool {

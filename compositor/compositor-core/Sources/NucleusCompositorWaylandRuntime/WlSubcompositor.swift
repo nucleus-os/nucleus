@@ -4,7 +4,7 @@
 // the wl_subsurface object. Synchronized-commit semantics live on WlSurface
 // (commit caches while sync; the parent commit cascades cached child commits).
 //
-// libwayland owns the resource mechanics; this owns the topology semantics.
+// The subcompositor owns the topology semantics.
 
 import WaylandProtocolTypes
 import WaylandServer

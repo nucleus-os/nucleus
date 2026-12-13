@@ -52,7 +52,6 @@ final class CompositorRuntime {
         case controlService = 26
         case shellPolicyAttachment = 27
         case shellPolicy = 28
-        case securityContextListen = 29
         case writeback = 30
         case bufferReadiness = 31
     }
@@ -289,16 +288,6 @@ final class CompositorRuntime {
             instance: drmSession.generation,
             mode: .multishot,
             to: &interests)
-        // One interest per committed sandbox listener, keyed by descriptor so
-        // adding or retiring a listener re-registers only that one.
-        for listener in desktop.wayland.securityContextListenerFileDescriptors {
-            appendInterest(
-                .securityContextListen,
-                fileDescriptor: listener,
-                instance: instOf(listener),
-                mode: .multishot,
-                to: &interests)
-        }
         let abstractFD = desktop.wayland.xwaylandAbstractFileDescriptor
         appendInterest(
             .xwaylandListen,
@@ -689,14 +678,6 @@ final class CompositorRuntime {
                 }
             } else if result.isTerminal {
                 descriptorFailure(kind: kind, result: event.result)
-            }
-        case .securityContextListen:
-            if result.isReadable {
-                // The manager drains every listener, not just this one; the
-                // descriptor only tells us a wake was warranted.
-                desktop.wayland.acceptSecurityContextClients()
-            } else if result.isTerminal {
-                logRuntime("security context listen descriptor closed")
             }
         case .xwaylandListen:
             if result.isReadable {

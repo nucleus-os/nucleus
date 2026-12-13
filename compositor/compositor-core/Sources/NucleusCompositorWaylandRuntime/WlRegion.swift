@@ -17,6 +17,8 @@ typealias WlRect = RegionRect
 /// time. Decoupled from the live wl_region's lifetime.
 struct RegionSnapshot: Equatable, Sendable {
     let region: Region
+    fileprivate var storage: WaylandCharge? = nil
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.region == rhs.region }
     var isEmpty: Bool { region.isEmpty }
     var rectangles: [RegionRect] { region.rectangles }
     var rectangleCount: Int { region.rectangleCount }
@@ -35,7 +37,7 @@ struct RegionSnapshot: Equatable, Sendable {
 @MainActor
 final class WlRegion {
     private let resource: WaylandResourceHandle<WlRegionServer>
-    private var region = Region()
+    private var current = RegionSnapshot(region: Region())
     // Bound the scan per edit as well as the retained result.
     static let fragmentLimit = 256
 
@@ -45,23 +47,28 @@ final class WlRegion {
 
     func add(_ r: WlRect) {
         guard r.width > 0, r.height > 0 else { return }
-        if !region.apply(r, subtracting: false, maximum: Self.fragmentLimit) {
-            resource.postNoMemory()
-        }
+        edit(r, subtracting: false)
     }
 
     func subtract(_ r: WlRect) {
         guard r.width > 0, r.height > 0 else { return }
-        if !region.apply(r, subtracting: true, maximum: Self.fragmentLimit) {
-            resource.postNoMemory()
-        }
+        edit(r, subtracting: true)
     }
 
-    func snapshot() -> RegionSnapshot { RegionSnapshot(region: region) }
+    private func edit(_ rect: WlRect, subtracting: Bool) {
+        var region = current.region
+        guard region.apply(rect, subtracting: subtracting, maximum: Self.fragmentLimit) else {
+            resource.postNoMemory()
+            return
+        }
+        guard let storage = resource.reserve(.fragments, region.rectangleCount) else { return }
+        current = RegionSnapshot(region: region, storage: storage)
+    }
+
+    func snapshot() -> RegionSnapshot { current }
 }
 
-// The wl_region request handlers (add/subtract) — the shared WlRegionServer.vtable recovers this
-// WlRegion owner and forwards. `destroy` is the generated fixed wl_resource_destroy trampoline.
+// Generated dispatch binds these requests to the region owner.
 extension WlRegion: WlRegionRequests {
     func add(
         _ request: WaylandRequest<WlRegionServer>, x: Int32, y: Int32, width: Int32, height: Int32

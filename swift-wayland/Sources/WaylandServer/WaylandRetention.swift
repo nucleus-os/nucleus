@@ -1,7 +1,7 @@
 /// The charge follows the value through queues, snapshots and retirement.
 /// Multiple readers retain one charge until the last reader releases it.
 @MainActor
-final class WaylandCharge {
+package final class WaylandCharge {
     private let accounts: WaylandAccounts
     private let item: WaylandAccounts.Item
     private var amount: Int
@@ -23,10 +23,10 @@ final class WaylandCharge {
 /// an exact match consumes the prefix. The selected state and its charge
 /// follow the commit that consumes it, independent of the issuing role.
 @MainActor
-final class WaylandConfigures<State> {
-    struct Record {
-        let serial: UInt32
-        let state: State
+package final class WaylandConfigures<State> {
+    package struct Record {
+        package let serial: UInt32
+        package let state: State
         fileprivate let charge: WaylandCharge
     }
 
@@ -36,7 +36,12 @@ final class WaylandConfigures<State> {
 
     init(accounts: WaylandAccounts) { self.accounts = accounts }
 
-    func issue(serial: UInt32, make: () -> State, emit: (State) -> Void) -> Bool {
+    package convenience init?<I>(resource: WaylandResourceHandle<I>) {
+        guard let accounts = resource.key.connection?.accounts else { return nil }
+        self.init(accounts: accounts)
+    }
+
+    package func issue(serial: UInt32, make: () -> State, emit: (State) -> Void) -> Bool {
         guard !outstanding.contains(where: { $0.serial == serial }),
             let charge = WaylandCharge(accounts, .configures)
         else { return false }
@@ -46,12 +51,23 @@ final class WaylandConfigures<State> {
         return true
     }
 
-    func acknowledge(_ serial: UInt32) -> Record? {
+    package func acknowledge(_ serial: UInt32) -> Record? {
         guard let index = outstanding.firstIndex(where: { $0.serial == serial }) else { return nil }
         let selected = outstanding[index]
         outstanding = Array(outstanding.dropFirst(index + 1))
         return selected
     }
 
-    func reset() { outstanding = [] }
+    package func reset() { outstanding = [] }
+}
+
+extension WaylandResourceHandle {
+    package func reserve(_ item: WaylandAccounts.Item, _ amount: Int = 1) -> WaylandCharge? {
+        guard isLive, let connection = key.connection else { return nil }
+        guard let charge = WaylandCharge(connection.accounts, item, amount) else {
+            connection.fail(.capacity)
+            return nil
+        }
+        return charge
+    }
 }

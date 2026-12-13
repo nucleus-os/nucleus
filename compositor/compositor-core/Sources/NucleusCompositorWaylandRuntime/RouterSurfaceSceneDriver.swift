@@ -1,8 +1,7 @@
 // The surface-import / scene-publish half of the router's window driving, split out
 // of RouterWindowDriver (which keeps the xdg-shell configure / window-model adapter).
 //
-// A wl_surface commit with a newly attached buffer imports it (SHM via
-// libwayland's wl_shm_buffer_*, DMA-BUF via the router's DmabufBuffer) through
+// A commit imports the retained SHM snapshot or DMA-BUF planes through
 // the server's typed render service. State-only commits republish the retained content without
 // touching client memory. A subsurface/popup composites within its parent's scene,
 // a window/root surface publishes to its own backing layer, and a zwlr layer
@@ -78,8 +77,7 @@ final class RouterSurfaceSceneDriver {
     }
 
     /// Import the committed buffer to the surface's IOSurface and publish it to the
-    /// surface's backing scene layer. SHM buffers are read through libwayland's
-    /// `wl_shm_buffer_*`; DMA-BUF buffers carry their planes on the router's own
+    /// surface's backing scene layer. SHM uses the commit snapshot and DMA-BUF uses
     /// `DmabufBuffer`. The render service swaps the GPU texture with one-frame deferred
     /// release and returns the (stable) IOSurfaceID the surface holds across commits.
     func importCommit(_ commit: SurfaceCommit) {
@@ -135,30 +133,13 @@ final class RouterSurfaceSceneDriver {
             return
         }
 
-        if let metadata = snapshot?.metadata ?? buffer.shmMetadata {
-            let newId: UInt32
-            if let snapshot {
-                guard let image = snapshot.renderImage else { importFailed(surface); return }
-                newId =
-                    server.renderService?.importShm(
-                        previousIOSurfaceID: surface.renderIosurfaceId, image: image) ?? 0
-            } else {
-                newId =
-                    (try? buffer.withShmBytes {
-                        metadata, bytes -> UInt32 in
-                        guard let renderService = server.renderService,
-                            let format = metadata.renderFormat,
-                            let rows = bytes.copiedRows(
-                                rowBytes: metadata.width * 4,
-                                rowCount: metadata.height, sourceStride: metadata.stride),
-                            let image = ClientShmImage(
-                                width: metadata.width, height: metadata.height,
-                                drmFormat: format, copiedRows: rows)
-                        else { return UInt32(0) }
-                        return renderService.importShm(
-                            previousIOSurfaceID: surface.renderIosurfaceId, image: image)
-                    }) ?? 0
-            }
+        if let snapshot {
+            let metadata = snapshot.metadata
+            guard let image = snapshot.renderImage else { importFailed(surface); return }
+            let newId =
+                server.renderService?.importShm(
+                    previousIOSurfaceID: surface.renderIosurfaceId, image: image) ?? 0
+
             guard newId != 0 else {
                 importFailed(surface)
                 return

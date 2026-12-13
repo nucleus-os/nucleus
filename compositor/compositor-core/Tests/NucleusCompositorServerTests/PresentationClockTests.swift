@@ -115,7 +115,7 @@ import Testing
         #expect(clock.compositionCostNs == 1_000_000)
     }
 
-    @Test func aCompositionThatOverrunsItsDeadlineMissesAndLeadsByARefreshLessTheMargin() {
+    @Test func anOverrunUsesAvailableTimeWithoutSkippingTheNextVblank() {
         var clock = Self.clock()
         let vblank = Self.flip + Self.refresh
         clock.request(.surfaceDamage, nowNs: vblank - 5_000_000)
@@ -127,13 +127,25 @@ import Testing
             atNs: vblank + 2 * Self.refresh, readyNs: latch + 30_000_000,
             nowNs: vblank + 2 * Self.refresh)
         #expect(clock.missedFrames == 1)
-        #expect(clock.leadNs == Self.refresh - Self.margin)
-        // The next frame still aims at the vblank after the one it follows,
-        // composed a margin after that flip.
+        #expect(clock.leadNs == Self.refresh)
         let flipped = vblank + 2 * Self.refresh
-        clock.request(.surfaceDamage, nowNs: flipped)
-        #expect(clock.nextTickNs == flipped + Self.margin)
-        #expect(clock.tick(nowNs: flipped + Self.margin + 200_000) == flipped + Self.refresh)
+        let target = flipped + Self.refresh
+        let wake = flipped + 200_000
+        let due = flipped + 600_000
+        clock.wake(atNs: due, nowNs: wake)
+        #expect(clock.nextTickNs == due)
+        #expect(clock.tick(nowNs: due - 1) == nil)
+        clock.request(.surfaceDamage, nowNs: due - 1)
+        #expect(clock.nextTickNs == due - 1)
+        #expect(clock.tick(nowNs: due - 1) == target)
+        #expect(clock.timerNs == due)
+        _ = clock.submitted(nowNs: target - 2_000_000, compiledPipelines: 0)
+        clock.presented(atNs: target, readyNs: target - 100_000, nowNs: target + 100_000)
+        #expect(clock.armed?.targetNs == target + Self.refresh)
+        #expect(clock.nextTickNs == target + 100_000)
+        let late = clock.schedule(composingNoEarlierThan: target + Self.margin + 1)
+        #expect(late.targetNs == target + 2 * Self.refresh)
+        #expect(late.tickNs == target + Self.refresh)
     }
 
     @Test func aModeChangeRetunesThePeriodAndWaitsForTheNextFlipToPhaseIt() {

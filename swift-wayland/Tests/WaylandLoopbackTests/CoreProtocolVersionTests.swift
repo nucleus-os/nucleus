@@ -2,11 +2,7 @@ import Testing
 import WaylandServer
 import WaylandServerDispatch
 
-/// The core protocol is generated from the newest vendored wayland.xml and
-/// runs against whatever libwayland the system ships. Each interface offers
-/// the lower of the two versions, and libwayland accepts a global there, so a
-/// newer libwayland unlocks newer requests and events and an older one simply
-/// never binds them.
+/// The Swift server advertises its implemented protocol independently of the client library.
 @MainActor
 @Suite
 struct CoreProtocolVersionTests {
@@ -15,18 +11,17 @@ struct CoreProtocolVersionTests {
         protocolVersion: Int32,
         on display: WaylandDisplay
     ) {
-        let loaded = Interface.descriptor.loadedVersion
-        #expect(Interface.maximumVersion == min(protocolVersion, loaded), "\(Interface.self)")
+        #expect(Interface.maximumVersion == protocolVersion, "\(Interface.self)")
         let specification = WaylandGlobalSpecification<Interface>(
             implementation: display, advertisedVersion: protocolVersion,
             owner: { owner, _ in owner }, handler: { _ in nil }, installed: { _, _, _ in })
         let global = WaylandGlobalRegistration(display: display, specification: specification)
-        #expect(global != nil, "libwayland refused \(Interface.self) at its maximum version")
+        #expect(global != nil, "Registration refused \(Interface.self) at its maximum version")
     }
 
     @Test
-    func everyCoreGlobalBindsAtTheLoadedLibwaylandVersion() throws {
-        let display = try #require(WaylandDisplay(), "wl_display_create")
+    func everyCoreGlobalRegistersAtItsProtocolVersion() throws {
+        let display = try #require(WaylandDisplay())
         check(
             WlCompositorServer.self, protocolVersion: WlCompositorServer.protocolVersion,
             on: display)

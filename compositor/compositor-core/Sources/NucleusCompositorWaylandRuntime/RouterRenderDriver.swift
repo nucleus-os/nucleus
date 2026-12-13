@@ -273,21 +273,6 @@ extension RouterRenderDriver: ScreencopyDelegate {
         cancelOutputCapture(requestID)
     }
 
-    /// Write a copy's rows into a `wl_shm` buffer of the same size.
-    static func write(
-        _ pixels: any RenderFrameCopyPixels,
-        toShmResource buffer: WaylandResourceReference<WlBufferServer>
-    ) -> Bool {
-        (try? buffer.withMutableShmBytes { metadata, destination in
-            guard metadata.width == pixels.width, metadata.height == pixels.height else {
-                return false
-            }
-            return unsafe destination.withUnsafeMutableBytes { bytes in
-                unsafe pixels.copy(into: bytes, stride: metadata.stride)
-            }
-        }) ?? false
-    }
-
     /// A client DMA-BUF as a frame copy's destination, planes in order.
     static func renderDmabufDestination(_ attrs: DmabufAttrs) -> RenderDmabufDestination {
         RenderDmabufDestination(

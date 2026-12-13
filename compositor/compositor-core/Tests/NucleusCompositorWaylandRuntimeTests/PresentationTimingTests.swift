@@ -394,6 +394,36 @@ struct PresentationTimingTests {
         #expect(surface.bufferScale == 2)
     }
 
+    @Test func aSlowFrameDoesNotArmATimestampOneRefreshTooEarly() throws {
+        let scene = try TimingScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let timer = scene.timer(for: wire)
+        let display = try #require(scene.server.layout.display(id: TimingScene.leftOutput))
+        let refresh = display.clock.refreshNs
+
+        // Phase the grid, then spend a whole interval composing a frame.
+        var clock = PresentationClock(refreshNs: refresh)
+        _ = clock.submitted(nowNs: scene.clock, compiledPipelines: 0)
+        clock.presented(atNs: scene.clock, readyNs: nil, nowNs: scene.clock)
+        clock.request(.surfaceDamage, nowNs: scene.clock)
+        let start = try #require(clock.nextTickNs)
+        _ = clock.tick(nowNs: start)
+        _ = clock.submitted(nowNs: start, compiledPipelines: 0)
+        scene.clock += 2 * refresh
+        clock.presented(atNs: scene.clock, readyNs: start + refresh, nowNs: scene.clock)
+        display.clock = clock
+
+        // The earlier target is one nanosecond outside timestamp tolerance.
+        let earlier = scene.clock + 3 * refresh
+        let timestamp = earlier + refresh / 4 + 1
+        scene.commit(wire, marker: 2, timer: timer, timestamp: timestamp)
+        scene.armLatches()
+        let wake = try #require(display.clock.timerNs)
+        #expect(display.clock.target(composingNoEarlierThan: wake) == earlier + refresh)
+        #expect(surface.contentQueue.count == 1)
+    }
+
     @Test func aTimestampJustPastARefreshPresentsAtIt() throws {
         let scene = try TimingScene()
         let (wire, surface) = try scene.makeSurface()

@@ -1,4 +1,4 @@
-// Drives the authoritative Swift window model from the libwayland router's shell /
+// Drives the authoritative Swift window model from the Wayland router's shell /
 // scene / decoration / activation / foreign delegates. This is the protocol→model
 // adapter wired to every shell global by the live router host.
 //

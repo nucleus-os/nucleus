@@ -282,7 +282,8 @@ struct WaylandRuntimeReleaseTests {
             commit.message(object: context, opcode: 4) { _ in }
             #expect(client.send(commit))
             client.pump()
-            #expect(graph.securityContext.listeners.count == 1)
+            let probe = try #require(Self.connect(to: path))
+            _ = Glibc.close(probe)
             return [client]
         }
         // Observed from the peers: the socket refuses connections, and the

@@ -1,4 +1,5 @@
 import Glibc
+import WaylandSocketC
 
 /// Linux proc_fd_getattr reports the live process descriptor count as
 /// st_size. This includes graphics, workers and descriptors transferred
@@ -15,16 +16,28 @@ final class WaylandDescriptorBudget {
     private var remaining = 0
     private(set) var peak = 0
 
-    init(reserve: Int = 256, sample: @escaping () -> Sample? = current) {
+    init(reserve: Int = 256, sample: (() -> Sample?)? = nil) {
         self.reserve = reserve
-        self.sample = sample
+        if let sample {
+            self.sample = sample
+        } else {
+            // Pin the directory, never its st_size. Sample the live count at
+            // the first admission in each round without another path walk.
+            let directory = unsafe open("/proc/self/fd", O_DIRECTORY | O_PATH | O_CLOEXEC)
+            self.sample = { Self.current(directory) }
+            descriptor = WaylandOwnedFileDescriptor(directory)
+        }
     }
 
-    private nonisolated static func current() -> Sample? {
+    private var descriptor: WaylandOwnedFileDescriptor?
+
+    func beginRound() { remaining = 0 }
+
+    private nonisolated static func current(_ directory: Int32) -> Sample? {
         var limit = rlimit()
         var metadata = stat()
         guard unsafe getrlimit(Int32(RLIMIT_NOFILE.rawValue), &limit) == 0,
-            unsafe fstatat(AT_FDCWD, "/proc/self/fd", &metadata, 0) == 0, metadata.st_size > 0
+            unsafe fstat(directory, &metadata) == 0, metadata.st_size > 0
         else { return nil }
         return Sample(soft: Int(clamping: limit.rlim_cur), open: metadata.st_size)
     }

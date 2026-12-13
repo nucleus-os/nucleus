@@ -5,7 +5,7 @@
 //
 // A relative-pointer binding retains the associated pointer owner, and the seat's
 // pointerMotion path emits relative motion to the focused client's live bindings.
-// libwayland owns the resource mechanics; this owns the delivery semantics.
+// The pointer owner controls delivery.
 
 import WaylandServer
 import WaylandServerDispatch
@@ -43,8 +43,7 @@ import WaylandServerDispatch
 
 }
 
-// get_relative_pointer(id, pointer): the pointer is validated by libwayland's own
-// interface-typed argument unmarshalling and never dereferenced here. The minted
+// Dispatch validates the pointer interface before invocation. The minted
 // zwp_relative_pointer_v1 uses generated destroy-only dispatch.
 extension RelativePointerManager: ZwpRelativePointerManagerV1Requests {
     func getRelativePointer(

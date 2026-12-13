@@ -168,8 +168,7 @@ from any state it can reach, including a failed bring-up and a thrown error.
     destructor request always precedes theirs;
   - a `RenderSnapshot` retains the render service that releases it.
   - a pending or staged [client SHM image](../../core/swift/Sources/NucleusRenderer/render/ClientShmImage.swift)
-    retains immutable pixels through submission or rollback. The libwayland
-    adapter copies active rows during mapped access. The Swift adapter
+    retains immutable pixels through submission or rollback. The Swift server
     retains the charged snapshot directly. Graphite stages native BGRA
     rows and forces opaque sampling for XRGB.
 
@@ -378,9 +377,13 @@ everything in the frame is sampled at that presentation's time.
 - **The platform supplies every target.** The compositor's output clock
   reads DRM page flips and the mode's timings, and latches client commits
   at its repaint deadline: the vblank less the slowest composition of the
-  last 64 frames, from deadline to ready, and a 1 ms commit margin. An
-  output's first frame after a mode set leaves that window alone. A
-  Wayland surface ticks on `wl_surface.frame` and aims at the next refresh
+  last 64 frames, from deadline to ready, and a 1 ms commit margin. On a
+  fixed grid the clock allows a margin after the preceding flip when
+  choosing a target, so a late wakeup need not skip a refresh. Expensive
+  frames can start as early as that preceding flip, once demand or a
+  timer permits. An output's first frame after a mode set leaves the
+  cost window alone. A Wayland surface ticks on `wl_surface.frame` and
+  aims at the next refresh
   on the grid its `wp_presentation` feedback reports. macOS uses the display
   link's target timestamp, and Android the expected presentation and
   deadline of `Choreographer`'s vsync callback. No host timer or assumed

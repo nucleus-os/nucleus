@@ -265,7 +265,7 @@ extension WaylandResourceOwnershipTests {
 
 extension WaylandResourceOwnershipTests {
     typealias Core = WaylandCore<
-        WlDisplayServer, WlRegistryServer, WlCallbackServer, WlFixesServer
+        WlDisplayServer, WlRegistryServer, WlFixesServer
     >
 
     func frame(
@@ -431,6 +431,37 @@ extension WaylandResourceOwnershipTests {
 }
 
 extension WaylandResourceOwnershipTests {
+    @Test func filteredAnnouncementsPreserveOrderAcrossBatchBoundaries() throws {
+        let scheduler = try scheduler()
+        let core = Core()
+        let accounts = WaylandAccounts()
+        let peer = try Client(scheduler, display: accounts, core: core)
+        let shown = WaylandGlobalBinding(WlOutputServer.self, version: 4) { _, _, _ in }
+        let hidden = WaylandGlobalBinding(WlSeatServer.self, version: 1) { _, _, _ in }
+        core.directory.visible = { _, interface in interface == "wl_output" }
+        var expected: [UInt8] = []
+        for name: UInt32 in 2...34 {
+            let binding = name.isMultiple(of: 2) ? shown : hidden
+            let published = core.directory.publish(binding, retired: binding)
+            try #require(published == name)
+            if binding === shown {
+                expected += try frame(
+                    2, 0, [.uint, .string(nullable: false), .uint],
+                    [.uint(name), .string("wl_output"), .uint(4)])
+            }
+        }
+        try peer.send(frame(1, 1, [.newID], [.newID(2)]) + frame(1, 0, [.newID], [.newID(3)]))
+        try scheduler.dispatch()
+        expected += try frame(3, 0, [.uint], [.uint(0)]) + frame(1, 1, [.uint], [.uint(3)])
+        #expect(peer.receive() == expected)
+        #expect(accounts.used[.advertisements] == 17)
+        core.directory.withdraw(15)
+        core.directory.withdraw(16)
+        try scheduler.dispatch()
+        let removed = try frame(2, 1, [.uint], [.uint(16)])
+        #expect(peer.receive() == removed)
+    }
+
     @Test func initialAnnouncementsYieldBeforeSyncAndSkipWithdrawnDevices() throws {
         var limits = WaylandScheduler.Limits()
         limits.operations = 3
@@ -585,7 +616,7 @@ extension WaylandResourceOwnershipTests {
         #expect(healthy.handler.received == [0])
         var byte: UInt8 = 0
         #expect(unsafe recv(witness[0], &byte, 1, Int32(MSG_DONTWAIT)) == 0)
-        #expect(accounts.used[.rights, default: 0] == 0)
+        #expect(accounts.used[.rights] == 0)
     }
 
     @Test func descriptorCreditFollowsProcessUseIncludingNonWaylandOwners() {

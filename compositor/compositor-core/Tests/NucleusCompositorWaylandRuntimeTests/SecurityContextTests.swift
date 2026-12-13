@@ -1,6 +1,7 @@
 import Glibc
 import Testing
 import WaylandServer
+import WaylandServerDispatch
 import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
@@ -92,10 +93,9 @@ import WaylandTestSupport
 }
 
 @Suite @MainActor struct SecurityContextListenerTests {
-    /// A real listening socketpair-backed listener plus a close pipe.
     private func makeListener(
-        engine: String = "org.flatpak"
-    ) -> (SecurityContextListener, listenPath: String, closeWrite: Int32) {
+        _ display: WaylandDisplay, manager: SecurityContextManager
+    ) throws -> (listenPath: String, closeWrite: Int32) {
         let path = "/tmp/nucleus-sec-\(UInt64.random(in: 0..<UInt64.max)).sock"
         let listen = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
         var address = sockaddr_un()
@@ -122,22 +122,26 @@ import WaylandTestSupport
 
         var closePipe = [Int32](repeating: -1, count: 2)
         _ = unsafe pipe(&closePipe)
-        let listener = SecurityContextListener(
-            identity: SecurityContextIdentity(sandboxEngine: engine),
-            listenFD: listen,
-            closeFD: closePipe[0])
-        return (listener, path, closePipe[1])
+        var owner: WaylandClientID?
+        let portal = try #require(
+            WaylandTestClient(display: display) { fd in
+                owner = display.adoptClient(fd: fd)
+                return owner != nil
+            })
+        let id = try #require(owner)
+        try #require(
+            manager.activate(
+                owner: id, identity: SecurityContextIdentity(sandboxEngine: "org.flatpak"),
+                listenFD: listen, closeFD: closePipe[0]))
+        portal.destroy()
+        return (path, closePipe[1])
     }
 
     @Test func confinementEndsWithTheConnection() throws {
         let display = try #require(WaylandDisplay())
         let manager = SecurityContextManager(display: display)
-        let (listener, path, closeWrite) = makeListener()
-        defer {
-            _ = Glibc.close(closeWrite)
-            _ = unsafe unlink(path)
-        }
-        manager.activate(listener)
+        let (path, closeWrite) = try makeListener(display, manager: manager)
+        defer { _ = unsafe unlink(path) }
         var observed: WaylandClientID?
         display.setGlobalFilter { id, interface in
             observed = id
@@ -147,7 +151,7 @@ import WaylandTestSupport
         let client = connect(to: path)
         try #require(client >= 0)
         defer { _ = Glibc.close(client) }
-        try #require(manager.acceptPendingClients())
+        display.dispatch()
         var registry = WireBuilder()
         registry.message(object: 1, opcode: 1) { $0.newId(2) }
         let written = registry.bytes.withUnsafeBytes {
@@ -156,88 +160,32 @@ import WaylandTestSupport
         try #require(written == registry.bytes.count)
         display.dispatch()
         let identity = try #require(observed)
-        #expect(manager.identity(of: identity) == listener.identity)
+        let sandbox = SecurityContextIdentity(sandboxEngine: "org.flatpak")
+        #expect(manager.identity(of: identity) == sandbox)
+        _ = Glibc.close(closeWrite)
+        display.dispatch()
+        let refused = connect(to: path)
+        #expect(refused < 0)
+        if refused >= 0 { _ = Glibc.close(refused) }
+        #expect(manager.identity(of: identity) == sandbox)
         display.destroyClients()
         #expect(manager.identity(of: identity) == nil)
         #expect(display.processID(of: identity) == nil)
     }
 
-    @Test func acceptingReturnsNilWhenNothingIsQueued() {
-        let (listener, path, closeWrite) = makeListener()
-        defer {
-            _ = Glibc.close(closeWrite)
-            _ = unsafe unlink(path)
-        }
-        // The descriptor arrives from the client and may be blocking; the
-        // listener forces O_NONBLOCK, without which this call would never
-        // return and would wedge the compositor's main actor.
-        #expect(listener.acceptOne() == nil)
-    }
-
-    @Test func aQueuedConnectionIsAccepted() {
-        let (listener, path, closeWrite) = makeListener()
-        defer {
-            _ = Glibc.close(closeWrite)
-            _ = unsafe unlink(path)
-        }
+    @Test func revocationWinsOverAQueuedConnection() throws {
+        let display = try #require(WaylandDisplay())
+        let manager = SecurityContextManager(display: display)
+        let (path, closeWrite) = try makeListener(display, manager: manager)
+        defer { _ = unsafe unlink(path) }
         let client = connect(to: path)
-        #expect(client >= 0)
+        try #require(client >= 0)
         defer { _ = Glibc.close(client) }
-
-        let accepted = listener.acceptOne()
-        #expect(accepted != nil)
-        if let accepted { _ = Glibc.close(accepted) }
-    }
-
-    @Test func anOpenCloseFdIsNotTreatedAsClosure() {
-        let (listener, path, closeWrite) = makeListener()
-        defer {
-            _ = Glibc.close(closeWrite)
-            _ = unsafe unlink(path)
-        }
-        // A sandbox manager holds this open for the confined app's lifetime;
-        // reading it as closure would retire a live listener.
-        #expect(!listener.isClosedByPeer())
-    }
-
-    @Test func closingTheCloseFdRetiresTheListener() {
-        let (listener, path, closeWrite) = makeListener()
-        defer {
-            _ = unsafe unlink(path)
-        }
         _ = Glibc.close(closeWrite)
-        #expect(listener.isClosedByPeer())
-    }
-
-    @Test func releasingTheListenerClosesBothDescriptors() {
-        var (listener, path, closeWrite): (SecurityContextListener?, String, Int32) =
-            makeListener()
-        defer {
-            _ = Glibc.close(closeWrite)
-            _ = unsafe unlink(path)
-        }
-        listener = nil
-        #expect(listener == nil)
-        // Observed from the peers, so a descriptor number reused elsewhere in
-        // the process cannot pass for one still open: the socket refuses
-        // connections, and the close pipe has lost its reader.
-        let client = connect(to: path)
-        #expect(client < 0)
-        if client >= 0 { _ = Glibc.close(client) }
-        var poll = pollfd(fd: closeWrite, events: Int16(POLLOUT), revents: 0)
-        #expect(unsafe Glibc.poll(&poll, 1, 0) == 1)
-        #expect(poll.revents & Int16(POLLERR) != 0)
-    }
-
-    @Test func theIdentityIsCarriedByTheSocketRatherThanTheClient() {
-        let (listener, path, closeWrite) = makeListener(engine: "org.snap")
-        defer {
-            _ = Glibc.close(closeWrite)
-            _ = unsafe unlink(path)
-        }
-        // Nothing a connecting client does contributes to this — it is fixed
-        // when the sandbox manager commits, which is what makes it unforgeable.
-        #expect(listener.identity.sandboxEngine == "org.snap")
+        display.dispatch()
+        var byte: UInt8 = 0
+        let count = unsafe recv(client, &byte, 1, Int32(MSG_DONTWAIT))
+        #expect(count == 0 || (count < 0 && errno == ECONNRESET))
     }
 
     private func connect(to path: String) -> Int32 {

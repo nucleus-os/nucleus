@@ -3,7 +3,14 @@ import Tracy
 /// Use a finite set of plot names. A client can affect values but cannot
 /// intern new labels, put protocol strings in a trace or grow per-peer tracks.
 @MainActor
-enum WaylandDiagnostics {
+package enum WaylandDiagnostics {
+    package enum BufferWait: Int { case ready, storage, acquire }
+
+    package static func bufferWait(_ reason: BufferWait) {
+        guard Trace.enabled else { return }
+        Trace.plot("Wayland buffer wait", Int64(reason.rawValue))
+    }
+
     static func turn(_ observation: WaylandScheduler.Observation) {
         guard Trace.enabled else { return }
         Trace.plot(

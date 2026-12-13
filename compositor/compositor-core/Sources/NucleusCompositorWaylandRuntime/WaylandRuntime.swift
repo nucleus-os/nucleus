@@ -115,9 +115,7 @@ package final class WaylandRuntime {
         host.runtime.router.eventLoopFd
     }
 
-    /// The router's aggregate `wl_event_loop` epoll fd became readable: dispatch queued client requests
-    /// into the Swift protocol impls, project window-model changes to the external-shell observers, and
-    /// flush the resulting events back.
+    /// Service a bounded round of ready Wayland sources, then publish window changes.
     package func dispatch() {
         let router = host.runtime.router
         router.dispatch()
@@ -171,20 +169,6 @@ package final class WaylandRuntime {
     /// changes, which is also what invalidates outstanding configurations.
     package func publishOutputHeads(_ heads: [OutputState]) {
         host.runtime.outputManagement.publish(heads)
-    }
-
-    /// Listening sockets committed by sandbox managers. Each is registered as
-    /// its own reactor interest so a confined application's first connection is
-    /// accepted on arrival rather than on the next unrelated wake.
-    package var securityContextListenerFileDescriptors: [Int32] {
-        host.runtime.securityContext.listeners.map(\.listenFD)
-    }
-
-    /// Accept every queued connection on every committed listener, tagging each
-    /// new client with the identity of the socket it arrived on.
-    @discardableResult
-    package func acceptSecurityContextClients() -> Bool {
-        host.runtime.securityContext.acceptPendingClients()
     }
 
     /// Whether the window mapped and its open animation has not started yet,

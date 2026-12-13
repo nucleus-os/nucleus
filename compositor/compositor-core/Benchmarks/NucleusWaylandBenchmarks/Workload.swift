@@ -24,7 +24,7 @@ enum Workload: String, CaseIterable, Codable {
             for id in UInt32(11)..<43 {
                 b.message(object: id, opcode: 0) { _ in }
             }
-            // libwayland queues delete_id until an ordinary event requests a flush.
+            // Sync marks the end of the ordered deletion burst.
             b.message(object: 1, opcode: 0) { $0.newId(43) }
         case .input:
             b.message(object: 8, opcode: 2) {
@@ -59,7 +59,6 @@ enum Workload: String, CaseIterable, Codable {
                 $0.object(6)
             }
             b.message(object: 12, opcode: 0) { $0.object(11) }
-            b.message(object: 12, opcode: 1) { _ in }
         }
         return b
     }
@@ -102,6 +101,11 @@ final class Server {
         guard ftruncate(fd, off_t(transfer.byteCount)) == 0 else {
             throw WaylandWireError.systemCall("ftruncate", errno)
         }
+        // Include the scheduler's persistent worker wake descriptor in the
+        // steady-state baseline before checking each peer for leaks.
+        let warmup = try connect()
+        _ = try prepare(warmup, for: .sync)
+        warmup.destroy()
     }
 
     isolated deinit { router.display.destroyClients() }
@@ -121,8 +125,15 @@ final class Server {
     }
 
     func verifyPixels(for workload: Workload) throws {
-        if workload == .shmImport && transfer.pixels != transfer.pattern {
-            throw BenchmarkFailure.semantic("imported pixels")
+        if workload == .shmImport {
+            defer { transfer.image = nil }
+            let expected = transfer.pattern
+            guard
+                transfer.image?.withPixels({ bytes in
+                    bytes.count == expected.count
+                        && expected.indices.allSatisfy { bytes[$0] == expected[$0] }
+                }) == true
+            else { throw BenchmarkFailure.semantic("imported pixels") }
         }
         guard workload == .screencopy else { return }
         var bytes = [UInt8](repeating: 0, count: transfer.byteCount)
@@ -145,7 +156,7 @@ final class Server {
         var registry = WireBuilder()
         registry.message(object: 1, opcode: 1) { $0.newId(2) }
         guard peer.send(registry) else { throw BenchmarkFailure.semantic("registry request") }
-        peer.pump(1)
+        peer.pump()
         let globals = try peer.receiveEvents().messages.compactMap { $0.registryGlobal() }
         var setup = WireBuilder()
         let interfaces = [
@@ -179,7 +190,7 @@ final class Server {
             }
         }
         try peer.send(setup, fds: memory)
-        peer.pump(1)
+        peer.pump()
         guard let id = compositor.liveSurfaceIDs.first, let surface = compositor.surface(id: id)
         else {
             throw BenchmarkFailure.semantic("surface")

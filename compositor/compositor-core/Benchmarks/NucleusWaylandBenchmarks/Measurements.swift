@@ -31,6 +31,29 @@ struct Trial: Codable {
 }
 
 extension Server {
+    private func drainScheduledWork() throws -> UInt64 {
+        guard router.display.hasPendingStorage || router.display.hasRunnableWork else { return 0 }
+        let deadline = now() + 5_000_000_000
+        var service: UInt64 = 0
+        while router.display.hasPendingStorage || router.display.hasRunnableWork {
+            guard now() < deadline else {
+                throw BenchmarkFailure.semantic("scheduler did not drain")
+            }
+            // Include worker sleep in round-trip latency, never in actor occupancy.
+            if !router.display.hasRunnableWork {
+                var event = pollfd(
+                    fd: router.display.eventLoopFd, events: Int16(POLLIN), revents: 0)
+                let result = unsafe poll(&event, 1, 5000)
+                if result < 0 && errno == EINTR { continue }
+                guard result == 1 else { throw BenchmarkFailure.semantic("SHM wakeup") }
+            }
+            let resume = now()
+            router.display.dispatch()
+            service += now() - resume
+        }
+        return service
+    }
+
     private func step(
         _ workload: Workload, request: WireBuilder, connection: WaylandTestClient?,
         focus: WlSurface?, tick: UInt32
@@ -52,11 +75,32 @@ extension Server {
                 surfaceY: 2, dx: 1, dy: 0, dxUnaccel: 1, dyUnaccel: 0)
             seat.pointerFrame(clientKey: key)
         }
+        var service = now() - dispatch
+        service += try drainScheduledWork()
+        let flush = now()
         router.display.flushClients()
-        let flushed = now()
+        service += now() - flush
         let reply = try peer.readAvailable()
+        var events = reply.messages
+        if workload == .screencopy {
+            // Destroying a frame before ready cancels its pending storage write.
+            guard WireMessage.first(events, object: 12, opcode: 2) != nil else {
+                throw BenchmarkFailure.semantic(
+                    "capture did not complete at \(transfer.width)x\(transfer.height) tick \(tick), events \(events.map { [$0.objectId, UInt32($0.opcode)] })"
+                )
+            }
+            var destroy = WireBuilder()
+            destroy.message(object: 12, opcode: 1) { _ in }
+            guard peer.send(destroy) else { throw BenchmarkFailure.semantic("destroy frame") }
+            let resume = now()
+            router.display.dispatch()
+            service += now() - resume
+            service += try drainScheduledWork()
+            let deleted = try peer.readAvailable()
+            guard deleted.rights.isEmpty else { throw BenchmarkFailure.semantic("destroy rights") }
+            events += deleted.messages
+        }
         let end = now()
-        let events = reply.messages
         let valid: Bool
         switch workload {
         case .sync:
@@ -95,13 +139,26 @@ extension Server {
                 "unexpected \(workload) events \(events.map { [$0.objectId, UInt32($0.opcode)] })")
         }
         return Sample(
-            roundTripNS: end - start, dispatchAndFlushNS: flushed - dispatch,
+            roundTripNS: end - start, dispatchAndFlushNS: service,
             replyBytes: events.reduce(0) { $0 + 8 + $1.body.count })
     }
 
     func run(_ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int) throws -> Trial
     {
         let connection = workload == .registries ? nil : try connect()
+        let trial = try measure(
+            workload, connection: connection, pair: pair, second: second, warmup: warmup,
+            count: count)
+        // Retiring a 4K surface may exhaust a turn before its pool and
+        // buffer IDs. Finish the scheduled retirement before counting FDs.
+        _ = try drainScheduledWork()
+        return trial
+    }
+
+    private func measure(
+        _ workload: Workload, connection: WaylandTestClient?, pair: Int, second: Bool,
+        warmup: Int, count: Int
+    ) throws -> Trial {
         defer { connection?.destroy() }
         let focus = try connection.map { try prepare($0, for: workload) }
         let request = workload.requests()
@@ -130,7 +187,7 @@ extension Server {
         try verifyPixels(for: workload)
         return Trial(
             workload: workload, pair: pair, second: second,
-            requestBytes: request.bytes.count,
+            requestBytes: request.bytes.count + (workload == .screencopy ? 8 : 0),
             cpuNS: cpu + helperCPU, helperCPUNS: helperCPU, helperPeakRSSBytes: helper.peakBytes,
             peakRSSBytes: try BenchmarkResourceSnapshot.capture().maximumResidentBytes,
             samples: samples)
@@ -147,7 +204,10 @@ protocol MeasurementEndpoint: AnyObject {
 
 extension Server: MeasurementEndpoint {
     static let label = "shm"
-    var drained: Bool { compositor.liveSurfaceIDs.isEmpty }
+    var drained: Bool {
+        compositor.liveSurfaceIDs.isEmpty && !router.display.hasPendingStorage
+            && !router.display.hasRunnableWork
+    }
 }
 
 @main
@@ -216,7 +276,7 @@ struct WaylandBenchmarks {
                         server.drained
                     else {
                         throw BenchmarkFailure.semantic(
-                            "resources after \(workload), drained=\(server.drained), fds=\(before.openFileDescriptors)->\(after.openFileDescriptors)"
+                            "resources after \(workload) \(width)x\(height) iteration \(iteration) pair \(pair), drained=\(server.drained), fds=\(before.openFileDescriptors)->\(after.openFileDescriptors)"
                         )
                     }
                 }

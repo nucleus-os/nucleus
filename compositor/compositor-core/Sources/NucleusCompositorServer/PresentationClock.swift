@@ -124,15 +124,30 @@ package struct PresentationClock: Sendable {
 
     // MARK: Timing
 
-    /// How far ahead of its vblank a frame is composed: the composition cost
-    /// plus the commit margin, at least the margin and at most a refresh less
-    /// the margin. The cap keeps the composition after the previous vblank,
-    /// so a timer that wakes a little late still aims at the next one; a
-    /// frame that costs more than the cap misses one vblank, where a lead of
-    /// a whole refresh would aim every frame two out for the whole window.
-    package var leadNs: UInt64 {
+    /// Keep one margin of tolerance for late wakeups when choosing a
+    /// vblank. Otherwise a flip handled a few microseconds late would
+    /// force every expensive frame to skip a refresh for the whole window.
+    package var targetLeadNs: UInt64 {
         let most = refreshNs - min(Self.commitMarginNs, refreshNs / 2)
-        return min(max(compositionCostNs &+ Self.commitMarginNs, Self.commitMarginNs), most)
+        return min(desiredLeadNs, most)
+    }
+
+    private var desiredLeadNs: UInt64 {
+        let cost = compositionCostNs
+        return cost + min(Self.commitMarginNs, UInt64.max - cost)
+    }
+
+    /// A fixed target may use the entire interval after the preceding
+    /// vblank. Do not spend the late-wakeup tolerance waiting when a frame
+    /// already needs that time. VRR and unphased outputs have no such grid.
+    package var leadNs: UInt64 {
+        if variableRefresh || lastFlipNs == nil { return targetLeadNs }
+        return min(desiredLeadNs, refreshNs)
+    }
+
+    func schedule(composingNoEarlierThan earliest: UInt64) -> (targetNs: UInt64, tickNs: UInt64) {
+        let target = target(composingNoEarlierThan: earliest)
+        return (target, max(earliest, target - leadNs))
     }
 
     /// When the clock next composes a frame, nil when nothing is armed.
@@ -152,7 +167,7 @@ package struct PresentationClock: Sendable {
     /// The first presentation a frame composed no earlier than `notBeforeNs`
     /// can make.
     package func target(composingNoEarlierThan notBeforeNs: UInt64) -> UInt64 {
-        let earliest = notBeforeNs &+ leadNs
+        let earliest = notBeforeNs &+ targetLeadNs
         guard let phase = lastFlipNs else { return earliest }
         if variableRefresh { return max(earliest, phase &+ refreshNs) }
         guard earliest > phase else { return phase &+ refreshNs }
@@ -359,8 +374,8 @@ package struct PresentationClock: Sendable {
         } else {
             return
         }
-        let target = target(composingNoEarlierThan: notBefore)
-        if let armed, armed.tickNs <= target - leadNs { return }
-        armed = (target, target - leadNs)
+        let next = schedule(composingNoEarlierThan: notBefore)
+        if let armed, armed.tickNs <= next.tickNs { return }
+        armed = next
     }
 }

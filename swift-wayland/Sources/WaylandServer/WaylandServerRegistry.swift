@@ -8,6 +8,8 @@ final class WaylandGlobalBinding {
     let interface: String
     let version: Int32
     let bind: Bind
+    var onRetired: (@MainActor () -> Void)?
+    isolated deinit { onRetired?() }
 
     init<I: WaylandServerInterface>(_ interface: I.Type, version: Int32, bind: @escaping Bind) {
         precondition(version > 0 && version <= I.protocolVersion)
@@ -24,43 +26,84 @@ final class WaylandDirectory {
         let retired: WaylandGlobalBinding
     }
 
+    /// The walk needs only the inert, pre-encoded description. A paused
+    /// cursor never retains an old list or a withdrawn live binding.
+    struct Listing {
+        let name: UInt32
+        let interface: String
+        let event: WireBatch
+    }
+
+    /// Up to sixteen entries share one capacity check. Keep the selection
+    /// local to this turn, never cache a client's access decisions.
+    struct Selection {
+        let entries: ArraySlice<Listing>
+        private(set) var mask: UInt16 = 0
+        private(set) var bytes = 0
+        var count: Int { mask.nonzeroBitCount }
+
+        mutating func include(_ index: Int) {
+            mask |= 1 << (index - entries.startIndex)
+            bytes += entries[index].event.bytes.count
+        }
+
+        func forEach(_ body: (Listing) -> Void) {
+            var remaining = mask
+            while remaining != 0 {
+                body(entries[entries.startIndex + remaining.trailingZeroBitCount])
+                remaining &= remaining - 1
+            }
+        }
+    }
+
     private var last: UInt32 = 0
-    private var names: [UInt32] = []
+    private var listings: [Listing] = []
     private(set) var globals: [UInt32: Global] = [:]
     private var registries: [WaylandClientID: [WaylandServerRegistry]] = [:]
     var visible: (WaylandClientID, String) -> Bool = { _, _ in true }
 
     func publish(_ live: WaylandGlobalBinding, retired: WaylandGlobalBinding) -> UInt32? {
-        guard last < .max, names.count < 4096, live.interface == retired.interface,
+        guard last < .max, listings.count < 4096, live.interface == retired.interface,
             live.version == retired.version
         else { return nil }
-        last += 1
-        let name = last
-        names.append(name)
+        let name = last + 1
+        guard
+            let event = try? WireCodec.encode(
+                sender: 1, opcode: 0, signature: [.uint, .string(nullable: false), .uint],
+                values: [.uint(name), .string(live.interface), .uint(UInt32(live.version))],
+                byteCredit: WireHeader.maximumSize, descriptorCredit: 0)
+        else { return nil }
+        last = name
+        listings.append(Listing(name: name, interface: live.interface, event: event))
         globals[name] = Global(live: live, retired: retired)
-        deliver(name, binding: retired, removed: false)
+        deliver(name, binding: retired, announcement: listings.last)
         return name
     }
 
     func withdraw(_ name: UInt32) {
         guard let global = globals.removeValue(forKey: name) else { return }
-        names.removeAll { $0 == name }
-        deliver(name, binding: global.retired, removed: true)
+        listings.removeAll { $0.name == name }
+        deliver(name, binding: global.retired, announcement: nil)
     }
 
     /// One ordered job per connection. The list is shared until a registry
     /// changes, and only inert metadata survives a withdrawal.
-    private func deliver(_ name: UInt32, binding: WaylandGlobalBinding, removed: Bool) {
+    private func deliver(_ name: UInt32, binding: WaylandGlobalBinding, announcement: Listing?) {
+        let additions = announcement.map { entry -> Selection in
+            var selection = Selection(entries: [entry])
+            selection.include(0)
+            return selection
+        }
         for recipients in registries.values {
             guard let connection = recipients.first?.connection else { continue }
             var index = 0
             connection.enqueueBatch {
                 let end = min(index + 16, recipients.count)
                 for registry in recipients[index..<end] {
-                    if removed {
-                        registry.withdraw(name, binding: binding)
+                    if let additions {
+                        registry.advertise(additions, interface: binding.interface)
                     } else {
-                        registry.advertise(name, metadata: binding)
+                        registry.withdraw(name, binding: binding)
                     }
                 }
                 index = end
@@ -74,16 +117,18 @@ final class WaylandDirectory {
         registry.start(through: last)
     }
 
-    /// Use a monotonic cursor rather than retaining a dictionary snapshot.
-    /// A withdrawn global disappears even during a paused initial burst.
-    fileprivate func next(after cursor: UInt32) -> UInt32? {
+    /// Seek once per turn. A callback may change the directory, so keep
+    /// an immutable slice only for the duration of this batch.
+    fileprivate func batch(after cursor: UInt32) -> ArraySlice<Listing> {
         var lo = 0
-        var hi = names.count
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2
-            if names[mid] <= cursor { lo = mid + 1 } else { hi = mid }
+        if cursor != 0 {
+            var hi = listings.count
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2
+                if listings[mid].name <= cursor { lo = mid + 1 } else { hi = mid }
+            }
         }
-        return lo < names.count ? names[lo] : nil
+        return listings[lo...].prefix(16)
     }
 
     func detach(_ registry: WaylandServerRegistry) {
@@ -137,28 +182,40 @@ final class WaylandServerRegistry: WaylandResourceOwnerLifetime {
         connection?.enqueueBatch { self.announceBatch() }
     }
 
-    func announceBatch() -> Bool {
-        for _ in 0..<16 {
-            guard let name = directory?.next(after: cursor), name <= through else { return true }
-            cursor = name
-            advertise(name)
+    private func announceBatch() -> Bool {
+        guard let directory, let connection, key.isLive else { return true }
+        let batch = directory.batch(after: cursor)
+        var selected = WaylandDirectory.Selection(entries: batch)
+        var done = batch.count < 16
+        for index in batch.indices {
+            let entry = batch[index]
+            if entry.name > through { done = true; break }
+            cursor = entry.name
+            if directory.visible(key.client, entry.interface) { selected.include(index) }
         }
-        return cursor == through
+        if key.isLive && connection.end == nil { record(selected, connection: connection) }
+        return done || cursor == through
     }
 
-    fileprivate func advertise(_ name: UInt32, metadata: WaylandGlobalBinding? = nil) {
+    fileprivate func advertise(_ selected: WaylandDirectory.Selection, interface: String) {
         guard let connection, connection.end == nil, let directory,
-            let binding = metadata ?? directory.globals[name]?.live,
-            directory.visible(connection.client, binding.interface),
-            key.isLive, !active.contains(name)
+            directory.visible(key.client, interface), key.isLive
         else { return }
-        guard accounts.reserve(.advertisements) else { connection.fail(.capacity); return }
-        active.insert(name)
-        count += 1
-        connection.send(
-            sender: key.id, opcode: 0,
-            signature: [.uint, .string(nullable: false), .uint],
-            values: [.uint(name), .string(binding.interface), .uint(UInt32(binding.version))])
+        record(selected, connection: connection)
+    }
+
+    private func record(_ selected: WaylandDirectory.Selection, connection: WaylandServerConnection)
+    {
+        guard selected.count > 0 else { return }
+        // Monotonic publication numbers and the walk's upper bound keep
+        // the initial set disjoint from later queued announcements.
+        guard accounts.reserve(.advertisements, selected.count) else {
+            connection.fail(.capacity); return
+        }
+        count += selected.count
+        if active.isEmpty { active.reserveCapacity(selected.count) }
+        selected.forEach { active.insert($0.name) }
+        connection.announce(selected, registry: key.id)
     }
 
     /// First range whose last member is at least name. Ranges stay sorted
@@ -187,6 +244,7 @@ final class WaylandServerRegistry: WaylandResourceOwnerLifetime {
         } else if right {
             retired[i].lower = name
         } else {
+            guard retired.count < 256 else { connection.fail(.capacity); return }
             retired.insert(RangeRecord(lower: name, upper: name, binding: binding), at: i)
         }
         connection.send(sender: key.id, opcode: 1, signature: [.uint], values: [.uint(name)])
@@ -203,6 +261,7 @@ final class WaylandServerRegistry: WaylandResourceOwnerLifetime {
         } else if name == record.upper {
             retired[i].upper -= 1
         } else {
+            guard retired.count < 256 else { connection?.fail(.capacity); return false }
             retired[i].upper = name - 1
             retired.insert(
                 RangeRecord(lower: name + 1, upper: record.upper, binding: record.binding),

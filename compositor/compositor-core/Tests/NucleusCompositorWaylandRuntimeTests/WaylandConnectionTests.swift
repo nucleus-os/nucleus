@@ -9,6 +9,39 @@ import WaylandTestSupport
 @testable import NucleusCompositorWaylandRuntime
 
 extension WaylandProtocolConformanceTests {
+    @Test func withheldFrameCallbacksExhaustOnlyTheirClient() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        let survivor = try #require(WaylandTestClient(display: router.display))
+        defer {
+            client.destroy()
+            survivor.destroy()
+        }
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", 3, client.globals())
+        setup.message(object: 3, opcode: 0) { $0.newId(4) }
+        try #require(client.send(setup))
+        for group in 0..<16 {
+            var frames = WireBuilder()
+            for index in 0..<128 {
+                let id = UInt32(5 + group * 128 + index)
+                frames.message(object: 4, opcode: 3) { $0.newId(id) }
+            }
+            try #require(client.send(frames))
+            client.pump()
+            try #require(WireError.first(client.drainEvents()) == nil)
+        }
+        var extra = WireBuilder()
+        extra.message(object: 4, opcode: 3) { $0.newId(2053) }
+        try #require(client.send(extra))
+        client.pump()
+        #expect(WireError.first(client.drainEvents())?.code == 2)
+        #expect(client.serverClosedConnection())
+        #expect(survivor.globals().contains { $0.interface == "wl_compositor" })
+    }
+
     @Test func fragmentedSyncAndCallbackReuse() throws {
         let display = try #require(WaylandDisplay())
         let client = try #require(WaylandTestClient(display: display))
@@ -46,13 +79,7 @@ extension WaylandProtocolConformanceTests {
             try #require(client.finishSending())
             client.pump()
             #expect(client.drainEvents().isEmpty)
-            // libwayland 1.26 returns the buffered prefix again at EOF.
-            // Remove the known issue at Swift transport cutover.
-            withKnownIssue(
-                "libwayland can retain an incomplete request at EOF", isIntermittent: true
-            ) {
-                #expect(client.serverClosedConnection())
-            }
+            #expect(client.serverClosedConnection())
             try #require(survivor.send(sync))
             survivor.pump()
             #expect(survivor.drainEvents().map(\.objectId) == [2, 1])
@@ -282,8 +309,8 @@ extension WaylandProtocolConformanceTests {
             update.message(object: 5, opcode: 6) { _ in }
             try #require(client.send(update))
             client.pump()
-            let current = try #require(target.currentBuffer)
-            let bytes = try current.withShmBytes { _, bytes in bytes.copiedBytes() }
+            let current = try #require(target.currentShmSnapshot)
+            let bytes = current.withPixels { bytes in bytes.indices.map { bytes[$0] } }
             #expect(bytes == [marker, 0, 0, 0])
         }
         #expect(WireError.first(client.drainEvents()) == nil)

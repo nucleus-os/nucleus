@@ -103,9 +103,14 @@ enum ShmClientFailure: Error { case mapping }
     }
 
     func pump(_ fixture: WaylandRouterTestFixture, until done: () -> Bool = { false }) {
+        let deadline = ContinuousClock.now + .seconds(3)
         for _ in 0..<64 {
             _ = Self.read(connection)
             fixture.runtime.dispatchClientsNonBlocking()
+            while fixture.runtime.hasPendingStorage && ContinuousClock.now < deadline {
+                usleep(100)
+                fixture.runtime.dispatchClientsNonBlocking()
+            }
             _ = Self.read(connection)
             if done() { return }
         }

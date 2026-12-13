@@ -193,6 +193,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
                     SolidPixels(
                         width: Int(Self.windowLayers.pixelWidth),
                         height: Int(Self.windowLayers.pixelHeight))))
+            client.pump()
             return client.drainEvents()
         }
 
@@ -271,6 +272,7 @@ private final class SolidPixels: RenderFrameCopyPixels {
             frameCopies.notePresented(
                 outputID: ExtImageCopyCaptureTests.outputID, submissionID: submission,
                 presentationNs: 3_000_000_123, sequence: frame)
+            client.pump()
             return client.drainEvents()
         }
     }

@@ -117,9 +117,9 @@ import WaylandServerDispatch
     /// changes.
     func reconfigureUnderNewParent() {
         guard let positioner else { return }
-        let placement = configure(positioner: positioner)
-        _ = xdgSurface?.sendConfigureSerial(
-            roleState: .popup(placement), initial: false)
+        xdgSurface?.sendConfigure(initial: false) {
+            .popup(configure(positioner: positioner))
+        }
     }
 
     func reconfigureIfReactive() {
@@ -180,9 +180,9 @@ extension XdgPopup: XdgPopupRequests {
         }
         // repositioned(token) acks the reposition before the matching configure so
         // the client can correlate the new geometry.
-        resource.sendRepositioned(token: token)
-        let placement = configure(positioner: snapshot)
-        _ = xdgSurface?.sendConfigureSerial(
-            roleState: .popup(placement), initial: false)
+        xdgSurface?.sendConfigure(initial: false) {
+            resource.sendRepositioned(token: token)
+            return .popup(configure(positioner: snapshot))
+        }
     }
 }

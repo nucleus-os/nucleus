@@ -65,6 +65,63 @@ extension WaylandProtocolConformanceTests {
         func layerSurfaceUnmapped(surfaceID: UInt32) { panel = nil }
     }
 
+    @Test func delayedConfigureAckReleasesOnlyTheSupersededPrefix() throws {
+        let router = try #require(NucleusWaylandRouter())
+        let compositor = graph.compositor()
+        compositor.register(in: router)
+        let probe = ShellProbe(compositor: compositor)
+        let shell = XdgShell(display: router.display)
+        shell.delegate = probe
+        shell.register(in: router)
+        let client = try #require(WaylandTestClient(display: router.display))
+        let survivor = try #require(WaylandTestClient(display: router.display))
+        defer {
+            client.destroy()
+            survivor.destroy()
+        }
+        let globals = client.globals()
+        var setup = WireBuilder()
+        try bind(&setup, "wl_compositor", 3, globals)
+        try bind(&setup, "xdg_wm_base", 4, globals)
+        setup.message(object: 3, opcode: 0) { $0.newId(5) }
+        setup.message(object: 4, opcode: 2) {
+            $0.newId(6)
+            $0.object(5)
+        }
+        setup.message(object: 6, opcode: 1) { $0.newId(7) }
+        setup.message(object: 5, opcode: 6) { _ in }
+        try #require(client.send(setup))
+        client.pump()
+        let role = try #require(surface(in: compositor, withWireObjectID: 5)?.role as? XdgSurface)
+        var serials = [try #require(probe.initialSerial)]
+        _ = client.drainEvents()
+        // Drain output between bursts so the configure ledger is the limiting resource.
+        func issue(_ count: Int) throws {
+            for start in stride(from: 0, to: count, by: 64) {
+                let burst = min(64, count - start)
+                for _ in 0..<burst { role.configureToplevel(initial: false) }
+                client.pump()
+                let events = client.drainEvents().filter { $0.objectId == 6 && $0.opcode == 0 }
+                try #require(events.count == burst)
+                serials.append(contentsOf: events.map { $0.u32(0) })
+            }
+        }
+        try issue(1023)
+        var ack = WireBuilder()
+        ack.message(object: 6, opcode: 4) { $0.uint(serials[512]) }
+        try #require(client.send(ack))
+        client.pump()
+        // 512 superseded, one selected for commit and 511 still outstanding.
+        try issue(512)
+        role.configureToplevel(initial: false)
+        client.pump()
+        let terminal = client.drainEvents()
+        #expect(WireError.first(terminal)?.code == 2)
+        #expect(!terminal.contains { $0.objectId == 7 })
+        #expect(client.serverClosedConnection())
+        #expect(survivor.globals().contains { $0.interface == "xdg_wm_base" })
+    }
+
     @Test(arguments: [false, true])
     func configuredParentMapsAndPlacesPopup(layer: Bool) throws {
         let router = try #require(NucleusWaylandRouter())

@@ -61,7 +61,7 @@ final class StorageMeasurement: MeasurementEndpoint {
         }
         guard ticket != nil else {
             throw BenchmarkFailure.semantic(
-                "SHM admission for \(workload) size=\(pattern.count) operations=\(accounts.used[.operations, default: 0]) snapshots=\(accounts.used[.snapshots, default: 0])"
+                "SHM admission for \(workload) size=\(pattern.count) operations=\(accounts.used[.operations]) snapshots=\(accounts.used[.snapshots])"
             )
         }
         var service = now() - start

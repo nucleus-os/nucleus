@@ -29,6 +29,7 @@ struct WaylandRights: ~Copyable {
 
     mutating func takePrefix(_ count: Int) -> Self {
         var result = Self()
+        guard count != 0 else { return result }
         result.descriptors = Array(descriptors.prefix(count))
         descriptors.removeFirst(count)
         return result
@@ -68,11 +69,16 @@ enum WaylandSocket {
             return .failed(EINVAL)
         }
         var delivered = 0
-        var incoming = [Int32](repeating: -1, count: credit)
-        let result = unsafe wayland_socket_receive(
-            socket, &bytes, limit, &incoming, credit, &delivered)
-        rights.descriptors.append(contentsOf: incoming.prefix(delivered))
-        return WaylandSocketResult(result)
+        // The syscall adapter writes only the reported prefix, at most
+        // maximumRights descriptors. No temporary buffer escapes the call.
+        return withUnsafeTemporaryAllocation(of: Int32.self, capacity: maximumRights) { incoming in
+            let result = unsafe wayland_socket_receive(
+                socket, &bytes, limit, incoming.baseAddress, credit, &delivered)
+            if delivered > 0 {
+                unsafe rights.descriptors.append(contentsOf: incoming.prefix(delivered))
+            }
+            return WaylandSocketResult(result)
+        }
     }
 
     static func send(

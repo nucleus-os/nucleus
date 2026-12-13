@@ -81,18 +81,16 @@ extension WaylandProtocolConformanceTests {
             try peer.send(setup, fds: wire)
             peer.pump()
             let original = try #require(surface(in: compositor, withWireObjectID: 7)?.currentBuffer)
-            let retained = unsafe WaylandResourceReference<WlBufferServer>(
-                original.nativeResource, retaining: owner)
-            reference = try #require(retained)
+            reference = WaylandResourceReference<WlBufferServer>(original.key, retaining: owner)
         }
 
         func drain() throws {
             let deadline = ContinuousClock.now + .seconds(3)
-            while accounts.used[.operations, default: 0] > 0 && ContinuousClock.now < deadline {
+            while accounts.used[.operations] > 0 && ContinuousClock.now < deadline {
                 try scheduler.dispatch()
                 usleep(100)
             }
-            try #require(accounts.used[.operations, default: 0] == 0)
+            try #require(accounts.used[.operations] == 0)
         }
 
         func bytes() throws -> [UInt8] {

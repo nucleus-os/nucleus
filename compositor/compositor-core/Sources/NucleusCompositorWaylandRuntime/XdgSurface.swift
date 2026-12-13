@@ -45,30 +45,33 @@ import WaylandServerDispatch
         surface?.releaseXdgConstruction()
     }
 
-    /// Send and ledger one complete configure record.
+    /// Reserve before the first event of the role-specific configure sequence.
     @discardableResult
-    func sendConfigureSerial(
-        roleState: XdgRoleConfigure,
-        initial: Bool
-    ) -> XdgConfigureSerial {
+    func sendConfigure(initial: Bool, roleState: () -> XdgRoleConfigure) -> XdgConfigureSerial? {
+        guard let retention = resource.reserve(.configures) else { return nil }
         let serial = shell.nextSerial()
-        resource.sendConfigure(serial: serial.rawValue)
+        guard !configureLedger.contains(serial: serial) else {
+            resource.postNoMemory()
+            return nil
+        }
+        let state = roleState()
         configureLedger.append(
             XdgConfigureRecord(
-                serial: serial, roleState: roleState, initial: initial))
+                retention: retention, serial: serial, roleState: state, initial: initial))
+        resource.sendConfigure(serial: serial.rawValue)
         return serial
     }
 
-    /// Send a full toplevel configure cycle: the toplevel size+states half under a
-    /// fresh serial, then the xdg_surface.configure serial.
     func configureToplevel(initial: Bool) {
         guard let toplevel else { return }
-        toplevel.decoration?.sendConfigureIfNeeded()
-        let plan =
-            shell.delegate?.configure(for: toplevel, initial: initial) ?? XdgToplevelConfigure()
-        toplevel.sendConfigure(plan)
-        let serial = sendConfigureSerial(
-            roleState: .toplevel(plan), initial: initial)
+        let sent = sendConfigure(initial: initial) {
+            toplevel.decoration?.sendConfigureIfNeeded()
+            let plan =
+                shell.delegate?.configure(for: toplevel, initial: initial) ?? XdgToplevelConfigure()
+            toplevel.sendConfigure(plan)
+            return .toplevel(plan)
+        }
+        guard let serial = sent else { return }
         shell.delegate?.toplevelConfigureSent(toplevel, serial: serial, initial: initial)
         shell.reconfigureReactivePopups(parent: self)
     }
@@ -298,9 +301,9 @@ extension XdgSurface: XdgSurfaceRequests {
             installed: { popup in
                 self.popup = popup
                 popup.installed()
-                let placement = popup.configure(positioner: snapshot)
-                _ = self.sendConfigureSerial(
-                    roleState: .popup(placement), initial: true)
+                self.sendConfigure(initial: true) {
+                    .popup(popup.configure(positioner: snapshot))
+                }
                 self.needsInitialConfigure = false
             })
     }

@@ -79,9 +79,10 @@ verification below.
    Phases 1–4 are complete on the frozen
    [Swift-native Wayland Phase 5](desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use)
    inputs; the [build qualification](collider/collider-build-qualification.md#open)
-   lists what they left open. Continue Wayland Phase 6 with [production integration](desktop/wayland/swift-native-wayland-server-plan.md#production-integration).
-   Verify the integrated server before cutover, validate build reuse and
-   qualify the desktop against independent clients in Phase 7.
+   lists what they left open. [Phase 6](desktop/wayland/swift-native-wayland-server-plan.md#cutover-decision)
+   switched the compositor to the Swift server. Validate build reuse,
+   compare performance against the frozen server and qualify independent
+   desktop clients in [Phase 7](desktop/wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan).
 2. Complete Phases 1 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Measure the post-cutover graph in Phase 1. In Phase 2 finish
    [module dependency enforcement](architecture/module-dependency-plan.md), then

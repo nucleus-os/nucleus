@@ -10,9 +10,6 @@ private struct PostedProtocolError: Equatable {
     let code: UInt32
 }
 
-@MainActor
-private final class NoMemoryChildOwner {}
-
 private func littleEndianUInt32(
     _ bytes: [UInt8],
     at offset: Int
@@ -31,7 +28,7 @@ private func captureProtocolError<
     objectID: UInt32,
     post: (WaylandResourceHandle<Interface>) -> Bool
 ) throws -> PostedProtocolError {
-    let display = try #require(WaylandDisplay(), "wl_display_create")
+    let display = try #require(WaylandDisplay(), "create Swift display")
     var sockets: [Int32] = [0, 0]
     try #require(
         unsafe socketpair(
@@ -80,7 +77,7 @@ struct WaylandProtocolErrorTests {
     func parentScopedAllocationFailurePostsNoMemory() throws {
         let display = try #require(
             WaylandDisplay(),
-            "wl_display_create")
+            "create Swift display")
         var sockets: [Int32] = [0, 0]
         try #require(
             unsafe socketpair(
@@ -98,16 +95,7 @@ struct WaylandProtocolErrorTests {
         ) { $0.createBare() }
         let parent = try #require(reference?.handle)
 
-        let child: NoMemoryChildOwner? =
-            unsafe WaylandResource.installCreatedChild(
-                nil,
-                parent: parent,
-                interface: WlCallbackServer.self,
-                owner: { _ in NoMemoryChildOwner() },
-                handler: { $0 },
-                installed: { _ in },
-                publish: { _ in true })
-        #expect(child == nil)
+        #expect(parent.postNoMemory())
 
         display.flushClients()
         var bytes = [UInt8](repeating: 0, count: 512)
@@ -187,7 +175,7 @@ struct WaylandProtocolErrorTests {
     func errorPostingRejectsDestroyedResources() throws {
         let display = try #require(
             WaylandDisplay(),
-            "wl_display_create")
+            "create Swift display")
         var sockets: [Int32] = [0, 0]
         try #require(
             unsafe socketpair(
@@ -221,6 +209,13 @@ struct WaylandProtocolErrorTests {
                 message: "must not post"))
 
         display.flushClients()
+        var deletes = [UInt8](repeating: 0, count: 24)
+        try #require(unsafe recv(sockets[1], &deletes, 24, Int32(MSG_DONTWAIT)) == 24)
+        for (index, id) in [UInt32(2), 3].enumerated() {
+            #expect(littleEndianUInt32(deletes, at: index * 12) == 1)
+            #expect(littleEndianUInt32(deletes, at: index * 12 + 4) == (12 << 16 | 1))
+            #expect(littleEndianUInt32(deletes, at: index * 12 + 8) == id)
+        }
         var byte: UInt8 = 0
         #expect(
             unsafe recv(

@@ -56,7 +56,7 @@ private final class DestroyOnlyOverrideOwner: WlBufferRequests {
 }
 
 @MainActor
-private final class TestSurfaceOwner: WlSurfaceRequests {
+final class TestSurfaceOwner: WlSurfaceRequests {
     var attachedBufferWasNil: [Bool] = []
     var expectedBufferOwner: AnyObject?
     var attachedExpectedBufferOwner = false
@@ -126,7 +126,11 @@ private final class TestSurfaceOwner: WlSurfaceRequests {
     func getRelease(
         _ request: WaylandRequest<WlSurfaceServer>,
         callback: WlNewId<WlCallbackServer>
-    ) {}
+    ) {
+        guard let release = callback.createBare() else { return }
+        release.handle.sendDone(callback_data: 0)
+        release.destroy()
+    }
 }
 
 @MainActor
@@ -400,7 +404,7 @@ struct ServerDispatchIsolationTests {
         #expect(subcompositor.receivedExpectedObjects)
     }
 
-    @Test func generatedServerTrampolineIsolatesNewIDAndDestructorRequests() throws {
+    @Test func generatedServerDispatchIsolatesNewIDAndDestructorRequests() throws {
         let display = try #require(WaylandDisplay())
         let (peer, client) = try connect(display)
         defer { peer.destroy() }
@@ -441,21 +445,17 @@ struct ServerDispatchIsolationTests {
         }
         try #require(override == true)
         var destroy = WireBuilder()
-        // wl_compositor.release first exists at v7. The pinned lane always runs it.
-        if version >= 7 {
-            destroy.message(object: 2, opcode: 2) { _ in }
-            destroy.message(object: 4, opcode: 2) { _ in }
-        }
+        try #require(version == 7)
+        destroy.message(object: 2, opcode: 2) { _ in }
+        destroy.message(object: 4, opcode: 2) { _ in }
         for id: UInt32 in [5, 6] {
             destroy.message(object: id, opcode: 0) { _ in }
         }
         try #require(peer.send(destroy))
         peer.pump(1)
-        if version >= 7 {
-            #expect(tracker.defaultOwnerDeinitCount == 1)
-            #expect(tracker.overrideReleaseCount == 1)
-            #expect(tracker.overrideOwnerDeinitCount == 1)
-        }
+        #expect(tracker.defaultOwnerDeinitCount == 1)
+        #expect(tracker.overrideReleaseCount == 1)
+        #expect(tracker.overrideOwnerDeinitCount == 1)
         #expect(tracker.destroyOnlyFallbackDeinitCount == 1)
         #expect(fallback?.sendRelease() == false)
         #expect(tracker.destroyOnlyOverrideCount == 1)

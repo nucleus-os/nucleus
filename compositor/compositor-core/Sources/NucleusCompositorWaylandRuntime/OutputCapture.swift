@@ -49,8 +49,7 @@ struct OutputCaptureResult {
 extension RouterRenderDriver {
     /// Copy `request.outputID`'s frame into `request.buffer`: a DMA-BUF in
     /// the frame's own GPU submission, or SHM from the GPU's readback.
-    /// The Swift buffer starts writing on copy completion. Only libwayland
-    /// requires the actor's mapped access guard. `completion` gets the
+    /// SHM writes start at copy completion. `completion` gets the
     /// result, or nil when the copy fails; it is never called from this call.
     /// Returns an id for `cancelOutputCapture`, or nil when refused.
     func captureOutput(
@@ -87,10 +86,6 @@ extension RouterRenderDriver {
             writeTo: shm, cursor: cursor
         ) { delivered in
             guard let delivered else { return completion(nil) }
-            if case .pixels = destination, shm == nil {
-                guard let pixels = delivered.pixels, Self.write(pixels, toShmResource: buffer)
-                else { return completion(nil) }
-            }
             let mark = OutputCaptureMark(
                 frame: delivered.frame,
                 cursor: drawnCursor.value.map {
@@ -132,12 +127,7 @@ extension RouterRenderDriver {
                 width: layers.pixelWidth, height: layers.pixelHeight, destination: destination),
             writeTo: shm
         ) { delivered in
-            guard let delivered else { return completion(nil) }
-            if case .pixels = destination, shm == nil {
-                guard let pixels = delivered.pixels, Self.write(pixels, toShmResource: buffer)
-                else { return completion(nil) }
-            }
-            completion(takenNs)
+            completion(delivered == nil ? nil : takenNs)
         }
     }
 
@@ -146,7 +136,7 @@ extension RouterRenderDriver {
     }
 
     /// How a capture writes `buffer`: a DMA-BUF the GPU renders into, or
-    /// SHM rows for the worker or the library access guard.
+    /// SHM rows for the storage worker.
     private static func captureDestination(
         _ buffer: WaylandResourceReference<WlBufferServer>
     ) -> RenderFrameCopyDestination? {
@@ -154,7 +144,7 @@ extension RouterRenderDriver {
             guard !dmabuf.attrs.planes.isEmpty else { return nil }
             return .dmabuf(renderDmabufDestination(dmabuf.attrs))
         }
-        return buffer.shmMetadata != nil ? .pixels : nil
+        return buffer.retainedSemanticOwner(as: WaylandShmBuffer.self) != nil ? .pixels : nil
     }
 
     /// What changed between `previous` and `mark` in the buffer's pixels: the

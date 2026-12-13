@@ -79,12 +79,14 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		release.Check("sdk.release-check.linux-x86_64", role.Linux, linuxSlice),
 		vulkan.Generate("vulkan.generate"),
 		Generators[0].Check(),
-		wayland.Generate("wayland.generate"),
+		wayland.Baseline("wayland.libwayland-baseline"),
+		wayland.SurfaceRelease("wayland.libwayland-1.25"),
+		wayland.Current("wayland.libwayland-current"),
+		wayland.Generate("wayland.generate", "wayland.libwayland-current"),
 		Generators[1].Check(),
 		wayland.GeneratorTests("test.wayland-generator.linux-x86_64"),
 		cxxinterop.Generate("swift-cxx-interop.generate"),
 		Generators[2].Check(),
-		wayland.Current("wayland.libwayland-current"),
 	}
 	lanes := Lanes(graph, test, linuxPrebuilt.Name, macOSPrebuilt.Name)
 	// The builds the lanes run, then the default development runtime, so a
@@ -115,8 +117,9 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 // development runtime's products.
 var groups = map[string]string{
 	"skia.prebuilt.android-arm64": "android", "android.host": "android", "android.project": "android",
-	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-current": "tests",
-	"runtime.linux-x86_64": "runtime", "tracy.receivers.linux-x86_64": "runtime",
+	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
+	"wayland.libwayland-1.25": "tests",
+	"runtime.linux-x86_64":    "runtime", "tracy.receivers.linux-x86_64": "runtime",
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a
@@ -201,9 +204,13 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 		if slices.Contains(sessionTests, suite) {
 			continue
 		}
+		skips := []string{"gpu(DRM|Loader|Headless)_"}
+		if suite == "WaylandLoopbackTests" {
+			skips = append(skips, "(baseline|surfaceRelease|current)LibraryNegotiation")
+		}
 		lanes = append(lanes, framework.Lane{
 			Name: "test." + suite + "." + role.Linux, Build: linux(test), Suites: []string{suite},
-			Selection: task.TestSelection{Skips: []string{"gpu(DRM|Loader|Headless)_"}},
+			Selection: task.TestSelection{Skips: skips},
 			Tools:     []string{"at-spi2-core", "dbus-daemon", "xwayland", "libegl1", "libegl-mesa0"},
 		})
 	}
@@ -251,12 +258,24 @@ func Lanes(graph framework.Graph, test framework.Configuration, linuxSkia, macOS
 			Hardware: "this machine's own GPU, connectors, and seat",
 			Tools:    []string{"kitty", "dbus-daemon"},
 		},
-		// Run both the native client and the independent wire peer against
-		// the pinned library, including requests newer than the distribution.
+		// Only the client loopback and independent C oracle load libwayland.
+		// Each pin runs the same binaries with its own negotiation assertion.
+		framework.Lane{
+			Name: "test.libwayland-baseline." + role.Linux, Build: linux(test),
+			Suites:    []string{"WaylandLoopbackTests", "WaylandWireTests"},
+			Selection: task.TestSelection{Skips: []string{"(current|surfaceRelease)LibraryNegotiation"}},
+			Libraries: "wayland.libwayland-baseline",
+		},
+		framework.Lane{
+			Name: "test.libwayland-1.25." + role.Linux, Build: linux(test),
+			Suites:    []string{"WaylandLoopbackTests"},
+			Selection: task.TestSelection{Filters: []string{"surfaceReleaseLibraryNegotiation"}},
+			Libraries: "wayland.libwayland-1.25",
+		},
 		framework.Lane{
 			Name: "test.libwayland-current." + role.Linux, Build: linux(test),
-			Suites:    []string{"WaylandLoopbackTests", "WaylandWireTests", "NucleusCompositorWaylandRuntimeTests"},
-			Tools:     []string{"xwayland", "libegl1", "libegl-mesa0"},
+			Suites:    []string{"WaylandLoopbackTests", "WaylandWireTests"},
+			Selection: task.TestSelection{Skips: []string{"(baseline|surfaceRelease)LibraryNegotiation"}},
 			Libraries: "wayland.libwayland-current",
 		},
 	)

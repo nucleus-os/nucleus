@@ -248,9 +248,12 @@ extension WlCompositor {
             if head.constraints.waitsForBarrier, surface.fifoBarrierSetNs != nil {
                 display.wake(atNanoseconds: display.now())
             } else if let timestamp = head.constraints.timestampNs {
+                // Invert the clock's target selection. The extra time a
+                // costly frame can use after selection must not make an
+                // earlier vblank eligible for this timestamp.
                 let lead =
                     Self.timestampSlack(refreshNs: display.clock.refreshNs)
-                    &+ display.clock.leadNs
+                    &+ display.clock.targetLeadNs
                 display.wake(atNanoseconds: timestamp > lead ? timestamp - lead : 0)
             } else {
                 display.wake(atNanoseconds: display.now())

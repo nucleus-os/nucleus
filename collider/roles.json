@@ -29,7 +29,6 @@
       "libsystemd-dev": "259.9",
       "libudev-dev": "259.9",
       "libvulkan-dev": "1.4.341.0",
-      "libwayland-bin": "1.24.0",
       "libwayland-dev": "1.24.0",
       "libxcb-composite0-dev": "1.17.0",
       "libxcb-ewmh-dev": "0.4.2",

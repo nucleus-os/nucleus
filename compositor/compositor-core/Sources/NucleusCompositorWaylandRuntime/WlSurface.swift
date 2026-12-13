@@ -163,8 +163,6 @@ import WaylandServerDispatch
         if let image = current.cursorImage { return image }
         if let snapshot = currentShmSnapshot {
             current.cursorImage = PointerCursorSurface.cursorImage(from: snapshot)
-        } else if current.bufferUse != nil, let buffer = current.buffer {
-            current.cursorImage = PointerCursorSurface.cursorImageFromShm(buffer)
         }
         guard let image = current.cursorImage else { return nil }
         releaseCurrentBufferImmediately()
@@ -218,8 +216,7 @@ import WaylandServerDispatch
     // The set of outputs this surface currently overlaps, in DisplayID space. The
     // presentation walk recomputes overlap each frame and pushes the set through a
     // router crossing; `updateEnteredOutputs` diffs it to emit enter/leave and to
-    // drive the preferred buffer + fractional scale. libwayland owns the wire; this
-    // owns the membership semantics (boundary plan: the router owns output affinity).
+    // drive the preferred buffer and fractional scale.
     private var enteredOutputs: Set<UInt64> = []
     /// The last preferred buffer scale advertised (v6+); `bind` sends the default.
     private var sentPreferredBufferScale: Int32 = 1
@@ -253,7 +250,7 @@ import WaylandServerDispatch
     //
     // A surface takes at most one such role; once taken it cannot change (xdg's
     // `role`/`already_constructed` invariants are enforced by the role factory).
-    // The role is held weakly — it is owned by its own wl_resource.
+    // The role's protocol resource owns it.
     weak var role: (any WlSurfaceRole)?
     private(set) var roleIdentity: SurfaceRoleIdentity?
     private var hasXdgConstructionClaim = false
@@ -361,7 +358,7 @@ import WaylandServerDispatch
         }
     }
 
-    // MARK: request application (called from the shared surface vtable)
+    // MARK: Request application
 
     func attach(
         buffer: WaylandResourceReference<WlBufferServer>?,
@@ -585,6 +582,16 @@ import WaylandServerDispatch
         let commitID = nextCommitID
         nextCommitID &+= 1
         if nextCommitID == 0 { nextCommitID = 1 }
+        var charges: [WaylandCharge] = []
+        if let resource = protocolResource {
+            let bytes =
+                (pending.surfaceDamage.capacity + pending.bufferDamage.capacity)
+                * MemoryLayout<WlRect>.stride
+            guard let commit = resource.reserve(.commits),
+                let payload = resource.reserve(.payloadBytes, bytes)
+            else { return commitID }
+            charges = [commit, payload]
+        }
         let attachedBufferIsNonNull =
             pending.bufferAttached
             && pending.buffer?.isLive == true
@@ -631,7 +638,7 @@ import WaylandServerDispatch
         let use = pending.buffer.flatMap {
             compositor?.bufferUses.begin($0, callbacks: pending.releaseCallbacks)
         }
-        let latch = pending.capture(
+        var latch = pending.capture(
             bufferUse: use,
             commitID: commitID,
             isInitial: isInitial,
@@ -644,6 +651,7 @@ import WaylandServerDispatch
             descendants: descendants
         )
 
+        latch.charges = charges
         guard observerStateValid else {
             shmHistory = nil
             discardUnapplied(latch)
@@ -1070,7 +1078,7 @@ import WaylandServerDispatch
     isolated deinit {
         retireSurfaceContent()
         // Outstanding frame callbacks never presented: destroy their resources so
-        // they don't dangle. (Their wl_resources belong to the client and would
+        // they don't dangle. (Their resources belong to the client and would
         // otherwise be cleaned up only at client teardown.)
         presentation.destroyAll()
         for cb in pending.frameCallbacks {
@@ -1091,7 +1099,7 @@ import WaylandServerDispatch
     /// reads the `RouterHost` `unowned`. Run from `deinit`, that read happens
     /// during whatever teardown released this surface, by which point the host
     /// may already be deinitialized -- and a `deinit` cannot know. Destruction
-    /// of the `wl_resource` is when a surface actually goes away, and the whole
+    /// of the protocol resource is when a surface actually goes away, and the whole
     /// graph is still standing then, so the announcement belongs here and
     /// `deinit` is left to release what this surface owns.
     ///

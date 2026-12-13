@@ -37,9 +37,9 @@ draw:
   image or the client buffer it still scans out.
 
 A client DMA-BUF is drawn into directly, complete at the submission's serial.
-Shared memory, the control socket's memfd, is read back from the GPU into a
-worker that writes it off the main actor. A `wl_shm` buffer takes its rows on
-the main actor, under libwayland's single-threaded access guard. The
+Workers write GPU readback rows into the control socket's memfd or the
+client's `wl_shm` buffer. A capture retains the destination and the readback
+through the final write. The
 Wayland runtime's `FrameCopyScheduler` pairs each copy with the submission of
 the frame that took it, at the end of the render pass, and delivers it with
 that submission's presentation: `wlr-screencopy`'s `ready` carries the

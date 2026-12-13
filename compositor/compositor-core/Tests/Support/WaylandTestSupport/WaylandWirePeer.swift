@@ -178,9 +178,17 @@ package final class WaylandTestClient: WaylandSocketPeer {
 
     /// Dispatch the server's event loop until `done` holds or `maxIters` is hit.
     package func pump(_ maxIters: Int = 32, until done: () -> Bool = { false }) {
+        let deadline = ContinuousClock.now + .seconds(3)
         for _ in 0..<maxIters {
             display.dispatch()
-            if done() { break }
+            if done() { return }
+            if maxIters == 32 {
+                while display.hasPendingStorage && ContinuousClock.now < deadline {
+                    usleep(100)
+                    display.dispatch()
+                    if done() { return }
+                }
+            }
         }
     }
 

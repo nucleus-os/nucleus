@@ -1,10 +1,4 @@
-// A conformance loopback: a real libwayland SERVER and a real libwayland CLIENT talking over a
-// socketpair, in one process, driven by the ergonomic layers and the GENERATED dispatch on both
-// sides. The server advertises a wl_output global and, on bind, sends its geometry/mode/scale/name
-// through libwayland's own event senders; the client binds it via WaylandRegistry and receives those
-// events through the generated WlOutputClient listener. This is the only test that exercises the
-// client-side trampolines + arg marshalling on the wire — the mirror of the compositor's server-side
-// wire fixtures.
+// Exercise the generated Swift server against the distribution Wayland client over a socketpair.
 
 import Glibc
 import Testing
@@ -14,6 +8,7 @@ import WaylandClientDispatch
 import WaylandProtocolTypes
 @testable import WaylandServer
 import WaylandServerDispatch
+import WaylandTestSupport
 
 // SOCK_NONBLOCK: reads never block, so the pump can advance both peers without deadlocking.
 private let sockNonblock: Int32 = 0o4000
@@ -242,13 +237,7 @@ private final class CompositorRequestOwner: WlCompositorRequests {
         _ request: WaylandRequest<WlCompositorServer>,
         id: WlNewId<WlSurfaceServer>
     ) {
-        guard
-            id._create(
-                owner: { _ in RawTestResourceOwner() }, handler: { _ in nil }, installed: { _ in })
-                != nil
-        else {
-            return
-        }
+        guard id.create(owner: { _ in TestSurfaceOwner() }) != nil else { return }
         tracker.createdSurfaceCount += 1
     }
 
@@ -432,7 +421,7 @@ private func drainWaylandMessages(
     func managedClientObservesPeerDisconnectBeforeExplicitTeardown()
         throws
     {
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+        let server = try #require(WaylandDisplay(), "create Swift display")
         var sockets: [Int32] = [0, 0]
         try #require(
             unsafe socketpair(
@@ -456,7 +445,7 @@ private func drainWaylandMessages(
     func globalFilterRestrictsAStandardGlobalToTheManagedClient()
         throws
     {
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+        let server = try #require(WaylandDisplay(), "create Swift display")
         let output = try #require(
             WaylandGlobalRegistration(
                 display: server,
@@ -556,7 +545,7 @@ private func drainWaylandMessages(
 
     @Test func outputEventsRoundTripThroughGeneratedDispatch() throws {
         // ── Server: a display + one wl_output global. ──
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+        let server = try #require(WaylandDisplay(), "create Swift display")
         let implementation = OutputGlobalImplementation()
         let specification = WlOutputServer.global(
             implementation: implementation,
@@ -586,7 +575,7 @@ private func drainWaylandMessages(
         let createdGlobal = WaylandGlobalRegistration(
             display: server,
             specification: specification)
-        let global = try #require(createdGlobal, "wl_global_create")
+        let global = try #require(createdGlobal, "register global")
         _ = global  // retained for the test's duration
 
         // ── Wire the two peers together with a socketpair. ──
@@ -648,7 +637,7 @@ private func drainWaylandMessages(
     func generatedGlobalRegistrationSupportsSharedImplementationsAndClients()
         throws
     {
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+        let server = try #require(WaylandDisplay(), "create Swift display")
         let tracker = GlobalBindingTracker()
         let specification = WlOutputServer.global(
             implementation: tracker,
@@ -663,11 +652,11 @@ private func drainWaylandMessages(
         let first = try #require(
             WaylandGlobalRegistration(
                 display: server, specification: specification),
-            "first wl_global_create")
+            "first register global")
         let second = try #require(
             WaylandGlobalRegistration(
                 display: server, specification: specification),
-            "second wl_global_create")
+            "second register global")
 
         var connections: [WaylandConnection] = []
         var registries: [WaylandRegistry] = []
@@ -684,7 +673,7 @@ private func drainWaylandMessages(
                 fd: WaylandOwnedFileDescriptor(sockets[0]))
             try #require(
                 serverClient != nil,
-                "wl_client_create")
+                "adopt client")
             let connection = try #require(
                 WaylandConnection(fd: sockets[1]),
                 "connect_to_fd")
@@ -735,7 +724,7 @@ private func drainWaylandMessages(
 
     @Test
     func eventNewIDTransfersEscapableOwnedProxy() throws {
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+        let server = try #require(WaylandDisplay(), "create Swift display")
         let implementation = OutputGlobalImplementation()
         let specification =
             ZwlrForeignToplevelManagerV1Server.global(
@@ -751,7 +740,7 @@ private func drainWaylandMessages(
             WaylandGlobalRegistration(
                 display: server,
                 specification: specification),
-            "wl_global_create")
+            "register global")
         _ = global
 
         var sockets: [Int32] = [0, 0]
@@ -763,7 +752,7 @@ private func drainWaylandMessages(
                 &sockets) == 0)
         try #require(
             server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
-            "wl_client_create")
+            "adopt client")
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
             "connect_to_fd")
@@ -797,7 +786,7 @@ private func drainWaylandMessages(
     func generatedClientRequestCreatesTypedProxyAndGatesVersion()
         throws
     {
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+        let server = try #require(WaylandDisplay(), "create Swift display")
         let tracker = GeneratedClientRequestTracker()
         let specification = WlCompositorServer.global(
             implementation: tracker,
@@ -809,7 +798,7 @@ private func drainWaylandMessages(
             WaylandGlobalRegistration(
                 display: server,
                 specification: specification),
-            "wl_global_create")
+            "register global")
         _ = global
 
         var sockets: [Int32] = [0, 0]
@@ -821,7 +810,7 @@ private func drainWaylandMessages(
                 &sockets) == 0)
         try #require(
             server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
-            "wl_client_create")
+            "adopt client")
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
             "connect_to_fd")
@@ -867,7 +856,7 @@ private func drainWaylandMessages(
     func selectedProtocolFamiliesMarshalGeneratedClientRequests()
         throws
     {
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+        let server = try #require(WaylandDisplay(), "create Swift display")
         let owner = ClientFamilyGlobalOwner()
         let compositorTracker = GeneratedClientRequestTracker()
         let compositorOwner = CompositorRequestOwner(
@@ -951,13 +940,7 @@ private func drainWaylandMessages(
                         advertisedVersion: 1,
                         owner: { owner, _ in owner }))),
         ]
-        // These server-side globals are what the client binds, and nothing else
-        // holds them: `wl_global_create` keeps a raw pointer, not a reference.
-        // `_ = globals` discards the array immediately rather than extending its
-        // lifetime, so an optimized build was free to destroy every global
-        // before the client's first round trip -- leaving the registry with
-        // everything wanted and nothing bound. Debug releases late enough to
-        // hide it.
+        // Retain each registration until the client's last round trip.
         defer { withExtendedLifetime(globals) {} }
 
         var sockets: [Int32] = [0, 0]
@@ -972,7 +955,7 @@ private func drainWaylandMessages(
         defer { _ = close(observer) }
         try #require(
             server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
-            "wl_client_create")
+            "adopt client")
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
             "connect_to_fd")
@@ -1137,19 +1120,28 @@ private func drainWaylandMessages(
         #expect(try contains(presentation, opcode: 1))
     }
 
-    /// wl_compositor's destructor request arrived in version 7, which only a
-    /// newer libwayland than the distribution's offers; the
-    /// libwayland-current lane runs this against one.
-    @Test
-    func generatedDestructorRequestInvalidatesProxyExactlyOnce()
-        throws
-    {
-        guard WlCompositorServer.maximumVersion >= 7 else {
-            try Test.cancel(
-                "the loaded libwayland offers wl_compositor version \(WlCompositorServer.maximumVersion), below the destructor's 7"
-            )
-        }
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+    @Test func baselineLibraryNegotiation() throws {
+        try checkNegotiation(expected: 6, fixes: 1)
+    }
+
+    @Test func surfaceReleaseLibraryNegotiation() throws {
+        try checkNegotiation(expected: 7, fixes: 1)
+    }
+
+    @Test func currentLibraryNegotiation() throws {
+        try checkNegotiation(expected: 7, fixes: 2)
+    }
+
+    @Test func distributionLibraryNegotiation() throws {
+        try checkNegotiation(
+            expected: WlCompositorClient.maximumVersion, fixes: WlFixesClient.maximumVersion)
+    }
+
+    private func checkNegotiation(expected: UInt32, fixes: UInt32) throws {
+        try #require(WlFixesClient.maximumVersion == fixes)
+        try #require(WlCompositorClient.maximumVersion == expected)
+        try #require(WlSurfaceClient.maximumVersion == expected)
+        let server = try #require(WaylandDisplay(), "create Swift display")
         let tracker = GeneratedClientRequestTracker()
         let specification = WlCompositorServer.global(
             implementation: tracker,
@@ -1161,7 +1153,7 @@ private func drainWaylandMessages(
             WaylandGlobalRegistration(
                 display: server,
                 specification: specification),
-            "wl_global_create")
+            "register global")
         _ = global
 
         var sockets: [Int32] = [0, 0]
@@ -1173,7 +1165,7 @@ private func drainWaylandMessages(
                 &sockets) == 0)
         try #require(
             server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0])) != nil,
-            "wl_client_create")
+            "adopt client")
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
             "connect_to_fd")
@@ -1182,7 +1174,7 @@ private func drainWaylandMessages(
             maximumVersion: 7,
             onBind: { compositor = $0.proxy })
         let registry = try #require(
-            WaylandRegistry(client, wanting: [desired]),
+            WaylandRegistry(client, wanting: [desired, DesiredGlobal<WlFixesClient>()]),
             "get_registry")
         _ = registry
 
@@ -1192,25 +1184,80 @@ private func drainWaylandMessages(
             server.flushClients()
         }
         let liveCompositor = try #require(compositor)
+        try #require(liveCompositor.version == expected)
+        try #require(registry.singleton(WlFixesClient.self)?.version == fixes)
+        let surface = try liveCompositor.createSurface()
+        try #require(surface.version == expected)
+        for _ in 0..<50 where tracker.createdSurfaceCount == 0 {
+            pumpClient(client)
+            server.dispatch()
+        }
+        try #require(tracker.createdSurfaceCount == 1)
+
+        // A second peer on this display can exercise v7 even when the
+        // distribution library limits the first connection to v6.
+        let peer = try #require(WaylandTestClient(display: server))
+        defer { peer.destroy() }
+        var list = WireBuilder()
+        list.message(object: 1, opcode: 1) { $0.newId(2) }
+        try #require(peer.send(list))
+        peer.pump()
+        let entries = try peer.receiveEvents().messages.compactMap { $0.registryGlobal() }
+        let entry = try #require(entries.first { $0.interface == "wl_compositor" })
+        try #require(entry.version == 7)
+        var batch = WireBuilder()
+        batch.message(object: 2, opcode: 0) {
+            $0.uint(entry.name)
+            $0.string(entry.interface)
+            $0.uint(7)
+            $0.newId(3)
+        }
+        batch.message(object: 3, opcode: 0) { $0.newId(4) }
+        batch.message(object: 3, opcode: 2) { _ in }
+        batch.message(object: 4, opcode: 11) { $0.newId(5) }
+        try #require(peer.send(batch))
+        peer.pump()
+        let events = try peer.receiveEvents().messages
+        try #require(events.map(\.objectId) == [1, 5, 1])
+        #expect(events[0].opcode == 1 && events[0].body == [3, 0, 0, 0])
+        #expect(events[1].opcode == 0 && events[1].body == [0, 0, 0, 0])
+        #expect(events[2].opcode == 1 && events[2].body == [5, 0, 0, 0])
+        #expect(tracker.compositorReleaseCount == 1)
+        if expected < 7 {
+            let unsupported = WaylandProxyError.unsupportedVersion(required: 7, actual: expected)
+            #expect(throws: unsupported) { try liveCompositor.release() }
+            #expect(throws: unsupported) { try surface.getRelease() }
+            try #require(liveCompositor.isLive)
+            _ = try liveCompositor.createSurface()
+            for _ in 0..<50 where tracker.createdSurfaceCount < 3 {
+                pumpClient(client)
+                server.dispatch()
+            }
+            #expect(tracker.createdSurfaceCount == 3)
+            #expect(tracker.compositorReleaseCount == 1)
+            return
+        }
+        let perCommit = try surface.getRelease()
         try liveCompositor.release()
         #expect(liveCompositor.isLive == false)
         #expect(throws: WaylandProxyError.destroyed) {
             try liveCompositor.release()
         }
 
-        for _ in 0..<50 where tracker.compositorReleaseCount == 0 {
+        for _ in 0..<50 where tracker.compositorReleaseCount == 1 {
             pumpClient(client)
             server.dispatch()
             server.flushClients()
         }
-        #expect(tracker.compositorReleaseCount == 1)
+        #expect(tracker.compositorReleaseCount == 2)
+        try perCommit.destroyLocally()
     }
 
     @Test
-    func scopedShmAccessValidatesMetadataAndBalancesThrowingAccess()
+    func shmMetadataAndOrderedReadWriteAccess()
         throws
     {
-        let server = try #require(WaylandDisplay(), "wl_display_create")
+        let server = try #require(WaylandDisplay(), "create Swift display")
         var sockets: [Int32] = [0, 0]
         try #require(
             unsafe socketpair(
@@ -1222,7 +1269,7 @@ private func drainWaylandMessages(
             server.adoptClient(fd: WaylandOwnedFileDescriptor(sockets[0]))
         try #require(
             createdServerClient != nil,
-            "wl_client_create")
+            "adopt client")
         let serverClient = createdServerClient!
         let client = try #require(
             WaylandConnection(fd: sockets[1]),
@@ -1284,31 +1331,32 @@ private func drainWaylandMessages(
         let xrgbReference = try #require(
             server.reference(on: serverClient, id: xrgbID, interface: WlBufferServer.self))
 
+        let source = try #require(argbReference.handle.owner(as: WaylandShmBuffer.self))
+        let destination = try #require(xrgbReference.handle.owner(as: WaylandShmBuffer.self))
         #expect(
-            argbReference.shmMetadata
+            source.metadata
                 == WaylandShmMetadata(
-                    format: WlShmFormat.argb8888.rawValue,
-                    width: 2,
-                    height: 2,
-                    stride: 8,
+                    format: WlShmFormat.argb8888.rawValue, width: 2, height: 2, stride: 8,
                     byteCount: 16))
+        #expect(destination.metadata.format == WlShmFormat.xrgb8888.rawValue)
+        let readRequest = source.read(retire: {}, completed: {})
+        let read = try #require(readRequest)
+        let output = [UInt8](repeating: 0xA5, count: 16)
+        var written = false
+        let cancel = destination.write(
+            width: 2, height: 2, sourceStride: 8,
+            rows: { $0(output.span) }, finished: { written = $0 })
+        try #require(cancel != nil)
+        let verifyRequest = destination.read(retire: {}, completed: {})
+        let verify = try #require(verifyRequest)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while server.hasPendingStorage && ContinuousClock.now < deadline {
+            server.dispatch()
+            usleep(100)
+        }
         #expect(
-            xrgbReference.shmMetadata?.format
-                == WlShmFormat.xrgb8888.rawValue)
-
-        var copied: [UInt8] = []
-        try argbReference.withShmBytes { _, bytes in
-            copied = bytes.copiedBytes()
-        }
-        #expect(copied == Array(initial[0..<16]))
-
-        try xrgbReference.withMutableShmBytes { _, bytes in
-            bytes[0] = 0xA5
-        }
-        var firstWrittenByte: UInt8?
-        try xrgbReference.withShmBytes { _, bytes in
-            firstWrittenByte = bytes[0]
-        }
-        #expect(firstWrittenByte == 0xA5)
+            read.withPixels { bytes in bytes.indices.map { bytes[$0] } } == Array(initial[0..<16]))
+        #expect(written)
+        #expect(verify.withPixels { bytes in bytes.indices.map { bytes[$0] } } == output)
     }
 }

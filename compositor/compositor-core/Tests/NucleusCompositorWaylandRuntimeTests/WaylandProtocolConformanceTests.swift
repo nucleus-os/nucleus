@@ -185,12 +185,11 @@ struct WaylandProtocolConformanceTests {
         let actual = Dictionary(
             uniqueKeysWithValues: client.globals().map { ($0.interface, $0.version) })
         let expected: [String: UInt32] = [
-            // The router advertises version 7, which a registration caps at
-            // the version the system's libwayland implements.
-            "wl_compositor": UInt32(min(7, WlCompositorServer.maximumVersion)),
+            "wl_compositor": 7,
+            "wl_fixes": 2,
             "wl_data_device_manager": 3,
             "wl_seat": 9,
-            "wl_shm": 2,
+            "wl_shm": 3,
             "wl_subcompositor": 1,
             "xdg_activation_v1": 1,
             "xdg_wm_base": 3,
@@ -1501,6 +1500,7 @@ struct WaylandProtocolConformanceTests {
         client.pump()
         #expect(stub.cancelledRequestIDs == [88])
         #expect(stub.pendingCompletion == nil)
+        #expect(client.drainEvents().map(\.objectId) == [1])
         stub.repeatLastCompletion()
         client.pump()
         #expect(client.drainEvents().isEmpty)
@@ -2114,7 +2114,7 @@ struct WaylandProtocolConformanceTests {
         #expect(cleared.inputRegion == nil)
     }
 
-    @Test func sharedPoolBuffersOutlivePoolAndReleaseOnReplacement() throws {
+    @Test func sharedPoolBuffersOutlivePoolAndReleaseAfterSnapshot() throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
@@ -2160,7 +2160,7 @@ struct WaylandProtocolConformanceTests {
             let events = client.drainEvents()
             #expect(WireError.first(events) == nil)
             let releases = events.filter { [6, 7].contains($0.objectId) && $0.opcode == 0 }
-            let expected: [UInt32] = id == 6 ? [] : [id == 7 ? 6 : 7]
+            let expected: [UInt32] = id == 0 ? [] : [id]
             #expect(releases.map(\.objectId) == expected)
         }
     }
@@ -2252,7 +2252,8 @@ struct WaylandProtocolConformanceTests {
         #expect(!second.bufferAttached)
         #expect(second.bufferPixelSize == first.bufferPixelSize)
         #expect(second.bufferGeneration == first.bufferGeneration)
-        #expect(second.buffer === first.buffer)
+        let original = try #require(first.buffer)
+        #expect(second.buffer?.handle.identifiesSameObject(as: original.handle) == true)
         #expect(
             second.surfaceDamage == [
                 WlRect(x: 0, y: 0, width: 1, height: 1)
@@ -2521,7 +2522,7 @@ struct WaylandProtocolConformanceTests {
         compositor.register(in: router)
         let client = try #require(WaylandTestClient(display: router.display))
         let globals = client.globals()
-        let v7 = globals.contains { $0.interface == "wl_compositor" && $0.version >= 7 }
+        try #require(globals.contains { $0.interface == "wl_compositor" && $0.version == 7 })
         var setup = WireBuilder()
         try bind(&setup, "wl_shm", 3, globals)
         try bind(&setup, "wl_compositor", 4, globals)
@@ -2532,15 +2533,13 @@ struct WaylandProtocolConformanceTests {
             &setup, shmId: 3, poolId: 7, bufId: 8,
             width: 4, height: 4, stride: 16, format: 0)
         for id: UInt32 in [5, 6] {
-            if v7 {
-                setup.message(object: id, opcode: 11) { $0.newId(id == 5 ? 9 : 11) }
-            }
+            setup.message(object: id, opcode: 11) { $0.newId(id == 5 ? 9 : 11) }
             setup.message(object: id, opcode: 1) {
                 $0.object(8)
                 $0.int(0)
                 $0.int(0)
             }
-            if v7 && id == 5 {
+            if id == 5 {
                 setup.message(object: id, opcode: 11) { $0.newId(10) }
             }
             setup.message(object: id, opcode: 6) { _ in }
@@ -2553,13 +2552,12 @@ struct WaylandProtocolConformanceTests {
         first.releaseCurrentBufferImmediately()
         first.releaseCurrentBufferImmediately()
         router.flushClients()
-        let early = client.drainEvents().filter { $0.objectId >= 8 && $0.opcode == 0 }
-        #expect(early.map { $0.objectId } == (v7 ? [9, 10] : []))
-        for event in early { #expect(event.u32(0) == 0) }
+        let releases = client.drainEvents().filter { $0.objectId >= 8 && $0.opcode == 0 }
+        #expect(releases.map { $0.objectId } == [9, 10, 8, 11])
+        for event in releases where event.objectId != 8 { #expect(event.u32(0) == 0) }
         second.releaseCurrentBufferImmediately()
         router.flushClients()
-        let final = client.drainEvents().filter { $0.objectId >= 8 && $0.opcode == 0 }
-        #expect(final.map { $0.objectId } == (v7 ? [8, 11] : [8]))
+        #expect(client.drainEvents().isEmpty)
     }
 
     @Test func immediatelyReusableBufferIsReleasedExactlyOnce() throws {
@@ -2607,7 +2605,7 @@ struct WaylandProtocolConformanceTests {
         attachA.message(object: surfaceID, opcode: 6) { _ in }
         #expect(client.send(attachA))
         client.pump()
-        _ = client.drainEvents()
+        let snapshots = client.drainEvents()
 
         let surface = try #require(
             surface(
@@ -2615,7 +2613,7 @@ struct WaylandProtocolConformanceTests {
         surface.releaseCurrentBufferImmediately()
         surface.releaseCurrentBufferImmediately()
         router.flushClients()
-        let failedEvents = client.drainEvents()
+        let failedEvents = snapshots + client.drainEvents()
         #expect(failedEvents.filter { $0.objectId == bufferA && $0.opcode == 0 }.count == 1)
 
         var attachB = WireBuilder()
