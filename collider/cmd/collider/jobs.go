@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -57,7 +56,7 @@ func jobsCommand() *cobra.Command {
 				}
 				results := make(chan observation, 1)
 				go func() {
-					coverage, err := cirun.CheckCoverage(ctx, http.DefaultClient, options.Workspace)
+					coverage, err := cirun.CheckCoverage(ctx, cirun.CoverageClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), options.Workspace)
 					results <- observation{coverage, err}
 				}()
 				defer func() {

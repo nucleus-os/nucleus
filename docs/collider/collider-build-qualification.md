@@ -237,8 +237,15 @@ zero tasks. The change of checkout path relative to the original
 measurement changed only 71 location archives. The cold critical path
 was 158.9 s (157.7–160.1), summed execution 599.4 s, compile actions
 573.8 s and warm critical path 1.5 s (1.4–1.5). These runs are below
-the Phase 1 cold range. The difference from the first two pairs warrants
-a same-path comparison.
+the Phase 1 cold range.
+
+A paired control and priority run in the same checkout, each with new
+result storage and the same two seeded fixtures, matched all 232 keys
+and 565 output digests. Critical path was 159.2s then 158.0s, summed
+execution 604.7s then 603.7s, compilation 579.2s then 576.0s and slot
+wait 15.7s then 20.5s. The warm runs executed nothing and took 1.5s
+then 1.6s. This pair establishes output equivalence. It cannot resolve
+a throughput improvement or a reduction in slot wait.
 
 On the current server, run
 `collider test WaylandServerTests.linux-x86_64 --filter alternatingSnapshotsMatchEveryByteOfAFullImage`
@@ -276,6 +283,28 @@ Sixteen tasks were blocked. The separate AddressSanitizer failure read
 a Wayland peer's reply before it arrived. Both jobs passed on retry.
 Recheck aggregate request pressure on the next broad rebuild and compare
 the slot wait with the generator's execution interval.
+
+The [direct import rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49177913945)
+reproduced the burst before pacing. Join all ten traces. Wall time was
+24m12s and the critical path was 23m53s. The jobs executed 1,206 tasks
+and reused 341. Publication counted 10,057 throttle retries, 1,319
+restarts and three other transient retries. The Linux tests job exhausted
+the upload of `NucleusGPUPerformance` locations after 167s, 22 throttles
+and 11 restarts. The runtime job awaited that same key. Ten downstream
+tasks were blocked across the two jobs. The other eight producers passed.
+The 1,045 polls in 262 waits are separate from the publication retries.
+Compare equal scopes under [publisher pacing](ci-architecture.md#check-selection-trial)
+before attributing a change in elapsed time or failure rate to scheduling.
+
+### Android chain
+
+In that rebuild the Android host spent 0.18s preparing the SDK, 9.22s
+resolving the package, 833.38s in Swift Build and 1.48s summed over
+compiler import checks. Host publication took 10.57s including signing.
+The project consumed the host in the same job. Gradle verification took
+93.68s and project publication 8.85s. The host and project each ran
+once. Preserve the package build log to separate Swift, native and JNI
+work inside Swift Build. The enclosing action cannot attribute that cost.
 
 ## Hosted job selection
 

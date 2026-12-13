@@ -88,6 +88,9 @@ jobs:
   plan:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       keys: ${{ steps.plan.outputs.keys }}
@@ -110,14 +113,17 @@ jobs:
           key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
           restore-keys: |
             go-${{ runner.os }}-${{ runner.arch }}-
-      - name: Plan the run's jobs
-        id: plan
+      - name: Check out planning inputs
         run: |
           # Keys read Tracy's public headers and the Android host's local
           # swift-java packages.
           git submodule update --init -- swift-tracy/third-party/tracy \
             third-party/swift-java third-party/swift-java-jni-core
-          tools/collider ci jobs --github-output
+      - name: Plan the run's jobs
+        id: plan
+        env:
+          COLLIDER_COVERAGE_TOKEN: ${{ github.token }}
+        run: tools/collider ci jobs --github-output
 
   # Every job of the run starts at once: each executes the tasks it names and
   # awaits every other task's product. Protected main publishes each product
