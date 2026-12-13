@@ -1,4 +1,4 @@
-# Vendored Khronos headers
+# Vendored Khronos headers for the Vulkan binding
 swift-vulkan/Sources/VulkanC/vulkan/** linguist-vendored
 
 # Generated bindings and test vectors owned by Collider
