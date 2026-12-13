@@ -8,6 +8,38 @@ output queues. Generated Swift handlers and the compositor graph run on
 the main actor. Applications use libwayland-client and native proxies.
 The socket is their only connection to the server.
 
+A client can lose its connection. It cannot make malformed bytes trap
+Swift, make the compositor touch a faulting client mapping, hold the main
+actor waiting for I/O, or consume another client's share of server work
+and storage. Every accepted request has one ordered outcome. Every
+acquired descriptor, resource and buffer use has one owner and a finite
+lifetime. The server exports no C ABI, and there is one server.
+
+## Modules
+
+- **WaylandWire** owns host-endian framing, checked argument decoding and
+  event encoding. It is pure Swift with no actor, system call or unsafe
+  operation. Object tables and dispatch policy stay outside it.
+- **WaylandServer** owns the display, connections, scheduling, typed
+  resource state, global visibility, core services and SHM backing. Linux
+  calls and their unsafe memory access stay in audited adapters. A small C
+  target supplies only system macros Swift cannot reach, such as
+  ancillary-data traversal.
+- **WaylandServerDispatch** binds a conforming owner and typed handler at
+  creation. Opcode switches, argument schemas and event writers come from
+  the same XML. Protocol behavior stays in handlers. Generated core
+  handlers register through the same typed interface as compositor globals.
+- **NucleusCompositorWaylandRuntime** owns desktop policy, including output
+  retirement, security contexts and the timing of surface updates. The
+  host reactor watches one pollable server descriptor. Only owned data and
+  completion identities cross to I/O workers.
+
+An XML update supplies message layouts. Advertising a new version still
+requires implemented and tested semantics. Record an intentional
+difference from libwayland beside its executable case: EOF after an
+incomplete request closes the connection here, where libwayland 1.26
+leaves it open.
+
 ## Wire codec
 
 `WaylandWire` is a pure Swift module shared by both wire directions. It
@@ -32,6 +64,11 @@ decoder checks the reply. Distinct memfd contents verify descriptor order.
 The AddressSanitizer lane also exercises arbitrary fragments and mutations.
 
 ## SHM snapshot ownership
+
+Admit only ARGB8888 and XRGB8888 on validated tmpfs backing: memfds,
+regular tmpfs files and POSIX SHM. Qualify another format or backing
+against the blocking, truncation and error tests first. Four storage
+threads serve at most one operation a connection at a time.
 
 The server reads checked rows into a fixed-size
 [destination](../../../swift-wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
@@ -190,6 +227,63 @@ its binding for racing requests until acknowledgement, registry destruction
 or disconnect. A registry holds at most 256 disjoint retired ranges.
 Individual advertisements also count against client and display budgets.
 
+Named and automatic sockets use exclusive locks, private runtime
+directories and inode-checked cleanup. A security listener watches hangup
+independently of listen readiness. A positive send retires its attached
+rights once, including a partial write. A first failure freezes dispatch,
+permits one ordered terminal error and bounds the final flush. Live global
+changes and later events share one FIFO per connection.
+
+## Limits and scheduling
+
+A client must satisfy both columns. Charge allocated capacity, including
+retired resources, until the last consumer releases it. A request that
+would exceed a limit ends only its own connection, with `no_memory`. A
+peer that fills its output queue is closed, as is a connection past the
+display's count when it is accepted.
+
+| Account | One connection | Display |
+| --- | ---: | ---: |
+| Connections | — | 256 |
+| Security listeners | 8 | 64 |
+| Buffered wire bytes per direction | 32 KiB | 4 MiB |
+| Reserved terminal error bytes | 256 | 65,536 |
+| Received and queued rights combined | 64 | 512 |
+| Object slots, including tombstones | 16,384 | 262,144 |
+| Registries | 64 | 1,024 |
+| Ordered fan-out and delayed event batches | 256 | 4,096 |
+| Retained registry and global pairs | 4,096 | 65,536 |
+| Pending callbacks | 2,048 | 32,768 |
+| Presentation feedback | 2,048 | 32,768 |
+| Configure records | 1,024 | 16,384 |
+| Region fragments | 16,384 | 262,144 |
+| Retained commits | 256 | 4,096 |
+| Selection transfers | 64 | 512 |
+| Shared protocol payload bytes | 16 MiB | 256 MiB |
+| Declared pool bytes | 16 GiB | 64 GiB |
+| Snapshot bytes, including pending transfers | 256 MiB | 1 GiB |
+| SHM operations from admission through completion delivery | 8 | 64 |
+
+The 24 KiB reply burst needs the 32 KiB queue. The snapshot budget holds
+two concurrent 7680 × 4320 images. A pool's declared size is the client's
+file, mostly holes for a client such as foot, and no memory of the
+display's: the display maps no client pool, and each pool holds one of
+its connection's rights. The [qualification record](wayland-server-qualification.md#observed-peaks)
+holds what real clients reached. Change a limit only on such evidence, and
+exercise both sides of it with a reduced budget.
+
+Descriptors held in pools, jobs, listeners and other protocol resources
+count against a process-wide budget that keeps 256 slots below the soft
+file limit for other work.
+
+A round has 2 ms. Each source takes at most one turn in it: 128 requests,
+16 KiB in each direction and 32 rights, yielding after 500 µs even with
+credit left. A round accepts at most 16 connections across all listeners.
+One unloaded turn admits the 65-request region workload, and a
+1,024-request burst spans at least eight. Teardown visits up to 32 slots
+of each of up to four retiring connections a round, and capacity stays
+charged until it finishes.
+
 ## Resource and Handler Ownership
 
 The connection reserves a slot before invoking a constructor. A
@@ -202,6 +296,15 @@ identity. Closing the table invalidates all identities immediately,
 even when retirement spans multiple rounds. A later object at the same
 wire number cannot revive the old reference. Semantic storage retained
 by a commit or GPU use can outlive the protocol resource.
+
+The object table reserves dense client IDs from 1 and server IDs from
+`0xff000000`. A rejected reservation leaves charged storage without
+advancing the client namespace. Retirement invalidates lookup before
+cleanup and queues `delete_id` only for a live connection's client IDs.
+Disconnect stops dispatch immediately. After the outermost callback
+returns, teardown visits client then server IDs in ascending order without
+sending. Each request snapshots its client's identity and its target's ID
+and version.
 
 The display consumes a sync callback ID and immediately queues
 `done` followed by `delete_id`. The slot obeys the same namespace and
@@ -235,4 +338,7 @@ collider build 'sanitize.address.wayland-wire.*' 'sanitize.address.wayland-resou
 The dispatch fixtures drive requests through socketpairs. Ownership tests
 cover failed construction, nested destruction, ID reuse, semantic storage
 lifetime and typed owner recovery. Generated output verification runs
-separately against the checksum-pinned scanner.
+separately against the checksum-pinned scanner. The independent
+[socket peer](../../../compositor/compositor-core/Tests/Support/WaylandTestSupport/WaylandWirePeer.swift)
+builds and parses bytes without production dispatch. [Wayland server qualification](wayland-server-qualification.md)
+holds the regression checks, the load cases and the client matrix.

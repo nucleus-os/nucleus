@@ -66,9 +66,10 @@ unavailable hardware evidence as outstanding.
 
 Run [module dependency Phase 1](module-dependency-plan.md) on the qualified
 Swift server and presentation path. Repeat the [Collider fixtures](../collider/collider-build-performance-plan.md#phase-2--establish-the-baseline-and-invalidation-fixtures)
-against this graph. Use the [server qualification](../desktop/wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan)
-record to separate the effects of the server cutover, presentation
-corrections and earlier build-tool changes on invalidation. Preserve this
+against this graph. The [server qualification](../desktop/wayland/wayland-server-qualification.md#open-evidence)
+left the cutover's build reuse unmeasured. Separate the effects of the
+server cutover, presentation corrections and earlier build-tool changes on
+invalidation here. Preserve this
 baseline for comparison with the optimized graph at the end of Phase 2.
 
 Record the products each host actually builds, their active dependencies

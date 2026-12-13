@@ -244,6 +244,9 @@ global menu, exposing the per-window appmenu D-Bus address to shell clients (a n
   another of the lock's takes it. A lock surface whose output leaves shows no longer and
   stays its client's object to destroy. Unlocking removes every one of them, whenever their
   client destroys them.
+- **A shell role is refused only over a buffer.** A surface takes an xdg_surface or a lock
+  surface until a buffer is attached or committed on it. A commit that carried none leaves
+  it constructible: SDL makes one before it asks for its window.
 - **A new window is told where it fits.** Before a toplevel first sizes itself it learns
   its bounds: its output's work area less the frame the compositor draws around it. A
   client that honors them opens wholly on its output. One that opens larger all the same

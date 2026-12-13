@@ -1146,7 +1146,7 @@ attributing the change to an upload path.
 
 ### Virtual KMS replay after SHM overlap
 
-The [overlap work](../desktop/wayland/swift-native-wayland-server-plan.md#shm-performance-before-cutover)
+The [overlap work](../desktop/wayland/swift-wayland-architecture.md#shm-snapshot-ownership)
 changed the Swift candidate and shared readback handling. Both replays
 used the production libwayland server. The second build checked the
 length of the borrowed rows through Swift's span for Android portability.

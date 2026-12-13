@@ -1,9 +1,9 @@
 # Collider build performance and reuse
 
-Status: active. Phases 1–4 are complete on the frozen
-[Wayland Phase 5 inputs](../desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use);
-the [build qualification](collider-build-qualification.md#open) lists
-what they left open. Wayland Phase 6 switched to the Swift server.
+Status: active. Phases 1–4 are complete on the frozen Wayland server
+inputs; the [build qualification](collider-build-qualification.md#open) lists
+what they left open. The compositor has since switched to the
+[Swift server](../desktop/wayland/swift-wayland-architecture.md).
 Complete Collider Phases 5–7
 after [module enforcement](../architecture/module-dependency-plan.md) in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
@@ -237,8 +237,9 @@ of three cold builds, and the macOS test lanes pass with the split link.
 The original and revised builds of the Wayland benchmark product have
 byte-identical code and data in the executable and its 66 libraries, as
 the [qualification](collider-build-qualification.md#equivalence-of-the-split-build)
-records. The [Wayland handoff](../desktop/wayland/swift-native-wayland-server-plan.md#handoff)
-replayed the workloads on the revised build. The [server measurements](../graphics/render-benchmarking.md#wayland-protocol-measurements)
+records. The [storage](../graphics/render-benchmarking.md#post-collider-replay)
+and [virtual KMS](../graphics/render-benchmarking.md#virtual-kms-replay-after-collider)
+replays ran the workloads on the revised build. The [server measurements](../graphics/render-benchmarking.md#wayland-protocol-measurements)
 remain available separately. Build equivalence rests on the artifact
 comparison and correctness checks.
 

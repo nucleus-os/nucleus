@@ -57,6 +57,7 @@ pending work.
 - [Accessibility](frameworks/ui/accessibility-architecture.md)
 - [NucleusStorage volume](distribution/nucleus-storage-volume.md)
 - [Swift Wayland architecture](desktop/wayland/swift-wayland-architecture.md)
+- [Wayland server qualification](desktop/wayland/wayland-server-qualification.md)
 
 ## Active execution plans
 
@@ -76,13 +77,13 @@ verification below.
 ### Compositor responsiveness and display correctness
 
 1. [Collider build performance](collider/collider-build-performance-plan.md)
-   Phases 1–4 are complete on the frozen
-   [Swift-native Wayland Phase 5](desktop/wayland/swift-native-wayland-server-plan.md#phase-5--make-shm-access-safe-through-the-last-buffer-use)
-   inputs; the [build qualification](collider/collider-build-qualification.md#open)
-   lists what they left open. [Phase 6](desktop/wayland/swift-native-wayland-server-plan.md#cutover-decision)
-   switched the compositor to the Swift server. Validate build reuse,
-   service under load and independent desktop clients in
-   [Phase 7](desktop/wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan).
+   Phases 1–4 are complete on the frozen Wayland server inputs; the
+   [build qualification](collider/collider-build-qualification.md#open)
+   lists what they left open. The compositor runs the
+   [Swift Wayland server](desktop/wayland/swift-wayland-architecture.md).
+   Its [qualification](desktop/wayland/wayland-server-qualification.md)
+   holds the regression checks, service under load and the client matrix,
+   with the evidence still open.
 2. Complete [compositor presentation correctness](desktop/compositor/compositor-presentation-correctness-plan.md)
    on the existing frame loop. Establish explicit per-output outcomes,
    writable buffers, last-reader release, independent damage and surface

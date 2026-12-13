@@ -71,7 +71,7 @@ dependent draws. Identify which cost grows with pixels, layers, changed
 properties or new paint.
 
 Carry forward the [full-image decision](native-render-qualification.md#host-import-and-full-image-decision)
-from Wayland Phase 6. Keep Graphite staging as the control. Recheck CPU
+from the Wayland server cutover. Keep Graphite staging as the control. Recheck CPU
 copies, memory traffic and presentation under turnover. Verify whether protected
 reuse survives real scheduler migration and whether the clock selects
 an earlier target. Host import needs

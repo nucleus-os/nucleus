@@ -9,7 +9,7 @@ Each accepted operation owns bounded storage and has one terminal outcome.
 A stalled operation cannot delay an unrelated client's input, presentation
 or cleanup. Keep the actor authoritative for protocol and desktop state.
 
-The [server](../wayland/swift-native-wayland-server-plan.md) owns transport fairness,
+The [server](../wayland/swift-wayland-architecture.md#limits-and-scheduling) owns transport fairness,
 retained protocol budgets and SHM. Reuse its admission, wakeup, descriptor
 and cancellation machinery. This plan covers the work a handler starts
 after a request has passed wire validation.

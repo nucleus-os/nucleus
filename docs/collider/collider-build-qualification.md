@@ -48,7 +48,7 @@ its run to read one description on both roles.
 ### On the real compiler
 
 The model rows repeat on real sources by editing one file of a framework
-and building the lanes above it. On the frozen Wayland Phase 5 sources,
+and building the lanes above it. On the frozen Wayland server sources,
 with `swift-wayland/Sources/WaylandWire/Encoder.swift` and the wire and
 loopback lanes beside the address wire lane, 47 tasks:
 
@@ -133,7 +133,7 @@ validation for changed headers. Changing cache roots also changed the
 recorded module paths. Changing checkout roots exposed a separate
 incremental LLVM hash even when the remaining sections agreed.
 
-On the frozen Wayland Phase 5 selection, two Linux builds at one checkout
+On the frozen Wayland server selection, two Linux builds at one checkout
 path used separate account caches and fresh compiler module caches. Each
 reused the same Skia and pinned libwayland products and executed 339
 tasks. All 341 keys and 711 output digests agreed, including all 146

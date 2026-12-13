@@ -1,6 +1,6 @@
 # Compositor presentation correctness
 
-Status: active. Start after [Swift Wayland server Phase 7](../wayland/swift-native-wayland-server-plan.md#phase-7--qualify-the-desktop-and-close-the-plan).
+Status: active. Its prerequisite, [Wayland server qualification](../wayland/wayland-server-qualification.md), is met.
 Finish on the current frame loop before [system architecture Phase 1](../../architecture/nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph).
 
 ## Invariant
