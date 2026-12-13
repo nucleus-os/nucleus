@@ -15,6 +15,7 @@ package struct RedrawReasons: OptionSet, Sendable, Equatable {
     package static let recovery = Self(rawValue: 1 << 7)
     /// Work due at a time, such as a layout transaction's timeout.
     package static let timer = Self(rawValue: 1 << 8)
+    package static let frameCallback = Self(rawValue: 1 << 9)
 }
 
 /// One output's frame clock: when its next frame presents, and when the
@@ -130,6 +131,10 @@ package struct PresentationClock: Sendable {
     /// The frame being composed: when it latched and what it aims at.
     package private(set) var composing: FrameTiming?
     private var composingDemand: RedrawReasons = []
+    package var composingClientUpdate: Bool {
+        composingDemand.contains(.surfaceDamage)
+            && composingDemand.subtracting([.surfaceDamage, .frameCallback]).isEmpty
+    }
     private var waitingGeneration: UInt64?
     private var consecutiveFailures = 0
     private var retryAfterNs: UInt64?

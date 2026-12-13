@@ -132,10 +132,12 @@ package final class Desktop<Backend: OutputBackend> {
     /// deadline armed among `outputIDs` (nil: every output). Nil when none
     /// is armed.
     package func nextTickNs(outputIDs: Set<UInt64>? = nil) -> UInt64? {
-        server.layout.displays.compactMap { display in
+        guard server.outputAvailability == .available else { return nil }
+        let repaint = server.layout.displays.compactMap { display -> UInt64? in
             guard outputIDs?.contains(display.id) ?? true else { return nil }
             return display.clock.nextTickNs
         }.min()
+        return [repaint, wayland.nextCallbackNs(outputs: outputIDs)].compactMap { $0 }.min()
     }
 
     /// Compose and submit a frame on every output in `outputIDs` (nil: every
@@ -154,6 +156,8 @@ package final class Desktop<Backend: OutputBackend> {
     ) -> [UInt64: OutputAttempt] {
         guard server.outputAvailability == .available else { return [:] }
         let nowNs = backend.time.nowNs
+        // A real submission in this turn takes its callbacks first.
+        defer { wayland.serviceCallbacks(nowNs: backend.time.nowNs, outputs: outputIDs) }
         var due: [Display] = []
         var presentations: [UInt64: UInt64] = [:]
         for display in server.layout.displays where outputIDs?.contains(display.id) ?? true {
@@ -177,7 +181,9 @@ package final class Desktop<Backend: OutputBackend> {
             display.clock.sceneLatched(nowNs: latchedNs)
         }
         composingLock = wayland.sessionLockGeneration
-        backend.setLockComposition(wayland.sessionLockComposition())
+        let lock = wayland.sessionLockComposition()
+        backend.setLockComposition(lock)
+        wayland.choosePacingOutputs(tree: store.snapshot(), lock: lock)
         prepare(backend)
         let attempts = backend.renderOutputs(presentations)
         composingLock = nil
@@ -196,6 +202,7 @@ package final class Desktop<Backend: OutputBackend> {
                 break
             case .unchanged:
                 display.clock.unchanged(nowNs: backend.time.nowNs)
+                wayland.estimateCallbacks(outputID: display.id, targetNs: attempt.targetNs)
                 observation.noteUnchanged(outputID: display.id)
             case .blocked:
                 guard let generation = attempt.generation else {
@@ -245,6 +252,7 @@ extension Desktop: OutputPresentationSink {
         submittedFrames[submission.outputID] = (
             submission.outputGeneration, submission.submissionID
         )
+        let clientDriven = display.clock.composingClientUpdate
         _ = display.clock.submitted(
             nowNs: backend.time.nowNs, compiledPipelines: submission.compiledPipelines)
         frameDemand.didSubmit(display)
@@ -257,7 +265,8 @@ extension Desktop: OutputPresentationSink {
             outputID: submission.outputID,
             outputGeneration: submission.outputGeneration,
             submissionID: submission.submissionID,
-            contributions: submission.contributions, lockGeneration: composingLock)
+            contributions: submission.contributions, lockGeneration: composingLock,
+            clientDriven: clientDriven)
     }
 
     package func outputPresented(_ presentation: OutputPresentation) {
@@ -290,7 +299,7 @@ extension Desktop: OutputPresentationSink {
         wayland.notePresented(
             outputID, presentation.outputGeneration, presentation.submissionID,
             presentation.presentationNs, refreshNs, presentation.sequence,
-            variableRefresh: presentation.variableRefresh)
+            variableRefresh: presentation.variableRefresh, hardwareFlip: presentation.hardwareFlip)
         observation.notePresented(presentation, timing: display?.clock.lastPresented)
         onPresentation?()
     }

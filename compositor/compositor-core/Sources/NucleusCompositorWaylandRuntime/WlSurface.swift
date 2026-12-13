@@ -268,7 +268,7 @@ import WaylandServerDispatch
     func overlapsOutput(_ outputID: UInt64) -> Bool { enteredOutputs.contains(outputID) }
     var enteredOutputIDs: Set<UInt64> { enteredOutputs }
 
-    private let presentation = SurfacePresentationState()
+    let presentation = SurfacePresentationState()
     private var nextCommitID: UInt64 = 1
     var currentCommitID: UInt64 { presentation.currentCommitID }
     var completedFrameCallbacks: Int {
@@ -806,6 +806,12 @@ import WaylandServerDispatch
                     y: latch.offsetY)
             }
         }
+        let changesPixels =
+            latch.bufferAttached || !latch.surfaceDamage.isEmpty
+            || !latch.bufferDamage.isEmpty || bufferScale != latch.bufferScale
+            || bufferTransform != latch.bufferTransform || latch.auxViewportSourceSet
+            || latch.auxViewportDestinationSet || latch.auxAlphaMultiplierSet
+            || latch.auxColorSpaceSet
         bufferScale = latch.bufferScale
         bufferTransform = latch.bufferTransform
         if case .set(let s) = latch.opaque { opaqueRegion = s }
@@ -814,9 +820,7 @@ import WaylandServerDispatch
             commitID: latch.commitID,
             frameCallbacks: latch.frameCallbacks,
             feedbacks: latch.presentationFeedbacks)
-        // A frame request is frame demand: the outputs that show the surface
-        // present next, damage or not, so the client never waits on an
-        // unrelated redraw.
+        // Request a pacing opportunity without forcing a hardware flip.
         if !latch.frameCallbacks.isEmpty {
             compositor?.requestFrames(showing: self)
         }
@@ -845,6 +849,8 @@ import WaylandServerDispatch
             pixels: pixels, bufferScale: bufferScale,
             bufferTransform: bufferTransform,
             viewportDestination: aux.viewportDestination)
+        let opaqueChanged: Bool
+        if case .set = latch.opaque { opaqueChanged = true } else { opaqueChanged = false }
         let info = SurfaceCommit(
             surfaceID: id,
             commitID: latch.commitID,
@@ -856,7 +862,7 @@ import WaylandServerDispatch
             bufferScale: bufferScale, bufferTransform: bufferTransform,
             surfaceDamage: latch.surfaceDamage, bufferDamage: latch.bufferDamage,
             opaqueRegion: opaqueRegion, inputRegion: inputRegion, isInitialCommit: latch.isInitial,
-            aux: aux
+            aux: aux, changesContent: changesPixels || opaqueChanged || latch.isInitial
         )
         compositor?.sceneDelegate?.surfaceCommitted(info)
 
@@ -1053,59 +1059,6 @@ import WaylandServerDispatch
                 height: UInt32(max(0, dmabuf.attrs.height)))
         }
         return BufferPixelSize()
-    }
-
-    /// Snapshot the exact current commit into an accepted output submission.
-    func noteSampled(submissionID: UInt64) -> UInt64? {
-        presentation.noteSampled(submissionID: submissionID)
-    }
-
-    /// Complete only the resources owned by the commit carried through the
-    /// matching KMS submission.
-    func completePresentation(
-        commitID: UInt64,
-        submissionID: UInt64,
-        output: WlOutput?,
-        timeMs: UInt32,
-        tvSecHi: UInt32, tvSecLo: UInt32, tvNsec: UInt32,
-        refreshNs: UInt32, seqHi: UInt32, seqLo: UInt32, flags: UInt32
-    ) {
-        presentation.complete(
-            commitID: commitID,
-            submissionID: submissionID,
-            output: output,
-            timeMs: timeMs,
-            tvSecHi: tvSecHi,
-            tvSecLo: tvSecLo,
-            tvNsec: tvNsec,
-            refreshNs: refreshNs,
-            seqHi: seqHi,
-            seqLo: seqLo,
-            flags: flags)
-    }
-
-    /// An output composed a frame that shows this surface: the frame takes
-    /// its pending frame callbacks.
-    func takeFrameCallbacks(submissionID: UInt64) {
-        presentation.takeFrameCallbacks(submissionID: submissionID)
-    }
-
-    /// The frame `submissionID`, which showed this surface, presented.
-    func completeFrameCallbacks(submissionID: UInt64, timeMs: UInt32) {
-        presentation.completeFrameCallbacks(submissionID: submissionID, timeMs: timeMs)
-    }
-
-    /// An accepted frame will never present. Feedback is exact-content and is
-    /// discarded; frame callbacks wait for the next frame that shows the surface.
-    func discardPresentation(commitID: UInt64, submissionID: UInt64) {
-        presentation.discard(
-            commitID: commitID, submissionID: submissionID)
-    }
-
-    /// An accepted frame that showed this surface will never present: the
-    /// callbacks it took wait for the next frame that shows the surface.
-    func returnFrameCallbacks(submissionID: UInt64) {
-        presentation.returnFrameCallbacks(submissionID: submissionID)
     }
 
     private func retireSurfaceContent() {

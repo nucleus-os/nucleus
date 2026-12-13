@@ -14,6 +14,7 @@ package import NucleusCompositorWindowManager
 package import NucleusCompositorWindowScene
 import NucleusLinuxPrimitives
 package import NucleusRenderer
+package import NucleusRenderModel
 import WaylandServer
 import WaylandProtocolTypes
 
@@ -288,6 +289,22 @@ package final class WaylandRuntime {
         host.runtime.compositor.nextContentDeadlineNs
     }
 
+    package func choosePacingOutputs(tree: LayerTree, lock: [UInt64: Set<UInt32>]?) {
+        host.runtime.compositor.choosePacingOutputs(tree: tree, lock: lock)
+    }
+
+    package func estimateCallbacks(outputID: UInt64, targetNs: UInt64) {
+        host.runtime.compositor.estimateCallbacks(outputID: outputID, targetNs: targetNs)
+    }
+
+    package func nextCallbackNs(outputs: Set<UInt64>?) -> UInt64? {
+        host.runtime.compositor.nextCallbackNs(outputs: outputs)
+    }
+
+    package func serviceCallbacks(nowNs: UInt64, outputs: Set<UInt64>?) {
+        host.runtime.compositor.serviceCallbacks(nowNs: nowNs, outputs: outputs)
+    }
+
     /// An atomic KMS commit was accepted. Freeze the exact surface commits sampled
     /// by this output frame, and the surfaces it shows, before mutable scene
     /// state can advance.
@@ -295,7 +312,7 @@ package final class WaylandRuntime {
         outputID: UInt64,
         outputGeneration: UInt64,
         submissionID: UInt64,
-        contributions: [FrameContribution], lockGeneration: UInt64?
+        contributions: [FrameContribution], lockGeneration: UInt64?, clientDriven: Bool
     ) {
         if contributions.first?.path != .direct {
             host.model.sessionLockGate.submitted(
@@ -307,7 +324,8 @@ package final class WaylandRuntime {
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             contributions: contributions,
-            shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID))
+            shownRootSurfaceIDs: host.runtime.feeder.shownRootSurfaceIDs(outputID: outputID),
+            clientDriven: clientDriven)
         host.runtime.frameCopies.noteSubmitted(outputID: outputID, submissionID: submissionID)
     }
 
@@ -347,7 +365,7 @@ package final class WaylandRuntime {
         _ presentationNs: UInt64,
         _ refreshNs: UInt32,
         _ sequence: UInt64,
-        variableRefresh: Bool
+        variableRefresh: Bool, hardwareFlip: Bool
     ) {
         host.model.sessionLockGate.finish(
             outputID: outputId, binding: outputGeneration, submission: submissionID, presented: true
@@ -356,8 +374,9 @@ package final class WaylandRuntime {
         // The kernel timestamps each flip at its vblank. Under variable
         // refresh the reported refresh is the panel's fastest, and the frame
         // showed as soon as it was ready after it.
-        var flags: WpPresentationFeedbackKind = [.vsync, .hwClock, .hwCompletion]
-        flags.insert(variableRefresh ? .variableRate : .fixedRate)
+        var flags: WpPresentationFeedbackKind = [.vsync]
+        if hardwareFlip { flags.formUnion([.hwClock, .hwCompletion]) }
+        if !variableRefresh { flags.insert(.fixedRate) }
         host.runtime.compositor.presentSubmittedFrame(
             outputID: outputId,
             outputGeneration: outputGeneration,
@@ -365,7 +384,7 @@ package final class WaylandRuntime {
             timestampNs: presentationNs,
             refreshNs: refreshNs,
             sequence: sequence,
-            flags: flags.rawValue)
+            flags: flags.rawValue, variableRefresh: variableRefresh)
         host.runtime.frameCopies.notePresented(
             outputID: outputId, submissionID: submissionID, presentationNs: presentationNs,
             sequence: sequence)
@@ -397,11 +416,13 @@ package final class WaylandRuntime {
     package var sessionLockGeneration: UInt64? { host.model.sessionLockGate.activeGeneration }
 
     package func appliedOutputBindings(_ bindings: [UInt64: UInt64]) {
+        host.runtime.compositor.applyPacingBindings(bindings)
         host.model.sessionLockGate.applyBindings(bindings)
         host.runtime.sessionLockDriver.acknowledgeIfCovered()
     }
 
     package func invalidateLockCoverage() {
+        host.runtime.compositor.applyPacingBindings([:])
         host.model.sessionLockGate.invalidateCoverage()
     }
 

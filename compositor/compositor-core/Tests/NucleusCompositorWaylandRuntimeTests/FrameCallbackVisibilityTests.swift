@@ -2,6 +2,7 @@ import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusCompositorWindowScene
 import NucleusLayers
+import NucleusRenderModel
 import NucleusRenderer
 import Testing
 import WaylandProtocolTypes
@@ -208,6 +209,107 @@ private func done(_ events: [WireMessage], _ callback: UInt32) -> Bool {
 @Suite(.serialized)
 @MainActor
 struct FrameCallbackVisibilityTests {
+    @Test func oneUnchangedOpportunityServicesTheLatchedCallbacksAndGoesIdle() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let output = FrameCallbackScene.leftOutput
+        scene.presentFrame(on: output)
+        let compositor = scene.runtime.compositor
+        let first = scene.requestFrame(wire)
+        let second = scene.requestFrame(wire)
+        compositor.choosePacingOutputs(tree: LayerTree(), lock: nil)
+        let now: UInt64 = 1_000_000_000
+        compositor.estimateCallbacks(outputID: output, targetNs: now)
+        #expect(compositor.nextCallbackNs(outputs: nil) == now)
+        #expect(compositor.nextCallbackNs(outputs: [FrameCallbackScene.rightOutput]) == nil)
+        let later = scene.requestFrame(wire)
+        compositor.serviceCallbacks(nowNs: now - 1, outputs: nil)
+        #expect(!done(scene.client.drainEvents(), first))
+        compositor.serviceCallbacks(nowNs: now, outputs: nil)
+        let events = scene.client.drainEvents()
+        #expect(done(events, first))
+        #expect(done(events, second))
+        #expect(!done(events, later))
+        compositor.estimateCallbacks(outputID: output, targetNs: now + 1)
+        let refresh = try #require(scene.server.layout.display(id: output)?.clock.refreshNs)
+        #expect(compositor.nextCallbackNs(outputs: nil) == now + refresh)
+        compositor.serviceCallbacks(nowNs: now + refresh, outputs: nil)
+        #expect(done(scene.client.drainEvents(), later))
+        #expect(compositor.nextCallbackNs(outputs: nil) == nil)
+    }
+
+    @Test func submissionTakesARacingDeadlineAndOnlyItsGenerationCanComplete() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface)
+        let output = FrameCallbackScene.leftOutput
+        let compositor = scene.runtime.compositor
+        let callback = scene.requestFrame(wire)
+        compositor.choosePacingOutputs(tree: LayerTree(), lock: nil)
+        compositor.estimateCallbacks(outputID: output, targetNs: 10)
+        let frame = scene.submitFrame(on: output)
+        #expect(compositor.nextCallbackNs(outputs: nil) == nil)
+        compositor.serviceCallbacks(nowNs: 10, outputs: nil)
+        compositor.presentSubmittedFrame(
+            outputID: output, outputGeneration: 0, submissionID: frame,
+            timestampNs: 10, refreshNs: 16_666_667, sequence: 1, flags: 0)
+        #expect(!done(scene.client.drainEvents(), callback))
+        #expect(done(scene.present(frame, on: output), callback))
+        #expect(surface.presentation.completedFrameCallbacks == 1)
+    }
+
+    @Test func revokingSyntheticCaptureLeavesHiddenCallbacksHeld() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        let window = scene.mapWindow(surface)
+        let compositor = scene.runtime.compositor
+        let callback = scene.requestFrame(wire)
+        compositor.choosePacingOutputs(tree: LayerTree(), lock: nil)
+        compositor.estimateCallbacks(outputID: FrameCallbackScene.leftOutput, targetNs: 10)
+        window.minimized = true
+        compositor.serviceCallbacks(nowNs: 10, outputs: nil)
+        #expect(!done(scene.client.drainEvents(), callback))
+        // The synthetic stream owns its own opportunity. No output,
+        // submission or presentation evidence exists for a captured update.
+        func streamTick(authorized: Bool) {
+            guard authorized, compositor.displaysShowing(surface).isEmpty else { return }
+            let state = surface.presentation
+            state.completeEstimated(count: state.pendingCount, timestampNs: 100_000_000)
+        }
+        streamTick(authorized: true)
+        #expect(done(scene.client.drainEvents(), callback))
+        let held = scene.requestFrame(wire)
+        streamTick(authorized: false)
+        #expect(!done(scene.client.drainEvents(), held))
+        #expect(compositor.nextCallbackNs(outputs: nil) == nil)
+        window.minimized = false
+        #expect(done(scene.presentFrame(on: FrameCallbackScene.leftOutput), held))
+    }
+
+    @Test func aSupersededCommitSeenOnlyOnASecondaryUsesThatFlip() throws {
+        let scene = try FrameCallbackScene()
+        let (wire, surface) = try scene.makeSurface()
+        scene.mapWindow(surface, at: .init(x: 540, y: 40, width: 200, height: 100))
+        let feedback = scene.allocateObject()
+        var request = WireBuilder()
+        request.message(object: scene.presentationObject, opcode: 1) {
+            $0.object(wire)
+            $0.newId(feedback)
+        }
+        request.message(object: wire, opcode: 6) { _ in }
+        scene.client.send(request)
+        scene.client.pump()
+        surface.renderClientSurfaceID = 100
+        surface.presentation.selectOutput(FrameCallbackScene.rightOutput)
+        let events = scene.presentFrame(on: FrameCallbackScene.leftOutput, sampling: [100])
+        #expect(WireMessage.first(events, object: feedback, opcode: 1) == nil)
+        scene.commit(wire)
+        let presented = try #require(
+            WireMessage.first(scene.client.drainEvents(), object: feedback, opcode: 1))
+        #expect(presented.u32(20) == 1)
+    }
+
     @Test func aFrameRequestWithoutABufferSchedulesAFrameAndCompletesOnIt() throws {
         let scene = try FrameCallbackScene()
         let (wire, surface) = try scene.makeSurface()

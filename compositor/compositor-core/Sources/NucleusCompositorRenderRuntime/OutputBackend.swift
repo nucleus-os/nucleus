@@ -77,13 +77,15 @@ package struct OutputPresentation: Sendable, Equatable {
     /// Whether the presentation was timed by variable refresh rather than the
     /// mode's fixed rate.
     package var variableRefresh: Bool
+    package var hardwareFlip: Bool
     /// When the frame was ready to flip: its commit, or the completion of
     /// its render if later. Nil when the backend cannot tell.
     package var readyNs: UInt64?
 
     package init(
         outputID: UInt64, outputGeneration: UInt64, submissionID: UInt64,
-        presentationNs: UInt64, sequence: UInt64, variableRefresh: Bool, readyNs: UInt64?
+        presentationNs: UInt64, sequence: UInt64, variableRefresh: Bool, hardwareFlip: Bool,
+        readyNs: UInt64?
     ) {
         self.outputID = outputID
         self.outputGeneration = outputGeneration
@@ -91,6 +93,7 @@ package struct OutputPresentation: Sendable, Equatable {
         self.presentationNs = presentationNs
         self.sequence = sequence
         self.variableRefresh = variableRefresh
+        self.hardwareFlip = hardwareFlip
         self.readyNs = readyNs
     }
 }

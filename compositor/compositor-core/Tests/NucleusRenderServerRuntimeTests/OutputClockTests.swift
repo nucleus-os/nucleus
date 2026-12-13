@@ -84,6 +84,24 @@ private func onGrid(_ ns: UInt64, period: UInt64, phase: UInt64) -> Bool {
 
 @MainActor
 @Suite struct OutputClockTests {
+    @Test func callbackDemandAloneDoesNotSubmitAndDamageStillFlips() throws {
+        let clocks = try Clocks([.init(id: 1, pixelWidth: 800, pixelHeight: 600)])
+        let display = try clocks.display(1)
+        let serial = display.clock.submittedSerial
+        let desktop = clocks.fixture.desktop
+        for _ in 0..<3 {
+            display.requestRedraw(.frameCallback)
+            let tick = try #require(desktop.nextTickNs())
+            clocks.backend.advance(toNanoseconds: tick)
+            #expect(desktop.renderDueOutputs()[1]?.outcome == .unchanged)
+            #expect(display.clock.submittedSerial == serial)
+            #expect(desktop.nextTickNs() == nil)
+        }
+        try clocks.damage(1)
+        _ = try clocks.flip(1)
+        #expect(display.clock.submittedSerial == serial + 1)
+    }
+
     @Test func aBlockedOutputKeepsTheLatestChangeWithoutPollingItsSibling() throws {
         let clocks = try Clocks([
             VirtualOutputBackend.Output(id: 1, pixelWidth: 800, pixelHeight: 600),

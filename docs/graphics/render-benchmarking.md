@@ -82,8 +82,8 @@ the installed shell where applicable.
 
 ### Choose a pacing output
 
-For [presentation correctness](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-4--give-a-surface-one-presentation-clock)
-use a deterministic two-output fixture before the broader performance
+Use the [pacing fixture](../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/SurfacePacingTests.swift)
+before the broader performance
 comparison. Span 60 Hz and 144 Hz outputs with a callback-paced client.
 Reverse submission and flip order independently. Move from a sliver on
 the fast output through equal coverage to full coverage, then back.
@@ -110,6 +110,13 @@ first. Compare callback intervals, feedback latency, clock switches,
 missed targets, time to resume and visible frame cadence on each output.
 Prefer stable timing when the faster choice buys no visible progress.
 Record the decision with the [runtime contract](../architecture/nucleus-runtime-architecture.md#presentation-clocks).
+
+On the 100-unit crossing fixture the fastest-active rule switches
+with the first unit on the fast output. The area-or-refresh comparator
+chooses either output at a stationary 99/1 split depending on argument
+order. Retaining two thirds of the largest logical area switches at 61
+units on the outward path and 39 on return in either order. This
+establishes stability. It gives no physical latency or power measurement.
 
 ### Compare display paths
 

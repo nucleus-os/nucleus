@@ -69,12 +69,13 @@ ownership follow [Swift Wayland Architecture](../wayland/swift-wayland-architect
 | Text input | text-input-v3, input-method-v2 |
 | Trusted synthetic input | virtual-keyboard-v1, virtual-pointer-v2, discoverable and bindable only by the current shell generation's supervisor-issued private connection |
 
-FIFO and commit timing hold a surface's content updates in its queue, applied in commit order:
-a FIFO barrier releases the next update once an output showing the surface has sampled a frame
-with the content that set it, or once a second while no output shows it, and a timestamp
-releases its update at the first latch whose frame aims at or after it.
-The first submission showing the surface after the update takes the
-frame callback. Its presentation completes the callback. See
+FIFO and commit timing hold a surface's updates in commit order. A FIFO
+barrier releases at a showing output's latch deadline, or once a second
+while hidden. A timestamp releases its update at the first latch whose
+frame aims at or after it. One visible output paces each surface.
+Callbacks complete together on its flip or, for unchanged content,
+at a refresh deadline. The shell cannot turn a timer into presentation
+feedback or a lock acknowledgement. See
 [presentation clocks](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
 for discard, multi-output feedback and variable refresh.
 Tearing control is not registered, and the color management

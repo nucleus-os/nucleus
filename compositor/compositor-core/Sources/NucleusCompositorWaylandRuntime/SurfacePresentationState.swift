@@ -2,83 +2,94 @@ import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch
 
-/// A surface's two presentation contracts. Frame callbacks follow visibility:
-/// they wait on the surface until an output composes a frame that shows it,
-/// whatever commit that frame sampled, and complete when that frame
-/// presents. A frame composed before a callback's commit applied cannot
-/// complete it: its presentation says nothing about when the client's next
-/// frame can show. Presentation feedback is exact-content:
-/// it belongs to the commit it was requested with and reports only that
-/// commit's presentation, or its discard.
+/// Only this binding and submission can complete its callbacks or feedback.
+struct SubmittedFrameKey: Hashable {
+    let outputID: UInt64
+    let outputGeneration: UInt64
+    let submissionID: UInt64
+}
+
+/// A frame callback paces future work. Feedback proves presentation of
+/// one particular commit. An estimated tick can only do the former.
 @MainActor
 @safe final class SurfacePresentationState {
-    private struct PresentedSample {
-        var outputs: [WlOutput]
-        var timestampNs: UInt64
-        var timeMs: UInt32
-        var tvSecHi: UInt32
-        var tvSecLo: UInt32
-        var tvNsec: UInt32
-        var refreshNs: UInt32
-        var seqHi: UInt32
-        var seqLo: UInt32
-        var flags: UInt32
+    private typealias Callback = WaylandResourceReference<WlCallbackServer>
+    private struct Sample {
+        let key: SubmittedFrameKey
+        let output: WlOutput?
+        let timestampNs: UInt64
+        let refreshNs: UInt32
+        let sequence: UInt64
+        let flags: WpPresentationFeedbackKind
+        let variableRefresh: Bool
+    }
+    private struct Commit {
+        let feedbacks: [WaylandResourceReference<WpPresentationFeedbackServer>]
+        var primary: UInt64?
+        var submissions: Set<SubmittedFrameKey> = []
+        var secondary: Sample?
     }
 
-    private struct CommitResources {
-        var feedbacks: [WaylandResourceReference<WpPresentationFeedbackServer>]
-        var sampledSubmissionIDs: Set<UInt64> = []
-        var presented: PresentedSample?
-    }
-
-    private var commits: [UInt64: CommitResources] = [:]
-    /// Callbacks from every applied commit, waiting for a frame that shows
-    /// the surface.
-    private var pendingFrameCallbacks: [WaylandResourceReference<WlCallbackServer>] = []
-    /// Callbacks a composed frame took, by its submission, waiting for it to
-    /// present.
-    private var submittedFrameCallbacks: [UInt64: [WaylandResourceReference<WlCallbackServer>]] =
-        [:]
+    private var commits: [UInt64: Commit] = [:]
+    private var pending: [Callback] = []
+    private var submitted: [SubmittedFrameKey: [Callback]] = [:]
     private(set) var currentCommitID: UInt64 = 0
     private(set) var completedFrameCallbacks = 0
+    private(set) var pacingOutput: UInt64?
+    private(set) var lastCallbackNs: UInt64?
+    var wantsCallback: Bool { !pending.isEmpty }
+    var wantsTiming: Bool { wantsCallback || commits[currentCommitID] != nil }
+
+    func selectOutput(_ id: UInt64?) {
+        pacingOutput = id
+        guard var commit = commits[currentCommitID], commit.primary != id else { return }
+        // A selection already bound to a live submission survives moves.
+        guard !commit.submissions.contains(where: { $0.outputID == commit.primary }) else { return }
+        commit.primary = id
+        commits[currentCommitID] = commit
+        if let sample = commit.secondary, sample.key.outputID == id || id == nil {
+            settle(currentCommitID, sample)
+        }
+    }
 
     func install(
         commitID: UInt64,
         frameCallbacks: [WaylandResourceReference<WlCallbackServer>],
-        feedbacks:
-            [WaylandResourceReference<WpPresentationFeedbackServer>]
+        feedbacks: [WaylandResourceReference<WpPresentationFeedbackServer>]
     ) {
-        pendingFrameCallbacks += frameCallbacks
-        // A commit no submission sampled is superseded unseen: its feedback
-        // reports the discard.
-        if currentCommitID != 0,
-            var superseded = commits[currentCommitID],
-            superseded.sampledSubmissionIDs.isEmpty
-        {
-            for feedback in superseded.feedbacks {
-                feedback.handle.sendDiscarded()
-                feedback.destroy()
-            }
-            superseded.feedbacks.removeAll()
-            commits[currentCommitID] = nil
-        }
+        pending += frameCallbacks
+        let previous = currentCommitID
         currentCommitID = commitID
-        commits[commitID] = CommitResources(feedbacks: feedbacks)
+        settleSuperseded(previous)
+        if !feedbacks.isEmpty {
+            commits[commitID] = Commit(feedbacks: feedbacks, primary: pacingOutput)
+        }
     }
 
-    /// An output composed a frame that shows the surface: the frame takes
-    /// every pending callback, which its presentation completes.
-    func takeFrameCallbacks(submissionID: UInt64) {
-        guard !pendingFrameCallbacks.isEmpty else { return }
-        submittedFrameCallbacks[submissionID, default: []] += pendingFrameCallbacks
-        pendingFrameCallbacks.removeAll()
+    func takeFrameCallbacks(_ key: SubmittedFrameKey) {
+        guard !pending.isEmpty, pacingOutput == nil || pacingOutput == key.outputID else { return }
+        submitted[key] = pending
+        pending.removeAll()
     }
 
-    /// The frame `submissionID` presented: complete the callbacks it took
-    /// with the frame's time.
-    func completeFrameCallbacks(submissionID: UInt64, timeMs: UInt32) {
-        guard let callbacks = submittedFrameCallbacks.removeValue(forKey: submissionID)
-        else { return }
+    func completeFrameCallbacks(_ key: SubmittedFrameKey, timestampNs: UInt64) {
+        guard let callbacks = submitted.removeValue(forKey: key) else { return }
+        deliver(callbacks, timestampNs: timestampNs)
+    }
+
+    /// Only callbacks present when this unchanged frame latched can use
+    /// the opportunity. New callbacks wait for another latch.
+    var pendingCount: Int { pending.count }
+    func completeEstimated(count: Int, timestampNs: UInt64) {
+        guard submitted.isEmpty, count > 0, count <= pending.count else { return }
+        let callbacks = Array(pending.prefix(count))
+        pending.removeFirst(count)
+        deliver(callbacks, timestampNs: timestampNs)
+    }
+
+    private func deliver(_ callbacks: [Callback], timestampNs: UInt64) {
+        lastCallbackNs = timestampNs
+        let timeMs = UInt32(truncatingIfNeeded: timestampNs / 1_000_000)
         for callback in callbacks {
             guard callback.handle.sendDone(callback_data: timeMs) else { continue }
             callback.destroy()
@@ -86,155 +97,97 @@ import WaylandServerDispatch
         }
     }
 
-    func noteSampled(submissionID: UInt64) -> UInt64? {
-        guard currentCommitID != 0,
-            var resources = commits[currentCommitID]
-        else { return nil }
-        resources.sampledSubmissionIDs.insert(submissionID)
-        commits[currentCommitID] = resources
+    func returnFrameCallbacks(_ key: SubmittedFrameKey) {
+        guard let callbacks = submitted.removeValue(forKey: key) else { return }
+        pending = callbacks + pending
+    }
+
+    /// The frame also records views of commits without feedback. They
+    /// can determine cadence and visibility without allocating a request.
+    func noteSampled(_ key: SubmittedFrameKey) -> UInt64? {
+        guard currentCommitID != 0 else { return nil }
+        if var commit = commits[currentCommitID] {
+            if commit.primary == nil { commit.primary = pacingOutput ?? key.outputID }
+            commit.submissions.insert(key)
+            commits[currentCommitID] = commit
+        }
         return currentCommitID
     }
 
     func complete(
-        commitID: UInt64,
-        submissionID: UInt64,
-        output: WlOutput?,
-        timeMs: UInt32,
-        tvSecHi: UInt32,
-        tvSecLo: UInt32,
-        tvNsec: UInt32,
-        refreshNs: UInt32,
-        seqHi: UInt32,
-        seqLo: UInt32,
-        flags: UInt32
+        commitID: UInt64, key: SubmittedFrameKey, output: WlOutput?,
+        timestampNs: UInt64, refreshNs: UInt32, sequence: UInt64,
+        flags: WpPresentationFeedbackKind, variableRefresh: Bool
     ) {
-        guard var resources = commits[commitID],
-            resources.sampledSubmissionIDs.remove(submissionID) != nil
-        else { return }
-        let timestampNs =
-            (UInt64(tvSecHi) << 32 | UInt64(tvSecLo))
-            &* 1_000_000_000
-            &+ UInt64(tvNsec)
-        if var presented = resources.presented {
-            if let output,
-                !presented.outputs.contains(where: {
-                    $0.outputId == output.outputId
-                })
-            {
-                presented.outputs.append(output)
-            }
-            if timestampNs < presented.timestampNs {
-                presented.timestampNs = timestampNs
-                presented.timeMs = timeMs
-                presented.tvSecHi = tvSecHi
-                presented.tvSecLo = tvSecLo
-                presented.tvNsec = tvNsec
-                presented.refreshNs = refreshNs
-                presented.seqHi = seqHi
-                presented.seqLo = seqLo
-                presented.flags = flags
-            }
-            resources.presented = presented
-        } else {
-            resources.presented = PresentedSample(
-                outputs: output.map { [$0] } ?? [],
-                timestampNs: timestampNs,
-                timeMs: timeMs,
-                tvSecHi: tvSecHi,
-                tvSecLo: tvSecLo,
-                tvNsec: tvNsec,
-                refreshNs: refreshNs,
-                seqHi: seqHi,
-                seqLo: seqLo,
-                flags: flags)
+        guard var commit = commits[commitID], commit.submissions.remove(key) != nil else { return }
+        let sample = Sample(
+            key: key, output: output, timestampNs: timestampNs,
+            refreshNs: refreshNs, sequence: sequence, flags: flags, variableRefresh: variableRefresh
+        )
+        if key.outputID == commit.primary || commit.primary == nil {
+            settle(commitID, sample)
+            return
         }
-        settleFeedbackIfReady(&resources)
-        storeOrRemove(resources, commitID: commitID)
+        if timestampNs < (commit.secondary?.timestampNs ?? UInt64.max) {
+            commit.secondary = sample
+        }
+        commits[commitID] = commit
+        settleSuperseded(commitID)
     }
 
-    /// The frame `submissionID` will never present: the callbacks it took
-    /// wait for the next frame that shows the surface.
-    func returnFrameCallbacks(submissionID: UInt64) {
-        guard let callbacks = submittedFrameCallbacks.removeValue(forKey: submissionID)
-        else { return }
-        pendingFrameCallbacks = callbacks + pendingFrameCallbacks
+    func discard(commitID: UInt64, key: SubmittedFrameKey) {
+        guard var commit = commits[commitID], commit.submissions.remove(key) != nil else { return }
+        commits[commitID] = commit
+        if key.outputID == commit.primary, let sample = commit.secondary {
+            settle(commitID, sample)
+        } else {
+            settleSuperseded(commitID)
+        }
     }
 
-    func discard(commitID: UInt64, submissionID: UInt64) {
-        guard var resources = commits[commitID],
-            resources.sampledSubmissionIDs.remove(submissionID) != nil
+    private func settleSuperseded(_ id: UInt64) {
+        guard id != currentCommitID, let commit = commits[id],
+            !commit.submissions.contains(where: { $0.outputID == commit.primary })
         else { return }
-        settleFeedbackIfReady(&resources)
-        storeOrRemove(resources, commitID: commitID)
+        if commit.secondary != nil || commit.submissions.isEmpty {
+            settle(id, commit.secondary)
+        }
     }
 
     func destroyAll() {
-        for callback in pendingFrameCallbacks + submittedFrameCallbacks.values.joined() {
-            callback.destroy()
-        }
-        pendingFrameCallbacks.removeAll()
-        submittedFrameCallbacks.removeAll()
-        for resources in commits.values {
-            for feedback in resources.feedbacks {
-                feedback.handle.sendDiscarded()
-                feedback.destroy()
-            }
-        }
-        commits.removeAll()
+        for callback in pending + submitted.values.joined() { callback.destroy() }
+        pending.removeAll()
+        submitted.removeAll()
+        for id in Array(commits.keys) { settle(id, nil) }
     }
 
-    private func storeOrRemove(
-        _ resources: CommitResources,
-        commitID: UInt64
-    ) {
-        if resources.feedbacks.isEmpty,
-            resources.sampledSubmissionIDs.isEmpty,
-            resources.presented == nil
-        {
-            commits[commitID] = nil
-        } else {
-            commits[commitID] = resources
-        }
-    }
-
-    private func settleFeedbackIfReady(
-        _ resources: inout CommitResources
-    ) {
-        guard resources.sampledSubmissionIDs.isEmpty else { return }
-        if let presented = resources.presented {
-            for feedback in resources.feedbacks {
-                guard feedback.isLive else { continue }
-                let feedbackHandle = feedback.handle
-                let client = feedbackHandle.clientID
-                for output in presented.outputs {
-                    for outputResource in output.resources(
-                        forClient: client)
-                    {
-                        feedbackHandle.sendSyncOutput(output: outputResource)
-                    }
-                }
-                // The rate flags arrived with version 3.
-                var flags = WpPresentationFeedbackKind(rawValue: presented.flags)
-                if (feedbackHandle.version ?? 0) < 3 {
-                    flags.subtract([.fixedRate, .variableRate])
-                }
-                feedbackHandle.sendPresented(
-                    tv_sec_hi: presented.tvSecHi,
-                    tv_sec_lo: presented.tvSecLo,
-                    tv_nsec: presented.tvNsec,
-                    refresh: presented.refreshNs,
-                    seq_hi: presented.seqHi,
-                    seq_lo: presented.seqLo,
-                    flags: flags)
+    private func settle(_ id: UInt64, _ sample: Sample?) {
+        guard let commit = commits.removeValue(forKey: id) else { return }
+        for feedback in commit.feedbacks where feedback.isLive {
+            let handle = feedback.handle
+            guard let sample else {
+                handle.sendDiscarded()
                 feedback.destroy()
+                continue
             }
-        } else {
-            for feedback in resources.feedbacks {
-                feedback.handle.sendDiscarded()
-                feedback.destroy()
+            if let output = sample.output {
+                for binding in output.resources(forClient: handle.clientID) {
+                    handle.sendSyncOutput(output: binding)
+                }
             }
+            let version = handle.version ?? 0
+            var flags = sample.flags
+            if version < 3 || sample.refreshNs == 0 { flags.subtract([.fixedRate, .variableRate]) }
+            let seconds = sample.timestampNs / 1_000_000_000
+            handle.sendPresented(
+                tv_sec_hi: UInt32(truncatingIfNeeded: seconds >> 32),
+                tv_sec_lo: UInt32(truncatingIfNeeded: seconds),
+                tv_nsec: UInt32(sample.timestampNs % 1_000_000_000),
+                refresh: sample.variableRefresh && version < 2 ? 0 : sample.refreshNs,
+                seq_hi: UInt32(truncatingIfNeeded: sample.sequence >> 32),
+                seq_lo: UInt32(truncatingIfNeeded: sample.sequence),
+                flags: flags)
+            feedback.destroy()
         }
-        resources.feedbacks.removeAll()
-        resources.presented = nil
     }
 }

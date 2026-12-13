@@ -116,6 +116,7 @@ struct SurfaceCommit {
     let inputRegion: RegionSnapshot?
     let isInitialCommit: Bool
     let aux: SurfaceAuxState
+    let changesContent: Bool
 }
 
 @MainActor

@@ -557,7 +557,7 @@ package final class VirtualOutputBackend: OutputBackend {
                         outputID: id, outputGeneration: output.generation,
                         submissionID: submissionID, presentationNs: flip.presentationNs,
                         sequence: output.sequence, variableRefresh: flip.variableRefresh,
-                        readyNs: flip.readyNs))
+                        hardwareFlip: false, readyNs: flip.readyNs))
             } else {
                 if let index = cursorCommits.lastIndex(where: {
                     $0.outputID == id && $0.presentationNs == nil

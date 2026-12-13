@@ -30,6 +30,7 @@ struct SubmittedOutputFrame: Sendable, Equatable {
     /// pending frame callbacks when it was composed, and its presentation
     /// completes them.
     let shownSurfaceIDs: Set<WlSurfaceID>
+    let clientDriven: Bool
 }
 
 extension WlCompositor: WlCompositorRequests {
@@ -70,11 +71,7 @@ final class WlCompositor {
     /// The scene feeder, which knows the surfaces each output shows. Nil in
     /// protocol-only fixtures, which publish no scene.
     let feeder: SceneFeeder?
-    private struct SubmittedFrameKey: Hashable {
-        let outputID: UInt64
-        let outputGeneration: UInt64
-        let submissionID: UInt64
-    }
+    private var cadence: [UInt64: (binding: UInt64, surface: WlSurfaceID, attachment: UInt64)] = [:]
 
     /// Scene/render seam; surfaces report commits and destruction here.
     weak var sceneDelegate: (any SurfaceSceneDelegate)?
@@ -94,6 +91,21 @@ final class WlCompositor {
     /// for every visible scene node.
     private var surfacesByRenderClientSurfaceID: [UInt32: WeakSurface] = [:]
     private var submittedFrames: [SubmittedFrameKey: SubmittedOutputFrame] = [:]
+    var estimates: [WlSurfaceID: CallbackOpportunity] = [:]
+    private var pacingBindings: [UInt64: UInt64] = [:]
+
+    func applyPacingBindings(_ bindings: [UInt64: UInt64]) {
+        for (id, generation) in pacingBindings where bindings[id] != generation {
+            cadence[id] = nil
+            cancelEstimates(outputID: id)
+            discardSubmittedFrames(outputID: id, outputGeneration: generation)
+        }
+        pacingBindings = bindings
+    }
+
+    func surfacesWithTimingDemand() -> [WlSurface] {
+        surfaces.compactMap { $0.surface }.filter { $0.presentation.wantsTiming }
+    }
     /// Surfaces holding queued content updates or a set `wp_fifo_v1`
     /// barrier.
     var timedSurfaces: [WeakReference<WlSurface>] = []
@@ -122,6 +134,8 @@ final class WlCompositor {
             return true
         }
         discardSubmittedFrames(outputID: id)
+        cadence[id] = nil
+        cancelEstimates(outputID: id)
         var sawDead = false
         for box in surfaces {
             guard let surface = box.surface else {
@@ -129,6 +143,10 @@ final class WlCompositor {
                 continue
             }
             surface.removeEnteredOutput(id)
+            if surface.presentation.pacingOutput == id {
+                surface.presentation.selectOutput(nil)
+                if surface.presentation.wantsCallback { requestFrames(showing: surface) }
+            }
             if let layer = surface.role as? ZwlrLayerSurface,
                 layer.outputID == id
             {
@@ -204,8 +222,11 @@ final class WlCompositor {
         outputGeneration: UInt64,
         submissionID: UInt64,
         contributions: [FrameContribution],
-        shownRootSurfaceIDs: Set<UInt32>
+        shownRootSurfaceIDs: Set<UInt32>,
+        clientDriven: Bool = false
     ) {
+        let key = SubmittedFrameKey(
+            outputID: outputID, outputGeneration: outputGeneration, submissionID: submissionID)
         var sampled: [PresentedSurfaceCommit] = []
         let appearances = Dictionary(grouping: contributions, by: \.clientSurfaceID)
         sampled.reserveCapacity(appearances.count)
@@ -214,7 +235,7 @@ final class WlCompositor {
         for (clientSurfaceID, views) in appearances where clientSurfaceID != 0 {
             guard let renderID = UInt32(exactly: clientSurfaceID),
                 let surface = surface(renderClientSurfaceID: renderID),
-                let commitID = surface.noteSampled(submissionID: submissionID)
+                let commitID = surface.presentation.noteSampled(key)
             else { continue }
             sampled.append(
                 PresentedSurfaceCommit(
@@ -227,25 +248,25 @@ final class WlCompositor {
             }
             return $0.commitID < $1.commitID
         }
-        let key = SubmittedFrameKey(
-            outputID: outputID,
-            outputGeneration: outputGeneration,
-            submissionID: submissionID)
         let shown = shownSurfaceIDs(rootSurfaceIDs: shownRootSurfaceIDs)
         for surfaceID in shown {
-            surface(id: surfaceID.rawValue)?.takeFrameCallbacks(submissionID: submissionID)
+            guard let state = surface(id: surfaceID.rawValue)?.presentation,
+                state.pacingOutput == nil || state.pacingOutput == outputID
+            else { continue }
+            estimates[surfaceID] = nil
+            state.takeFrameCallbacks(key)
         }
         submittedFrames[key] = SubmittedOutputFrame(
             outputID: outputID,
             outputGeneration: outputGeneration,
             submissionID: submissionID,
             sampledCommits: sampled,
-            shownSurfaceIDs: shown)
+            shownSurfaceIDs: shown, clientDriven: clientDriven)
     }
 
     /// The surfaces shown with these window roots: each root and every
     /// subsurface and popup that leads to it.
-    private func shownSurfaceIDs(rootSurfaceIDs: Set<UInt32>) -> Set<WlSurfaceID> {
+    func shownSurfaceIDs(rootSurfaceIDs: Set<UInt32>) -> Set<WlSurfaceID> {
         guard !rootSurfaceIDs.isEmpty else { return [] }
         var shown: Set<WlSurfaceID> = []
         var sawDead = false
@@ -293,13 +314,16 @@ final class WlCompositor {
         }
     }
 
-    /// A commit added frame callbacks to `surface`: every output its window
-    /// is on presents next, so the callbacks complete without waiting on an
-    /// unrelated redraw.
+    /// Request a clock opportunity. Damage independently schedules every
+    /// output affected by an edit.
     func requestFrames(showing surface: WlSurface) {
-        for outputID in rootSurface(of: surface).enteredOutputIDs {
-            RenderBridge.requestFrame(server: model.server, outputId: outputID)
+        let visible = displaysShowing(surface).filter {
+            !$0.clock.suspended && !preparedOutputRemovals.contains($0.id)
         }
+        let chosen =
+            visible.first { $0.id == surface.presentation.pacingOutput }
+            ?? visible.min { $0.id < $1.id }
+        if let chosen, chosen.clock.composing == nil { chosen.requestRedraw(.frameCallback) }
     }
 
     func presentSubmittedFrame(
@@ -309,7 +333,7 @@ final class WlCompositor {
         timestampNs: UInt64,
         refreshNs: UInt32,
         sequence: UInt64,
-        flags: UInt32
+        flags: UInt32, variableRefresh: Bool = false
     ) {
         let key = SubmittedFrameKey(
             outputID: outputID,
@@ -318,27 +342,34 @@ final class WlCompositor {
         guard let frame = submittedFrames.removeValue(forKey: key) else {
             return
         }
-        let tvSec = timestampNs / 1_000_000_000
         let output = output(id: outputID)
-        let timeMs = UInt32(truncatingIfNeeded: timestampNs / 1_000_000)
         for surfaceID in frame.shownSurfaceIDs {
-            surface(id: surfaceID.rawValue)?.completeFrameCallbacks(
-                submissionID: submissionID, timeMs: timeMs)
+            surface(id: surfaceID.rawValue)?.presentation.completeFrameCallbacks(
+                key, timestampNs: timestampNs)
         }
+        let previous = cadence.removeValue(forKey: outputID)
         for sampled in frame.sampledCommits {
-            surface(id: sampled.surfaceID.rawValue)?.completePresentation(
-                commitID: sampled.commitID,
-                submissionID: submissionID,
-                output: output,
-                timeMs: timeMs,
-                tvSecHi: UInt32(truncatingIfNeeded: tvSec >> 32),
-                tvSecLo: UInt32(truncatingIfNeeded: tvSec),
-                tvNsec: UInt32(timestampNs % 1_000_000_000),
-                refreshNs: refreshNs,
-                seqHi: UInt32(truncatingIfNeeded: sequence >> 32),
-                seqLo: UInt32(truncatingIfNeeded: sequence),
-                flags: sampled.views.allSatisfy { $0.path == .direct }
-                    ? flags | WpPresentationFeedbackKind.zeroCopy.rawValue : flags)
+            var evidence = WpPresentationFeedbackKind(rawValue: flags)
+            evidence.subtract([.zeroCopy, .variableRate])
+            if sampled.views.allSatisfy({ $0.path == .direct }) {
+                evidence.insert(.zeroCopy)
+                // Two consecutive client-driven direct updates establish
+                // cadence. A mode switch, cursor refresh or competing
+                // composition breaks the evidence.
+                if variableRefresh, frame.clientDriven, frame.sampledCommits.count == 1 {
+                    if let previous, previous.binding == outputGeneration,
+                        previous.surface == sampled.surfaceID,
+                        previous.attachment != sampled.attachment
+                    {
+                        evidence.insert(.variableRate)
+                    }
+                    cadence[outputID] = (outputGeneration, sampled.surfaceID, sampled.attachment)
+                }
+            }
+            surface(id: sampled.surfaceID.rawValue)?.presentation.complete(
+                commitID: sampled.commitID, key: key, output: output,
+                timestampNs: timestampNs, refreshNs: refreshNs, sequence: sequence,
+                flags: evidence, variableRefresh: variableRefresh)
         }
     }
 
@@ -358,13 +389,13 @@ final class WlCompositor {
                 continue
             }
             for sampled in frame.sampledCommits {
-                surface(id: sampled.surfaceID.rawValue)?.discardPresentation(
-                    commitID: sampled.commitID,
-                    submissionID: frame.submissionID)
+                surface(id: sampled.surfaceID.rawValue)?.presentation.discard(
+                    commitID: sampled.commitID, key: key)
             }
             for surfaceID in frame.shownSurfaceIDs {
-                surface(id: surfaceID.rawValue)?.returnFrameCallbacks(
-                    submissionID: frame.submissionID)
+                guard let surface = surface(id: surfaceID.rawValue) else { continue }
+                surface.presentation.returnFrameCallbacks(key)
+                if surface.presentation.wantsCallback { requestFrames(showing: surface) }
             }
         }
     }
@@ -410,6 +441,7 @@ final class WlCompositor {
     }
 
     func removeSurface(_ surface: WlSurface) {
+        estimates[surface.id] = nil
         for box in surfaces where box.surface == nil || box.surface === surface {
             // Identity-checked so a reused object id (a new surface already indexed
             // under this id) is never clobbered by the departing one's cleanup.

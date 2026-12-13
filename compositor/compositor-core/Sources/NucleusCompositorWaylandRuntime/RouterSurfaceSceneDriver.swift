@@ -134,6 +134,8 @@ final class RouterSurfaceSceneDriver {
     /// `DmabufBuffer`. Every DMA-BUF attachment owns a release independently
     /// of the stable client surface identity used by the scene.
     func importCommit(_ commit: SurfaceCommit) {
+        // A request for pacing alone carries no changed client pixels.
+        guard commit.changesContent else { return }
         let surfaceID = commit.surfaceID
         let surfaceId = surfaceID.rawValue
         guard let surface = compositor.surface(id: surfaceId) else { return }

@@ -402,7 +402,8 @@ package final class DRMOutputBackend: OutputBackend {
                 OutputPresentation(
                     outputID: outputID, outputGeneration: outputGeneration,
                     submissionID: submissionID, presentationNs: presentationNs,
-                    sequence: sequence, variableRefresh: variableRefresh, readyNs: readyNs))
+                    sequence: sequence, variableRefresh: variableRefresh, hardwareFlip: true,
+                    readyNs: readyNs))
         }
         runtime.onCursorPresented = { [weak self] outputID, presentationNs, sequence in
             self?.presentationSink?.outputCursorPresented(

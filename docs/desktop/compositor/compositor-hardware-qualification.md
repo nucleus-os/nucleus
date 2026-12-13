@@ -81,6 +81,16 @@ then rejected a composition. A copy of the invalid accumulator failed
 and both outputs matched a fresh redraw after the next update.
 The separate virtual clock fixture controls refresh and flip order.
 
+For cases 6 and 12 run `SurfacePacingTests`, `FrameCallbackVisibilityTests`,
+`WaylandProtocolConformanceTests` and `OutputClockTests`. The deterministic
+comparison exercises both movement directions, mixed density and repeated
+views. The wire fixture separates flip and submission order and tests
+refresh versions, a racing deadline, a hidden synthetic capture consumer
+and a commit shown only on the secondary. The virtual backend counts
+submissions on an idle output and checks the first subsequent change.
+Measure CPU cost with many clients and physical VRR cadence separately.
+The synthetic consumer gives no evidence of portal authorization.
+
 1. **Rejected replacement.** Display A from a two-slot pool. Acquire B
    and separately fail recording, fence export and atomic submission.
    Where submitted, hold B's GPU completion and any PRIME transfer.

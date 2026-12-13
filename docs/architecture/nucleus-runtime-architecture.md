@@ -498,11 +498,14 @@ The compositor's contracts to clients:
   update until the first frame aimed at or after it. Otherwise a commit made
   before an output's repaint deadline appears at that output's next
   presentation.
-- A frame callback [forces a present](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/RenderBridge.swift)
-  on each output the window has entered. The first accepted submission
-  showing the updated surface takes
-  its pending frame callbacks. Its flip completes them. Discard returns
-  them to the surface. A surface shown nowhere gets none.
+- A frame callback requests a repaint opportunity on one
+  [pacing output](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfacePacing.swift).
+  A submission on that clock takes the callbacks of the trees it shows.
+  Its flip completes them, and discard returns them. On an unchanged
+  output a shared deadline services the latched callbacks at the target,
+  at most once per refresh. Submission wins a race with that deadline.
+  Hidden trees hold callbacks. Estimated callbacks supply no display,
+  buffer release, lock or capture evidence.
 - Presentation feedback belongs to the commit shown. A frame can reuse
   a composed image without another client read. Only sampled resources
   with pending acquires supply GPU waits and fence diagnostics. A direct
@@ -519,14 +522,26 @@ Visible regions exclude proven opaque coverage in output pixels.
 Backdrop inputs can survive even with no directly visible pixels.
 Repeated views share the commit's feedback and release authority.
 
+Choose the largest union of visible views in logical square pixels at
+one latch. Retain the previous eligible output while its area reaches
+two thirds of the largest. Break initial ties by faster refresh then
+lower output ID. A shown descendant without measured coverage keeps
+its tree's eligible clock or uses the lowest visible ID. At 60 and
+144 Hz this [comparison](../graphics/render-benchmarking.md#choose-a-pacing-output)
+keeps a sliver on the faster display from taking over and avoids
+switching back and forth near equal coverage. Scale preference, color,
+damage and retirement remain independent.
+
 The [feedback implementation](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfacePresentationState.swift)
-waits for outstanding samples of a commit, keeps the earliest flip's
-timing and can report several distinct outputs for it. It removes rate
-flags below version 3 but forwards the mode interval even to version 1
-under VRR. The [protocol](../../swift-wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml)
-requires one synchronized output and zero refresh for version 1 under
-VRR. [Presentation correctness](../desktop/compositor/compositor-presentation-correctness-plan.md#phase-4--give-a-surface-one-presentation-clock)
-owns these gaps and the choice of pacing output.
+reports the chosen submission's timing and every client binding of
+that output as soon as its flip arrives. A superseded commit seen only
+on another display uses that display's flip. Output generation and
+submission identify the proof. Hardware flags require a hardware flip.
+Under VRR [protocol](../../swift-wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml)
+version 1 gets zero refresh and newer versions get the fastest known
+interval. Only version 3 gets rate flags. Consecutive client-driven
+direct updates with different attachments on the same binding prove
+variable cadence. A competing redraw breaks that evidence.
 
 ### GPU clocks
 

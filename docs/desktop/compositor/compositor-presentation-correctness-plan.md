@@ -1,6 +1,6 @@
 # Compositor presentation correctness
 
-Status: active. Phases 1 through 3 are complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 4 follows.
+Status: active. Phases 1 through 4 are complete on the [qualified Wayland server](../wayland/wayland-server-qualification.md). Phase 5 is in progress.
 Finish on the current frame loop before [system architecture Phase 1](../../architecture/nucleus-system-architecture-plan.md#phase-1--measure-the-existing-graph).
 
 ## Invariant
@@ -92,48 +92,19 @@ adds cached groups.
 
 ## Phase 4 — Give a surface one presentation clock
 
-Choose one eligible output for a visible surface's pacing and feedback.
-Use the [timing comparison](../../graphics/render-benchmarking.md#choose-a-pacing-output)
-to compare wlroots' fastest active output, stable visible coverage and
-Smithay's combined area and refresh rule. Use Phase 3's visible regions
-from a coherent revision. Resolve ties deterministically. Keep scale,
-color preference and buffer retirement independent of this choice.
+One [pacing output](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
+takes a visible surface's callbacks and supplies feedback for the
+exact submission of its commit. Independent damage still reaches every
+output. A proven unchanged frame arms a cancellable refresh deadline.
 
-Bind timing to the chosen output generation and the submission showing
-the commit. Follow the [presentation protocol](../../../swift-wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml).
-Send `sync_output` for each client binding of that one output. Take the
-time, sequence, refresh and flags from its flip. Apply the negotiated
-version's refresh rules. Claim `variable_rate` only for a surface that
-drives the cadence. Derive hardware timing flags from backend evidence.
-A slower secondary flip cannot delay feedback.
-
-Pace callbacks on the chosen output without forcing other outputs to
-flip solely for a callback. Damage on each output still drives its own
-work. Keep callbacks separate from exact content feedback. If only a
-secondary output showed a superseded commit, use that presentation.
-Reassign pending work on disappearance, reject stale events and discard
-unseen content. Preserve FIFO and commit timers.
-
-When an eligible client requests another callback and the output is
-proven unchanged, service it on the chosen clock without acquiring a
-target, submitting GPU work or committing KMS state. Complete the
-eligible callbacks together at most once per surface per refresh
-opportunity. Use one cancellable deadline when no flip will arrive.
-Coalesce a racing flip and deadline. Stop waking when demand ends.
-An estimated tick cannot report presentation, retire a buffer, satisfy
-a capture or establish lock coverage. Retain the existing flip path
-for changed frames.
-
-Hold callbacks for hidden surfaces without independent demand. Use
-synthetic capture demand here to prove that a permitted hidden update
-can progress without display feedback and stops on revocation.
-[Recording Phase 4](../screen-recording-plan.md#phase-4--publish-screen-and-window-streams-through-the-portal)
-repeats the case with authorized window streams.
-
-**Gate.** Pass the callback-only, timing and protocol version cases.
-Update the
-[presentation contract](../../architecture/nucleus-runtime-architecture.md#presentation-clocks)
-and shell boundary with the selected policy and its evidence.
+**Gate evidence.** The 60 and 144 Hz crossing kept its prior clock at
+equal coverage and switched at the same threshold in either processing
+order. Wire tests passed both submission orders and both flip orders,
+duplicate bindings, versions 1 through 3, hidden capture demand, a
+timer racing submission and a secondary-only presentation. A virtual
+clock serviced repeated callback demand with no new submissions and
+flipped the next edit. [Qualification](compositor-hardware-qualification.md#presentation-failure-cases)
+retains physical cadence and CPU checks.
 
 ## Phase 5 — Validate the state intended for display
 

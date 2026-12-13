@@ -6,6 +6,7 @@ import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusCompositorWindowScene
 import NucleusLayers
+import NucleusRenderer
 import Testing
 import WaylandProtocolTypes
 import WaylandServer
@@ -3247,10 +3248,13 @@ struct WaylandProtocolConformanceTests {
         #expect(p.u32(12) == 16_666_666)  // refresh
         #expect(p.u32(16) == 0)  // seq_hi
         #expect(p.u32(20) == 42)  // seq_lo
-        #expect(p.u32(24) == 0xf)  // flags
+        #expect(p.u32(24) == 0x7)  // composition cannot claim zero copy
     }
 
-    @MainActor @Test func presentationFeedbackWaitsForEverySampledOutput() throws {
+    @MainActor @Test(arguments: [false, true], [false, true])
+    func presentationFeedbackUsesOnlyTheChosenOutputsBindings(
+        reverseSubmit: Bool, reverseFlip: Bool
+    ) throws {
         let router = try #require(NucleusWaylandRouter())
         let compositor = graph.compositor()
         compositor.register(in: router)
@@ -3280,8 +3284,9 @@ struct WaylandProtocolConformanceTests {
         let presentationID: UInt32 = 4
         let outputAID: UInt32 = 5
         let outputBID: UInt32 = 6
-        let surfaceID: UInt32 = 7
-        let feedbackID: UInt32 = 8
+        let duplicateA: UInt32 = 7
+        let surfaceID: UInt32 = 8
+        let feedbackID: UInt32 = 9
         var setup = WireBuilder()
         try bind(
             &setup, "wl_compositor", compositorID, globals)
@@ -3299,6 +3304,12 @@ struct WaylandProtocolConformanceTests {
             $0.uint(outputGlobals[1].version)
             $0.newId(outputBID)
         }
+        setup.message(object: 2, opcode: 0) {
+            $0.uint(outputGlobals[0].name)
+            $0.string("wl_output")
+            $0.uint(outputGlobals[0].version)
+            $0.newId(duplicateA)
+        }
         setup.message(object: compositorID, opcode: 0) {
             $0.newId(surfaceID)
         }
@@ -3315,18 +3326,22 @@ struct WaylandProtocolConformanceTests {
             surface(
                 in: compositor, withWireObjectID: surfaceID))
         surface.renderClientSurfaceID = 101
-        compositor.submitFrame(
-            outputID: 11,
-            outputGeneration: 1,
-            submissionID: 100,
-            contributions: [.sampled(101)],
-            shownRootSurfaceIDs: [])
-        compositor.submitFrame(
-            outputID: 22,
-            outputGeneration: 1,
-            submissionID: 200,
-            contributions: [.sampled(101)],
-            shownRootSurfaceIDs: [])
+        surface.presentation.selectOutput(11)
+        let outputsInOrder: [UInt64] = [11, 22]
+        for output in reverseSubmit ? outputsInOrder.reversed() : outputsInOrder {
+            compositor.submitFrame(
+                outputID: output, outputGeneration: 1,
+                submissionID: output == 11 ? 100 : 200,
+                contributions: [.sampled(101)], shownRootSurfaceIDs: [])
+        }
+        func secondary() {
+            compositor.presentSubmittedFrame(
+                outputID: 22, outputGeneration: 1, submissionID: 200,
+                timestampNs: reverseFlip ? 5_000_000_050 : 5_000_000_200,
+                refreshNs: 6_944_444, sequence: 9, flags: 1)
+            #expect(client.drainEvents().allSatisfy { $0.objectId != feedbackID })
+        }
+        if reverseFlip { secondary() }
         compositor.presentSubmittedFrame(
             outputID: 11,
             outputGeneration: 1,
@@ -3335,26 +3350,15 @@ struct WaylandProtocolConformanceTests {
             refreshNs: 16_666_666,
             sequence: 8,
             flags: 1)
-        #expect(
-            WireMessage.first(
-                client.drainEvents(), object: feedbackID, opcode: 1) == nil)
-
-        compositor.presentSubmittedFrame(
-            outputID: 22,
-            outputGeneration: 1,
-            submissionID: 200,
-            timestampNs: 5_000_000_200,
-            refreshNs: 16_666_666,
-            sequence: 9,
-            flags: 1)
         let events = client.drainEvents()
-        #expect(
-            events.filter {
-                $0.objectId == feedbackID && $0.opcode == 0
-            }.count == 2)
-        #expect(
-            WireMessage.first(
-                events, object: feedbackID, opcode: 1) != nil)
+        let outputs = events.filter { $0.objectId == feedbackID && $0.opcode == 0 }
+        #expect(outputs.count == 2)
+        #expect(Set(outputs.map { $0.u32(0) }) == [outputAID, duplicateA])
+        let timing = try #require(WireMessage.first(events, object: feedbackID, opcode: 1))
+        #expect(timing.u32(8) == 100)
+        #expect(timing.u32(20) == 8)
+        #expect(timing.u32(12) == 16_666_666)
+        if !reverseFlip { secondary() }
     }
     /// Feedback reports the rate the frame was timed by to version 3 clients
     /// only, and zero copy for a frame that scanned the client buffer out
@@ -3373,12 +3377,13 @@ struct WaylandProtocolConformanceTests {
         let compositorID: UInt32 = 3
         let currentID: UInt32 = 4
         let olderID: UInt32 = 5
-        let surfaceID: UInt32 = 6
-        let currentFeedbackID: UInt32 = 7
-        let olderFeedbackID: UInt32 = 8
+        let legacyID: UInt32 = 6
+        let surfaceID: UInt32 = 7
+        let currentFeedbackID: UInt32 = 8
+        let olderFeedbackID: UInt32 = 9
         var setup = WireBuilder()
         try bind(&setup, "wl_compositor", compositorID, globals)
-        for (id, version) in [(currentID, UInt32(3)), (olderID, UInt32(2))] {
+        for (id, version) in [(currentID, UInt32(3)), (olderID, UInt32(2)), (legacyID, UInt32(1))] {
             setup.request(object: 2, opcode: WlRegistryRequestOpcode.bind) {
                 $0.uint(presentation.name)
                 $0.string("wp_presentation")
@@ -3420,5 +3425,37 @@ struct WaylandProtocolConformanceTests {
             older.u32(24)
                 == WpPresentationFeedbackKind([.vsync, .hwClock, .hwCompletion, .zeroCopy]).rawValue
         )
+        for index in UInt32(0)...2 {
+            var update = WireBuilder()
+            let first = 10 + 3 * index
+            for (id, request) in [(currentID, first), (olderID, first + 1), (legacyID, first + 2)] {
+                update.message(object: id, opcode: 1) {
+                    $0.object(surfaceID)
+                    $0.newId(request)
+                }
+            }
+            update.message(object: surfaceID, opcode: 6) { _ in }
+            #expect(client.send(update))
+            client.pump()
+            let serial = UInt64(first)
+            surface.didImportContent(generation: serial)
+            compositor.submitFrame(
+                outputID: 1, outputGeneration: 1, submissionID: serial,
+                contributions: [.direct(clientSurfaceID: 300, width: 640, height: 480)],
+                shownRootSurfaceIDs: [], clientDriven: index != 2)
+            compositor.presentSubmittedFrame(
+                outputID: 1, outputGeneration: 1, submissionID: serial,
+                timestampNs: 3_000_000_000 + serial * 10_000_000, refreshNs: 6_944_444,
+                sequence: serial, flags: WpPresentationFeedbackKind.vsync.rawValue,
+                variableRefresh: true)
+            let reply = client.drainEvents()
+            for id in first...(first + 2) {
+                let message = try #require(WireMessage.first(reply, object: id, opcode: 1))
+                #expect(message.u32(12) == (id == first + 2 ? 0 : 6_944_444))
+                var expected: WpPresentationFeedbackKind = [.vsync, .zeroCopy]
+                if id == first && index == 1 { expected.insert(.variableRate) }
+                #expect(message.u32(24) == expected.rawValue)
+            }
+        }
     }
 }
