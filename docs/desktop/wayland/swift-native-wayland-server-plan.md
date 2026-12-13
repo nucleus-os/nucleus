@@ -520,11 +520,12 @@ open until the paired runs pass.
 Continue [worker-filled Vulkan staging](../../graphics/native-render-qualification.md#idle-worker-selection)
 with the isolated reader fixed and Graphite as the control. Preferring
 an idle reader from the same connection eliminated migrations in the
-four-client comparison. All 141 offscreen images matched under six-client
-contention, resize and cancellation. Check mapping retirement and
-CPU at saturation, then measure the dependent draw and
-[frame target selection](../../graphics/native-render-qualification.md#scheduling-in-the-unpinned-session)
-together. Preserve early release and immutable snapshots. Keep
+four-client comparison. [Clipped draws](../../graphics/native-render-qualification.md#migration-and-offscreen-draws)
+passed on both GPUs. Protected mappings can outlive migration and
+keeping storage on one copier costs time and memory at saturation.
+Bound all retired storage before joining the draw and
+[frame target selection](../../graphics/native-render-qualification.md#observed-target-selection)
+on the compositor queue. Preserve early release and immutable snapshots. Keep
 [host import](../../graphics/native-render-qualification.md#host-import-and-full-image-decision)
 closed. Decide full-image ownership before optimizing texture damage.
 

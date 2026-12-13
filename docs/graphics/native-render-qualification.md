@@ -544,6 +544,37 @@ the margin and report misses alongside first-refresh delivery.
 The local query is in
 `.nucleus/wayland-reference/worker-stage-2/perfetto_analysis_report.md`.
 
+#### Observed target selection
+
+The [frame diagnostic](render-benchmarking.md#diagnosing-full-output-misses)
+now carries the actual arm decision to presentation. On the RTX 4090
+with virtual KMS and PRIME, the untraced full-image replay at
+`bf8fe6e8` missed no targets at 800 × 600 and one at 3840 × 2160.
+At 4K, 319 of 500 presentations arrived within one refresh. Median and
+p99 latency were 15.83 and 32.89 ms. The separate timing session had
+344 within one refresh and two misses. Neither rate is a paired
+comparison against another implementation.
+
+All 500 observed 4K redraw requests coincided with arming and earliest
+eligibility. Median wake delay was 0.066 ms and p99 was 0.357 ms.
+Of 103 frames eligible within 2 ms after the preceding selection cutoff,
+82 had enough time between eligibility and that target for the observed
+scheduled-to-ready duration plus 1 ms. Among the 50 longest request-to-flip
+intervals, 48 were within 2 ms and 42 met both conditions. This includes
+the measured wake delay. The two missed targets became ready 0.45 and
+1.21 ms late. Preserve the margin. Compare earlier eligibility and the
+effect of a shorter recording on the subsequent 64-frame cost window
+separately. A faster upload after selection cannot move the same frame
+to the previous target.
+
+A separate compilation saturated the host during the first full-image
+replay. Its 4K session reported 181 misses in 501 presentations and the
+timing session reported 120 in 500. Exclude both from idle comparisons.
+Before the compilation, idle and loaded keyboard sessions had zero
+misses in 500 each. Loaded median and p99 keyboard latency were 0.57 and
+0.91 ms. Local logs are in `.nucleus/wayland-reference/scheduler-1/clock.tar.gz`
+(SHA-256 `c40d365a071b8027243dae7fada4026c4e7a26d41bf674bf1592818bca86deb4`).
+
 ### Decisions and evidence
 
 Keep the safe worker snapshot. The
@@ -946,11 +977,69 @@ Local sources, logs and Collider inputs are in
 `.nucleus/wayland-reference/scheduler-1/evidence.tar.gz`
 (SHA-256 `ec3b1280bf2b36f72517db6731bc8da86c96e6042d2d24683460d80008c528ce`).
 
-**Next comparison.** Trace mapping retirement on migration and eviction,
-including stalled readers. Count remaps, CPU and snapshot age at saturation.
-Compare resident and changing textured windows with identical draws and
-capture on the device owner's queue. Couple this with the
-[frame clock measurements](#scheduling-in-the-unpinned-session).
+#### Migration and offscreen draws
+
+On the RTX 4090, record the DMA-BUF inode, copier PID, mapping token,
+write permission interval and unmap time. Include 24 batches per case.
+With four clients the copiers mapped four sources and eight destinations
+for 96 writes. With six clients they mapped 66 sources and 79 destinations
+for 144 writes. Median copier CPU per write grew from 7.20 to 9.83 ms.
+In another six-client run vary height, retain old snapshots, cancel
+three jobs and stall a copier for 20 ms after each half-height reply.
+That run executed 143 writes and delivered 141 images.
+
+Across the two six-client runs, all 123 changes of copier followed
+revocation of write access. Eight new writes started before the old
+mapping was removed. The old mapping had `PROT_NONE`. A drop packet
+does not prove an unmap on another channel. Never rely on it for an
+exclusive handoff.
+
+Compare two ways to keep each allocation on one copier. Replace the
+backing on migration and always refill all rows. Alternatively retain
+one retired allocation per copier and reuse it on a size match after
+the final reader releases it. No allocation crossed copiers in either
+run. Median delivery for six concurrent 4K clients after four warmups
+was 11.70 ms with protected migration, 21.11 ms with replacement and
+15.93 ms with a reserve. The reserve served 52 of 82 replacements and
+held up to 132,710,400 extra bytes. Different assignment histories and
+the fixture's allocation lock affect these times. The reserve was
+outside the display budget. Do not adopt it without charging all live
+storage, bounding retirement and proving a gain under contention.
+
+**Graphics check.** Render one 4K XRGB texture through a scissor inset
+by eight pixels over a cleared attachment. Alternate pairs of changing
+and resident draws. Change a marker inside the window, overwrite the
+client marker after delivery and check every output pixel including
+the border. Use the same real scheduler and snapshot lifetime for both.
+Record the transfer when needed, transition, draw and verification
+readback in one submission. Poll the fence before releasing the lease.
+Take GPU timestamps around the commands through the draw, excluding
+the readback. Discard four of 40 turns per client.
+
+| GPU | Clients | Resident median ms | Transfer and draw median ms |
+| --- | ---: | ---: | ---: |
+| RTX 4090 | 1 | 0.027 | 1.503 |
+| RTX 4090 | 6 | 0.048 | 1.859 |
+| RTX 4070 Ti | 1 | 0.044 | 5.060 |
+| RTX 4070 Ti | 6 | 0.081 | 5.071 |
+
+All 560 frames passed with validation enabled. Another 280 passed
+with the per-copier reserve on the RTX 4090, including 91 reserve hits.
+Use the separate retirement run for peak reserve size. The combined
+draw harness shared a peak counter between pending checks and spare
+allocations. This test owns a separate Vulkan device and omits output
+conversion, Graphite and KMS. Avoiding CPU staging still leaves a
+substantial transfer on the four-lane RTX 4070 Ti.
+
+Local sources, logs and Collider inputs are in
+`.nucleus/wayland-reference/scheduler-1/handoff.tar.gz`
+(SHA-256 `c7f8254345f7f785246d2971dac1ad0eaae62562bcdda500f7f0ac0f7a5625c5`).
+
+**Next comparison.** Qualify allocation ownership and costs with
+the display's actual storage budget. Compare resident and changing
+textured windows with identical draws and capture on the device
+owner's queue. Couple this with the
+[frame clock measurements](#observed-target-selection).
 Keep Graphite in production until the integrated result passes. Carry
 the experiment into [native execution Phase 3](native-render-execution-plan.md#phase-3--isolate-the-native-compositor-opportunity)
 for ordered draws, external synchronization and recorder exchange.
