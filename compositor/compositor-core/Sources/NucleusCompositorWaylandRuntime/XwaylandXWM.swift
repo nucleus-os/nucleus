@@ -446,7 +446,15 @@ private func xwmLog(_ s: String) {
     }
 
     private func onMapRequest(_ ev: UnsafeMutablePointer<xcb_map_request_event_t>) {
-        _ = unsafe xcb_map_window(conn, ev.pointee.window)
+        let window = unsafe ev.pointee.window
+        // The window's surface is its border and its content. The desktop
+        // draws the frame, so a managed window has no border of its own: its
+        // buffer is exactly its content.
+        let noBorder: [UInt32] = [0]
+        noBorder.withUnsafeBytes { raw in
+            _ = unsafe xcb_configure_window(conn, window, 16 /* BORDER_WIDTH */, raw.baseAddress)
+        }
+        _ = unsafe xcb_map_window(conn, window)
     }
 
     private func onMapNotify(_ ev: UnsafeMutablePointer<xcb_map_notify_event_t>) {
