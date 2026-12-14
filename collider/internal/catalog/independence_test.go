@@ -4,16 +4,15 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/nucleus-os/nucleus/collider/internal/explain"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
-	"github.com/nucleus-os/nucleus/collider/internal/modules"
 )
 
 // Follow actual reads in producer order. A body edit changes objects and
 // products but preserves interfaces and binary modules. An interface edit
 // exercises the wider invalidation bound.
-func TestIndependentEdits(t *testing.T) {
-	baseline := keys(t, modules.Declared())
+func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 	tasks := Tasks(framework.Release)
 	const linux = ".linux-x86_64"
 	const mac = ".macos-arm64"

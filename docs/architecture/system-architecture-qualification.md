@@ -450,3 +450,11 @@ Android host or Linux product key changed. This comparison holds the
 checkout path constant. Keep editor relocation and other checkout
 paths separate from this result. A [fixed accessor timestamp](../collider/collider-build-qualification.md#phase-5-scheduling-trials)
 subsequently reproduced every location archive as well.
+
+The [indexed checkout trials](../collider/collider-build-qualification.md#phase-5-scheduling-trials)
+at `9dd10890` removed location archives from shared products. Both
+cold pairs reproduced every remaining output. Use 232 Linux tasks
+and 494 outputs, and 65 Mac tasks and 148 outputs, for subsequent
+comparisons of these selections. The respective median critical paths
+were 150.2 and 59.2 seconds. Keep the new debug selections separate.
+Verify editor navigation from the consumer checkout on both hosts.

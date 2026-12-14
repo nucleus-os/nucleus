@@ -9,13 +9,14 @@ import (
 
 	"github.com/nucleus-os/nucleus/collider/internal/explain"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
+	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
 // keys derives every key of the catalog of declared in this checkout.
-func keys(t *testing.T, declared framework.Declarations) explain.Set {
+func keys(t *testing.T, ctx context.Context, declared framework.Declarations) explain.Set {
 	t.Helper()
 	workspace, err := filepath.Abs("../../..")
 	if err != nil {
@@ -25,7 +26,7 @@ func keys(t *testing.T, declared framework.Declarations) explain.Set {
 	if err != nil {
 		t.Fatal(err)
 	}
-	derived, err := plan.Keys(context.Background(), workspace, From(graph, framework.Release), plan.EveryOutputFollowsItsKey)
+	derived, err := plan.Keys(ctx, workspace, From(graph, framework.Release), plan.EveryOutputFollowsItsKey)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,8 +56,12 @@ func importing(declared framework.Declarations, index int, imported framework.Im
 // store holds: every task's key derives, each from producers declared
 // before it and named among its needs, and no key holds the declarations'
 // or the planner's sources.
-func TestEveryKeyDerivesFromTheDeclarations(t *testing.T) {
-	derived := keys(t, modules.Declared())
+func TestCatalogKeys(t *testing.T) {
+	// Only declarations vary between the edits. Read the same checkout
+	// throughout, but take a fresh snapshot for the repeatability check.
+	ctx := identity.WithSnapshot(t.Context())
+	declared := modules.Declared()
+	derived := keys(t, ctx, declared)
 	for name, record := range derived {
 		for _, outside := range []string{"collider/internal/modules/", "collider/internal/catalog/", "collider/internal/plan/", "collider/cmd/"} {
 			if strings.Contains(string(record.Inputs), outside) {
@@ -64,9 +69,18 @@ func TestEveryKeyDerivesFromTheDeclarations(t *testing.T) {
 			}
 		}
 	}
-	if names := changed(derived, keys(t, modules.Declared())); len(names) > 0 {
-		t.Errorf("a second resolution changed %v", names)
-	}
+	t.Run("Repeat", func(t *testing.T) {
+		again := keys(t, t.Context(), modules.Declared())
+		if names := changed(derived, again); len(names) > 0 || len(derived) != len(again) {
+			t.Errorf("a second resolution changed %v (%d tasks then %d)", names, len(derived), len(again))
+		}
+	})
+	t.Run("Declarations", func(t *testing.T) {
+		checkDeclarations(t, ctx, declared, derived)
+	})
+	t.Run("IndependentEdits", func(t *testing.T) {
+		checkIndependentEdits(t, derived)
+	})
 }
 
 // A declaration reaches the tasks that read it. An import of the Wayland
@@ -74,8 +88,7 @@ func TestEveryKeyDerivesFromTheDeclarations(t *testing.T) {
 // Linux keys above that module and leaves macOS, Android, and unrelated
 // Linux frameworks as they were; an import on every platform changes the
 // module everywhere, and with it the package Android builds.
-func TestADeclarationReachesOnlyWhatReadsIt(t *testing.T) {
-	declared := modules.Declared()
+func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Declarations, before explain.Set) {
 	// The render model builds on both desktops and Android. Pick
 	// independent providers by identity, not declaration order.
 	name, wayland := "NucleusRenderModel", "WaylandWire"
@@ -83,10 +96,9 @@ func TestADeclarationReachesOnlyWhatReadsIt(t *testing.T) {
 	if subject < 0 {
 		t.Fatal("missing shared render model")
 	}
-	before := keys(t, declared)
 	compiled := func(module, owner string) string { return "framework." + module + ".release." + owner }
 
-	isolated := changed(before, keys(t, importing(declared, subject, framework.Only(wayland, framework.Linux))))
+	isolated := changed(before, keys(t, ctx, importing(declared, subject, framework.Only(wayland, framework.Linux))))
 	if !slices.Contains(isolated, compiled(name, role.Linux)) {
 		t.Errorf("a Linux import by %s left its Linux compile's key unchanged; changed: %v", name, isolated)
 	}
@@ -104,7 +116,7 @@ func TestADeclarationReachesOnlyWhatReadsIt(t *testing.T) {
 		}
 	}
 
-	everywhere := changed(before, keys(t, importing(declared, subject, framework.Import{Name: "NucleusDiagnostics"})))
+	everywhere := changed(before, keys(t, ctx, importing(declared, subject, framework.Import{Name: "NucleusDiagnostics"})))
 	for _, reached := range []string{compiled(name, role.Linux), compiled(name, role.MacOS), "android.host"} {
 		if !slices.Contains(everywhere, reached) {
 			t.Errorf("an import by %s on every platform left %s unchanged", name, reached)

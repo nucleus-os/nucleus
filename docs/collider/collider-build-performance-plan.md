@@ -4,7 +4,9 @@ Status: active. Phases 1–4 are complete on the frozen Wayland server
 inputs; the [build qualification](collider-build-qualification.md#open) lists
 what they left open. The compositor has since switched to the
 [Swift server](../desktop/wayland/swift-wayland-architecture.md).
-Phase 5 is in progress with a [check selection trial](ci-architecture.md#check-selection-trial).
+Phase 5 is in progress. [Matched check trials](collider-build-qualification.md#matched-check-timings)
+reduced runner work with inconsistent elapsed times. Keep full checks
+through external approval and scheduling qualification.
 Both roles verified [module enforcement](../architecture/system-architecture-qualification.md#phase-2-graph).
 Qualify Phases 5–7 in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
@@ -258,9 +260,16 @@ Keep the older Wayland fixture separate from the current Swift server.
 
 The [planner](ci-architecture.md#check-selection-trial) reports an
 independent decision for each check alongside the full workflow.
-The [first fork trials](collider-build-qualification.md#hosted-check-selection)
-exercise a changed base and the full-check fallback. Retain full
-execution through the failure and timing comparisons below.
+The [maintainer fork](collider-build-qualification.md#hosted-check-selection)
+exercised a changed base and the full-check fallback. The catalog
+now shares checkout reads among edit cases. Its repeatability check
+still reads a fresh snapshot. Every hosted race suite reruns the tests.
+The [timing trials](collider-build-qualification.md#matched-check-timings)
+saved 42–112 runner seconds on warm Swift selections after that change.
+One selection finished later even without waiting for product planning.
+Keep the three checks independent of that plan. Measure actual dispatch
+on an [approved external fork](contributor-ci-plan.md#phase-1-check-every-pull-request-on-hosted-runners)
+before enabling omissions.
 
 Use those decisions for the [checks outside the product matrix](ci-architecture.md#jobs)
 on protected pushes and pull requests once qualified. Keep planning on

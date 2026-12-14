@@ -20,8 +20,7 @@ every revision of `main`. When the maintainer wants hardware evidence before
 merging, they check out the reviewed pull request in their own development
 account, as they would before running any code.
 
-A pull request runs the same role jobs protected main runs, on standard
-runners instead of larger ones:
+Pull requests and protected main use the same standard runners.
 
 - the macOS role on `xcode-27`, with the Xcode the image installs;
 - the Linux x86_64 role, Android included, on `ubuntu-26.04`, with the
@@ -38,10 +37,10 @@ code: package manifests, macros, plugins, Bun lifecycle scripts, Collider
 recipes, test binaries, and shell tools all execute on the runner. The design
 keeps every one of them on a runner that GitHub discards after the job:
 
-- **Larger runners.** A fork pull request runs its own copy of the workflow, so
-  it can name any runner label. The larger-runner groups admit only
-  `.github/workflows/ci.yml` on `refs/heads/main`, so a rewritten workflow that
-  targets them starts no job. No self-hosted runner exists.
+- **Runner access.** A fork can change its workflow to request any label.
+  Keep self-hosted runners inaccessible. Before adding a larger runner,
+  restrict its group to `.github/workflows/ci.yml` on `refs/heads/main`
+  and verify a fork cannot start a job there.
 - **Credentials.** Workflows triggered by `pull_request` from a fork receive a
   read-only token and no secret, so they cannot push to the product store or
   attest anything. No contributor workflow uses `pull_request_target`.
@@ -51,8 +50,7 @@ keeps every one of them on a runner that GitHub discards after the job:
   or main's.
 - **Products.** Pull request jobs fetch only products protected main attested,
   and verify each attestation before use.
-- **Abuse.** GitHub requires approval before a first-time contributor's
-  workflows run.
+- **Abuse.** Require approval for workflows from all external contributors.
 
 Residual risks are accepted and stated:
 
@@ -68,8 +66,10 @@ On each triggered pull request, `.github/workflows/ci.yml` runs both
 once and exchange changed products and failures as artifacts of the run.
 The [maintainer fork controls](collider-build-qualification.md#hosted-check-selection)
 verified the standard runners and the protected baseline after the base
-changed. GitHub accepted this account automatically. First-time approval
-and rejection by the larger-runner group still need independent evidence.
+changed. GitHub classified the author as a member. The
+[runner and approval inventory](collider-build-qualification.md#selection-controls)
+found no larger runner group. A member's fork cannot exercise the
+external approval gate.
 
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
@@ -80,12 +80,11 @@ tested pull request revision. Keep all required checks on standard
 runners with read-only permissions. A pull request cannot supply its
 own baseline or waive a check on protected main.
 
-GitHub's approval for first-time contributors is enabled.
-
-**Gate.** After first-time approval, a fork change to check selection
+**Gate.** After approval for an external contributor, a fork change to check selection
 exercises the full check set. A leaf edit exercises every affected check
-and reports the evidence for each omission. A fork pull request that
-rewrites any workflow to target a larger-runner group starts no job there.
+and reports the evidence for each omission. Verify the absence of
+additional runners or demonstrate that a fork targeting each restricted
+group starts no job there. Repeat before changing runner access.
 
 ## Phase 2: Fit the Role Jobs to Standard Runners
 

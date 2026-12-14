@@ -21,11 +21,10 @@ change. A row models what a compiler would write in one of two ways: every
 output follows its producer's key, the widest a change can reach, or a
 framework's interface and binary module stay as they were, which is what
 the compiler writes for an edit its clients cannot see.
-`TestADeclarationReachesOnlyWhatReadsIt` in `collider/internal/catalog`
-holds the declaration rows on the real catalog,
-`TestEveryKeyDerivesFromTheDeclarations` derives every key of the catalog
-without a store, and `TestResolutionsAgree` requires each task's key and
-its run to read one description on both roles.
+`TestCatalogKeys` in `collider/internal/catalog` derives every key without a
+store. Its declaration and independent edit cases share one checkout
+snapshot. The repeat case reads the checkout again. `TestResolutionsAgree`
+requires each task's key and its run to read one description on both roles.
 
 | Change | Reaches | Leaves |
 | --- | --- | --- |
@@ -262,8 +261,8 @@ summed slot waits 72.4s and 56.9s and summed compilation 728.0s and
 isolates the code change from the server cutover. The different
 compilation costs still limit attribution.
 
-Repeat the [Mac selection](../architecture/system-architecture-qualification.md#matched-cache-trials)
-after setting a fixed timestamp on the generated resource accessor.
+The [Mac selection](../architecture/system-architecture-qualification.md#matched-cache-trials)
+first isolated the timestamp on the generated resource accessor.
 Fresh compiler and product caches at one checkout produced 65 equal
 keys and 170 equal output digests, including the shader editor locations.
 The two cold critical paths were 59.4s and 59.6s. Warm repeats ran no
@@ -278,6 +277,34 @@ from `collider/`. It compiles a provider elsewhere, keeps the original
 source accessible, synchronizes the client's SourceKit-LSP index and
 asks for the definition of a call through Collider BSP. All three
 trials on each host returned the consumer checkout's provider file.
+
+At `9dd10890`, repeat the two selections above with independent compiler
+and product caches at the same checkout path. The development machines
+kept their normal toolchains and desktop load, including browser video
+on Linux. No other build ran on either machine during its trials. The
+Linux runs used two local seeds and three verified package hits. The Mac
+runs used one local seed. Each row gives two trials, with the median
+and observed range in seconds. Compilation sums overlapping actions.
+
+| Selection | Executions | Outputs | Cold critical path | Compile | Warm critical path |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux release and AddressSanitizer | 227 | 494 | 150.2 (150.1–150.3) | 541.2 (540.1–542.3) | 1.6 (1.5–1.7) |
+| Mac host and Apple GPU | 64 | 148 | 59.2 (59.1–59.3) | 127.0 (122.5–131.5) | 1.2 (1.2–1.3) |
+| Linux Wayland server debug | 21 | 45 | 30.3 (30.3–30.4) | 30.2 (30.2–30.2) | 0.6 (0.6–0.6) |
+| Mac host debug | 45 | 107 | 34.0 (32.9–35.1) | 51.5 (51.4–51.6) | 1.1 (1.1–1.1) |
+
+All 232 Linux and 65 Mac release selection keys and all output digests
+repeated. Comparing by task and slot with the
+prior recipe removed 71 Linux and 22 Mac location archives. Every
+retained digest matched, including the Mac shader and program trees.
+Keep the Linux warm measurement with three remote hits separate from
+the 0.6s all-local observation.
+
+For debug use `collider build --debug` with
+`test.WaylandServerTests.linux-x86_64` and
+`test.NucleusMacHostTests.macos-arm64` on the respective hosts.
+Seed only Mac Skia. All 21 Linux and 46 Mac debug keys and every
+digest repeated. No warm run in the table executed a task.
 
 On the current server, run
 `collider test WaylandServerTests.linux-x86_64 --filter alternatingSnapshotsMatchEveryByteOfAFullImage`
@@ -461,6 +488,12 @@ outputs. The warm Swift Build took 2.9s and Gradle verification took
 tree `13094d84ea0d` and AAR `767449f92889`. This checks packaging.
 Device lifecycle checks remain separate.
 
+The [indexed checkout rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49190805746/job/151325427686)
+changed the host and project keys to `fb29900dac5f` and `fc5a6b0a1654`.
+All four output digests matched the preceding build. Hosted Swift Build
+took 726.6s. Reproducing both products through the verified store took
+2.9s in warm Swift Build and 6.0s in Gradle verification.
+
 ## Hosted job selection
 
 The [warm test edit](https://github.com/nucleus-os/nucleus/actions/runs/48950878630)
@@ -536,6 +569,58 @@ expectations and the invalid role input. Every hygiene section reported
 its own failure. These local controls exercise detection. They do not
 measure a workflow that omits jobs.
 
+### Matched check timings
+
+The maintainer fork ran each arm on separate standard runners at the
+same revision with read-only repository access. Run the full race suite
+and the catalog package separately with `-count=1`. Check the launcher
+from `collider/cmd` on every allocated role. Run full hygiene, Swift
+and docs together, and Go, skills and docs together. Include the Swift
+install where needed. Reuse the Go build cache on warm attempts.
+These trials compare check costs. They have no product or planning
+jobs and cannot supply protected coverage.
+
+Each pair gives the full checks followed by the Swift edit selection
+in seconds. Start is the last runner start relative to the attempt.
+Setup sums cache restore and launcher durations. Elapsed includes
+queue time. The last column is the separate Go hygiene job.
+
+| Attempt | Start | Setup | Summed jobs | Elapsed | Go hygiene |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Cold](https://github.com/maddythewisp/nucleus/actions/runs/49191340144/attempts/1) | 28 / 16 | 71 / 55 | 491 / 290 | 300 / 165 | 68 |
+| [Warm](https://github.com/maddythewisp/nucleus/actions/runs/49191340144/attempts/2) | 15 / 11 | 53 / 53 | 308 / 236 | 186 / 166 | 35 |
+| [Shared snapshot, warm](https://github.com/maddythewisp/nucleus/actions/runs/49192199118/attempts/1) | 5 / 6 | 54 / 31 | 241 / 129 | 112 / 59 | 32 |
+| [Shared snapshot, repeat](https://github.com/maddythewisp/nucleus/actions/runs/49192199118/attempts/2) | 6 / 8 | 49 / 57 | 242 / 200 | 116 / 121 | 30 |
+
+All 28 jobs passed. The independent repeat reads a fresh snapshot.
+The Mac full race step took 110s on the first warm control and 52s
+and 56s with the shared snapshot. Runner variation limits attribution.
+Selection saved 112 and 42 runner seconds in the last pair. Elapsed
+time fell by 53s then rose by 5s. Waiting for the 26–48s plans in
+the controls above can consume the saving before a check even starts.
+Keep independent starts and the complete checks. Repeat with actual
+dispatch before relying on the projections for an omission.
+
+The first [Linux check](https://github.com/nucleus-os/nucleus/actions/runs/49190805746/job/151325237082)
+hit the navigation test's one-minute limit during index synchronization.
+Eight consecutive Linux runs constrained to four CPUs and the four
+fork runs above passed. Keep editor messages and the context error
+on failure. The two-minute bound includes the cold compiler cache.
+These observations do not identify the cause of the timeout.
+
+### Selection controls
+
+On 2026-12-14 UTC, `actions/permissions/fork-pr-contributor-approval`
+reported `all_external_contributors` for this repository. The only
+fork pull request, [#2](https://github.com/nucleus-os/nucleus/pull/2),
+reported `MEMBER`. Recheck author association and an actual approval
+before counting an external trial. The organization and repository
+runner lists were empty. The sole organization runner group was
+`Default`, with public repositories excluded. The hosted runner
+management endpoint reported that this organization does not support
+that facility. This inventory establishes the absence of a larger
+runner group. Test restrictions before adding one.
+
 | Trial | Required outcome |
 | --- | --- |
 | Unchanged inputs or a verified Linguist-only edit | Plan products and omit redundant checks with matching evidence. A checkout-affecting attribute change invalidates every affected check. |
@@ -581,6 +666,16 @@ blocks separately from directories and apparent file length.
 After the first sweep the Linux checkout held 34,356,568,064 allocated
 file bytes against a 34,359,738,368 byte limit. Recheck the bound
 after the last active reader leaves.
+
+After the indexed checkout trials above, sum allocated regular file
+blocks once per device and inode in the owned digest directories.
+Compare the independent account totals from `collider cache usage`.
+Linux retained 34,349,076,480 bytes in the checkout and 34,157,027,328
+in the account. The Mac retained 2,382,524,416 and 6,417,350,656 bytes.
+Each was within its own 32 GiB budget. Repeating all seven packages
+above with `-race -count=3` passed on both hosts, including owner
+exit during extraction, simultaneous consumers and checkout lease
+recovery. Only Linux has the socket filter tests.
 
 ## Open
 

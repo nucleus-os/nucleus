@@ -83,20 +83,35 @@ func CheckCoverage(ctx context.Context, client *http.Client, workspace string) (
 		return none, errors.New("unverified workflow identity")
 	}
 	var jobs struct {
-		Jobs []struct{ Name, Conclusion string }
+		Jobs []struct {
+			Name, Status, Conclusion string
+			Revision                 string `json:"head_sha"`
+			Steps                    []struct{ Name, Conclusion string }
+		}
 	}
 	if err := get(ctx, client, fmt.Sprintf("%s/actions/runs/%d/jobs?per_page=100", root, r.ID), &jobs); err != nil {
 		return none, err
 	}
-	for _, name := range []string{"hygiene", "collider (ubuntu-26.04)", "collider (xcode-27)"} {
+	// A job can succeed with a skipped step. Only the full steps can
+	// establish coverage, even if a subset ran under the same job name.
+	for _, check := range []struct{ job, step string }{
+		{"hygiene", "Check the tree's hygiene"},
+		{"collider (ubuntu-26.04)", "Test Collider and its launcher"},
+		{"collider (xcode-27)", "Test Collider and its launcher"},
+	} {
 		ok := false
 		for _, j := range jobs.Jobs {
-			if j.Name == name && j.Conclusion == "success" {
-				ok = true
+			if j.Name != check.job || j.Revision != r.Revision || j.Status != "completed" || j.Conclusion != "success" {
+				continue
+			}
+			for _, step := range j.Steps {
+				if step.Name == check.step && step.Conclusion == "success" {
+					ok = true
+				}
 			}
 		}
 		if !ok {
-			return none, fmt.Errorf("missing successful %s", name)
+			return none, fmt.Errorf("missing full check in %s", check.job)
 		}
 	}
 	var tree struct {

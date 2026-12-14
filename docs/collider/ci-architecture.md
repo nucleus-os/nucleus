@@ -70,8 +70,10 @@ defines the trust and recovery checks for sharing work across revisions.
 
 ## Jobs
 
-- `collider` tests Collider and its launcher on both roles with the race
-  detector, and reports each runner against its role.
+- `collider` runs the race suite and checks the launcher on both roles.
+  It reports each runner against its role. Reuse compiled packages.
+  Force a fresh test run with `-count=1` because Git reads checkout
+  inputs and the compiler and editor run outside the Go test process.
 - `hygiene` runs `tools/check-hygiene.sh` over the whole tree on Linux with
   the pinned Swift, so its swift-format formats as every developer's does.
   The docs section checks local inline links and headings, domain paths,
@@ -97,8 +99,10 @@ defines the trust and recovery checks for sharing work across revisions.
 The planning job also compares the complete checked-out tree with a
 successful protected push. Only its planning step receives the job token
 for read-only Actions and contents queries to this repository. Require
-successful hygiene and both role
-checks from that workflow. Compare paths, modes and Git objects, so
+completed, successful hygiene and role jobs at the protected revision.
+Check the full verification step in each job. A successful job with a
+skipped step or only a subset supplies no coverage. Compare paths,
+modes and Git objects, so
 deletions, renames, cancelled revisions and a changed merge base count.
 The [coverage reader](../../collider/internal/cirun/coverage.go) ignores
 only changes between two pure Linguist attribute lists. Failures to
@@ -107,8 +111,9 @@ identify a complete baseline require the full set. The
 alongside product planning and reports the baseline and reason for each
 decision. It cannot omit work. Keep both roles and all hygiene sections
 until [qualification](collider-build-qualification.md#hosted-check-selection)
-demonstrates equivalent failure detection. Each allocated runner still
-checks itself.
+demonstrates equivalent failure detection and a scheduling benefit.
+Include launcher and setup checks on each allocated role, including a
+catalog-only run.
 
 The planner divides 1,800 registry requests per minute among active
 publisher jobs, half evenly and half by the number of assigned tasks.

@@ -14,11 +14,13 @@ func TestCheckScope(t *testing.T) {
 		want string
 	}{
 		{"", ""},
-		{"core/Leaf.swift", "Linux Catalog race tests,macOS Catalog race tests,swift,docs"},
-		{"tools/git-hooks/check", "Linux Catalog race tests,macOS Catalog race tests,shell,docs"},
+		{"core/Leaf.swift", "Linux Catalog race tests,Linux Launcher and setup,macOS Catalog race tests,macOS Launcher and setup,swift,docs"},
+		{"tools/git-hooks/check", "Linux Catalog race tests,Linux Launcher and setup,macOS Catalog race tests,macOS Launcher and setup,shell,docs"},
+		{".agents/skills/collider/SKILL.md", "Linux Go race suite,Linux Catalog race tests,Linux Launcher and setup,macOS Go race suite,macOS Catalog race tests,macOS Launcher and setup,skills,docs"},
 		{".swift-format", "swift,docs"},
 		{"collider/internal/plan/plan_test.go", "Linux Go race suite,Linux Catalog race tests,Linux Launcher and setup,macOS Go race suite,macOS Catalog race tests,macOS Launcher and setup,go,skills,docs"},
 		{"collider/roles.json", "all"},
+		{"collider/cmd/collider/jobs.go", "all"},
 		{"tools/install-go.sh", "all"},
 		{"tools/install-swift-toolchain-linux.sh", "all"},
 		{"tools/install-linux-role-packages.sh", "all"},

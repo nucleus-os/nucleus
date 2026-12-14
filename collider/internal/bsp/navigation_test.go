@@ -54,7 +54,9 @@ func TestCheckoutNavigation(t *testing.T) {
 		}
 		return
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	// Bound the whole exchange, including a cold Swift module cache
+	// and indexing alongside the other race-instrumented packages.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	dir := t.TempDir()
 	root, err := filepath.EvalSymlinks(dir)
@@ -136,7 +138,10 @@ func TestCheckoutNavigation(t *testing.T) {
 		for id != "" {
 			reply, err := read(reader)
 			if err != nil {
-				t.Fatalf("%s: %v", method, err)
+				t.Fatalf("%s: %v (context: %v)", method, err, ctx.Err())
+			}
+			if reply.Method != "" {
+				t.Logf("editor: %s %.512s", reply.Method, reply.Params)
 			}
 			if reply.Method != "" && len(reply.ID) > 0 {
 				if err := writer.send(message{JSONRPC: "2.0", ID: reply.ID, Result: json.RawMessage("null")}); err != nil {

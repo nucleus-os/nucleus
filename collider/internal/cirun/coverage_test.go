@@ -63,7 +63,7 @@ func TestCheckCoverage(t *testing.T) {
 	}
 	original := API
 	defer func() { API = original }()
-	for _, scenario := range []string{"complete", "fork", "cancelled", "skipped", "truncated", "missing", "unavailable"} {
+	for _, scenario := range []string{"complete", "fork", "cancelled", "skipped", "skipped step", "subset", "wrong revision", "truncated", "missing", "unavailable"} {
 		t.Run(scenario, func(t *testing.T) {
 			sha := strings.Repeat("a", 40)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -87,11 +87,26 @@ func TestCheckCoverage(t *testing.T) {
 					}
 					body = map[string]any{"workflow_runs": runs}
 				case "/repos/nucleus-os/nucleus/actions/runs/1/jobs":
-					mac := "success"
-					if scenario == "skipped" {
-						mac = "skipped"
+					job := func(name, step, result string) map[string]any {
+						return map[string]any{
+							"name": name, "head_sha": sha, "status": "completed", "conclusion": "success",
+							"steps": []map[string]string{{"name": step, "conclusion": result}},
+						}
 					}
-					body = map[string]any{"jobs": []map[string]string{{"name": "hygiene", "conclusion": "success"}, {"name": "collider (ubuntu-26.04)", "conclusion": "success"}, {"name": "collider (xcode-27)", "conclusion": mac}}}
+					mac := job("collider (xcode-27)", "Test Collider and its launcher", "success")
+					linux := job("collider (ubuntu-26.04)", "Test Collider and its launcher", "success")
+					hygiene := job("hygiene", "Check the tree's hygiene", "success")
+					switch scenario {
+					case "skipped":
+						mac["conclusion"] = "skipped"
+					case "skipped step":
+						hygiene = job("hygiene", "Check the tree's hygiene", "skipped")
+					case "subset":
+						linux = job("collider (ubuntu-26.04)", "Test the catalog", "success")
+					case "wrong revision":
+						mac["head_sha"] = strings.Repeat("b", 40)
+					}
+					body = map[string]any{"jobs": []map[string]any{hygiene, linux, mac}}
 				case "/repos/nucleus-os/nucleus/git/trees/" + sha:
 					body = map[string]any{"truncated": scenario == "truncated", "tree": []entry{{"old.swift", "100644", "blob", sha}}}
 				default:

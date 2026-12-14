@@ -43,6 +43,10 @@ func CheckScope(coverage cirun.Coverage) []Check {
 		require("", "no verified baseline")
 		return checks
 	}
+	requireCatalog := func(reason string) {
+		require(catalog, reason)
+		require(launcher, "check the allocated runner")
+	}
 	for _, path := range coverage.Changed {
 		require("docs", "links or inventory may change")
 		// The hygiene pathspecs span the entire checkout, including
@@ -59,7 +63,8 @@ func CheckScope(coverage cirun.Coverage) []Check {
 			require("go", "Go source membership or content changed")
 		}
 		switch {
-		case strings.HasPrefix(path, ".github/"), strings.HasPrefix(path, "collider/internal/cijobs/"), strings.HasPrefix(path, "collider/internal/cirun/"),
+		case strings.HasPrefix(path, ".github/"), path == "collider/cmd/collider/jobs.go",
+			strings.HasPrefix(path, "collider/internal/cijobs/"), strings.HasPrefix(path, "collider/internal/cirun/"),
 			path == "collider/roles.json", strings.HasPrefix(path, "swift-sdk/"), path == "tools/collider", strings.HasPrefix(path, "tools/install-"),
 			path == "tools/check-hygiene.sh", path == "tools/check-docs.py":
 			require("", "workflow, role or check policy changed")
@@ -70,12 +75,13 @@ func CheckScope(coverage cirun.Coverage) []Check {
 		case strings.HasPrefix(path, ".agents/skills/collider/"):
 			require("skills", "generated skill changed")
 			require(race, "skill test reads the generated files")
+			requireCatalog("included in the full race suite")
 		case path == ".swift-format":
 			require("swift", "formatter configuration changed")
 		case swift, shell:
-			require(catalog, "catalog reads the checkout")
+			requireCatalog("catalog reads the checkout")
 		case strings.HasSuffix(path, ".md"), strings.HasPrefix(path, "docs/") && strings.HasSuffix(path, ".txt"):
-			require(catalog, "catalog may package documentation")
+			requireCatalog("catalog may package documentation")
 		default:
 			require("", "unknown input scope")
 		}

@@ -50,7 +50,9 @@ jobs:
             go-check-${{ runner.os }}-${{ runner.arch }}-
       - name: Test Collider and its launcher
         run: |
-          tools/collider --go-tool test -race ./...
+          # The catalog reads the checkout through Git and compiler tests
+          # invoke external tools. Reuse builds, always run the tests.
+          tools/collider --go-tool test -race -count=1 ./...
           # Setup reports this runner against its role from a subdirectory.
           (cd collider/cmd && ../../tools/collider setup)
 
