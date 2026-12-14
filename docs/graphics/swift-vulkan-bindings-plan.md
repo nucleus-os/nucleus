@@ -1,6 +1,6 @@
 # Swift Vulkan bindings
 
-Status: active. Phases 1 and 2 passed their original-path checks in [system architecture Phase 6](../architecture/nucleus-system-architecture-plan.md#phase-6--consolidate-platforms-and-bindings).
+Status: active. Phases 1 and 2 are complete in [system architecture Phase 6](../architecture/nucleus-system-architecture-plan.md#phase-6--consolidate-platforms-and-bindings).
 Complete Phases 3 and 4 after [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phase 2 and before its device owner moves in Phase 3. Open render Phase 4
 with Phase 5. Complete Phase 6 immediately before the
@@ -62,7 +62,7 @@ enabled bit was both requested and supported. Use recording probes to
 reject DMA-BUF queries on Android and swapchain requirements on Linux.
 Exercise selection without either capability on the headless path.
 Compare actual create inputs and device selection with the existing
-host fixtures. Repeat after the system Phase 6 move.
+host fixtures after any change to presentation requirements.
 
 **Evidence.** Linux renderer and compositor tests passed after selection
 and creation adopted the same contract. The synthetic matrix reproduced
@@ -71,8 +71,8 @@ for all three modes afterward.
 
 ## Phase 2 — Make registry interpretation verifiable
 
-Before moving the binding, freeze the [generator and ABI controls](swift-vulkan-qualification.md#registry-and-abi)
-and measure the existing output. Extend the
+Preserve the [generator and ABI controls](swift-vulkan-qualification.md#registry-and-abi)
+and measure output changes. Use the
 [registry model](../../bindings/vulkan/Tools/VulkanGen/Model.swift) to retain
 command signatures, result sets, handle parents, structure members,
 pointer levels, constness, lengths, optionality and fixed arrays. Preserve
@@ -92,11 +92,12 @@ Record which declarations have raw access only and why.
 **Gate.** Reproduce existing supported behavior or account for each
 correction against the pinned headers. Run independent registry fixtures,
 ABI probes and the [Collider regeneration checks](swift-vulkan-qualification.md#generation-and-build-cost).
-Complete the system Phase 6 move with the generator, headers, registry,
-generated sources, tests and Collider declarations together.
+Keep the generator, headers, registry, generated sources, tests and
+Collider declarations together.
 
 **Evidence.** The macOS generator fixtures and Linux C probes passed
-before relocation. The [qualification record](swift-vulkan-qualification.md#registry-and-abi)
+before relocation. After relocation the generated file matched byte for
+byte and Android compiled the typed surface call. The [qualification record](swift-vulkan-qualification.md#registry-and-abi)
 distinguishes Android cross-compilation from device execution.
 
 ## Phase 3 — Resolve dispatch and borrow structures

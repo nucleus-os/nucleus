@@ -36,7 +36,9 @@ share a Swift member. A collision between independent values fails.
 Linux VulkanTests compared the application info layout, image handle,
 structure tag and 64-bit mask with C and exercised the union array and
 callback. The Android project cross-compiled the platform dispatch and
-linked the host. The C round trip ran on Linux only. Structures, unions
+linked the host, including the call through `vkCreateAndroidSurfaceKHR`
+with the imported `VkAndroidSurfaceCreateInfoKHR`. The C round trip ran
+on Linux only. Structures, unions
 and function pointer types still use the C importer for ABI fidelity.
 
 ## Generation and build cost

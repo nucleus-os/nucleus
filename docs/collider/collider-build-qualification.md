@@ -1151,6 +1151,15 @@ because the recipe change invalidated more products.
 | Linux text editing | 5.1 s | 6.6 s |
 | macOS UI | 296.7 s | 91.0 s |
 
+Keep release optimization for tests whose own code participates in the
+measurement. With `-Onone` the Apple allocation hook reentered Swift
+metadata lookup, and the range iterator allocated once per encoded
+command. The Linux motion fixture spent more than 90 ms scanning a
+single capture. Running those suites with `-O` restored the allocation
+contract and frame sampling. Check motion geometry and submission in
+the tests and measure [cadence](../graphics/render-benchmarking.md#window-motion-cadence)
+separately.
+
 ## Hosted job selection
 
 In [run 49392375757](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)

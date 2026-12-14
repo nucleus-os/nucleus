@@ -68,8 +68,8 @@ package final class AndroidRenderEngine {
                 pipelineCache: cacheDirectory.map {
                     VulkanPipelineCache(directory: $0 + "/nucleus/pipelines")
                 }, presentation: .androidSwapchain),
-            let surface = bootstrap.createSurface(
-                over: unsafe AndroidNativeWindowReference(acquiring: window),
+            let surface = unsafe bootstrap.createSurface(
+                over: AndroidNativeWindowReference(acquiring: window),
                 { instance, dispatch in
                     guard let create = unsafe dispatch.vkCreateAndroidSurfaceKHR else { return nil }
                     // The acquired ANativeWindow stays alive through surface destruction.
