@@ -153,8 +153,8 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,181,504 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,574,720 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,246,528 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,640,256 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite,
@@ -164,7 +164,7 @@ DLLs, the font and the 10,876,560-byte ICU data file. The
 records the additional text archives and ICU symbol isolation.
 The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`daf3201487af6c32487715b1282e07b04e37ca6ab3576b7c7eb399f9c4a2e2e2`.
+`c774b792e09b8b03788a2a4afb1853daf6483651e7e200af1a1520245914abab`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -238,12 +238,14 @@ lifetimes. [`RenderCommitSink`](../../core/swift/Sources/NucleusRenderHost/Rende
 lowers layer transactions into `RetainedTreeStore`. During each Dawn
 write interval, update the views, publish, take the revision's damage
 and run [PresentationWalk](../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
-for the view root in the publisher's context. Each frame redraws the
-whole target. Use the same Graphite recorder for the imported surface
-and [TextureProducer](../../core/swift/Sources/NucleusRenderer/render/TextureProducer.swift).
-Resolve paint images through [TextureRegistry](../../core/swift/Sources/NucleusRenderer/render/TextureRegistry.swift)
-and composite the ordered operations with [FramePlanRenderer](../../core/swift/Sources/NucleusRenderer/render/Renderer.swift).
-Only the offscreen images may survive the write interval.
+for the view root in the publisher's context. Keep one panel recorder
+per device. Run the frame driver's [texture resolution](../../core/swift/Sources/NucleusRenderer/render/FrameTexturePass.swift)
+and [damage planning](../../core/swift/Sources/NucleusRenderer/render/FrameDamage.swift).
+Repair a transparent [output accumulator](../../core/swift/Sources/NucleusRenderer/render/OutputAccumulator.swift)
+and blend its snapshot over the direct producer's pixels. This adds a
+full-surface draw on each frame. The imported surface stays inside Dawn
+write access. The persistent accumulator and cached textures are separate
+Graphite resources.
 
 Use the 38 by 22 [toggle](../../core/swift/Sources/NucleusUI/Toggle.swift)
 and the [progress indicator](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
@@ -252,20 +254,33 @@ Reveal 0, 3, 48, 105, 135, 192, 237 and 240 columns. Restore the clip
 before drawing three labels. Keep the direct triangle and blended
 rectangle visible beside the panel.
 
-The first publication created ten view layers and eight paint entries.
+The first publication created eleven view layers and nine paint entries.
 Fifteen updates retained the layer identities. Each changed two properties
-through the publisher's diff. Only the seven toggle changes required new
-paint, one entry each. A second publication of each unchanged state
+through the publisher's diff. Toggle and badge indicator changes required
+new paint. A second publication of each unchanged state
 skipped the root subtree with no new commit or registration. At zero
-progress the plan omitted the fill and emitted seven paint requests.
-Every other plan emitted eight.
+progress the plan omitted the fill and emitted eight paint requests.
+Every other plan emitted nine.
 
-Each device drew 63 paint quads with 11 rasterizations and 52 cache hits.
-The first frame populated seven textures. The second added the newly
-visible fill. Only the three switch changes replaced textures after that.
+Each device drew 71 paint quads with 17 rasterizations and 54 cache hits.
+The badge uses a padded BGRA source with yellow and magenta quadrants
+and an independently painted red or green indicator. Its 16 by 8 image
+changes under the same handle on zero-based frames 4 and 6. Check the
+quadrants and indicator exactly from retirement order. A stale completion
+for the prior generation must leave the new upload pending.
+
+The first combined image and indicator update preserved all 128 stale
+image pixels outside the indicator's 16 by 8 damage. Require identical
+image dependencies before preserving any of a prior backing. Frames 1,
+3 and 7 then repainted just the indicator. Frame 4 repainted the entire
+badge despite local damage. Frame 6 repainted it with unchanged commands.
+The first frame and both image replacements forced full output repair.
+The five partial repairs covered bounds of 256 by 156 or 256 by 128.
+
 Each displaced handle stopped resolving while the previous slot retained
-its image. Eviction after the final fence left zero registered textures.
-Device replacement repeated the cold start.
+its image, source upload and accumulator snapshot. After the final fence,
+evict the badge and clear its output revision before attaching the same
+output ID on the next device. Both devices finished with empty registries.
 
 The initial plan placed the fill's rounded corner at the reveal boundary.
 At 48 columns this caused 22 pixel failures. For paint without an explicit
@@ -329,9 +344,10 @@ emptied the retained tree. No live paint entries or text handles remained.
 The earlier aliased C++ control had 942 white pixels per frame. Its
 glyph counts do not apply to shaped antialiased text.
 
-The launcher compiles selected renderer sources directly. The fixture
-supplies unit-scale SDR paint and owns submission. Full frame driver
-assembly, image and effect resolution, system font fallback, desktop
+The launcher compiles selected renderer sources directly. Its
+`FrameResourceResolver` supplies unit-scale SDR paint and synchronous raw
+uploads. The Windows fixture owns submission. Full RenderCore assembly,
+the asynchronous image queue, effects, system font fallback, desktop
 input and native Windows remain open.
 
 ### Windows producer fence teardown

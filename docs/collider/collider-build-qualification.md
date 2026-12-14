@@ -398,6 +398,15 @@ All 91 renderer tests (`d6044063ff90`) and 793 UI tests (`fc249fffcf83`)
 passed. Android rebuilt the host at `d02a350daa18`. The next plan
 reused both test results, the Android host and both Skia prebuilts.
 
+The image and damage trial shared the frame driver's texture resolution,
+damage calculation and accumulator repair with the Windows launcher.
+The Linux Graphite bridge rebuilt at `693fa2b6b7e3` and the renderer at
+`c9c1b198014b`. All 92 renderer tests (`e236edb35db2`) and 187 Linux
+compositor renderer tests (`6d72d4beec20`) passed. Android rebuilt the
+host at `7a5c53d9bac6`. The next plan reused both test results, the
+Android host and both Skia prebuilts. Both Windows configurations reused
+Dawn and reported no Ninja work.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
