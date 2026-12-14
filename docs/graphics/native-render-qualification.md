@@ -153,15 +153,15 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,126,976 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,516,608 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,128,000 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,518,144 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
 and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
 DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`522df651a53127953ab77d796ca4b8133c805e04430adf9336d58d95c9b2d80a`.
+`2c9532daed9fb37c296abd6af5ba4cf07be251ca15b5952d1d19f1c501988862`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -211,6 +211,14 @@ once without publishing stale work. The replacement completion retired
 and published once. This establishes recovery from logical Dawn loss
 under Proton. Physical device removal, survival of a native window and
 GPU activity at the instant of loss remain unverified.
+
+One untimed D3D12-only launch hit the one-minute Proton limit. The
+replacement device logged all 24 successful pixel checks. The next
+marker after the final slot teardown was absent. The identical image
+(`2ecd07442cdaf060686f40548d5bce0c7cffc4aa771ff3c09ddd8dbe374c8b43`)
+passed on retry in a fresh prefix. Keep this intermittent stall open.
+On recurrence capture thread stacks around slot release and the final
+context drain. No stack evidence links it to the Swift scheduling probe.
 
 Repeat on changes to pins, patch set, compiler, SDK or translation stack.
 Keep native Windows, driver copies and stalls, full UI semantics, surface
@@ -294,6 +302,38 @@ as in the copy diagnostic. One sequential translated run gives no native
 speed guarantee or migration budget. The direct control replays a clear
 while Graphite records a clipped blend. Trace queue occupancy separately
 before attributing the remaining delay.
+
+### Windows Graphite command buffer timing
+
+Use the [paired trace](../../collider/internal/fixture/testdata/windows/README.md#d3d12-desktop-experiment)
+with fence reuse. Graphite requests elapsed time for each overlay recording.
+The pinned [Dawn command buffer](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/dawn/DawnCommandBuffer.cpp)
+writes two timestamps before resolving them. Resolution and transfer can
+extend the producer handoff beyond the measured commands. The elapsed
+interval includes any stalls between the two timestamps. It gives no
+absolute position on the producer timeline.
+
+One paired run used the copy diagnostic conditions with Chrome running.
+Both generations passed pixel checks on all eight frames. The rows align
+by submission order for frames 3 through 8, in microseconds.
+
+| Device | Interval | Six observations (µs) | Median |
+| --- | --- | --- | ---: |
+| First | Host handoff | 394.900, 126.500, 107.500, 97.300, 91.300, 88.600 | 102.400 |
+| First | Graphite commands | 7.040, 6.016, 5.888, 4.992, 5.536, 5.088 | 5.712 |
+| First | Producer handoff | 608.128, 344.832, 434.176, 294.464, 338.464, 477.088 | 389.504 |
+| Replacement | Host handoff | 317.300, 126.700, 98.800, 229.800, 111.300, 111.000 | 119.000 |
+| Replacement | Graphite commands | 8.000, 6.016, 5.120, 4.928, 6.464, 6.144 | 6.080 |
+| Replacement | Producer handoff | 976.960, 372.736, 397.248, 568.320, 353.056, 354.304 | 384.992 |
+
+Both handoffs peaked on frame 3 of each generation. The host spent
+284.0 and 254.3 µs respectively in the submission interval. On replacement
+frame 5, readback reached 834.176 µs after a 397.248 µs handoff. Track
+readback separately. The small overlay commands cannot explain these
+handoff peaks. The earlier 1,723.968 µs event had no Graphite timestamps.
+Keep shared texture ownership and retirement unchanged. Distinguishing
+translation overhead, fence delivery and scheduling requires correlated
+queue and host events. Subtracting the three durations cannot isolate them.
 
 ## Controlled comparison
 
