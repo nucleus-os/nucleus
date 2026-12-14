@@ -44,6 +44,12 @@ bool submitOverlay(Context &context, const wgpu::Texture &texture) {
   SkPaint paint;
   paint.setColor(SK_ColorMAGENTA);
   surface->getCanvas()->drawRect(SkRect::MakeLTRB(4, 2, 12, 10), paint);
+  auto canvas = surface->getCanvas();
+  canvas->save();
+  canvas->clipRect(SkRect::MakeLTRB(6, 4, 10, 8));
+  paint.setColor(SkColorSetARGB(128, 0, 0, 0));
+  canvas->drawPaint(paint);
+  canvas->restore();
   auto recording = recorder->snap();
   if (!recording)
     return false;

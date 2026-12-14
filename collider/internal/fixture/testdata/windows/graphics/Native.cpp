@@ -80,6 +80,29 @@ bool sceneTest(Context &context, Recorder *recorder, SkSurface *surface,
   REQUIRE(cancelled);
   cancelled.reset();
 
+  // An ordered recorder cannot skip its cancelled predecessor. Verify that
+  // the failed insertion reports failure once and leaves the old pixels.
+  surface->getCanvas()->clear(SK_ColorRED);
+  auto skipped = recorder->snap();
+  REQUIRE(skipped);
+  struct Completion {
+    unsigned calls = 0;
+    skgpu::CallbackResult result = skgpu::CallbackResult::kSuccess;
+  } completion;
+  info.fRecording = skipped.get();
+  info.fFinishedContext = &completion;
+  info.fFinishedProc = [](void *data, skgpu::CallbackResult result) {
+    auto &state = *static_cast<Completion *>(data);
+    ++state.calls;
+    state.result = result;
+  };
+  auto status = context.insertRecording(info);
+  REQUIRE(context.submit(SyncToCpu::kYes));
+  REQUIRE(status == InsertStatus::kOutOfOrderRecording);
+  REQUIRE(completion.calls == 1 &&
+          completion.result == skgpu::CallbackResult::kFailed);
+  std::puts("Ordered recording gap rejected once");
+
   Pixels data{};
   REQUIRE(read(data));
   SkBitmap bitmap;
@@ -130,7 +153,9 @@ bool draw(Context &context, const wgpu::Instance &instance,
                wgpu::TextureUsage::CopySrc |
                wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
   auto texture = device.CreateTexture(&desc);
-  auto recorder = context.makeRecorder();
+  RecorderOptions options;
+  options.fRequireOrderedRecordings = true;
+  auto recorder = context.makeRecorder(options);
   REQUIRE(texture && recorder);
   auto backend = BackendTextures::MakeDawn(texture.Get());
   auto surface =
@@ -168,6 +193,7 @@ bool draw(Context &context, const wgpu::Instance &instance,
 }
 
 struct GraphiteOverlay {
+  static constexpr bool blended = true;
   Context &context;
   const wgpu::Device &device;
   wgpu::SharedTextureMemory memory;
@@ -367,7 +393,9 @@ bool vulkan() {
   REQUIRE(backend.fMemoryAllocator);
   auto context = ContextFactory::MakeVulkan(backend, ContextOptions{});
   REQUIRE(context);
-  auto recorder = context->makeRecorder();
+  RecorderOptions options;
+  options.fRequireOrderedRecordings = true;
+  auto recorder = context->makeRecorder(options);
   REQUIRE(recorder);
   auto info =
       SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
@@ -466,8 +494,9 @@ bool probe() {
   {
     auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
     REQUIRE(owner);
-    GraphiteOverlay overlay{*context, device};
-    int status = verifyFrame(owner.Get(), overlay, 37, 113, 201);
+    int status = verifyFrame(
+        owner.Get(), [&] { return GraphiteOverlay{*context, device}; }, 37, 113,
+        201);
     REQUIRE(context->submit(SyncToCpu::kYes));
     if (status)
       std::fprintf(stderr, "frame failed at %d\n", status);

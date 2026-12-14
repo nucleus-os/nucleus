@@ -26,6 +26,7 @@ func TestWindowsProbe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	root := windowsRoot(t)
 	run := func(t *testing.T, dir, tool string, args ...string) []byte {
 		t.Helper()
 		limit := time.Minute
@@ -35,6 +36,12 @@ func TestWindowsProbe(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), limit)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, tool, args...)
+		if tool == "cmake" && (dir == root || strings.HasPrefix(dir, root+"/")) {
+			// The source runtime uses Swiftly's host compiler and only local SDK inputs.
+			sandbox := []string{"--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--bind", root, root, "--chdir", dir, tool}
+			cmd = exec.CommandContext(ctx, "bwrap", append(sandbox, args...)...)
+			cmd.Env = append(os.Environ(), "CLANG_MODULE_CACHE_PATH="+root+"/module-cache")
+		}
 		cmd.Dir = dir
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -44,10 +51,6 @@ func TestWindowsProbe(t *testing.T) {
 			t.Logf("%s", out)
 		}
 		return out
-	}
-	root, err := filepath.Abs("../../../.nucleus/windows")
-	if err != nil {
-		t.Fatal(err)
 	}
 	includes := []string{"ms/VC/Tools/MSVC/14.44.17.14/include", "crt/Include/10.0.26100.0/ucrt",
 		"ms/Windows Kits/10/Include/10.0.26100/shared", "ms/Windows Kits/10/Include/10.0.26100/um",
@@ -59,10 +62,11 @@ func TestWindowsProbe(t *testing.T) {
 	for _, inc := range includes {
 		clang = append(clang, "/I"+root+"/"+inc)
 	}
-	generateDawn := func(t *testing.T, inputs, dir string) {
-		dawn := inputs + "/dawn"
+	skia := root + "/native-dxc-" + windowsSkiaPin
+	dawn := skia + "/third_party/externals/dawn"
+	generateDawn := func(t *testing.T, dir string) {
 		// Exported headers lack a .git directory. Keep the enclosing worktree's revision out.
-		if err := os.WriteFile(dir+"/dawn-revision", []byte("afdeef949122882257993ac2d154b64095949386"), 0600); err != nil {
+		if err := os.WriteFile(dir+"/dawn-revision", []byte(windowsDawnPin), 0600); err != nil {
 			t.Fatal(err)
 		}
 		run(t, dir, "python3", "-B", dawn+"/generator/dawn_version_generator.py", "gen",
@@ -72,20 +76,18 @@ func TestWindowsProbe(t *testing.T) {
 			"--template-dir", dawn+"/generator/templates", "--dawn-json", dawn+"/src/dawn/dawn.json",
 			"--targets", "headers,cpp_headers,proc", "--output-dir", dir)
 	}
-	buildDawnProc := func(t *testing.T, inputs, dir string) {
-		skia := inputs + "/skia"
+	buildDawnProc := func(t *testing.T, dir string) {
 		flags := fmt.Sprintf(`target_os="win" target_cpu="x64" is_debug=false clang_win="/usr/lib/llvm-21" clang_win_version="21" win_sdk="%s/ms/Windows Kits/10" win_sdk_version="10.0.26100" win_vc="%s/ms/VC" win_toolchain_version="14.44.17.14" dawn_enable_d3d12=true dawn_enable_vulkan=false dawn_msvc_runtime_library="MultiThreadedDLL"`, root, root)
-		run(t, skia, inputs+"/tools/gn", "gen", dir, "--root="+skia, "--dotfile="+src+"/graphics/dawn.gn", "--args="+flags)
-		run(t, dir, "python3", "-B", src+"/graphics/proc/check.py", inputs)
+		run(t, skia, root+"/native-tools/gn", "gen", dir, "--root="+skia, "--dotfile="+src+"/graphics/dawn.gn", "--args="+flags)
+		run(t, dir, "python3", "-B", src+"/graphics/proc/check.py", skia)
 	}
 	t.Run("DawnAction", func(t *testing.T) {
 		if os.Getenv("NUCLEUS_WINDOWS_GRAPHITE") != "1" {
 			t.Skip("opt in to the pinned Dawn build check")
 		}
-		inputs := root + "/graphite-inputs"
 		dir := t.TempDir()
-		generateDawn(t, inputs, dir)
-		buildDawnProc(t, inputs, dir)
+		generateDawn(t, dir)
+		buildDawnProc(t, dir)
 		exe := dir + "/proc-build/proc_control.exe"
 		out := run(t, dir, "llvm-readobj-21", "--coff-imports", exe)
 		if !bytes.Contains(bytes.ToLower(out), []byte("msvcp140.dll")) {
@@ -98,14 +100,12 @@ func TestWindowsProbe(t *testing.T) {
 			t.Skip("opt in to the pinned Graphite and Dawn compile check")
 		}
 		dir := t.TempDir()
-		inputs := root + "/graphite-inputs"
-		dawn := inputs + "/dawn"
-		generateDawn(t, inputs, dir)
-		flags := append(clang, "/I"+inputs+"/skia", "/I"+dawn+"/include", "/I"+dir+"/include",
+		generateDawn(t, dir)
+		flags := append(clang, "/I"+skia, "/I"+dawn+"/include", "/I"+dir+"/include",
 			"/DSK_GRAPHITE", "/DSK_DAWN", "/GR-", "/EHs-c-", "/D_HAS_EXCEPTIONS=0")
 		run(t, dir, "clang-cl", append(flags, "/Fographite.obj", src+"/graphics/Graphite.cpp")...)
 		t.Run("Backend", func(t *testing.T) {
-			sources, err := filepath.Glob(inputs + "/skia/src/gpu/graphite/dawn/*.cpp")
+			sources, err := filepath.Glob(skia + "/src/gpu/graphite/dawn/*.cpp")
 			if err != nil || len(sources) != 15 {
 				t.Fatalf("expected all 15 backend files at the pinned revision, found %d: %v", len(sources), err)
 			}
@@ -117,7 +117,7 @@ func TestWindowsProbe(t *testing.T) {
 			}
 			run(t, dir, "llvm-lib-21", archive...)
 			run(t, dir, "llvm-ar-21", "t", "graphite-dawn.lib")
-			buildDawnProc(t, inputs, dir)
+			buildDawnProc(t, dir)
 			symbols := func(mode, lib string) map[string]bool {
 				cmd := exec.CommandContext(t.Context(), "llvm-nm-21", mode, "--format=just-symbols", lib)
 				cmd.Dir = dir
@@ -445,7 +445,7 @@ func TestWindowsProbe(t *testing.T) {
 		t.Run("Runtime", func(t *testing.T) {
 			for _, fixture := range []string{"WindowsInput", "Foundation", "Callback"} {
 				t.Run(fixture, func(t *testing.T) {
-					auditGamesImports(t, root+"/native-comparison/"+fixture+"/input.exe", root+"/runtime")
+					auditGamesImports(t, filepath.Dir(root)+"/windows/native-comparison/"+fixture+"/input.exe", root+"/runtime")
 				})
 			}
 		})
@@ -558,8 +558,7 @@ func runProtonArgs(t *testing.T, exe, runtime string, expected int, marker strin
 			t.Logf("%x  %s", sha256.Sum256(data), name)
 		}
 	}
-	t.Run("Proton", func(t *testing.T) {
-		proton := os.Getenv("NUCLEUS_PROTON_DIR")
+	run := func(t *testing.T, proton string) {
 		if proton == "" {
 			t.Skip("set NUCLEUS_PROTON_DIR to the installed Proton directory")
 		}
@@ -630,5 +629,9 @@ func runProtonArgs(t *testing.T, exe, runtime string, expected int, marker strin
 			t.Logf("%s", out)
 		}
 		t.Logf("exit %d, marker %q", expected, marker)
-	})
+	}
+	t.Run("Proton", func(t *testing.T) { run(t, os.Getenv("NUCLEUS_PROTON_DIR")) })
+	if os.Getenv("NUCLEUS_WINDOWS_COMPARISON_PROTON") == "1" && filepath.Base(exe) == "static.exe" {
+		t.Run("Comparison", func(t *testing.T) { run(t, windowsRoot(t)+"/comparison-proton") })
+	}
 }

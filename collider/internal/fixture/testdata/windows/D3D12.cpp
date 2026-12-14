@@ -3,6 +3,7 @@
 
 namespace {
 struct DirectOverlay {
+  static constexpr bool blended = false;
   ComPtr<ID3D12CommandQueue> overlayQueue;
   ComPtr<ID3D12CommandAllocator> overlayAllocator;
   ComPtr<ID3D12GraphicsCommandList> overlay;
@@ -52,6 +53,6 @@ int graphics::verifyTriangle(unsigned char red, unsigned char green,
   ComPtr<ID3D12Device> device;
   CHECK(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0,
                           IID_PPV_ARGS(&device)));
-  DirectOverlay overlay;
-  return verifyFrame(device.Get(), overlay, red, green, blue);
+  return verifyFrame(
+      device.Get(), [] { return DirectOverlay{}; }, red, green, blue);
 }

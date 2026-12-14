@@ -3,7 +3,6 @@ package fixture
 import (
 	"archive/zip"
 	"crypto/sha256"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -19,12 +18,8 @@ func TestWindowsNative(t *testing.T) {
 	if os.Getenv("NUCLEUS_WINDOWS_NATIVE") != "1" {
 		t.Skip("local Windows Graphite experiment")
 	}
-	root, err := filepath.Abs("../../../.nucleus/windows")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const pin = "8545bf8ac90e133321053bad6cce3f8c33788984"
-	source := root + "/native-dxc-" + pin
+	root := windowsRoot(t)
+	source := root + "/native-dxc-" + windowsSkiaPin
 	combined := os.Getenv("NUCLEUS_WINDOWS_COMBINED") == "1"
 	fixture, err := filepath.Abs("testdata/windows/graphics")
 	if err != nil {
@@ -42,7 +37,7 @@ func TestWindowsNative(t *testing.T) {
 		return
 	}
 	t.Run("Acquire", func(t *testing.T) {
-		if err := skia.StageSource(t.Context(), pin, []string{
+		if err := skia.StageSource(t.Context(), windowsSkiaPin, []string{
 			"third_party/externals/dawn",
 			"third_party/externals/abseil-cpp",
 			"third_party/externals/webgpu-headers",
@@ -60,15 +55,14 @@ func TestWindowsNative(t *testing.T) {
 		}, source); err != nil {
 			t.Fatal(err)
 		}
-		const dawnPin = "afdeef949122882257993ac2d154b64095949386"
 		deps, err := os.ReadFile(source + "/DEPS")
-		if err != nil || !strings.Contains(string(deps), "https://dawn.googlesource.com/dawn.git@"+dawnPin) {
+		if err != nil || !strings.Contains(string(deps), "https://dawn.googlesource.com/dawn.git@"+windowsDawnPin) {
 			t.Fatal("unexpected Dawn revision in Skia DEPS")
 		}
-		if err := os.WriteFile(source+"/third_party/externals/dawn/revision", []byte(dawnPin), 0600); err != nil {
+		if err := os.WriteFile(source+"/third_party/externals/dawn/revision", []byte(windowsDawnPin), 0600); err != nil {
 			t.Fatal(err)
 		}
-		for _, patch := range []string{"skia-windows-llvm.patch", "skia-ninja.patch", "dawn-prebuilt.patch"} {
+		for _, patch := range windowsGraphicsPatches {
 			cmd := exec.CommandContext(t.Context(), "patch", "-p1", "--batch", "-i", fixture+"/"+patch)
 			cmd.Dir = source
 			if out, err := cmd.CombinedOutput(); err != nil {
@@ -117,10 +111,7 @@ func TestWindowsNative(t *testing.T) {
 			t.Fatalf("missing DXC files: %v", required)
 		}
 	})
-	build := root + "/win-graphite-dxc"
-	if combined {
-		build += "-vulkan"
-	}
+	build, flags := windowsBuild(t, root, fixture, combined)
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 	if err != nil {
@@ -149,17 +140,29 @@ func TestWindowsNative(t *testing.T) {
 		return
 	}
 	t.Run("Build", func(t *testing.T) {
-		flags := fmt.Sprintf(`target_os="win" target_cpu="x64" is_debug=false is_official_build=true clang_win="/usr/lib/llvm-21" clang_win_version="21" win_sdk="%s" win_sdk_version="10.0.26100" win_vc="%s/ms/VC" win_toolchain_version="14.44.17.14"
-extra_cflags=["/MD","--target=x86_64-unknown-windows-msvc"]
-dawn_enable_d3d12=true dawn_enable_vulkan=false dawn_msvc_runtime_library="MultiThreadedDLL"
-skia_enable_graphite=true skia_use_dawn=true skia_enable_ganesh=false skia_use_vulkan=%t skia_use_partition_alloc=false
-skia_use_icu=false skia_use_harfbuzz=false skia_use_expat=false skia_enable_pdf=false skia_use_xps=false skia_use_zlib=false skia_use_wuffs=false
-skia_use_libjpeg_turbo_decode=false skia_use_libjpeg_turbo_encode=false skia_use_libpng_decode=false skia_use_libpng_encode=false skia_use_libwebp_decode=false skia_use_libwebp_encode=false`, sdk, root, combined)
+		for _, patch := range windowsGraphicsPatches {
+			cmd := exec.CommandContext(t.Context(), "patch", "--dry-run", "--force", "-R", "-p1", "-i", fixture+"/"+patch)
+			cmd.Dir = source
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("restage graphics dependencies with Acquire before building: %v\n%s", err, out)
+			}
+		}
 		run(t, tools+"/gn", "gen", build, "--fail-on-unused-args", "--args="+flags)
 		// GN declares the combined library as the action output. Finish the
 		// generated header copies before Ninja checks Skia's include timestamps.
 		for _, target := range []string{"dawn_combined.lib", "skia"} {
 			run(t, tools+"/ninja", "-d", "explain", "-C", build, "-j12", target)
+		}
+		version, err := os.ReadFile(build + "/gen/third_party/dawn/include/dawn/dawn_version.h")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var bytes []string
+		for i := 0; i < len(windowsDawnPin); i += 2 {
+			bytes = append(bytes, "0x"+windowsDawnPin[i:i+2])
+		}
+		if !strings.Contains(string(version), "kDawnVersion = { "+strings.Join(bytes, ", ")+" }") {
+			t.Fatal("generated Dawn version does not match the pinned source")
 		}
 		for _, name := range []string{"skia.lib", "skcms.lib", "dawn_combined.lib"} {
 			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--coff-directives", build+"/"+name).Output()

@@ -8,11 +8,26 @@ and `version`. Omitting it skips execution of the Windows binaries.
 NUCLEUS_WINDOWS_PROBE=1 collider --go-tool test -count=1 -v ./internal/fixture -run TestWindowsProbe
 ```
 
-The opt-in test invokes host tools directly inside a Go fixture. It has
-no Collider product, acquisition task or CI role. The local SDK lives
-under the ignored worktree directory `.nucleus/windows/`.
-
 ## Provisioning record
+
+The opt-in Go fixture uses Collider acquisition and local incremental
+builds. It has no public product or CI role. Keep the SDK, runtime and
+comparison executables private. On Linux x86_64 use Swiftly with Swift
+6.4.3, LLVM 21, CMake, Ninja, Python 3 with Jinja2, dpkg-deb, patch,
+Bubblewrap and Xvfb. After accepting the Microsoft license, run from
+`collider/`.
+
+```sh
+NUCLEUS_WINDOWS_PROVISION=1 XWIN_ACCEPT_LICENSE=1 collider --go-tool test -timeout 1h -count=1 -v ./internal/fixture -run '^TestWindowsProvision$'
+```
+
+[Provisioning](../../windows_provision_linux_test.go) stages
+the SDK and patched sources under a temporary directory and renames it
+to `.nucleus/windows-cross` after extraction. A repeat checks the expected
+paths. Preserve the original `.nucleus/windows` comparison tree. Collider
+verifies downloads by SHA-256. xwin uses a fixed package manifest and
+its own payload cache. The extraction tools are pinned Ubuntu packages
+unpacked locally. No host installation is required for them.
 
 - Use Linux Swift 6.4.3, its Clang and LLD. Check the x64 Windows
   installer against the [WinGet manifest](https://github.com/microsoft/winget-pkgs/blob/master/manifests/s/Swift/Toolchain/6.4.3/Swift.Toolchain.installer.yaml).
@@ -117,9 +132,8 @@ execution are separate gates. Keep the desktop diagnostics out of them.
 ## Static runtime source experiment
 
 Use Ninja, CMake and LLVM 21 with the two 6.4.3 release archives
-extracted under `.nucleus/windows`. Preserve their top-level directories
-and apply [the local changes](games-runtime.patch) there with one leading
-path component stripped. The current worktree already has those changes.
+under `.nucleus/windows-cross`. Provisioning preserves their top-level
+directories and applies [the local changes](games-runtime.patch).
 The SHA-256 values below identify the downloaded archives.
 
 | Archive | SHA-256 |
@@ -171,7 +185,7 @@ Use a single Ninja job for Swift Core and concurrency. Run from
 NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_GAMES_PROBE=1 NUCLEUS_GAMES_SOURCE=1 nice -n 15 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProbe$/^Games$/^(FullSource|CorePort|CoreBehavior|AsyncPort|DispatchPort|Scheduling)$'
 ```
 
-FullSource builds both archives and screens all four static archives
+FullSource runs CMake without network access. It builds both archives and screens all four static archives
 for the same excluded symbols and dynamic lookup calls. The source-mode executable tests check
 the compiler's module loading diagnostics and omit the SDK's static
 library directory from the link. The Windows SDK, MSVC, Swift startup
@@ -206,7 +220,27 @@ gates above remain open.
 
 ## Scheduling controls
 
-Run the same command with the final selector changed to
+Use the same executable with both private prefixes. Keep failures visible
+even when one runtime passes. The second command runs after provisioning
+and FullSource. Set `NUCLEUS_PROTON_DIR` to the first runtime.
+
+```sh
+export NUCLEUS_WINDOWS_COMPARISON_PROTON=1
+collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsComparisonProton$'
+NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_GAMES_PROBE=1 NUCLEUS_GAMES_SOURCE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProbe$/^Games$/^(DispatchPort|Scheduling)$'
+```
+
+The comparison uses GE-Proton11-18 x86_64 from its pinned release
+archive. Both runs use the same SDK runtime overlay and separate Xvfb
+displays. The graphics tests use only the first runtime.
+
+The paired actor image (`026c6e151163`, SHA-256 prefix) completed
+under Experimental and timed out under GE. The detached-task image
+(`be5a2b626c6f`) timed out under both. All three logs showed reciprocal
+Wine loader and fiber-local storage waits before the completion markers.
+Retain each failure when later runs pass.
+
+For the Windows worker controls change the final selector to
 `^(ThreadPool|DispatchGroup)$`. Both C++ controls completed 32 callbacks
 under Proton. ThreadPool uses the Windows pool directly. DispatchGroup
 uses the source-built Dispatch global queue. Neither exercises Swift
@@ -222,8 +256,8 @@ requires different platform services.
 ## D3D12 desktop experiment
 
 Set `NUCLEUS_PROTON_DIR` and `NUCLEUS_TEST_DRM_RENDER_NODE` as for Vulkan.
-Extract the [Linux DXC release](https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz)
-under `.nucleus/windows/dxc-1.10.2611` after verifying archive SHA-256
+Provisioning extracts the [Linux DXC release](https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz)
+under `.nucleus/windows-cross/dxc-1.10.2611` after verifying archive SHA-256
 `71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005`.
 Run from `collider/` and require the nested Proton test to pass.
 
@@ -240,10 +274,13 @@ Check all 2,993 pixels against an independent edge calculation after
 a fenced copy to a readback buffer with 512-byte rows.
 The producer signals a shared fence at 1. A second direct queue waits
 on the reopened handle, overlays an 8 by 8 rectangle and signals 2.
-The first queue waits on 2 before readback, signals 3 and waits on the
-CPU before mapping. After verification it resets the allocator, copies
-into the current flip-discard back buffer and restores the present state.
-Require S_OK from Present and completion at 4.
+The first queue waits on 2, copies to readback and the current
+flip-discard back buffer, restores the present state, presents and
+signals 3. Submit pairs before waiting on either frame. Retain both
+queues' resources until retirement. Vary the clear color per frame.
+Skip a zero-sized request, resize to 131 by 53, then restore 73 by 41.
+The viewport stays fixed to match the shader. Require six successful
+presents and check 25,858 pixels, including 768-byte padded rows.
 
 The Linux CMake control builds the adapter with LLVM 21 as an MSVC ABI
 archive and whole-links it into a C++ executable. Check both its imports
@@ -259,30 +296,12 @@ of native comparison exports. This checks API acceptance and offscreen
 pixels. Display visibility, general shader support, performance and GDK
 remain open. See [native render qualification](../../../../../docs/graphics/native-render-qualification.md#windows-graphics-experiments).
 
-The [pinned Graphite interfaces](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/include/gpu/graphite/)
-expose Dawn, Metal and Vulkan. For UI, test [Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/README.md)
-on D3D12 with a real Graphite recording before deciding how to share
-textures and synchronize queues. Keep host lifecycle, rendering backend
-selection and GDK packaging independent. The direct D3D12 trial gives
-no evidence yet for Graphite interop or console support.
-
 ## Graphite and Dawn cross-build controls
 
-Under `.nucleus/windows/graphite-inputs` stage the following trees using
-upstream paths. Use Skia `8545bf8ac90e133321053bad6cce3f8c33788984`
-and its DEPS pin for Dawn `afdeef949122882257993ac2d154b64095949386`.
-
-- `skia/include`, `skia/modules/skcms/skcms.h` and `skia/modules/skcms/src/skcms_public.h`
-- `skia/.gn`, `skia/gn`, `skia/third_party/dawn` and Skia's `src` tree
-- `dawn/generator`, `dawn/include`, `dawn/src/dawn/dawn.json` and `dawn/src/dawn/dawn_version.json`
-- `dawn/src/dawn/common/Compiler.h` and `dawn/src/utils`
-- `tools/gn` from the pinned Linux GN package in [Collider](../../../skia/tools.go)
-
-Apply [the Skia experiment](graphics/skia-windows-llvm.patch) at the
-Skia root with one path component stripped. Keep the upstream Dawn
-sources unchanged. Use Linux LLVM 21, CMake, Ninja and Python 3 with
-Jinja2. Set `NUCLEUS_PROTON_DIR` and require the nested Proton check.
-Run from `collider/`.
+Use Tools and Acquire from the device experiment below. Both controls
+now use the full pinned source export. Keep the compile and dispatch
+checks independent of creating a GPU device. Set `NUCLEUS_PROTON_DIR`
+and require the nested Proton check. Run from `collider/`.
 
 ```sh
 NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_WINDOWS_GRAPHITE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProbe$/^(GraphiteHeaders|DawnAction)$'
@@ -322,8 +341,7 @@ done
 ```
 
 Host acquisition uses Collider's GN and Ninja packages, Skia git export
-and DEPS pins and the verified x64 Windows DXC release. The full source
-export is separate from `graphite-inputs`. Reacquire after changing pins
+and DEPS pins and the verified x64 Windows DXC release. Reacquire after changing pins
 or patches. Avoid restaging while either build reads that tree.
 The [tool patch](graphics/skia-windows-llvm.patch) selects Linux LLVM
 and the DLL CRT. The [Ninja patch](graphics/skia-ninja.patch) disables
@@ -332,9 +350,13 @@ paths in depfiles. The [Dawn patch](graphics/dawn-prebuilt.patch)
 supplies the version and enables the dynamic DXC loader in this isolated
 cross-build. Keep the patches local to the staged dependencies.
 
-The two offline builds use `win-graphite-dxc` and
-`win-graphite-dxc-vulkan` under the local Windows root. The latter adds
-Skia Vulkan to one Skia archive. Dawn itself targets D3D12 in both.
+Offline builds use `skia-build-<key>` directories under the local root.
+Collider identity includes the Linux role, GN arguments, Skia and Dawn
+pins, patches, manifest and tool digests. The combined configuration
+adds Vulkan to the same Skia archive. Dawn targets D3D12 in both.
+Application sources and packaged DXC DLLs remain downstream. These are
+incremental worktree builds and assume unchanged staged sources and host
+libraries. They do not publish artifacts to the shared product store.
 Recheck `Build` alone without acquisition. Both Ninja invocations must
 report no work. Compare the x64 CRT audit, generated version header,
 archive members and PE imports after input changes.

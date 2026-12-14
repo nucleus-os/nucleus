@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 inputs = Path(sys.argv[1])
-helpers = inputs / "skia/third_party/dawn"
+helpers = inputs / "third_party/dawn"
 sys.path.insert(0, str(helpers))
 import cmake_utils as skia
 
@@ -29,7 +29,7 @@ subprocess.run([
     f"-DCMAKE_CXX_COMPILER={args.cxx}", *config,
     "-DCMAKE_CXX_FLAGS=" + " ".join(flags), "-DCMAKE_C_FLAGS=" + " ".join(flags),
     "-DCMAKE_EXE_LINKER_FLAGS=" + " ".join(link),
-    f"-DDAWN={inputs / 'dawn'}", f"-DGENERATED={Path.cwd()}",
+    f"-DDAWN={inputs / 'third_party/externals/dawn'}", f"-DGENERATED={Path.cwd()}",
 ], check=True)
 subprocess.run(["ninja", "-C", build, "-j2", "procs"], check=True)
 _, objects = skia.discover_dependencies(build, ["procs"])
