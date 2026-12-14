@@ -304,7 +304,11 @@ owns duplication and close. A failed duplication creates no owner.
 [Typography](../../frameworks/typography/Sources/NucleusTypography/TextSystem.swift)
 owns font resolution, layout requests and the lifetime of shaped layouts.
 The host installs its font service. The Skia text backend implements shaping
-and reports cache metrics. UI owns editing, selection and input methods.
+and reports cache metrics. The
+[editor model](../../frameworks/typography/Sources/NucleusTextEditing/TextEditorModel.swift)
+owns selection, marked text, undo and credential extraction. It needs only
+text metrics and the secure erase primitive. NucleusUI re-exports it and
+connects it to views, focus, clipboard services and input methods.
 [Text metrics](../../frameworks/typography/Sources/NucleusTextMetrics/TextMetrics.swift)
 carry line geometry and source positions without a live backend.
 

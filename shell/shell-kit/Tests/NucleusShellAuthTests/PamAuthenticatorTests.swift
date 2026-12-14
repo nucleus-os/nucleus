@@ -2,7 +2,7 @@ import Glibc
 import NucleusShellAuth
 import NucleusShellAuthWire
 import NucleusShellProduct
-import NucleusUI
+import NucleusTextEditing
 import Testing
 
 @Suite(.serialized)

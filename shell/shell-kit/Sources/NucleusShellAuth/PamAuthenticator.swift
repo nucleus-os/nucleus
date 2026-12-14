@@ -2,7 +2,7 @@ import Dispatch
 import NucleusShellAuthWire
 import NucleusShellProcessC
 package import NucleusShellProduct
-package import NucleusUI
+package import NucleusTextEditing
 
 #if canImport(Glibc)
 import Glibc

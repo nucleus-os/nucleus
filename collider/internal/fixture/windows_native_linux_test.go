@@ -147,7 +147,7 @@ func TestWindowsNative(t *testing.T) {
 		paths[module.Name] = filepath.Join(workspace, module.Path)
 	}
 	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "NucleusTime", "NucleusSynchronization",
-		"NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusTextMetrics", "NucleusTypography", "NucleusUI", "NucleusTextBackend",
+		"NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusTextMetrics", "NucleusTextEditing", "NucleusTypography", "NucleusUI", "NucleusTextBackend",
 		"NucleusRendering", "NucleusRenderModel", "NucleusRenderHost", "NucleusAppHostBundle", "NucleusWindowing", "NucleusPresentation", "NucleusFramePlanning"}
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()

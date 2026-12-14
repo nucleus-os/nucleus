@@ -59,3 +59,11 @@ public func portableDragBytes(_ bytes: [UInt8]) async throws -> [UInt8] {
     let data = try await source.payloadProviders[type]!()
     return DragPayload(contentType: type, data: data).data
 }
+
+/// Replace one supplementary character using the editor's UTF-16 offsets.
+public func editPortableText() -> String {
+    var model = TextEditorModel(text: "a😀b")
+    model.setSelection(TextSelection(anchor: 1, head: 3))
+    model.insert("é")
+    return model.text
+}

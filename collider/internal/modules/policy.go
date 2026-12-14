@@ -64,6 +64,8 @@ func Domain(m framework.Module) string {
 		return "model"
 	case "NucleusSecureMemoryC", "NucleusBlockingSynchronizationC":
 		return "mechanism"
+	case "NucleusTextEditing":
+		return "editing"
 	case "NucleusUI", "NucleusUIEmbedder", "NucleusApp":
 		return "ui"
 	case "NucleusRenderer":
@@ -124,7 +126,8 @@ var grants = map[string]string{
 	"wayland-client":  "wayland-types",
 	"wayland-server":  "foundation instrumentation wayland-types",
 	"mechanism":       "",
-	"ui":              "foundation model mechanism instrumentation",
+	"editing":         "model mechanism",
+	"ui":              "foundation model editing instrumentation",
 	"drawing":         "foundation model mechanism instrumentation skia",
 	"skia":            "instrumentation",
 	"vulkan":          "foundation model drawing skia vulkan-binding",
@@ -142,7 +145,7 @@ var grants = map[string]string{
 	"host":            "foundation model ui client platform wayland-client",
 	"policy":          "foundation model service package instrumentation",
 	"compositor":      "foundation model policy platform drm drawing vulkan vulkan-binding wayland-server wayland-types instrumentation package",
-	"shell":           "foundation model service ui platform",
+	"shell":           "foundation model editing service ui platform",
 }
 
 // An exception is consumed by exactly one still-forbidden edge. Removing
@@ -194,7 +197,7 @@ func validate(g framework.Graph, exceptions []Migration) error {
 		if from == "" {
 			return fmt.Errorf("%s (%s): unknown domain", m.Name, m.Path)
 		}
-		if (from == "foundation" || from == "model" || from == "ui" || from == "policy" || from == "shell") &&
+		if (from == "foundation" || from == "model" || from == "editing" || from == "ui" || from == "policy" || from == "shell") &&
 			(m.Skia || m.PkgConfig != "" || len(m.Link) > 0 || m.Kind == framework.SystemLibrary || m.Kind == framework.CLibrary) {
 			return fmt.Errorf("%s (%s): %s cannot acquire native code directly", m.Name, m.Path, from)
 		}

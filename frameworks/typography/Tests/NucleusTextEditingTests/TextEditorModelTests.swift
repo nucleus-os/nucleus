@@ -1,11 +1,10 @@
-import NucleusUI
-import NucleusUITestSupport
+import NucleusTextEditing
 import Testing
 
 /// The editing contract, tested without a view or a window. The model is a
 /// value type precisely so this is possible.
 @MainActor
-@Suite(.uiContext) struct TextEditorModelTests {
+@Suite struct TextEditorModelTests {
     // MARK: - Index spaces
 
     /// UTF-16 is the model's index space and UTF-8 is the input method's. Text

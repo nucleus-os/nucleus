@@ -4,6 +4,9 @@ import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var frameworkModules = []Module{
 	{Name: "NucleusTextMetrics", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTextMetrics", Imports: Imports("NucleusGeometry")},
+	{Name: "NucleusSecureMemoryC", Kind: CLibrary, Path: "frameworks/typography/Sources/NucleusSecureMemoryC"},
+	{Name: "NucleusTextEditing", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTextEditing", Imports: Imports("NucleusTextMetrics", "NucleusSecureMemoryC")},
+	{Name: "NucleusTextEditingTests", Kind: TestSuite, Path: "frameworks/typography/Tests/NucleusTextEditingTests", Imports: Imports("NucleusTextEditing")},
 	{Name: "NucleusTypography", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTypography", Imports: Imports("NucleusTextMetrics", "NucleusGeometry", "NucleusGraphics")},
 	{Name: "NucleusDmaBufLayout", Kind: Library, Path: "frameworks/rendering/Sources/NucleusDmaBufLayout", Platforms: []Platform{Linux, Android}},
 	{Name: "NucleusFramePlanning", Kind: Library, Path: "frameworks/rendering/Sources/NucleusFramePlanning", Imports: Imports("NucleusRenderModel", "NucleusGeometry", "NucleusGraphics", "NucleusPresentation", "NucleusWindowing")},

@@ -209,6 +209,8 @@ measurement, baselines, glyph positions, selection rectangles, and caret
 geometry. Layout handles and their backend resources are released together on
 the main actor.
 
+NucleusUI re-exports NucleusTextEditing. The editor, selection, movement
+and secure byte values can be used without installing a UI context.
 `TextEditorModel` uses UTF-16 as its internal selection space and converts
 UTF-8 byte offsets at the input-method boundary. Caret movement respects
 grapheme clusters, composition replaces one provisional marked range, and

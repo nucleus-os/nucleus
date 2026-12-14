@@ -1,3 +1,5 @@
+public import NucleusTextMetrics
+
 /// A caret or range within text, in UTF-16 offsets.
 ///
 /// UTF-16 is the canonical index space because that is what the text substrate
