@@ -275,10 +275,20 @@ generated headers are side effects of producing the archive. Restaging
 the Dawn revision refreshed the version header and rebuilt the 15 Skia
 Dawn units. Both unchanged builds then reported no Ninja work.
 
-The opt-in experiment used Collider acquisition and sandboxed builds
-outside the product graph. The Linux, Android and macOS Skia plan entries
-remained reusable. Windows product keys, SDK header export and cross-host
-reuse still require the configuration trials above.
+The opt-in experiment used Collider acquisition, identity and sandboxed
+builds outside the product graph. Key the local Ninja directory on the
+host role, target and GN arguments, source pins, patch digests, Visual
+Studio manifest and host tools. The D3D12-only key began `bfb4ec7bb079`
+and adding Skia Vulkan yielded `426fad8a4f2d`. Repeating both builds
+reused the dependency outputs and reproduced both executable digests.
+The Dawn archives listed the same members but contained different
+absolute paths to generated sources. Establish path independence before
+sharing those products across configurations or worktrees.
+
+The corresponding Skia plan entries remained reusable on Linux
+(`8858db7a16d5`), Android (`b63a51359187`) and macOS (`307e1ec1c178`).
+Windows product keys, SDK header export and cross-host reuse still
+require the configuration trials above.
 
 ## Phase 5 scheduling trials
 

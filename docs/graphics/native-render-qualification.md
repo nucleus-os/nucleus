@@ -50,8 +50,16 @@ has no actor or graphics calls. The actor scheduling fixture passed once and tim
 twice. The instrumented hang occurred after entry and before actor
 completion. Wine reported reciprocal waits on loader and fiber-local
 storage locks. Separate Windows thread pool and Dispatch group controls
-each completed 32 callbacks. Retain the failures. Compare the same
-executables on Windows before assigning a cause.
+each completed 32 callbacks. Retain the failures.
+
+A fresh Linux provision used Swift 6.4.3, a pinned Visual Studio
+17.14.37930.15 package manifest and the matching SDK UCRT. The rebuilt
+actor executable completed on Experimental 11.0 (20261209) and stalled
+after entry on GE-Proton11-18 x86_64. The detached-task executable
+stalled after entry on both. Each pair ran identical executable bytes
+in separate private prefixes. All three timeouts showed reciprocal
+`loader_section` and `fls_section` waits. Keep the two controls separate
+from graphics. Compare these binaries on Windows before assigning a cause.
 
 The D3D12 experiment used a shared RTX 4090, private Xvfb and Proton
 Experimental 11.0 (20261209). Wine's built-in D3D12 failed device creation
@@ -77,6 +85,15 @@ readback. The overlay replaced 16 triangle pixels and 48 background
 pixels. All 2,993 pixels matched and presentation returned `S_OK`.
 The fixture used GPU waits in both directions. It made no claim about
 physical queue overlap.
+
+The repeated direct control submitted two frames before waiting on either
+readback. It skipped a zero-sized request between batches, resized the
+swap chain to 131 by 53 and restored 73 by 41. Keep the triangle viewport
+fixed and vary the background per frame. Retire both frames and release
+back buffers before each resize. All 25,858 pixels matched across six
+frames with 512- and 768-byte row pitches. Each Present returned `S_OK`.
+The zero-size request tests submission policy. Native minimize and
+restore events remain open.
 
 This is a correctness observation on one translated path. Display
 visibility, native driver behavior, performance and
@@ -133,15 +150,15 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,130,560 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,520,192 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,133,632 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,523,776 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
 and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
 DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`1290609ee82e3b6a3f3224a7d7b93067fa9a4162b55bfb2fbf8c4e7fd07a55e0`.
+`543a1277e5cde7c43cb47a06e7d3b7dfff96a04d2c90b01f109661a91b2a1110`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -154,9 +171,14 @@ RGBA pixels of a 128 by 64 offscreen frame. Check the solid rectangle,
 uploaded two-color tile and triangle analytically, including quarter
 and three-quarter coverage along the diagonal. Compare aliased Roboto
 text with CPU rasterization of the same font. It covered 478 pixels.
-Discard a subsequent blue recording before insertion and require the
-original pixels. Repeat with independent text and shaping references
-before drawing conclusions about typography.
+Discard a subsequent blue recording before insertion. On the same
+ordered recorder, attempt to insert a red clear across that gap.
+Both backends returned `kOutOfOrderRecording`, delivered one failed
+completion and retained the original pixels. After dropping an ordered
+recording, start a new recorder for independent work. This tests
+insertion failure. GPU submission failure remains a separate case.
+Repeat with independent text and shaping references before drawing
+conclusions about typography.
 
 For mixed rendering, get the D3D12 device from Dawn and use it for
 the direct triangle. Check ownership, format, shape, render usage and
@@ -164,11 +186,15 @@ simultaneous access before import. The [pinned implementation](https://dawn.goog
 resets state to COMMON. Raw resource import requires Dawn's
 `allow_unsafe_apis` toggle. Keep validation enabled. Begin initialized
 access with the producer's DXGI fence at 1. Wrap that texture in
-Graphite, submit the magenta rectangle, end access and wait on the
-returned fence and value before copying. Retain both fence owners and
-the texture through retirement. All 2,993 pixels matched the two-queue
-control and Present returned `S_OK`. This used no application copy between
-producers. Readback and presentation still copied the result.
+Graphite, submit the magenta rectangle and clip a half-opaque black
+draw to its inner 4 by 4 pixels. End access and wait on the returned
+fence and value before copying. Retain both fence owners and the
+texture through retirement. The same six-frame sequence as the direct
+control matched all 25,858 pixels, including RGBA (127, 0, 127, 255)
+inside the clip. Every Present returned `S_OK`. This used no application
+copy between producers. Readback and presentation each copied 103,432
+bytes of logical pixel data over the sequence. Measure physical traffic
+and synchronization costs separately.
 
 Importing without simultaneous access lost a disposable Dawn device
 with an internal error even though D3D12 reported `S_OK`. Keep this
