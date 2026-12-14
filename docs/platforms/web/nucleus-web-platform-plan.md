@@ -106,6 +106,12 @@ drawing workload required of the rendering trials.
 
 ## Phase 3 — Return control to the host
 
+The [Orbit Studio trial](browser-graphite-trial.md#orbit-studio) ran
+retained NucleusUI controls, scene input, text layout, publication and
+frame preparation in Chrome. It used an experimental single-threaded
+host with a synchronous frame entry. Keep the lifecycle and service
+gates below, including normal application startup.
+
 The full Swift host returned from launch in Chromium. The portable
 fixture exercised a live scene, layout, focus, editing, semantic actions,
 injected time, cancellation and reuse across timer turns. It serviced

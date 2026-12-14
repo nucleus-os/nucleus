@@ -72,7 +72,17 @@ func TestBrowser(t *testing.T) {
 		server := http.Server{Addr: "127.0.0.1:8788", Handler: liveShowcase(src, d), ReadHeaderTimeout: 5 * time.Second}
 		t.Log("Interactive WebGPU trial at http://localhost:8788/")
 		t.Fatal(server.ListenAndServe())
-	case "modules", "paint", "plugin", "showpaint":
+	case "orbit":
+		server := http.Server{Addr: "127.0.0.1:8789", Handler: serveApp(src, d, "orbit", "orbit"), ReadHeaderTimeout: 5 * time.Second}
+		t.Log("NucleusUI at http://localhost:8789/")
+		t.Fatal(server.ListenAndServe())
+	case "ui-paragraph":
+		run(sk, d+"/ninja", "-C", "out", "-j6", "skparagraph")
+	case "ui-native":
+		chain, e := role.FindLinuxToolchain(ctx)
+		must(e)
+		textNative(t, root, d, chain.Usr()+"/include", run)
+	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-text", "ui-paint":
 		modules(t, root, d, stage, d+"/stdlib/lib/swift/clang/include", run)
 	case "snapshot", "configure", "stdlib":
 		snapshot(t, d, stage, run)
@@ -138,7 +148,7 @@ func TestBrowser(t *testing.T) {
 		args := []string{"-std=c++20", "-O2", "-DNDEBUG", "-fno-rtti", "-Iinclude/skia", src + "/draw.cpp", "-o", "reference", "-Wl,--start-group"}
 		run(d, "/usr/bin/clang++-21", append(append(args, libs...), "-Wl,--end-group", "-lfontconfig", "-lpthread", "-ldl")...)
 		run(d, d+"/reference")
-	case "draw", "combine", "renderer", "browser", "showcase":
+	case "draw", "combine", "renderer", "browser", "showcase", "ui-link":
 		flags := []string{
 			"--use-port=" + port + "/emdawnwebgpu.port.py", "-std=c++20", "-fwasm-exceptions", "-fno-rtti", "-O2",
 			"-I" + sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD",
@@ -151,7 +161,7 @@ func TestBrowser(t *testing.T) {
 			flags = append(flags, sk+"/out/lib"+a+".a")
 		}
 		output := "draw.mjs"
-		if stage == "browser" || stage == "showcase" {
+		if stage == "browser" || stage == "showcase" || stage == "ui-link" {
 			output = "browser.mjs"
 			paint := "browser/Paint.o"
 			if stage == "showcase" {
@@ -159,17 +169,34 @@ func TestBrowser(t *testing.T) {
 				paint = "browser/ShowPaint.o"
 				flags = append(flags, "-DSHOWCASE")
 			}
+			if stage == "ui-link" {
+				output = "orbit.mjs"
+				paint = "browser/UI.o"
+				flags = append(flags, "-DUI_TRIAL", sk+"/out/libskparagraph.a", "-lswift_RegexParser")
+				for _, path := range uiDeps {
+					flags = append(flags, "browser/Nucleus"+filepath.Base(path)+".o")
+				}
+				for _, name := range strings.Fields("Tracy TraceBridge SystemTraceMarkers Secure NucleusUI NucleusTextBackend TextRegistry skia_text_backend TextRenderingBridge") {
+					flags = append(flags, "browser/"+name+".o")
+				}
+			}
 			runtime := d + "/stdlib/lib/swift/emscripten"
 			chain, e := role.FindLinuxToolchain(ctx)
 			must(e)
 			for _, obj := range objects {
+				if stage == "ui-link" && filepath.Base(obj) == "NucleusRenderModel.o" {
+					flags = append(flags, "browser/UIModel.o")
+					continue
+				}
 				flags = append(flags, "browser/"+filepath.Base(obj))
 			}
+			if stage != "ui-link" {
+				flags = append(flags, "browser/Frame.o", "-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render,_serviceJob,_malloc,_free")
+			}
 			flags = append(flags, "-DTRIAL_RENDERER", "-DBROWSER_RUNTIME", "-I"+bridge, "-I"+bridge+"/include",
-				"-I"+chain.Usr()+"/include", paint, "Drawing.o", "browser/Frame.o", runtime+"/wasm32/swiftrt.o",
+				"-I"+chain.Usr()+"/include", paint, "Drawing.o", runtime+"/wasm32/swiftrt.o",
 				"-L"+runtime, "-lswiftCore", "-lswift_Concurrency", "-lswiftEmscriptenLibc", "-lswiftCxx",
 				"-lswift_StringProcessing", "-lswiftCommandLineSupport",
-				"-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render,_serviceJob,_malloc,_free",
 				"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$lengthBytesUTF8,$stringToUTF8")
 		} else if stage != "draw" {
 			output = "unadapted.mjs"
@@ -187,7 +214,8 @@ func TestBrowser(t *testing.T) {
 				"-lswift_StringProcessing", "-Wl,--export=batch", "-Wl,--export=submitFrame", "-Wl,--export=completeFrame")
 		}
 		run(d, em+"/em++", append(flags, "-o", output)...)
-	case "probe-wayland-adapter", "probe-wayland-clear", "probe-wayland-copy", "probe-wayland-import", "probe-wayland-layout",
+	case "probe-orbit", "probe-wayland-orbit",
+		"probe-wayland-adapter", "probe-wayland-clear", "probe-wayland-copy", "probe-wayland-import", "probe-wayland-layout",
 		"probe-wayland-sky", "probe-wayland-images", "probe-wayland-glass", "probe-wayland-motion",
 		"probe-default", "probe-headless", "probe-clear", "probe-copy", "probe-import", "probe-layout", "probe-sky", "probe-images", "probe-glass", "probe-motion",
 		"view", "view-chrome", "view-vulkan", "direct", "graphite", "single", "split", "canvas", "hybrid", "control", "upstream",
@@ -242,8 +270,12 @@ func TestBrowser(t *testing.T) {
 				capture = d + "/" + stage
 			}
 			must(os.MkdirAll(capture, 0755))
-			args = append(args, "--ro-bind", node, "/node", "--ro-bind", d+"/showcase.mjs", "/showcase.mjs",
-				"--ro-bind", d+"/showcase.wasm", "/showcase.wasm", "--bind", capture, "/capture")
+			app := "/showcase"
+			if strings.HasSuffix(stage, "-orbit") {
+				app = "/orbit"
+			}
+			args = append(args, "--ro-bind", node, "/node", "--ro-bind", d+app+".mjs", app+".mjs",
+				"--ro-bind", d+app+".wasm", app+".wasm", "--bind", capture, "/capture")
 			if stage != "view-vulkan" {
 				args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
 			}
@@ -280,8 +312,11 @@ func TestBrowser(t *testing.T) {
 				return
 			}
 			checkCapture(t, capture+"/studio.png", strings.Replace(stage, "wayland-", "", 1), 1340, 820)
-			if strings.HasSuffix(stage, "-motion") {
+			if strings.HasSuffix(stage, "-motion") || app == "/orbit" {
 				checkCapture(t, capture+"/mobile.png", stage, 390, 1110)
+			}
+			if app == "/orbit" {
+				checkOrbit(t, capture)
 			}
 			return
 		}

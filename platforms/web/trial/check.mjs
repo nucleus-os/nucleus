@@ -3,12 +3,19 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
-const files = {
-    "/": ["/trial/showcase.html", "text/html"],
-    "/host.js": ["/trial/host.js", "text/javascript"],
-    "/showcase.mjs": ["/showcase.mjs", "text/javascript"],
-    "/showcase.wasm": ["/showcase.wasm", "application/wasm"],
-}
+const files = process.argv[2].endsWith("-orbit")
+    ? {
+          "/": ["/trial/orbit.html", "text/html"],
+          "/orbit.js": ["/trial/orbit.js", "text/javascript"],
+          "/orbit.mjs": ["/orbit.mjs", "text/javascript"],
+          "/orbit.wasm": ["/orbit.wasm", "application/wasm"],
+      }
+    : {
+          "/": ["/trial/showcase.html", "text/html"],
+          "/host.js": ["/trial/host.js", "text/javascript"],
+          "/showcase.mjs": ["/showcase.mjs", "text/javascript"],
+          "/showcase.wasm": ["/showcase.wasm", "application/wasm"],
+      }
 const server = createServer((req, res) => {
     const f = files[req.url]
     if (!f) {
@@ -161,8 +168,58 @@ async function capture() {
         console.log("captured", probe)
     }
     if (!probe || probe === "motion") await exercise(initial)
+    if (probe === "orbit") await exerciseOrbit(initial)
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
+}
+async function exerciseOrbit(initial) {
+    const pointer = (type, x, y) =>
+        send("Input.dispatchMouseEvent", {
+            type,
+            x,
+            y,
+            button: "left",
+            buttons: type === "mouseReleased" ? 0 : 1,
+            clickCount: 1,
+        })
+    const click = async (x, y) => {
+        await pointer("mousePressed", x, y)
+        await pointer("mouseReleased", x, y)
+    }
+    const state = async () => {
+        const { result } = await send("Runtime.evaluate", {
+            expression:
+                "document.querySelector('aside').hidden && Number(document.querySelector('canvas').dataset.selection)",
+        })
+        console.log("selection", result.value)
+        return result.value
+    }
+    if ((await state()) !== 181) throw Error("initial controls")
+    await click(930, 547)
+    if (initial === (await shot("lagoon")) || (await state()) !== 1181)
+        throw Error("palette action")
+    await click(1134, 474)
+    await shot("guides")
+    if ((await state()) !== 1180) throw Error("guide toggle")
+    await pointer("mousePressed", 979, 428)
+    await pointer("mouseMoved", 1110, 428)
+    await pointer("mouseReleased", 1110, 428)
+    await shot("drag")
+    const changed = await state()
+    if (changed <= 1250 || changed > 1360) throw Error("slider drag")
+    for (const type of ["keyDown", "keyUp"]) {
+        await send("Input.dispatchKeyEvent", { type, key: "ArrowLeft", code: "ArrowLeft" })
+    }
+    await shot("keyboard")
+    if ((await state()) !== changed - 10) throw Error("focused slider keyboard input")
+    await click(1084, 547)
+    await shot("reset")
+    if ((await state()) !== 181) throw Error("reset action")
+    await size(390, 1110)
+    await shot("mobile")
+    await click(90, 685)
+    await shot("mobile-lagoon")
+    if ((await state()) !== 1181) throw Error("resized layout")
 }
 async function exercise(initial) {
     const key = (key) => send("Input.dispatchKeyEvent", { type: "keyDown", key })

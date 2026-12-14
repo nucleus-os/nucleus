@@ -1,7 +1,10 @@
 package webtrial
 
 import (
+	"crypto/sha256"
+	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +12,45 @@ import (
 	"testing"
 	"time"
 )
+
+// Compare just the artwork so hover and focus changes cannot pass as edits.
+func checkOrbit(t *testing.T, dir string) {
+	t.Helper()
+	art := func(name string, bounds image.Rectangle) [32]byte {
+		f, err := os.Open(dir + "/" + name + ".png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		frame, err := png.Decode(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bounds.In(frame.Bounds()) {
+			t.Fatalf("%s: missing print area", name)
+		}
+		part := image.NewRGBA(bounds)
+		draw.Draw(part, bounds, frame, bounds.Min, draw.Src)
+		return sha256.Sum256(part.Pix)
+	}
+	wide := image.Rect(187, 100, 807, 720)
+	initial := art("studio", wide)
+	seen := map[[32]byte]bool{initial: true}
+	for _, name := range []string{"lagoon", "guides", "drag", "keyboard"} {
+		key := art(name, wide)
+		if seen[key] {
+			t.Fatalf("%s: expected a distinct print", name)
+		}
+		seen[key] = true
+	}
+	if art("reset", wide) != initial {
+		t.Fatal("reset did not restore the initial print")
+	}
+	narrow := image.Rect(24, 22, 366, 364)
+	if art("mobile", narrow) == art("mobile-lagoon", narrow) {
+		t.Fatal("palette action did not reach the resized print")
+	}
+}
 
 // Queue completion alone also succeeds when Chrome captures a transparent page.
 func checkCapture(t *testing.T, path, stage string, width, height int) {
@@ -44,12 +86,16 @@ func checkCapture(t *testing.T, path, stage string, width, height int) {
 }
 
 func liveShowcase(src, d string) http.Handler {
+	return serveApp(src, d, "showcase", "host")
+}
+
+func serveApp(src, d, app, script string) http.Handler {
 	mux := http.NewServeMux()
 	for route, path := range map[string]string{
-		"/{$}":           src + "/showcase.html",
-		"/host.js":       src + "/host.js",
-		"/showcase.mjs":  d + "/showcase.mjs",
-		"/showcase.wasm": d + "/showcase.wasm",
+		"/{$}":               src + "/" + app + ".html",
+		"/" + script + ".js": src + "/" + script + ".js",
+		"/" + app + ".mjs":   d + "/" + app + ".mjs",
+		"/" + app + ".wasm":  d + "/" + app + ".wasm",
 	} {
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")

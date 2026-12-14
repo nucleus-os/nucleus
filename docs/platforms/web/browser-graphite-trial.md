@@ -8,6 +8,102 @@ to the current canvas texture. The [Web Phase 4 gate](nucleus-web-platform-plan.
 remains open. This experiment selects a direction for review and changes
 no product dependency.
 
+## Orbit Studio
+
+[Orbit Studio](../../../platforms/web/trial/Controls.swift) is a retained
+NucleusUI print designer. Its only application import is NucleusUI.
+The root view lays out the artwork and panel. A StackView distributes
+two Buttons. A Slider changes the petal count, a Toggle controls guide
+rings and Labels display the current selection. A custom View records
+the print through GraphicsContext. All of these objects persist across
+browser events.
+
+The [host](../../../platforms/web/trial/UIHost.swift) owns a WindowScene,
+Window, UIContext, render commit sink, real resource host and retained
+tree. WindowScene dispatches input and runs layout and publication.
+PresentationWalk starts at the application's root context. The trial
+executes the resulting paint quads with PaintRasterizer on the borrowed
+Graphite canvas. It supports the opaque, unmasked paint layers in this
+scene. It has no general compositor for effects, external images or
+offscreen layers. The native Skia text backend uses SkParagraph,
+HarfBuzz, ICU and an embedded Roboto face.
+
+The [browser adapter](../../../platforms/web/trial/orbit.js) maps DOM
+events to scene input, coalesces consecutive motion, requests animation
+frames and waits asynchronously for completion. The browser receives
+one canvas and a startup or error message. The frame return value also
+reports the selected palette, petal count and guide visibility for the
+test. The adapter does no control hit testing or drawing.
+
+After the [Linux setup](#replay-on-linux) through `modules`, run from
+`collider/` with the qualified render node exported. The native Wayland
+check opens a temporary window. Check the kernel log before and after
+each GPU run as described below.
+
+```sh
+for stage in ui-paragraph ui-deps ui-module ui-native ui-text ui-paint ui-link
+do
+    WEB_TRIAL=$stage collider --go-tool test -v -count=1 -timeout 12m ./internal/webtrial || break
+done
+WEB_TRIAL=probe-wayland-orbit collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
+WEB_TRIAL=orbit collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
+```
+
+Open [Orbit Studio](http://localhost:8789/). The earlier landscape
+showcase and static gallery remain separate. The `probe-orbit` diagnostic
+uses the virtual X display with forced Vulkan. Both probes drive Chrome
+pointer and keyboard events. Check distinct prints after palette,
+guide, drag and keyboard actions, exact restoration of the initial
+print on reset and a new palette after narrow resize. Compare only
+the artwork for these checks so control highlights cannot satisfy them.
+
+On 2026-12-14 installed Chrome 159.0.8154.58 passed both probes on
+the RTX 4090. Native Wayland kept ANGLE OpenGL and accelerated WebGPU
+interop, with browser Vulkan and browser Graphite disabled. The app
+changed from Apricot to Lagoon, toggled the rings off, dragged from
+18 to 32 petals, stepped to 31 with Left Arrow, then reset to the
+original print. The palette button worked again after resizing from
+1340 × 820 to 390 × 1110. All eight artwork regions matched across
+the two probes. Full captures differed after focus within the outer
+four pixels of the viewport. No new kernel Xid appeared.
+
+The single module measured 12,205,548 bytes raw and 4,598,708 bytes
+with gzip level 9. Generated JS measured 110,968 bytes raw. The local
+server serves uncompressed assets. These are experimental build sizes,
+including the embedded font. The test measures correctness and makes
+no claim about sustained frame rate.
+
+### Browser-only build adaptations
+
+The [Collider trial](../../../collider/internal/webtrial/ui_test.go)
+generates private compiler inputs under the trial output directory.
+It keeps the native source tree unchanged.
+
+- Compile the UI sources except retained observation and its storage
+  and cancellation calls. This Swift snapshot lacks Observation and
+  Synchronization for Emscripten. Use byte arrays for drag payloads,
+  fail local file image resolution as unavailable and import the
+  Emscripten math functions through the existing private module alias.
+  Revisit when the browser SDK has these libraries and services.
+- The first real layer commit trapped in TransactionApplier on wasm32.
+  LayerTransaction uses UInt32.max for append. Convert with
+  `Int(clamping:)` in the generated render model. Both tree insertion
+  paths bound the index by the collection count. Promote the fix with
+  a shared 32-bit append test when the render model supports this host.
+- Replace Fontconfig discovery with the embedded font manager. Give the
+  textual C++ standard headers a single module owner across drawing and
+  text. Copy three optional C++ results into Swift-owned values before
+  their borrows expire. Recheck the unmodified native interfaces when
+  the importer and libc++ overlay change.
+
+This trial retains one scene for the lifetime of one Wasm instance.
+It uses the existing experiment's direct entry and in-memory pasteboard.
+It does not qualify application entry and teardown, task scheduling,
+observation, editing, accessibility projection, multiple windows or
+recovery after device loss. The development snapshot warns about
+executor isolation at isolated deinitializers. Resolve those diagnostics
+and verify object retirement before expanding the lifetime contract.
+
 ## Showcase and GPU fault
 
 Keep the live showcase off the shared desktop. On 2026-12-14 opening

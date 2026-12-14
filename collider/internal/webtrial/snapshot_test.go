@@ -143,13 +143,17 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 		return
 	}
 	resources := d + "/stdlib/lib/swift"
-	if stage == "paint" || stage == "showpaint" {
+	if stage == "paint" || stage == "showpaint" || stage == "ui-paint" || stage == "ui-text" {
 		resources = out + "/resources"
 	}
 	flags := []string{"-target", "wasm32-unknown-emscripten", "-resource-dir", resources, "-sdk",
 		d + "/install/emscripten/cache/sysroot", "-Xfrontend", "-internalize-at-link", "-swift-version", "6",
 		"-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out,
 		"-module-alias", "WASILibc=EmscriptenLibc", "-emit-object"}
+	if stage == "ui-deps" || stage == "ui-module" {
+		buildUI(t, root, d, out, bin, stage, flags, run)
+		return
+	}
 	if stage == "modules" {
 		for _, path := range []string{
 			"foundation/Geometry", "foundation/Synchronization",
@@ -173,7 +177,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	bridge := root + "/core/swift/Sources/NucleusSkiaGraphite/cxx"
 	// This snapshot treats the two Swift ownership annotations as duplicates.
 	const header = "/include/NucleusSkiaGraphite/Graphite.hpp"
-	const module = "/include/NucleusSkiaGraphiteBridge.modulemap"
+	module := "/include/NucleusSkiaGraphiteBridge.modulemap"
 	data, e := os.ReadFile(bridge + header)
 	if e != nil {
 		t.Fatal(e)
@@ -185,6 +189,12 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	bridge = out
 	if e := os.MkdirAll(filepath.Dir(bridge+header), 0755); e != nil {
 		t.Fatal(e)
+	}
+	if stage == "ui-text" || stage == "ui-paint" {
+		// The textual libc++ view needs a single owner for std::string.
+		module = "/include/UI.modulemap"
+		mapping = []byte(strings.Replace(string(mapping), "    export *", `    header "../TextLayoutBuilder.hpp"
+    export *`, 1))
 	}
 	if e := os.WriteFile(bridge+module, mapping, 0644); e != nil {
 		t.Fatal(e)
@@ -201,11 +211,54 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	flags = append(flags, "-load-plugin-library", out+"/libSwiftMacros.so")
 	flags = append(flags, "-Xcc", "-nostdinc++", "-Xcc", "-isystem", "-Xcc", out+"/headers", "-Xcc", "-isystem", "-Xcc", sys+"/compat")
 	object := "Paint.o"
+	if stage == "ui-text" || stage == "ui-paint" {
+		flags = append(flags, uiImports(root, out)...)
+		flags = append(flags, "-Xcc", "-fmodule-map-file="+out+"/Text.modulemap")
+		if stage == "ui-text" {
+			header, e := os.ReadFile(root + "/core/render-cxx/skia/include/nucleus/text/TextLayoutBuilder.hpp")
+			if e != nil {
+				t.Fatal(e)
+			}
+			// This Swift snapshot imports libc++'s optional.value as a borrowed
+			// pointer. Copy each scalar result while the C++ optional lives.
+			backend, e := os.ReadFile(root + "/core/swift/Sources/NucleusTextBackend/SkiaTextLayoutBackend.swift")
+			if e != nil {
+				t.Fatal(e)
+			}
+			source := strings.Replace(string(backend), "internal import NucleusTextBackendNative", "package import NucleusSkiaGraphiteBridge", 1)
+			source = strings.Replace(source, "color: Trace.Color.green) {", "color: Trace.Color.green) { () -> TextBackendLayout? in", 1)
+			for _, field := range []struct{ name, kind string }{{"created", "CreatedLayout"}, {"position", "TextPosition"}, {"caret", "TextCaret"}} {
+				header = append(header, []byte("\nnamespace nucleus::text { inline bool unpack"+field.kind+"(const std::optional<"+field.kind+">& value, "+field.kind+"& out) noexcept { if (!value) return false; out = *value; return true; } }\n")...)
+				source = strings.Replace(source, "guard\n                let "+field.name+" = ", "var "+field.name+" = nucleus.text."+field.kind+"()\n            guard nucleus.text.unpack"+field.kind+"(", 1)
+				source = strings.Replace(source, "guard\n            let "+field.name+" = ", "var "+field.name+" = nucleus.text."+field.kind+"()\n        guard nucleus.text.unpack"+field.kind+"(", 1)
+				source = strings.Replace(source, ").value\n", "), &"+field.name+")\n", 1)
+			}
+			if e := os.WriteFile(out+"/SkiaTextLayoutBackend.swift", []byte(source), 0644); e != nil {
+				t.Fatal(e)
+			}
+			if e := os.WriteFile(out+"/TextLayoutBuilder.hpp", []byte(strings.ReplaceAll(string(header), "SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED", "SWIFT_SELF_CONTAINED")), 0644); e != nil {
+				t.Fatal(e)
+			}
+			mapping := `module NucleusTextRenderingBridge { requires cplusplus header "` + root + `/core/swift/Sources/NucleusTextRenderingBridge/include/NucleusTextRenderingBridge/TextRenderingBridge.hpp" export * }`
+			if e := os.WriteFile(out+"/Text.modulemap", []byte(mapping), 0644); e != nil {
+				t.Fatal(e)
+			}
+			run(out, bin+"/swiftc", append(flags, "-module-name", "NucleusTextBackend", "-cxx-interoperability-mode=default",
+				"-Xcc", "-std=c++20", "-Xcc", "-I"+include, "-Xcc", "-fmodule-map-file="+bridge+module,
+				"-emit-module", "-emit-module-path", "NucleusTextBackend.swiftmodule", out+"/SkiaTextLayoutBackend.swift", "-o", "NucleusTextBackend.o")...)
+			return
+		}
+		flags = append(flags, "-I", src, src+"/Controls.swift", src+"/UIHost.swift")
+		object = "UI.o"
+	}
 	if stage == "showpaint" {
 		flags = append(flags, "-I", src, src+"/Showcase.swift")
 		object = "ShowPaint.o"
 	}
+	if stage != "ui-paint" {
+		flags = append(flags, src+"/Renderer.swift")
+	}
 	run(out, bin+"/swiftc", append(flags, "-module-name", "TrialRenderer", "-cxx-interoperability-mode=default",
 		"-Xcc", "-std=c++20", "-Xcc", "-I"+include, "-Xcc", "-fmodule-map-file="+bridge+module,
-		root+"/core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift", src+"/Renderer.swift", "-o", object)...)
+		root+"/core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift", "-o", object)...)
 }

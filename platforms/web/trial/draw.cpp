@@ -106,17 +106,23 @@ extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int bounded, int analytic, int 
     context = ContextFactory::MakeDawn(backend, options);
     if (!context)
         return 0;
+#ifndef UI_TRIAL
     auto data = SkData::MakeFromFileName("/font.ttf");
     auto mgr = SkFontMgr_New_Custom_Data({&data, 1});
 #ifdef SHOWCASE
     if (!prepareStudio(mgr, data))
         return 0;
 #endif
+#endif
     recorder = context->makeRecorder();
+#ifdef UI_TRIAL
+    return recorder != nullptr;
+#else
     if (!prepare(mgr, data))
         return 0;
     tile = SkImages::TextureFromImage(recorder.get(), tile);
     return tile != nullptr;
+#endif
 }
 
 static bool insert() {
@@ -131,6 +137,26 @@ static bool insert() {
 #ifdef SHOWCASE
 #include "Showcase.hpp"
 #endif
+#ifdef UI_TRIAL
+extern "C" int paintUI(const void *, double, double, double, int, double, double);
+extern "C" EMSCRIPTEN_KEEPALIVE int uiFrame(double width, double height, double time,
+                                           int action, double x, double y) {
+    auto texture = wgpu::Texture::Acquire(acquireTexture());
+    auto target = BackendTextures::MakeDawn(texture.Get());
+    auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
+    if (!surface)
+        return -4;
+    auto impl = std::make_shared<nucleus::skia::Surface::Impl>();
+    impl->surface = surface;
+    auto canvas = nucleus::skia::Surface(impl).getCanvas();
+    surface->getCanvas()->clear(0xff101014);
+    surface->getCanvas()->scale(surface->width() / width, surface->height() / height);
+    int result = paintUI(&canvas, width, height, time, action, x, y);
+    if (result < 0)
+        return result;
+    return insert() && context->submit() ? result : -5;
+}
+#else
 extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
     auto texture = wgpu::Texture::Acquire(acquireTexture());
     auto target = BackendTextures::MakeDawn(texture.Get());
@@ -145,6 +171,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
     return insert() && context->submit();
 }
 
+#endif
 extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
     context->checkAsyncWorkCompletion();
     if (context->hasUnfinishedGpuWork())

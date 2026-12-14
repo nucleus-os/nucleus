@@ -377,6 +377,13 @@ adaptations. Keep this check separate from launch and job resumption.
 
 ## Host and services
 
+Use [Orbit Studio](browser-graphite-trial.md#orbit-studio) as the
+retained-control integration fixture. Check that browser pointer
+events reach the scene, that a drag moves the focused slider, that
+the next key changes the value and that a button restores the original
+artwork. Resize and exercise the repositioned controls. Continue to
+test the host lifecycle independently of rendering.
+
 [JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
 [event loop](https://github.com/swiftwasm/JavaScriptKit/blob/main/Sources/JavaScriptEventLoop/JavaScriptEventLoop.swift)
 are the initial trial. Run a Swift main-actor continuation after startup, a
