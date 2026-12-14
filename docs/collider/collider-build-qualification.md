@@ -980,6 +980,24 @@ The local run (`48c2e2338f65`) also reconciled every trial and took
 of warmup. Keep the original workload and validation coverage when
 comparing hosts.
 
+### Routine Wayland sampling
+
+The [shorter run](https://github.com/nucleus-os/nucleus/actions/runs/49377499157)
+also executed three tasks and hit 91. Key `1693e313543b` took 23.78s
+in the benchmark action. The five series recorded 13.52s in exchanges,
+0.235s in validation and 1.05s in warmup. The remaining time included
+8.83s outside the named intervals. The local action took 14.5s.
+These figures compare the cost of collecting different sample sets.
+They do not establish a change in server performance.
+
+For both archives from the shorter run, verified summaries cover 15
+cases, three iterations and 36,864 samples. For each case, recompute
+throughput and both nearest-rank p99s from each trial and compare their
+medians with the [routine summary](../graphics/render-benchmarking.md#wayland-protocol-measurements).
+Check the sample counts and reconcile the five timing reports. The full
+pixel comparison and cleanup checks still run for each applicable trial.
+Use matched trials for rare stalls or a decision about a small regression.
+
 ### Android chain
 
 In the direct import rebuild the Android host spent 0.18s preparing
