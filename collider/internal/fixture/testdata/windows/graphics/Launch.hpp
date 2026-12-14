@@ -8,10 +8,14 @@ bool hasCompiler() noexcept;
 bool prepareText() noexcept;
 bool hasLayout(uint64_t handle) noexcept;
 bool drawVulkan() noexcept;
-// Called synchronously during write access. The canvas and the callback
-// stay on the recording thread and must not escape the invocation.
-using PaintPanel = std::function<bool(const nucleus::skia::Canvas &, unsigned)>;
+// Called synchronously during write access. Never retain the imported
+// surface. Offscreen images may retain their recorder until ReleasePanel.
+using PaintPanel = std::function<bool(const nucleus::skia::Recorder &,
+                                      const nucleus::skia::Surface &, unsigned)>;
 // Invoked on the same thread after the slot fence and pixel checks.
 using RetirePanel = std::function<bool(unsigned)>;
-bool drawD3D12(const PaintPanel &paint, const RetirePanel &retire) noexcept;
+// Runs before the context is destroyed, including on verification failure.
+using ReleasePanel = std::function<bool()>;
+bool drawD3D12(const PaintPanel &paint, const RetirePanel &retire,
+               const ReleasePanel &release) noexcept;
 } // namespace graphics

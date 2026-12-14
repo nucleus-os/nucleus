@@ -137,7 +137,7 @@ func TestWindowsNative(t *testing.T) {
 	build, flags := windowsBuild(t, root, fixture, combined)
 	core := filepath.Join(root, "../../core/swift/Sources")
 	bridge := core + "/NucleusSkiaGraphite/cxx"
-	paint := core + "/NucleusRenderer/render/PaintRasterizer.swift"
+	render := core + "/NucleusRenderer/render"
 	presentation := core + "/NucleusRenderer/presentation"
 	text := filepath.Join(core, "../../render-cxx/skia")
 	rendering := core + "/NucleusTextRenderingBridge"
@@ -166,7 +166,7 @@ func TestWindowsNative(t *testing.T) {
 			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/ucrt",
 			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", sdk + "/Lib/10.0.26100/ucrt",
 			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture),
-			"--ro-bind", bridge, bridge, "--ro-bind", paint, paint, "--ro-bind", presentation, presentation,
+			"--ro-bind", bridge, bridge, "--ro-bind", render, render, "--ro-bind", presentation, presentation,
 			"--ro-bind", text, text, "--ro-bind", rendering, rendering}
 		for _, name := range append(ui, "TracyBridge", "NucleusSecureMemoryC") {
 			dir := paths[name]
@@ -304,7 +304,13 @@ func TestWindowsNative(t *testing.T) {
 			"/I"+secure+"/include", "/Fo"+build+"/secure.obj", secure+"/NucleusSecureMemoryC.c")
 	})
 	t.Run("Swift", func(t *testing.T) {
-		files := []string{fixture + "/Launch.swift", paint}
+		files := []string{fixture + "/Launch.swift"}
+		for _, name := range []string{
+			"PaintRasterizer", "PaintImageDependencies", "ContentRange", "TextureRegistry",
+			"TextureProducer", "Renderer", "Backdrop",
+		} {
+			files = append(files, render+"/"+name+".swift")
+		}
 		for _, name := range []string{
 			"PresentationWalk", "PresentationGeometry", "LayerGeometry", "PresentationFootprint", "PlanEmit",
 			"FramePlan", "ComposeHelpers", "RenderFrameInputs", "PresentationScene", "FrameSampling",

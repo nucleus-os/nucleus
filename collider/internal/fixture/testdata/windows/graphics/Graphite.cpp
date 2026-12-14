@@ -35,12 +35,14 @@ wgpu::SharedTextureMemory importTarget(const wgpu::Device &device,
 // Only submit while the caller holds write access to the imported texture.
 bool submitOverlay(Context &context, const wgpu::Texture &texture,
                    OverlayTiming *timing, std::optional<PanelDraw> panel) {
-  auto recorder = context.makeRecorder();
+  auto recordingOwner = std::make_shared<nucleus::skia::Recorder::Impl>();
+  recordingOwner->recorder = context.makeRecorder();
+  auto *recorder = recordingOwner->recorder.get();
   if (!recorder)
     return false;
   auto backend = BackendTextures::MakeDawn(texture.Get());
   auto surface =
-      SkSurfaces::WrapBackendTexture(recorder.get(), backend, nullptr, nullptr);
+      SkSurfaces::WrapBackendTexture(recorder, backend, nullptr, nullptr);
   if (!surface)
     return false;
   SkPaint paint;
@@ -55,9 +57,11 @@ bool submitOverlay(Context &context, const wgpu::Texture &texture,
   if (panel) {
     bool painted = nucleus::skia::interopOr(false, [&] {
       auto owner = std::make_shared<nucleus::skia::Surface::Impl>();
+      owner->recorder = recordingOwner;
       owner->surface = surface;
       nucleus::skia::Surface target(std::move(owner));
-      return panel->paint(target.getCanvas(), panel->index);
+      return panel->paint(nucleus::skia::Recorder(recordingOwner), target,
+                          panel->index);
     });
     if (!painted)
       return false;

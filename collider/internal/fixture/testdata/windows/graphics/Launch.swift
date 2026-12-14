@@ -17,6 +17,10 @@ private final class Panel {
     private let progress = ProgressIndicator()
     private let publisher: ViewLayerPublisher
     private let store: RetainedTreeStore
+    private let registry = TextureRegistry()
+    private lazy var producer = TextureProducer(registry: registry)
+    private var textures: [UInt64: UInt64] = [:]
+    private(set) var generations = 0
     private let widths = [0.0, 3, 48, 105, 135, 192, 237, 240]
     private let target = RenderTargetAssembly.make(
         OutputTargetMetadata(
@@ -28,6 +32,7 @@ private final class Panel {
     private struct Submission {
         let revision: UInt64
         let paints: [PaintContentHandle: PaintContentStore.Content]
+        let images: [PlanTextureReference: nucleus.skia.Image]
     }
     private var pending: [Submission] = []
     private var layerIDs: Set<UInt64> = []
@@ -74,7 +79,10 @@ private final class Panel {
         }
     }
 
-    func record(_ index: Int, on canvas: nucleus.skia.Canvas) throws -> Bool {
+    func record(_ index: Int, recorder: nucleus.skia.Recorder, on surface: nucleus.skia.Surface)
+        throws -> Bool
+    {
+        let canvas = surface.getCanvas()
         guard canvas.isValid(), pending.count == (index == 0 ? 0 : 1),
             index == (retired + pending.count) % widths.count
         else {
@@ -154,52 +162,71 @@ private final class Panel {
             }
         }
         registrations = current
-        for op in plan.ops {
-            guard case .textureQuad(let quad) = op, quad.role == .paint,
-                let texture = quad.texture,
-                let paint = paints[PaintContentHandle(raw: texture.raw)],
-                quad.alpha == 1, quad.foregroundVibrancy == nil,
-                quad.blendMode == .srcOver
-            else { return false }
-            // This panel has unit scale and only rectangular reveals.
-            let dst = quad.unclippedPaintDestination ?? quad.dst
-            let src = quad.src
-            guard quad.maskRRect.map({ $0.rect == dst }) ?? true,
-                (src.w == 0 && src.h == 0) || (src.w == dst.w && src.h == dst.h)
-            else { return false }
-            canvas.save()
-            let visible = quad.dst
-            canvas.clipRect(
-                .init(x: visible.x, y: visible.y, width: visible.w, height: visible.h), false)
-            if let mask = quad.maskRRect {
-                canvas.clipRRect(
-                    .init(x: dst.x, y: dst.y, width: dst.w, height: dst.h),
-                    .init(
-                        topLeft: mask.radii.0, topRight: mask.radii.1,
-                        bottomRight: mask.radii.2, bottomLeft: mask.radii.3), true)
+        producer.retainOnly(liveLayerIds: ids)
+        var images: [PlanTextureReference: nucleus.skia.Image] = [:]
+        var replacements = 0
+        for request in requests {
+            let ref = request.reference
+            guard ref.role == .paint, let paint = paints[PaintContentHandle(raw: ref.handle.raw)],
+                paint.imageDependencies.isEmpty, !paint.needsExtendedRange,
+                let width = Int32(exactly: paint.width.rounded(.up)),
+                let height = Int32(exactly: paint.height.rounded(.up)),
+                let handle = producer.producePaintCommands(
+                    recorder: recorder, layerId: request.layerID, revision: ref.handle.raw,
+                    commands: paint.commands, payload: paint.payload,
+                    authoredWidth: paint.width, authoredHeight: paint.height,
+                    contentWidth: width, contentHeight: height, range: .standard,
+                    localDamage: request.localDamage, resolveImage: { _ in nil },
+                    resolveEffect: { _ in nil }),
+                let image = registry.resolve(.renderer(handle)), image.isValid()
+            else {
+                print("Failed panel texture", request.layerID)
+                return false
             }
-            let matrix: [Float] = [1, 0, dst.x - src.x, 0, 1, dst.y - src.y, 0, 0, 1]
-            canvas.concat(matrix.span)
-            PaintRasterizer.draw(
-                commands: paint.commands, payload: paint.payload,
-                onto: canvas, scaleX: 1, scaleY: 1,
-                resolveImage: { _ in nil }, resolveEffect: { _ in nil })
-            canvas.restore()
+            if let prior = textures.updateValue(handle, forKey: request.layerID), prior != handle {
+                guard registry.resolve(.renderer(prior)) == nil else { return false }
+                replacements += 1
+            }
+            images[ref] = image
         }
-        pending.append(Submission(revision: store.revision, paints: paints))
+        let stats = producer.drainStats()
+        let (drawn, backdrops) = FramePlanRenderer.composite(
+            ops: plan.ops, onto: canvas, snapshot: { surface.snapshotImage() },
+            resolveTexture: { images[$0] }, resolveShadow: { _ in nil })
+        print(
+            "Panel cache", index, "drawn", drawn, "repaint", stats.paintRepaint,
+            "registered", registry.count)
+        // Seven cold layers, the first visible fill, then only switch changes.
+        let expected: [UInt64] = [7, 1, 1, 0, 1, 0, 1, 0]
+        guard drawn == plan.ops.count, backdrops == 0, registry.count == requests.count,
+            textures.count == registry.count,
+            replacements == (index >= 2 && index.isMultiple(of: 2) ? 1 : 0),
+            stats.paintRepaint == expected[index]
+        else { return false }
+        pending.append(Submission(revision: store.revision, paints: paints, images: images))
         return true
     }
 
     func retire(_ index: Int) -> Bool {
         guard index == retired % widths.count, let first = pending.first,
             first.revision == UInt64(retired + 1), store.presentDirty,
-            first.paints.count == (index == 0 ? 7 : 8),
+            first.paints.count == (index == 0 ? 7 : 8), first.images.count == first.paints.count,
             pending.count == (index == widths.count - 1 ? 1 : 2)
         else { return false }
         pending.removeFirst()
         retired += 1
         if first.revision == store.revision { store.markPresented() }
         return store.presentDirty == !pending.isEmpty
+    }
+
+    func releaseGeneration() -> Bool {
+        let complete = pending.isEmpty && retired == (generations + 1) * widths.count
+        pending.removeAll()
+        producer.retainOnly(liveLayerIds: [])
+        textures.removeAll()
+        generations += 1
+        print("Panel generation", generations, "remaining textures", registry.count)
+        return complete && registry.count == 0
     }
 }
 
@@ -226,17 +253,20 @@ struct Launch {
             // Both callbacks run synchronously on the calling main actor.
             let ok = ui.construct {
                 graphics.drawD3D12(
-                    .init { canvas, index in
+                    .init { recorder, surface, index in
                         do {
-                            return try panel.record(Int(index), on: canvas)
+                            return try panel.record(Int(index), recorder: recorder, on: surface)
                         } catch {
                             print("Publication failed", error)
                             return false
                         }
                     },
-                    .init { index in panel.retire(Int(index)) })
+                    .init { index in panel.retire(Int(index)) },
+                    .init { panel.releaseGeneration() })
             }
-            guard ok, panel.retired == 16, !store.presentDirty else { return false }
+            guard ok, panel.generations == 2, panel.retired == 16, !store.presentDirty else {
+                return false
+            }
             handles = panel.textHandles
             try publisher.invalidate()
             guard store.tree.layers.isEmpty else { return false }

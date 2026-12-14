@@ -491,13 +491,6 @@ struct GraphiteOverlay {
             ++deviations;
             continue;
           }
-          // Nested clips on the full-width fill can round one level at
-          // the outside top-right corner. No rail pixel is exempted here.
-          if (progress[index] > 0 && progress[index] < 240 && delta == 1 &&
-              pixel[3] == 255 && y == 175 && x == 104u + progress[index]) {
-            std::printf("Outside clip corner %u,%u delta %u\n", x, y, delta);
-            continue;
-          }
           if (mismatches++ < 4)
             std::fprintf(stderr,
                          "Panel %u mismatch %u,%u RGB delta %u alpha %u actual "
@@ -719,7 +712,8 @@ bool vulkan() {
 #endif
 
 bool probe(const graphics::PaintPanel &paintPanel,
-           const graphics::RetirePanel &retirePanel) {
+           const graphics::RetirePanel &retirePanel,
+           const graphics::ReleasePanel &releasePanel) {
   wgpu::InstanceDescriptor desc{};
   // Dawn guards raw D3D12 resource imports. Only pass our own device's
   // resources.
@@ -816,16 +810,23 @@ bool probe(const graphics::PaintPanel &paintPanel,
       REQUIRE(owner);
       ReturnFence returned;
       PanelBatch panels{paintPanel, retirePanel};
-      int status = verifyFrame(
-          owner.Get(),
-          [&] {
-            return GraphiteOverlay{*context, device, returned, panels,
-                                   traceGPU ? &trace : nullptr};
-          },
-          generation == 1 ? 37 : 67, 113, 201);
-      REQUIRE(context->submit(SyncToCpu::kYes));
+      int status = nucleus::skia::interopOr(-1, [&] {
+        return verifyFrame(
+            owner.Get(),
+            [&] {
+              return GraphiteOverlay{*context, device, returned, panels,
+                                     traceGPU ? &trace : nullptr};
+            },
+            generation == 1 ? 37 : 67, 113, 201);
+      });
+      // Drain and release cached images before destroying this generation,
+      // including when recording or verification failed.
+      bool drained = nucleus::skia::interopOr(
+          false, [&] { return context->submit(SyncToCpu::kYes); });
+      bool released = releasePanel();
       if (status)
         std::fprintf(stderr, "frame failed at %d\n", status);
+      REQUIRE(drained && released);
       REQUIRE(!status && !context->hasUnfinishedGpuWork());
       REQUIRE(panels.submitted == 8 && panels.verified == 8);
       if (traceGPU) {
@@ -933,12 +934,13 @@ bool graphics::drawVulkan() noexcept {
 }
 
 bool graphics::drawD3D12(const PaintPanel &paint,
-                         const RetirePanel &retire) noexcept {
-  if (!paint || !retire)
+                         const RetirePanel &retire,
+                         const ReleasePanel &release) noexcept {
+  if (!paint || !retire || !release)
     return false;
   dawnProcSetProcs(&dawn::native::GetProcs());
   bool ok = nucleus::skia::interopOr(
-      false, [&] { return probe(paint, retire); });
+      false, [&] { return probe(paint, retire, release); });
   dawnProcSetProcs(nullptr);
   return ok && !failed;
 }

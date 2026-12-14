@@ -439,7 +439,10 @@ the Windows CRT power function. Compile the production
 with the Swift launch consumer and import the existing Skia bridge.
 Link [Drawing.cpp](../../../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Drawing.cpp)
 with the fixture's Dawn device and recorder. Inside each texture access
-interval, lend the canvas to Swift for synchronous replay. Use the
+interval, lend the recorder and imported surface to Swift. Produce
+offscreen paint textures with the same recorder and composite them
+with [FramePlanRenderer](../../../../../core/swift/Sources/NucleusRenderer/render/Renderer.swift).
+Never retain the imported surface beyond write access. Use the
 bundled Roboto file through DirectWrite, with
 `icudtl.dat` beside the executable. The desktop Swift modules import
 Foundation and WinSDK. Keep the separate games partition checks.
@@ -449,7 +452,10 @@ progress indicator. Use the application host bundle, render commit sink
 and retained store. Update the views inside each Dawn write interval.
 Run [PresentationWalk](../../../../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
 with the publisher's context and view root. Resolve the plan's paint
-requests and retain their values through the corresponding slot fence.
+requests and retain their values and images through the corresponding slot fence.
+Require 7, 1, 1, 0, 1, 0, 1 and 0 repaints per generation. The first
+visible fill adds one texture. Each subsequent switch change replaces
+one registry handle. Check that the old handle no longer resolves.
 Require stable layer identities and three live text handles.
 Repeat each publication unchanged and check that it skips the subtree
 without committing or registering paint. When the selection moves and
@@ -467,10 +473,11 @@ Keep edge deviations visible. The [qualification record](../../../../../docs/gra
 defines the local comparison limits. Invalidate the publisher after
 retirement. Check that no retained layers, paint registrations or text
 handles survive teardown. Check that an older retirement keeps the next
-revision dirty and only the latest retirement clears it. The fixture
-replays the plan's unit-scale paint quads directly on the canvas. The
-production texture cache, image and effect resolution remain outside
-this trial.
+revision dirty and only the latest retirement clears it. Drain and evict
+the cache before destroying the device, including on verification failure.
+Check for an empty registry and a cold start on the replacement device.
+The fixture uses unit-scale SDR paint. Image and effect resolution remain
+outside this trial.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at
