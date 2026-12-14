@@ -14,6 +14,7 @@
 #include "include/core/SkData.h"
 #include "include/core/SkMatrix.h"
 #include "include/core/SkPaint.h"
+#include "include/core/SkPixmap.h"
 #include "include/core/SkPath.h"
 #include "include/core/SkPathBuilder.h"
 #include "include/core/SkRRect.h"
@@ -23,6 +24,7 @@
 #include "include/effects/SkGradient.h"
 #include "include/effects/SkImageFilters.h"
 #include "include/effects/SkRuntimeEffect.h"
+#include "include/gpu/graphite/Image.h"
 #include "include/gpu/graphite/Surface.h"
 #include "include/private/SkGainmapShader.h"
 #include "include/private/SkTPin.h"
@@ -943,6 +945,75 @@ Image wrapImage(sk_sp<SkImage> image, std::shared_ptr<void> owner) {
     impl->image = std::move(image);
     impl->owner = std::move(owner);
     return Image(std::move(impl));
+}
+
+RasterImage::RasterImage() noexcept = default;
+RasterImage::RasterImage(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool RasterImage::isValid() const noexcept { return impl_ && impl_->image != nullptr; }
+int32_t RasterImage::width() const noexcept { return isValid() ? impl_->image->width() : 0; }
+int32_t RasterImage::height() const noexcept { return isValid() ? impl_->image->height() : 0; }
+
+constexpr int32_t kMaximumRasterDimension = 32768;
+constexpr uint64_t kMaximumDecodedPixels = 64ull * 1000ull * 1000ull;
+constexpr uint64_t kMaximumDecodedBytes = 256ull * 1024ull * 1024ull;
+
+RasterDecodeStatus validateRasterDimensions(
+    int32_t width,
+    int32_t height,
+    uint64_t bytesPerPixel) {
+    if (width <= 0 || height <= 0 || bytesPerPixel == 0) {
+        return RasterDecodeStatus::invalidDimensions;
+    }
+    if (width > kMaximumRasterDimension
+        || height > kMaximumRasterDimension) {
+        return RasterDecodeStatus::limitExceeded;
+    }
+    const uint64_t pixelCount =
+        static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+    if (pixelCount > kMaximumDecodedPixels
+        || pixelCount > kMaximumDecodedBytes / bytesPerPixel) {
+        return RasterDecodeStatus::limitExceeded;
+    }
+    return RasterDecodeStatus::success;
+}
+
+RasterImage makeRasterImageRGBA(
+    int32_t width, int32_t height,
+    std::span<const uint8_t> pixels [[clang::noescape]]) noexcept {
+    return interopOr(RasterImage(nullptr), [&] {
+        if (validateRasterDimensions(width, height)
+                != RasterDecodeStatus::success
+            || pixels.empty()) {
+            return RasterImage(nullptr);
+        }
+        SkImageInfo info = SkImageInfo::Make(
+            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
+        if (pixels.size() < info.computeMinByteSize()) return RasterImage(nullptr);
+        SkPixmap pixmap(info, pixels.data(), info.minRowBytes());
+        auto impl = std::make_shared<RasterImage::Impl>();
+        impl->image = SkImages::RasterFromPixmapCopy(pixmap);
+        return RasterImage(std::move(impl));
+    });
+}
+
+Image Recorder::makeTextureImage(const RasterImage &image) const noexcept {
+    return interopOr(Image(nullptr), [&] {
+        if (!isValid()) return Image(nullptr);
+        RasterImage::Impl *source = GraphiteInternalAccess::get(image);
+        if (source == nullptr || source->image == nullptr) return Image(nullptr);
+        Image uploaded = wrapImage(
+            SkImages::TextureFromImage(
+                impl_->recorder.get(), source->image.get(), {/*fMipmapped=*/false}),
+            impl_);
+        if (uploaded.isValid() && source->gainmap) {
+            Image::Impl *target = GraphiteInternalAccess::get(uploaded);
+            target->gainmap = SkImages::TextureFromImage(
+                impl_->recorder.get(), source->gainmap.get(), {/*fMipmapped=*/false});
+            if (!target->gainmap) return Image(nullptr);
+            target->gainmapInfo = source->gainmapInfo;
+        }
+        return uploaded;
+    });
 }
 
 Image::Image(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}

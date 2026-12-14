@@ -1,10 +1,8 @@
 internal import NucleusRendering
 import NucleusDiagnostics
-package import NucleusRenderModel
+internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 internal import NucleusTime
-
-internal import struct NucleusPresentation.OutputPixelRect
 
 // The top-level per-frame renderer. `FrameDriver.renderFrame` builds a FramePlan
 // from the retained tree, pre-resolves each texture handle to a GPU image, composites
@@ -111,23 +109,6 @@ struct FrameRenderResult {
     var submissionResult: nucleus.skia.SubmissionResult?
     var timings: RenderFrameTimings
     var contributions: [FrameContribution] = []
-}
-
-/// Stable render-owner boundary used only during frame pre-resolution.
-///
-/// Keeping all resource ownership behind one package interface prevents the
-/// recording and submission phases from retaining arbitrary Swift callbacks.
-@MainActor
-package protocol FrameResourceResolver: AnyObject {
-    /// Whether a submission sampling the client surface must wait for its
-    /// producer's acquire.
-    func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool
-    func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content?
-    func paintImage(
-        for handle: UInt64,
-        outputID: UInt64
-    ) -> nucleus.skia.Image?
-    func texture(for reference: PlanTextureReference) -> nucleus.skia.Image?
 }
 
 /// Owns the per-frame GPU state — the Graphite context + recorder, the texture
@@ -341,7 +322,7 @@ package protocol FrameResourceResolver: AnyObject {
             accumulator.holds(
                 width: Int32(width), height: Int32(height), range: planned.compositionRange)
         else { return false }
-        let damage = Self.planFrameDamage(
+        let damage = FrameDamage.plan(
             plan: planned.plan, previous: previousLayerSnapshots[output],
             forceFull: false, width: width, height: height)
         return damage.bounds == nil && !damage.full
@@ -377,133 +358,17 @@ package protocol FrameResourceResolver: AnyObject {
     }
 
     @MainActor
-    private func producePaintTextures(
-        summary: FrameResourceSummary,
-        target: RenderTarget,
-        outputID: UInt64,
-        resolver: any FrameResourceResolver
-    ) -> [PlanTextureReference: nucleus.skia.Image] {
-        var resolved: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
-        var resolvedPaintImages: [UInt64: nucleus.skia.Image] = unsafe [:]
-        var attemptedPaintImages: Set<UInt64> = []
-        for request in summary.paintRequests {
-            let handle = request.reference.handle
-            guard
-                let content = resolver.paintContent(
-                    for: PaintContentHandle(raw: handle.raw))
-            else {
-                continue
-            }
-
-            let paintImages = unsafe Self.resolvePaintImages(
-                content.imageDependencies,
-                outputID: outputID,
-                resolver: resolver,
-                attempted: &attemptedPaintImages,
-                resolved: &resolvedPaintImages)
-
-            var imageDependencies = imageResources.dependencies(for: content.imageDependencies)
-            if unsafe paintImages.values.contains(where: { unsafe $0.hasGainmap() }) {
-                imageDependencies.headroom = target.headroom
-            }
-            let produced = unsafe producer.producePaintCommands(
-                recorder: recorder,
-                layerId: request.layerID,
-                revision: handle.raw,
-                imageDependencies: imageDependencies,
-                commands: content.commands,
-                payload: content.payload,
-                authoredWidth: content.width,
-                authoredHeight: content.height,
-                contentWidth: pixelExtent(content.width * Float(target.fractionalScale)),
-                contentHeight: pixelExtent(content.height * Float(target.fractionalScale)),
-                range: paintRange(content),
-                localDamage: request.localDamage,
-                resolveImage: { unsafe paintImages[$0] },
-                resolveEffect: resolvePaintEffect)
-            if let produced,
-                let image = unsafe registry.resolve(.renderer(produced))
-            {
-                unsafe resolved[request.reference] = unsafe image
-            }
-        }
-        return unsafe resolved
-    }
-
-    @MainActor
-    static func resolvePaintImages(
-        _ handles: [UInt64],
-        outputID: UInt64,
-        resolver: any FrameResourceResolver,
-        attempted: inout Set<UInt64>,
-        resolved: inout [UInt64: nucleus.skia.Image]
-    ) -> [UInt64: nucleus.skia.Image] {
-        var images: [UInt64: nucleus.skia.Image] = unsafe [:]
-        unsafe images.reserveCapacity(handles.count)
-        for handle in handles {
-            if attempted.insert(handle).inserted,
-                let image = unsafe resolver.paintImage(
-                    for: handle,
-                    outputID: outputID)
-            {
-                unsafe resolved[handle] = unsafe image
-            }
-            if let image = unsafe resolved[handle] {
-                unsafe images[handle] = unsafe image
-            }
-        }
-        return unsafe images
-    }
-
-    private func produceShadowTextures(
-        summary: FrameResourceSummary
-    ) -> [UInt64: nucleus.skia.Image] {
-        var resolved: [UInt64: nucleus.skia.Image] = unsafe [:]
-        for material in summary.shadowMaterials {
-            var color = nucleus.skia.Color()
-            color.r = material.color.0
-            color.g = material.color.1
-            color.b = material.color.2
-            color.a = material.color.3
-            let decoration = ShadowDecoration(
-                width: material.rasterWidth, height: material.rasterHeight,
-                shapeRect: material.shapeRect, cornerRadii: material.cornerRadii,
-                blurSigma: material.blurSigma, color: color)
-            guard
-                let handle = unsafe producer.produceShadow(
-                    recorder: recorder, layerId: material.layerId,
-                    revision: material.revision, shadow: decoration),
-                let image = unsafe registry.resolve(.renderer(handle))
-            else { continue }
-            unsafe resolved[material.layerId] = unsafe image
-        }
-        return unsafe resolved
-    }
-
-    @MainActor
-    static func resolveGenericTextures(
-        summary: FrameResourceSummary,
-        resolver: any FrameResourceResolver,
-        into resolved: inout [PlanTextureReference: nucleus.skia.Image]
+    private func resolveTextures(
+        summary: FrameResourceSummary, target: RenderTarget, resolver: any FrameResourceResolver
+    ) -> (
+        textures: [PlanTextureReference: nucleus.skia.Image], shadows: [UInt64: nucleus.skia.Image]
     ) {
-        for reference in summary.textureReferences
-        where unsafe resolved[reference] == nil {
-            if reference.role == .paint { continue }
-            if let image = unsafe resolver.texture(for: reference) {
-                unsafe resolved[reference] = unsafe image
-            }
-        }
+        unsafe FrameTexturePass(recorder: recorder, producer: producer).resolve(
+            summary: summary, target: target, resolver: resolver,
+            dependencies: imageResources.dependencies, paintRange: paintRange,
+            resolvePaintEffect: resolvePaintEffect)
     }
 
-    private func pixelExtent(_ value: Float) -> Int32 {
-        if !value.isFinite || value <= 1 { return 1 }
-        let rounded = value.rounded(.up)
-        if rounded >= Float(Int32.max) { return Int32.max }
-        return Int32(rounded)
-    }
-
-    /// The scanout surface is borrowed only for the synchronous recording and
-    /// submission performed by `renderFrame`.
     /// What one output's frame composes: the tree, the output, and the
     /// composition filters that apply to it.
     struct FramePlanRequest {
@@ -590,10 +455,8 @@ package protocol FrameResourceResolver: AnyObject {
         let acquired = summary.clientSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
-        var resolved = unsafe producePaintTextures(
-            summary: summary, target: target, outputID: target.outputId, resolver: resolver)
-        let shadows = unsafe produceShadowTextures(summary: summary)
-        unsafe Self.resolveGenericTextures(summary: summary, resolver: resolver, into: &resolved)
+        let (resolved, shadows) = unsafe resolveTextures(
+            summary: summary, target: target, resolver: resolver)
         let surface = unsafe recorder.makeOffscreenSurface(
             Int32(clamping: target.pixelSize.width), Int32(clamping: target.pixelSize.height),
             .standard)
@@ -641,16 +504,8 @@ package protocol FrameResourceResolver: AnyObject {
         let summary = plan.resourceSummary
         // Resolve the complete summary before recording. Ordered unique
         // references guarantee that missing resources are attempted only once.
-        var resolved = unsafe producePaintTextures(
-            summary: summary,
-            target: target,
-            outputID: target.outputId,
-            resolver: resolver)
-        let resolvedShadows = unsafe produceShadowTextures(summary: summary)
-        unsafe Self.resolveGenericTextures(
-            summary: summary,
-            resolver: resolver,
-            into: &resolved)
+        let (resolved, resolvedShadows) = unsafe resolveTextures(
+            summary: summary, target: target, resolver: resolver)
         timings.resolveNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
@@ -667,7 +522,7 @@ package protocol FrameResourceResolver: AnyObject {
 
         phaseStart = clock.now
         let previous = previousLayerSnapshots[target.outputId]
-        let damage = Self.planFrameDamage(
+        let damage = FrameDamage.plan(
             plan: plan, previous: previous,
             forceFull: plan.frame.fullDamage || accumulator.needsFullRedraw,
             width: target.pixelSize.width,
@@ -681,7 +536,6 @@ package protocol FrameResourceResolver: AnyObject {
         defer { recording = false }
 
         phaseStart = clock.now
-        let canvas = unsafe accumulator.canvas
         let shouldComposite = damage.full || damage.bounds != nil
         let contributions = plan.contributions.compactMap { view -> FrameContribution? in
             let reference = PlanTextureReference(
@@ -698,27 +552,11 @@ package protocol FrameResourceResolver: AnyObject {
         let acquiredSurfaceIDs = referencedSurfaceIDs.filter {
             resolver.hasPendingAcquire(forClientSurfaceID: $0)
         }
-        if let bounds = damage.bounds, !damage.full {
-            unsafe canvas.save()
-            unsafe canvas.clipRect(
-                FramePlanRenderer.rectF(planRectFromDamageRect(bounds)),
-                false)
-        }
-        if shouldComposite {
-            var bg = nucleus.skia.Color()
-            bg.a = 1  // opaque black
-            unsafe canvas.clear(bg)
-        }
-
-        // Execute one ordered command stream. A backdrop snapshots exactly the
-        // content preceding it, then later chrome/content naturally draws above.
-        let (drawn, backdropDraws) = unsafe FramePlanRenderer.composite(
-            ops: shouldComposite ? plan.ops : [], onto: canvas,
-            snapshot: { unsafe accumulator.snapshotImage() },
-            resolveTexture: { unsafe resolved[$0] },
-            resolveShadow: { layerId in unsafe resolvedShadows[layerId] })
-        if damage.full { accumulator.markRedrawn() }
-        if damage.bounds != nil, !damage.full { unsafe canvas.restore() }
+        var background = nucleus.skia.Color()
+        background.a = 1
+        let (drawn, backdropDraws) = unsafe accumulator.composite(
+            plan: plan, damage: damage, background: background,
+            textures: resolved, shadows: resolvedShadows)
         timings.compositeNs = elapsedNanoseconds(phaseStart, clock.now)
 
         // Present the composited accumulator into the scanout surface,
@@ -826,95 +664,5 @@ package protocol FrameResourceResolver: AnyObject {
             callbackDuringRecord: sawCallbackWhileRecording,
             submissionResult: submissionResult,
             timings: timings, contributions: contributions)
-    }
-
-    struct FrameDamage {
-        var rects: [PhysicalRect]
-        var bounds: PhysicalRect?
-        var full: Bool
-    }
-
-    static func planFrameDamage(
-        plan: FramePlan, previous: [LayerAppearance: LayerFrameSnapshot]?,
-        forceFull: Bool, width: UInt32, height: UInt32, cursorDamage: [FrameCopyRegion] = []
-    ) -> FrameDamage {
-        let fullRect = PhysicalRect(x: 0, y: 0, width: width, height: height)
-        guard !forceFull, let previous else {
-            return FrameDamage(rects: [fullRect], bounds: fullRect, full: true)
-        }
-        let accumulator = DamageAccumulator()
-        let allIDs = Set(previous.keys).union(plan.layerSnapshots.keys)
-        var structural = false
-        for id in allIDs {
-            let old = previous[id]
-            let new = plan.layerSnapshots[id]
-            // A structural change damages the frame that makes it: the
-            // previous frame's already drew its own.
-            structural = structural || new?.structural == true
-            // A Wayland surface deliberately retains one stable texture handle
-            // across buffer generations. Its geometry/signature can therefore be
-            // unchanged while the sampled pixels are new; the render-model content
-            // damage bit is the authoritative invalidation for that commit.
-            if old != new || new?.contentDamaged == true {
-                let canUseLocalizedContentDamage =
-                    old?.rect == new?.rect
-                    && old?.compositeSignature == new?.compositeSignature
-                    && old?.structural == false
-                    && new?.structural == false
-                    && new?.contentDamaged == true
-                if canUseLocalizedContentDamage,
-                    let localized = new?.localizedContentDamage
-                {
-                    accumulator.addRect(localized)
-                } else {
-                    if let old { accumulator.addRect(old.rect) }
-                    if let new { accumulator.addRect(new.rect) }
-                }
-            }
-        }
-        if structural {
-            for snapshot in previous.values { accumulator.addRect(snapshot.rect) }
-            for snapshot in plan.layerSnapshots.values { accumulator.addRect(snapshot.rect) }
-        }
-        let blurRegions: [PhysicalRect] = plan.resourceSummary.backdropBlurRegions.map {
-            let rect = $0
-            return PhysicalRect(
-                x: Int32(rect.x.rounded(.down)), y: Int32(rect.y.rounded(.down)),
-                width: UInt32(max(0, (rect.x + rect.w).rounded(.up) - rect.x.rounded(.down))),
-                height: UInt32(max(0, (rect.y + rect.h).rounded(.up) - rect.y.rounded(.down))))
-        }
-        reconcileBackdropBlurDamage(accumulator, blurRegions)
-        // A cursor is above the backdrops. Its motion cannot change a
-        // blur input, even where the image overlaps the blur region.
-        for rect in cursorDamage {
-            accumulator.addRect(
-                PhysicalRect(
-                    x: rect.x, y: rect.y,
-                    width: UInt32(clamping: rect.width), height: UInt32(clamping: rect.height)))
-        }
-        let rects = accumulator.rects.compactMap { clampDamageRectToTarget($0, width, height) }
-        let bounds = DamageAccumulatorBounds.bounds(rects)
-        let full = bounds.map { damageBoundsCoverTarget($0, width, height) } ?? false
-        return FrameDamage(
-            rects: full ? [fullRect] : rects, bounds: full ? fullRect : bounds, full: full)
-    }
-}
-
-private enum DamageAccumulatorBounds {
-    static func bounds(_ rects: [PhysicalRect]) -> PhysicalRect? {
-        guard let first = rects.first else { return nil }
-        var left = Int64(first.x)
-        var top = Int64(first.y)
-        var right = left + Int64(first.width)
-        var bottom = top + Int64(first.height)
-        for rect in rects.dropFirst() {
-            left = min(left, Int64(rect.x))
-            top = min(top, Int64(rect.y))
-            right = max(right, Int64(rect.x) + Int64(rect.width))
-            bottom = max(bottom, Int64(rect.y) + Int64(rect.height))
-        }
-        return PhysicalRect(
-            x: Int32(left), y: Int32(top),
-            width: UInt32(right - left), height: UInt32(bottom - top))
     }
 }

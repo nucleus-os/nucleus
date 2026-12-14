@@ -417,14 +417,6 @@ void countOnDemandPipelines(
 
 }  // namespace
 
-struct RasterImage::Impl {
-    sk_sp<SkImage> image;
-    // A gain map's coefficients, decoded without colour management, and how
-    // to apply them; null for an image without one.
-    sk_sp<SkImage> gainmap;
-    SkGainmapInfo gainmapInfo;
-};
-
 struct ColorSpace::Impl {
     sk_sp<SkColorSpace> space;
 };
@@ -437,12 +429,6 @@ struct Recording::Impl {
 };
 
 // MARK: - Image
-
-RasterImage::RasterImage() noexcept = default;
-RasterImage::RasterImage(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
-bool RasterImage::isValid() const noexcept { return impl_ && impl_->image != nullptr; }
-int32_t RasterImage::width() const noexcept { return isValid() ? impl_->image->width() : 0; }
-int32_t RasterImage::height() const noexcept { return isValid() ? impl_->image->height() : 0; }
 
 bool RasterImage::readPixelsRGBA(
     std::span<uint8_t> destination [[clang::noescape]],
@@ -564,30 +550,6 @@ ColorSpace makeColorSpaceFromICC(std::span<const uint8_t> profile [[clang::noesc
 namespace {
 
 constexpr uint64_t kMaximumEncodedBytes = 64ull * 1024ull * 1024ull;
-constexpr int32_t kMaximumRasterDimension = 32768;
-constexpr uint64_t kMaximumDecodedPixels = 64ull * 1000ull * 1000ull;
-constexpr uint64_t kMaximumDecodedBytes = 256ull * 1024ull * 1024ull;
-
-RasterDecodeStatus validateRasterDimensions(
-    int32_t width,
-    int32_t height,
-    uint64_t bytesPerPixel = 4) {
-    if (width <= 0 || height <= 0) {
-        return RasterDecodeStatus::invalidDimensions;
-    }
-    if (width > kMaximumRasterDimension
-        || height > kMaximumRasterDimension) {
-        return RasterDecodeStatus::limitExceeded;
-    }
-    const uint64_t pixelCount =
-        static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
-    if (pixelCount > kMaximumDecodedPixels
-        || pixelCount > kMaximumDecodedBytes / bytesPerPixel) {
-        return RasterDecodeStatus::limitExceeded;
-    }
-    return RasterDecodeStatus::success;
-}
-
 RasterDecodeResult decodeResult(
     RasterDecodeStatus status,
     RasterImage image = RasterImage()) {
@@ -598,25 +560,6 @@ RasterDecodeResult decodeResult(
 }
 
 } // namespace
-
-RasterImage makeRasterImageRGBA(
-    int32_t width, int32_t height,
-    std::span<const uint8_t> pixels [[clang::noescape]]) noexcept {
-    return interopOr(RasterImage(nullptr), [&] {
-        if (validateRasterDimensions(width, height)
-                != RasterDecodeStatus::success
-            || pixels.empty()) {
-            return RasterImage(nullptr);
-        }
-        SkImageInfo info = SkImageInfo::Make(
-            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
-        if (pixels.size() < info.computeMinByteSize()) return RasterImage(nullptr);
-        SkPixmap pixmap(info, pixels.data(), info.minRowBytes());
-        auto impl = std::make_shared<RasterImage::Impl>();
-        impl->image = SkImages::RasterFromPixmapCopy(pixmap);
-        return RasterImage(std::move(impl));
-    });
-}
 
 RasterImage makeRasterImageRGBAHalf(
     int32_t width, int32_t height,
@@ -1155,26 +1098,6 @@ Surface Recorder::makeOffscreenSurface(
         impl->recorder = impl_;
         impl->surface = std::move(surface);
         return Surface(std::move(impl));
-    });
-}
-
-Image Recorder::makeTextureImage(const RasterImage &image) const noexcept {
-    return interopOr(Image(nullptr), [&] {
-        if (!isValid()) return Image(nullptr);
-        RasterImage::Impl *source = GraphiteInternalAccess::get(image);
-        if (source == nullptr || source->image == nullptr) return Image(nullptr);
-        Image uploaded = wrapImage(
-            SkImages::TextureFromImage(
-                impl_->recorder.get(), source->image.get(), {/*fMipmapped=*/false}),
-            impl_);
-        if (uploaded.isValid() && source->gainmap) {
-            Image::Impl *target = GraphiteInternalAccess::get(uploaded);
-            target->gainmap = SkImages::TextureFromImage(
-                impl_->recorder.get(), source->gainmap.get(), {/*fMipmapped=*/false});
-            if (!target->gainmap) return Image(nullptr);
-            target->gainmapInfo = source->gainmapInfo;
-        }
-        return uploaded;
     });
 }
 

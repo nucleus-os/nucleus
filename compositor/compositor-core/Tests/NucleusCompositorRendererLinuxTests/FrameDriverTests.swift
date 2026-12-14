@@ -104,24 +104,24 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
 
         let initialPlan = FramePlan()
         initialPlan.recordLayerSnapshot(7, old)
-        let initial = FrameDriver.planFrameDamage(
+        let initial = FrameDamage.plan(
             plan: initialPlan, previous: nil, forceFull: false, width: 100, height: 100)
         #expect(initial.full && initial.bounds == PhysicalRect(x: 0, y: 0, width: 100, height: 100))
 
-        let unchanged = FrameDriver.planFrameDamage(
+        let unchanged = FrameDamage.plan(
             plan: initialPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 100,
             height: 100)
         #expect(!unchanged.full && unchanged.bounds == nil)
 
         let movedPlan = FramePlan()
         movedPlan.recordLayerSnapshot(7, moved)
-        let changed = FrameDriver.planFrameDamage(
+        let changed = FrameDamage.plan(
             plan: movedPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 100,
             height: 100)
         #expect(!changed.full)
         #expect(changed.bounds == PhysicalRect(x: 10, y: 10, width: 40, height: 20))
 
-        let otherOutput = FrameDriver.planFrameDamage(
+        let otherOutput = FrameDamage.plan(
             plan: initialPlan, previous: initialPlan.layerSnapshots, forceFull: false, width: 200,
             height: 100)
         #expect(
@@ -196,7 +196,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         let resolver = TestFrameResourceResolver()
         var resolved: [PlanTextureReference: nucleus.skia.Image] = unsafe [:]
 
-        unsafe FrameDriver.resolveGenericTextures(
+        unsafe FrameTexturePass.resolveGenericTextures(
             summary: plan.resourceSummary,
             resolver: resolver,
             into: &resolved)
@@ -212,13 +212,13 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         var attempted: Set<UInt64> = []
         var resolved: [UInt64: nucleus.skia.Image] = unsafe [:]
 
-        _ = unsafe FrameDriver.resolvePaintImages(
+        _ = unsafe FrameTexturePass.resolvePaintImages(
             [88, 99],
             outputID: 1,
             resolver: resolver,
             attempted: &attempted,
             resolved: &resolved)
-        _ = unsafe FrameDriver.resolvePaintImages(
+        _ = unsafe FrameTexturePass.resolvePaintImages(
             [88],
             outputID: 1,
             resolver: resolver,
@@ -250,7 +250,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
                 shape: .rect((0, 0, 20, 20)),
                 mask: .none))
 
-        let damage = FrameDriver.planFrameDamage(
+        let damage = FrameDamage.plan(
             plan: plan,
             previous: [LayerAppearance(layer: 1): old],
             forceFull: false,

@@ -122,6 +122,31 @@ struct AccumulatorState: Equatable {
     /// The accumulator's canvas — scene composition draws here.
     var canvas: nucleus.skia.Canvas { unsafe surface.getCanvas() }
 
+    /// Repair the damaged area in draw order. Each backdrop sees the
+    /// accumulator snapshot from immediately before its own draw.
+    func composite(
+        plan: FramePlan, damage: FrameDamage, background: nucleus.skia.Color,
+        textures: [PlanTextureReference: nucleus.skia.Image],
+        shadows: [UInt64: nucleus.skia.Image]
+    ) -> (drawn: Int, backdropDraws: Int) {
+        guard damage.full || damage.bounds != nil else { return (0, 0) }
+        let canvas = unsafe self.canvas
+        if let bounds = damage.bounds, !damage.full {
+            unsafe canvas.save()
+            unsafe canvas.clipRect(FramePlanRenderer.rectF(planRectFromDamageRect(bounds)), false)
+        }
+        unsafe canvas.clear(background)
+        let result = unsafe FramePlanRenderer.composite(
+            ops: plan.ops, onto: canvas, snapshot: { unsafe self.snapshotImage() },
+            resolveTexture: { unsafe textures[$0] }, resolveShadow: { unsafe shadows[$0] })
+        if damage.full {
+            markRedrawn()
+        } else {
+            unsafe canvas.restore()
+        }
+        return result
+    }
+
     /// Snapshot the live accumulator into the prefix buffer (taken once per frame
     /// before the first backdrop effect). Mirrors `snapshotPrefix`.
     func snapshotPrefix() {

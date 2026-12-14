@@ -16,21 +16,6 @@ import Android
 import Darwin
 #endif
 
-/// A rectangle of an output's pixels.
-package struct FrameCopyRegion: Sendable, Equatable {
-    package var x: Int32
-    package var y: Int32
-    package var width: Int32
-    package var height: Int32
-
-    package init(x: Int32, y: Int32, width: Int32, height: Int32) {
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
-    }
-}
-
 /// Where a frame copy puts its pixels.
 package enum FrameCopyDestination<Target> {
     /// A GPU image the frame's submission draws the copy into. `retaining`

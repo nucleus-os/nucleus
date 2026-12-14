@@ -15,7 +15,7 @@ import Testing
             }
             return plan
         }
-        let damage = FrameDriver.planFrameDamage(
+        let damage = FrameDamage.plan(
             plan: frame(firstX: 20), previous: frame(firstX: 0).layerSnapshots,
             forceFull: false, width: 100, height: 100)
         #expect(damage.bounds == PhysicalRect(x: 0, y: 0, width: 30, height: 10))
@@ -36,7 +36,7 @@ import Testing
                 rect: rect, visualSignature: 99,
                 structural: false, contentDamaged: true))
 
-        let damage = FrameDriver.planFrameDamage(
+        let damage = FrameDamage.plan(
             plan: plan, previous: previous,
             forceFull: false, width: 1920, height: 1080)
 
@@ -60,7 +60,7 @@ import Testing
                 rect: rect, visualSignature: 99,
                 structural: false, contentDamaged: false))
 
-        let damage = FrameDriver.planFrameDamage(
+        let damage = FrameDamage.plan(
             plan: plan, previous: previous,
             forceFull: false, width: 1920, height: 1080)
 
@@ -89,12 +89,12 @@ import Testing
                 rect: background, visualSignature: 1, structural: false)
         ]
         #expect(
-            FrameDriver.planFrameDamage(
+            FrameDamage.plan(
                 plan: structuralFrame, previous: previous,
                 forceFull: false, width: 1920, height: 1080
             ).full)
 
-        let after = FrameDriver.planFrameDamage(
+        let after = FrameDamage.plan(
             plan: plan(structural: false), previous: structuralFrame.layerSnapshots,
             forceFull: false, width: 1920, height: 1080)
         #expect(after.rects.isEmpty)
@@ -131,7 +131,7 @@ import Testing
                 contentDamaged: true,
                 localizedContentDamage: local))
 
-        let damage = FrameDriver.planFrameDamage(
+        let damage = FrameDamage.plan(
             plan: plan,
             previous: previous,
             forceFull: false,
@@ -171,7 +171,7 @@ import Testing
                     width: 24,
                     height: 18)))
 
-        let damage = FrameDriver.planFrameDamage(
+        let damage = FrameDamage.plan(
             plan: plan,
             previous: previous,
             forceFull: false,

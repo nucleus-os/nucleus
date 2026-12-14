@@ -30,7 +30,16 @@ void interopVoid(Body &&body) noexcept {
 }
 
 sk_sp<SkColorSpace> workingColorSpace();
+RasterDecodeStatus validateRasterDimensions(int32_t width, int32_t height, uint64_t bytesPerPixel = 4);
 Image wrapImage(sk_sp<SkImage> image, std::shared_ptr<void> owner);
+
+struct RasterImage::Impl {
+    sk_sp<SkImage> image;
+    // A gain map's coefficients, decoded without colour management, and how
+    // to apply them; null for an image without one.
+    sk_sp<SkImage> gainmap;
+    SkGainmapInfo gainmapInfo;
+};
 
 struct Recorder::Impl {
     std::shared_ptr<GraphiteContext::Impl> context;
