@@ -112,11 +112,13 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"core/swift/Sources/NucleusSkiaGraphite/cxx/DrawingPriv.hpp",
 			[]string{"test.NucleusRendererTests" + linux, android, "sdk.skia-bundle.linux", "sdk.skia-framework.macos"},
 			[]string{"framework.NucleusRenderModel.release" + linux, "skia.prebuilt.linux-x86_64"}, false},
-		{"core/platform-android/swift-core/AndroidRenderEngine.swift", []string{android}, []string{"runtime" + linux, "test.NucleusRendererVulkanTests" + linux}, false},
+		{"core/platform-android/swift-jni/AndroidHost.swift", []string{"android.bindings", android, "android.project"}, []string{"skia.prebuilt.android-arm64", "runtime" + linux}, false},
+		{"core/platform-android/Package.resolved", []string{"android.bindings", android, "android.project"}, []string{"skia.prebuilt.android-arm64"}, false},
+		{"core/platform-android/swift-core/AndroidRenderEngine.swift", []string{android, "android.project"}, []string{"android.bindings", "runtime" + linux, "test.NucleusRendererVulkanTests" + linux}, false},
 		{"core/swift/Sources/NucleusRendererVulkan/NucleusVulkanDmaBuf.swift", []string{"framework.NucleusCompositor.release" + linux, "test.NucleusLinuxHostIntegrationTests" + linux}, []string{"test.NucleusRendererTests" + mac}, false},
 		{"engine/Sources/EngineGPU/Device.swift", []string{"test.EngineGPUTests" + mac, "test.apple-gpu" + mac}, []string{"test.NucleusRendererTests" + mac, "framework.NucleusRenderer.release" + linux, android}, false},
 		{"core/swift/Sources/NucleusRendererVulkan/NucleusVulkanRequirements.swift", []string{android, "test.NucleusRendererVulkanTests" + linux}, []string{"test.NucleusRendererTests" + mac}, false},
-		{"frameworks/graphics/Sources/NucleusGraphics/BufferValues.swift", []string{"framework.NucleusUI.release" + mac, "framework.NucleusUI.release" + linux, android}, []string{"framework.WaylandWire.release" + linux}, true},
+		{"frameworks/graphics/Sources/NucleusGraphics/BufferValues.swift", []string{"framework.NucleusUI.release" + mac, "framework.NucleusUI.release" + linux, android}, []string{"android.bindings", "framework.WaylandWire.release" + linux}, true},
 	}
 	changed := make([]map[string]bool, len(tests))
 	for i := range changed {

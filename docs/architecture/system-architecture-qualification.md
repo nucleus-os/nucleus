@@ -112,7 +112,7 @@ the following with a fresh absolute output path.
 collider --go-tool test ./internal/catalog -run '^TestArchitectureBaseline$' \
   -count=1 -args -architecture-report /tmp/nucleus-graph.json
 jq '.paths.linux.NucleusCompositor.WaylandClientDispatch' /tmp/nucleus-graph.json
-jq '.builds.release[] | select(.task == "android.host") | .inputs.arguments[:3]' /tmp/nucleus-graph.json
+jq '.builds.release[] | select(.task == "android.host" or .task == "android.bindings") | .inputs.arguments[:3]' /tmp/nucleus-graph.json
 jq '.builds.release[] | select(.task == "runtime.linux-x86_64") | .Needs[] | select(contains(".library.") | not)' /tmp/nucleus-graph.json
 ```
 
@@ -176,17 +176,17 @@ declared-only until one exists.
 | --- | --- |
 | Frameworks, executables, fixtures and tests | The declared module's source domain owns behavior. Its `Kind`, `Client`, package, native flags and platforms identify the artifact. The framework recipe owns compilation, link units, interface checks and runners. Suite and harness selections in [the catalog](../../collider/internal/catalog/catalog.go) own validation scope |
 | Native access and loading | System module maps and `PkgConfig` select DRM, XCB, input, color, PAM and Wayland client libraries. Follow `Link` separately for frameworks and system libraries. Keep [host libraries](nucleus-runtime-architecture.md#linux-abi-contract) outside the installed payload. Check actual mappings at readiness |
-| Generators and tools | Vulkan owns the macOS binding generator, Wayland owns the Linux protocol generator, dispatch sources, generator test and reference libraries. C++ interop owns its generated surface. The generated checks compare trees. Android owns SwiftPM plugin execution and JNI extraction |
+| Generators and tools | Vulkan owns the macOS binding generator, Wayland owns the Linux protocol generator, dispatch sources, generator test and reference libraries. C++ interop owns its generated surface. The generated checks compare trees. Android bindings own the SwiftJava runtime and JNI extraction |
 | External inputs | Package recipes own pinned Swift sources. Skia owns three prebuilts and SDK adapters. CEF owns the two desktop distributions. Tracy owns the receiver tools. A build-time dependency alone grants no public import |
 | Assembly and distribution | Development runtime owns the Linux prefix and session assets. Android owns the host library and AAR. SDK owns the slices, consumers, documentation, release assembly and checks through their individual recipes |
 
-The default catalog has 1,298 tasks. Linux has 501 release, 226 address,
+The baseline default catalog had 1,298 tasks. Linux has 501 release, 226 address,
 203 undefined and 186 thread tasks, macOS 149 release. The other 33
 have no configuration label. In the 1,726-task debug catalog Linux has
 497 debug and 432 release tasks, macOS 149 debug. Instrumented selections
-remain distinct. Linux building Android gives Android its own target
-`aarch64-unknown-linux-android33` and one SwiftPM host key. It does
-not give every Android module a Linux framework task.
+remain distinct. Linux cross-compiles Android for
+`aarch64-unknown-linux-android33`. The bindings and SwiftPM host now
+have independent keys. The host key covers the destination modules.
 
 ## External surface
 

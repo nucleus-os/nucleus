@@ -15,6 +15,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/cache"
 	"github.com/nucleus-os/nucleus/collider/internal/identity"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
+	"github.com/nucleus-os/nucleus/collider/internal/role"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -91,4 +92,51 @@ func (sdk swiftSDK) install(ctx context.Context, env *task.Env, ndk, revision st
 				},
 			}})
 		})
+}
+
+type toolchain struct {
+	swift, usr, ndk, sdkRoot string
+	installed                cache.Lease
+	variables, flags         []string
+}
+
+func openToolchain(ctx context.Context, env *task.Env) (toolchain, error) {
+	ndk, revision, err := env.Baseline.AndroidNDK()
+	if err != nil {
+		return toolchain{}, err
+	}
+	sdk, err := readSwiftSDK(env.Workspace)
+	if err != nil {
+		return toolchain{}, err
+	}
+	linux, err := role.FindLinuxToolchain(ctx)
+	if err != nil {
+		return toolchain{}, err
+	}
+	installed, err := sdk.install(ctx, env, ndk, revision)
+	if err != nil {
+		return toolchain{}, err
+	}
+
+	swift, usr := linux.Swift(), linux.Usr()
+	// Swift can split inlined C++ paths at the common parent of the
+	// compilation directory and the NDK before remapping.
+	flags := []string{"-Xswiftc", "-disable-cmo",
+		"-Xswiftc", "-file-compilation-dir", "-Xswiftc", "/nucleus",
+		"-Xswiftc", "-Xfrontend", "-Xswiftc", "-disable-incremental-llvm-codegen",
+		"-Xswiftc", "-Xfrontend", "-Xswiftc", "-no-clang-module-breadcrumbs",
+		"-Xswiftc", "-Xfrontend", "-Xswiftc", "-no-serialize-debugging-options"}
+	chain := toolchain{swift: swift, usr: usr, ndk: ndk, installed: installed}
+	for _, mapping := range chain.debugMaps(env.Workspace) {
+		flags = append(flags, "-Xswiftc", "-debug-prefix-map", "-Xswiftc", mapping,
+			"-Xcc", "-ffile-prefix-map="+mapping, "-Xcxx", "-ffile-prefix-map="+mapping)
+	}
+	chain.sdkRoot = filepath.Join(installed.Path, sdk.bundle(), "swift-android")
+	chain.flags = flags
+	chain.variables = []string{"HOME=" + os.Getenv("HOME"), "PATH=" + filepath.Dir(swift) + ":/usr/bin:/bin", "ANDROID_NDK_ROOT=" + ndk}
+	return chain, nil
+}
+
+func (c toolchain) debugMaps(workspace string) []string {
+	return []string{workspace + "=.", c.installed.Path + "=/swift-sdks", c.ndk + "=/android-ndk", c.usr + "=/swift/usr"}
 }

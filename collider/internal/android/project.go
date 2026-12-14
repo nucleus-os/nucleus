@@ -33,7 +33,8 @@ func Project(name, host string) task.Task {
 		Outputs: []string{"aar"},
 		Tools:   []string{role.AndroidNDKTool},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{project})
+			// Gradle compiles SwiftKitCore Java sources directly from the checkout.
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{project, swiftJava})
 			if err != nil {
 				return identity.Inputs{}, err
 			}

@@ -248,7 +248,10 @@ they may depend on, and load its binary `module`. The compiler omits
 source paths and timestamps. An executable or a test suite builds in two tasks.
 Its `objects` task compiles its sources, each into its own object, against
 the binary modules of what it imports, which a `@testable` import needs, and
-keys on those. Its link reads the objects, the libraries, and the
+keys on those. Swift test suites compile with `-Onone` in up to four
+fixed batches, preserving the configuration's defines and sanitizer.
+Release libraries, helper executables and benchmarks retain `-O`.
+Its link reads the objects, the libraries, and the
 executables launched by the program or its linked libraries. Place each
 helper beside the program once. Its private dependencies stay out of the
 program's compile and link inputs. A private edit to
@@ -266,11 +269,19 @@ executables. Every Linux lane renders on one GPU: the render node
 console, or else the machine's only one. Its lanes run with the Vulkan
 loader's `VK_LOADER_DEVICE_ID_FILTER` naming that GPU, so a machine's other
 GPUs, such as one reserved for compute, never take a test's work; a lane
-that needs a render node gets that GPU's. SwiftPM builds only where others consume Nucleus: the SDK's
-package, whose manifest Collider renders from the same declarations
-(`internal/sdk`), its consumer fixture, and the Android host library, a
-package Collider generates because swift-java's JNI extraction runs as a
-SwiftPM plugin. The [Nucleus frameworks plan](../frameworks/nucleus-frameworks-plan.md)
+that needs a render node gets that GPU's. SwiftPM builds the SDK package and its consumer fixture.
+Collider renders the SDK manifest from the same declarations (`internal/sdk`).
+
+On Linux, `android.bindings` resolves the pinned swift-java generator and
+builds it offline with SwiftPM. The generator extracts JNI thunks and
+Java wrappers from the declared JNI inputs. Collider reuses its macro
+executable to cross-compile the SwiftJava modules and runtime with the
+Android Swift SDK. Only Android artifacts and generated sources enter
+the bindings tree. `android.host` consumes that tree and Android Skia,
+then builds the destination package with SwiftPM and checks its imports
+and JNI exports. Local staging preserves unchanged files. A fresh runner
+can reuse the verified bindings tree across renderer and host edits.
+`android.project` verifies and packages the result with Gradle. The [Nucleus frameworks plan](../frameworks/nucleus-frameworks-plan.md)
 defines the public modules and the layer order.
 
 `collider bsp` serves the host role's release frameworks to SourceKit-LSP over
@@ -343,8 +354,8 @@ command still takes its turn on a seat. The
 defines the trial procedure.
 
 Each checkout keeps its own build trees under `.nucleus/`: SwiftPM scratch
-trees in `.nucleus/swiftpm` for the packages SwiftPM builds (the Android host
-and the Wayland generator), extracted product trees in `.nucleus/trees` at
+trees in `.nucleus/swiftpm` for the packages SwiftPM builds (the Android host,
+swift-java and the Wayland generator), extracted product trees in `.nucleus/trees` at
 paths fixed by their digests, so incremental builds that read them stay
 valid, run records in `.nucleus/runs`, and under `.nucleus/identity` the
 key and canonical inputs each declared task was last satisfied under, which

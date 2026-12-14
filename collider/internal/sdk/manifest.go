@@ -2,7 +2,6 @@ package sdk
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,7 +57,7 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		dependency := graph.Module(imported.Name)
 		if dependency.Package == "" {
 			edges = append(edges, ".target(name: "+strconv.Quote(dependency.Name)+")")
-		} else {
+		} else if !root {
 			edges = append(edges, ".product(name: "+strconv.Quote(dependency.Name)+", package: "+strconv.Quote(dependency.Package)+")")
 		}
 	}
@@ -153,34 +152,21 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 			args = append(args, group.argument+": ["+strings.Join(group.values, ", ")+"]")
 		}
 	}
-	if len(module.Plugins) > 0 {
-		var plugins []string
-		for _, plugin := range module.Plugins {
-			plugins = append(plugins, ".plugin(name: "+strconv.Quote(plugin.Name)+", package: "+strconv.Quote(plugin.Package)+")")
-		}
-		args = append(args, "plugins: ["+strings.Join(plugins, ", ")+"]")
-	}
 	return ".target(" + strings.Join(args, ", ") + ")", nil
 }
 
-// dependency declares a package: a remote one at exactly its pinned
-// release, and a local one at its checkout in workspace.
-func dependency(pkg framework.Package, workspace string) string {
-	if pkg.Local != "" {
-		return ".package(name: " + strconv.Quote(pkg.Name) + ", path: " + strconv.Quote(filepath.Join(workspace, pkg.Local)) + ")"
-	}
+func dependency(pkg framework.Package) string {
 	return ".package(url: " + strconv.Quote(pkg.URL) + ", exact: " + strconv.Quote(pkg.Version) + ")"
 }
 
-// RootPackage renders the manifest of a package that builds roots on
-// platform as the library product, with its local packages read from
-// workspace.
-func RootPackage(graph framework.Graph, platform framework.Platform, roots []string, product, workspace string) (string, error) {
+// RootPackage links prebuilt Android bindings supplied by Collider. The
+// application package has no plugin or network resolution step.
+func RootPackage(graph framework.Graph, platform framework.Platform, roots []string, product string) (string, error) {
 	modules, packages, err := closure(graph, platform, roots)
 	if err != nil {
 		return "", err
 	}
-	var targets, dependencies []string
+	var targets []string
 	for _, module := range modules {
 		target, err := render(graph, module, platform, true)
 		if err != nil {
@@ -189,10 +175,12 @@ func RootPackage(graph framework.Graph, platform framework.Platform, roots []str
 		targets = append(targets, target)
 	}
 	for _, pkg := range packages {
-		dependencies = append(dependencies, dependency(pkg, workspace))
+		if pkg.Name != "swift-java" {
+			return "", fmt.Errorf("no prebuilt Android dependency for %s", pkg.Name)
+		}
 	}
-	return fmt.Sprintf("// swift-tools-version: 6.4\nimport PackageDescription\n\nlet package = Package(\n    name: %q,\n    products: [.library(name: %q, type: .dynamic, targets: [%s])],\n    dependencies: [%s],\n    targets: [\n        %s\n    ],\n    swiftLanguageModes: [.v6],\n    cxxLanguageStandard: .cxx20\n)\n",
-		product, product, quotedList(roots), strings.Join(dependencies, ", "), strings.Join(targets, ",\n        ")), nil
+	return fmt.Sprintf("// swift-tools-version: 6.4\nimport PackageDescription\n\nlet package = Package(\n    name: %q,\n    products: [.library(name: %q, type: .dynamic, targets: [%s])],\n    dependencies: [],\n    targets: [\n        %s\n    ],\n    swiftLanguageModes: [.v6],\n    cxxLanguageStandard: .cxx20\n)\n",
+		product, product, quotedList(roots), strings.Join(targets, ",\n        ")), nil
 }
 
 func values(settings []framework.Setting, platform framework.Platform) []string {
@@ -243,7 +231,7 @@ func Section(graph framework.Graph, platform framework.Platform, binary string) 
 		if pkg.Local != "" {
 			return "", fmt.Errorf("the SDK cannot carry %s, a package the repository checks out", pkg.Name)
 		}
-		dependencies = append(dependencies, dependency(pkg, ""))
+		dependencies = append(dependencies, dependency(pkg))
 	}
 	return fmt.Sprintf("let sdkDependencies: [Package.Dependency] = [%s]\nlet sdkTargets: [Target] = [\n    %s\n]\n",
 		strings.Join(dependencies, ", "), strings.Join(targets, ",\n    ")), nil

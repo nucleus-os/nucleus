@@ -1000,6 +1000,22 @@ Use matched trials for rare stalls or a decision about a small regression.
 
 ### Android chain
 
+For a fresh runner, build `android.project` with a verified Android
+Skia prebuilt. Compare the keys and run records after editing
+`AndroidRenderEngine.swift`. The host and project must rebuild while
+`android.bindings` stays reusable. A JNI source or pin edit must reach
+the bindings. Compare the output digest before attributing a downstream
+rebuild to a key change. Reproduce the chain with
+`collider build android.bindings android.host android.project --reproduce --await 1m`.
+Check that the bindings archive contains no Linux executables or local
+paths, and that Gradle packages the runtime and generated wrappers.
+
+The [19m59s run](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)
+spent 14m29s building the combined Swift package and 1m35s verifying
+the Android project. Record the generator, runtime compiles, extraction,
+destination package and Gradle verification separately after the split.
+The following measurements describe the previous combined build.
+
 In the direct import rebuild the Android host spent 0.18s preparing
 the SDK, 9.22s resolving the package, 833.38s in Swift Build and 1.48s summed over
 compiler import checks. Host publication took 10.57s including signing.
@@ -1088,7 +1104,46 @@ the attested results locally in 2.9s of Swift Build and 6.0s of Gradle
 verification. Keep the variation in hosted compiler time separate from
 queue delay.
 
+### Swift test compilation
+
+On Linux at `8b2b4bc8` with the proposed recipes, compare the
+`framework.NucleusUITests.objects.release.linux-x86_64.compile`
+action and the suite action separately. Exclude checkout locks, product
+lookups, prerequisites and linking. Keep the libraries at `-O`.
+
+| Test source flags | Compile | Run |
+| --- | ---: | ---: |
+| `-O`, one primary per invocation | 80.9 s | 5.5 s |
+| `-O`, four batches | 72.4 s | 5.4 s |
+| `-Onone`, four batches | 40.3 s | 8.1 s |
+| `-Onone`, four batches, final recipe | 40.5 s | 5.6 s |
+
+With the same recipe, text editing, Linux compositor renderer and
+Wayland runtime tests compiled in 2.1, 19.4 and 28.3 seconds respectively.
+All four suites passed. These are workstation action times with shared
+machine load. Compare hosted actions on the same runner class separately.
+Repeat after Swift driver changes or if suite execution grows enough to
+offset compilation savings. The framework reproduction test checks more
+primary files than batches across cold release and address builds.
+
 ## Hosted job selection
+
+In [run 49392375757](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)
+the seven Linux product jobs executed 474 distinct tasks. No task and
+key prefix appeared twice. The 121 framework compile actions covered
+77 release, 18 address, 11 thread and 15 undefined configurations.
+Each module and configuration pair compiled once. Count nested SwiftPM
+builds separately, including the independent SDK consumer. Revisit
+assignment if two lanes execute the same resolved task.
+
+Both macOS product jobs became eligible at 21:05:28 UTC. Tests waited
+304 seconds and the other product job waited 604 seconds. Across 32
+`xcode-27` jobs in 16 successful runs the median delay from job creation
+to start was four seconds. Only one other job exceeded 47 seconds,
+a [Collider job](https://github.com/nucleus-os/nucleus/actions/runs/49373861173)
+that waited 603 seconds. Compare job creation and start timestamps
+before changing workflow dependencies. The timestamps cannot identify
+the runner provider's reason for a delay.
 
 The [warm test edit](https://github.com/nucleus-os/nucleus/actions/runs/48950878630)
 took 3m51s. The Linux tests and AddressSanitizer jobs executed nine

@@ -89,7 +89,8 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		fixture.Consumer("sdk.consumer.linux-x86_64", role.Linux, linuxSlice.Task),
 		docc.Site("sdk.docs", macOSSlice.Task),
 		androidPrebuilt,
-		android.Host(graph, "android.host", androidPrebuilt.Name),
+		android.Bindings(graph, "android.bindings"),
+		android.Host(graph, "android.host", androidPrebuilt.Name, "android.bindings"),
 		android.Project("android.project", "android.host"),
 		cef.Distribution("cef.linux-x86_64", role.Linux),
 		cef.Distribution("cef.macos-arm64", role.MacOS),
@@ -232,7 +233,7 @@ func comparisonPackage(m framework.Module) string {
 // Group the standalone toolchains and the Wayland fixtures. Runtime
 // assembly follows its framework configuration, including in debug.
 var groups = map[string]string{
-	"skia.prebuilt.android-arm64": "android", "android.host": "android", "android.project": "android",
+	"skia.prebuilt.android-arm64": "android", "android.bindings": "android", "android.host": "android", "android.project": "android",
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
 	"wayland.libwayland-1.25":      "tests",
 	"tracy.receivers.linux-x86_64": "tracy",

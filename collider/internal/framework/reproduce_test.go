@@ -37,7 +37,13 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 		f.write("native/include/Native.h", "int answer(void);\n")
 		f.write("native/file.c", "#include \"Native.h\"\nconst char *source = __FILE__;\nint answer(void) { return 42; }\n")
 		f.write("other/Other.swift", "import Native\npublic func other() -> Bool { answer() == 42 }\n")
+		// Exercise more primary files than batches, including cross-file
+		// references and a test whose source location must survive batching.
+		for _, name := range []string{"one", "two", "three", "four"} {
+			f.write("other-tests/"+name+".swift", "func "+name+"() -> String { #filePath }\n")
+		}
 		f.edit("other-tests/OtherTests.swift", `@Test func works() {
+    #expect([one(), two(), three(), four()] == ["one", "two", "three", "four"].map { "other-tests/" + $0 + ".swift" })
     #expect(other())
     #expect(#filePath == "other-tests/OtherTests.swift")
 }

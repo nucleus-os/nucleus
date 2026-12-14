@@ -15,12 +15,12 @@ import (
 )
 
 type androidBuild struct {
-	scratch, staged, products, directory, sdk, compiler string
-	variables                                           []string
+	scratch, staged, products, directory, sdk, compiler, bindings string
+	variables                                                     []string
 }
 
-// Swift Build produces one file list per target, including the JNI plugin's
-// Swift output. Read the destination lists only, never the host plugin's.
+// Swift Build produces one file list per target, including generated
+// JNI thunks. Read the destination lists only.
 // The generated manifest in the host key already records each direct edge.
 func checkImports(ctx context.Context, env *task.Env, g framework.Graph, b androidBuild) (string, error) {
 	var actions []task.Action
@@ -65,6 +65,10 @@ func checkImports(ctx context.Context, env *task.Env, g framework.Graph, b andro
 			}
 			switch g.Module(dep).Kind {
 			case framework.Library:
+				if dep == "SwiftJava" {
+					args = append(args, "-I", filepath.Join(b.bindings, "modules"), "-I", filepath.Join(b.bindings, "modules", "CSwiftJavaJNI"))
+					continue
+				}
 				file := dep + ".swiftmodule"
 				if err := os.Symlink(filepath.Join(b.products, file), filepath.Join(search, file)); err != nil {
 					return "", err

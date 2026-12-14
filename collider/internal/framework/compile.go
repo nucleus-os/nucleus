@@ -78,6 +78,17 @@ func (build Build) compilation(module Module) compilation {
 		Defines: settings(module.Defines, platform), HeaderSearch: module.HeaderSearch,
 		Swift: build.Configuration.Swift, C: build.Configuration.C, Sanitizer: build.Configuration.Sanitizer,
 	}
+	if c.Kind == TestSuite {
+		// Optimize the libraries under test. Keep the harness cheap to
+		// compile without enabling DEBUG or changing instrumentation.
+		// A fixed batch count groups primary files independently of the
+		// runner's CPU count and retains an object per source.
+		c.Swift = slices.Clone(c.Swift)
+		if i := slices.Index(c.Swift, "-O"); i >= 0 {
+			c.Swift[i] = "-Onone"
+		}
+		c.Swift = append(c.Swift, "-enable-batch-mode", "-driver-batch-count", "4")
+	}
 	// Resources are Metal shaders, which only macOS compiles; elsewhere the
 	// module's Metal code compiles out.
 	if platform == MacOS {

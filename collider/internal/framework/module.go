@@ -89,9 +89,6 @@ type Module struct {
 	// PublicHeaders is a C module's public header directory, relative to
 	// Path, when it is not include/.
 	PublicHeaders string
-	// Plugins are SwiftPM build plugins the module runs where SwiftPM builds
-	// it: swift-java's JNI extraction on Android.
-	Plugins []Plugin
 	// Package is the third-party package the module comes from; Path is
 	// relative to its pinned checkout. Nucleus's own modules have none.
 	Package string
@@ -167,6 +164,3 @@ func (kind Kind) MarshalText() ([]byte, error) {
 	}
 	return []byte(name), nil
 }
-
-// Plugin is a SwiftPM build plugin from a package.
-type Plugin struct{ Name, Package string }

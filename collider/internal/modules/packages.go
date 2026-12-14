@@ -48,8 +48,7 @@ func collections(name string, dependencies ...string) Module {
 // ThirdParty declares the packages' modules Nucleus imports, each after its
 // own imports.
 var ThirdParty = []Module{
-	// swift-java builds only where SwiftPM builds the Android host, which
-	// runs its JNI extraction plugin.
+	// The bindings task supplies SwiftJava's Android modules and runtime.
 	{Name: "SwiftJava", Kind: Library, Package: "swift-java", Platforms: []Platform{Android}},
 	collections("InternalCollectionsUtilities"),
 	collections("SpanPreview", "InternalCollectionsUtilities"),

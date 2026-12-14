@@ -41,7 +41,7 @@ func TestEachPlatformRendersItsSection(t *testing.T) {
 // on versions, so a pinned remote package is required at its release.
 func TestRemotePackagesAreRequiredAtTheirRelease(t *testing.T) {
 	for _, pkg := range modules.Packages {
-		got := dependency(pkg, "/workspace")
+		got := dependency(pkg)
 		if pkg.Local != "" {
 			continue
 		}
