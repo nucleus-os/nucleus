@@ -16,10 +16,25 @@ import AppKit
 import NucleusApp
 import NucleusPresentation
 import NucleusDiagnostics
-import NucleusRenderer
-import NucleusRendererMetal
 import NucleusUI
 import QuartzCore
+
+/// The controller supplies window geometry, published content and pacing.
+/// The output owns acquisition, rendering and retirement for that window.
+@MainActor
+protocol MacWindowOutput: AnyObject {
+    var isVisible: Bool { get }
+    var presentsWithTransaction: Bool { get set }
+    func resize(width: Double, height: Double, scale: Double)
+    func setHeadroom(_ headroom: Float)
+    func publish(contextID: UInt32, root: UInt64?, input: [UInt64])
+    func render(at target: FrameTarget) -> (consumed: Bool, needsFrame: Bool)
+    func waitForFrameSlot()
+    func pauseSession()
+    func resumeSession()
+    func waitForIdle()
+    func detach()
+}
 
 @MainActor
 final class MacSceneController: NSObject, NSWindowDelegate {
@@ -30,7 +45,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     let outputID: UInt64
     let nsWindow: NSWindow
     private let view: MacSceneView
-    private let presenter: MetalLayerPresenter
+    private let presenter: any MacWindowOutput
 
     /// Set when something changed that a frame has not presented yet.
     private var framePending = true
@@ -43,7 +58,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         scene: WindowScene,
         window: Window,
         outputID: UInt64,
-        gpu: MetalRenderGPU
+        makeOutput: (UInt64, CAMetalLayer) -> any MacWindowOutput
     ) {
         self.host = host
         self.request = request
@@ -70,7 +85,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         nsWindow.title =
             request.title.isEmpty ? ProcessInfo.processInfo.processName : request.title
         view = MacSceneView(frame: contentRect)
-        presenter = MetalLayerPresenter(gpu: gpu, outputID: outputID, layer: view.metalLayer)
+        presenter = makeOutput(outputID, view.metalLayer)
         super.init()
 
         view.controller = self
@@ -106,26 +121,15 @@ final class MacSceneController: NSObject, NSWindowDelegate {
 
     private func renderFrame(target: FrameTarget) {
         guard !isClosed else { return }
-        let time = target.presentationNanoseconds
         // A display's headroom changes with its brightness, which posts no
         // notification; each frame reads it.
         updateDisplayHeadroom()
         // The scene asks for its own next frame while it animates.
         runSceneFrame(target)
-        let layersAnimating = host.evaluateLayerAnimations(at: time)
-        if presenter.isReadyToPresent(outputID) {
-            _ = host.core.renderReady(backend: presenter)
-            framePending = presenter.acquisitionFailed
-        }
-        // A replaced external frame returns to its producer only once the
-        // composition that last sampled it completes, which a frame that
-        // presented nothing new still has to observe.
-        if host.core.gpu.hasRetiredClientImages { host.core.releaseRetiredGpuResources() }
-        // A hidden window draws nothing; becoming visible asks for a frame.
-        if presenter.isVisible,
-            layersAnimating || framePending
-                || host.core.gpu.hasRetiredClientImages
-        {
+        guard !isClosed else { return }
+        let outcome = presenter.render(at: target)
+        if outcome.consumed { framePending = false }
+        if presenter.isVisible && (framePending || outcome.needsFrame) {
             view.clock.arm()
         }
     }
@@ -141,15 +145,13 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                     targetPresentationNanoseconds: target.presentationNanoseconds,
                     deadlineNanoseconds: target.deadlineNanoseconds,
                     refreshIntervalNanoseconds: target.refreshIntervalNanoseconds))
-            presenter.noteFrameInput(frame.inputTimestampsNanoseconds)
             let published = frame.published
             let root = published.visualContent.first {
                 $0.id == window.id.rawValue && $0.visible && $0.rootLayerID != 0
             }?.rootLayerID
-            host.core.setOutputRoots(
-                outputID: outputID,
-                contextID: scene.visualContext.id.rawValue,
-                rootLayerIDs: root.map { [$0] } ?? [])
+            presenter.publish(
+                contextID: scene.visualContext.id.rawValue, root: root,
+                input: frame.inputTimestampsNanoseconds)
         } catch {
             NucleusLogger(subsystem: "mac-host").error(
                 "scene \(request.id.rawValue) publication failed: \(error)")
@@ -167,9 +169,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         let scale = Double(nsWindow.backingScaleFactor)
         let width = max(1, Double(size.width))
         let height = max(1, Double(size.height))
-        let pixelWidth = Int((width * scale).rounded())
-        let pixelHeight = Int((height * scale).rounded())
-        presenter.resize(pixelWidth: pixelWidth, pixelHeight: pixelHeight, scale: scale)
+        presenter.resize(width: width, height: height, scale: scale)
         window.setFrame(Rect(x: 0, y: 0, width: width, height: height))
         window.setSurfaceAssociation(
             WindowSurfaceAssociation(
@@ -177,11 +177,6 @@ final class MacSceneController: NSObject, NSWindowDelegate {
                 transform: WindowSurfaceTransform(
                     backingScaleFactor: BackingScaleFactor(scale))))
         scene.displayBounds = Rect(x: 0, y: 0, width: width, height: height)
-        host.core.attachOutputGeometry(
-            outputID: outputID, logicalX: 0, logicalY: 0,
-            logicalWidth: width, logicalHeight: height,
-            pixelWidth: UInt32(pixelWidth), pixelHeight: UInt32(pixelHeight),
-            fractionalScale: scale)
         if view.inLiveResize {
             presenter.waitForFrameSlot()
             renderFrame(target: .immediate(FrameTarget.nanoseconds(CACurrentMediaTime())))
@@ -198,11 +193,8 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     // MARK: Input
 
     func deliver(_ record: MacInputRecord) {
-        guard !isClosed, var event = MacInputTranslation.event(record) else { return }
-        if event.isPointerEvent {
-            event.location = scene.scenePoint(event.location, in: window)
-        }
-        scene.receiveInput(event)
+        guard !isClosed else { return }
+        MacInputTranslation.deliver(record, to: window)
     }
 
     /// Show the scene's cursor while the pointer is over the view.
@@ -232,7 +224,7 @@ final class MacSceneController: NSObject, NSWindowDelegate {
         scene.displayHeadroom = DisplayHeadroom(
             current: Float(screen.maximumExtendedDynamicRangeColorComponentValue),
             potential: Float(screen.maximumPotentialExtendedDynamicRangeColorComponentValue))
-        host.core.setOutputHeadroom(outputID: outputID, headroom: scene.displayHeadroom.current)
+        presenter.setHeadroom(scene.displayHeadroom.current)
     }
 
     // MARK: NSWindowDelegate
@@ -243,12 +235,12 @@ final class MacSceneController: NSObject, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        scene.makeKey(window)
+        MacInputTranslation.setKey(true, for: window)
         requestFrame()
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if scene.keyWindow === window { scene.resignKey() }
+        MacInputTranslation.setKey(false, for: window)
         requestFrame()
     }
 
@@ -279,7 +271,9 @@ final class MacSceneController: NSObject, NSWindowDelegate {
             NucleusLogger(subsystem: "mac-host").error(
                 "scene \(request.id.rawValue) disconnect failed: \(error)")
         }
-        host.core.detachOutputGeometry(outputID: outputID)
+        scene.uiContext.imageRequests.shutdown()
+        scene.uiContext.services.pasteboard.shutdown()
+        presenter.detach()
         nsWindow.delegate = nil
         view.controller = nil
         host.sceneDidClose(self)

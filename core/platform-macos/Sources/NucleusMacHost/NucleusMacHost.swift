@@ -1,86 +1,31 @@
-// The AppKit application host. It owns the process's run loop (`NSApplication`),
-// one retained tree and render core over the Metal GPU shared by every scene,
-// the text system, and one window per scene. Scenes present into their own
-// `CAMetalLayer`, each paced by its own view's display link.
-//
-// Scene changes publish the way Core Animation commits: an observer at the end
-// of every run-loop pass publishes each scene, and a scene that changed asks its
-// window for a frame. Publishing an unchanged scene commits nothing, so event
-// handlers, timers, and asynchronous callbacks need no host call to be seen.
-
+// AppKit owns the event loop and window lifetimes. Product assembly
+// supplies the shared services and binds each window's presentation target.
 #if os(macOS)
 import AppKit
-import Metal
-package import NucleusApp
-import NucleusAppHostBundle
+internal import NucleusApp
 import NucleusRendering
-import NucleusDiagnostics
-package import NucleusLayers
-import NucleusRenderHost
-import NucleusRenderModel
-package import NucleusRenderer
-package import NucleusRendererMetal
-import NucleusTextBackend
-package import NucleusUI
+internal import NucleusLayers
+internal import NucleusUI
 internal import NucleusSynchronization
 
 @MainActor
-package final class NucleusMacHost: PlatformAppHost {
-    package let core: RenderCore<MetalRenderGPU>
-    private let resourceHost: SwiftResourceHost
-    private let retainedStore: RetainedTreeStore
-    private let hostBundle: NucleusAppHostBundle
-    private let textSystem: TextSystem
-    private let externalImages: MacExternalImages
+final class NucleusMacHost: PlatformAppHost {
+    private let services: MacApplicationServices
     private let applicationDelegate: MacApplicationDelegate
     private var controllers: [SceneID: MacSceneController] = [:]
     private var nextOutputID: UInt64 = 1
     private var colorScheme: MacColorScheme
     private var appearanceObservation: NSKeyValueObservation?
     private var notificationObservers: [any NSObjectProtocol] = []
-    package let lifetime = ApplicationLifetime()
+    let lifetime = ApplicationLifetime()
 
-    /// Bring up the application, the Metal device, and the render core.
-    /// Returns nil when the GPU does not meet Nucleus's Metal requirements or
-    /// the text backend cannot be installed.
-    package init?() {
-        let log = NucleusLogger(subsystem: "mac-host")
+    init(services: MacApplicationServices) {
+        self.services = services
         let application = NSApplication.shared
         application.setActivationPolicy(.regular)
-        guard let device = MTLCreateSystemDefaultDevice(),
-            let gpu = MetalRenderGPU(device: device)
-        else {
-            log.error("no Metal device with Apple7 and Metal 3 support")
-            return nil
-        }
-        let textSystem = TextSystem()
-        guard SkiaTextLayoutBackend.install(in: textSystem) else {
-            log.error("conflicting Graphite text borrow provider")
-            return nil
-        }
-        let resourceHost = SwiftResourceHost()
-        let retainedStore = RetainedTreeStore(resourceHost: resourceHost)
-        let wakeSink = MacRenderWakeSink()
-        guard
-            let core = RenderCore(
-                gpu: gpu,
-                store: retainedStore,
-                resourceHost: resourceHost,
-                asyncRenderWakeSink: wakeSink)
-        else {
-            log.error("Graphite cannot record on the Metal device")
-            return nil
-        }
-        self.core = core
-        self.resourceHost = resourceHost
-        self.retainedStore = retainedStore
-        self.hostBundle = NucleusAppHostBundle(resourceHost: resourceHost)
-        self.textSystem = textSystem
-        self.externalImages = MacExternalImages(core: core)
         self.applicationDelegate = MacApplicationDelegate()
         self.colorScheme = MacColorScheme(Self.currentAppearance(of: application))
 
-        wakeSink.attach(self)
         applicationDelegate.host = self
         application.delegate = applicationDelegate
         application.mainMenu = Self.makeMainMenu()
@@ -89,40 +34,22 @@ package final class NucleusMacHost: PlatformAppHost {
 
     // MARK: PlatformAppHost
 
-    package func makeContext(
+    func makeContext(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> Context {
         let sceneID = request.id
-        let sink = RenderCommitSink(
-            store: retainedStore,
-            resourceHost: resourceHost,
-            runtimeHost: hostBundle.layersHost,
-            requestFrame: { [weak self] in
-                self?.controllers[sceneID]?.requestFrame()
-            })
-        do {
-            return try Context(commitSink: sink)
-        } catch {
-            throw .contextUnavailable(String(describing: error))
+        return try services.makeContext { [weak self] in
+            self?.controllers[sceneID]?.requestFrame()
         }
     }
 
-    package func makeServices(
+    func makeServices(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> UIHostServices {
-        let sceneID = request.id.rawValue
-        return UIHostServices(
-            textSystem: textSystem,
-            pasteboard: Pasteboard(adapter: UnavailablePasteboardAdapter()),
-            imageSourceResolver: .directResourcesOnly,
-            externalImages: externalImages,
-            diagnosticSink: { diagnostic in
-                NucleusLogger(subsystem: "mac-host").error(
-                    "scene \(sceneID) UI service failure: \(diagnostic)")
-            })
+        services.makeServices(for: request)
     }
 
-    package func present(
+    func present(
         _ scene: WindowScene,
         request: ScenePresentationRequest
     ) throws(PlatformAppHostError) {
@@ -140,7 +67,7 @@ package final class NucleusMacHost: PlatformAppHost {
             scene: scene,
             window: window,
             outputID: outputID,
-            gpu: core.gpu)
+            makeOutput: services.makeOutput)
         controllers[request.id] = controller
         controller.apply(colorScheme)
         scene.transition(to: .active)
@@ -148,20 +75,12 @@ package final class NucleusMacHost: PlatformAppHost {
     }
 
     /// Run the application. Returns when it terminates.
-    package func run() {
+    func run() {
         NSApplication.shared.run()
         detach()
     }
 
     // MARK: Frames
-
-    /// Evaluate the retained tree's layer animations at a window's target
-    /// `time`. Display links on different screens target different
-    /// presentations, and each window renders at its own. Returns whether
-    /// any layer animation is still running.
-    func evaluateLayerAnimations(at time: UInt64) -> Bool {
-        retainedStore.evaluateAnimations(atPresentationNs: time)
-    }
 
     /// Asynchronous render work (a decoded image) arrived: every window may
     /// need to present it.
@@ -263,16 +182,15 @@ package final class NucleusMacHost: PlatformAppHost {
 
     /// Close every scene and hand every external image back to its producer.
     /// The render core and the GPU release by ownership.
-    package func tearDownScenes() {
+    func tearDownScenes() {
         for controller in Array(controllers.values) { controller.close() }
-        externalImages.invalidate()
         appearanceObservation = nil
         for observer in notificationObservers {
             NotificationCenter.default.removeObserver(observer)
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
         notificationObservers.removeAll()
-        hostBundle.invalidate()
+        services.invalidate()
     }
 }
 

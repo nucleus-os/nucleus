@@ -392,6 +392,16 @@ in place. Reject duplicate and cyclic edits before mutating either
 tree. Move a document through two window roots and check the old
 owners, responder chain, resize and detach.
 
+Run the [same responder replay](../../core/swift/Tests/Support/UIContext/ResponderReplay.swift)
+in `NucleusWindowClientInputIntegrationTests` and `NucleusMacHostTests`.
+Feed evdev 30 and Mac 0x00 with remapped text, unknown positions with
+composed text and the left arrow without text. Verify insertion at the
+moved caret, composition cancellation on key loss, focus recovery,
+accessibility removal on disconnect and rejection of late input.
+The Mac record path runs without creating an AppKit window. Exercise
+real Linux application launch and signal teardown using
+`LinuxHostPresentationTests` in the virtual-display GPU lane.
+
 Complete an editor paste or cut and retire the adapter in the same
 actor turn. Require unchanged text and selection. Hold two consumers
 on one remote fetch, shut down the image pipeline and deliver the bytes.

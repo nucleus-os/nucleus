@@ -1,11 +1,30 @@
 #if os(macOS)
 import NucleusMacHost
 import NucleusUI
+import NucleusUITestSupport
 import Testing
 
 /// AppKit event values translate into NucleusUI events with no window server:
 /// each test feeds the values the view reads from an `NSEvent`.
 @Suite struct MacInputTranslationTests {
+    @Test @MainActor func routedKeysAndCompositionFollowWindowFocus() throws {
+        let replay = ResponderReplay()
+        try replay.verify(
+            focus: { MacInputTranslation.setKey($0, for: replay.window) },
+            key: { key, text in
+                let code: UInt16 =
+                    switch key {
+                    case .letterA: 0x00
+                    case .leftArrow: 0x7B
+                    case .unknown: 0xFF
+                    default: preconditionFailure("unexpected replay key")
+                    }
+                MacInputTranslation.deliver(
+                    MacInputRecord(kind: .keyDown, keyCode: code, characters: text),
+                    to: replay.window)
+            })
+    }
+
     private func translate(_ record: MacInputRecord) throws -> Event {
         try #require(MacInputTranslation.event(record))
     }

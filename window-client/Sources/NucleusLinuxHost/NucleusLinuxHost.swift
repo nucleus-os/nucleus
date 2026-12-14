@@ -19,15 +19,15 @@
 #if os(Linux)
 import Foundation
 import Glibc
-package import NucleusApp
+internal import NucleusApp
 import NucleusDiagnostics
-package import NucleusLayers
+internal import NucleusLayers
 import NucleusLinuxReactor
 import NucleusRenderHost
 import NucleusRenderModel
-package import NucleusUI
+internal import NucleusUI
 internal import NucleusWindowClientContracts
-package import NucleusWindowClientHost
+internal import NucleusWindowClientHost
 import NucleusWindowClientInput
 import NucleusWindowClientPasteboard
 import NucleusWindowClientProcessC
@@ -36,9 +36,9 @@ import NucleusWindowClientRuntime
 import NucleusWindowClientWayland
 
 @MainActor
-package final class NucleusLinuxHost: PlatformAppHost {
-    package let lifetime = ApplicationLifetime()
-    package let desktop: NucleusDesktopHost
+final class NucleusLinuxHost: PlatformAppHost {
+    let lifetime = ApplicationLifetime()
+    private let desktop: NucleusDesktopHost
     private let renderWake: NucleusDesktopRenderWakeSink
     private let exitSignalFileDescriptor: Int32
     private let applicationID: String
@@ -52,43 +52,11 @@ package final class NucleusLinuxHost: PlatformAppHost {
     private var running = true
     private var exitStatus: Int32 = 0
 
-    /// Connect to the session's Wayland compositor and bring up the renderer.
-    /// Returns nil when there is no compositor, when it lacks xdg-shell,
-    /// `wp_viewporter`, or `wp_fractional_scale_manager_v1`, or when no Vulkan
-    /// device can present to it.
-    package init?(configuration: NucleusDesktopHostConfiguration = .init()) {
-        let log = NucleusLogger(subsystem: "linux-host")
-        // Blocked before the renderer starts worker threads, which inherit
-        // the mask, so the signalfd is the only delivery path.
-        let exitSignalFileDescriptor = nucleus_window_client_create_exit_signal_fd()
-        guard exitSignalFileDescriptor >= 0 else {
-            log.error("cannot install the process-exit signal descriptor")
-            return nil
-        }
-        guard let renderWake = NucleusDesktopRenderWakeSink() else {
-            close(exitSignalFileDescriptor)
-            log.error("cannot create the render wake descriptor")
-            return nil
-        }
-        guard
-            let desktop = NucleusDesktopHost(
-                configuration: configuration,
-                asyncRenderWakeSink: renderWake)
-        else {
-            close(exitSignalFileDescriptor)
-            log.error("no Wayland compositor with a Vulkan-presentable device")
-            return nil
-        }
-        let missing = Self.requiredCapabilities.filter {
-            desktop.capability(for: $0)?.isValid != true
-        }
-        guard missing.isEmpty else {
-            close(exitSignalFileDescriptor)
-            log.error(
-                "the compositor lacks "
-                    + missing.map(\.rawValue).joined(separator: ", "))
-            return nil
-        }
+    init(
+        desktop: NucleusDesktopHost,
+        renderWake: NucleusDesktopRenderWakeSink,
+        exitSignalFileDescriptor: Int32
+    ) {
         self.desktop = desktop
         self.renderWake = renderWake
         self.exitSignalFileDescriptor = exitSignalFileDescriptor
@@ -108,13 +76,9 @@ package final class NucleusLinuxHost: PlatformAppHost {
         close(exitSignalFileDescriptor)
     }
 
-    static let requiredCapabilities: [NucleusDesktopCapabilityKind] = [
-        .compositor, .windowManagement, .viewporter, .fractionalScale,
-    ]
-
     // MARK: PlatformAppHost
 
-    package func makeContext(
+    func makeContext(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> Context {
         let sceneID = request.id
@@ -132,7 +96,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
         }
     }
 
-    package func makeServices(
+    func makeServices(
         for request: ScenePresentationRequest
     ) throws(PlatformAppHostError) -> UIHostServices {
         let sceneID = request.id.rawValue
@@ -147,7 +111,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
             })
     }
 
-    package func present(
+    func present(
         _ scene: WindowScene,
         request: ScenePresentationRequest
     ) throws(PlatformAppHostError) {
@@ -182,7 +146,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
     /// the main thread, until the last window closes, the compositor
     /// disconnects, or the process receives SIGINT or SIGTERM, then exit with
     /// the loop's status. Does not return.
-    package func run() {
+    func run() {
         LinuxMainRunLoop.run {
             while await self.turn() {}
             self.detach()
@@ -190,10 +154,11 @@ package final class NucleusLinuxHost: PlatformAppHost {
         }
     }
 
-    package func tearDownScenes() {
+    func tearDownScenes() {
         running = false
+        desktop.wayland.onGlobalChanged = nil
         for controller in Array(controllers.values) { controller.close() }
-        selection?.shutdown()
+        pasteboard.shutdown()
         selection = nil
     }
 
@@ -202,7 +167,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
     /// One pass of the event loop: wait for the display, the render wake, or
     /// a signal; dispatch what arrived; render the scenes that have work and
     /// are due. Returns false once the loop should stop.
-    package func turn() async -> Bool {
+    func turn() async -> Bool {
         guard running else { return false }
         let client = desktop.wayland
         guard let preparation = client.prepareRead() else {
@@ -364,6 +329,7 @@ package final class NucleusLinuxHost: PlatformAppHost {
     /// Rebind what depends on a global the compositor replaced: the seat and
     /// everything scoped to it, or the data device the clipboard rides.
     private func waylandGlobalChanged(_ kind: NucleusDesktopCapabilityKind) {
+        guard running else { return }
         switch kind {
         case .seat:
             let replacement = NucleusDesktopSeat(client: desktop.wayland)

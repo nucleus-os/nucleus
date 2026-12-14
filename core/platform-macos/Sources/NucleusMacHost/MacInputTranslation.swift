@@ -116,6 +116,25 @@ package enum MacModifierFlag {
 }
 
 package enum MacInputTranslation {
+    @MainActor
+    package static func setKey(_ key: Bool, for window: Window) {
+        guard let scene = window.windowScene else { return }
+        if key {
+            scene.makeKey(window)
+        } else if scene.keyWindow === window {
+            scene.resignKey()
+        }
+    }
+
+    @MainActor
+    package static func deliver(_ record: MacInputRecord, to window: Window) {
+        guard let scene = window.windowScene, var event = event(record) else { return }
+        if event.isPointerEvent {
+            event.location = scene.scenePoint(event.location, in: window)
+        }
+        scene.receiveInput(event)
+    }
+
     /// The NucleusUI event for one AppKit event, or `nil` for one that carries
     /// nothing the framework models — a gesture's `mayBegin` touch-down, which
     /// AppKit follows with `began` or `cancelled`.

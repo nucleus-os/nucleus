@@ -182,6 +182,22 @@ application available for subsequent turns. Detach closes admission,
 disconnects the scenes and then releases the application. A failed
 launch unwinds adopted scenes through the same path.
 
+[Linux assembly](../../window-client/Sources/NucleusLinuxHost/LinuxApplicationAssembly.swift)
+blocks process signals before creating the shared Wayland desktop and
+its rendering workers. The loop receives a connected desktop, wake
+source and exit descriptor. The seat owns one selection across windows.
+Closing a window shuts down its image requests. Closing the host also
+retires the shared pasteboard and removes the global-change callback.
+
+[Mac assembly](../../core/platform-macos/Sources/NucleusMacHost/MacApplicationAssembly.swift)
+selects the device, render core, text backend and external images.
+The controller supplies a window layer, logical size, backing scale,
+published root and display target to the [window output](../../core/platform-macos/Sources/NucleusMacHost/MacSceneController.swift).
+The [Metal adapter](../../core/platform-macos/Sources/NucleusMacHost/MetalLayerPresenter.swift)
+owns output geometry, acquisition, presentation and retirement.
+The controller stops its clock and drains the output before disconnecting
+the scene and detaching its output. Each window owns its pasteboard.
+
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
 A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `NucleusRenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.

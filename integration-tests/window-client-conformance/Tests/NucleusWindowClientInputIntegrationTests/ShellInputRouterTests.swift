@@ -210,6 +210,30 @@ import struct NucleusUI.Point
         #expect(translate(ApplicationInputEvent(kind: .pointerLeave)) == nil)
     }
 
+    @Test func routedKeysAndCompositionFollowWindowFocus() throws {
+        let replay = ResponderReplay()
+        let router = NucleusDesktopInputRouter(seat: nil)
+        router.register(window: replay.window, forSurface: 42)
+        defer { router.unregister(surfaceID: 42) }
+        func deliver(_ input: ApplicationInputEvent) {
+            var event = input
+            event.surfaceID = SurfaceID(rawValue: 42)
+            router.deliver(event)
+        }
+        try replay.verify(
+            focus: { deliver(ApplicationInputEvent(kind: $0 ? .keyboardEnter : .keyboardLeave)) },
+            key: { key, text in
+                let code: UInt32 =
+                    switch key {
+                    case .letterA: 30
+                    case .leftArrow: 105
+                    case .unknown: 60000
+                    default: preconditionFailure("unexpected replay key")
+                    }
+                deliver(keyEvent(keycode: code, text: text))
+            })
+    }
+
     // MARK: - Scene routing
 
     private final class RecordingView: View {

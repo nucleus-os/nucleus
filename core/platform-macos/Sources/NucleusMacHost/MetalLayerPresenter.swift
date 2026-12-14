@@ -11,19 +11,22 @@ import NucleusGraphics
 import CoreGraphics
 import Metal
 import NucleusPresentation
+import NucleusRenderModel
 import NucleusRenderer
 import NucleusRendererMetal
 import QuartzCore
 
 @MainActor
-final class MetalLayerPresenter: PresentationBackend {
+final class MetalLayerPresenter: PresentationBackend, MacWindowOutput {
 
     /// One frame records while the previous one may still execute.
     private static let maximumFramesInFlight = 2
 
     let outputID: UInt64
     let layer: CAMetalLayer
-    private let gpu: MetalRenderGPU
+    private let core: RenderCore<MetalRenderGPU>
+    private let store: RetainedTreeStore
+    private var gpu: MetalRenderGPU { core.gpu }
     private var acquired: (any CAMetalDrawable)?
     private var inFlight: [any MTLCommandBuffer] = []
     private(set) var isVisible = true
@@ -37,8 +40,12 @@ final class MetalLayerPresenter: PresentationBackend {
     /// When the input the next drawable shows occurred.
     private var pendingInput: [UInt64] = []
 
-    init(gpu: MetalRenderGPU, outputID: UInt64, layer: CAMetalLayer) {
-        self.gpu = gpu
+    init(
+        core: RenderCore<MetalRenderGPU>, store: RetainedTreeStore, outputID: UInt64,
+        layer: CAMetalLayer
+    ) {
+        self.core = core
+        self.store = store
         self.outputID = outputID
         self.layer = layer
         layer.device = gpu.device
@@ -53,12 +60,47 @@ final class MetalLayerPresenter: PresentationBackend {
 
     /// Resize the drawables. The layer keeps presenting its last drawable,
     /// scaled, until a frame at the new size presents.
-    func resize(pixelWidth: Int, pixelHeight: Int, scale: Double) {
+    func resize(width: Double, height: Double, scale: Double) {
+        let pixelWidth = Int((width * scale).rounded())
+        let pixelHeight = Int((height * scale).rounded())
         layer.contentsScale = scale
         let size = CGSize(width: max(1, pixelWidth), height: max(1, pixelHeight))
         if layer.drawableSize != size {
             layer.drawableSize = size
         }
+        core.attachOutputGeometry(
+            outputID: outputID, logicalX: 0, logicalY: 0,
+            logicalWidth: width, logicalHeight: height,
+            pixelWidth: UInt32(pixelWidth), pixelHeight: UInt32(pixelHeight),
+            fractionalScale: scale)
+    }
+
+    func setHeadroom(_ headroom: Float) {
+        core.setOutputHeadroom(outputID: outputID, headroom: headroom)
+    }
+
+    func publish(contextID: UInt32, root: UInt64?, input: [UInt64]) {
+        noteFrameInput(input)
+        core.setOutputRoots(
+            outputID: outputID, contextID: contextID, rootLayerIDs: root.map { [$0] } ?? [])
+    }
+
+    func render(at target: FrameTarget) -> (consumed: Bool, needsFrame: Bool) {
+        let animating = store.evaluateAnimations(atPresentationNs: target.presentationNanoseconds)
+        let ready = isReadyToPresent(outputID)
+        if ready {
+            _ = core.renderReady(backend: self)
+        }
+        // Even a frame with no new drawable can retire the last use of a client image.
+        if gpu.hasRetiredClientImages { core.releaseRetiredGpuResources() }
+        return (
+            ready && !acquisitionFailed,
+            animating || acquisitionFailed || gpu.hasRetiredClientImages
+        )
+    }
+
+    func detach() {
+        core.detachOutputGeometry(outputID: outputID)
     }
 
     /// During live resize every frame presents with the window's transaction.

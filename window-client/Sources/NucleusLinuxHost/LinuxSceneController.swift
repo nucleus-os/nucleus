@@ -210,6 +210,7 @@ final class LinuxSceneController {
             NucleusLogger(subsystem: "linux-host").error(
                 "scene \(request.id.rawValue) disconnect failed: \(error)")
         }
+        scene.uiContext.imageRequests.shutdown()
         renderOutput = nil
         window.setSurfaceAssociation(nil)
         desktopWindow.onEvent = nil
