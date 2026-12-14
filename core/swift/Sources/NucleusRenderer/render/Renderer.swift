@@ -160,16 +160,17 @@ struct RenderResult {
             var paint = nucleus.skia.Paint()
             paint.alpha = quad.alpha
             paint.blend = blend(quad.blendMode)
-            if let mask = quad.maskRRect {
-                unsafe canvas.save()
-                unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
-                unsafe canvas.drawImageRect(
-                    image, rectF(quad.src), rectF(quad.dst), paint)
-                unsafe canvas.restore()
-            } else {
-                unsafe canvas.drawImageRect(
-                    image, rectF(quad.src), rectF(quad.dst), paint)
+            let clipped = quad.unclippedPaintDestination != nil || quad.maskRRect != nil
+            if clipped { unsafe canvas.save() }
+            if quad.unclippedPaintDestination != nil {
+                unsafe canvas.clipRect(rectF(quad.dst), false)
             }
+            if let mask = quad.maskRRect {
+                unsafe canvas.clipRRect(rectF(mask.rect), radii(mask), true)
+            }
+            unsafe canvas.drawImageRect(
+                image, rectF(quad.src), rectF(quad.unclippedPaintDestination ?? quad.dst), paint)
+            if clipped { unsafe canvas.restore() }
             return 1
 
         case .shadowQuad(let quad):

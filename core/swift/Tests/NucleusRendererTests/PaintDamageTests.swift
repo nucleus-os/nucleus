@@ -5,6 +5,64 @@ import Testing
 @testable import NucleusRenderer
 
 @Suite struct PaintDamageTests {
+    @Test func revealingPaintPreservesBackingCoordinatesAndCornerMask() throws {
+        var tree = LayerTree()
+        var transaction = Transaction(contextId: compositorContextId)
+        transaction.created = [
+            LayerCreated(
+                nodeId: 7, kind: .container, position: Point2D(), anchorPoint: Point2D(),
+                bounds: Bounds(w: 24, h: 12))
+        ]
+        transaction.inserted = [LayerInserted(nodeId: 7, parentId: 0, index: 0)]
+        var content = LayerPropertyUpdate(nodeId: 7)
+        content.content = .paint(PaintContentHandle(raw: 9))
+        content.cornerRadii = (6, 6, 6, 6)
+        content.clip = RenderClip(
+            rect: (6, 0, 8, 12), radii: (0, 0, 0, 0), antiAlias: false, transform: .identity)
+        transaction.propertyUpdates = [content]
+        try TransactionApplier.apply(transaction, to: &tree).get()
+        let plan = PresentationWalk.buildFramePlan(
+            tree: tree,
+            target: RenderTargetAssembly.make(
+                OutputTargetMetadata(
+                    outputId: 1, logicalRect: .init(width: 24, height: 12),
+                    pixelSize: .init(width: 24, height: 12), fractionalScale: 1)),
+            frame: FrameInfo(outputId: 1, width: 24, height: 12))
+
+        let source = unsafe nucleus.skia.makeRasterSurface(24, 12)
+        var red = nucleus.skia.Color()
+        red.r = 1
+        red.a = 1
+        unsafe source.getCanvas().clear(red)
+        var stripe = nucleus.skia.Paint()
+        stripe.color.b = 1
+        stripe.color.a = 1
+        unsafe source.getCanvas().drawRect(.init(x: 8, y: 0, width: 2, height: 12), stripe)
+        let target = unsafe nucleus.skia.makeRasterSurface(24, 12)
+        var clear = nucleus.skia.Color()
+        clear.a = 0
+        unsafe target.getCanvas().clear(clear)
+        let image = unsafe source.snapshotImage()
+        let drawn = unsafe FramePlanRenderer.composite(plan: plan, onto: target.getCanvas()) { _ in
+            unsafe image
+        }
+        #expect(drawn == 1)
+        var pixels = [UInt8](repeating: 0, count: 24 * 12 * 4)
+        var span = pixels.mutableSpan
+        let read = unsafe target.readPixelsRGBA(&span, 24 * 4)
+        #expect(read)
+        for y in 0..<12 {
+            for x in 0..<24 {
+                let actual = pixel(pixels, x: x, y: y, width: 24)
+                switch x {
+                case 8...9: #expect(actual == (0, 0, 255, 255))
+                case 6...13: #expect(actual == (255, 0, 0, 255))
+                default: #expect(actual.3 == 0)
+                }
+            }
+        }
+    }
+
     @Test func rasterDamageRoundsOutwardAndClipsToTheBacking() {
         let damage = TextureProducer.rasterDamage(
             RenderRect(x: 1.25, y: -2, w: 3.5, h: 4.5),

@@ -265,12 +265,16 @@ enum PresentationWalk {
         }
 
         guard let dst = physicalRect(input, target) else { return }
+        // Paint without an explicit sample uses the entire backing. Keep
+        // its mapping and corner mask fixed as the visible area changes.
+        let full = content.role == .paint ? planRectFromLogicalRect(target, input.layerRect) : dst
         plan.appendTextureQuad(
             TextureQuad(
                 layerId: input.layerId, role: content.role, texture: content.handle,
-                dst: dst, src: PlanRect(x: 0, y: 0, w: 0, h: 0),
+                dst: dst, unclippedPaintDestination: full == dst ? nil : full,
+                src: PlanRect(x: 0, y: 0, w: 0, h: 0),
                 alpha: input.combinedOpacity,
-                maskRRect: maskRRect(input, dst, target),
+                maskRRect: maskRRect(input, full, target),
                 foregroundVibrancy: vibrancy(input.layer, vibrancyStack),
                 localPaintDamage: content.role == .paint
                     ? input.layer.damage.localContentRect

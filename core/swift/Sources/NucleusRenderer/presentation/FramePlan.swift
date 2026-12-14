@@ -10,6 +10,7 @@
 /// Opaque renderer texture handle. Mirrors `composition_plan.TextureHandle`
 /// (`enum(u64)`, `invalid = 0`).
 internal import NucleusRenderModel
+internal import NucleusTime
 
 package struct TextureHandle: Equatable, Hashable {
     var raw: UInt64 = 0
@@ -78,6 +79,9 @@ struct TextureQuad {
     var role: TextureQuadRole = .unknown
     var texture: TextureHandle?
     var dst: PlanRect
+    /// When a clip reveals only part of an unsampled paint backing, dst
+    /// remains the visible footprint for occlusion and damage.
+    var unclippedPaintDestination: PlanRect?
     var src: PlanRect
     var alpha: Float
     var blendMode: BlendMode = .srcOver
@@ -447,9 +451,8 @@ final class FramePlan {
             case .backdrop: counters.backdropDraws += 1
             }
         }
-        resourceSummaryConstructionNs = elapsedNanoseconds(
-            summaryStart,
-            summaryClock.now)
+        resourceSummaryConstructionNs = saturatingNanoseconds(
+            summaryStart.duration(to: summaryClock.now))
     }
 
     private static func bounds(of op: PlanOp) -> PlanRect? {
