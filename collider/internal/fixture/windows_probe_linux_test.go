@@ -543,6 +543,113 @@ func TestWindowsProbe(t *testing.T) {
 	})
 }
 
+func windowsGPUProbe(exe string) bool {
+	return filepath.Base(exe) == "surface.exe" || filepath.Base(exe) == "d3d12.exe"
+}
+
+// Keep the GPU, DLLs and private prefix identical across display servers.
+// Only the session that owns Xwayland can resolve its socket.
+func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capture string, args, dlls []string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+		"--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc/fonts", "/etc/fonts",
+		"--ro-bind", "/etc/passwd", "/etc/passwd", "--proc", "/proc", "--dev", "/dev",
+		"--ro-bind", "/sys/devices/system/cpu", "/sys/devices/system/cpu",
+		"--tmpfs", "/tmp", "--dir", "/tmp/home", "--dir", "/tmp/steam", "--dir", "/tmp/data",
+		"--overlay-src", proton, "--tmp-overlay", "/proton",
+		"--overlay-src", runtime, "--tmp-overlay", "/tmp/app",
+		"--ro-bind", exe, "/tmp/app/probe.exe", "--chdir", "/tmp",
+		"--dir", "/tmp/.X11-unix")
+	if windowsGPUProbe(exe) {
+		node := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")
+		device, err := filepath.EvalSymlinks("/sys/class/drm/" + filepath.Base(node) + "/device")
+		if err != nil || !regexp.MustCompile(`^/dev/dri/renderD[0-9]+$`).MatchString(node) {
+			t.Fatal("expected the designated DRM render node")
+		}
+		info, err := os.ReadFile("/proc/driver/nvidia/gpus/" + filepath.Base(device) + "/information")
+		minor := regexp.MustCompile(`Device Minor:\s+(\d+)`).FindSubmatch(info)
+		if err != nil || minor == nil {
+			t.Fatal("cannot map render node to NVIDIA device")
+		}
+		for _, path := range []string{node, fmt.Sprintf("/dev/nvidia%s", minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
+			cmd.Args = append(cmd.Args, "--dev-bind", path, path)
+		}
+		for _, path := range []string{"/sys/class/drm", device, "/proc/driver/nvidia", "/etc/ld.so.cache"} {
+			cmd.Args = append(cmd.Args, "--ro-bind", path, path)
+		}
+		cmd.Args = append(cmd.Args, "--setenv", "VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/nvidia_icd.json")
+	}
+	if filepath.Base(exe) == "d3d12.exe" {
+		for dll, provider := range map[string]string{"d3d12": "vkd3d-proton", "d3d12core": "vkd3d-proton", "dxgi": "dxvk"} {
+			lib := filepath.Join(proton, "files/lib/wine", provider, "x86_64-windows", dll+".dll")
+			cmd.Args = append(cmd.Args, "--ro-bind", lib, "/tmp/app/"+dll+".dll")
+		}
+	}
+	for _, dll := range dlls {
+		cmd.Args = append(cmd.Args, "--ro-bind", dll, "/tmp/app/"+filepath.Base(dll))
+	}
+	display := `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json Xvfb -displayfd 3 -nolisten tcp 3>/tmp/display &
+			while ! test -s /tmp/display; do kill -0 "$!"; sleep 0.05; done
+			export DISPLAY=:$(cat /tmp/display)`
+	if capture != "" {
+		display = ""
+		cmd.Args = append(cmd.Args, "--ro-bind", "@socket@", "@socket@", "--bind", capture, "/tmp/capture", "--setenv", "NUCLEUS_WINDOWS_CAPTURE", "1")
+	}
+	cmd.Args = append(cmd.Args, "sh", "-ec", display+`
+			/proton/proton getcompatpath /tmp/app/probe.exe
+			if test -n "$NUCLEUS_WINDOWS_WATCH"; then
+				(
+					sleep 8
+					pid=$(/proton/proton runinprefix winedbg --command 'info proc' 2>&1 |
+						sed -n "s/^ *\([0-9a-f]*\) .*'probe\.exe'.*/\1/p")
+					test -n "$pid" || exit 0
+					printf 'attach 0x%s\nbt all\ndetach\nquit\n' "$pid" |
+						/proton/proton runinprefix winedbg
+				) &
+			fi
+			if test -n "$NUCLEUS_WINDOWS_CAPTURE"; then
+				/proton/proton runinprefix /tmp/app/probe.exe "$@"
+				touch /tmp/capture/success
+			else
+				exec /proton/proton runinprefix /tmp/app/probe.exe "$@"
+			fi`, "probe")
+	cmd.Args = append(cmd.Args, args...)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/tmp/home", "LANG=C.UTF-8",
+		"WINEDEBUG=" + os.Getenv("NUCLEUS_WINEDEBUG"),
+		"STEAM_COMPAT_CLIENT_INSTALL_PATH=/tmp/steam", "STEAM_COMPAT_DATA_PATH=/tmp/data"}
+	if filepath.Base(exe) == "d3d12.exe" {
+		cmd.Env = append(cmd.Env, "VKD3D_DEBUG=info", "WINEDLLOVERRIDES=d3d12,d3d12core,dxgi=n")
+		if os.Getenv("NUCLEUS_WINDOWS_WATCH") == "1" {
+			cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_WATCH=1")
+		}
+		if mode := os.Getenv("NUCLEUS_WINDOWS_COPY_TIMING"); capture == "" && (mode == "1" || mode == "graphite") {
+			cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_COPY_TIMING="+mode)
+		}
+	}
+	return cmd
+}
+
+// WindowsPanel supplies the external KMS fixture with the same consumer as
+// TestWindowsNative/Execute/D3D12. The launch descriptor stays local.
+func WindowsPanel(t *testing.T, capture string) (*exec.Cmd, string) {
+	t.Helper()
+	root := windowsRoot(t)
+	fixture, err := filepath.Abs("testdata/windows/graphics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	build, _ := windowsBuild(t, root, fixture, os.Getenv("NUCLEUS_WINDOWS_COMBINED") == "1")
+	exe := build + "/d3d12.exe"
+	files := []string{root + "/native-dxc-" + windowsSkiaPin + "/resources/fonts/Roboto-Regular.ttf",
+		build + "/icudtl.dat", root + "/target-dxc/dxil.dll", root + "/target-dxc/dxcompiler.dll"}
+	proton := os.Getenv("NUCLEUS_PROTON_DIR")
+	if !filepath.IsAbs(proton) {
+		t.Fatal("set NUCLEUS_PROTON_DIR to the absolute Proton path")
+	}
+	return protonCommand(t, t.Context(), proton, exe, root+"/runtime", capture, []string{"d3d12"}, files), windowsFileDigest(t, exe)
+}
+
 func runProton(t *testing.T, exe, runtime string, expected int, marker string, dlls ...string) {
 	runProtonArgs(t, exe, runtime, expected, marker, nil, dlls...)
 }
@@ -576,79 +683,13 @@ func runProtonArgs(t *testing.T, exe, runtime string, expected int, marker strin
 		t.Logf("Proton %s", version)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
-			"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
-			"--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc/fonts", "/etc/fonts",
-			"--ro-bind", "/etc/passwd", "/etc/passwd", "--proc", "/proc", "--dev", "/dev",
-			"--ro-bind", "/sys/devices/system/cpu", "/sys/devices/system/cpu",
-			"--tmpfs", "/tmp", "--dir", "/tmp/home", "--dir", "/tmp/steam", "--dir", "/tmp/data",
-			"--overlay-src", proton, "--tmp-overlay", "/proton",
-			"--overlay-src", runtime, "--tmp-overlay", "/tmp/app",
-			"--ro-bind", exe, "/tmp/app/probe.exe", "--chdir", "/tmp",
-			"--dir", "/tmp/.X11-unix")
-		gpu := filepath.Base(exe) == "surface.exe" || filepath.Base(exe) == "d3d12.exe"
-		if gpu {
-			node := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")
-			device, err := filepath.EvalSymlinks("/sys/class/drm/" + filepath.Base(node) + "/device")
-			if err != nil || !regexp.MustCompile(`^/dev/dri/renderD[0-9]+$`).MatchString(node) {
-				t.Fatal("expected the designated DRM render node")
-			}
-			info, err := os.ReadFile("/proc/driver/nvidia/gpus/" + filepath.Base(device) + "/information")
-			minor := regexp.MustCompile(`Device Minor:\s+(\d+)`).FindSubmatch(info)
-			if err != nil || minor == nil {
-				t.Fatal("cannot map render node to NVIDIA device")
-			}
-			for _, path := range []string{node, fmt.Sprintf("/dev/nvidia%s", minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
-				cmd.Args = append(cmd.Args, "--dev-bind", path, path)
-			}
-			for _, path := range []string{"/sys/class/drm", device, "/proc/driver/nvidia", "/etc/ld.so.cache"} {
-				cmd.Args = append(cmd.Args, "--ro-bind", path, path)
-			}
-			cmd.Args = append(cmd.Args, "--setenv", "VK_DRIVER_FILES", "/usr/share/vulkan/icd.d/nvidia_icd.json")
-		}
-		if filepath.Base(exe) == "d3d12.exe" {
-			for dll, provider := range map[string]string{"d3d12": "vkd3d-proton", "d3d12core": "vkd3d-proton", "dxgi": "dxvk"} {
-				lib := filepath.Join(proton, "files/lib/wine", provider, "x86_64-windows", dll+".dll")
-				cmd.Args = append(cmd.Args, "--ro-bind", lib, "/tmp/app/"+dll+".dll")
-			}
-		}
-		for _, dll := range dlls {
-			cmd.Args = append(cmd.Args, "--ro-bind", dll, "/tmp/app/"+filepath.Base(dll))
-		}
-		cmd.Args = append(cmd.Args, "sh", "-ec", `__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json Xvfb -displayfd 3 -nolisten tcp 3>/tmp/display &
-				while ! test -s /tmp/display; do kill -0 "$!"; sleep 0.05; done
-				export DISPLAY=:$(cat /tmp/display)
-				/proton/proton getcompatpath /tmp/app/probe.exe
-				if test -n "$NUCLEUS_WINDOWS_WATCH"; then
-					(
-						sleep 8
-						pid=$(/proton/proton runinprefix winedbg --command 'info proc' 2>&1 |
-							sed -n "s/^ *\([0-9a-f]*\) .*'probe\.exe'.*/\1/p")
-						test -n "$pid" || exit 0
-						printf 'attach 0x%s\nbt all\ndetach\nquit\n' "$pid" |
-							/proton/proton runinprefix winedbg
-					) &
-				fi
-				exec /proton/proton runinprefix /tmp/app/probe.exe "$@"`, "probe")
-		cmd.Args = append(cmd.Args, args...)
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/tmp/home", "LANG=C.UTF-8",
-			"WINEDEBUG=" + os.Getenv("NUCLEUS_WINEDEBUG"),
-			"STEAM_COMPAT_CLIENT_INSTALL_PATH=/tmp/steam", "STEAM_COMPAT_DATA_PATH=/tmp/data"}
-		if filepath.Base(exe) == "d3d12.exe" {
-			cmd.Env = append(cmd.Env, "VKD3D_DEBUG=info", "WINEDLLOVERRIDES=d3d12,d3d12core,dxgi=n")
-			if os.Getenv("NUCLEUS_WINDOWS_WATCH") == "1" {
-				cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_WATCH=1")
-			}
-			if mode := os.Getenv("NUCLEUS_WINDOWS_COPY_TIMING"); mode == "1" || mode == "graphite" {
-				cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_COPY_TIMING="+mode)
-			}
-		}
+		cmd := protonCommand(t, ctx, proton, exe, runtime, "", args, dlls)
 		cmd.WaitDelay = 3 * time.Second
 		out, err := cmd.CombinedOutput()
 		if ctx.Err() != nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != expected || !bytes.Contains(out, []byte(marker)) {
 			t.Fatalf("expected exit %d and %q, got %v (%v)\n%s", expected, marker, err, ctx.Err(), out)
 		}
-		if gpu {
+		if windowsGPUProbe(exe) {
 			t.Logf("%s", out)
 		}
 		t.Logf("exit %d, marker %q", expected, marker)

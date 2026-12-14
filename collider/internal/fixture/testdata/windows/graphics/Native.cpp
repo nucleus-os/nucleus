@@ -228,6 +228,38 @@ struct PanelBatch {
 };
 
 struct GraphiteOverlay {
+  // The observer holds the final presented image of each device until both
+  // compositor and virtual display captures have completed. Keep pumping
+  // the owning thread while the observer samples the output.
+  static bool observePresentation(unsigned generationColor) {
+    if (!GetEnvironmentVariableW(L"NUCLEUS_WINDOWS_CAPTURE", nullptr, 0))
+      return true;
+    char path[96];
+    std::snprintf(path, sizeof(path), "Z:\\tmp\\capture\\ready-%u", generationColor);
+    HANDLE ready = CreateFileA(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(ready != INVALID_HANDLE_VALUE);
+    CloseHandle(ready);
+    std::snprintf(path, sizeof(path), "Z:\\tmp\\capture\\ack-%u", generationColor);
+    const auto deadline = GetTickCount64() + 20000;
+    while (GetTickCount64() < deadline) {
+      if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES)
+        return true;
+      MSG message;
+      while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        if (message.message == WM_QUIT) {
+          PostQuitMessage(static_cast<int>(message.wParam));
+          return false;
+        }
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
+      }
+      MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+    }
+    std::fprintf(stderr, "Timed out waiting for %s\n", path);
+    return false;
+  }
+
   static constexpr unsigned panelWidth = 384, panelHeight = 224, panelLeft = 80;
   using ImportedFence = wgpu::SharedFence;
   static constexpr bool blended = true;
@@ -532,6 +564,20 @@ struct GraphiteOverlay {
                 "peak %u, clip peak %u\n",
                 index, mismatches, ink, deviations, peak, clipPeak);
     REQUIRE(!mismatches && ink > 100);
+    if (index == 7 &&
+        GetEnvironmentVariableW(L"NUCLEUS_WINDOWS_CAPTURE", nullptr, 0)) {
+      char path[96];
+      std::snprintf(path, sizeof(path), "Z:\\tmp\\capture\\panel-%u.rgba",
+                    unsigned(red));
+      FILE *file = nullptr;
+      REQUIRE(!fopen_s(&file, path, "wb") && file);
+      bool written = true;
+      for (unsigned y = 0; y < panelHeight && written; ++y) {
+        auto *row = static_cast<const unsigned char *>(bytes) + stride * y;
+        written = std::fwrite(row, 4, panelWidth, file) == panelWidth;
+      }
+      REQUIRE(!std::fclose(file) && written);
+    }
     REQUIRE(panelIndex == index && panels.retire(panelIndex));
     ++panels.verified;
     return true;

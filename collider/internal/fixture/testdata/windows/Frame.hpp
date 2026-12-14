@@ -12,7 +12,7 @@ using Microsoft::WRL::ComPtr;
 
 struct ProbeWindow {
   HWND hwnd = CreateWindowExW(0, L"STATIC", L"DXGI probe",
-                              WS_POPUP | WS_VISIBLE, 0, 0, 73, 41, nullptr,
+                              WS_POPUP | WS_VISIBLE, 96, 96, 73, 41, nullptr,
                               nullptr, GetModuleHandleW(nullptr), nullptr);
   ~ProbeWindow() {
     if (hwnd)
@@ -454,8 +454,15 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
   }
   using Overlay = decltype(makeOverlay());
   if constexpr (requires { Overlay::panelWidth; }) {
+    // Match the client area to the panel so the compositor sees a 1:1
+    // presentation instead of stretching the image into the triangle window.
+    if (!SetWindowPos(window.hwnd, nullptr, 96, 96, Overlay::panelWidth,
+                      Overlay::panelHeight, SWP_NOZORDER | SWP_NOACTIVATE))
+      return __LINE__;
     if (int status = render(Overlay::panelWidth, Overlay::panelHeight, 0, true))
       return status;
+    if (!Overlay::observePresentation(red))
+      return __LINE__;
   }
   for (auto &timeline : timelines) {
     std::fprintf(stderr, "Release producer import at %llu\n", timeline.retired);
