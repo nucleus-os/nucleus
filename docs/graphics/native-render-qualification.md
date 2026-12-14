@@ -59,14 +59,42 @@ after entry on GE-Proton11-18 x86_64. The detached-task executable
 stalled after entry on both. Each pair ran identical executable bytes
 in separate private prefixes. All three timeouts showed reciprocal
 `loader_section` and `fls_section` waits. Keep the two controls separate
-from graphics. Compare these binaries on Windows before assigning a cause.
+from graphics.
 
 Replaying the preserved binaries on the cached Experimental build
 `27263902` reproduced the actor timeout after `Scheduling started`.
 Threads `00e4` and `00e0` each waited for the lock held by the other
 in `fls_section` and `loader_section`. The detached task completed in
-its own prefix. Keep the actor failure open independently of the passing
-graphics checks.
+its own prefix and stalled on another replay.
+
+The [scheduling controls](../../collider/internal/fixture/testdata/windows/README.md#scheduling-controls)
+isolated a lock inversion on that build. The same blocked stacks appeared
+in the saved actor and detached-task executables and a C++ Dispatch
+control with no Swift runtime. The static Swift relinks used for symbol
+maps matched the original images' code sections.
+
+| Thread | Held lock | Call path to the opposite lock |
+| --- | --- | --- |
+| Exiting primary thread | `fls_section` | `dispatch_main` calls `_endthreadex`. Wine invokes `_libdispatch_tsd_cleanup` through `RtlProcessFlsData`. In `_dispatch_queue_cleanup2`, starting a worker reaches `_beginthreadex`, `GetModuleHandleExW` and `RtlPcToFileHeader`, which needs the loader lock. |
+| Starting worker | `loader_section` | Wine's `loader_init` calls `fls_alloc_data` and waits for the fiber-local storage lock before running application work. |
+
+The [Dispatch patch](../../collider/internal/fixture/testdata/windows/dispatch-windows-main.patch)
+keeps the original thread in `dispatch_main`, waits on Dispatch's existing
+auto-reset event and drains the bound main queue on each wakeup. This
+removes worker creation from this thread-exit path. Five uninstrumented
+runs each of the C++ main queue, detached task and actor controls passed,
+including the thread identity, sleep and cancellation checks.
+
+Both desktop async controls also stalled with the SDK DLL at
+`dispatch+0x126f8`, the return address after the call to `_endthreadex`.
+In three paired diagnostic runs per saved application, changing only
+`dispatch.dll` from `4d530b5de15c` to `d7fc9792f7be` (SHA-256 prefixes)
+gave six completions with the patch. The SDK DLL stalled once in the
+Foundation-free control. Both rebuilt desktop controls completed three
+further runs each without the observer. The 184 matching export names
+and ordinals and the observed calls cover only this SDK and these uses.
+Retain the original failures. Native Windows thread teardown, suspend
+and Win32 message-loop integration remain open.
 
 The D3D12 experiment used a shared RTX 4090, private Xvfb and Proton
 Experimental 11.0 (20261209). Wine's built-in D3D12 failed device creation
@@ -406,6 +434,11 @@ repeated both packages with Collider's cached Valve Experimental build
 error-free panel readbacks. The two headless sessions reproduced the
 counts below with the same executable hashes. Steam supplies the initial
 depot. Neither test path launches Steam or reads its live installation.
+
+Relinking with the main queue patch produced D3D12-only and combined
+images `99227fd9f918` and `02fb595bf796` (SHA-256 prefixes). All fourteen
+launch cases, 48 Xvfb panel readbacks and the two headless sessions
+passed again. Both sessions reproduced the counts below.
 
 The first Xwayland capture showed why a successful Present and matching
 readback alone cannot qualify visible output. The desktop bar covered

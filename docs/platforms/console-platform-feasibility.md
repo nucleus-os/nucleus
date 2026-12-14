@@ -27,8 +27,11 @@ Dispatch and BlocksRuntime for Windows x64 with local source changes.
 The images still use Windows startup and system libraries. Modified clock
 sources share a counter, worker monitoring changed and some pipe writes
 are unsupported. Test suspend semantics, saturation, cancellation, crash
-handling and I/O before adopting any changes. Preserve the intermittent
-Proton scheduling failure recorded in [qualification](../graphics/native-render-qualification.md#windows-graphics-experiments).
+handling and I/O before adopting any changes. The [Proton scheduling
+trial](../graphics/native-render-qualification.md#windows-graphics-experiments)
+isolated a loader and fiber-local storage lock inversion during main
+thread exit. The experimental Dispatch loop now drains work on the
+original thread. Test queue ownership and wakeups in the target host.
 Require the actual target link, platform validator and on-device runtime
 tests. For Xbox use the authorized GDK target and libraries. Reject
 desktop dependencies outside that target's contract.

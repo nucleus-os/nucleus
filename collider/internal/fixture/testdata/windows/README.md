@@ -75,14 +75,12 @@ Require the final completion marker. Without read-only CPU topology
 under `/sys/devices/system/cpu`, the async fixture exited zero after
 the first JSON decode without reporting completion.
 
-CPU topology alone does not guarantee progress. With it mounted, both
-`Foundation` and the Foundation-free `AsyncControl` have timed out
-before the detached task's first marker. Proton logged a circular wait
-between ntdll's `loader_section` and `fls_section`. Earlier Foundation
-runs completed. Compare the same binaries on native Windows before
-attributing this to Swift or the target OS. Reproduce with the desktop
-probe environment above and
-`-run '^TestWindowsProbe$/^(AsyncControl|Foundation)$'`.
+With CPU topology mounted, both desktop async fixtures still stalled
+intermittently with the SDK's Dispatch DLL. The [scheduling controls](#scheduling-controls)
+isolate the lock cycle. `Foundation` and `AsyncControl` now mount the
+source-built desktop `dispatch.dll` beside the executable. The fixture
+checks its export names and ordinals against the SDK. All other runtime
+DLLs, including BlocksRuntime, still come from the staged installation.
 
 The Swift callback fixture passes a captured closure into a C++ DLL as
 `std::function`, checks a heap-backed MSVC string returned by value and
@@ -164,7 +162,12 @@ NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_GAMES_PROBE=1 collider --go-tool test -count=1 -
 
 BuildDispatch builds static Dispatch and BlocksRuntime from source and
 checks undefined symbols for the 18 exclusions and common dynamic lookup
-entry points. SwiftSource runs the upstream Resync generator and builds
+entry points. [The Windows main queue change](dispatch-windows-main.patch)
+applies to a copy of the provisioned sources. Collider keys that copy by
+the input tree and patch digests, verifies its contents on reuse and
+keeps distinct static games and shared desktop CMake directories. Run
+FullSource before linking graphics applications after a change.
+SwiftSource runs the upstream Resync generator and builds
 swiftThreading, swiftLLVMSupport, swiftRuntimeCore and swiftStdlibStubs.
 The Windows CMake finder models Dispatch as a shared library. The local
 [CMake package](dispatchConfig.cmake) supplies the static target, headers,
@@ -214,50 +217,71 @@ import check. The images still import desktop libraries including
 Shell32 for CommandLineToArgvW and DbgHelp for symbol lookup. Check those
 dependencies at the GDK gate.
 
-CoreBehavior and DispatchPort completed under Proton. A subsequent
-source-mode DispatchPort run under Proton Experimental 11.0 (20261209)
-timed out after `Async control started`, before `Worker running`. Thread
+CoreBehavior and DispatchPort completed under Proton. Before the main
+queue change, another source-mode DispatchPort run under Proton
+Experimental 11.0 (20261209) timed out after `Async control started`,
+before `Worker running`. Thread
 00e4 waited on `fls_section` held by 00e0 while 00e0 waited on
 `loader_section` held by 00e4. This detached-task control uses no actor,
 sleep, cancellation or graphics. Keep the failed run alongside the pass.
 
-Scheduling passed
-once and timed out twice with reciprocal waits in Wine's loader_section
-and fls_section. The instrumented timeout printed the entry marker and
-stalled before actor completion, ahead of the sleep and cancellation
-checks. Keep scheduling qualification open. Run the saved executable on
-native Windows before attributing the hang to Swift or changing clocks.
-
-Compare stock and modified images on native Windows to
-isolate intermittent Proton hangs. The GDK link, validation and device
-gates above remain open.
+Scheduling originally passed once and timed out twice before actor
+completion, ahead of sleep and cancellation. Preserve those executables.
+Compare stock and modified images on native Windows. The GDK link,
+validation and device gates above remain open.
 
 ## Scheduling controls
 
-Run after provisioning and FullSource. To replay the original failures
-without rebuilding, use the second command with the preserved
-`.nucleus/windows-cross/scheduling/{Scheduling,DispatchPort}/static.exe`
-files. It checks both executable hashes and uses a fresh private Xvfb
-display and prefix for each.
+Run after provisioning and FullSource. Use fresh private prefixes and
+require every nested Proton check to run. The static and desktop
+fixtures use the same Dispatch main queue change.
 
 ```sh
-NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_GAMES_PROBE=1 NUCLEUS_GAMES_SOURCE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProbe$/^Games$/^(DispatchPort|Scheduling)$'
-NUCLEUS_WINDOWS_SCHEDULING_REPLAY=1 collider --go-tool test -count=1 -timeout 4m -v ./internal/fixture -run '^TestWindowsSchedulingReplay$'
+NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_GAMES_PROBE=1 NUCLEUS_GAMES_SOURCE=1 collider --go-tool test -count=5 -failfast -v ./internal/fixture -run '^TestWindowsProbe$/^Games$/^(DispatchMain|DispatchPort|Scheduling)$'
+NUCLEUS_WINDOWS_PROBE=1 collider --go-tool test -count=3 -failfast -v ./internal/fixture -run '^TestWindowsProbe$/^(AsyncControl|Foundation)$'
 ```
+
+[DispatchMain](DispatchMain.cpp) sends work to the global queue and
+enters `dispatch_main()` without Swift. The worker enqueues a main queue
+callback. Require all 32 successive callbacks to execute on the original
+thread, including callbacks enqueued during a drain. This catches a
+thread handoff even when the lock cycle does not occur. The Swift checks
+require the detached result, all actor increments, the delayed wakeup,
+cancellation and the Foundation JSON round trip.
+
+To replay the original failures without rebuilding either Swift image,
+use the preserved executables under
+`.nucleus/windows-cross/scheduling/{Scheduling,DispatchPort}/static.exe`
+in this worktree. The replay checks their hashes. A stalled image fails
+the test.
+
+```sh
+NUCLEUS_WINDOWS_WATCH=stacks NUCLEUS_WINDOWS_SCHEDULING_REPLAY=1 collider --go-tool test -count=1 -timeout 4m -v ./internal/fixture -run '^TestWindowsSchedulingReplay$'
+```
+
+WineDbg's break-in thread also blocked on the loader lock. With
+`NUCLEUS_WINDOWS_WATCH=stacks`, a [desktop parent](SchedulingStacks.cpp)
+launches the child in the same disposable sandbox, waits eight seconds
+and on timeout walks its threads with DbgHelp before failing. Use this
+diagnostic separately from normal execution. Set `NUCLEUS_WINDOWS_ARTIFACTS`
+to a fresh absolute directory on a single build to retain `probe.map`
+with each static scheduling image. For saved images without a map,
+verify identical code bytes and section layout before using a relink's
+map. Resolve Wine offsets against the exact cached DLLs. See the
+[stack evidence](../../../../../docs/graphics/native-render-qualification.md#windows-graphics-experiments).
 
 In the earlier comparison the actor image (`026c6e151163`, SHA-256 prefix)
 completed under Experimental and timed out under GE-Proton11-18.
-The detached-task image
-(`be5a2b626c6f`) timed out under both. All three logs showed reciprocal
+The detached-task image (`be5a2b626c6f`) timed out under both. All
+three logs showed reciprocal
 Wine loader and fiber-local storage waits before the completion markers.
 Retain each failure when later runs pass.
 
-For the Windows worker controls change the final selector to
+For the Windows worker controls change the static build's final selector to
 `^(ThreadPool|DispatchGroup)$`. Both C++ controls completed 32 callbacks
 under Proton. ThreadPool uses the Windows pool directly. DispatchGroup
 uses the source-built Dispatch global queue. Neither exercises Swift
-tasks or actor isolation. A passing run does not exclude an intermittent
-lock inversion. Keep the Swift scheduling timeout as a separate failure.
+tasks, actor isolation or the main queue handoff.
 
 The partition check also compiles positive references to
 `CommandLineToArgvW`, `SymFromAddr`, `SymInitialize`, `SymGetOptions` and
@@ -402,6 +426,8 @@ supplies the version and enables the dynamic DXC loader in this isolated
 cross-build. Keep the patches local to the staged dependencies.
 
 Offline builds use `skia-build-<key>` directories under the local root.
+Link writes `app/d3d12.exe` and `app/d3d12.map` there. The Xvfb and KMS
+checks use the same executable. Relink both packages after FullSource.
 The [Dawn producer](../../windows_dawn_linux_test.go) leases
 `dawn-products/<key>` through Collider's local cache. On a miss, run
 the pinned Skia Dawn action in private scratch and retain only its

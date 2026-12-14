@@ -239,7 +239,11 @@ Repeat with the Linux-built sample and a visible application edit.
 
 Extend the same `NucleusWindowsHost` with desktop services.
 
-- **Run loop.** `run()` owns the message loop.
+- **Run loop.** `run()` owns the message loop. Service main queue wakeups
+  alongside Win32 messages on the owning thread. The [Dispatch console
+  experiment](../../graphics/native-render-qualification.md#windows-graphics-experiments)
+  waits only for queue work. Verify both sources make progress together
+  through input, resize and shutdown.
 - **Windows.** Each scene is a per-monitor-v2 DPI-aware `HWND`.
 - **Input.** Pointer input arrives through `WM_POINTER`. Precision-touchpad and
   touch scrolling run through DirectManipulation, so inertia comes from Windows.

@@ -441,6 +441,16 @@ so these runs do not isolate invalidation by the runner alone.
 Offline integrity tests rejected changed payloads, executable bits,
 symlink targets and extra files. Host Linux libraries remain external.
 
+The [Dispatch scheduling trial](../graphics/native-render-qualification.md#windows-graphics-experiments)
+staged the Windows source tree `d5ff3b68404e` with main queue patch
+`d84edae4421f`. The resulting tree `7f0a1e2d2231` fed separate static
+games and shared desktop builds. The first source-mode build rebuilt
+Swift concurrency. Subsequent builds reported no Ninja work. Both
+application relinks reused Dawn `efdddee41292` and the existing Skia
+outputs at `8191be0e2dff` and `396ec75e555a`. The headless lanes
+executed at `88c9f9b485c0` and `56e35cad4f57`. These local fixture
+results leave production task invalidation unqualified.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
