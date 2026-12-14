@@ -182,7 +182,9 @@ func TestBrowser(t *testing.T) {
 				"-lswift_StringProcessing", "-Wl,--export=batch", "-Wl,--export=submitFrame", "-Wl,--export=completeFrame")
 		}
 		run(d, em+"/em++", append(flags, "-o", output)...)
-	case "probe-default", "probe-headless", "probe-clear", "probe-copy", "probe-import", "probe-layout", "probe-sky", "probe-images", "probe-glass", "probe-motion",
+	case "probe-wayland-adapter", "probe-wayland-clear", "probe-wayland-copy", "probe-wayland-import", "probe-wayland-layout",
+		"probe-wayland-sky", "probe-wayland-images", "probe-wayland-glass", "probe-wayland-motion",
+		"probe-default", "probe-headless", "probe-clear", "probe-copy", "probe-import", "probe-layout", "probe-sky", "probe-images", "probe-glass", "probe-motion",
 		"view", "view-chrome", "view-vulkan", "direct", "graphite", "single", "split", "canvas", "hybrid", "control", "upstream",
 		"canvas512", "hybrid512", "canvasContext", "hybridContext", "canvas768", "hybrid768",
 		"canvasBound", "hybridBound", "canvasAnalytic", "canvasBoundAnalytic", "hybridBoundAnalytic",
@@ -240,7 +242,23 @@ func TestBrowser(t *testing.T) {
 			if stage != "view-vulkan" {
 				args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
 			}
-			if strings.HasPrefix(stage, "probe-") && stage != "probe-headless" {
+			if strings.HasPrefix(stage, "probe-wayland-") {
+				display := os.Getenv("WAYLAND_DISPLAY")
+				if !regexp.MustCompile("^wayland-[0-9]+$").MatchString(display) {
+					t.Fatal("expected a local Wayland display")
+				}
+				socket := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), display)
+				info, err := os.Stat(socket)
+				must(err)
+				if info.Mode()&os.ModeSocket == 0 {
+					t.Fatal("expected a Wayland socket")
+				}
+				args = append(args, "--perms", "0700", "--dir", "/run/user/trial",
+					"--ro-bind", socket, "/run/user/trial/wayland-0",
+					"--setenv", "XDG_RUNTIME_DIR", "/run/user/trial",
+					"--setenv", "WAYLAND_DISPLAY", "wayland-0",
+					"--setenv", "XDG_SESSION_TYPE", "wayland", "--")
+			} else if strings.HasPrefix(stage, "probe-") && stage != "probe-headless" {
 				args = append(args, "--symlink", "usr/bin", "/bin", "--dir", "/var/lib/xkb",
 					"--ro-bind", "/etc/alternatives/awk", "/etc/alternatives/awk",
 					"--", "/usr/bin/xvfb-run", "-e", "/dev/stderr", "-s", "-screen 0 1600x1200x24")
@@ -253,8 +271,11 @@ func TestBrowser(t *testing.T) {
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
 			must(cmd.Run())
-			checkCapture(t, capture+"/studio.png", stage, 1340, 820)
-			if stage == "probe-motion" {
+			if stage == "probe-wayland-adapter" {
+				return
+			}
+			checkCapture(t, capture+"/studio.png", strings.Replace(stage, "wayland-", "", 1), 1340, 820)
+			if strings.HasSuffix(stage, "-motion") {
 				checkCapture(t, capture+"/mobile.png", stage, 390, 1110)
 			}
 			return

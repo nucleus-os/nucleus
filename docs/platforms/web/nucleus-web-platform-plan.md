@@ -172,6 +172,12 @@ drawing and full browser services follow independently of desktop scheduling.
 
 ## Phase 4 — Select and qualify WebGPU drawing
 
+Require drawing in a fresh browser profile with the platform's normal
+graphics settings. Users must be able to open a Nucleus application
+without changing browser flags, graphics backends or desktop sessions.
+Keep forced backend runs as diagnostic controls. The browser's own Skia
+backend is independent of the Graphite instance in the application.
+
 The early [Graphite experiment](browser-graphite-trial.md) ran full
 Swift, PaintRasterizer and Graphite together in Chromium. Qualify one
 module targeting Emscripten first. The development toolchain removed

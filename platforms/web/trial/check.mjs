@@ -19,8 +19,11 @@ const server = createServer((req, res) => {
 })
 server.listen(8787, "127.0.0.1")
 const mode = process.argv[2]
-const normal = mode === "view" || mode === "probe-default"
-const probe = ["probe-default", "probe-headless"].includes(mode) ? "clear" : mode.split("probe-")[1]
+const wayland = mode.startsWith("probe-wayland-")
+const normal = wayland || mode === "view" || mode === "probe-default"
+const probe = ["probe-default", "probe-headless"].includes(mode)
+    ? "clear"
+    : mode.split(wayland ? "probe-wayland-" : "probe-")[1]
 const args = normal
     ? []
     : [
@@ -35,16 +38,24 @@ const installed = process.argv[2] !== "view-vulkan"
 const chrome = spawn(
     installed ? "/chrome/chrome" : "/browser/chrome-headless-shell",
     [
-        ...(probe && mode !== "probe-headless"
-            ? ["--ozone-platform=x11", "--no-first-run", "--no-default-browser-check"]
-            : ["--headless"]),
+        ...(wayland
+            ? [
+                  "--ozone-platform=wayland",
+                  "--no-startup-window",
+                  "--no-first-run",
+                  "--no-default-browser-check",
+                  "--force-dark-mode",
+              ]
+            : probe && mode !== "probe-headless"
+              ? ["--ozone-platform=x11", "--no-first-run", "--no-default-browser-check"]
+              : ["--headless"]),
         "--no-sandbox",
         "--disable-dev-shm-usage",
         "--disable-background-networking",
         "--user-data-dir=/tmp/profile",
         "--remote-debugging-pipe",
         ...(installed ? args.filter((a) => !a.includes("unsafe") && !a.includes("ignore")) : args),
-        "about:blank",
+        ...(wayland ? [] : ["about:blank"]),
     ],
     { stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"] },
 )
@@ -93,20 +104,39 @@ try {
     if (probe) {
         const { gpu } = await send("SystemInfo.getInfo")
         console.log("graphics", gpu.auxAttributes.glRenderer, JSON.stringify(gpu.featureStatus))
-        if (!normal && !gpu.auxAttributes.glRenderer.includes(process.argv[3]))
+        if ((!normal || wayland) && !gpu.auxAttributes.glRenderer.includes(process.argv[3]))
             throw Error("Unexpected ANGLE device")
+        const features = gpu.featureStatus
+        if (
+            wayland &&
+            (!gpu.auxAttributes.glRenderer.includes("OpenGL") ||
+                features.webgpu_on_vk_via_gl_interop !== "enabled" ||
+                features.webgpu !== "enabled" ||
+                features.gpu_compositing !== "enabled")
+        )
+            throw Error("Expected hardware WebGPU with Vulkan/GL interop")
     }
-    const { targetId } = await send("Target.createTarget", { url: "about:blank" })
+    const { targetId } = await send("Target.createTarget", {
+        url: "about:blank",
+        hidden: probe === "adapter",
+        newWindow: wayland && probe !== "adapter",
+    })
     sessionId = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId
     await send("Runtime.enable")
     if (probe) {
         console.log("starting", probe, (await send("Browser.getVersion")).product)
-        await send("Page.bringToFront")
+        if (!wayland) await send("Page.bringToFront")
     }
     await size(1340, 820)
     await send("Page.navigate", { url: "http://127.0.0.1:8787/" + (probe ? "#" + probe : "") })
     for (let i = 0; i < 100; i++) {
         await wait(100)
+        if (wayland && !i) {
+            const { result } = await send("Runtime.evaluate", {
+                expression: "document.visibilityState",
+            })
+            console.log("visibility", result.value)
+        }
         const { result } = await send("Runtime.evaluate", {
             expression:
                 "document.querySelector('aside')?.hidden || document.querySelector('p')?.textContent",
@@ -115,6 +145,13 @@ try {
         if (i === 99 || (result.value && !result.value.startsWith("Preparing")))
             throw Error(result.value)
     }
+    if (probe !== "adapter") await capture()
+    else console.log("Adapter and device ready")
+} finally {
+    chrome.kill()
+    server.close()
+}
+async function capture() {
     const initial = await shot("studio")
     if (probe) {
         const { result } = await send("Runtime.evaluate", {
@@ -126,9 +163,6 @@ try {
     if (!probe || probe === "motion") await exercise(initial)
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
-} finally {
-    chrome.kill()
-    server.close()
 }
 async function exercise(initial) {
     const key = (key) => send("Input.dispatchKeyEvent", { type: "keyDown", key })

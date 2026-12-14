@@ -97,17 +97,48 @@ it without destroying the borrowed texture. Submission precedes the
 first yield and the next frame waits asynchronously for queue and
 Graphite completion. This review found no explicit reuse across resize.
 
-The desktop Chrome GPU process after reboot used Wayland. The
-original process's launch flags are unavailable. Before attributing
-the fault to drawing, establish whether adapter acquisition succeeded
-at all. The next comparison needs the desktop's Chrome GPU report,
-including Ozone backend, ANGLE renderer, WebGPU status and workarounds.
-Match those settings in a fresh profile before adding presentation
-through the desktop compositor. The virtual display trials disable
-Vulkan surface presentation and expose only one GPU. They leave
-desktop presentation, multi-GPU interaction and the original profile
-unresolved. Keep the public preview static until the target path has
-passed repeated checks with kernel monitoring.
+### Native Wayland with normal graphics selection
+
+Qualify the browser's existing graphics path first. The post-reboot
+Chrome 159.0.8154.58 report showed Wayland, GaneshGL and ANGLE OpenGL
+on the RTX 4090. Chrome's Vulkan compositor and Graphite were disabled.
+Dawn reported available Vulkan adapters and WebGPU interop was
+accelerated. The [Chromium interop check](https://github.com/chromium/chromium/blob/dddaafb376caed960222ec039fe068737c3bb2db/gpu/config/gpu_util.cc)
+distinguishes Vulkan WebGPU with GL compositing from a Vulkan compositor.
+This report cannot establish which adapter the original tab acquired.
+
+Run `probe-wayland-adapter` first using the command above. This mode
+shares the active Wayland socket with a disposable browser in the
+offline namespace. It checks ANGLE device identity, OpenGL, hardware
+compositing, WebGPU and Vulkan/GL interop before requesting a device
+in a hidden target. The test exposes the selected GPU only. It does
+not enable Vulkan, Graphite, unsafe WebGPU or blocklist overrides.
+The adapter and device succeeded after reboot. A hidden target did
+not deliver the first animation callback even with focus emulation.
+
+Drawing stages use a temporary Chrome window on the active desktop.
+Use `probe-wayland-clear` then the same suffixes as the virtual
+display sequence. Inspect the kernel after each stage. Keep the
+gallery static while investigating the original fault.
+
+On December 14 the installed browser passed all eight drawing stages
+on native Wayland with no new kernel Xid. Each process reported the
+RTX 4090 OpenGL renderer, accelerated WebGPU via Vulkan/GL interop,
+browser Vulkan and Graphite disabled, and preferred rgba8unorm.
+The Wayland Vulkan warning also occurred during successful runs.
+The seven static 1340 × 820 DevTools PNGs matched the corresponding
+forced Vulkan Xvfb captures byte for byte. The motion check passed
+pause, scene selection and narrow resize. Its initial image depends
+on capture time and was excluded from the byte comparison.
+
+This verifies a short run of the application Graphite path under the
+desktop's normal graphics selection. The namespace replaces Chrome's
+sandbox, restricts GPU access and uses an empty profile. DevTools
+captures do not verify scanout. The fault did not reproduce. Test
+sustained presentation, ordinary tab lifetime and repeated resize with
+kernel monitoring before qualifying the desktop path. Do not attribute
+the original fault to interop or change the user's graphics settings
+based on this evidence.
 
 ## Replay on Linux
 

@@ -431,6 +431,17 @@ provide distinct routes to WebGPU. Verify the exact Emscripten port,
 header revision and API used by the pin. A current port cannot be
 assumed interchangeable with the CanvasKit recipe.
 
+Run the acceptance workload in the installed browser with a fresh profile
+and normal graphics selection. Record the actual window system, browser
+compositor, WebGPU adapter, interop status and driver. On Linux include
+native Wayland with OpenGL compositing and Vulkan WebGPU where available.
+Check device creation, a plain canvas clear, presentation of the same
+frame through Graphite, resize and sustained motion. Verify displayed
+pixels and check device and kernel logs. Hidden pages, forced Vulkan,
+blocklist bypasses and software adapters cannot establish desktop
+acceptance. Report unavailable WebGPU without asking users to change
+browser settings.
+
 1. Establish a reference using [WebGPU](https://www.w3.org/TR/webgpu/)
    and [WGSL](https://www.w3.org/TR/WGSL/). Compare a native offscreen
    draw and a browser draw. Check asynchronous diagnostics, alignment,

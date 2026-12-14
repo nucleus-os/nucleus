@@ -15,9 +15,7 @@ function fail(reason) {
 async function start() {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" })
     if (!adapter || adapter.info.isFallbackAdapter)
-        throw Error(
-            "Hardware WebGPU is unavailable. Check WebGPU and hardware acceleration in chrome://gpu, then reload.",
-        )
+        throw Error("Hardware WebGPU is unavailable in this browser.")
     if (probe) {
         console.log(
             "adapter",
@@ -30,6 +28,11 @@ async function start() {
         if (adapter.info.vendor !== "nvidia") throw Error("Unexpected adapter")
     }
     const device = await adapter.requestDevice()
+    if (probe) console.log("device ready", probe)
+    if (probe === "adapter") {
+        status.hidden = true
+        return
+    }
     device.lost.then((info) => fail("GPU device lost. Reload to rebuild. " + info.message))
     device.onuncapturederror = (e) => fail(e.error.message)
     const context = canvas.getContext("webgpu")
