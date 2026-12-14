@@ -140,7 +140,10 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		// Native and portable closures differ when an adapter such as
 		// Tracy is available only on native targets.
 		roots := []string{fixture.module}
-		if fixture.id == "frame" {
+		switch fixture.id {
+		case "app":
+			roots = append(roots, "NucleusUI", "NucleusSynchronization")
+		case "frame":
 			roots = append(roots, "NucleusRendering", "NucleusTextMetrics")
 		}
 		closure := graph.Closure(roots, "")

@@ -69,9 +69,10 @@ async function run() {
     const api = instance.exports
     if (api.applicationTurn) {
         api._initialize()
-        for (let turn = 0; turn <= 2; ++turn) {
+        for (let turn = 0; turn <= 4; ++turn) {
             await new Promise(resolve => setTimeout(resolve, 0))
-            api.applicationTurn(turn)
+            try { api.applicationTurn(turn) }
+            catch (error) { throw Error(`turn ${turn}: ${error.message} ${error.stack}`) }
         }
     } else if (api._initialize) {
         api._initialize()

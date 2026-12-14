@@ -392,9 +392,15 @@ in place. Reject duplicate and cyclic edits before mutating either
 tree. Move a document through two window roots and check the old
 owners, responder chain, resize and detach.
 
-These checks cover native ownership. The [browser host trials](../platforms/web/web-platform-qualification.md#host-and-services)
-also require a real returning Swift instance, injected host events
-and progress on one executor. Drawing into a browser texture alone
+Complete an editor paste or cut and retire the adapter in the same
+actor turn. Require unchanged text and selection. Hold two consumers
+on one remote fetch, shut down the image pipeline and deliver the bytes.
+Both must observe shutdown. Keep both contexts of an in-memory app alive
+across detach and verify their services no longer accept work.
+
+The [browser host trials](../platforms/web/web-platform-qualification.md#host-and-services)
+exercise the returning Swift instance, injected events, denial and a late
+fetch across scene reuse on one thread. Drawing into a browser texture alone
 does not exercise the application or responder chain.
 
 ## Build comparison

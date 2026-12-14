@@ -599,6 +599,35 @@ struct ImageRequestPipelineTests {
         #expect(await failure(remote) == .unresolved)
     }
 
+    @Test func shutdownRetiresBothWaitersForALateImage() async {
+        let pipeline = ImageRequestPipeline(resourceHostHandle: 7, runtimeHost: .inMemory())
+        let (started, signal) = AsyncStream<CheckedContinuation<[UInt8], Never>>.makeStream()
+        pipeline.remoteImageLoader = RemoteImageLoader { _ in
+            // The transport can outlive cancellation of the requesting task.
+            await withCheckedContinuation { continuation in
+                if case .terminated = signal.yield(continuation) {
+                    continuation.resume(returning: [])
+                    Issue.record("expected a single shared fetch")
+                }
+            }
+        }
+        let source = ImageRequestSource.remote(RemoteImageRequest(url: "https://images.test/late"))
+        let first = Task.immediate { await pipeline.resolve(source) }
+        var events = started.makeAsyncIterator()
+        let reply = await events.next()!
+        signal.finish()
+        let second = Task.immediate { await pipeline.resolve(source) }
+        pipeline.shutdown()
+        reply.resume(returning: ImageFixtures.pngHeader(width: 10, height: 10))
+        for waiter in [first, second] {
+            guard case .failure(.shutdown) = await waiter.value else {
+                Issue.record("a retired image escaped shutdown")
+                continue
+            }
+        }
+        #expect(pipeline.cachedResolution(for: source) == nil)
+    }
+
     /// A remote image is fetched once through the loader: requests at two
     /// sizes, and a measurement, share the cached resolution.
     @Test func remoteSourcesFetchOnceAndShareTheResolution() async {

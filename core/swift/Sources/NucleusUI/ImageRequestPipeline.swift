@@ -95,9 +95,13 @@ public struct RemoteImageLoader: Sendable {
         fetchBody = fetch
     }
 
-    /// The body `request` answers with.
+    /// The body `request` answers with. A cancelled caller discards late bytes
+    /// even when the underlying transport cannot abort the transfer.
     public func fetch(_ request: RemoteImageRequest) async throws -> [UInt8] {
-        try await fetchBody(request)
+        try Task.checkCancellation()
+        let bytes = try await fetchBody(request)
+        try Task.checkCancellation()
+        return bytes
     }
 }
 
@@ -421,7 +425,8 @@ public final class ImageRequestPipeline {
         }
         if policy == .cacheOnly { return .failure(.unresolved) }
         if let pending = resolving[identity] {
-            return await pending.value
+            let result = await pending.value
+            return isShutdown ? .failure(.shutdown) : result
         }
         let loader = remoteImageLoader
         let work = Task.detached(priority: .userInitiated) {
@@ -430,7 +435,8 @@ public final class ImageRequestPipeline {
         resolving[identity] = work
         let result = await work.value
         resolving[identity] = nil
-        if case .success(let value) = result, !isShutdown {
+        guard !isShutdown else { return .failure(.shutdown) }
+        if case .success(let value) = result {
             insertResolved(value, for: identity)
         }
         return result
@@ -571,6 +577,7 @@ public final class ImageRequestPipeline {
     public func shutdown() {
         guard !isShutdown else { return }
         isShutdown = true
+        remoteImageLoader = nil
         cancelInFlight(with: .shutdown)
         for work in resolving.values { work.cancel() }
         resolving.removeAll()

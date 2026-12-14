@@ -222,6 +222,9 @@ package final class InMemoryAppHost: PlatformAppHost {
             } catch {
                 writeStderr("Scene disconnect failed: \(error)")
             }
+            // Each in-memory scene owns its services, even if a client retains the context.
+            entry.scene.uiContext.services.pasteboard.shutdown()
+            entry.scene.uiContext.imageRequests.shutdown()
         }
     }
 }

@@ -480,6 +480,33 @@ import Testing
     }
 
     @Test
+    func completedTransfersCannotEditAfterReplacementOrShutdown() async throws {
+        let first = ControlledPasteboardAdapter()
+        let pasteboard = Pasteboard(adapter: first)
+        let (field, window) = makeField("original")
+        #expect(window.makeFirstResponder(field))
+        field.setSelectedRange(0..<4)
+
+        // Resume the provider and retire it in the same actor turn, before
+        // the suspended command has an opportunity to consume the result.
+        let paste = Task.immediate { await field.paste(from: pasteboard) }
+        try #require(first.pendingReadCount == 1)
+        first.completeNextRead(with: .success("late"))
+        let second = ControlledPasteboardAdapter()
+        second.delaysWrites = true
+        pasteboard.replaceAdapter(second)
+        #expect(!(await paste.value))
+
+        let cut = Task.immediate { await field.cutSelection(to: pasteboard) }
+        try #require(second.pendingWriteCount == 1)
+        second.completeNextWrite(with: .success(()))
+        pasteboard.shutdown()
+        #expect(!(await cut.value))
+        #expect(field.stringValue == "original")
+        #expect(field.selectedRange == 0..<4)
+    }
+
+    @Test
     func latePasteIsDiscardedAfterTextMutation() async {
         let adapter = ControlledPasteboardAdapter()
         let pasteboard = Pasteboard(adapter: adapter)

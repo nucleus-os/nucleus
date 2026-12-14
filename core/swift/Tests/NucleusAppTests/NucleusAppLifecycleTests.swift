@@ -63,6 +63,27 @@ import Testing
         #expect(ReturningApp.latest == nil)
     }
 
+    @Test func retainedContextsLoseTheirServicesOnHostDetach() async throws {
+        let host = InMemoryAppHost()
+        try NucleusAppRuntime.start(TwoSceneApp.self, on: host)
+        let contexts = host.presentedScenes.map { $0.scene.uiContext }
+        try #require(contexts.count == 2)
+        for context in contexts {
+            try await context.services.pasteboard.writeString("attached")
+        }
+        host.detach()
+        for context in contexts {
+            await #expect(throws: PasteboardFailure.unavailable) {
+                try await context.services.pasteboard.readString()
+            }
+            let result = await context.imageRequests.resolve(.resource("missing"))
+            guard case .failure(.shutdown) = result else {
+                Issue.record("retained image pipeline still accepts work")
+                continue
+            }
+        }
+    }
+
     private enum Failure: Error { case rejected }
     private struct FailingApp: App {
         var body: some Scene {

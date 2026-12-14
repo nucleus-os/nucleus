@@ -331,20 +331,32 @@ stripping. Neither tag is a qualified Nucleus pin.
 ## Host and services
 
 Run `collider test wasm-app.linux-x86_64`. The [app comparison](../../../integration-tests/wasm-app/main.swift)
-keeps one Swift instance across three timer turns. Launch returns with
+keeps one Swift instance across five timer turns. Launch returns with
 a live scene. An unknown key carries composed text to the focused field.
 One frame consumes coalesced requests using injected time. A semantic
 action runs before detach interrupts composition. Verify the removal diff
-and rejection of a stale action. Chrome Headless Shell 159.0.8154.59
-and Linux produced the same output with Swift 6.4.3.
+and rejection of a stale action. A denied cut preserves the text. Suspend a
+remote image fetch on a checked continuation, cancel it on disconnect and
+reuse the same scene number. Resume the fetch with bytes while the new
+field receives input. Service one queued job per step without holding the
+queue lock. Require cancellation and unchanged focus in the replacement.
+Chrome Headless Shell 159.0.8154.59 and Linux produced the same output
+with Swift 6.4.3.
 
-Chromium rejected synchronous compilation of this 13,469,904-byte module
+Chromium rejected synchronous compilation of the initial 13,469,904-byte module
 on the main thread. Compile asynchronously and keep the virtual clock
 stepping until the result arrives. The app alone adds `clock_res_get`,
 `clock_time_get` and `poll_oneoff` to the 14 diagnostic runtime imports.
-Any blocking poll fails the comparison. This measures returning callbacks
-without a GPU. It leaves service cancellation, executor scheduling and
-the production runtime open.
+Any blocking poll fails the comparison. This exercises the explicit
+`TaskExecutor` scheduling used in the separate full Swift WebGPU trial
+without needing a GPU or selecting a production runtime.
+
+An ordinary main-actor paste suspended successfully in the reactor.
+Resuming its continuation from JS left the command unfinished at the next
+timer turn. An explicit task executor preference did not receive the
+main-actor job. Keep main-actor progress as a separate gate when installing
+the browser event loop in system Phase 6. Do not block the host to drain
+the queue.
 
 [JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
 [event loop](https://github.com/swiftwasm/JavaScriptKit/blob/main/Sources/JavaScriptEventLoop/JavaScriptEventLoop.swift)

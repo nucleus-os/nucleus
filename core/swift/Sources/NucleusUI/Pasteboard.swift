@@ -47,63 +47,43 @@ public final class Pasteboard {
         precondition(adapterGeneration != 0, "pasteboard adapter generation exhausted")
     }
 
+    /// Reads from the current adapter. Replacing it cancels outstanding reads.
     public func readString() async throws(PasteboardFailure) -> String? {
-        guard !isShutdown else {
-            throw PasteboardFailure.unavailable
-        }
-        do {
-            try Task.checkCancellation()
-            let value = try await adapter.readString()
-            try Task.checkCancellation()
-            return value
-        } catch is CancellationError {
-            throw report(.cancelled, operation: "read-string")
-        } catch let failure as PasteboardFailure {
-            throw report(failure, operation: "read-string")
-        } catch {
-            throw report(
-                .transport(String(describing: error)),
-                operation: "read-string")
-        }
+        try await perform("read-string") { try await $0.readString() }
     }
 
-    public func writeString(
-        _ string: String
-    ) async throws(PasteboardFailure) {
-        guard !isShutdown else {
-            throw PasteboardFailure.unavailable
-        }
-        do {
-            try Task.checkCancellation()
-            try await adapter.writeString(string)
-            try Task.checkCancellation()
-        } catch is CancellationError {
-            throw report(.cancelled, operation: "write-string")
-        } catch let failure as PasteboardFailure {
-            throw report(failure, operation: "write-string")
-        } catch {
-            throw report(
-                .transport(String(describing: error)),
-                operation: "write-string")
-        }
+    /// Writes through the current adapter. A stale completion cannot authorize a cut.
+    public func writeString(_ string: String) async throws(PasteboardFailure) {
+        try await perform("write-string") { try await $0.writeString(string) }
     }
 
+    /// Clears the current adapter and rejects completion after shutdown or replacement.
     public func clear() async throws(PasteboardFailure) {
-        guard !isShutdown else {
-            throw PasteboardFailure.unavailable
-        }
+        try await perform("clear") { try await $0.clear() }
+    }
+
+    private func perform<Value>(
+        _ operation: String,
+        _ body: @MainActor (any PasteboardAdapter) async throws -> Value
+    ) async throws(PasteboardFailure) -> Value {
+        guard !isShutdown else { throw .unavailable }
+        let generation = adapterGeneration
         do {
             try Task.checkCancellation()
-            try await adapter.clear()
+            let value = try await body(adapter)
             try Task.checkCancellation()
-        } catch is CancellationError {
-            throw report(.cancelled, operation: "clear")
-        } catch let failure as PasteboardFailure {
-            throw report(failure, operation: "clear")
+            guard generation == adapterGeneration else { throw CancellationError() }
+            return value
         } catch {
+            // The replacement owns its own diagnostics. Never attribute a
+            // completed operation from an earlier adapter to that generation.
+            guard generation == adapterGeneration else { throw .cancelled }
+            if Task.isCancelled || error is CancellationError {
+                throw report(.cancelled, operation: operation)
+            }
             throw report(
-                .transport(String(describing: error)),
-                operation: "clear")
+                error as? PasteboardFailure ?? .transport(String(describing: error)),
+                operation: operation)
         }
     }
 
