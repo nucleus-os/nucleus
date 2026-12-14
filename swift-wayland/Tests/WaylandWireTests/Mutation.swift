@@ -1,6 +1,7 @@
 import Testing
 import WaylandWire
 
+// Keep the mutation sequence reproducible across runs.
 private struct Stream {
     var seed: UInt64 = 0xd862_932d_1375_8ee7
 
