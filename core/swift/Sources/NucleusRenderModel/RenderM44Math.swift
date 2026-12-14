@@ -15,8 +15,8 @@ import Android
 import Darwin
 #elseif os(Windows)
 import CRT
-#elseif canImport(WASILibc)
-import WASILibc
+#elseif arch(wasm32)
+import WasmLibc
 #endif
 
 /// Result of mapping a 2D rect: bounding box of the projected corners.

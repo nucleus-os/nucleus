@@ -17,10 +17,16 @@ alone when the browser or loader changes. Keep the runtime adapter separate
 from application bindings. Exercise application launch and callback
 lifetime separately in Web Phase 3.
 
-`collider test 'wasm-*'` executed all nine comparisons with Swift 6.4.3
-and Chrome Headless Shell 159.0.8154.59. The eight Phase 1 consumers
-and the [frame consumer](../../../integration-tests/wasm-frame/main.swift)
-matched Linux output. The [frame comparison](#portable-frame-preparation)
+Portable Swift imports the math overlay as `WasmLibc`. The
+[diagnostic compiler invocation](../../../collider/internal/wasm/command.go)
+selects `WasmLibc=WASILibc`. Use `WasmLibc=EmscriptenLibc` for the
+Emscripten trial. This selects math declarations at compile time.
+Inspect the linked runtime imports separately.
+
+`collider test 'wasm-*'` executed all ten comparisons with Swift 6.4.3
+and Chrome Headless Shell 159.0.8154.59. The eight Phase 1 consumers,
+the [frame consumer](../../../integration-tests/wasm-frame/main.swift)
+and the [returning application](#returning-application) matched Linux output. The [frame comparison](#portable-frame-preparation)
 uses the same 14 runtime imports as Foundation. Capturing actor state in animation predicates
 had pulled in executor checks and additional clock and polling imports.
 Value captures and ordered completion collection removed those imports.
@@ -331,7 +337,7 @@ stripping. Neither tag is a qualified Nucleus pin.
    Retain qualified DOM bindings even if the GPU binding fails its
    independent trial. Recheck on either dependency or Web IDL changes.
 
-## Host and services
+## Returning application
 
 Run `collider test wasm-app.linux-x86_64`. The [app comparison](../../../integration-tests/wasm-app/main.swift)
 keeps one Swift instance across five timer turns. Launch returns with
@@ -360,6 +366,16 @@ timer turn. An explicit task executor preference did not receive the
 main-actor job. Keep main-actor progress as a separate gate when installing
 the browser event loop in system Phase 6. Do not block the host to drain
 the queue.
+
+When integrating the separate [Orbit Studio experiment](https://github.com/nucleus-os/nucleus/blob/407614b4ca4a2ffab944808ef50654f2ea16db4f/docs/platforms/web/browser-graphite-trial.md#orbit-studio),
+build NucleusSecureMemoryC from `frameworks/typography/Sources` and
+compile and link NucleusTextEditing after NucleusTextMetrics. Remove
+the trial rewrites for drag bytes, local file access, math imports and
+the layer append sentinel. Retest retained controls, keyboard input,
+reset and resize. The experiment still needs its observation and font
+adaptations. Keep this check separate from launch and job resumption.
+
+## Host and services
 
 [JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
 [event loop](https://github.com/swiftwasm/JavaScriptKit/blob/main/Sources/JavaScriptEventLoop/JavaScriptEventLoop.swift)

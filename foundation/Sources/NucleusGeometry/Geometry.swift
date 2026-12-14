@@ -6,8 +6,8 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
-#elseif canImport(WASILibc)
-import WASILibc
+#elseif arch(wasm32)
+import WasmLibc
 #elseif os(Windows)
 import CRT
 #endif

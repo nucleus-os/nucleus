@@ -106,6 +106,9 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				// transient paths in the linked command's data section.
 				flags := []string{"-target", Target, "-swift-version", "6", "-O", "-static-stdlib",
 					"-Xfrontend", "-disable-incremental-llvm-codegen",
+					// Portable math imports the target's libc overlay. This diagnostic
+					// SDK supplies it independently of the browser host.
+					"-module-alias", "WasmLibc=WASILibc",
 					"-sdk", filepath.Join(root, "WASI.sdk"),
 					"-resource-dir", filepath.Join(root, "swift.xctoolchain/usr/lib/swift_static")}
 				if packageName != "" {

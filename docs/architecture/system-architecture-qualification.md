@@ -360,13 +360,25 @@ Recheck these costs at the UI split.
 
 ## Application lifetime and native layout
 
-Run `NucleusAppTests`, `NucleusUmbrellaTests`, `NucleusUITests` and
+Run `NucleusAppTests`, `NucleusUmbrellaTests`, `NucleusTextEditingTests`, `NucleusUITests` and
 `NucleusUIEmbedderTests` on both native roles and `NucleusMacHostTests`
 on macOS. Preserve the existing [public authoring client](../../integration-tests/sdk-consumer/Sources/PortableAuthoringClient/PortableAuthoringClient.swift).
 Inspect `collider graph NucleusApp --platform linux`. At the start of
 Phase 5 its 16 modules included UI, layers, diagnostics, secure storage
 and Tracy. The umbrella selected the default host. Application launch
 had no owner for the app after the host returned.
+
+The [staged SDK](../../integration-tests/sdk-consumer/Package.swift)
+compiles the same authoring source on Linux and macOS. Linux
+`PublicSourceContractTests` executes the editing and transfer examples.
+Both targets preserved the Phase 1 `@main`, `App`, `WindowGroup` and view
+overrides. The title still uses the Phase 4 text run. `TextEditorModel`,
+`TextSelection`, `TextMovement` and `SecureBytes` moved to NucleusTextEditing,
+re-exported by NucleusUI. Unqualified source through `import Nucleus`
+continues to work. Update explicit module qualifications and rebuild clients
+for the new type identities. The progress drawing and scroll detach
+overrides implement existing view hooks. Layout membership accessors and
+pasteboard operations retain their signatures.
 
 The drag provider result, `DragPayload.data` and the `data:` argument of
 `DragPayload.init(contentType:data:)` changed from Foundation `Data` to
@@ -408,10 +420,37 @@ on one remote fetch, shut down the image pipeline and deliver the bytes.
 Both must observe shutdown. Keep both contexts of an in-memory app alive
 across detach and verify their services no longer accept work.
 
-The [browser host trials](../platforms/web/web-platform-qualification.md#host-and-services)
+The [browser host trials](../platforms/web/web-platform-qualification.md#returning-application)
 exercise the returning Swift instance, injected events, denial and a late
 fetch across scene reuse on one thread. Drawing into a browser texture alone
 does not exercise the application or responder chain.
+
+Check [scroll samples](../../core/swift/Tests/NucleusUITests/ScrollViewTests.swift)
+after attachment reuse, resize, snapshot replacement and changes to
+materialized rows. Require monotonic progress. Check the prepared range
+before observers see a long scroll. Compare bar, slider and toggle
+recordings with complete redraws after changing size, color and placement.
+
+### Editor boundary
+
+The Linux application closure grew from 16 to 17 modules. Editing alone
+needs four including geometry. Its 55 tests run without the UI support
+fixture. The view suite retained the three secure field tests. The shell
+authenticator imports the credential owner directly. An editing change
+reaches the UI and Wasm app while preserving text metrics, typography,
+Android and the frame control. Moving the erase primitive changed its
+source key once. A subsequent UI edit leaves the editor available for reuse.
+
+In local Linux release runs with the browser and desktop active, the UI
+task executed in 35.69 seconds before the move. The new editing task took
+1.06 seconds and UI took 36.51 seconds on the same dependency path.
+Their stored outputs totaled 27,044,030 bytes against 26,963,608 before.
+Store time was 0.07 seconds in each run. These are incremental task
+observations. The [isolated cold comparison](#build-comparison) and
+typing latency under sustained input remain unmeasured for this cut.
+Selection and edit commands cross the module boundary. Grapheme traversal,
+offset conversion and undo still execute inside the editor. Frame sampling
+and control recording gained no module calls per element.
 
 ## Build comparison
 
