@@ -29,6 +29,14 @@ Use immutable Sendable values, typed capabilities and owned synchronization
 transfers between them. More CPU concurrency cannot justify extra GPU
 submissions or latency.
 
+The native stages below have independent scheduling and display evidence.
+In the [Web host](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host)
+the same responsibilities can share a single executor. Bound the work
+per callback and return control without waiting for another turn. Test
+coalescing, stale targets and suspension with no worker or presentation
+feedback. Measure browser submission, completion and missed opportunities
+separately from native display latency.
+
 ## Current constraint
 
 `RetainedTreeStore`, `DRMOutputBackend`, `RenderCore`, presentation backends, frame
@@ -458,7 +466,7 @@ an application's motion smooth while it renders.
   animations. Retire display and GPU uses locally. Preserve every required
   callback with its own reservation. Never manufacture a Wayland frame
   callback for a scene tick without an eligible client update.
-- **Every host.** The compositor, the macOS and Linux application hosts, and
+- **Native hosts.** The compositor, the macOS and Linux application hosts, and
   Android present this way.
 
 Gate: with the main actor blocked for 500 ms by a synthetic task, a running
@@ -628,7 +636,7 @@ improves the CPU-bound scenes without regressing simple or GPU-bound scenes.
 
 ## Phase 9 — Consolidate the public rendering API and durable contract
 
-Verify all hosts use the asynchronous render boundary under load, including
+Verify the native hosts use the asynchronous render boundary under load, including
 the qualified Android scene. Recheck handoff costs after parallel recording
 and multi-output preparation. Keep first-party cross-module declarations `package` unless an
 external supported product consumes them. Keep C++ and Vulkan types behind the

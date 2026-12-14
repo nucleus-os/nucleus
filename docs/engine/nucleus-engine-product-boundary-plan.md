@@ -19,6 +19,13 @@ products use documented SDK interfaces. A capability they need belongs
 here only when it serves general applications and has an independent
 public consumer. Keep product-specific acceptance tests with the product.
 
+The [Web application target](../platforms/web/nucleus-web-platform-plan.md)
+and any reusable native WebGPU support belong to the platform. Use
+independent shaders, fonts and scenes in the public trials. Include
+redistributed Wasm runtimes, generated JS glue, ports, codecs and assets
+in the dependency and license inventory. No engine export work gates
+a portable application.
+
 ## Phase 1 — Relicense the open tree
 
 Before changing the license of either repository, review the provenance of

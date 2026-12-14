@@ -27,6 +27,18 @@ within one machine. Protected main publishes reusable products to GHCR.
 Contributor jobs can exchange their own outputs within one workflow run.
 Publication consumes the exact products that passed verification.
 
+## Web cross-compilation
+
+Add the [first Wasm product](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
+with system Phase 3 using the current Go planner. Keep execution role,
+target ABI, product assembly and runner requirements separate. Declare
+the standalone and browser closures independently. Derive editor imports,
+public checks and packaging from the same evaluated declarations. A host
+generator executes on the builder even when its output targets Wasm.
+Validate its target layout with a 32-bit fixture. Check generated imports,
+static link inputs, assets and runtime requirements before execution.
+Preserve native task identities for an unrelated Web SDK update.
+
 ## Phase 1 — Run the real launcher and executor
 
 Complete. Each checkout runs its own Go implementation. Run 48249873018

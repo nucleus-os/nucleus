@@ -8,11 +8,23 @@ for engine core Phase 6 after its frame-loop work.
 
 ## Invariant
 
-Any application can create a device, supply its own shader library and
-present its results through the public SDK. The general GPU layer owns
+On a supported GPU target an application can create a device, supply
+its own shader library and present its results through the public SDK.
+The general GPU layer owns
 devices, queues, synchronization, memory accounting, profiling, external
 images and shader tooling. Keep application passes, shader schemas and
 content outside the platform.
+
+### WebGPU capability review
+
+The [Web drawing trials](../platforms/web/web-platform-qualification.md#rendering-decision)
+exercise a backend independent of the public programming model. Evaluate
+a native provider without DOM or Wasm and browser WebGPU without native
+bindings. Use the same binding-layout and failure fixtures. Admit only
+capabilities with a demonstrated consumer. Keep explicit queues, external
+memory, synchronization and native shader tooling available on native
+devices. A future public WebGPU implementation needs its own standalone
+consumer, feature negotiation, loss, retirement and support matrix.
 
 ## Phase 1 — Establish the general GPU surface
 
@@ -29,6 +41,13 @@ and interface checks in the product boundary plan. Repeat against the
 published SDK in frameworks Phase 7.
 
 ## Renderer shader build
+
+Keep the native compiler path independent of browser pipeline creation.
+For a shared shader, validate WGSL output, resource layouts, precision
+and pixel or compute results against native references before admitting
+a translation route. Require a useful diagnostic for unsupported features.
+Do not assume that native binaries or a Slang source can be consumed by a
+browser. Track generated modules and reflection as separate inputs.
 
 With the first Vulkan draw fixture, supply only its required
 host build tools and device bindings. Use the existing renderer device

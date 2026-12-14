@@ -47,9 +47,10 @@ artifact, and they are not used.
   `VK_KHR_external_semaphore_win32`. Device creation fails without them.
 - **C++ runtime.** Windows links the MSVC STL and the Universal CRT, because
   Swift's Windows C++ interoperability is built against the MSVC STL. This is
-  the rule every platform follows: each builds with its stock toolchain's C++
-  standard library, as the
-  [runtime architecture](../../architecture/nucleus-runtime-architecture.md) states.
+  the native toolchain rule in the
+  [runtime architecture](../../architecture/nucleus-runtime-architecture.md).
+  [Wasm interoperability](../web/web-platform-qualification.md#rendering-decision)
+  needs a separate ABI check before linking C++.
 - **Toolchain.** The Windows role builds with the swift.org Windows toolchain
   of the pinned Swift version, its `clang-cl` and `lld-link`, and the MSVC
   toolset and Windows SDK the runner image's Visual Studio Build Tools

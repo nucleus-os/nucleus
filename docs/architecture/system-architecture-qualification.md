@@ -5,6 +5,30 @@ at `6ed5556ae39c0fcd220cae44ad7894c306a4affb`. Measure declared reach,
 the inputs each task consumes and the libraries a running process loads
 separately. A dependency path alone cannot establish runtime behavior.
 
+## Wasm portability
+
+Begin with the [Web build controls](../platforms/web/web-platform-qualification.md#build-and-reuse).
+For every portable cut record the same fixture's source digest, native
+and Wasm target graphs, artifact imports, runtime, results and the keys
+that changed. Compare observable behavior with the native reference.
+Account for different pointer widths and clock domains. Distinguish a
+module that compiles, a linked executable, a passing standalone trial,
+a working browser host and a qualified GPU. Report missing evidence.
+
+| System phase | Evidence required before closing |
+| --- | --- |
+| 3 | Execute NucleusInput first and end with a headless Foundation consumer on standalone Wasm. Exercise 32-bit bounds, clocks, cancellation, nested access and disposal without DOM, JS, GPU or native threads. |
+| 4 | Compare frame plans and retirement under loss, delayed release and non-preserved contents. Inspect dependencies for any drawing backend or native window. |
+| 5 | Run scene, responder, editing and semantic state with a returning host and injected events. Verify progress on one executor and teardown before delayed service completion. |
+| 6 | Run a browser recording target with GPU disabled. Replace the root with callbacks outstanding. Re-run standalone Wasm without browser bindings. Preserve Android and native host gates. |
+| 7–8 | Edit desktop policy and services separately. Retain the portable build and browser checks unchanged unless a shared contract actually changes. |
+| 9 | Verify restricted device and asynchronous loss cases alongside a native specialist operation. Keep the renderer independent of the GPU facade. |
+| 10–11 | Check public source consumption, availability and declared imports by target. Repeat the execution witnesses with release settings. Retain separate native ABI and Web asset evidence. |
+
+The [Web qualification](../platforms/web/web-platform-qualification.md)
+owns browser, rendering and delivery trials. A pending drawing choice
+does not defer a portable contract check.
+
 ## Reproduce the graph
 
 Use the [catalog report](../../collider/internal/catalog/architecture_test.go)

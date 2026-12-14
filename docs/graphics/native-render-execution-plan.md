@@ -51,6 +51,14 @@ compositor, shell and applications have independent devices or device
 owners, resource budgets and authorization. Never route a client through
 the compositor's private drawing API.
 
+The [Web rendering decision](../platforms/web/web-platform-qualification.md#rendering-decision)
+tests whether Graphite can execute the same paint workload with a
+different runtime, target and completion model. Keep the graph and paint
+descriptions independent of recorder, queue and surface bindings. Test
+a target with no exportable handles and a completion delivered on a
+later host turn. Retain the desktop measurements, worker strategy and
+specialized fast paths on their qualified devices.
+
 ## Phase 1 — Attribute the existing frame
 
 Land with render Phase 1. Follow a revision from

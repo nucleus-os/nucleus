@@ -15,6 +15,12 @@ frame, nothing aligns geometry that is moving, and input stays in exact
 logical coordinates, as on macOS, where hit testing ignores backing
 alignment.
 
+For the [Web canvas](../../platforms/web/nucleus-web-platform-plan.md#phase-4--select-and-qualify-webgpu-drawing)
+the observable boundary is the backing texture. Exercise fractional
+CSS extents, zoom, display scale changes and pointer round trips. Browser
+compositing controls the physical display. Keep desktop output alignment
+and scanout tests on native targets.
+
 ## State today
 
 Phases 1 through 4 aligned resting layers, propagated fractional scale to

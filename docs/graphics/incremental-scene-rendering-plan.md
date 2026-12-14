@@ -21,6 +21,13 @@ and caches. Keep shell roles, authorization and display policy outside the
 compiler. [Display composition](../desktop/compositor/display-composition-plan.md)
 selects which results can reach the display without drawing.
 
+In [portable preparation](../platforms/web/nucleus-web-platform-plan.md#phase-2--prove-portable-frame-preparation)
+exercise an output with fresh destination storage at every opportunity.
+Keep logical damage separate from destination reconstruction. Compare
+full repaint and retained intermediate costs. Drop an opportunity, resize
+and lose a device between revisions. Check that no plan samples discarded
+contents or advances the output ledger on failed submission.
+
 ## Phase 1 — Compile immutable revisions incrementally
 
 Keep four distinct responsibilities within the existing owners.

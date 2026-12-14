@@ -24,6 +24,22 @@ on the command line.
   consumes sources plus native artifact bundles. Verify every downloaded
   asset by digest before making its version available.
 
+### Web distribution
+
+The [Web SDK gate](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
+adds target-conditioned Swift sources to the same product and pins the
+loader, runtime and resources compatible with that release. Keep application
+linking and site assembly separate from SDK publication. Verify an external
+SwiftPM manifest with the selected Swift SDK, a checkout-free static link
+and a served app with a matched loader. A manifest runs on the build machine.
+Prove destination selection when one Linux builder builds both Linux
+and Wasm. Host `#if os()` alone cannot select that cross-build. Verify
+that a standalone consumer links no JS runtime and a browser build
+ships one copy of the [selected bridge](../platforms/web/web-platform-qualification.md#browser-bindings).
+Test documentation and availability on the published version.
+Preserve native consumers without Web tooling. Linux and DocC
+qualification proceed on their existing gates.
+
 ## Decisions
 
 - **A generated repository, not the monorepo.** SwiftPM depends on source only
@@ -41,6 +57,8 @@ on the command line.
   `NucleusDesktop` and the Linux products join in Phase 7.
   `NucleusNitroUI` and `NitroModules` join on both platforms through
   the [NitroUI SDK plan](../frameworks/nitro-ui/nitro-ui-sdk-plan.md).
+  Add `Nucleus` for browser applications at [Web distribution](#web-distribution).
+  Review additional products independently for that target.
 - **Binary targets only in the generated manifest.** SwiftPM refuses to load a
   manifest whose local binary target is missing. Nucleus's own build has no
   manifest and links the native libraries Collider supplies; only the

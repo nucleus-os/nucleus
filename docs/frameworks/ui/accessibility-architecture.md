@@ -61,6 +61,14 @@ A future Windows host implements UI Automation. Each bridge is a separate
 platform target with conformance fixtures; none changes the NucleusUI tree
 contract to expose native object types.
 
+The [browser host](../../platforms/web/nucleus-web-platform-plan.md#phase-5--run-a-complete-application)
+projects the same snapshots to semantic DOM nodes. Route actions through
+the owning UI context. Reconcile the editing element with the focused
+semantic node so one control has one accessible identity. Verify focus,
+selection, range conversion, action feedback and removal against the
+browser tree and assistive technology. Keep secure text out of the DOM
+projection and diagnostics.
+
 ## Product accessibility
 
 The native shell and applications complete semantic labels, focus order,

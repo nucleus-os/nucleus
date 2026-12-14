@@ -9,6 +9,12 @@ and lane assignment. Keep the phase numbers used by downstream gates.
 Bind physical observations to the exact verified products. Keep hardware
 qualification independent of hosted execution and release credentials.
 
+For [Web qualification](../platforms/web/web-platform-qualification.md#application-and-delivery)
+bind the application, loader, assets and shaders together. Record the
+browser engine, adapter and driver, display scale, input method, assistive
+technology and origin policy. Distinguish a software adapter and a
+headless run from a displayed hardware frame. Keep unavailable cases open.
+
 ## Phase 1 — Probe runner capabilities
 
 Complete. Hosted probe 47915667190 established that the standard macOS

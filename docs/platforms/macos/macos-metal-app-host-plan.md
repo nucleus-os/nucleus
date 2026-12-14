@@ -34,7 +34,8 @@ SDK.
   layer to a `CALayer` would duplicate that compositor. `CALayer` children
   appear only for externally produced content such as video `IOSurface`s.
 - **Skia shaping with the CoreText font host.** SkParagraph, HarfBuzz, and ICU
-  shape text on every platform, so layout is identical. CoreText supplies font
+  shape text on this native path. Compare layout using matched fonts and
+  shaping inputs. CoreText supplies font
   discovery, fallback, the system font, and glyph rasterization. Text golden
   images are per platform; geometry golden images are shared.
 - **Hard requirements.** The Metal device must support `MTLGPUFamily.apple7`
@@ -163,7 +164,9 @@ and [GPU driver capability adoption](../../graphics/gpu-driver-capability-adopti
 plans change. Neither has started a phase; both are re-audited against the
 split before they continue.
 
-`NucleusRenderer` is the neutral core and builds on every platform. It keeps:
+This phase's native renderer groups the following operations. The later
+[system split](../../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation)
+isolates portable planning from Graphite and device integration.
 
 - the presentation walk, `PresentationScene`, `FramePlan`, damage, footprint,
   and frame demand;
@@ -228,7 +231,7 @@ lives on as the cross-platform `ui-basics` sample in `nucleus-os/samples`.
 through `RenderCore<MetalRenderGPU>`. The `Nucleus` umbrella defines
 `App.main()` and passes the AppKit host as the default on macOS; an installed
 host wins. Wayland does not yet produce `magnify` or `rotate`, because the
-window client receives no pointer-gesture events. Frame pacing on every host
+window client receives no pointer-gesture events. Native frame pacing
 follows the presentation clocks of the
 [runtime architecture](../../architecture/nucleus-runtime-architecture.md). Gate evidence: the
 twelve macOS-lane bundles pass under plain SwiftPM, including 19

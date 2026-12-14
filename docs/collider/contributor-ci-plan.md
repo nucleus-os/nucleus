@@ -31,6 +31,14 @@ Each job fetches protected main's attested products and compiles only what the
 pull request changed. A lane that needs physical hardware, or more than a
 standard runner provides, runs only after merge.
 
+Include the [Web checks](../platforms/web/web-platform-qualification.md#build-and-reuse)
+as each gate lands. Start with standalone Wasm on the Linux builder.
+Keep loader tests and headless browser execution isolated on disposable
+runners. Use pinned local resources and a test origin with no credentials
+or external network dependency. Treat Wasm, JS and generated bindings
+as contributor code. Validate real GPU and assistive-technology behavior
+separately on reviewed artifacts. Retain full verification on both events.
+
 ## Threat Model
 
 The adversary is anyone who can open a pull request. Build code is native

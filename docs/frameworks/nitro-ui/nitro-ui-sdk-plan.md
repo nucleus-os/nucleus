@@ -160,6 +160,12 @@ check passes on macOS and Linux x86_64 after the next publication.
 
 ## Phase 5 — WebGPU
 
+This phase serves JavaScript applications embedded in native Nucleus.
+The [Swift Web target](../../platforms/web/nucleus-web-platform-plan.md)
+uses the browser's own JS environment. Keep Hermes, JSI and this SDK
+outside its dependency graph. Compare native Dawn device ownership and
+loss behavior before sharing any provider. Neither track gates the other.
+
 Applications run GPU compute and custom rendering through WebGPU, so TypeGPU
 and three.js's `WebGPURenderer` run on Nucleus.
 

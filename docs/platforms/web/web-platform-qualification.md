@@ -1,0 +1,189 @@
+# Web platform qualification
+
+Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
+the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
+observations separate from acceptance. At the physical input cut, only
+the SDK archive and source paths below were inspected. No Nucleus Wasm
+binary, browser frame or native WebGPU workload has passed.
+
+## Swift and Collider
+
+The [Swift 6.4.3 SDK instructions](https://www.swift.org/documentation/articles/wasm-getting-started.html)
+identify `swift-6.4.3-RELEASE_wasm`. Streaming the [published archive](https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz)
+through SHA-256 matched `5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12`.
+The full SDK includes `wasm32-unknown-wasip1`, Swift, Foundation,
+Synchronization and a static concurrency runtime. The compiler reports
+32-bit pointers. Module presence does not establish API completeness,
+threading, executor progress, C++ compatibility or browser startup.
+Use the matching full language toolchain for parity. Evaluate Embedded
+Swift only for a component that can use its language subset.
+
+[Collider platforms](../../../collider/internal/framework/module.go)
+currently name operating systems and assume shared libraries. The
+[toolchain pins](../../../swift-sdk/toolchain-inputs.json) do not supply
+a Wasm SDK. The first integration must build, link, inspect and run the
+real portable closure through Collider. Capture compiler and SDK IDs,
+target info, linker, optimization, imported modules and functions,
+exports, memory limits and features. Record which WASI functions the
+standalone engine and browser loader implement. Fail an unresolved
+import at instantiation with a useful diagnostic. A JS adapter cannot
+depend on general host filesystem or socket access.
+
+| Witness | Required trial |
+| --- | --- |
+| [PhysicalKey](../../../foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
+| [Geometry](../../../foundation/Sources/NucleusTypes/Geometry.swift) | Resolve the actual math needed for rotation outside the Darwin, Glibc and Android imports. Check finite values, signed offsets, large extents, overflow and tolerances. |
+| [Lock](../../../foundation/Sources/NucleusSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
+| [Diagnostics](../../../foundation/Sources/NucleusDiagnostics/NucleusLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
+| [Application launch](../../../core/swift/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |
+
+## Build and reuse
+
+Use a clean store, then a warm repeat. Compare actual keys, interfaces,
+linked payloads, imports, executed actions and pass records. Exercise an
+unavailable SDK, a wrong checksum and disallowed native imports. Check
+offline replay and clean checkout reproducibility. Never treat a missing
+runner, skipped execution or software-only adapter as hardware evidence.
+
+| Single change | Required effect | Reusable controls |
+| --- | --- | --- |
+| Wasm SDK or target feature | Rebuild affected target modules and relink | Host tools and native products |
+| Browser loader or DOM adapter body | Repackage or rebuild the adapter and rerun host tests | Independent Wasm consumer, native WebGPU and shared Swift compiles |
+| WGSL binding layout | Regenerate dependent shaders, validate bindings and rerun draws | Unrelated UI and native shaders with different sources |
+| Browser engine version | Rerun its environment-dependent tests | Identical application bytes and compiler results |
+| Linux evdev translation | Revalidate Linux input | Portable Wasm, browser mapping, Mac host and UI compilation |
+
+Report uncompressed and transferred sizes of code, runtime, fonts, assets
+and loader separately. Record cold and warm initialization, input response,
+frame interval distribution, missed opportunities, JS crossings and bytes
+copied, peak linear memory, GPU allocations, queue depth and retained
+handles after repeated detach. Fix the device, adapter, browser build,
+origin policy, viewport, scale, power mode and workload. Establish a
+baseline before optimizing and investigate regressions at equal quality.
+
+## Browser bindings
+
+The [JavaScriptKit 0.64.0 manifest](https://github.com/swiftwasm/JavaScriptKit/blob/0.64.0/Package.swift)
+provides JS interop and event-loop products. Its macro dependency
+introduces host SwiftSyntax work. Account for that work separately from
+the target runtime. The [BridgeJS documentation](https://github.com/swiftwasm/JavaScriptKit/blob/0.64.0/README.md)
+marks the plugin experimental. Track generated Swift, JS, tool inputs
+and runtime compatibility in Collider if selected.
+
+[WebAPIKit 0.2.0](https://github.com/swiftwasm/WebAPIKit/blob/0.2.0/Package.swift)
+declares JavaScriptKit from 0.29.0 up to the next major and uses Swift 5
+language mode. Its [DOM bindings](https://github.com/swiftwasm/WebAPIKit/blob/0.2.0/Sources/DOM/Generated.swift)
+include frame requests, listeners, keyboard and composition events and
+selection. Its [WebGPU bindings](https://github.com/swiftwasm/WebAPIKit/blob/0.2.0/Sources/WebGPU/Generated.swift)
+include adapter requests, async pipeline creation and current textures.
+The WebGPU target also pulls in DOM, WebAudio, WebAnimations and WebGL1.
+This establishes build dependencies. Measure the linked cost after dead
+stripping. Neither tag is a qualified Nucleus pin.
+
+1. Resolve both releases with the pinned Swift compiler. Check the actual
+   dependency graph, SwiftSyntax and macro host build, strict concurrency
+   boundary and runtime bundle under offline replay. Keep the application's
+   Swift language mode unchanged.
+2. Compare JavaScriptKit alone with the typed DOM consumer. Exercise
+   listener removal using the original JS function identity, cancelled
+   frame requests, exception conversion, null results and absent methods.
+   Check availability before generated calls that force unwrap a JS
+   function. Require repeated mount and detach to return retained objects
+   and callbacks to baseline.
+3. Compare incremental compilation, linked bytes and crossings for
+   frame-sized batches. Select the smallest verified binding surface.
+   Retain qualified DOM bindings even if the GPU binding fails its
+   independent trial. Recheck on either dependency or Web IDL changes.
+
+## Host and services
+
+[JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
+[event loop](https://github.com/swiftwasm/JavaScriptKit/blob/main/Sources/JavaScriptEventLoop/JavaScriptEventLoop.swift)
+are the initial trial. Run a Swift main-actor continuation after startup, a
+timer competing with repeated promises, synchronous callback reentry
+and a cancelled operation whose JS promise completes later. Compare a
+small direct import at the hot boundary when bridge costs warrant it.
+Record startup model, retained objects, generated code and data movement.
+Use [animation callbacks](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame)
+with delayed and missing turns. Test without cross-origin isolation,
+workers, shared memory or GPU. Validate [shared memory deployment](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer)
+only for an optional measured configuration.
+
+Replay hidden, resumed, detached and restored pages. Include a stale
+callback after reuse of a root ID, memory growth during transfer, pending
+permissions on detach and cancellation before provider registration.
+Check that late results release storage without mutating the new root.
+Bound the work per turn and verify an unrelated input still progresses.
+
+## Rendering decision
+
+At [Skia 8545bf8a](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/)
+the [CanvasKit build](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/modules/canvaskit/compile.sh)
+selects Graphite and Dawn for WebGPU and disables Ganesh.
+[Its link settings](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/modules/canvaskit/BUILD.gn)
+use Emscripten `USE_WEBGPU` and Asyncify.
+[The Dawn pipeline](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/dawn/DawnGraphicsPipeline.cpp)
+lowers SkSL to WGSL. [Queue submission](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/dawn/DawnQueueManager.cpp)
+has a distinct Emscripten completion path. Audit every reachable wait,
+including [busy waits](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/dawn/DawnAsyncWait.cpp),
+pipeline creation, readback, loss and destruction.
+
+The [Nucleus prebuilt](../../../collider/internal/skia/prebuilt.go)
+disables Dawn. Its [current bridge](../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Graphite.cpp)
+uses native targets and synchronization. [Native Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/README.md)
+and [Emdawnwebgpu](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/emdawnwebgpu/pkg/README.md)
+provide distinct routes to WebGPU. Verify the exact Emscripten port,
+header revision and API used by the pin. A current port cannot be
+assumed interchangeable with the CanvasKit recipe.
+
+1. Establish a reference using [WebGPU](https://www.w3.org/TR/webgpu/)
+   and [WGSL](https://www.w3.org/TR/WGSL/). Compare a native offscreen
+   draw and a browser draw. Check asynchronous diagnostics, alignment,
+   limits, premultiplied alpha, format and readback. Exercise invalid
+   shaders, absent features, refused device, uncaptured error and loss.
+2. Build the pinned WebGPU Graphite path in isolation. Render shaped
+   text, clipping, image upload, mask, blend, a destination-dependent
+   effect and a changing scale. Confirm the GPU path actually ran.
+   Inspect shader output, font data, completion and resource release.
+3. Drive the same workload from Swift. First test whether a common
+   toolchain and runtime can link the required interfaces. Inspect
+   libc, C++ runtime, exceptions, allocator ownership, startup,
+   memory, tables, imports and callbacks. WASI and Emscripten both emit
+   Wasm. That fact gives no common object ABI. If incompatible, test
+   separately instantiated modules exchanging bounded batches through
+   explicit JS imports. Pass owned byte ranges and opaque IDs, never
+   pointers between memories. Measure copies, crossings, download cost
+   and whether a single device and queue authority can be maintained.
+4. For any missing operation test the equivalent Nucleus execution path
+   using browser WebGPU directly. Compare against identical reference
+   images, text metrics, command counts, startup and steady-state costs.
+   Reject routes requiring synchronous main-thread waits, duplicate UI
+   semantics, per-primitive JS round trips or inaccessible completions.
+   If no candidate passes, record the failed operation and keep the
+   renderer gate open. Native and portable work retain their own gates.
+
+For each candidate replace the canvas during loading and between frames,
+change scale and color configuration, drop a frame, simulate device loss
+and detach with submitted work. A [current texture](https://developer.mozilla.org/en-US/docs/Web/API/GPUCanvasContext/getCurrentTexture)
+is scoped to its presentation opportunity. Demonstrate redraw with no
+preservation, stale completion rejection and bounded resources. Separate
+pixel correctness, queue progress and observed display behavior.
+
+## Application and delivery
+
+Use an identical source digest with only `import Nucleus`. Compare logical
+layout, focus, key and text traces, undo, scroll, pointer cancellation,
+selection, accessibility action results and final pixels. Cover combining
+characters, surrogate pairs, RTL, IME cancellation, mobile keyboard
+resizing, clipboard denial and user activation expiry. Verify tab order,
+focus return, live updates and secure field redaction through the browser
+accessibility tree and a real screen reader. Check text zoom, reduced
+motion, contrast and keyboard-only operation.
+
+Record named browser and OS versions across Chromium, WebKit and Gecko.
+Record unsupported configurations explicitly. Establish a supported
+matrix from measured results. Separate automated headless, real-device
+GPU and human assistive-technology checks. Test the published artifact
+on a clean origin with no checkout or private dependency, including
+missing or cached assets, restrictive policy, startup cancellation and
+unavailable WebGPU. Publish only the combinations that passed.

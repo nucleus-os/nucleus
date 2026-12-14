@@ -14,6 +14,13 @@ need raster storage. Swift and NitroUI use the same NucleusUI implementation.
 Keep [imperative updates](../frameworks/ui/ui-authoring-model.md), whole-view
 custom drawing and the [graphics contract](../frameworks/ui/nucleus-ui-graphics-contract.md).
 
+Use the [Web workload](../platforms/web/web-platform-qualification.md#rendering-decision)
+to check clipping, masks, blending and destination reads at the boundary
+of an application-owned target. A browser material may sample only content
+available to that application. Make an unavailable backdrop explicit.
+Preserve richer desktop composition and verify that material selection
+does not change layout, hit testing or semantic identity.
+
 ## Phase 1 — Retain independently changing visuals
 
 Give built-in controls stable local identities for fills, borders, rounded

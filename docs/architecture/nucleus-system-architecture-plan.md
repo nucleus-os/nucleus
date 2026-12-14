@@ -5,6 +5,8 @@ The [Foundation consumer baseline](system-architecture-qualification.md#dependen
 and [ownership inventory](#foundation-ownership) are complete.
 [Physical key isolation](system-architecture-qualification.md#physical-key-isolation)
 passed on Linux and macOS.
+The next gate is [standalone Wasm execution](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
+as part of Foundation.
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -30,6 +32,13 @@ throughout this work.
 
 ## Platform and backend independence
 
+Keep execution target, application host, graphics backend and presentation
+integration independent. Swift compiled for WebAssembly describes a way
+to execute code. A browser controls lifecycle, scheduling and services.
+WebGPU supplies device operations in native and browser environments.
+Only assembly selects a combination. Preserve one Swift application
+model and `import Nucleus` across native and [Web targets](../platforms/web/nucleus-web-platform-plan.md).
+
 A new host can reuse a backend. A new backend can serve an existing host.
 Changing how a window presents a frame leaves application semantics, scene
 planning and device selection algorithms intact.
@@ -41,16 +50,20 @@ connects the two when an operation needs knowledge of both. Only product
 or runtime assembly chooses the combination. Bindings describe foreign
 APIs and their structural ownership rules.
 
-| Existing consumer | Reusable backend | Integration responsibility |
+| Consumer | Reusable backend | Integration responsibility |
 | --- | --- | --- |
 | Linux application and shell | Vulkan | Commit DMA-BUFs to Wayland surfaces and observe release |
 | Linux compositor | Vulkan for composition | Present through DRM/KMS, including direct scanout without a draw |
 | Android application | Vulkan and swapchain operations | Bind an `ANativeWindow`, qualify its surface and handle replacement |
 | macOS application | Metal | Acquire and present `CAMetalLayer` drawables with the window's timing |
 | Offscreen renderer | Vulkan or Metal | Supply a target without a window or display |
+| Planned browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
+| Native offscreen qualification | WebGPU | Supply native bindings and a texture without a canvas, JS or Wasm |
+| Standalone Wasm qualification | None | Run the portable closure with explicit runtime imports and no browser |
 
-Graphite can draw on either GPU backend. Keep the code that knows both
-Graphite and a device API with the backends. Keep code that also needs
+Graphite draws on Metal and Vulkan today. Its [WebGPU path](../platforms/web/web-platform-qualification.md#rendering-decision)
+requires a separate compatibility and cost trial. Keep the code that knows
+both Graphite and a device API with the backends. Keep code that also needs
 a native window with its platform. Apply the same rule to a shaping
 backend and its native font provider. Neither participant depends on the
 integration that joins them.
@@ -78,10 +91,11 @@ sanitizer harnesses with their owner.
 | `frameworks/input`, `accessibility`, `windowing`, `application`, `ui`, `desktop` | Portable interaction, application and desktop capabilities from core, window client and desktop frameworks |
 | `frameworks/ipc`, `configuration` | Reusable transport mechanisms and configuration vocabulary from `ipc/` and `config/` |
 | `frameworks/gpu` | General GPU contracts, math and profiling from `engine/` at the [engine separation](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform) |
-| `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. The general GPU implementation joins them at the engine separation |
+| `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. Add qualified WebGPU device and drawing code here. The general GPU implementation joins them at the engine separation |
+| `platforms/web/` | Browser lifecycle, document, services, semantic projection and canvas integration. Keep standalone Wasm runtime support outside this host |
 | `platforms/{linux,macos,android}/` | Native hosts, system, input, display, accessibility and service adapters from `platform-linux/`, `window-client/` and core. Keep integrations with the platform that needs them, separate from host lifecycle |
 | `desktop/{compositor,shell,session,services,contracts}/` | Linux desktop policy, products, supervisors, service implementations and their messages from compositor, shell, session, config, IPC and Linux trees |
-| `bindings/` | Foreign API bindings and their generators from Swift Wayland, Vulkan, Tracy and CEF. Keep vendor checkouts under their pinned submodule ownership |
+| `bindings/` | Foreign API bindings and generators for Wayland, Vulkan, Tracy and CEF. Separate browser JS and DOM bindings from native WebGPU bindings. Keep vendor checkouts under their pinned submodule ownership |
 | `products/` | Supported product facades and host selection from core and the current `desktop/Sources/`. Executable assembly stays with the owning runtime |
 | `development/` | Collider, shared generators, diagnostics tooling and pinned toolchain inputs from `collider/` and `swift-sdk/` |
 | `qualification/` | Cross-product fixtures, SDK integration, interoperability, performance, reliability and safety scenarios |
@@ -112,6 +126,12 @@ Account separately for one-time path churn and recurring edit costs.
 Repeat the [independence fixtures](../collider/collider-build-qualification.md#independence-fixtures)
 and enforce each result as its owner moves. Revisit boundaries that
 regress the measured budgets while preserving ownership rules.
+
+For each change to portable code, include the [Wasm control](system-architecture-qualification.md#wasm-portability)
+for that owner. Retain the native control with its full capabilities.
+Record target-specific edges and qualified combinations. A desktop-only
+change in Phases 7 and 8 must leave standalone Wasm and browser consumers
+reusable. Test any shared change on both paths.
 
 Identify hot paths that gain or lose a Swift module boundary.
 Whole-module optimization (WMO) can
@@ -172,6 +192,14 @@ after allowing local work to overlap it.
 
 ## Phase 3 — Establish the foundation
 
+Start [Web Phase 1](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
+with NucleusInput. Use the running Wasm fixture to drive each Foundation
+move. Define clock domains, checked byte sizes and explicit disposal
+without assuming 64-bit pointers, file descriptors, threads, process exit
+or a blocking wait. Test single-owner reentry and cancellation beside
+native synchronization and sanitizer checks. Close Phase 3 only after
+the portable Foundation consumer also links and runs outside a browser.
+
 Keep primitive values, geometry, clocks, synchronization, diagnostics and
 resource ownership usable without UI, graphics devices, application hosts
 or desktop services. Put native clock reads, descriptor operations and
@@ -229,6 +257,13 @@ The latter must leave portable input, UI and macOS compilation reusable.
 Exercise the key through the native adapter and a text consumer.
 
 ## Phase 4 — Separate graphics, composition and presentation
+
+Complete [Web Phase 2](../platforms/web/nucleus-web-platform-plan.md#phase-2--prove-portable-frame-preparation).
+Exercise the same graph preparation on Wasm with a transient target and
+asynchronous completion. Separate permission to draw, submission,
+resource retirement and evidence of display. Require precise outcomes
+when no display timestamp or persistent back buffer exists. Draw on
+native targets through their existing execution paths throughout.
 
 Define the boundaries for [incremental scene rendering](../graphics/incremental-scene-rendering-plan.md)
 and [visual primitives and materials](../graphics/visual-primitives-and-materials-plan.md).
@@ -321,12 +356,19 @@ layout provider or JavaScript runtime.
 
 Application owns launch, scenes and termination. Windowing owns lifecycle,
 coordinates and event contracts. Hosts implement those contracts and
-own the native loop. Supply presentation through the window's target and
+integrate with the available loop. Supply presentation through the window's target and
 timing requirements. Keep device creation and concrete drawing backends
 out of host lifecycle code. The product selects its host and integrations.
 Preserve `import Nucleus`, automatic launch and an embedding host's loop.
 Use the same window and render lifecycle for embedded and standalone UI
 where their semantics coincide.
+
+Start [Web Phase 3](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host).
+Prove the same scene and UI state on a single-threaded Wasm executor
+whose launch returns. Yield between bounded turns. Exercise late replies,
+service denial, detachment during composition and accessibility actions
+without blocking the caller. Keep browser event objects, promises and
+permission rules out of views and responders.
 
 Replay equivalent physical keys, unknown keys and composed text through
 the Linux and macOS adapters into the same responder behavior. Verify
@@ -338,6 +380,14 @@ reuse and animation tests plus existing host launch and teardown fixtures.
 Compare public source examples with Phase 1. Explain every changed symbol.
 
 ## Phase 6 — Consolidate platforms and bindings
+
+Finish Web Phase 3 with an actual browser callback and a recording target.
+Verify lifecycle, memory growth, JS reference disposal and resumption
+without WebGPU. Keep browser imports out of standalone Wasm, host tool
+code out of target artifacts and canvas policy out of the backend. Run
+the [drawing trials](../platforms/web/web-platform-qualification.md#rendering-decision)
+in Web Phase 4 after this gate. No production WebGPU implementation
+is required to separate these dependencies.
 
 Complete [Swift Vulkan Phases 1 and 2](../graphics/swift-vulkan-bindings-plan.md)
 in order before moving the binding. Reconcile the renderer's feature
@@ -437,6 +487,13 @@ lifecycle with an ordinary application.
 
 ## Phase 9 — Separate the public GPU platform from the engine
 
+Review device selection and resource lifetime against the WebGPU
+capability and loss cases in the [Web plan](../platforms/web/nucleus-web-platform-plan.md#phase-4--select-and-qualify-webgpu-drawing).
+Test a delayed device, restricted limits, an unavailable operation and
+loss before completion. Keep native queues, memory models, external
+handles, shader formats and timing extensions explicit. A WebGPU
+renderer neither requires nor establishes public GPU product support.
+
 Complete [product boundary](../engine/nucleus-engine-product-boundary-plan.md)
 Phases 1 and 2 in order, then its Phase 3 together with
 [GPU Phase 1](../graphics/nucleus-gpu-plan.md). Require the licensing and dependency
@@ -486,6 +543,13 @@ against the published version in frameworks Phase 7.
 
 ## Phase 10 — Finish the hierarchy and audit the SDK
 
+Compare the portable API and actual runtime imports across native and
+Wasm builds. Review every target-only symbol, including asynchronous
+services, for availability and documented failure behavior. Run the
+returning-host fixture and audit the staged Web application if available.
+Keep [browser delivery](../README.md#web-applications) a separate support
+decision. Retain a real native control for advanced capabilities.
+
 Confirm an owner for every build, distribution and cross-product
 qualification asset. Weigh the maintenance benefit of each remaining
 move against its path churn and recurring build cost. For each move,
@@ -518,6 +582,12 @@ Update the architecture documents and hand the ownership map to desktop
 concurrency. Recheck every pending plan against the resulting paths and API.
 
 ## Phase 11 — Establish the external contract
+
+Distinguish Swift source compatibility from native binary evolution and
+from compatibility of a Wasm artifact with its loader and imports.
+Require a clean consumer and the appropriate artifact checks for every
+claimed target. The [frameworks plan](../frameworks/nucleus-frameworks-plan.md)
+owns native publication and the Web plan owns the later Web slice.
 
 As part of frameworks Phase 6, regenerate the approved surface after any
 intervening changes. Require review of each difference from Phase 10.

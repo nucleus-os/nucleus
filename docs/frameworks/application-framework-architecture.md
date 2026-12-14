@@ -42,6 +42,16 @@ the [execution index](../README.md#active-execution-plans) for outstanding
 capabilities and proposed platforms. The [NitroUI integration](nitro-ui/nitro-ui-native-integration-plan.md)
 describes future mixed authoring over NucleusUI.
 
+### Planned browser integration
+
+The [Web host](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host)
+uses the same NucleusApp lifecycle, NucleusUI tree and responder chain.
+Retain scene ownership when launch returns. A synchronous user activation
+can initiate an operation whose eventual success, denial or cancellation
+arrives after the scene changes. Revalidate identity on completion.
+Keep document attachment, JS references, editable elements and canvas
+lifetimes in adapters. Verify the lifecycle before selecting a renderer.
+
 ## Verification
 
 Test portable layout, editing, invalidation and accessibility semantics

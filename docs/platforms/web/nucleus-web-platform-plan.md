@@ -1,0 +1,256 @@
+# Nucleus Web platform plan
+
+Status: active. Start Phase 1 in [system architecture Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
+The [execution order](../../README.md#web-applications) places the later
+gates. Toolchain and Skia source inspection is complete. No Web runtime,
+renderer or SDK slice has qualified.
+
+## Invariant
+
+Build the same Swift application with `import Nucleus` for native hosts
+and the browser. Keep `App`, scenes, windows, retained views, layout,
+controls, responder behavior, editing, animation and accessibility semantics.
+A browser deployment adds a loader and host integration. It requires no
+JavaScript rewrite, parallel widget hierarchy or application render loop.
+
+| Decision | Owner | Independence proof |
+| --- | --- | --- |
+| Execution target | Swift toolchain, Wasm ABI, runtime imports, memory and linking | Run portable Swift under a standalone Wasm runtime with no browser, JS or GPU |
+| Application host | Browser events, scheduling, document lifecycle, user activation and services | Exercise the browser host against a recording target with WebGPU disabled |
+| Rendering backend | WebGPU device, pipelines, queue, resources and completion | Draw and recover offscreen on a native WebGPU implementation with no DOM or Wasm |
+| Presentation integration | Canvas configuration and the current texture for one device and canvas generation | Replace or resize the canvas without changing scene semantics or the offscreen backend |
+| Product assembly | Select host, runtime, renderer, typography and presentation | Build one client source unchanged across the qualified combinations |
+
+A Wasm module can run outside WASI. A WASI target identifies an ABI,
+not the owner of application events. Browser WebGPU is reached through
+the browser's API. Native WebGPU uses a native provider. Share algorithms,
+test vectors and validated descriptions where behavior agrees. Keep
+bindings, adapters and presentation separate. Require a working combination
+before adding a module. Introduce no general plugin system, abstract OS,
+universal GPU interface or browser branch inside portable UI.
+
+## Phase 1 — Run portable Swift outside the browser
+
+Start with the [toolchain evidence](web-platform-qualification.md#swift-and-collider)
+and the dependency-free [physical key](../../../foundation/Sources/NucleusInput/PhysicalKey.swift).
+Use full Swift and the matching Wasm SDK. Build a tiny executable from real
+framework sources and run it in a pinned standalone runtime. Add geometry,
+clock arithmetic, diagnostics and disposal as their owners become portable.
+Use a normal native build of the same fixture as the reference. Check
+the actual import section and fail on any unexpected host requirement.
+A compilation of copied sample types cannot close this gate.
+
+Give Collider separate build-machine, output-target and test-environment
+inputs. A native builder runs generators, Swift, the linker and validators.
+The output declares its target triple, SDK, CPU features, ABI, runtime
+imports, threading and link model. A runner declares the runtime or browser
+that executes it. A Wasm build requires no browser and earns no browser pass.
+Start on the Linux builder. Allow another builder only after comparing
+artifacts and teaching the planner which job owns them.
+
+Keep independently compiled Swift modules. Prove static linking and
+dead stripping for this artifact. Check public source and interface
+consumption with the selected compiler. Keep the existing native framework
+policy. Acquire and verify tools and packages on the host before offline
+actions. Track tool digests, flags, module reads, generated bindings and
+runtime glue in the tasks that consume them. Separate packaging from
+execution and key browser tests by the actual environment. Follow the
+[build checks](web-platform-qualification.md#build-and-reuse).
+
+Gate in system Phase 3 on a running single-threaded Wasm consumer, checked
+32-bit behavior, deterministic cancellation and resource disposal and a
+clean native comparison. Add each new portable owner to this lane on the
+change that establishes its boundary.
+
+## Phase 2 — Prove portable frame preparation
+
+During system Phase 4 run the same scene, damage, paint, glyph positions,
+sampling and retirement fixtures on native and standalone Wasm. Use
+recorded shaping results to isolate frame preparation. Keep font discovery,
+GPU device access, native pointers and framework-specific recorders out
+of that closure. Validate row strides, offsets, alignment, pixel layout,
+alpha, color, clipping, transforms and buffer lease bounds with checked
+arithmetic. Include failure before submission and after replacement.
+
+Use a recording target with no worker, no blocking wait, an asynchronous
+completion and no physical display timestamp. Feed it a target that
+preserves no previous pixels. Maintain a bounded retained intermediate
+or redraw when reconstruction requires it. Never infer canvas contents
+from the previous frame's damage. Keep native direct scanout, explicit
+synchronization, wide color and presentation feedback available to the
+paths that support them.
+
+Gate on matching semantic command order, required areas, outputs and
+release counts. Prove preparation links without Skia, Metal, Vulkan,
+WebGPU, a browser or the public GPU product. Record the smallest actual
+drawing workload required of the rendering trials.
+
+## Phase 3 — Return control to the host
+
+During system Phase 5 exercise real UI state with a host that returns from
+launch. Run the portable scene, layout, focus, editing and semantic snapshot
+fixture under the standalone runtime. Inject frame opportunities, a clock
+and late service replies. During system Phase 6 connect a minimal browser
+fixture with the same lifecycle and a recording target. Validate the
+Swift runtime startup mode, continued module lifetime after startup, job
+progress, callbacks from JavaScript and shutdown. Preserve native launch
+and embedded host behavior.
+
+Preserve the application's Swift `@main` source. Prove a host-driven
+entry that initializes once, materializes scenes, returns to JS and can
+receive callbacks without ending the Wasm instance. Keep loader-specific
+startup and any WASI imports in assembly. Never infer a browser from
+`os(WASI)` or a GPU from `arch(wasm32)`.
+
+The browser owns the event loop. Retain the application until its explicit
+owner detaches it. Schedule bounded work on the UI executor. Request one
+animation callback when work is pending, coalesce invalidations and yield.
+Use the frame timestamp in its own clock domain. Preserve input order and
+avoid starving timers or paint with an unbounded microtask chain. On hide,
+freeze or suspension, stop requesting frames and bound pending work.
+On resume recheck time, scale, size, focus and resources. Handle navigation,
+back-forward cache restoration, removal and multiple independent roots.
+Correctness cannot depend on an unload callback.
+
+Implement the baseline on one execution thread. Logical owners can share
+an executor. A suspended task permits reentry. Never block for a promise,
+fence, semaphore, worker or nested event pump. Never hold a borrow, lock
+or partially committed UI transaction across suspension or a call into
+JavaScript. Add workers only for measured work, with explicit isolation,
+transfer, cancellation and fallback to the qualified single-thread path.
+Qualify shared memory separately under its deployment requirements.
+
+### Swift and JavaScript
+
+Use [JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
+`JavaScriptEventLoop` product first for browser interop and Swift task
+progress. Prefer [WebAPIKit](https://github.com/swiftwasm/WebAPIKit)
+for typed DOM operations that pass the [binding checks](web-platform-qualification.md#browser-bindings).
+It builds on JavaScriptKit. Resolve one compatible pair and one matching
+JS runtime. Keep both packages in browser bindings and host assembly.
+Standalone Wasm, portable Swift frameworks and native WebGPU have no
+edge to either package. Keep JS types out of public re-exports.
+
+Use a narrow checked JavaScriptKit call for a missing API or a binding
+that loses callback identity or error information. Avoid parallel wrappers
+for the same operation. Evaluate BridgeJS for measured crossings with
+stable data shapes. Keep its generated code private.
+
+Keep JS object references, promises, exceptions, typed arrays and generated
+imports at the host boundary. Retain callbacks explicitly, detach
+listeners and release references once. Reacquire memory views after growth.
+Copy or transfer data needed beyond a borrow. Validate bounds, encoding,
+numeric precision, realm and generation before using callbacks. Reentrant,
+duplicate, rejected or late replies must settle an operation at most once.
+Drop stale results and release their resources even after detach.
+
+Gate on the [host trials](web-platform-qualification.md#host-and-services)
+without a GPU. System Phase 6 closes the separation checks. Production
+drawing and full browser services follow independently of desktop scheduling.
+
+## Phase 4 — Select and qualify WebGPU drawing
+
+Run the [rendering trials](web-platform-qualification.md#rendering-decision)
+before choosing the implementation. First draw and read back a small
+offscreen workload with native WebGPU. Then submit a textured, blended
+frame to a browser canvas from Swift. Isolate that path from the Graphite
+experiment so a bridge failure has a known owner. Prove the actual
+Phase 2 workload through the candidate drawing path. Record the chosen
+composition, rejected alternatives and conditions for reopening it.
+
+Evaluate the WebAPIKit WebGPU target only for a browser path that calls
+the JS API directly. Where Graphite uses an Emscripten provider, keep a
+single authority over device, resource IDs and submission. Avoid a second
+Swift wrapper over each GPU operation. Keep the native provider independent.
+
+Request adapters and devices asynchronously. Derive required limits,
+features, formats and usages from the workload and target. Check the
+granted device. Select optional improvements separately. Return a precise
+unsupported reason when required capabilities are absent. Test validation
+errors, out-of-memory, device loss and loss during initialization.
+Stop submissions, invalidate affected caches, retire or abandon each
+lease once and recreate from retained descriptions under a new generation.
+Keep map completion, queue completion and visible presentation distinct.
+Bound staging bytes and frames in flight.
+
+For browser pipelines supply validated WGSL, source diagnostics, entry
+points and binding and layout metadata. Test shader compilation and
+asynchronous pipeline creation failures. Key generated assets by source,
+includes, generator, target features and layout. Key live pipelines by
+device generation, formats, sample count, layout and specialization.
+Verify host packing against shader reads. Keep Graphite's internal shaders
+with Graphite. Evaluate translation for shared shader sources against
+actual output and quality. Preserve native Slang, SPIR-V, Metal and
+specialist APIs without requiring those formats at the browser boundary.
+
+The integration owns canvas attachment, device configuration, supported
+format, alpha and color handling, CSS size, pixel extent and scale.
+Observe resizes and zoom. Handle zero or excessive extents and replacement.
+Acquire a fresh current texture late in the drawing turn. Encode and
+submit before yielding. Never retain it for another turn or wait for
+presentation in the frame callback. The browser composites the result.
+Report the submission time. Leave frame visibility unknown without
+independent evidence.
+
+Gate on native offscreen and real browser execution, correctness and
+loss recovery, plus a recorded implementation decision. WebGPU here
+serves the renderer. Support for a public NucleusGPU backend requires
+its own consumer and [GPU review](../../graphics/nucleus-gpu-plan.md).
+
+## Phase 5 — Run a complete application
+
+Use one Swift application with an editable field, shortcuts, scrolling,
+animation, images, shaped multilingual text and a cancellable load.
+Run identical source on Linux, macOS and in a browser. Map scenes to
+owned document regions. Treat additional top-level windows and privileged
+operations as host capabilities. Specify focus, attachment, close and
+teardown. Keep process control, raw handles and desktop services in
+their native products.
+
+Translate `KeyboardEvent.code` positions into NucleusInput in the browser
+adapter. Keep the logical key and modifier state distinct from text and
+route unknown positions through the same text path. Use a real editing
+element for selection, composition, IME candidate placement, virtual
+keyboards, paste and undo. Reconcile composition and input events once.
+Map UTF-16 offsets safely to Swift text boundaries. Preserve shortcuts,
+dead keys, bidi text, pointer capture, touch cancellation, wheel units,
+device scale and focus across document and scene transitions.
+
+Project the existing semantic tree into accessible DOM elements with
+stable identities, roles, names, state, relationships and actions. Keep
+keyboard and assistive focus synchronized, including virtualized children.
+Avoid duplicate announcements between the editing element and projection.
+Redact secure content before bridging. Test with real assistive technology.
+The canvas carries pixels. DOM elements serve browser interaction and
+accessibility. NucleusUI remains the layout and behavior authority.
+
+Model clipboard, files, persistence, network, font loading and permissions
+as operations with explicit ownership, result, cancellation and failure.
+Start activation-sensitive work inside the originating user event.
+Handle denial, unsupported operations, revocation, quota, origin rules,
+offline use and navigation. Keep provider handles opaque. Exercise font
+fallback and relayout after late fonts. Preserve existing native synchronous
+operations where the caller genuinely has a synchronous guarantee.
+
+Gate on [application equivalence](web-platform-qualification.md#application-and-delivery)
+including accessibility, bounded resource use and useful failures.
+Do not claim parity for capabilities that have no browser implementation.
+
+## Phase 6 — Deliver the Web SDK
+
+After Phase 5 and [frameworks Phase 7](../../frameworks/nucleus-frameworks-plan.md#phase-7--ship-the-sdks-frameworks-as-binaries-and-publish-it),
+publish a separately qualified Web slice from the reviewed public sources.
+Keep the SwiftPM product `Nucleus`. Select target dependencies without
+resolving native system packages, dynamic libraries or desktop tools.
+Ship a matched toolchain and SDK requirement, runtime and JS bindings,
+loader, Wasm, shaders, fonts and other assets as a coherent, digest-checked
+set. Separate reusable SDK inputs from application outputs and optional
+debug symbols and source maps. Record licenses, MIME types, caching,
+origin, CSP and isolation requirements. Detect mismatched files and
+report startup failures before accepting input.
+
+Gate on a clean version-pinned consumer outside the checkout, served over
+a secure origin. Check cold and warm loading, wrong asset versions, update
+and rollback, browser matrix, support documentation and native SDK reuse.
+Update the SDK skill and examples when the target becomes supported.
+Native publication proceeds on its own qualified evidence.

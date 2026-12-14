@@ -17,7 +17,7 @@ This index owns the [execution order](#active-execution-plans) across domains.
 | [Desktop](desktop/) | Shared desktop behavior, [compositor](desktop/compositor/), [Wayland](desktop/wayland/), [shell](desktop/shell/) and [session](desktop/session/) |
 | [Graphics](graphics/) | GPU capabilities, rendering, presentation and measurements |
 | [Frameworks](frameworks/) | Application APIs, [NucleusUI](frameworks/ui/) and [NitroUI](frameworks/nitro-ui/) |
-| [Platforms](platforms/) | Platform reach and Android, Linux, macOS and Windows hosts |
+| [Platforms](platforms/) | Platform reach and Android, Linux, macOS, Web and Windows hosts |
 | [Engine](engine/) | Engine boundaries, input and embedding |
 | [Distribution](distribution/) | SDK delivery, package updates, promotion and storage |
 
@@ -89,7 +89,8 @@ verification below.
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
 3. Complete Phases 3 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
-   Start with Foundation. Compare each cut with the [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline)
+   Start the [Web portability checks](#web-applications) with Foundation.
+   Compare each cut with the [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline)
    and preserve the [module rules](collider/collider-architecture.md#frameworks).
    Prove independence and review the affected SDK
    surface as each domain moves with its consumers. Phases 4 and 5 define
@@ -147,6 +148,28 @@ verification below.
 12. Complete [Wayland compositor residual qualification](desktop/wayland/wayland-compositor-residual-qualification-plan.md).
     Retain the physical scenarios as repeatable acceptance tests for later
     changes to presentation, input, capture and session ownership.
+
+### Web applications
+
+The [Web platform plan](platforms/web/nucleus-web-platform-plan.md)
+shares its first gates with system architecture. Run each check as the
+owning contracts change. Keep the native desktop sequence above.
+
+1. Start Web Phase 1 now in system Phase 3. Bring up the Collider
+   cross-build and standalone Wasm execution before closing Foundation.
+2. Complete Web Phase 2 in system Phase 4 with portable frame preparation.
+3. Start Web Phase 3 with the returning application host in system Phase 5.
+   Complete it with the browser binding and recording target in system
+   Phase 6. Keep these checks through Phases 7–11.
+4. After system Phase 6, proceed through Web Phases 4 and 5 in order.
+   Prove WebGPU and Graphite feasibility before selecting the drawing
+   implementation, then qualify an application. This track can proceed
+   alongside the remaining system work. It has no dependency on the
+   native platform reach, NitroUI, engine or desktop scheduling milestones.
+5. Web Phase 6 requires Web Phase 5 and frameworks Phase 7. Qualify and
+   publish the Web slice separately. Native publication and the system
+   audit require their applicable portability controls and existing native
+   evidence. Neither waits for full browser delivery.
 
 ### Frameworks and SDK publication
 
@@ -436,6 +459,7 @@ current behavior before using one to change a requirement or claim support.
 - [Compositor hardware qualification](desktop/compositor/compositor-hardware-qualification.md)
 - [Collider build qualification](collider/collider-build-qualification.md)
 - [System architecture qualification](architecture/system-architecture-qualification.md)
+- [Web platform qualification](platforms/web/web-platform-qualification.md)
 - [Native render qualification](graphics/native-render-qualification.md)
 - [Swift Vulkan qualification](graphics/swift-vulkan-qualification.md)
 - [Noctalia parity inventory](desktop/shell/noctalia-parity-inventory.md)

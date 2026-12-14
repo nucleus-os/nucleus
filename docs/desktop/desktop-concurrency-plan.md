@@ -22,6 +22,12 @@ require the interaction owner. A blocked GPU cannot promise fresh pixels.
 Keep the last permitted image and continue servicing independent work.
 Report precisely which owner, output and operation lost progress.
 
+Keep executor placement local to the desktop. Shared state machines must
+also progress under the [single-threaded host](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host).
+Use explicit ownership, bounded turns and cancellable completion.
+A separate thread can satisfy desktop latency requirements. Never require
+that thread to unblock the portable caller.
+
 ### Target data flow
 
 ```text

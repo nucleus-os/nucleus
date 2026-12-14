@@ -33,7 +33,7 @@ that applications, engine users, and third-party developers build against.
   installed Nucleus. `@frozen` and `@inlinable` are decisions recorded with
   their reasons, made for value types and hot paths the release benchmarks
   hold; a public type is resilient otherwise.
-- **Inside Nucleus, the package boundary, not the ABI.** Every framework
+- **Native package boundaries.** Every native framework
   compiles with library evolution and `-package-name Nucleus`, and clients
   inside the package compile against binary modules, never interfaces.
   - Debug and sanitizer configurations keep resilient boundaries between
@@ -47,7 +47,7 @@ that applications, engine users, and third-party developers build against.
     it imports, since their layouts compile in.
 - **A framework is a product.** For each configuration Collider builds a
   framework once as a product holding its interfaces, its binary modules for
-  the pinned compiler, and its shared library, and every machine fetches it
+  the pinned compiler, and its target link inputs, and every machine fetches it
   by key. CI and developers compile only the frameworks a change touches.
 - **Collider builds Nucleus.** Collider declares every module in Go: its
   sources, C and C++ modules, settings, platforms, imports, system
@@ -61,7 +61,7 @@ that applications, engine users, and third-party developers build against.
   swift-collections, swift-system, ArgumentParser, and swift-java build from
   their pinned sources without library evolution, which their clients never
   need across a pin; a client's compile is keyed by their binary modules.
-- **Dynamic frameworks.** Each framework is a shared library. Third-party
+- **Native dynamic frameworks.** Each native framework is a shared library. Third-party
   static archives link into the framework that wraps them: Skia links once
   into the `NucleusSkia` library, which every Skia client links.
 - **Distribution follows the platform.**
@@ -107,7 +107,7 @@ build against its own testable build and its dependencies' products.
 
 ## Product
 
-A framework product for one configuration holds:
+A native framework product for one configuration holds:
 
 - `interface`: each Swift module's `.swiftinterface`,
   `.private.swiftinterface`, and `.package.swiftinterface`, or a C module's
@@ -169,6 +169,14 @@ Swift 6.4.3. These are host-specific observations. Compiler validation
 and task identity continue to govern reuse.
 
 ## Phase 6 — Set the ABI and performance policy
+
+Include the [Wasm consumer](../architecture/system-architecture-qualification.md#wasm-portability)
+in the public source review. Separate the compiler's module boundaries
+from the deployment link model. Verify static linking, entry points,
+dead stripping, runtime imports and loader compatibility on Wasm.
+Keep native resilient dynamic frameworks and ABI checks intact. Diagnose
+an unsupported interface or availability rule before promising a slice.
+Verify that a shared application needs no conditional imports.
 
 - **Admission.** Reconcile every exported module, signature, re-export
   and serialized dependency against the Phase 10 consumer inventory.
@@ -236,6 +244,11 @@ body-only edit to a framework rebuilds that framework alone, while an
 interface edit rebuilds the frameworks that import it.
 
 ## Phase 7 — Ship the SDK's frameworks as binaries and publish it
+
+This phase qualifies the native slices. Preserve target-specific products
+and metadata in the generator. [Web delivery](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)
+follows the native release gate and independent Web application evidence.
+Keep native dependencies out of the Wasm package graph.
 
 Repeat the Phase 9 staged GPU checks against the published version.
 Verify the public sample against its updated pin. Downstream consumers

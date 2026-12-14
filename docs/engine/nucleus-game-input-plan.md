@@ -28,6 +28,13 @@ and an engine's frame listeners read the same devices.
   bindings, or dead-zone policy; games and libraries build those in
   TypeScript or Swift over the raw state.
 
+On a [browser host](../platforms/web/nucleus-web-platform-plan.md#phase-5--run-a-complete-application)
+the event loop samples permitted devices. Keep snapshot access independent
+of native polling threads. Treat fullscreen, pointer lock and rumble
+as separate capabilities. Before claiming support, test user activation,
+refusal, focus loss and revocation. Game input remains outside the
+ordinary Web application gate.
+
 ## Phase 1 — Read controllers
 
 - **macOS.** GameController's `GCController` reports controllers with the
