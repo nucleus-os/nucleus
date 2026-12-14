@@ -18,6 +18,17 @@ func textNative(t *testing.T, root, d, include string, run func(string, string, 
 	out := d + "/browser"
 	text := root + "/core/render-cxx/skia"
 	bridge := root + "/core/swift/Sources/NucleusTextRenderingBridge"
+	trialFont(t, text, out, "/font.ttf")
+	for _, file := range []string{out + "/TextRegistry.cpp", text + "/skia_text_backend.cpp", bridge + "/TextRenderingBridge.cpp"} {
+		run(out, d+"/install/emscripten/em++", "-c", "-O2", "-std=c++20", "-fwasm-exceptions", "-fno-rtti",
+			"-I"+text+"/include", "-I"+bridge+"/include", "-I"+include, "-I"+d+"/skia", "-DSK_GRAPHITE",
+			"-I"+d+"/skia/third_party/externals/icu/source/common",
+			"-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD", "-DSK_DISABLE_TRACING",
+			"-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG", file)
+	}
+}
+
+func trialFont(t *testing.T, text, out, font string) {
 	source, err := os.ReadFile(text + "/TextRegistry.cpp")
 	if err != nil {
 		t.Fatal(err)
@@ -27,17 +38,10 @@ func textNative(t *testing.T, root, d, include string, run func(string, string, 
 	registry = strings.Replace(registry, `"Inter", "Cantarell"`, `"Roboto", "Cantarell"`, 1)
 	registry = strings.Replace(registry, `return SkFontMgr_New_FontConfig(
       FcConfigReference(FcConfigGetCurrent()),
-      SkFontScanner_Make_FreeType());`, `auto data = SkData::MakeFromFileName("/font.ttf");
+      SkFontScanner_Make_FreeType());`, `auto data = SkData::MakeFromFileName("`+font+`");
   return SkFontMgr_New_Custom_Data({&data, 1});`, 1)
 	if err := os.WriteFile(out+"/TextRegistry.cpp", []byte(registry), 0644); err != nil {
 		t.Fatal(err)
-	}
-	for _, file := range []string{out + "/TextRegistry.cpp", text + "/skia_text_backend.cpp", bridge + "/TextRenderingBridge.cpp"} {
-		run(out, d+"/install/emscripten/em++", "-c", "-O2", "-std=c++20", "-fwasm-exceptions", "-fno-rtti",
-			"-I"+text+"/include", "-I"+bridge+"/include", "-I"+include, "-I"+d+"/skia", "-DSK_GRAPHITE",
-			"-I"+d+"/skia/third_party/externals/icu/source/common",
-			"-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD", "-DSK_DISABLE_TRACING",
-			"-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG", file)
 	}
 }
 
@@ -105,6 +109,10 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 	omit := regexp.MustCompile(`(?m)^.*(ownedObservationTokens|cancelOwnedObservations\(\)).*\n`)
 	for _, file := range files {
 		name := filepath.Base(file)
+		if name == "GraphicsContext.swift" {
+			inputs = append(inputs, effectContext(t, root, dir, file))
+			continue
+		}
 		if name == "RetainedObservation.swift" {
 			continue
 		}
@@ -129,4 +137,20 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 		inputs = append(inputs, path)
 	}
 	build("NucleusUI", inputs)
+}
+
+func effectContext(t *testing.T, root, dir, file string) string {
+	read := func(path string) []byte {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	path := dir + "/GraphicsContext.swift"
+	source := append(read(file), read(root+"/platforms/web/trial/EffectRecording.swift")...)
+	if err := os.WriteFile(path, source, 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

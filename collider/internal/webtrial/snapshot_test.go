@@ -143,6 +143,10 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 		return
 	}
 	resources := d + "/stdlib/lib/swift"
+	land := stage == "land-paint"
+	if land {
+		stage = "ui-paint"
+	}
 	if stage == "paint" || stage == "showpaint" || stage == "ui-paint" || stage == "ui-text" {
 		resources = out + "/resources"
 	}
@@ -248,8 +252,18 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 				"-emit-module", "-emit-module-path", "NucleusTextBackend.swiftmodule", out+"/SkiaTextLayoutBackend.swift", "-o", "NucleusTextBackend.o")...)
 			return
 		}
-		flags = append(flags, "-I", src, src+"/Controls.swift", src+"/UIHost.swift")
+		flags = append(flags, "-I", src, src+"/UIHost.swift")
 		object = "UI.o"
+		if land {
+			files, err := filepath.Glob(src + "/landscape/*.swift")
+			if err != nil {
+				t.Fatal(err)
+			}
+			flags = append(append(flags, "-D", "LANDSCAPE"), files...)
+			object = "Land.o"
+		} else {
+			flags = append(flags, src+"/Controls.swift")
+		}
 	}
 	if stage == "showpaint" {
 		flags = append(flags, "-I", src, src+"/Showcase.swift")

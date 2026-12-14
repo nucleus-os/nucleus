@@ -109,7 +109,10 @@ drawing workload required of the rendering trials.
 The [Orbit Studio trial](browser-graphite-trial.md#orbit-studio) ran
 retained NucleusUI controls, scene input, text layout, publication and
 frame preparation in Chrome. It used an experimental single-threaded
-host with a synchronous frame entry. Keep the lifecycle and service
+host with a synchronous frame entry. The [landscape trial](browser-graphite-trial.md#landscape-in-nucleusui)
+also ran one view tree on native Linux raster and browser Graphite.
+Qualify custom effect recording and adjustable glass independently of
+the trial's private renderer extensions. Keep the lifecycle and service
 gates below, including normal application startup.
 
 The full Swift host returned from launch in Chromium. The portable

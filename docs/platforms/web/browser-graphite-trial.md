@@ -8,6 +8,105 @@ to the current canvas texture. The [Web Phase 4 gate](nucleus-web-platform-plan.
 remains open. This experiment selects a direction for review and changes
 no product dependency.
 
+## Landscape in NucleusUI
+
+Open the [NucleusUI landscape](http://localhost:8790/) and the
+[original](http://localhost:8788/) for comparison after starting the
+respective servers. Both use live GPU work. See the
+[earlier fault](#showcase-and-gpu-fault) before testing.
+
+The [application](../../../platforms/web/trial/landscape/Landscape.swift)
+uses the same Swift sources in Chrome and on Linux. Its retained views
+lay out the scene and controls. Labels use SkParagraph and the same
+Roboto file on both hosts. Sliders and a Toggle own their values.
+[Custom controls](../../../platforms/web/trial/landscape/Instruments.swift)
+draw icons and swatches using GraphicsContext. WindowScene routes pointer
+events including capture during drags. The root view handles global
+shortcuts before focused controls. A view frame callback advances time.
+The hosts provide frame opportunities, measurements and fullscreen.
+Chrome presents Graphite directly into WebGPU canvas textures. The
+[Linux adapter](../../../platforms/web/trial/Linux.cpp) uses GTK 4 for
+windowing and events and a native Skia CPU surface for comparison.
+The Linux counters report raster and Cairo paint costs and buffer size.
+This test leaves the standard Linux App host and Vulkan path unqualified.
+
+Two effects need trial-specific support.
+
+- [Terrain](../../../platforms/web/trial/landscape/Terrain.swift) uses
+  the original SkSL. The host registers the program with NucleusLayers,
+  compiles it once and resolves its handle during PaintRasterizer replay.
+  Public Shading exposes colors and gradients. Collider appends a
+  [package extension](../../../platforms/web/trial/EffectRecording.swift)
+  to its private GraphicsContext copy on each platform to record a
+  path with the existing effect handle and uniform payload.
+- VisualEffectView emits a rounded within-window backdrop. The public
+  material API has no adjustable Gaussian sigma. The
+  [trial executor](../../../platforms/web/trial/UIHost.swift) checks the
+  paired normalized black material fill and replaces it with the lens
+  finish recorded by the view. It uses the planned shape for a
+  [Skia backdrop filter](../../../platforms/web/trial/Backdrop.hpp)
+  at the requested radius. Hiding the lens suppresses both the filter
+  and its contents. This executor accepts only the fixture's material
+  and opaque or hidden paint layers. Revisit these extensions when
+  NucleusUI supports custom effect fills and adjustable clear glass.
+
+Follow [Linux setup](#replay-on-linux) through `browser`. Install GTK 4
+development files, pkg-config and Xvfb. From `collider/` run the following
+with the approved render node selected. Check the kernel log before and
+after each GPU probe and stop on a new fault.
+
+```sh
+for stage in showpaint showcase ui-paragraph ui-deps ui-module ui-native ui-text \
+    land-paint land-link linux-deps linux-text linux-land linux-check
+do
+    WEB_TRIAL=$stage collider --go-tool test -v -count=1 -timeout 12m ./internal/webtrial || exit 1
+done
+WEB_TRIAL=probe-reference collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
+WEB_TRIAL=probe-land collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
+WEB_TRIAL=land-compare collider --go-tool test -v -count=1 ./internal/webtrial
+WEB_TRIAL=land collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
+```
+
+The last command serves the new page. Use `WEB_TRIAL=live` instead
+for the original server or `WEB_TRIAL=linux-run` for a native window.
+Run them in separate terminals for side-by-side inspection.
+`linux-check` renders offscreen, then opens an isolated Xvfb window,
+pauses it and switches scenes. The two Chrome probes use virtual X
+with ANGLE Vulkan. After checking live motion and pause the driver
+freezes animation time, resets and replays matching pointer and key
+events. The new page also enters and exits fullscreen. The shorter
+`probe-wayland-land` opens a temporary installed Chrome window with
+normal GPU settings and checks pause, palette change and resize.
+
+### Matched captures
+
+On 2026-12-14 Chrome 159.0.8154.58 passed on the RTX 4090 with both
+ANGLE Vulkan and native Wayland ANGLE OpenGL with WebGPU Vulkan/GL
+interop. No new kernel Xid appeared. The original fault remains open.
+The single Wasm module measured 12,256,798 bytes raw and 4,613,966
+bytes at gzip level 9. Generated JS measured 111,226 and 27,399 bytes.
+
+The [comparison](../../../collider/internal/webtrial/parity_test.go)
+measures mean absolute error across RGB channels on a 0–255 scale
+at 1×. It excludes changing counters, and excludes the header with
+its different backend badge for native comparisons.
+
+| Comparison | States | Mean error range | Trial limit |
+| --- | ---: | ---: | ---: |
+| Original vs NucleusUI, 1340 × 820 | 15 | 0.515–0.646 | 2 |
+| Original vs NucleusUI, 390 × 1110 | 3 | 1.144–1.273 | 2 |
+| Terrain crop including glass, both widths | 18 | 0–0.380 | 1 |
+| Linux raster vs Chrome NucleusUI | 4 | 0.049–0.167 | 1 |
+
+The trial also checks local pixel changes for speed, wave height,
+blur and lens movement, no change to the disabled blur slider and
+exact restoration of the artwork after reset. Residual differences
+include text metrics, slider thumb size, rounded pixel placement and
+directly shaded previews where the original scales cached images.
+Controls activate on release inside their bounds. The original buttons
+acted on pointer down. These are fixture tolerances, independent of the
+production backend gate.
+
 ## Orbit Studio
 
 [Orbit Studio](../../../platforms/web/trial/Controls.swift) is a retained

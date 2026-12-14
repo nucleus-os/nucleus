@@ -138,7 +138,7 @@ static bool insert() {
 #include "Showcase.hpp"
 #endif
 #ifdef UI_TRIAL
-extern "C" int paintUI(const void *, double, double, double, int, double, double);
+#include "Backdrop.hpp"
 extern "C" EMSCRIPTEN_KEEPALIVE int uiFrame(double width, double height, double time,
                                            int action, double x, double y) {
     auto texture = wgpu::Texture::Acquire(acquireTexture());
@@ -151,7 +151,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int uiFrame(double width, double height, double 
     auto canvas = nucleus::skia::Surface(impl).getCanvas();
     surface->getCanvas()->clear(0xff101014);
     surface->getCanvas()->scale(surface->width() / width, surface->height() / height);
-    int result = paintUI(&canvas, width, height, time, action, x, y);
+    int result = paintUI(&canvas, surface->getCanvas(), width, height, time, action, x, y);
     if (result < 0)
         return result;
     return insert() && context->submit() ? result : -5;

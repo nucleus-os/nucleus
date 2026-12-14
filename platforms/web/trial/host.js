@@ -1,5 +1,6 @@
 const probe = location.hash.slice(1)
-const single = probe && probe !== "motion"
+const ui = !!document.querySelector("script[data-ui]")
+const single = probe && !["motion", "land", "reference"].includes(probe)
 const stages = ["import", "layout", "sky", "images", "glass"]
 const canvas = document.querySelector("canvas"),
     status = document.querySelector("aside")
@@ -78,13 +79,13 @@ async function start() {
     }
     const level = single ? stages.indexOf(probe) : stages.indexOf("glass")
     if (level < 0) throw Error("Unknown stage")
-    const { default: createStudio } = await import("./showcase.mjs")
+    const { default: createStudio } = await import(ui ? "./land.mjs" : "./showcase.mjs")
     const studio = await createStudio({ preinitializedWebGPUDevice: device, onAbort: fail })
     if (!studio._startDrawing(0, 1, 0, 0, 0)) throw Error("Graphite initialization failed")
     studio._contextBytes(128 * 1024 * 1024)
     studio._recorderBytes(64 * 1024 * 1024)
-    const data = studio._malloc(40)
-    if (!data) throw Error("Could not allocate input")
+    const data = ui ? 0 : studio._malloc(40)
+    if (!ui && !data) throw Error("Could not allocate input")
     let x = -1,
         y = -1,
         last = 0,
@@ -144,26 +145,35 @@ async function start() {
         const dt = last ? Math.min(0.08, Math.max(0, (t - last) / 1000)) : 0
         last = t
         const memory = (studio._contextBytes(0) + studio._recorderBytes(0)) / 1e6
-        // Swift and C++ consume ShowInput synchronously. Reacquire the view after heap growth.
-        new Float32Array(studio.HEAPU8.buffer, data, 9).set([
-            w,
-            h,
-            dt,
-            px,
-            py,
-            fps,
-            cpu,
-            queue,
-            memory,
-        ])
-        new Int32Array(studio.HEAPU8.buffer, data + 36, 1)[0] = action
+        if (ui) studio._reportUI(fps, cpu, queue, memory)
+        else {
+            // Swift and C++ consume ShowInput synchronously. Reacquire the view after heap growth.
+            new Float32Array(studio.HEAPU8.buffer, data, 9).set([
+                w,
+                h,
+                dt,
+                px,
+                py,
+                fps,
+                cpu,
+                queue,
+                memory,
+            ])
+            new Int32Array(studio.HEAPU8.buffer, data + 36, 1)[0] = action
+        }
         const begin = performance.now()
         studio.target = context.getCurrentTexture()
-        flags = studio._showFrame(data, level)
-        studio.target = null
-        if (flags < 0) throw Error("Graphite submission failed")
+        try {
+            flags = ui
+                ? studio._uiFrame(w, h, single ? 0 : t, action, px, py)
+                : studio._showFrame(data, level)
+        } finally {
+            studio.target = null
+        }
+        if (flags < 0) throw Error("Frame failed (" + flags + ")")
         if (single) console.log("submitted", probe)
         const sent = performance.now()
+        if (ui && flags & 4) fullscreen().catch(console.warn)
         canvas.style.cursor = flags & 1 ? "pointer" : "default"
         await device.queue.onSubmittedWorkDone()
         const done = performance.now()
@@ -189,6 +199,7 @@ async function start() {
             }
         }
         if (probe) document.body.dataset.completed = probe
+        if (ui) canvas.dataset.selection = flags >> 3
         status.hidden = true
         if (single) return
         busy = false
@@ -211,7 +222,7 @@ async function start() {
         if (!e.isPrimary || e.button !== 0 || !w) return
         point(e)
         const pad = w < 860 ? 16 : 34
-        if (Math.abs(x - w + pad + 17) < 20 && Math.abs(y - (w < 860 ? 37 : 47)) < 20) {
+        if (!ui && Math.abs(x - w + pad + 17) < 20 && Math.abs(y - (w < 860 ? 37 : 47)) < 20) {
             fullscreen()
             return
         }
@@ -221,24 +232,33 @@ async function start() {
     canvas.onpointermove = (e) => {
         if (e.isPrimary && w) {
             point(e)
+            if (ui) {
+                if (actions.at(-1)?.[0] === 3) actions.pop()
+                send(3)
+            }
             schedule()
         }
     }
     canvas.onpointerup = canvas.onpointercancel = (e) => {
         if (e.isPrimary) {
             point(e)
-            send(2)
+            send(ui && e.type === "pointercancel" ? 4 : 2)
         }
     }
     canvas.onpointerleave = () => {
         x = y = -1
+        if (ui) send(3)
         schedule()
     }
     window.addEventListener("keydown", (e) => {
         if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
         const key = e.key.toLowerCase()
-        if (key === "f") fullscreen()
-        const action = { arrowleft: 4, arrowright: 5, " ": 6, r: 7, g: 8 }[key]
+        if (!ui && key === "f") fullscreen()
+        const action = (
+            ui
+                ? { " ": 10, arrowleft: 11, arrowright: 12, g: 13, r: 14, f: 15 }
+                : { arrowleft: 4, arrowright: 5, " ": 6, r: 7, g: 8 }
+        )[key]
         if (action) {
             e.preventDefault()
             send(action)

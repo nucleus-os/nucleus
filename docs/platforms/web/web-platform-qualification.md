@@ -384,6 +384,12 @@ the next key changes the value and that a button restores the original
 artwork. Resize and exercise the repositioned controls. Continue to
 test the host lifecycle independently of rendering.
 
+Use the [landscape comparison](browser-graphite-trial.md#matched-captures)
+for retained rendering across Linux raster and WebGPU. Check animated
+terrain, within-window blur, lens capture, disabled controls and reset.
+Repeat the matched states when a framework effect API replaces either
+private trial extension.
+
 [JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
 [event loop](https://github.com/swiftwasm/JavaScriptKit/blob/main/Sources/JavaScriptEventLoop/JavaScriptEventLoop.swift)
 are the initial trial. Run a Swift main-actor continuation after startup, a

@@ -92,7 +92,7 @@ async function start() {
             schedule()
         })
     }
-    // Signed key actions correspond to BrowserScene.dispatch. Positive means key down.
+    // Signed key actions correspond to TrialScene.dispatch. Positive means key down.
     const keys = [
         "Space",
         "Enter",

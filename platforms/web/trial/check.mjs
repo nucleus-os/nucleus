@@ -3,19 +3,26 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
-const files = process.argv[2].endsWith("-orbit")
+const files = process.argv[2].endsWith("-land")
     ? {
-          "/": ["/trial/orbit.html", "text/html"],
-          "/orbit.js": ["/trial/orbit.js", "text/javascript"],
-          "/orbit.mjs": ["/orbit.mjs", "text/javascript"],
-          "/orbit.wasm": ["/orbit.wasm", "application/wasm"],
-      }
-    : {
-          "/": ["/trial/showcase.html", "text/html"],
+          "/": ["/trial/land.html", "text/html"],
           "/host.js": ["/trial/host.js", "text/javascript"],
-          "/showcase.mjs": ["/showcase.mjs", "text/javascript"],
-          "/showcase.wasm": ["/showcase.wasm", "application/wasm"],
+          "/land.mjs": ["/land.mjs", "text/javascript"],
+          "/land.wasm": ["/land.wasm", "application/wasm"],
       }
+    : process.argv[2].endsWith("-orbit")
+      ? {
+            "/": ["/trial/orbit.html", "text/html"],
+            "/orbit.js": ["/trial/orbit.js", "text/javascript"],
+            "/orbit.mjs": ["/orbit.mjs", "text/javascript"],
+            "/orbit.wasm": ["/orbit.wasm", "application/wasm"],
+        }
+      : {
+            "/": ["/trial/showcase.html", "text/html"],
+            "/host.js": ["/trial/host.js", "text/javascript"],
+            "/showcase.mjs": ["/showcase.mjs", "text/javascript"],
+            "/showcase.wasm": ["/showcase.wasm", "application/wasm"],
+        }
 const server = createServer((req, res) => {
     const f = files[req.url]
     if (!f) {
@@ -168,9 +175,111 @@ async function capture() {
         console.log("captured", probe)
     }
     if (!probe || probe === "motion") await exercise(initial)
+    if (probe === "land" || probe === "reference") await landscape()
     if (probe === "orbit") await exerciseOrbit(initial)
     for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
     console.log("Studio captures saved")
+}
+async function landscape() {
+    const key = (key) => send("Input.dispatchKeyEvent", { type: "keyDown", key })
+    const pointer = (type, x, y, buttons = 1) =>
+        send("Input.dispatchMouseEvent", {
+            type,
+            x,
+            y,
+            button: "left",
+            buttons,
+            clickCount: 1,
+        })
+    const click = async (x, y) => {
+        await pointer("mousePressed", x, y)
+        await pointer("mouseReleased", x, y, 0)
+    }
+    const drag = async (x, y, u, v) => {
+        await pointer("mousePressed", x, y)
+        await wait(120)
+        await pointer("mouseMoved", u, v)
+        // The immediate-mode reference samples the cursor once per frame.
+        await wait(150)
+        await pointer("mouseReleased", u, v, 0)
+    }
+    async function verify(name, expected) {
+        const data = await shot(name)
+        const { result } = await send("Runtime.evaluate", {
+            expression:
+                "document.querySelector('aside').hidden && (document.querySelector('canvas').dataset.selection || 'reference')",
+        })
+        console.log(name, result.value)
+        if (result.value !== (probe === "land" ? String(expected) : "reference")) throw Error(name)
+        return data
+    }
+    await verify("running", 1)
+    await click(72, 132)
+    const paused = await verify("paused", 3)
+    if (paused !== (await verify("still", 3))) throw Error("unstable pause")
+    if (wayland) {
+        await key("ArrowRight")
+        await verify("tide", 7)
+        await size(390, 1110)
+        await verify("mobile", 7)
+        return
+    }
+    // Freeze the animation clock after testing live motion. Reset starts
+    // both implementations at phase zero with no change to application code.
+    await send("Runtime.evaluate", {
+        expression:
+            "{const raf=window.requestAnimationFrame.bind(window); window.requestAnimationFrame=cb=>raf(()=>cb(0))}",
+    })
+    // Keep the pause button out of its hover state for the reset comparison.
+    await pointer("mouseMoved", 980, 410, 0)
+    await key("r")
+    await verify("initial", 1)
+    await key(" ")
+    await verify("fixed", 3)
+    await key("ArrowRight")
+    await verify("tide", 7)
+    await click(1230, 230)
+    await verify("ember", 11)
+    await click(877, 638)
+    await verify("previous", 7)
+    await click(926, 638)
+    await verify("next", 11)
+    await key("ArrowLeft")
+    await verify("left", 7)
+    await drag(1151, 487, 1230, 487)
+    await verify("speed", 7)
+    await drag(1177, 556, 1080, 556)
+    await verify("height", 7)
+    await drag(1112, 625, 1260, 625)
+    await verify("blur", 7)
+    await drag(306, 386, 640, 345)
+    await verify("moved", 7)
+    await click(1264, 579)
+    await verify("off", 6)
+    await click(1070, 625)
+    await verify("disabled", 6)
+    await key("g")
+    await verify("on", 7)
+    await click(1276, 129)
+    await verify("reset", 1)
+    await key(" ")
+    await size(390, 1110)
+    await verify("mobile", 3)
+    await click(195, 600)
+    await verify("mobileTide", 7)
+    await drag(120, 258, 230, 246)
+    await verify("mobileMoved", 7)
+    if (probe === "land") {
+        await click(357, 37)
+        await wait(500)
+        const isFull = async () =>
+            (await send("Runtime.evaluate", { expression: "!!document.fullscreenElement" })).result
+                .value
+        if (!(await isFull())) throw Error("fullscreen control")
+        await key("f")
+        await wait(500)
+        if (await isFull()) throw Error("fullscreen shortcut")
+    }
 }
 async function exerciseOrbit(initial) {
     const pointer = (type, x, y) =>
