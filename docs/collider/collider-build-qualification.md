@@ -312,6 +312,17 @@ The corresponding Skia plan entries remained reusable on Linux
 Windows product keys, SDK header export and cross-host reuse still
 require the configuration trials above.
 
+The [Windows panel trial](../graphics/native-render-qualification.md#windows-swift-transfer-panel)
+compiled NucleusGraphics as a Swift 6 static module in the offline
+application step. Without `-static`, the consumer imported local Swift
+symbols as DLL entries. Linking with the static module removed those
+warnings. Keep the Swift sources downstream of both graphics archives.
+The Windows CRT import for color transfer changed the Linux release key
+from `b44201b98fad` to `2014a5c03259` and the Wasm module key from
+`e302d39d3585` to `0733fac220a8`. Both rebuilt successfully. The Windows
+experiment still compiles the module directly in the fixture and has no
+production Windows task.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)

@@ -153,15 +153,15 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,128,512 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,518,656 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,187,904 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,576,512 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
 and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
 DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`a53a768a36c80d25354b9840434f3c20756543d9c1b7992b70fb9334d4e3f5e7`.
+`7bad60c2e03f91d8c4795a7ff936c752f5decf81574e24cbb4133215eeb52114`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -193,8 +193,7 @@ Begin initialized access for each turn with the slot's DXGI fence at
 1, 4, 7 and 10 for the first size. Keep advancing by 3 across resizes.
 Wrap that texture in Graphite, submit the magenta rectangle and clip
 a half-opaque black draw to its inner 4 by 4 pixels. End access and
-wait on the returned
-fence and value before copying. Retain both fence owners and the
+wait on the returned fence and value before copying. Retain both fence owners and the
 texture through retirement. The same 24-frame sequence as the direct
 control matched all 103,432 pixels, including RGBA (127, 0, 127, 255)
 inside the clip. Every Present returned `S_OK`. This used no application
@@ -218,6 +217,40 @@ Repeat on changes to pins, patch set, compiler, SDK or translation stack.
 Keep native Windows, driver copies and stalls, full UI semantics, surface
 replacement, SDK delivery and restricted targets open. This experiment
 does not advance the [production phases](d3d12-backend-plan.md).
+
+### Windows Swift transfer panel
+
+The [panel fixture](../../collider/internal/fixture/testdata/windows/README.md#swift-transfer-panel)
+uses Swift 6.4.3 and the complete NucleusGraphics module. It converts
+sRGB gray 0.5 to linear 0.21404114 within 0.000001, then creates six
+solid rounded paint commands per frame. Swift lends geometry and packed
+colors to the native probe. The panel follows the 38 by 22
+[toggle](../../core/swift/Sources/NucleusUI/Toggle.swift) with a three-point
+thumb inset and the full-width clipped [progress fill](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
+Selection alternates every frame. The switch changes every two frames.
+Reveal 0, 3, 48, 105, 135, 192, 237 and 240 columns. Restore the clip
+before drawing three labels. Keep the direct triangle and blended
+rectangle visible beside the panel.
+
+Derive expected geometry and color from retirement order independently of
+the submitted values. Use pixel-center distance to each rounded boundary
+with a one-pixel linear coverage ramp. Compare text with aliased CPU
+Roboto from the same font. Require exact alpha everywhere and exact RGB
+for flat areas, glyphs and the original triangle and blend check.
+Graphite softened straight portions of rounded shapes and the last
+included column of a clipped fill. After inspecting the initial
+differences, limit per-channel deviations to 32 within one pixel of a
+rounded boundary inside its bounds and 16 on the last included column
+away from those contours. These are fixture-specific diagnostic limits.
+Keep the rest of the rail unchanged. A temporary shift of the 48-column
+fill to 49 failed all 12 pixels at x = 152 with RGB delta 76.
+
+Both devices presented eight 384 by 224 frames each, covering 1,376,256
+readback pixels in total. Each frame had 942 white text pixels. The
+largest contour and clip deviations were 29 and 13. Both slots retired
+at 48 per device, or 60 with the extra timestamp batch. No Swift object
+or graphics handle crossed the boundary. The full NucleusUI hierarchy,
+production paint replay, shaping and desktop input remain open.
 
 ### Windows producer fence teardown
 
