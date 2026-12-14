@@ -35,7 +35,7 @@ addition of declarations. Exercise the generated-source check with stale
 output. Keep generated declarations free of host paths and timestamps.
 
 Compare planned and actual work against the
-[invalidation fixtures](../collider/collider-build-performance-plan.md#phase-2--establish-the-baseline-and-invalidation-fixtures).
+[invalidation fixtures](../collider/collider-build-qualification.md#invalidation-matrix).
 Measure generator time, output bytes, Swift frontend and module emission
 cost, peak memory, link time, artifact size and downstream retests.
 Compare a generator edit with identical output, one changed declaration,

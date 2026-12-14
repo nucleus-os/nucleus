@@ -9,9 +9,9 @@ behavior. For module, platform, dependency or public API changes also read
 the [system architecture plan](docs/architecture/nucleus-system-architecture-plan.md)
 and [framework dependency rules](docs/collider/collider-architecture.md#frameworks). For changes
 to build inputs, recipes, module boundaries or CI scheduling, read the
-[Collider performance plan](docs/collider/collider-build-performance-plan.md).
+[Collider build qualification](docs/collider/collider-build-qualification.md).
 Check which products must rebuild, which should remain reusable and which
-tests must rerun. Use existing plan results until richer diagnostics land.
+tests must rerun. Compare the plan, resolved keys and run records.
 Use current paths and declarations until the owning migration moves them.
 
 Before desktop architecture work, read the

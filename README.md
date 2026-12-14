@@ -49,11 +49,11 @@ separates portable contracts, platform adapters and product assembly.
 It enforces [direct dependencies](docs/collider/collider-architecture.md#frameworks)
 and requires a review of the public SDK before establishing ABI baselines.
 
-The [execution order](docs/README.md#active-execution-plans) puts
-[Collider performance and reuse](docs/collider/collider-build-performance-plan.md)
-Phases 5–7 alongside dependency enforcement in system Phase 2. Verify
-the affected builds and tests before moving domain boundaries. Desktop
-scheduling follows the restructuring.
+The [execution order](docs/README.md#active-execution-plans) starts the
+domain moves with Foundation. Compare each change with the
+[build and reuse checks](docs/collider/collider-build-qualification.md)
+and verify the affected consumers. Desktop scheduling follows the
+restructuring.
 
 ## Toolchains and native SDKs
 

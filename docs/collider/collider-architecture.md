@@ -350,6 +350,13 @@ Trust failures propagate immediately.
 
 ## Hosted CI
 
+Reuse requires the same inputs, execution obligations and trust as a
+fresh result. Compare the [invalidation matrix](collider-build-qualification.md#invalidation-matrix)
+against resolved keys and consumed outputs. A stale hit blocks reuse.
+Measure both elapsed time and total work. Keep benchmark execution
+isolated while assembling the [development runtime](collider-build-qualification.md#runtime-assembly)
+beside the framework products it consumes.
+
 One planning job runs `collider ci jobs`, which derives every key without
 building and divides the tasks that are not hits among jobs by role and build
 group (`internal/cijobs`). Every task falls in exactly one job; a portable

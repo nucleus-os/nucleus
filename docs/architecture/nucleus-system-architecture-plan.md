@@ -1,10 +1,8 @@
 # Nucleus system architecture plan
 
-Status: active. Phase 1 is complete. Phase 2 is in progress. The
-[graph and client separation checks](system-architecture-qualification.md#phase-2-graph)
-pass on both roles. Finish [Collider performance](../collider/collider-build-performance-plan.md)
-before moving framework code.
-Complete Phases 2 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
+Status: active. Phases 1 and 2 are complete. Phase 3 starts with
+the [Foundation consumer baseline](system-architecture-qualification.md#dependency-enforcement-baseline).
+Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
 ## Invariant
@@ -103,8 +101,17 @@ measured run-to-run variation. Retain independent device tests where a
 fixture cannot establish timing, scanout or interoperability. Record
 unavailable hardware evidence as outstanding.
 
-For each Phase 3–10 split or merge, identify hot paths that gain or
-lose a Swift module boundary. Whole-module optimization (WMO) can
+For each Phase 3–10 split or merge, predict affected operations, compare
+actual keys and validation scope, and measure critical path, compiler
+work, publication overhead and runtime costs against the
+[dependency enforcement baseline](system-architecture-qualification.md#dependency-enforcement-baseline).
+Account separately for one-time path churn and recurring edit costs.
+Repeat the [independence fixtures](../collider/collider-build-qualification.md#independence-fixtures)
+and enforce each result as its owner moves. Revisit boundaries that
+regress the measured budgets while preserving ownership rules.
+
+Identify hot paths that gain or lose a Swift module boundary.
+Whole-module optimization (WMO) can
 optimize across files within a module. Moving a call across modules
 can change inlining and generic specialization.
 [Qualify the affected release paths](system-architecture-qualification.md#swift-optimization-across-modules)
@@ -137,7 +144,7 @@ failure open alongside the device evidence.
 
 ## Phase 2 — Enforce the graph
 
-Collider now [enforces the graph](../collider/collider-architecture.md#frameworks)
+Complete. Collider [enforces the graph](../collider/collider-architecture.md#frameworks)
 from evaluated declarations and compiler evidence. The Linux compositor
 closure fell from 88 modules to 63. A [real client edit](system-architecture-qualification.md#real-client-and-control-edits)
 preserved every server and compositor key. The public interface and
@@ -150,19 +157,14 @@ Check forbidden paths through imports, native linkage and runtime loading.
 Keep the behavior checks for assumptions invisible to the graph with the
 consumers they protect.
 
-Then complete [Collider build performance](../collider/collider-build-performance-plan.md)
-Phases 5–7. Record the optimized baseline before moving domains. For
-each Phase 3–10 split or merge, predict affected operations, compare
-actual keys and validation scope, and measure critical path, compiler
-work, publication overhead and runtime costs. Account separately for
-one-time path churn and recurring edit costs. Repeat the affected
-independence fixtures and enforce each result as its owner moves.
-Revisit boundaries that regress the measured budgets while preserving
-ownership rules.
-
-Gate on exact active imports, passing architecture fixtures and unchanged
-product behavior. A client-only change must no longer invalidate a server
-through an unused application umbrella dependency.
+[Runtime assembly](../collider/collider-build-qualification.md#runtime-assembly)
+preserved the installed digest without 93 transfers. The hosted rebuild
+passed every job and reduced median and tail handoff delays. Unfinished
+work stays [revision-local](../collider/collider-build-qualification.md#revision-isolation).
+Both roles passed the [reliability controls](../collider/collider-build-qualification.md#reliability-controls)
+and repeated every output in the paired selections. Keep full checks.
+The [benchmark path](../collider/collider-build-qualification.md#benchmark-critical-path)
+records the remaining serial publication cost.
 
 ## Phase 3 — Establish the foundation
 

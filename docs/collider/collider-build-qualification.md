@@ -6,9 +6,11 @@ A reuse contract is a row of the invalidation matrix that a check holds on
 every change: it names what a change must reach and what it must leave. A
 stale hit blocks further reuse, so a row that must reach a key and does not
 is a failure, never a recorded exception. A build measurement compares runs
-of one selection on one host from caches the trial controls. The
-[build performance plan](collider-build-performance-plan.md) owns the work
-these checks qualify.
+of one selection on one host from caches the trial controls. Carry the
+fixtures and [measured budgets](../architecture/system-architecture-qualification.md#dependency-enforcement-baseline)
+through every domain move and the final SDK audit. Keep local cold
+execution, warm reuse, verified remote restoration and hosted scheduling
+separate.
 
 ## Invalidation matrix
 
