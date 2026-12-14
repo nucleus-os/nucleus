@@ -101,6 +101,21 @@ linked both a C++ control and the Swift caller. It did not run those
 upstream build actions. Verify CRT selection across the combined archive,
 Skia and Swift, including the upstream static C++ library dependency.
 
+In a separate Linux development trial, the unmodified GN action for
+Windows selected a missing `clang-cl.exe`. A local Skia helper patch
+selected Linux LLVM 21, the Windows x64 ABI and the DLL runtime. The
+fixture generated the isolated GN action, consumed its Windows tool
+settings and ran Skia's archive combiner on Dawn's generated dispatch
+code and utility objects. The linked control imported `MSVCP140.dll`
+and dispatched a call through a counting callback under Proton. No
+native WebGPU device was created.
+
+All 15 Graphite Dawn backend translation units at this pin compiled
+to Windows objects. The procedure archive defined all 107 distinct
+WebGPU entry points they referenced. Repeat the symbol comparison
+after either pin changes. These are partial archives. The complete
+Skia link, Dawn Native, Tint and the full GN action remain unqualified.
+
 Reopen with matching Windows archives and generated headers. Verify
 runtime support for shared resource import and DXGI fences, then replace
 the direct overlay with a Graphite recording under a real begin/end access
