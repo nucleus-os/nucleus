@@ -259,6 +259,27 @@ recipe edit can affect all consumers. Isolate a backend-specific input
 for the narrow invalidation trial. Reject stale hits and compare an
 unchanged rebuild. Verify offline execution after host acquisition.
 
+### Windows Skia development evidence
+
+The [translated rendering trial](../graphics/native-render-qualification.md#windows-graphite-execution-under-proton)
+used separate Ninja directories for Dawn with D3D12 and for that same
+configuration plus Skia Vulkan. Both consumed the same pinned source
+closure. The combined build also used Vulkan Memory Allocator. Both
+included Tint's HLSL writer. Neither enabled Dawn Vulkan.
+
+Check the outer GN action as well as nested compilation. Ninja's
+`-d explain` showed a spurious rebuild when the Dawn helper wrote
+`Windows Kits` unescaped in its depfile. Escape spaces after path
+normalization. Finish the action before checking consumers because its
+generated headers are side effects of producing the archive. Restaging
+the Dawn revision refreshed the version header and rebuilt the 15 Skia
+Dawn units. Both unchanged builds then reported no Ninja work.
+
+The opt-in experiment used Collider acquisition and sandboxed builds
+outside the product graph. The Linux, Android and macOS Skia plan entries
+remained reusable. Windows product keys, SDK header export and cross-host
+reuse still require the configuration trials above.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)

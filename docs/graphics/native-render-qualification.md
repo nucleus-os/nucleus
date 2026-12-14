@@ -76,8 +76,8 @@ The fixture used GPU waits in both directions. It made no claim about
 physical queue overlap.
 
 This is a correctness observation on one translated path. Display
-visibility, native driver behavior, performance, Graphite recording,
-Dawn access synchronization and [console validation](../platforms/console-platform-feasibility.md)
+visibility, native driver behavior, performance and
+[console validation](../platforms/console-platform-feasibility.md)
 remain open. Repeat when the toolchain, shader, translation libraries,
 adapter or driver changes. Record the exact inputs and keep native and
 translated results separate.
@@ -113,15 +113,71 @@ native WebGPU device was created.
 All 15 Graphite Dawn backend translation units at this pin compiled
 to Windows objects. The procedure archive defined all 107 distinct
 WebGPU entry points they referenced. Repeat the symbol comparison
-after either pin changes. These are partial archives. The complete
-Skia link, Dawn Native, Tint and the full GN action remain unqualified.
+after either pin changes. Keep these partial archives separate from the
+following device test.
 
-Reopen with matching Windows archives and generated headers. Verify
-runtime support for shared resource import and DXGI fences, then replace
-the direct overlay with a Graphite recording under a real begin/end access
-interval. Retain the pixel oracle, failure paths and producer lifetime
-checks. The [pinned texture implementation](https://dawn.googlesource.com/dawn/+/afdeef949122882257993ac2d154b64095949386/src/dawn/native/d3d12/SharedTextureMemoryD3D12.cpp)
-requires simultaneous access and resets tracked state to COMMON.
+### Windows Graphite execution under Proton
+
+The Linux experiment at the same pins ran the complete GN Skia target
+and nested CMake Dawn action offline. It used Linux LLVM 21, the matching
+26100 UCRT, MSVC 14.44.17.14 and the DLL CRT. Disable the optional C++
+module interface when CMake cannot scan imports. Supply the Dawn commit
+to its version generator when building from an exported tree. Check the
+generated header and procedure table together. A default build used FXC.
+To test DXC, enable Dawn's dynamic DXC code with the x64 compiler and
+validator from the verified 1.10.2611 release. Check the device toggle
+and the loaded compiler module. Linux DXC and DXV remain host tools.
+
+| Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,130,560 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,520,192 |
+
+Every archive member used the x64 DLL CRT. Each image linked one Skia.
+Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
+and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
+DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
+imports and resolved Vulkan at launch. Its SHA-256 was
+`1290609ee82e3b6a3f3224a7d7b93067fa9a4162b55bfb2fbf8c4e7fd07a55e0`.
+Relinking the same objects with LLD `/Brepro` reproduced both images.
+Both forced launches used those bytes. Vulkan ran without packaged DXC
+and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
+so the converse needs Windows. Automatic selection honored the preferred
+packaged path and skipped missing DXC. Forced missing, unknown and
+unpackaged requests failed without substitution.
+
+On the shared RTX 4090 in private Xvfb, each path matched all 8,192
+RGBA pixels of a 128 by 64 offscreen frame. Check the solid rectangle,
+uploaded two-color tile and triangle analytically, including quarter
+and three-quarter coverage along the diagonal. Compare aliased Roboto
+text with CPU rasterization of the same font. It covered 478 pixels.
+Discard a subsequent blue recording before insertion and require the
+original pixels. Repeat with independent text and shaping references
+before drawing conclusions about typography.
+
+For mixed rendering, get the D3D12 device from Dawn and use it for
+the direct triangle. Check ownership, format, shape, render usage and
+simultaneous access before import. The [pinned implementation](https://dawn.googlesource.com/dawn/+/afdeef949122882257993ac2d154b64095949386/src/dawn/native/d3d12/SharedTextureMemoryD3D12.cpp)
+resets state to COMMON. Raw resource import requires Dawn's
+`allow_unsafe_apis` toggle. Keep validation enabled. Begin initialized
+access with the producer's DXGI fence at 1. Wrap that texture in
+Graphite, submit the magenta rectangle, end access and wait on the
+returned fence and value before copying. Retain both fence owners and
+the texture through retirement. All 2,993 pixels matched the two-queue
+control and Present returned `S_OK`. This used no application copy between
+producers. Readback and presentation still copied the result.
+
+Importing without simultaneous access lost a disposable Dawn device
+with an internal error even though D3D12 reported `S_OK`. Keep this
+negative trial isolated. Separately force Dawn loss after submission,
+invalidate the generation and drain the delayed callback. It retired
+once without publishing stale work. Neither test establishes physical
+device removal, recovery or a GPU still executing at the instant of loss.
+
+Repeat on changes to pins, patch set, compiler, SDK or translation stack.
+Keep native Windows, driver copies and stalls, full UI semantics, surface
+replacement, SDK delivery and restricted targets open. This experiment
+does not advance the [production phases](d3d12-backend-plan.md).
 
 ## Controlled comparison
 

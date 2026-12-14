@@ -46,7 +46,8 @@ against the native reference. Keep the browser WebGPU decision independent.
 Then test direct D3D12 and Graphite drawing into the same frame.
 The pinned [Dawn import interface](https://dawn.googlesource.com/dawn/+/afdeef949122882257993ac2d154b64095949386/include/dawn/native/D3D12Backend.h)
 requires an imported D3D12 texture resource to come from the same device.
-Try obtaining the native device from Dawn. Verify feature availability,
+Repeat the [translated handoff](native-render-qualification.md#windows-graphite-execution-under-proton)
+on Windows using Dawn's native device. Verify feature availability,
 format and usage compatibility, begin and end access, state transitions,
 fences in both directions and final release. Reject a foreign device and
 stale generation. Test cancellation and loss with work in flight.

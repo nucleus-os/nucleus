@@ -60,6 +60,10 @@ on the selected path or surface a terminal error. A different backend
 requires relaunch.
 
 Gate on [launch and packaging trials](native-render-qualification.md#graphics-launch-and-packaging).
+The [Swift fixture under Proton](native-render-qualification.md#windows-graphite-execution-under-proton)
+exercised one combined image with forced selection and missing DXC.
+Repeat with the full application, real surface requirements and native
+drivers before admitting either configuration.
 Keep selection out of frame encoding. No plugin registry or universal
 device protocol is required. A future OpenGL path needs a viable drawing
 implementation, host integration and the same gates before admission.
