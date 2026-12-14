@@ -360,7 +360,6 @@ at `4563da82a70b`. The Android host build and import checks passed at
 `68326852c203` and the Linux renderer tests passed at `b6820d0e8e4b`.
 The next plan found all three results in cache. The three platform
 prebuilt keys above stayed reusable.
-The macOS framework change was checked through the plan only.
 
 Adding the DirectWrite font manager changed the Linux SDK bundle to
 `8e4db20dcb0a`. The Windows CRT math imports changed the Wasm geometry
@@ -430,6 +429,20 @@ executed at `887fbd985f96` and `0b6d276314f4`. The ordinary filtered
 lane at `eb728b50cb62` passed the xterm control and skipped Proton.
 Both Windows configurations reused Dawn and Skia. Changing the display
 server required no relink.
+
+The final cross-platform check rebuilt the macOS Skia framework
+(`fbb104649e83`), Graphite bridge (`c87b0ee65082`) and renderer
+(`8c9eae8aa899`) under Xcode 27.3. The existing Skia prebuilt
+(`47a5b62ca8b9`) stayed reusable. All 971 render host, render model,
+runtime graph, renderer and UI tests passed. This check covered compilation
+and the CPU test lanes. It did not exercise Metal hardware.
+
+Linux rebuilt the SDK Skia bundle (`3a618b9d0062`). The UI and runtime
+graph lanes passed 799 tests. A separate run passed 36 tests covering
+paint and frame damage, the output ledger, frame driver and render host.
+The Wasm paint and Foundation comparisons executed and passed. The six
+other Wasm comparisons and the Android host (`cbba344adfa0`) reused
+matching results.
 
 The Windows fixture imports one restored Valve Proton Experimental
 build into a separate Collider cache. The runner tree digest
