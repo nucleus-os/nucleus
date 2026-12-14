@@ -632,7 +632,7 @@ func protonCommand(t *testing.T, ctx context.Context, proton, exe, runtime, capt
 
 // WindowsPanel supplies the external KMS fixture with the same consumer as
 // TestWindowsNative/Execute/D3D12. The launch descriptor stays local.
-func WindowsPanel(t *testing.T, capture string) (*exec.Cmd, string) {
+func WindowsPanel(t *testing.T, capture string) (*exec.Cmd, string, string) {
 	t.Helper()
 	root := windowsRoot(t)
 	fixture, err := filepath.Abs("testdata/windows/graphics")
@@ -643,11 +643,8 @@ func WindowsPanel(t *testing.T, capture string) (*exec.Cmd, string) {
 	exe := build + "/d3d12.exe"
 	files := []string{root + "/native-dxc-" + windowsSkiaPin + "/resources/fonts/Roboto-Regular.ttf",
 		build + "/icudtl.dat", root + "/target-dxc/dxil.dll", root + "/target-dxc/dxcompiler.dll"}
-	proton := os.Getenv("NUCLEUS_PROTON_DIR")
-	if !filepath.IsAbs(proton) {
-		t.Fatal("set NUCLEUS_PROTON_DIR to the absolute Proton path")
-	}
-	return protonCommand(t, t.Context(), proton, exe, root+"/runtime", capture, []string{"d3d12"}, files), windowsFileDigest(t, exe)
+	proton := leaseProton(t, "")
+	return protonCommand(t, t.Context(), proton, exe, root+"/runtime", capture, []string{"d3d12"}, files), windowsFileDigest(t, exe), experimentalTree
 }
 
 func runProton(t *testing.T, exe, runtime string, expected int, marker string, dlls ...string) {
@@ -672,15 +669,8 @@ func runProtonArgs(t *testing.T, exe, runtime string, expected int, marker strin
 			t.Logf("%x  %s", sha256.Sum256(data), name)
 		}
 	}
-	run := func(t *testing.T, proton string) {
-		if proton == "" {
-			t.Skip("set NUCLEUS_PROTON_DIR to the installed Proton directory")
-		}
-		version, err := os.ReadFile(filepath.Join(proton, "version"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("Proton %s", version)
+	t.Run("Proton", func(t *testing.T) {
+		proton := leaseProton(t, "")
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		cmd := protonCommand(t, ctx, proton, exe, runtime, "", args, dlls)
@@ -693,9 +683,5 @@ func runProtonArgs(t *testing.T, exe, runtime string, expected int, marker strin
 			t.Logf("%s", out)
 		}
 		t.Logf("exit %d, marker %q", expected, marker)
-	}
-	t.Run("Proton", func(t *testing.T) { run(t, os.Getenv("NUCLEUS_PROTON_DIR")) })
-	if os.Getenv("NUCLEUS_WINDOWS_COMPARISON_PROTON") == "1" && filepath.Base(exe) == "static.exe" {
-		t.Run("Comparison", func(t *testing.T) { run(t, windowsRoot(t)+"/comparison-proton") })
-	}
+	})
 }

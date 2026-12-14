@@ -349,9 +349,6 @@ func TestWindowsNative(t *testing.T) {
 		return
 	}
 	t.Run("Execute", func(t *testing.T) {
-		if os.Getenv("NUCLEUS_PROTON_DIR") == "" {
-			t.Fatal("provide Proton for execution or select only the build steps")
-		}
 		image, err := os.ReadFile(exe)
 		if err != nil {
 			t.Fatal(err)

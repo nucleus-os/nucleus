@@ -21,37 +21,6 @@ func windowsRoot(t *testing.T) string {
 	return path
 }
 
-// Keep this independent of Steam's installation and the GPU probes.
-func TestWindowsComparisonProton(t *testing.T) {
-	if os.Getenv("NUCLEUS_WINDOWS_COMPARISON_PROTON") != "1" {
-		t.Skip("optional scheduling comparison")
-	}
-	root := windowsRoot(t)
-	dest := root + "/comparison-proton"
-	if _, err := os.Stat(dest + "/version"); err == nil {
-		return
-	}
-	lease, err := acquire.Fetch(t.Context(), "https://github.com/GloriousEggroll/proton-ge-custom/releases/download/GE-Proton11-18/GE-Proton11-18-x86_64.tar.gz", "126ce7ac065fed9a239e1190e518d065db92ddd62ef37adbb07d4c4f77a221ce")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer lease.Release()
-	dir, err := os.MkdirTemp(root, ".proton-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(dir)
-	if out, err := exec.CommandContext(t.Context(), "tar", "xf", lease.Path, "-C", dir, "--strip-components=1").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	if _, err := os.Stat(dir + "/version"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(dir, dest); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // Provision only in this checkout. The SDK and runtime never enter a published product.
 func TestWindowsProvision(t *testing.T) {
 	if os.Getenv("NUCLEUS_WINDOWS_PROVISION") != "1" {

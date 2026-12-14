@@ -39,7 +39,7 @@ func TestWindowsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	exchange := t.TempDir()
-	cmd, digest := fixture.WindowsPanel(t, exchange)
+	cmd, digest, proton := fixture.WindowsPanel(t, exchange)
 	t.Logf("PE SHA-256 %s", digest)
 	descriptor, err := json.Marshal(map[string]any{
 		"directory": exchange, "arguments": cmd.Args[1:], "environment": cmd.Env,
@@ -57,7 +57,7 @@ func TestWindowsSession(t *testing.T) {
 		inputs, run := lane.Inputs, lane.Run
 		lane.Inputs = func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			key, err := inputs(ctx, env)
-			key.Arguments = append(key.Arguments, "windows-panel", digest, exchange)
+			key.Arguments = append(key.Arguments, "windows-panel", digest, proton, exchange)
 			return key, err
 		}
 		lane.Run = func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
