@@ -74,6 +74,10 @@ universal backend protocol, plugin registry or runtime switching mechanism.
 The planned [Windows Vulkan host](../platforms/windows/windows-vulkan-app-host-plan.md)
 and [mobile Metal hosts](../platforms/nucleus-platform-reach-plan.md#phase-2--provide-ios-and-ipados-hosts)
 test the design when their own phases start. They add no targets here.
+Use the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
+to verify that the target selects Win32 on either builder. Proton belongs
+to test execution. Keep its environment out of application semantics,
+platform selection and the Vulkan backend.
 
 ## Target repository
 

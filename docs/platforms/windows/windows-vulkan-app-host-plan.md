@@ -12,13 +12,16 @@ presents through a Win32 surface swapchain, and receives windows, input, text se
 accessibility, clipboard, menus, and run-loop ownership from Win32. Windows on
 arm64 is not a supported target.
 
-Windows is Collider's third build role, **`windows-x86_64`**, and it builds
-natively on Windows with the official toolchains: swift.org's Windows Swift
-toolchain, and the MSVC toolset and Windows SDK. Every task that runs a
-Windows tool belongs to that role, so the Windows role builds and tests every
-Windows artifact and no other role builds for Windows; portable tasks, such as
-the SDK release join, run on any role as they do today. It runs in two places
-with one implementation:
+Make Linux a first-class development host for Windows applications as
+each [development check](#linux-development-checks) passes. Keep the
+builder, Windows target ABI, execution environment and Vulkan backend
+independent. Linux can test a fetched Windows build through Proton before
+it can build one. A Linux-built executable can run on Windows even when
+Proton lacks a required capability.
+
+The native `windows-x86_64` role owns the reference build, authoritative
+Windows tests and release artifacts. It uses swift.org's Windows Swift
+toolchain, MSVC toolset and Windows SDK in two places:
 
 - in protected-main CI, on GitHub-hosted Windows runners in the jobs
   `collider ci jobs` divides, which fetch the other roles' products from the
@@ -26,16 +29,17 @@ with one implementation:
 - on a developer's Windows installation, from an ordinary clone. It fetches
   every published product anonymously, builds the rest, and keys what it
   builds by its own toolchains when they differ from the declared ones, as a
-  macOS or Linux developer machine does. The developer's dual-boot Windows on
-  the Linux machine is where Windows work is developed.
+  macOS or Linux developer machine does.
 
-Hosted runners have no GPU. Windows tests that need none run in
+Windows tests that need no GPU run in
 protected-main CI; GPU, visual, and interactive behavior is qualified by the
 user on the dual-boot installation, against protected main's fetched
 products. No owned Windows machine or virtual machine joins CI.
 
-Wine and Proton are not Windows, so nothing they run qualifies a Windows
-artifact, and they are not used.
+Proton results qualify only the tested Linux compatibility environment.
+Keep native driver, display, accessibility, IME, installer and performance
+evidence on Windows. A cross-build failure leaves the native build usable.
+A Proton failure leaves native Windows execution available.
 
 ## Decisions
 
@@ -54,16 +58,13 @@ artifact, and they are not used.
 - **Toolchain.** The Windows role builds with the swift.org Windows toolchain
   of the pinned Swift version, its `clang-cl` and `lld-link`, and the MSVC
   toolset and Windows SDK the runner image's Visual Studio Build Tools
-  provide. Swift's Windows C++ interoperability is built and tested against
-  exactly that pairing, which is why Windows builds natively instead of
-  cross-compiling: no assembled target Swift SDK, no relicensed Microsoft
-  headers, and a build tool in the Windows graph runs where it is built. A
-  developer installs the same toolchain and Build Tools; setup checks both
-  and fails clearly when either is missing or older than the pin.
-- **Isolation.** Acquisition is a host action, as on the other roles. Build
-  actions run in an AppContainer without network capabilities, the Windows
-  isolation that matches the Linux role's offline sandbox: they reach only
-  their declared inputs and their workspace, and never the network.
+  provide. Use this pairing as the ABI reference for both builders.
+  Setup checks the tools for the selected builder and reports missing
+  components before compilation.
+- **Isolation.** Acquire inputs on the host. Run native Windows builds in
+  an AppContainer and Linux builds in Collider's Linux sandbox. Both work
+  offline with declared inputs. Run host generators and Swift macros on
+  the builder. Keep tools that require Windows on the native role.
 - **Clean machines.** A fresh GitHub-hosted runner is also a machine that has
   never seen the build, so installation, update, and removal are qualified
   there.
@@ -71,6 +72,44 @@ artifact, and they are not used.
   vtables. That is an external C contract demanding `@convention(c)` entry
   points, so it is the permitted use of that convention. Every first-party C++
   seam still uses `std::function`.
+
+## Linux development checks
+
+Use one target graph and one set of fixtures. For each phase below,
+start with a native Windows reference. Change one variable at a time.
+
+| Producer | Runner | Question |
+| --- | --- | --- |
+| Windows | Windows 11 | Does the reference meet the native gate? |
+| Windows | Linux with Proton | Can the compatibility layer run the exact reference bytes? |
+| Linux | Windows 11 | Does the cross-build meet the reference ABI and behavior? |
+| Linux | Linux with Proton | Can a local source edit complete the development loop? |
+
+Bind each result to the executable, DLLs, assets and fixture digests.
+Pass local cross-builds to a local Windows installation for comparison.
+Only run reviewed, trusted cross-builds in a dedicated hosted Windows
+job under the existing CI trust rules. Keep release signing and product
+publication on the native path.
+
+Pin [Proton](https://github.com/ValveSoftware/Proton) and its runtime.
+Use a clean, disposable prefix per test selection. Record the launch
+environment, display path, GPU and driver, process exit, diagnostics and
+fixture outputs. Bound startup and teardown, collect failures and stop
+child processes. Keep user prefixes, credentials and developer DLL search
+paths out of the test. A missing capability leaves that check unavailable.
+Never relax product requirements to pass it.
+
+Key compilation by the actual builder tools, target triple, SDK and
+imported inputs. Key execution separately by artifact and runner inputs.
+Changing Proton must rerun compatible tests without relinking. Changing a
+Windows target library must leave Linux applications, Android and host
+generators reusable. Compare Collider plans, resolved keys and run records.
+Keep the two producers' outputs distinct even when their behavior agrees.
+
+Report the highest passing workload for each combination. Record a failed
+operation and its reproducer. Retry when its toolchain, dependency or
+runtime changes. Keep unproven combinations out of supported workflows
+while native qualification proceeds.
 
 ## Phase 1 — Add the Windows build role
 
@@ -103,9 +142,8 @@ Collider builds, runs, and tests on Windows:
 - **CI.** `cijobs` gains the Windows runner label, so the role's jobs appear
   when its tasks have work; the products action installs the pinned toolchain
   on Windows as it installs the Linux one.
-- **Declarations.** Collider's framework declarations gain a Windows platform
-  and condition Windows-only imports on it, and Windows-only C modules compile
-  to nothing elsewhere, as the Linux-only modules do.
+- **Declarations.** Select Windows imports, headers and C modules by the
+  output target on both builders. Select tools by the machine running them.
 
 Gate: the `collider` check passes on a GitHub-hosted Windows runner; a
 fixture package with a C++ target over the MSVC STL, Swift/C++
@@ -114,6 +152,26 @@ the AppContainer, cannot reach the network there, and its tests pass with
 MSVC runtime validation, as `test.fixture.windows-x86_64` in protected-main
 CI; and on the dual-boot installation the same task is fetched unchanged when
 its toolchains match the role, and builds under a local key when they do not.
+
+### Cross-compile the first Swift program
+
+Start with a Swift executable using NucleusInput and a deterministic
+result. Run the Windows-built fixture through Proton independently of
+the cross-build. On Linux target `x86_64-unknown-windows-msvc` with the
+matching Swift compiler, Windows standard library, runtime, module maps,
+Clang resources, MSVC STL, CRT, Windows SDK headers and import libraries.
+Use Linux-hosted Clang and LLD. Verify permitted acquisition and use of
+each SDK input before provisioning it. Keep restricted material out of
+the repository and shared product store. If required inputs cannot be
+provisioned, document the blocker and continue with fetched binaries.
+
+Inspect PE architecture, imports and packaged runtime dependencies.
+Execute the Linux output on clean Windows, then through Proton. Repeat
+with Foundation, async work and the bidirectional C++ fixture above.
+Pass owned values and callbacks across the DLL boundary and verify
+destruction with the matching allocator. Require matching observable
+results and clean shutdown. Compiler recognition of the triple alone
+does not establish a usable SDK.
 
 ## Phase 2 — Build Skia for Windows
 
@@ -137,6 +195,12 @@ the dual-boot installation the user's run of the Graphite tests and the
 offscreen Vulkan golden tests passes and matches the Linux geometry golden
 images.
 
+Extend the Linux build to the Windows Skia archives, DirectWrite bridge
+and Vulkan bindings. Use a fetched reference archive to isolate link
+failures from archive production. Run CPU drawing and font fixtures first,
+then compare offscreen Vulkan geometry through each available path.
+Record explicitly when a build still needs a Windows-produced input.
+
 ## Phase 3 — Add Win32 swapchain presentation to the Vulkan backend
 
 Connect a minimal `PlatformAppHost` to a Win32 presenter in the Windows
@@ -156,6 +220,13 @@ Keep Android surface, DMA-BUF, DRM syncobj and GBM implementations out
 of the Windows build. A Win32 presenter edit must leave
 the Linux and Android products reusable. The user qualifies the Swift
 sample's live resize, multi-monitor DPI, minimize, restore and teardown.
+
+For the Linux loop, first open, resize and destroy an `HWND` through
+Proton without a GPU. Then enumerate Win32 surface and device support,
+exercise the required external memory and semaphore operations and present
+a known frame. Verify resize, minimize, restore and teardown. Capture the
+first unsupported call or extension separately from a rendering mismatch.
+Repeat with the Linux-built sample and a visible application edit.
 
 ## Phase 4 — Complete the Win32 platform host
 
@@ -184,25 +255,31 @@ their behavior tests on the GitHub-hosted runner, and on the dual-boot
 installation the user qualifies Narrator, the IME candidate UI, and touchpad
 scrolling on a sample application.
 
+Exercise mouse capture, keyboard positions, composed text, focus loss,
+clipboard round trips and deterministic UI snapshots through Proton.
+Use the same Swift fixture on Windows. Keep TSF candidate placement,
+UI Automation with Narrator and hardware gestures in the native gate.
+
 ## Phase 5 — Ship the Windows SDK slice
 
 The [Swift SDK](../../distribution/swift-sdk-distribution-plan.md) gains a Windows slice beside
 the macOS and Linux ones:
 
-- `sdk.Windows` is the slice's platform: its manifest section is
-  `os(Windows)`, and its binary is the Windows Skia archives as an artifact
-  bundle of static libraries, as Linux's are.
+- Select the Windows slice by destination. The manifest runs on the
+  builder, so a host `#if os(Windows)` alone cannot select a Linux
+  cross-build. Supply the Windows Skia archives as an artifact bundle.
 - `sdk.skia-bundle.windows` and `sdk.slice.windows` build them, and
-  `sdk.release` joins three slices instead of two; the join's rule that one
+  `sdk.release` joins the qualified slices. The rule that one
   path holds the same bytes in every slice is unchanged.
 - `sdk.consumer.windows-x86_64` builds and runs the consumer fixture against
   the Windows slice alone, and `sdk.release-check.windows-x86_64` checks that
   slice in the release.
 
 Gate: on a GitHub-hosted Windows runner the consumer fixture builds against
-the published Windows slice and runs its GPU-free tests; the release holds
-the three slices and evaluates on each platform to that platform's section
-only.
+the published Windows slice and runs its GPU-free tests. On Linux build the
+same external consumer for Linux and Windows. Check the selected modules,
+runtime DLLs and assets and run the Windows result through the development
+checks before claiming SDK cross-compilation support.
 
 ## Phase 6 — Run NitroUI on Windows
 

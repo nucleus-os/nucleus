@@ -15,6 +15,12 @@ browser engine, adapter and driver, display scale, input method, assistive
 technology and origin policy. Distinguish a software adapter and a
 headless run from a displayed hardware frame. Keep unavailable cases open.
 
+When the [Windows role](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
+lands, record builder and runner independently. A Linux-built Windows
+executable tested on Windows supplies cross-toolchain evidence. A Proton
+run supplies compatibility evidence only. Keep native Windows GPU,
+interactive and installation checks bound to the native release artifacts.
+
 ## Phase 1 — Probe runner capabilities
 
 Complete. Hosted probe 47915667190 established that the standard macOS

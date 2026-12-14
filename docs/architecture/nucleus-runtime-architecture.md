@@ -9,8 +9,10 @@ This document is a current architecture reference, not an implementation diary.
   with Ubuntu 26.04 LTS as the link baseline. Public APT, DNF and pacman
   delivery remains [deferred](../distribution/linux-package-distribution-and-update-plan.md). Windows 11 on x86_64 is planned
   and deferred by the
-  [Windows Vulkan app host plan](../platforms/windows/windows-vulkan-app-host-plan.md), built
-  natively on Windows. Intel Macs and Linux and Windows on arm64 are not supported
+  [Windows Vulkan app host plan](../platforms/windows/windows-vulkan-app-host-plan.md).
+  That plan keeps native Windows qualification and evaluates Linux
+  cross-compilation and Proton separately. Intel Macs and Linux and Windows
+  on arm64 are not supported
   targets; the [Linux x86_64 build host plan](../collider/collider-architecture.md)
   retires the Linux arm64 build.
 - Android arm64 is an application target for the Nucleus SDK. Nucleus

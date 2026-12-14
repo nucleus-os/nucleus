@@ -444,9 +444,10 @@ Public builds require only platform sources and independent fixtures.
 
 - [Multi-channel release promotion](distribution/multi-channel-release-promotion-plan.md)
 - [Windows Vulkan app host](platforms/windows/windows-vulkan-app-host-plan.md) waits until the
-  engine core and hosted CI plans are complete; a native Windows build role
-  then builds and tests Windows on GitHub-hosted Windows runners, and the user
-  qualifies GPU and interactive behavior on the dual-boot installation.
+  engine core and hosted CI plans are complete. Start the
+  [Linux development checks](platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
+  with the first native Windows fixture. Qualify cross-compilation and
+  Proton independently. Windows owns release builds and native validation.
 
 ## Research and qualification
 

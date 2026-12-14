@@ -48,6 +48,12 @@ requires each task's key and its run to read one description on both roles.
 
 ### Independence fixtures
 
+When the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
+land, change Proton alone and require unchanged executable and DLL keys.
+Change the Linux cross-toolchain alone and retain the native Windows
+reference build. Change Win32 presentation and revalidate both Windows
+build paths while retaining Linux and Android application builds.
+
 `TestLinkOnlyDependencyDoesNotSupplyInterfaces` checks both desktop
 roles. Link a private adapter that imports another public provider.
 Only the directly imported base is visible to the editor and compile.
