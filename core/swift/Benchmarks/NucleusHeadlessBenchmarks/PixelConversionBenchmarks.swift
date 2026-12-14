@@ -8,7 +8,8 @@ import NucleusRenderModel
 @MainActor
 func pixelConversionBenchmarks() -> [BenchmarkWorkload] {
     [
-        pixelConversionWorkload("icon", width: 48, height: 48, order: .rgba, isPremultiplied: false),
+        pixelConversionWorkload(
+            "icon", width: 48, height: 48, order: .rgba, isPremultiplied: false),
         pixelConversionWorkload(
             "medium", width: 512, height: 512, order: .rgba, isPremultiplied: false),
         pixelConversionWorkload(

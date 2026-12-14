@@ -53,34 +53,26 @@ package struct ImageSource: Equatable, Sendable {
         return nil
     }
 
-    /// The key two registrations must share to be the same registration.
+    /// What two registrations must share to be one registration, for a source
+    /// that has a name: its path, and its bounds, because they are part of
+    /// what gets decoded.
     ///
-    /// Bounds are part of it because they are part of what gets decoded. Content
-    /// contributes a path directly, and a hash otherwise — raw pixels have no
-    /// name, and a notification re-sending an unchanged icon on every update
-    /// would otherwise register a fresh decode each time.
-    var dedupeKey: String {
-        let contentKey: String
-        switch content {
-        case .file(let path):
-            contentKey = "f:\(path)"
-        case .encoded(let bytes):
-            contentKey = "e:\(bytes.count):\(ImageSource.hash(bytes))"
-        case .raw(let buffer):
-            contentKey = "r:\(buffer.contentHash())"
-        }
-        return "\(maxWidth)x\(maxHeight):\(contentKey)"
+    /// In-memory content has none. Its bytes are not a name: reading them all
+    /// to derive one costs every registration a pass over the image, and two
+    /// buffers that agree on a digest are still two images. Each registration
+    /// of bytes is therefore its own, and whoever holds a registration shares
+    /// it by sharing the handle.
+    var name: ImageSourceName? {
+        guard case .file(let path) = content else { return nil }
+        return ImageSourceName(path: path, maxWidth: maxWidth, maxHeight: maxHeight)
     }
+}
 
-    /// FNV-1a, matching `RawPixelBuffer.contentHash`.
-    static func hash(_ bytes: [UInt8]) -> UInt64 {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in bytes {
-            hash ^= UInt64(byte)
-            hash &*= 0x0000_0100_0000_01B3
-        }
-        return hash
-    }
+/// The identity of a named image source. Compared exactly.
+struct ImageSourceName: Hashable, Sendable {
+    var path: String
+    var maxWidth: UInt32
+    var maxHeight: UInt32
 }
 
 package enum ImageStoreMutation: Equatable, Sendable {
@@ -100,7 +92,7 @@ package final class ImageStore: Sendable {
 
     private struct State {
         var entries: [UInt64: Entry] = [:]
-        var byKey: [String: UInt64] = [:]
+        var byName: [ImageSourceName: UInt64] = [:]
         var nextHandle: UInt64 = 1
         var mutations: [ImageStoreMutation] = []
     }
@@ -113,14 +105,15 @@ package final class ImageStore: Sendable {
         state.withLock { $0.entries.count }
     }
 
-    /// Register (or dedupe to) an image source, returning its handle at refcount
-    /// ≥1. A repeat registration of the same source bumps the existing refcount.
-    /// Mirrors `adoptPrepared` keyed on the source.
+    /// Register an image source, returning its handle at refcount ≥1. A repeat
+    /// registration of the same named source bumps the existing refcount;
+    /// in-memory content always takes a new handle. The cost does not depend
+    /// on the size of the content.
     @discardableResult
     package func register(_ source: ImageSource) -> UInt64 {
-        state.withLock { state in
-            let key = source.dedupeKey
-            if let handle = state.byKey[key] {
+        let name = source.name
+        return state.withLock { state in
+            if let name, let handle = state.byName[name] {
                 state.entries[handle]!.refs &+= 1
                 return handle
             }
@@ -128,7 +121,7 @@ package final class ImageStore: Sendable {
             state.nextHandle &+= 1
             if state.nextHandle == 0 { state.nextHandle = 1 }
             state.entries[handle] = Entry(source: source, refs: 1)
-            state.byKey[key] = handle
+            if let name { state.byName[name] = handle }
             return handle
         }
     }
@@ -149,7 +142,7 @@ package final class ImageStore: Sendable {
                 entry.refs -= 1
                 state.entries[handle] = entry
             } else {
-                state.byKey[entry.source.dedupeKey] = nil
+                if let name = entry.source.name { state.byName[name] = nil }
                 state.entries[handle] = nil
                 state.mutations.append(.evict(handle: handle))
             }
@@ -171,23 +164,23 @@ package final class ImageStore: Sendable {
     /// Preserve a handle while replacing its source intentionally.
     ///
     /// Ordinary registration of a different source allocates a different
-    /// handle. Replacement refuses to steal a source identity already owned by
-    /// another live handle.
+    /// handle. Replacement refuses to steal a name already owned by another
+    /// live handle.
     @discardableResult
     package func replace(
         _ handle: UInt64,
         with source: ImageSource
     ) -> Bool {
-        state.withLock { state in
+        let name = source.name
+        return state.withLock { state in
             guard var entry = state.entries[handle] else { return false }
-            let newKey = source.dedupeKey
-            if let owner = state.byKey[newKey], owner != handle {
+            if let name, let owner = state.byName[name], owner != handle {
                 return false
             }
-            state.byKey[entry.source.dedupeKey] = nil
+            if let old = entry.source.name { state.byName[old] = nil }
             entry.source = source
             state.entries[handle] = entry
-            state.byKey[newKey] = handle
+            if let name { state.byName[name] = handle }
             state.mutations.append(
                 .replace(
                     handle: handle,

@@ -11,8 +11,9 @@ import NucleusRenderModel
 
 // MARK: - Images
 
-/// `ImageRegistrar` over `SwiftResourceHost.images`. Registration is by file
-/// path + decode bounds (the renderer decodes lazily), so it is GPU-independent.
+/// `ImageRegistrar` over `SwiftResourceHost.images`. Registration is by
+/// description (the renderer decodes lazily), so it is GPU-independent, and it
+/// retains the caller's bytes without reading or copying them.
 final class SwiftImageRegistrar: ImageRegistrar {
     private let resourceHost: SwiftResourceHost
 
@@ -31,28 +32,26 @@ final class SwiftImageRegistrar: ImageRegistrar {
     }
 
     func register(
-        encoded: Span<UInt8>, maxWidth: UInt32, maxHeight: UInt32
+        encoded: [UInt8], maxWidth: UInt32, maxHeight: UInt32
     ) throws(ImageRegistrationError) -> UInt64 {
         guard !encoded.isEmpty, maxWidth > 0, maxHeight > 0
         else { throw ImageRegistrationError.invalidArgument }
         guard resourceHost.isLive else { throw .invalidHandle }
         return resourceHost.images.register(
             ImageSource(
-                content: .encoded(bytes: copyContiguousSpan(encoded)),
-                maxWidth: maxWidth, maxHeight: maxHeight))
+                content: .encoded(bytes: encoded), maxWidth: maxWidth, maxHeight: maxHeight))
     }
 
     func register(
-        pixels: Span<UInt8>, width: UInt32, height: UInt32, rowStride: UInt32,
-        channelOrder: UInt8, isPremultiplied: Bool
+        pixels: [UInt8], width: UInt32, height: UInt32, rowStride: UInt32,
+        order: PixelChannelOrder, isPremultiplied: Bool
     ) throws(ImageRegistrationError) -> UInt64 {
-        guard !pixels.isEmpty, width > 0, height > 0,
-            let order = PixelChannelOrder(rawValue: channelOrder)
+        guard !pixels.isEmpty, width > 0, height > 0
         else { throw ImageRegistrationError.invalidArgument }
 
         let buffer = RawPixelBuffer(
             width: Int(width), height: Int(height), rowStride: Int(rowStride),
-            order: order, isPremultiplied: isPremultiplied, pixels: copyContiguousSpan(pixels))
+            order: order, isPremultiplied: isPremultiplied, pixels: pixels)
         // Reject a buffer that does not describe itself consistently here, rather
         // than registering a handle that can only ever fail to draw.
         guard buffer.isWellFormed else { throw ImageRegistrationError.invalidArgument }

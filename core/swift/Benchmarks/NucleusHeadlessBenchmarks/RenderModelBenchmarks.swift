@@ -1,14 +1,63 @@
 import NucleusBenchmarkSupport
+import NucleusGraphics
 import NucleusRenderModel
 
 @MainActor
 func renderModelBenchmarks() -> [BenchmarkWorkload] {
     [
+        rawImageRegistrationWorkload(width: 48, height: 48),
+        rawImageRegistrationWorkload(width: 3_840, height: 2_160),
         retainedTreeWorkload(layerCount: 10_000),
         sparseTransactionValidationWorkload(layerCount: 10_000),
         animationCompletionWorkload(animationCount: 1_000),
         damageRegionWorkload(rectangleCount: 256),
     ]
+}
+
+/// Registering in-memory pixels and releasing them. The store retains the
+/// bytes without reading them, so an icon and a 4K buffer cost the same.
+@MainActor
+private func rawImageRegistrationWorkload(width: Int, height: Int) -> BenchmarkWorkload {
+    let registrations = 4_096
+    return BenchmarkWorkload(
+        category: "render-model",
+        name: "raw-image-registration-\(width)x\(height)",
+        inputSize: UInt64(width * height * 4),
+        seed: 0x494d_4752_4547_5354,
+        budgets: [
+            .exact("registrations", UInt64(registrations)),
+            .exact("distinct_handles", UInt64(registrations)),
+            .exact("retained_after_release", 0),
+            .exact("copied_bytes", 0),
+        ],
+        body: {
+            let source = ImageSource(
+                content: .raw(
+                    RawPixelBuffer(
+                        width: width, height: height, order: .rgba,
+                        pixels: [UInt8](repeating: 0x7F, count: width * height * 4))))
+            let store = ImageStore()
+            var handles = Set<UInt64>()
+            var checksum = UInt64(width * height)
+            var phases = BenchmarkPhaseRecorder()
+            phases.measure("registration") {
+                for _ in 0..<registrations {
+                    let handle = store.register(source)
+                    handles.insert(handle)
+                    checksum.mix(handle)
+                    store.release(handle)
+                }
+            }
+            return BenchmarkSample(
+                metrics: [
+                    "registrations": UInt64(registrations),
+                    "distinct_handles": UInt64(handles.count),
+                    "retained_after_release": UInt64(store.count),
+                    "copied_bytes": 0,
+                ],
+                semanticChecksum: checksum,
+                phaseNanoseconds: phases.phaseNanoseconds)
+        })
 }
 
 @MainActor

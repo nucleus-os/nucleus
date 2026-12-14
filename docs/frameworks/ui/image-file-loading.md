@@ -15,7 +15,8 @@ layer model.
 The pipeline is whole, and this is the correction that resizes this work:
 
 - `ImageStore` (`NucleusRenderModel/RenderImageStore.swift`) refcounts `ImageSource`
-  (path + max bounds), dedupes by `"WxH:path"`, and evicts through `onEvict`.
+  (path + max bounds), shares one registration per path and bounds, and evicts through
+  `onEvict`.
 - `SwiftImageRegistrar` implements the `ImageRegistrar` protocol seam; the host bundle
   installs it.
 - `FrameDriver.decodedImage(handle:source:)` schedules bounded worker decode through
@@ -184,9 +185,25 @@ Rasters are cleared transparent, not opaque: an icon is a shape over whatever is
 
 `ImageSource` grew from a path into an `ImageContent` of three cases — `.file`,
 `.encoded`, `.raw` — because a `data:` URI and a D-Bus pixel buffer are neither files nor
-each other. Dedupe keys off content: a path directly, and an FNV-1a hash otherwise, since
-raw pixels have no name and a notification re-sending an unchanged icon on every update
-would otherwise register a fresh decode each time.
+each other.
+
+**Identity is a name, never the bytes.** A file is named by its path and decode bounds,
+compared exactly, and registering that name again is the same registration held once
+more. In-memory content has no name, so every registration of it is a new handle, and
+registering costs the same whatever the image's size: the `raw-image-registration`
+workloads of `benchmark.core` register and release a 48-pixel icon and a 4K buffer in the
+same third of a microsecond. The store first keyed in-memory
+content by an FNV-1a hash of every byte: 0.7 ns a byte, 23 ms for a 4K buffer, computed
+on the main actor under the store's lock at registration and again at the final release,
+and two buffers a sender chose to collide would have been one image. Sharing in-memory
+content belongs to whoever knows what it is. `ImageRequestPipeline` shares a registration
+by request, and an owner that receives the same image again, as a notification does when
+it is replaced, compares the bytes it already holds exactly and keeps its registration
+when they are equal.
+
+**A registration retains the bytes it is given.** `ImageRegistrar` takes arrays, so the
+store, the pipeline's resolved-source cache and the decoder hold one allocation between
+them, not a copy each.
 
 `NucleusGraphics` owns `PixelChannelOrder`. Producers describe their
 source layout without depending on a renderer.

@@ -28,7 +28,8 @@ import Testing
         /// Encoded and raw registrations, recorded as byte counts and geometry —
         /// enough to tell them apart without restating the pixels.
         var encodedByteCounts: [Int] = []
-        var rawGeometry: [(width: UInt32, height: UInt32, stride: UInt32, order: UInt8)] = []
+        var rawGeometry:
+            [(width: UInt32, height: UInt32, stride: UInt32, order: PixelChannelOrder)] = []
 
         func register(path: String, maxWidth: UInt32, maxHeight: UInt32)
             throws(ImageRegistrationError) -> UInt64
@@ -41,7 +42,7 @@ import Testing
             return next
         }
 
-        func register(encoded: Span<UInt8>, maxWidth: UInt32, maxHeight: UInt32)
+        func register(encoded: [UInt8], maxWidth: UInt32, maxHeight: UInt32)
             throws(ImageRegistrationError) -> UInt64
         {
             if let failsWith { throw failsWith }
@@ -52,11 +53,11 @@ import Testing
         }
 
         func register(
-            pixels: Span<UInt8>, width: UInt32, height: UInt32, rowStride: UInt32,
-            channelOrder: UInt8, isPremultiplied: Bool
+            pixels: [UInt8], width: UInt32, height: UInt32, rowStride: UInt32,
+            order: PixelChannelOrder, isPremultiplied: Bool
         ) throws(ImageRegistrationError) -> UInt64 {
             if let failsWith { throw failsWith }
-            rawGeometry.append((width, height, rowStride, channelOrder))
+            rawGeometry.append((width, height, rowStride, order))
             if returnsZero { return 0 }
             defer { next += 1 }
             return next
@@ -228,7 +229,7 @@ import Testing
             #expect(registrar.rawGeometry.count == 1)
             #expect(registrar.rawGeometry.first?.width == 2)
             #expect(registrar.rawGeometry.first?.stride == 12)
-            #expect(registrar.rawGeometry.first?.order == PixelChannelOrder.bgra.rawValue)
+            #expect(registrar.rawGeometry.first?.order == .bgra)
         }
     }
 

@@ -147,7 +147,7 @@ import Testing
         #expect(!RawPixelBuffer(width: 4, height: 0, order: .rgba, pixels: []).isWellFormed)
     }
 
-    @Test func adversarialGeometryNeverOverflowsValidationOrHashing() {
+    @Test func adversarialGeometryNeverOverflowsValidationOrConversion() {
         let cases = [
             RawPixelBuffer(
                 width: .max, height: .max, order: .rgba, pixels: []),
@@ -161,7 +161,6 @@ import Testing
         for buffer in cases {
             #expect(!buffer.isWellFormed)
             #expect(buffer.converted() == nil)
-            _ = buffer.contentHash()
         }
     }
 
@@ -240,43 +239,15 @@ import Testing
         return out
     }
 
-    // MARK: - Identity
-
-    /// Raw buffers have no path to key on, and a notification re-sending an
-    /// unchanged icon on every update must not register a fresh decode each time.
-    @Test func identicalBuffersHashAlike() {
-        let a = single(.rgba, [1, 2, 3, 4])
-        let b = single(.rgba, [1, 2, 3, 4])
-        #expect(a.contentHash() == b.contentHash())
-    }
-
-    @Test func differingPixelsHashApart() {
-        #expect(
-            single(.rgba, [1, 2, 3, 4]).contentHash()
-                != single(.rgba, [1, 2, 3, 5]).contentHash())
-    }
-
-    /// The same bytes read as a different layout are a different image.
-    @Test func theLayoutIsPartOfTheIdentity() {
-        #expect(
-            single(.rgba, [1, 2, 3, 4]).contentHash()
-                != single(.bgra, [1, 2, 3, 4]).contentHash())
-    }
-
     /// The same bytes are two images, `[50, 25, 10, 128]` and
-    /// `[100, 50, 20, 128]`, according to whether their alpha is straight. One
-    /// key for both would hand a registration the other's decoded image.
-    @Test func premultiplicationIsPartOfTheIdentity() {
+    /// `[100, 50, 20, 128]`, according to whether their alpha is straight.
+    @Test func theSameBytesConvertByTheirStatedAlpha() {
         let bytes: [UInt8] = [100, 50, 20, 128]
         let straight = RawPixelBuffer(width: 1, height: 1, order: .rgba, pixels: bytes)
         let premultiplied = RawPixelBuffer(
             width: 1, height: 1, order: .rgba, isPremultiplied: true, pixels: bytes)
         #expect(straight.converted() == [50, 25, 10, 128])
         #expect(premultiplied.converted() == bytes)
-        #expect(straight.contentHash() != premultiplied.contentHash())
-        #expect(
-            ImageSource(content: .raw(straight)).dedupeKey
-                != ImageSource(content: .raw(premultiplied)).dedupeKey)
     }
 }
 
@@ -322,35 +293,7 @@ private struct RawPixelRandom {
     }
 }
 
-/// How a registered source decides it is the same source as another.
-@Suite struct ImageSourceIdentityTests {
-    @Test func theSameFileAtTheSameBoundsIsOneRegistration() {
-        let a = ImageSource(path: "/a.png", maxWidth: 22, maxHeight: 22)
-        let b = ImageSource(path: "/a.png", maxWidth: 22, maxHeight: 22)
-        #expect(a.dedupeKey == b.dedupeKey)
-    }
-
-    /// Bounds are part of what gets decoded, so they are part of the identity.
-    @Test func theSameFileAtDifferentBoundsIsNot() {
-        let a = ImageSource(path: "/a.png", maxWidth: 22, maxHeight: 22)
-        let b = ImageSource(path: "/a.png", maxWidth: 48, maxHeight: 48)
-        #expect(a.dedupeKey != b.dedupeKey)
-    }
-
-    @Test func identicalEncodedBytesAreOneRegistration() {
-        let a = ImageSource(content: .encoded(bytes: [1, 2, 3]))
-        let b = ImageSource(content: .encoded(bytes: [1, 2, 3]))
-        #expect(a.dedupeKey == b.dedupeKey)
-        #expect(a.dedupeKey != ImageSource(content: .encoded(bytes: [1, 2, 4])).dedupeKey)
-    }
-
-    /// A path and a blob that happen to stringify alike must not collide.
-    @Test func contentKindsDoNotCollide() {
-        let file = ImageSource(path: "x", maxWidth: 0, maxHeight: 0)
-        let encoded = ImageSource(content: .encoded(bytes: Array("x".utf8)))
-        #expect(file.dedupeKey != encoded.dedupeKey)
-    }
-
+@Suite struct ImageSourceTests {
     @Test func onlyAFileSourceHasAPath() {
         #expect(ImageSource(path: "/a.png", maxWidth: 0, maxHeight: 0).path == "/a.png")
         #expect(ImageSource(content: .encoded(bytes: [1])).path == nil)

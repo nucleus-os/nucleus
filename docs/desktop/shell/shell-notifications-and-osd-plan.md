@@ -36,6 +36,14 @@ source.
 Serve `org.freedesktop.impl.portal.Notification` beside the capture
 backends, so sandboxed applications reach the same store.
 
+A notification holds its image: the sender's bytes with their layout, and
+the registration made from them. Image registration never shares by content
+([image file loading](../../frameworks/ui/image-file-loading.md)), so the
+notification decides when an image is unchanged. A replacement whose image
+equals the one held, compared byte for byte, keeps the registration; any
+other image is registered anew. The model carries the image itself in place
+of `iconDigest`: a digest is not an identity a sender can be trusted with.
+
 Bound each sender's live notifications, text length and image size.
 Activation hands the sender an `xdg-activation` token. The compositor's own
 action notices arrive through this name like any sender's.

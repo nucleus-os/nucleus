@@ -67,7 +67,7 @@ struct ImageRequestPipelineTests {
         }
 
         func register(
-            encoded: Span<UInt8>,
+            encoded: [UInt8],
             maxWidth: UInt32,
             maxHeight: UInt32
         ) throws(ImageRegistrationError) -> UInt64 {
@@ -76,11 +76,11 @@ struct ImageRequestPipelineTests {
         }
 
         func register(
-            pixels: Span<UInt8>,
+            pixels: [UInt8],
             width: UInt32,
             height: UInt32,
             rowStride: UInt32,
-            channelOrder: UInt8,
+            order: PixelChannelOrder,
             isPremultiplied: Bool
         ) throws(ImageRegistrationError) -> UInt64 {
             defer { nextHandle &+= 1 }

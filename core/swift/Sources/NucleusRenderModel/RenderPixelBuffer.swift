@@ -30,8 +30,8 @@ package struct RawPixelBuffer: Equatable, Sendable {
             let packed = width.multipliedReportingOverflow(
                 by: order.sourceBytesPerPixel)
             // Zero is always rejected below. Preserve construction as a total
-            // operation even for adversarial dimensions so validation, hashing,
-            // and diagnostics can inspect malformed sender input without trapping.
+            // operation even for adversarial dimensions so validation and
+            // diagnostics can inspect malformed sender input without trapping.
             self.rowStride = packed.overflow ? 0 : packed.partialValue
         }
         self.order = order
@@ -177,28 +177,5 @@ package struct RawPixelBuffer: Equatable, Sendable {
         var green = ((pixel >> 8) & 0xFF) &* alpha &+ 0x80
         green = (green &+ (green >> 8)) & 0xFF00
         return redBlue | green | (alpha << 24)
-    }
-
-    /// A content hash, for deduplicating registrations of identical pixels.
-    ///
-    /// Raw buffers have no path to key on, and a notification that re-sends the
-    /// same icon on every update would otherwise register a new decode each
-    /// time. FNV-1a over the geometry and the bytes.
-    package func contentHash() -> UInt64 {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        func mix(_ byte: UInt8) {
-            hash ^= UInt64(byte)
-            hash &*= 0x0000_0100_0000_01B3
-        }
-        for value in [width, height, rowStride] {
-            let word = UInt64(truncatingIfNeeded: value)
-            for shift in stride(from: 0, to: UInt64.bitWidth, by: UInt8.bitWidth) {
-                mix(UInt8(truncatingIfNeeded: word >> UInt64(shift)))
-            }
-        }
-        mix(order.rawValue)
-        mix(isPremultiplied ? 1 : 0)
-        for byte in pixels { mix(byte) }
-        return hash
     }
 }

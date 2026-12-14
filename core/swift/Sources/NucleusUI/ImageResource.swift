@@ -125,7 +125,7 @@ public final class ImageResource {
         let raw: UInt64
         do {
             raw = try registrar.register(
-                encoded: bytes.span,
+                encoded: bytes,
                 maxWidth: maxWidth,
                 maxHeight: maxHeight)
         } catch {
@@ -157,9 +157,9 @@ public final class ImageResource {
         let raw: UInt64
         do {
             raw = try registrar.register(
-                pixels: pixels.span,
+                pixels: pixels,
                 width: UInt32(width), height: UInt32(height),
-                rowStride: UInt32(stride), channelOrder: order.rawValue,
+                rowStride: UInt32(stride), order: order,
                 isPremultiplied: isPremultiplied)
         } catch {
             return nil

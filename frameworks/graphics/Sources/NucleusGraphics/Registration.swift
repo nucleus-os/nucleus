@@ -23,25 +23,42 @@ public enum ClientSurfaceBindError: Error, Sendable, Equatable {
     case invalidArgument
 }
 
+/// Registers image sources with a host runtime, which decodes them when they
+/// are first drawn. Each call returns a handle holding one reference, which
+/// the caller releases through the host's image lifecycle.
+///
+/// A file is named by its path and bounds: registering the same name again
+/// returns the same handle with another reference. Bytes in memory have no
+/// name, so each registration of them is a new handle, and a caller that
+/// wants one image in two places shares the handle.
+///
+/// The registration keeps the bytes it is given until its last reference is
+/// released. They are taken as arrays for that reason: the host retains the
+/// caller's storage instead of copying it, and a caller that keeps its array
+/// holds the same bytes, not a second copy.
 @MainActor
 public protocol ImageRegistrar: AnyObject {
+    /// Register the file at `path`, to decode within `maxWidth` by
+    /// `maxHeight` pixels.
     func register(path: String, maxWidth: UInt32, maxHeight: UInt32) throws(ImageRegistrationError)
         -> UInt64
 
     /// Register encoded bytes already in memory — a `data:` URI, or any blob
-    /// with no path to point at.
+    /// with no path to point at — to decode within `maxWidth` by `maxHeight`
+    /// pixels.
     func register(
-        encoded: Span<UInt8>, maxWidth: UInt32, maxHeight: UInt32
+        encoded: [UInt8], maxWidth: UInt32, maxHeight: UInt32
     ) throws(ImageRegistrationError) -> UInt64
 
     /// Register decoded pixels, as notifications deliver them over D-Bus.
     ///
     /// `rowStride` is separate from `width` because senders pad rows, and
-    /// `channelOrder` because they disagree about byte order. Both are the
-    /// sender's to state, not ours to assume.
+    /// `order` because they disagree about byte order. Both are the sender's
+    /// to state, not ours to assume. Pixels that do not hold the geometry
+    /// stated for them are refused as an invalid argument.
     func register(
-        pixels: Span<UInt8>, width: UInt32, height: UInt32, rowStride: UInt32,
-        channelOrder: UInt8, isPremultiplied: Bool
+        pixels: [UInt8], width: UInt32, height: UInt32, rowStride: UInt32,
+        order: PixelChannelOrder, isPremultiplied: Bool
     ) throws(ImageRegistrationError) -> UInt64
 }
 
