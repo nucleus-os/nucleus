@@ -42,8 +42,11 @@ and final PE imports. The games header control excluded 18 known symbols
 and exposed the five tested argument and symbol lookup functions. This
 screen does not establish the complete platform allowlist.
 
-With the source-built runtime under Proton, core behavior and detached
-tasks completed. The actor scheduling fixture passed once and timed out
+With the source-built runtime under Proton, core behavior completed.
+The detached-task control completed initially. A later run of the same
+source configuration timed out after entry and before the worker marker
+with reciprocal Wine loader and fiber-local storage waits. This control
+has no actor or graphics calls. The actor scheduling fixture passed once and timed out
 twice. The instrumented hang occurred after entry and before actor
 completion. Wine reported reciprocal waits on loader and fiber-local
 storage locks. Separate Windows thread pool and Dispatch group controls
