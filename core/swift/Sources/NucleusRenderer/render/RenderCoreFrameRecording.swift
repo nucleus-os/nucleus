@@ -34,16 +34,7 @@ extension RenderCore {
         renderTarget.headroom = outputHeadroom(outputID)
         outputPresentationLedger.publish(from: store)
         let pending = outputPresentationLedger.entries[outputID]
-        for mutation in resourceHost.images.takeMutations() {
-            switch mutation {
-            case .retry(let handle):
-                driver.retryDecodedImage(handle)
-            case .replace(let handle, let source):
-                driver.replaceDecodedImage(handle, with: source)
-            case .evict(let handle):
-                driver.evictDecodedImage(handle)
-            }
-        }
+        driver.imageResources.apply(resourceHost.images.takeMutations())
         for handle in resourceHost.runtimeEffects.takeEvictedHandles() {
             driver.evictCompiledEffect(handle)
         }

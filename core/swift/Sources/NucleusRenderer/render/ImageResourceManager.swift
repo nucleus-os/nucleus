@@ -39,9 +39,9 @@ package enum RenderImageResidency: Sendable, Equatable {
 
     init(
         recorder: nucleus.skia.Recorder,
-        wakeSink: any AsyncRenderWakeSink
+        decodeQueue: ImageDecodeQueue
     ) {
-        self.decodeQueue = ImageDecodeQueue(wakeSink: wakeSink)
+        self.decodeQueue = decodeQueue
         unsafe self.uploadOperation = { decoded in
             let resident = unsafe recorder.makeTextureImage(decoded)
             return unsafe resident.isValid() ? resident : nil
@@ -58,6 +58,19 @@ package enum RenderImageResidency: Sendable, Equatable {
 
     var completionToFrameDemandNanoseconds: UInt64? {
         decodeQueue.completionToFrameDemandNanoseconds
+    }
+
+    func apply(_ mutations: [ImageStoreMutation]) {
+        for mutation in mutations {
+            switch mutation {
+            case .retry(let handle):
+                retry(handle: handle)
+            case .replace(let handle, let source):
+                replace(handle: handle, with: source)
+            case .evict(let handle):
+                evict(handle)
+            }
+        }
     }
 
     func outputRevision(_ outputID: UInt64) -> UInt64 {

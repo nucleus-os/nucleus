@@ -950,6 +950,10 @@ Image wrapImage(sk_sp<SkImage> image, std::shared_ptr<void> owner) {
 RasterImage::RasterImage() noexcept = default;
 RasterImage::RasterImage(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 bool RasterImage::isValid() const noexcept { return impl_ && impl_->image != nullptr; }
+bool RasterImage::isExtendedRange() const noexcept {
+    return isValid()
+        && (impl_->image->colorType() == kRGBA_F16_SkColorType || impl_->gainmap != nullptr);
+}
 int32_t RasterImage::width() const noexcept { return isValid() ? impl_->image->width() : 0; }
 int32_t RasterImage::height() const noexcept { return isValid() ? impl_->image->height() : 0; }
 

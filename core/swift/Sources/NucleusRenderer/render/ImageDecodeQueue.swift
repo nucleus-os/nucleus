@@ -2,8 +2,11 @@ package import NucleusRendering
 package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy
+import NucleusTime
 
-#if canImport(Glibc)
+#if os(Windows)
+import WinSDK
+#elseif canImport(Glibc)
 import Glibc
 #elseif canImport(Android)
 import Android
@@ -250,7 +253,7 @@ package final class ImageDecodeQueue {
         private func signalCompletion() {
             let completionInstant = clock.now
             wakeSink.signalRenderWork()
-            let latency = elapsedNanoseconds(completionInstant, clock.now)
+            let latency = saturatingNanoseconds(completionInstant.duration(to: clock.now))
             synchronization.withLock {
                 latestCompletionToFrameDemandNs = latency
             }
@@ -268,16 +271,29 @@ package final class ImageDecodeQueue {
         }
     }
 
-    /// A joinable decode worker thread. Darwin spells `pthread_t` as a pointer
-    /// and Glibc/Bionic as an integer; the handle is only ever joined.
+    /// The queue joins each worker once before releasing its state.
     @safe private struct WorkerThread {
+        #if os(Windows)
+        private let handle: HANDLE
+        #else
         private let handle: pthread_t
+        #endif
 
         /// Start a worker that runs the decode loop of the `WorkerState`
         /// retained at `retainedState`, taking over that retain. Returns nil,
         /// leaving the retain with the caller, when no thread starts.
         static func start(retainedState: UnsafeMutableRawPointer) -> WorkerThread? {
-            #if canImport(Darwin)
+            #if os(Windows)
+            guard
+                let thread = unsafe CreateThread(
+                    nil, 0,
+                    { pointer in
+                        unsafe ImageDecodeQueue.WorkerThread.run(retainedState: pointer)
+                        return 0
+                    }, retainedState, 0, nil)
+            else { return nil }
+            return unsafe WorkerThread(handle: thread)
+            #elseif canImport(Darwin)
             var thread: pthread_t?
             let created = unsafe pthread_create(
                 &thread, nil,
@@ -308,7 +324,11 @@ package final class ImageDecodeQueue {
         }
 
         func join() {
-            #if canImport(Darwin)
+            #if os(Windows)
+            let result = unsafe WaitForSingleObject(handle, INFINITE)
+            precondition(result == WAIT_OBJECT_0)
+            unsafe CloseHandle(handle)
+            #elseif canImport(Darwin)
             unsafe pthread_join(handle, nil)
             #else
             pthread_join(handle, nil)
@@ -322,7 +342,7 @@ package final class ImageDecodeQueue {
     package init(
         wakeSink: any AsyncRenderWakeSink,
         workerCount: Int = 1,
-        decodeOperation: @escaping DecodeOperation = ImageDecodeQueue.decode
+        decodeOperation: @escaping DecodeOperation
     ) {
         let state = WorkerState(
             wakeSink: wakeSink,
@@ -388,129 +408,41 @@ package final class ImageDecodeQueue {
         return terminalCompletions
     }
 
-    package static func probeMetadata(
-        _ source: ImageSource
-    ) -> Result<ImageMetadata, ImageDecodeFailure> {
-        switch source.content {
-        case .raw(let buffer):
-            guard
-                let dimensions = validatedDimensions(
-                    width: buffer.width,
-                    height: buffer.height,
-                    bytesPerPixel: 4)
-            else { return .failure(.limitExceeded) }
-            guard buffer.isWellFormed else {
-                return .failure(.invalidDimensions)
-            }
-            return .success(
-                ImageMetadata(
-                    width: dimensions.width,
-                    height: dimensions.height,
-                    isVector: false))
-        case .file(let path):
-            switch openEncodedFile(path) {
-            case .failure(let failure):
-                return .failure(failure)
-            case .success(let fileDescriptor):
-                defer { close(fileDescriptor) }
-                return mapMetadata(
-                    nucleus.skia.probeEncodedImageFileDescriptor(
-                        fileDescriptor))
-            }
-        case .encoded(let bytes):
-            guard !bytes.isEmpty else {
-                return .failure(.unreadableInput)
-            }
-            guard bytes.count <= Limits.maximumEncodedBytes else {
-                return .failure(.limitExceeded)
-            }
-            return mapMetadata(
-                nucleus.skia.probeEncodedImageMemory(bytes.span))
-        }
-    }
-
-    package static func decode(
+    static func decodeRaw(
         _ source: ImageSource
     ) -> Result<DecodedImage, ImageDecodeFailure> {
-        switch source.content {
-        case .file(let path):
-            guard let bounds = validatedTargetBounds(source) else {
-                return .failure(targetFailure(source))
-            }
-            switch openEncodedFile(path) {
-            case .failure(let failure):
-                return .failure(failure)
-            case .success(let fileDescriptor):
-                defer { close(fileDescriptor) }
-                return mapDecode(
-                    nucleus.skia.decodeEncodedImageFileDescriptor(
-                        fileDescriptor,
-                        bounds.width,
-                        bounds.height))
-            }
-        case .encoded(let bytes):
-            guard !bytes.isEmpty else {
-                return .failure(.unreadableInput)
-            }
-            guard bytes.count <= Limits.maximumEncodedBytes else {
-                return .failure(.limitExceeded)
-            }
-            guard let bounds = validatedTargetBounds(source) else {
-                return .failure(targetFailure(source))
-            }
-            return mapDecode(
-                nucleus.skia.decodeEncodedImageMemory(
-                    bytes.span,
-                    bounds.width,
-                    bounds.height))
-        case .raw(let buffer):
-            guard buffer.width > 0, buffer.height > 0 else {
-                return .failure(.invalidDimensions)
-            }
-            guard
-                validatedDimensions(
-                    width: buffer.width,
-                    height: buffer.height,
-                    bytesPerPixel: 4) != nil
-            else { return .failure(.limitExceeded) }
-            guard let rgba = buffer.normalizedRGBA() else {
-                return .failure(.decodeFailure)
-            }
-            let image = nucleus.skia.makeRasterImageRGBA(
-                Int32(buffer.width),
-                Int32(buffer.height),
-                rgba.span)
-            return image.isValid()
-                ? .success(DecodedImage(image: image))
-                : .failure(.decodeFailure)
+        guard case .raw(let buffer) = source.content else {
+            return .failure(.unsupportedFormat)
         }
+        guard buffer.width > 0, buffer.height > 0 else {
+            return .failure(.invalidDimensions)
+        }
+        guard
+            validatedDimensions(
+                width: buffer.width,
+                height: buffer.height,
+                bytesPerPixel: 4) != nil
+        else { return .failure(.limitExceeded) }
+        guard let rgba = buffer.normalizedRGBA() else {
+            return .failure(.decodeFailure)
+        }
+        let image = nucleus.skia.makeRasterImageRGBA(
+            Int32(buffer.width),
+            Int32(buffer.height),
+            rgba.span)
+        return image.isValid()
+            ? .success(DecodedImage(image: image))
+            : .failure(.decodeFailure)
     }
 
-    private enum Limits {
+    enum Limits {
         static let maximumEncodedBytes = 64 * 1024 * 1024
         static let maximumDimension = 32_768
         static let maximumPixels = 64_000_000
         static let maximumDecodedBytes = 256 * 1024 * 1024
     }
 
-    private static func validatedTargetBounds(
-        _ source: ImageSource
-    ) -> (width: Int32, height: Int32)? {
-        validatedDimensions(
-            width: Int(source.maxWidth),
-            height: Int(source.maxHeight),
-            bytesPerPixel: 4)
-    }
-
-    private static func targetFailure(
-        _ source: ImageSource
-    ) -> ImageDecodeFailure {
-        source.maxWidth == 0 || source.maxHeight == 0
-            ? .invalidDimensions
-            : .limitExceeded
-    }
-
-    private static func validatedDimensions(
+    static func validatedDimensions(
         width: Int,
         height: Int,
         bytesPerPixel: Int
@@ -529,69 +461,5 @@ package final class ImageDecodeQueue {
             bytes.partialValue <= Limits.maximumDecodedBytes
         else { return nil }
         return (Int32(width), Int32(height))
-    }
-
-    private static func openEncodedFile(
-        _ path: String
-    ) -> Result<Int32, ImageDecodeFailure> {
-        guard !path.isEmpty else { return .failure(.unreadableInput) }
-        let fileDescriptor = unsafe open(path, O_RDONLY | O_CLOEXEC)
-        guard fileDescriptor >= 0 else {
-            return .failure(.unreadableInput)
-        }
-        var metadata = stat()
-        guard unsafe fstat(fileDescriptor, &metadata) == 0,
-            metadata.st_size > 0
-        else {
-            close(fileDescriptor)
-            return .failure(.unreadableInput)
-        }
-        guard UInt64(metadata.st_size) <= UInt64(Limits.maximumEncodedBytes)
-        else {
-            close(fileDescriptor)
-            return .failure(.limitExceeded)
-        }
-        return .success(fileDescriptor)
-    }
-
-    private static func mapMetadata(
-        _ metadata: nucleus.skia.EncodedImageMetadata
-    ) -> Result<ImageMetadata, ImageDecodeFailure> {
-        guard metadata.isSuccess() else {
-            return .failure(mapFailure(metadata.status))
-        }
-        return .success(
-            ImageMetadata(
-                width: metadata.width,
-                height: metadata.height,
-                isVector: metadata.isVector))
-    }
-
-    private static func mapDecode(
-        _ decoded: nucleus.skia.RasterDecodeResult
-    ) -> Result<DecodedImage, ImageDecodeFailure> {
-        guard decoded.isSuccess() else {
-            return .failure(mapFailure(decoded.status))
-        }
-        return .success(DecodedImage(image: decoded.image))
-    }
-
-    private static func mapFailure(
-        _ status: nucleus.skia.RasterDecodeStatus
-    ) -> ImageDecodeFailure {
-        switch status {
-        case .unreadableInput:
-            .unreadableInput
-        case .unsupportedFormat:
-            .unsupportedFormat
-        case .invalidDimensions:
-            .invalidDimensions
-        case .limitExceeded:
-            .limitExceeded
-        case .decodeFailure, .success:
-            .decodeFailure
-        @unknown default:
-            .decodeFailure
-        }
     }
 }

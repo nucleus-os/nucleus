@@ -1,8 +1,8 @@
 import NucleusBlockingSynchronizationC
 
-/// Heap-stable pthread mutex/condition ownership for blocking worker loops.
+/// Heap-stable lock and condition ownership for blocking worker loops.
 ///
-/// Swift stores only this reference and an opaque pointer. The pthread objects
+/// Swift stores only this reference and an opaque pointer. The native objects
 /// themselves never live in movable Swift storage. The C shim owns the pointer
 /// until `deinit`; its mutex serializes all cross-thread access.
 @safe final class BlockingSynchronization: @unchecked Sendable {

@@ -150,7 +150,7 @@ struct FrameRenderResult {
         unsafe self.recorder = unsafe recorder
         self.imageResources = unsafe ImageResourceManager(
             recorder: recorder,
-            wakeSink: wakeSink)
+            decodeQueue: ImageDecodeQueue(wakeSink: wakeSink))
         self.producer = TextureProducer(registry: registry)
     }
 
@@ -221,17 +221,6 @@ struct FrameRenderResult {
         imageResources.failure(for: handle)
     }
 
-    func retryDecodedImage(_ handle: UInt64) {
-        imageResources.retry(handle: handle)
-    }
-
-    func replaceDecodedImage(
-        _ handle: UInt64,
-        with source: ImageSource
-    ) {
-        imageResources.replace(handle: handle, with: source)
-    }
-
     /// Resolve a paint command's effect handle to a compiled program, compiling
     /// and caching on first use. Mirrors `resolvePaintImage`.
     func resolvePaintEffect(_ handle: UInt64) -> nucleus.skia.RuntimeEffect? {
@@ -255,13 +244,6 @@ struct FrameRenderResult {
     /// source store's eviction queue. No-op for an unknown handle.
     func evictCompiledEffect(_ handle: UInt64) {
         compiledEffects[handle] = nil
-    }
-
-    /// Drop a decoded-image cache entry after the render owner drains its
-    /// source store's eviction queue, so the decoded GPU image does not outlive
-    /// its source. No-op for an unknown handle.
-    func evictDecodedImage(_ handle: UInt64) {
-        imageResources.evict(handle)
     }
 
     /// Reclaim producer cache textures for layers no longer in the retained tree.

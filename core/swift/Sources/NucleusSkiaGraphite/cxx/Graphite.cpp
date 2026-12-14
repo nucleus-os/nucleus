@@ -446,11 +446,6 @@ bool RasterImage::readPixelsRGBA(
     });
 }
 
-bool RasterImage::isExtendedRange() const noexcept {
-    return isValid()
-        && (impl_->image->colorType() == kRGBA_F16_SkColorType || impl_->gainmap != nullptr);
-}
-
 bool RasterImage::hasGainmap() const noexcept {
     return isValid() && impl_->gainmap != nullptr;
 }
