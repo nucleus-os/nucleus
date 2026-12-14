@@ -306,9 +306,17 @@ template <class Overlay> struct Frame {
       }
     }
 
+    unsigned limit = width;
+    if constexpr (requires { overlay.showPanel; }) {
+      if (overlay.showPanel) {
+        limit = Overlay::panelLeft;
+        if (!overlay.verifyPanel(bytes, pitch, red, green, blue))
+          status = __LINE__;
+      }
+    }
     for (unsigned y = 0; y < height; ++y) {
       auto pixel = static_cast<const unsigned char *>(bytes) + y * pitch;
-      for (unsigned x = 0; x < width; ++x, pixel += 4) {
+      for (unsigned x = 0; x < limit; ++x, pixel += 4) {
         // Evaluate the three edges at pixel centers, none land on an edge.
         const bool inside = x >= 8 && y >= 6 && 2 * x + 4 * y + 3 < 152;
         const bool covered = x >= 4 && x < 12 && y >= 2 && y < 10;
@@ -381,7 +389,8 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
     CHECK(device->CreateFence(0, D3D12_FENCE_FLAG_SHARED,
                               IID_PPV_ARGS(&timeline.fence)));
   }
-  auto render = [&](unsigned w, unsigned h, UINT64 clock = 0) {
+  auto render = [&](unsigned w, unsigned h, UINT64 clock = 0,
+                    bool panel = false) {
     if (!w || !h)
       return 0;
     if (w != width || h != height) {
@@ -392,9 +401,12 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
     }
     Slot frames[] = {{.timeline = timelines[0], .overlay = makeOverlay()},
                      {.timeline = timelines[1], .overlay = makeOverlay()}};
-    for (auto &slot : frames)
+    for (auto &slot : frames) {
+      if constexpr (requires { slot.overlay.showPanel; })
+        slot.overlay.showPanel = panel;
       if (int status = slot.prepare(device, w, h, clock))
         return status;
+    }
     // Retire the oldest slot before recycling its allocator and access
     // interval.
     for (unsigned i = 0; i < 8; ++i) {
@@ -432,6 +444,11 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
   std::puts("DXGI Present returned S_OK for 24 frames across two resizes");
   if (frequency) {
     if (int status = render(1920, 1080, frequency))
+      return status;
+  }
+  using Overlay = decltype(makeOverlay());
+  if constexpr (requires { Overlay::panelWidth; }) {
+    if (int status = render(Overlay::panelWidth, Overlay::panelHeight, 0, true))
       return status;
   }
   for (auto &timeline : timelines) {

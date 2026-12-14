@@ -1,6 +1,8 @@
 #pragma once
+#include "Launch.hpp"
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColorSpace.h"
+#include "include/core/SkFont.h"
 #include "include/core/SkSurface.h"
 #include "include/gpu/graphite/BackendTexture.h"
 #include "include/gpu/graphite/Context.h"
@@ -12,6 +14,7 @@
 #include "include/gpu/graphite/dawn/DawnGraphiteTypes.h"
 #include <chrono>
 #include <dawn/native/D3D12Backend.h>
+#include <optional>
 
 namespace trial {
 using namespace skgpu::graphite;
@@ -26,5 +29,10 @@ struct OverlayTiming {
   Clock::time_point start, released, access, record, insert, submit, end,
       exported, opened, wait;
 };
-bool submitOverlay(Context &, const wgpu::Texture &, OverlayTiming * = nullptr);
+struct PanelDraw {
+  const graphics::Panel &state;
+  const SkFont &font;
+};
+bool submitOverlay(Context &, const wgpu::Texture &, OverlayTiming * = nullptr,
+                   std::optional<PanelDraw> = std::nullopt);
 } // namespace trial

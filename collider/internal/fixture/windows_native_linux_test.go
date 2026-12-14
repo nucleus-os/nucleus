@@ -112,6 +112,7 @@ func TestWindowsNative(t *testing.T) {
 		}
 	})
 	build, flags := windowsBuild(t, root, fixture, combined)
+	graphics := filepath.Join(root, "../../frameworks/graphics/Sources/NucleusGraphics")
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 	if err != nil {
@@ -128,7 +129,8 @@ func TestWindowsNative(t *testing.T) {
 			"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", root, root,
 			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/ucrt",
 			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", sdk + "/Lib/10.0.26100/ucrt",
-			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture)}
+			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture),
+			"--ro-bind", graphics, graphics}
 		cmd := exec.CommandContext(t.Context(), "bwrap", append(sandbox, args...)...)
 		cmd.Env = []string{"PATH=" + tools + ":/usr/bin:/bin", "HOME=/tmp", "CMAKE_BUILD_PARALLEL_LEVEL=12", "PYTHONDONTWRITEBYTECODE=1"}
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -211,11 +213,19 @@ func TestWindowsNative(t *testing.T) {
 		swift := []string{swiftc, "-target", "x86_64-unknown-windows-msvc", "-sdk", root + "/sdk", "-resource-dir", root + "/sdk/usr/lib/swift",
 			"-module-cache-path", build + "/cache", "-O", "-static-stdlib", "-parse-as-library", "-Xcc", "-DWINAPI_FAMILY=WINAPI_FAMILY_GAMES",
 			"-I", root + "/swift-games/Core", "-I", root + "/swift-games/Concurrency", "-Xfrontend", "-disable-implicit-string-processing-module-import",
-			"-I", root + "/sdk/usr/lib/swift_static/windows", "-I", fixture, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20"}
+			"-I", root + "/sdk/usr/lib/swift_static/windows"}
 		for _, dir := range []string{vc + "/include", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/shared", sdk + "/Include/10.0.26100/um", sdk + "/Include/10.0.26100/winrt"} {
 			swift = append(swift, "-Xcc", "-isystem", "-Xcc", dir)
 		}
-		run(t, append(swift, "-emit-object", fixture+"/Launch.swift", "-o", build+"/launch.obj")...)
+		files, err := filepath.Glob(graphics + "/*.swift")
+		if err != nil || len(files) == 0 {
+			t.Fatal("missing NucleusGraphics sources", err)
+		}
+		module := append(swift, "-static", "-swift-version", "6", "-module-name", "NucleusGraphics", "-package-name", "Nucleus", "-whole-module-optimization",
+			"-emit-module", "-emit-module-path", build+"/NucleusGraphics.swiftmodule", "-emit-object", "-o", build+"/graphics.obj")
+		run(t, append(module, files...)...)
+		run(t, append(swift, "-I", fixture, "-I", build, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20",
+			"-emit-object", fixture+"/Launch.swift", "-o", build+"/launch.obj")...)
 	})
 	exe := build + "/d3d12.exe"
 	if t.Failed() {
@@ -225,7 +235,7 @@ func TestWindowsNative(t *testing.T) {
 		run(t, "lld-link-21", "/Brepro", "/map:"+build+"/d3d12.map", "/noimplib", "/delayload:d3d12.dll", "/delayload:dxgi.dll", "/out:"+exe, "/subsystem:console", "/opt:ref", "/libpath:"+vc+"/lib/x64", "/libpath:"+sdk+"/Lib/10.0.26100/um/x64", "/libpath:"+sdk+"/Lib/10.0.26100/ucrt/x64", build+"/launch.obj", root+"/sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", root+"/swift-games/Core/swiftCore.lib", root+"/swift-games/Concurrency/swift_Concurrency.lib",
 			root+"/dispatch-games/src/dispatch.lib", root+"/dispatch-games/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib",
 			"/nodefaultlib:libswiftCore.lib", "/nodefaultlib:libswift_Concurrency.lib", "/nodefaultlib:libswiftCRT.lib", "/nodefaultlib:libswiftCxx.lib", "/nodefaultlib:libswiftCxxStdlib.lib",
-			build+"/native.obj", build+"/graphite.obj", build+"/skia.lib", build+"/skcms.lib", dawnProduct(t, root, fixture)+"/dawn_combined.lib", "kernel32.lib", "user32.lib", "gdi32.lib", "dwrite.lib", "ole32.lib", "advapi32.lib", "onecore.lib", "dxgi.lib", "d3d12.lib", "dxguid.lib", "delayimp.lib")
+			build+"/graphics.obj", build+"/native.obj", build+"/graphite.obj", build+"/skia.lib", build+"/skcms.lib", dawnProduct(t, root, fixture)+"/dawn_combined.lib", "kernel32.lib", "user32.lib", "gdi32.lib", "dwrite.lib", "ole32.lib", "advapi32.lib", "onecore.lib", "dxgi.lib", "d3d12.lib", "dxguid.lib", "delayimp.lib")
 	})
 	if t.Failed() {
 		return

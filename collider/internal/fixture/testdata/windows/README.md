@@ -279,7 +279,8 @@ flip-discard back buffer, restores the present state, presents and
 signals 3. Cycle two slots four times at each size. Each reuse advances
 the three fence values by 3. Keep a producer fence and its import per
 slot across resizes. Retire both slots at 12, 24 and 36 for the three
-sizes. The optional copy diagnostic reaches 48. Wait for the previous
+sizes. The optional copy diagnostic reaches 48. The Graphite panel
+adds another 12 to each timeline. Wait for the previous
 copy before resetting the allocator or reusing the target. Create new
 command lists for a new size even when the fence value is nonzero.
 Vary the clear color per frame.
@@ -423,6 +424,27 @@ fallback and Vulkan preference on each image. The combined executable
 must run Vulkan without loading D3D12. The choice is final once drawing
 starts. Run each case in its own prefix with the same executable digest.
 The caller passes no graphics handles across the language boundary.
+
+### Swift transfer panel
+
+Run the native `Compile`, `Link` and `Execute/D3D12` steps above. Compile
+the complete [NucleusGraphics](../../../../../frameworks/graphics/Sources/NucleusGraphics)
+Swift module for Windows with `-static`. Only the launch consumer needs
+the C++ importer. Its linear gray check exercises the Windows CRT power
+function. The Swift fixture builds eight states of solid rounded fills
+using `PaintCommand` and passes a borrowed array of panel values for one
+synchronous call. The labels and font belong to the C++ fixture.
+
+After the small triangle batches and any optional copy diagnostic, resize
+to 384 by 224. Draw the panel in the same Graphite recording as the blend
+control. Retire eight frames per generation. Check the left 80 columns
+against the triangle and blend equations. Check the rest against the
+independent geometry and CPU text reference in [Native.cpp](graphics/Native.cpp).
+Require eight panel rows with zero errors per generation, fence values
+of 48 (60 with copy timing), both timeline releases and device recovery.
+Keep edge deviations visible. The [qualification record](../../../../../docs/graphics/native-render-qualification.md#windows-swift-transfer-panel)
+defines the local comparison limits. This fixture bypasses the view
+hierarchy, layer publisher, paint rasterizer and text layout service.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at

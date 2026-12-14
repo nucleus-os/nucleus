@@ -8,8 +8,10 @@
 #include "include/core/SkTypeface.h"
 #include "include/gpu/graphite/Image.h"
 #include "include/ports/SkTypeface_win.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <dawn/dawn_proc.h>
@@ -209,13 +211,22 @@ struct QueueTrace {
   unsigned count = 0;
 };
 
+struct PanelBatch {
+  const graphics::Panel *states;
+  SkFont font;
+  unsigned submitted = 0, verified = 0;
+};
+
 struct GraphiteOverlay {
+  static constexpr unsigned panelWidth = 384, panelHeight = 224, panelLeft = 80;
   using ImportedFence = wgpu::SharedFence;
   static constexpr bool blended = true;
   Context &context;
   const wgpu::Device &device;
   ReturnFence &returned;
+  PanelBatch &panels;
   QueueTrace *trace;
+  bool showPanel = false;
   QueueTrace::FrameTiming *frame = nullptr;
   wgpu::SharedTextureMemory memory;
   wgpu::Texture texture;
@@ -247,6 +258,10 @@ struct GraphiteOverlay {
   int submit(ID3D12CommandQueue *queue, const ImportedFence &ready,
              uint64_t value, bool measure) {
     using Clock = trial::OverlayTiming::Clock;
+    if (showPanel &&
+        (panels.submitted >= 8 || texture.GetWidth() != panelWidth ||
+         texture.GetHeight() != panelHeight))
+      return __LINE__;
     if (measure && trace) {
       if (trace->count >= trace->frames.size())
         return __LINE__;
@@ -270,8 +285,12 @@ struct GraphiteOverlay {
       return __LINE__;
     if (measure)
       sample.access = Clock::now();
-    bool submitted =
-        trial::submitOverlay(context, texture, measure ? &sample : nullptr);
+    std::optional<trial::PanelDraw> panel;
+    if (showPanel)
+      panel.emplace(
+          trial::PanelDraw{panels.states[panels.submitted++], panels.font});
+    bool submitted = trial::submitOverlay(context, texture,
+                                          measure ? &sample : nullptr, panel);
     if (measure)
       sample.submit = Clock::now();
     if (memory.EndAccess(texture, &end) != wgpu::Status::Success ||
@@ -310,6 +329,96 @@ struct GraphiteOverlay {
     if (measure)
       sample.wait = Clock::now();
     return 0;
+  }
+
+  bool verifyPanel(const void *bytes, unsigned stride, unsigned char red,
+                   unsigned char green, unsigned char blue) {
+    // Build the CPU reference from retirement order, independently of Swift
+    // geometry, frame slot and uploaded colors. Never replay the submitted
+    // list.
+    const unsigned index = panels.verified;
+    REQUIRE(index < 8);
+    constexpr int progress[] = {0, 3, 48, 105, 135, 192, 237, 240};
+    SkBitmap bitmap;
+    bitmap.allocPixels(SkImageInfo::Make(
+        panelWidth, panelHeight, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+    SkCanvas cpu(bitmap);
+    cpu.clear(SkColorSetRGB(red, green, blue));
+    std::array<bool, panelWidth * panelHeight> edges{};
+    auto rect = [&](int l, int t, int r, int b, int radius, SkColor color,
+                    int clip = panelWidth) {
+      const unsigned rgb[] = {SkColorGetR(color), SkColorGetG(color),
+                              SkColorGetB(color)};
+      for (int y = t; y < b; ++y) {
+        for (int x = l; x < r && x < clip; ++x) {
+          float dx = std::max(0.f, radius - 0.5f - std::min(x - l, r - 1 - x));
+          float dy = std::max(0.f, radius - 0.5f - std::min(y - t, b - 1 - y));
+          float distance = std::sqrt(dx * dx + dy * dy);
+          float coverage = std::clamp(radius + 0.5f - distance, 0.f, 1.f);
+          // Graphite can soften the straight parts of a rounded outline
+          // as well as its corners. Mark only the one-pixel contour.
+          if (std::abs(distance - radius) < 1)
+            edges[y * panelWidth + x] = true;
+          auto pixel = static_cast<unsigned char *>(bitmap.getAddr(x, y));
+          for (unsigned channel = 0; channel < 3; ++channel)
+            pixel[channel] = std::lround(coverage * rgb[channel] +
+                                         (1 - coverage) * pixel[channel]);
+        }
+      }
+    };
+    rect(80, 12, 368, 212, 16, 0xff182234);
+    int top = (index & 1) ? 100 : 60;
+    rect(96, top, 352, top + 38, 8, 0xff2e405a);
+    rect(302, 68, 340, 90, 11, (index & 2) ? 0xff38bda6 : 0xff53647b);
+    int thumb = (index & 2) ? 321 : 305;
+    rect(thumb, 71, thumb + 16, 87, 8, SK_ColorWHITE);
+    rect(104, 176, 344, 188, 6, 0xff53647b);
+    rect(104, 176, 344, 188, 6, 0xff38bda6, 104 + progress[index]);
+    SkPaint paint;
+    paint.setColor(SK_ColorWHITE);
+    cpu.drawString("Transfers", 104, 44, panels.font, paint);
+    cpu.drawString("Automatic sync", 108, 85, panels.font, paint);
+    cpu.drawString("Downloads", 108, 125, panels.font, paint);
+    unsigned mismatches = 0, ink = 0, peak = 0, deviations = 0, clipPeak = 0;
+    for (unsigned y = 0; y < panelHeight; ++y) {
+      auto row = static_cast<const unsigned char *>(bytes) + stride * y;
+      for (unsigned x = panelLeft; x < panelWidth; ++x) {
+        const auto *pixel = row + 4 * x;
+        const auto *expected =
+            static_cast<const unsigned char *>(bitmap.getAddr(x, y));
+        if (x < 290 && pixel[0] == 255 && pixel[1] == 255 && pixel[2] == 255)
+          ++ink;
+        if (std::memcmp(pixel, expected, 4)) {
+          unsigned delta = 0;
+          for (unsigned i = 0; i < 3; ++i)
+            delta = std::max(delta,
+                             unsigned(std::abs(int(pixel[i]) - expected[i])));
+          // A rounded draw clipped by Graphite can soften the last included
+          // column. The first excluded column must still match the rail.
+          if (progress[index] > 0 && progress[index] < 240 &&
+              x == 103u + progress[index] && y >= 176 && y < 188 &&
+              delta <= 16 && pixel[3] == 255 && !edges[y * panelWidth + x]) {
+            clipPeak = std::max(clipPeak, delta);
+            continue;
+          }
+          if (edges[y * panelWidth + x] && delta <= 32 && pixel[3] == 255) {
+            peak = std::max(peak, delta);
+            ++deviations;
+            continue;
+          }
+          if (mismatches++ < 4)
+            std::fprintf(stderr,
+                         "Panel %u mismatch %u,%u RGB delta %u alpha %u\n",
+                         index, x, y, delta, pixel[3]);
+        }
+      }
+    }
+    std::printf("Panel %u: %u errors, %u text pixels, %u contour differences, "
+                "peak %u, clip peak %u\n",
+                index, mismatches, ink, deviations, peak, clipPeak);
+    REQUIRE(!mismatches && ink > 100);
+    ++panels.verified;
+    return true;
   }
 
   void report(double hostUS, double producerUS) const {
@@ -512,7 +621,7 @@ bool vulkan() {
 }
 #endif
 
-bool probe() {
+bool probe(const graphics::Panel *states) {
   wgpu::InstanceDescriptor desc{};
   // Dawn guards raw D3D12 resource imports. Only pass our own device's
   // resources.
@@ -608,10 +717,16 @@ bool probe() {
       auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
       REQUIRE(owner);
       ReturnFence returned;
+      auto fonts = SkFontMgr_New_DirectWrite();
+      REQUIRE(fonts);
+      auto face = fonts->makeFromFile("Z:\\tmp\\app\\Roboto-Regular.ttf");
+      REQUIRE(face);
+      PanelBatch panels{states, SkFont(face, 16)};
+      panels.font.setEdging(SkFont::Edging::kAlias);
       int status = verifyFrame(
           owner.Get(),
           [&] {
-            return GraphiteOverlay{*context, device, returned,
+            return GraphiteOverlay{*context, device, returned, panels,
                                    traceGPU ? &trace : nullptr};
           },
           generation == 1 ? 37 : 67, 113, 201);
@@ -619,6 +734,7 @@ bool probe() {
       if (status)
         std::fprintf(stderr, "frame failed at %d\n", status);
       REQUIRE(!status && !context->hasUnfinishedGpuWork());
+      REQUIRE(panels.submitted == 8 && panels.verified == 8);
       if (traceGPU) {
         REQUIRE(trace.count == trace.frames.size());
         for (unsigned i = 0; i < trace.count; ++i) {
@@ -705,9 +821,11 @@ bool graphics::drawVulkan() noexcept {
 #endif
 }
 
-bool graphics::drawD3D12() noexcept {
+bool graphics::drawD3D12(const Panel *frames, unsigned count) noexcept {
+  if (!frames || count != 8)
+    return false;
   dawnProcSetProcs(&dawn::native::GetProcs());
-  bool ok = probe();
+  bool ok = probe(frames);
   dawnProcSetProcs(nullptr);
   return ok && !failed;
 }
