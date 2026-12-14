@@ -153,15 +153,15 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,187,904 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,576,512 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,238,592 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,631,808 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
 and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
 DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`7bad60c2e03f91d8c4795a7ff936c752f5decf81574e24cbb4133215eeb52114`.
+`b597ce856838712eb298515f4599c429d2e9c296ce8fbc948273e438a55d5e68`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -223,8 +223,12 @@ does not advance the [production phases](d3d12-backend-plan.md).
 The [panel fixture](../../collider/internal/fixture/testdata/windows/README.md#swift-transfer-panel)
 uses Swift 6.4.3 and the complete NucleusGraphics module. It converts
 sRGB gray 0.5 to linear 0.21404114 within 0.000001, then creates six
-solid rounded paint commands per frame. Swift lends geometry and packed
-colors to the native probe. The panel follows the 38 by 22
+solid rounded paint commands per frame. During Dawn write access the
+fixture wraps the imported surface in the production Skia canvas bridge.
+A synchronous Swift callback replays the commands with the renderer's
+[PaintRasterizer](../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift).
+Save the canvas, apply a five-verb path clip from the paint payload,
+draw the progress fill and restore. The panel follows the 38 by 22
 [toggle](../../core/swift/Sources/NucleusUI/Toggle.swift) with a three-point
 thumb inset and the full-width clipped [progress fill](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
 Selection alternates every frame. The switch changes every two frames.
@@ -248,9 +252,15 @@ fill to 49 failed all 12 pixels at x = 152 with RGB delta 76.
 Both devices presented eight 384 by 224 frames each, covering 1,376,256
 readback pixels in total. Each frame had 942 white text pixels. The
 largest contour and clip deviations were 29 and 13. Both slots retired
-at 48 per device, or 60 with the extra timestamp batch. No Swift object
-or graphics handle crossed the boundary. The full NucleusUI hierarchy,
-production paint replay, shaping and desktop input remain open.
+at 48 per device, or 60 with the extra timestamp batch. Swift checked
+callback order and count across both generations and verified release
+of the captured state through a weak reference. The ordinary run matched
+all 16 comparison rows saved before replacing the C++ shape drawing.
+With the extra timestamp batch, contour counts varied by up to two
+pixels per frame against that baseline. Both peaks stayed within limits.
+The fixture compiles the rasterizer directly. The full renderer, NucleusUI
+hierarchy, image and effect resolution, text layout and desktop input
+remain open. C++ still draws the three labels.
 
 ### Windows producer fence teardown
 

@@ -323,6 +323,23 @@ from `b44201b98fad` to `2014a5c03259` and the Wasm module key from
 experiment still compiles the module directly in the fixture and has no
 production Windows task.
 
+The offline application step compiles the renderer's `PaintRasterizer.swift`
+with the Swift 6 launch unit and `InternalImportsByDefault`. It imports
+the existing bridge module map and links the bridge's `Drawing.cpp`.
+Use the Swift toolchain's Clang and bridging headers together for the
+application units, with `/MD`, `/EHsc` and function-level linking. The
+separate 15-file Dawn backend control still disables exceptions.
+
+SDK header discovery reads both drawing and device translation units
+and their private header. The catalog edit tests change the drawing
+source and header independently. Each reaches the Linux renderer tests,
+Android host and both SDK Skia artifacts. The Linux SDK bundle rebuilt
+at `4563da82a70b`. The Android host build and import checks passed at
+`68326852c203` and the Linux renderer tests passed at `b6820d0e8e4b`.
+The next plan found all three results in cache. The three platform
+prebuilt keys above stayed reusable.
+The macOS framework change was checked through the plan only.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
