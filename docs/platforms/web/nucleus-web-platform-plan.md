@@ -4,7 +4,9 @@ Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-
 Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
 Phase 3 passed the [returning application](web-platform-qualification.md#returning-application)
 and [binding checks](web-platform-qualification.md#browser-bindings) during system Phase 6.
-Phase 4 follows completion of system Phase 6.
+Phase 4 is active after system Phase 6. The [drawing trials](browser-graphite-trial.md#web-phase-4-qualification)
+passed offscreen and on the virtual display. [Wayland acceptance](browser-graphite-trial.md#normal-browser-acceptance)
+remains open.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
@@ -181,13 +183,16 @@ without changing browser flags, graphics backends or desktop sessions.
 Keep forced backend runs as diagnostic controls. The browser's own Skia
 backend is independent of the Graphite instance in the application.
 
-The early [Graphite experiment](browser-graphite-trial.md) ran full
-Swift, PaintRasterizer and Graphite together in Chromium. Qualify one
-module targeting Emscripten first. The development toolchain removed
-the Swift WASI SDK dependency. Resolve the remaining importer changes,
-generated host imports and Skia port before adoption. Keep the
-production gate after system Phase 6 and the split-module control for
-bounded value transfer.
+The [Graphite trial](browser-graphite-trial.md#web-phase-4-qualification)
+ran the returning Swift application in one Emscripten module. Keep
+Graphite for ordered paint and browser WebGPU for independent passes.
+Use the split-module control for bounded value transfer. The full frame
+stream matched native raster within one channel level. Device replacement
+preserved the scene and its pixels on the virtual display. Resolve the
+Wayland pause difference before closing the gate. Require unmodified
+toolchain inputs or supported upstream fixes for the Swift importer,
+JavaScriptKit, Skia and Emdawn before production adoption. Audit generated
+host imports separately from removal of the Swift WASI SDK.
 
 Nucleus owns one device, queue and frame plan. Draw the final ordered
 group to the current canvas texture when Graphite can produce the

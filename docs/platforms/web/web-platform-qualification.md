@@ -476,20 +476,20 @@ Bound the work per turn and verify an unrelated input still progresses.
 
 ## Rendering decision
 
-The [browser trial](browser-graphite-trial.md) passed separate direct
-and Graphite controls and both integrated link models on one hardware
-adapter. The full Swift Emscripten build exercised a suspended task,
-memory growth, the shared paint rasterizer and matched 1080p and 4K
-canvas and composition runs. Keep the zero-WASI gate open until the
+The [Web Phase 4 trial](browser-graphite-trial.md#web-phase-4-qualification)
+passed native offscreen WebGPU, direct Swift and Graphite controls,
+the full portable frame stream and recovery with pending work.
+The returning application kept one Swift scene through device loss and
+canvas replacement. Require the [normal settings replay](browser-graphite-trial.md#normal-browser-acceptance)
+after the landscape pause mismatch. Keep the zero-WASI gate open until the
 generated glue and the entire portable suite pass the import audit.
 Repeat the [attachment pressure trials](browser-graphite-trial.md#reducing-attachment-pressure)
 on resize in both directions. Compare moving and static samples with
 native raster and the original GPU strategy. Inspect tile edges, glyph
 coverage, mask uploads and resource reuse independently of queue time.
 Repeat the [procedure](browser-graphite-trial.md#replay-on-linux)
-on toolchain changes. Require the full frame stream, native offscreen
-control, local pixel difference analysis and recovery during pending
-work before closing this gate.
+on toolchain changes. Preserve the separate region comparisons, native
+offscreen control, tile boundary checks and recovery during pending work.
 
 At [Skia 8545bf8a](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/)
 the [CanvasKit build](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/modules/canvaskit/compile.sh)

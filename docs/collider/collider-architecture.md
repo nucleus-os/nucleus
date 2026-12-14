@@ -102,6 +102,13 @@ digest enter only the comparison key. These tasks belong to the Linux tests job.
 Changing the runner policy leaves the cross-build reusable. See the
 [qualification record](../platforms/web/web-platform-qualification.md#swift-and-collider).
 
+The separate [WebGPU trial](../platforms/web/browser-graphite-trial.md#replay-on-linux)
+uses opt-in Go tests. It derives the portable module closure from the same
+declarations and compiles its own Emscripten objects. The JavaScriptKit
+revision and runtime sources match the recording host. The native Vulkan
+WebGPU control and browser Emdawn provider never link into one artifact.
+Keep these experimental tools and GPU access out of ordinary Wasm checks.
+
 ## Dependency maintenance
 
 Acquire pinned inputs on the host. Prefer immutable, retrievable upstream

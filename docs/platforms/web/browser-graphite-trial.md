@@ -8,6 +8,167 @@ to the current canvas texture. The [Web Phase 4 gate](nucleus-web-platform-plan.
 remains open. This experiment selects a direction for review and changes
 no product dependency.
 
+## Web Phase 4 qualification
+
+Keep a single full Swift Emscripten instance for application state and
+Graphite drawing. Give the browser adapter ownership of device requests,
+the queue, canvas attachment and submission generations. Import the device
+once per Graphite context. The port's `emscripten_webgpu_get_device`
+caches the first device for the module lifetime. Replacing the JS field
+alone cannot recover a retained Swift application.
+
+### Offscreen and frame controls
+
+The Linux [offscreen control](../../../platforms/web/trial/Offscreen.cpp)
+uses [wgpu-native v29.0.1.1](https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1)
+in the isolated GPU namespace. It links only into the reference tool.
+The native process and [Swift browser control](../../../platforms/web/trial/run.js)
+use the same [WGSL](../../../platforms/web/trial/blend.wgsl), RGBA8 target,
+premultiplied half-red texel and opaque blue clear. Native Vulkan verified
+every pixel at 128 × 96 and 256 × 192 on two successive devices. The
+browser samples matched [128, 0, 127, 255]. The pinned native library
+reported post-destroy allocation as an uncaptured validation error.
+Destroy followed by poll alone did not deliver a loss callback. Recreate
+from descriptors and require both draws again. Native polling is confined
+to this command-line executable.
+
+The browser refused an excessive device limit, reported invalid WGSL,
+rejected an asynchronous pipeline and delivered an uncaptured validation
+error for incompatible map and storage usages. Flush this last request
+through queue completion. The first test waited indefinitely for the
+event without a flush. Never block the JS turn.
+
+The [frame stream](../../../platforms/web/trial/FrameStream.swift) runs
+the portable planner and reuses its actual paint content, text line and
+unequal advances. It visits layers 1, 2 and 3 in order. A fixture image
+stands in for client surface 7 at both destinations. The output clips
+the second occurrence to eight pixels without rescaling. The independent
+[native placements](../../../platforms/web/trial/FrameStream.hpp) use
+the same Skia primitives. The recorded text uses the embedded Roboto
+face. Orbit separately covers the production layout backend.
+
+Compare all 4,000 channel values against Linux raster after removing
+the 256-byte readback stride. Initial raster images dropped two draws
+on Graphite. Upload the image to the recorder before use. The first
+RGBA8 paint comparison differed by 13 at peak because raster clamped
+the extended red component before multiply. Respect the paint request's
+extended range with a 16 × 12 half-float backing. Compose once to the
+50 × 20 SDR result. Both device generations then matched exactly in
+clear and external regions. The paint region differed by 0.00390625
+on average with a peak of one. Fail above one or on any external or
+clear difference. No JS call transports an individual paint operation.
+
+### Returning application and loss
+
+[OrbitApplication](../../../platforms/web/trial/OrbitApp.swift) launches
+a WindowGroup through NucleusAppRuntime, retains the scene in a
+PlatformAppHost and returns to JS. Require an ordinary main-actor task
+to resume after a timer-backed promise before scheduling the first
+Graphite frame. The same instance contains Swift, JavaScriptEventLoop,
+SkParagraph, Graphite and Emdawn. Preserve named exports for
+SwiftRuntime and bind JavaScriptKit at instantiation. Emscripten also
+checks import fields by name. Generate throwing env declarations only
+for the upstream JS and BridgeJS fields. Keep undefined-symbol checking
+enabled. Invocation through the wrong namespace fails the trial.
+
+Two upstream issues have focused reproducers.
+
+- [JavaScriptKit 0.64.0](https://github.com/swiftwasm/JavaScriptKit/blob/0628da70ac182ec34adfa8731195c9c5a82ef83a/Sources/_CJavaScriptKit/_CJavaScriptKit.c)
+  gates three callbacks on `__wasi__`. Without the
+  [private build adjustment](../../../collider/internal/webtrial/kit_test.go),
+  installation of the event loop fails at `swjs_call_host_function`.
+  Enable these exports on full Swift Emscripten and isolate worker sources
+  that use Atomic and Mutex when Synchronization is unavailable. Never
+  define a false libc target. Recheck the unmodified package on upgrade.
+- Omit the [loss patch](../../../platforms/web/trial/device-loss.patch)
+  on a fresh build and run `probe-orbit`. Destroy the device immediately
+  after submission with a changed palette. During recorder disposal
+  `emwgpuBufferDestroy` runs a deferred writeback into a detached
+  ArrayBuffer and throws TypeError. The pinned package and
+  [December 11 release](https://github.com/google/dawn/releases/tag/v20261211.183201)
+  contain the same unconditional view construction. Skip the copy only
+  for a detached mapping and free the staging allocation in either case.
+  Remove the patch when upstream passes this replay unaided.
+
+The virtual-display trial discards the pending publication, drains
+Graphite on later turns, creates a new device, queue, context and canvas,
+then redraws from the same Swift scene. Reattach input and restore DOM
+focus. Omitting focus changed the outer two pixels of the screenshot.
+Require identical PNG bytes before and after recovery, unchanged palette
+and working toggle, drag, keyboard, reset and resize actions afterward.
+The desktop check never injects device loss. This exercises deliberate
+device destruction. It does not reproduce or explain the earlier kernel
+fault.
+
+### Phase 4 replay on Linux
+
+On 2026-12-14 the RTX 4090 ran the pinned shell and installed Chrome
+159.0.8154.58 in disposable profiles on a shared desktop. No other local
+build ran during the measurements. No new kernel Xid appeared.
+The startup control destroyed a device with an asynchronous compute
+pipeline outstanding. The result still resolved and was discarded.
+The replacement received a synthetic GPUOutOfMemoryError through its
+uncaptured-error listener. This verifies reporting only. No attempt was
+made to exhaust physical GPU memory.
+
+Orbit imported 80 env functions, 23 JavaScriptKit entries, 26 BridgeJS
+entries and ten private SDK functions. The generated loader supplied
+clock resolution and time, random bytes, environment sizes and values,
+descriptor close, read, write, seek and pread. The Emscripten link
+uses no Swift WASI SDK. Keep zero-import qualification open.
+
+On the virtual display, Orbit resumed after 218.5 ms and completed its
+first frame after 346.9 ms. On Wayland these were 295.2 and 431.4 ms.
+Both reported 21,364,736 bytes of linear memory. These single samples
+start at adapter acquisition and end at application resumption or
+queue and Graphite completion. They exclude initial page load and do
+not measure scanout or peak memory.
+
+The 4K moving scene now records path and text groups once per frame
+and replays each picture under disjoint device clips. Keep one text
+blob per scale. Sample frames 0, 16 and 31 and average the other 29.
+Times are milliseconds. Pass timestamps exclude work outside passes.
+
+| 4K drawing path | CPU | GPU passes | Queue completion | Context bytes | Recorder bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compact canvas | 0.966 | 0.254 | 4.255 | 96,936,364 | 22,772,736 |
+| Compact hybrid | 1.010 | 0.286 | 4.203 | 96,936,364 | 22,772,736 |
+| Analytic canvas | 1.538 | 0.081 | 5.021 | 76,204 | 65,481,683 |
+| Analytic hybrid | 1.517 | 0.113 | 3.759 | 76,204 | 65,481,683 |
+
+Compact changed 16 static and 19 moving channel values relative to
+untiled Graphite. Four differed by more than one level, with a peak
+of 64 and no changes at tile boundaries. The return to 1080p matched
+exactly. Analytic changed 65,802 moving channel values. Prefer bounded
+multisample playback where matching existing Graphite coverage matters.
+Keep full neighborhoods for blur. These counters exclude browser
+allocation and provide no global memory cap.
+
+Use direct canvas output for a final group. Use an owned texture when
+a later operation samples it, including composition with a separate
+producer. Neither timing here warrants a mandatory extra pass. Retain
+the direct WebGPU triangle as a control. Reopen a direct-only renderer
+when it executes the same paint and text semantics with comparable
+quality and lower measured cost.
+
+### Normal browser acceptance
+
+The hidden Wayland adapter check passed after omitting the new-window
+option entirely. Chrome rejected it even when set to false. Orbit
+passed on the visible Wayland desktop with ANGLE OpenGL, hardware
+WebGPU, Vulkan/GL interop, and the browser's Vulkan compositor and
+Graphite disabled. The landscape reported selection 3 for both
+paused frames, but the two screenshots differed. The original driver
+discarded the failed pair. The same Wasm and glue passed on Xvfb.
+Never substitute that result for Wayland acceptance.
+
+Repeat `probe-wayland-land` on the coordinated desktop. Inspect the
+pause input log and compare `paused.png` with `still.png` under the
+stage's capture directory. Distinguish fresh input and changing counters
+from changed terrain before altering the comparison. Require stable
+pause, scene switch and narrow resize, then repeat the grouped check.
+The earlier successful Wayland run remains historical evidence.
+
 ## Landscape in NucleusUI
 
 Open the [NucleusUI landscape](http://localhost:8790/) and the
@@ -63,19 +224,22 @@ normal GPU settings and checks pause, palette change and resize.
 
 ### Matched captures
 
-On 2026-12-14 Chrome 159.0.8154.58 passed on the RTX 4090 with both
-ANGLE Vulkan and native Wayland ANGLE OpenGL with WebGPU Vulkan/GL
-interop. No new kernel Xid appeared. The original fault remains open.
-The Phase 5 rebuild produced the following byte counts with
+The original Chrome 159.0.8154.58 comparison passed on the RTX 4090
+with both ANGLE Vulkan and native Wayland ANGLE OpenGL. The
+[Phase 4 replay](#normal-browser-acceptance) failed the Wayland pause
+check. No new kernel Xid appeared. The original fault remains open.
+The Web Phase 4 rebuild produced the following byte counts with
 `gzip -9nc`. Each row is independently linked. These sizes exclude
 the page shell and shared handwritten adapter.
 
 | Fixture | Wasm | Wasm gzip | Generated JS | JS gzip |
 | --- | ---: | ---: | ---: | ---: |
-| Original landscape | 9,078,651 | 3,393,048 | 111,205 | 27,468 |
-| Orbit Studio | 12,224,982 | 4,606,563 | 111,010 | 27,370 |
-| NucleusUI landscape | 12,274,548 | 4,621,362 | 111,268 | 27,404 |
+| Original landscape | 9,085,896 | 3,397,882 | 110,997 | 27,425 |
+| Orbit Studio | 14,689,098 | 5,072,417 | 204,358 | 48,546 |
+| NucleusUI landscape | 12,274,451 | 4,621,351 | 111,010 | 27,352 |
 
+Orbit also downloads the JavaScriptKit runtime (45,006 bytes, 8,177 gzip).
+Its Wasm retains a 2,269,793-byte name section for diagnostics.
 Both landscapes consume [one terrain shader](../../../platforms/web/trial/landscape/Terrain.sksl).
 The original is an independent drawing reference for the retained
 version. Both retained demos share scene execution, and all three pages
@@ -105,14 +269,14 @@ production backend gate.
 ## Orbit Studio
 
 [Orbit Studio](../../../platforms/web/trial/Controls.swift) is a retained
-NucleusUI print designer. Its only application import is NucleusUI.
+NucleusUI print designer. The view imports only NucleusUI.
 The root view lays out the artwork and panel. A StackView distributes
 two Buttons. A Slider changes the petal count, a Toggle controls guide
 rings and Labels display the current selection. A custom View records
 the print through GraphicsContext. All of these objects persist across
 browser events.
 
-The [host](../../../platforms/web/trial/UIHost.swift) owns a WindowScene,
+The [host](../../../platforms/web/trial/OrbitApp.swift) owns a WindowScene,
 Window, UIContext, render commit sink, real resource host and retained
 tree. WindowScene dispatches input and runs layout and publication.
 PresentationWalk starts at the application's root context. The trial
@@ -179,9 +343,9 @@ The host retains one scene until explicit disconnect. A terminal
 `pagehide` or native shutdown disconnects it. A page entering the
 back-forward cache retains its scene. The synchronous frame entry
 borrows the canvas for one call. The fixture uses an in-memory pasteboard.
-It does not qualify application entry and teardown, task scheduling,
-observation, editing, accessibility projection, multiple windows or
-recovery after device loss. The development snapshot warns about
+The Orbit probe qualifies entry, executor progress and recovery for one
+scene. Observation, editing, accessibility projection and multiple windows
+remain outside this GPU trial. The development snapshot warns about
 executor isolation at isolated deinitializers. Resolve those diagnostics
 and verify object retirement before expanding the lifetime contract.
 
@@ -351,8 +515,9 @@ done
 
 Run `prepare` once per fresh worktree. It verifies downloads, exports the
 pinned source, applies the [experimental delta](../../../platforms/web/trial/emdawn.patch)
-and builds Skia, SkParagraph and the Swift SDK inputs. Compilation runs
-offline. The [snapshot recipe](../../../collider/internal/webtrial/snapshot_test.go)
+and the [Emdawn loss fix](../../../platforms/web/trial/device-loss.patch),
+acquires the native WebGPU reference and builds Skia, SkParagraph and
+the Swift SDK inputs. Compilation runs offline. The [snapshot recipe](../../../collider/internal/webtrial/snapshot_test.go)
 accepts a SHA-256 verified compiler archive at `.nucleus/snapshot.tar.gz`
 or via `WEB_TRIAL_SWIFT_ARCHIVE`. Repeat from fresh inputs after changes
 to dependencies, patches or toolchain configuration.
@@ -732,7 +897,9 @@ the desktop and Chrome active. Nearby GPU use reached 41 percent with
   regions at 4K. Snap and insert before the group and after each region.
   Restore the original transform inside the clip. Submit once from
   Graphite. Apply the backdrop blur once after its full source exists.
-  The fixture repeats Swift paint preparation for each path region.
+  Record pointwise groups once into a local SkPicture and replay under
+  each clip. The original measurements below repeated Swift preparation
+  for each path region.
 - **Compact** combines the layer hint with 1024×1024 regions at 4K.
   Set context and recorder budgets to 128 and 64 MiB respectively.
   The application output, browser resources and instrumentation have
@@ -801,9 +968,8 @@ of 122. Against the moving native raster reference at 4K, mean absolute
 error was 0.0722 for Compact and 0.0477 for BoundAnalytic. Matching the
 existing GPU path and matching raster coverage are distinct criteria.
 
-Prioritize bounded multisample attachments for the next parity trial.
-Investigate splitting inside Graphite's render pass implementation so
-the client can prepare a group once. Preserve the full source for
+Use the [single recording trial](#web-phase-4-qualification) for bounded
+multisample attachments. Preserve the full source for
 destination reads and filter neighborhoods. Reopen analytic coverage
 for groups with measured mask reuse and accepted coverage differences.
 Neither the clip replay nor a fixed tile size is a product decision.
@@ -842,18 +1008,17 @@ fences, presentation feedback, shader formats, font discovery and browser
 promises in their own adapters. The existing native Graphite bridge
 requires platform targets and synchronization. This probe reused the
 planner, paint rasterizer and drawing bridge with a separate bounded
-Graphite recorder. It did not replay
-the entire Phase 2 command stream, prove multilingual fallback, qualify
-native offscreen WebGPU, run the browser application host or qualify the
-public GPU API.
+Graphite recorder. The [Web Phase 4 qualification](#web-phase-4-qualification) adds the
+portable frame stream, native WebGPU control and returning application.
+Multilingual fallback and a public GPU API require separate evidence.
 
-Upstream work has three independently reproducible cases. Give Swift
+Keep the toolchain and graphics reproducers separate. Give Swift
 the release diagnostics and the Emscripten module map, span and
 SwiftifyImport cases above. Give Skia
 the Wasm GN edge and the modern callback patch, with no-tick teardown
 and loss tests. Give Emscripten and Swift the remaining import inventory
-when evaluating a shared browser libc. No port defect was isolated in
-Emdawn itself. Retire the patch when the pinned build directly consumes
+when evaluating a shared browser libc. The [device loss trial](#returning-application-and-loss) also
+isolates a port failure during writeback. Retire the patch when the pinned build directly consumes
 the chosen port and passes these controls. Keep the
 [remaining qualification](web-platform-qualification.md#rendering-decision)
 in its existing phase.

@@ -42,6 +42,11 @@ an owned texture for output sampled or retained beyond the canvas turn.
 Keep the browser device and queue under one owner. Share paint and retirement
 contracts with native paths while resolving Emdawn separately from
 Windows Dawn and its native dependencies.
+The [browser recovery trial](../platforms/web/browser-graphite-trial.md#returning-application-and-loss)
+keeps the scene alive when the drawing device changes. Bind caches and
+completion callbacks to the device generation. Preserve the scene and its
+resource descriptions across reconstruction. Use [native WebGPU](../platforms/web/browser-graphite-trial.md#offscreen-and-frame-controls)
+as an independent offscreen control.
 
 ## Phase 2 — Qualify two complete paths on one host
 
