@@ -1,3 +1,4 @@
+internal import NucleusRendering
 // The Metal render GPU: the system device, one command queue, and the Graphite
 // context over them. Graphite submits each recording on that queue; a frame that
 // targets a `CAMetalLayer` drawable presents it through a command buffer

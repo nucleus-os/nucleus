@@ -320,6 +320,39 @@ import Testing
         #expect(manager.residency(for: 14) == .unknown)
     }
 
+    @Test func rebuildingAViewUsesOwnedPixelsAndStopsAtEviction() {
+        let reads = Lock<[ImageSource]>([])
+        let queue = ImageDecodeQueue(
+            wakeSink: TestWakeSink(), workerCount: 1,
+            decodeOperation: { source in
+                reads.withLock { $0.append(source) }
+                return ImageDecodeQueue.decode(source)
+            })
+        let manager = unsafe ImageResourceManager(
+            decodeQueue: queue,
+            uploadOperation: { _ in
+                unsafe nucleus.skia.makeRasterSurface(2, 2).snapshotImage()
+            })
+        defer { manager.shutdown() }
+        var producer = [UInt8](repeating: 0x80, count: 16)
+        let held = ImageSource(
+            content: .raw(
+                RawPixelBuffer(width: 2, height: 2, order: .rgba, pixels: producer)))
+        _ = unsafe manager.image(handle: 8, source: held, outputID: 1)
+        #expect(wait(for: .ready(generation: 1), handle: 8, manager: manager))
+        let old = unsafe manager.image(handle: 8, source: held, outputID: 1)
+        producer[0] = 0
+        #expect(manager.retry(handle: 8))
+        _ = unsafe manager.image(handle: 8, source: held, outputID: 2)
+        #expect(wait(for: .ready(generation: 2), handle: 8, manager: manager))
+        let replacement = unsafe manager.image(handle: 8, source: held, outputID: 2)
+        let bothValid = unsafe old?.isValid() == true && replacement?.isValid() == true
+        #expect(bothValid)
+        manager.evict(8)
+        #expect(!manager.retry(handle: 8))
+        #expect(reads.withLock { $0 } == [held, held])
+    }
+
     @Test func uploadWorkIsBoundedAndReadyDrawDoesNotDecode() {
         let decodeCount = Lock(0)
         let uploadCount = Lock(0)

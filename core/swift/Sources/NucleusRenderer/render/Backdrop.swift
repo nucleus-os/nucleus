@@ -4,6 +4,7 @@
 // shape, then apply the tint. The foreground-vibrancy material samples the
 // backdrop content through a chroma-preserving runtime shader.
 
+internal import NucleusFramePlanning
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 

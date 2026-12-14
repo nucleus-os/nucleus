@@ -1,3 +1,4 @@
+import NucleusGraphics
 internal import NucleusCompositorRenderRuntime  // private framework implementation
 package import NucleusCompositorColorProfile
 import NucleusDiagnostics

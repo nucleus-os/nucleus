@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import Glibc
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
@@ -139,7 +140,7 @@ import Testing
             let resolver = TestFrameResourceResolver()
             unsafe resolver.textures[
                 PlanTextureReference(
-                    role: .content, handle: TextureHandle(raw: UInt64(Self.surface)))] = image
+                    role: .content, handle: PlanTextureHandle(raw: UInt64(Self.surface)))] = image
 
             @MainActor func render(_ tree: LayerTree, serial: UInt64) throws -> [UInt8] {
                 let surface = unsafe driver.recorder.makeOffscreenSurface(400, 200, .standard)
@@ -311,7 +312,8 @@ import Testing
             for (id, pixels) in [(Self.surface, buffer), (Self.titlebarSurface, titlebar)] {
                 let decoded = nucleus.skia.makeRasterImageRGBA(16, 16, pixels.span)
                 unsafe resolver.textures[
-                    PlanTextureReference(role: .content, handle: TextureHandle(raw: UInt64(id)))] =
+                    PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: UInt64(id)))
+                ] =
                     unsafe driver.recorder.makeTextureImage(decoded)
             }
 

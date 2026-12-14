@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Testing
@@ -23,7 +24,7 @@ import VulkanC
                     rect: PlanRect(x: 20, y: 20, w: 80, h: 80), radii: (16, 16, 16, 16))))
         plan.appendTextureQuad(
             TextureQuad(
-                texture: TextureHandle(raw: 1),
+                texture: PlanTextureHandle(raw: 1),
                 dst: PlanRect(x: 120, y: 20, w: 64, h: 64),
                 src: PlanRect(x: 0, y: 0, w: 16, h: 16),
                 alpha: 1))
@@ -48,7 +49,7 @@ import VulkanC
                     rect: PlanRect(x: 20, y: 20, w: 80, h: 80), radii: (16, 16, 16, 16))))
         plan.appendTextureQuad(
             TextureQuad(
-                texture: TextureHandle(raw: 1),
+                texture: PlanTextureHandle(raw: 1),
                 dst: PlanRect(x: 120, y: 20, w: 64, h: 64),
                 src: PlanRect(x: 0, y: 0, w: 16, h: 16),
                 alpha: 1))
@@ -108,7 +109,7 @@ import VulkanC
                     blendMode: .src))
             rich.appendTextureQuad(
                 TextureQuad(
-                    texture: TextureHandle(raw: 1),
+                    texture: PlanTextureHandle(raw: 1),
                     dst: PlanRect(x: 10, y: 10, w: 80, h: 80),
                     src: PlanRect(x: 2, y: 2, w: 12, h: 12),
                     alpha: 0.9, blendMode: .srcOver,
@@ -116,7 +117,7 @@ import VulkanC
                         rect: PlanRect(x: 10, y: 10, w: 80, h: 80), radii: (12, 12, 12, 12))))
             rich.appendShadowQuad(
                 ShadowQuad(
-                    texture: TextureHandle(raw: 1),
+                    texture: PlanTextureHandle(raw: 1),
                     dst: PlanRect(x: 110, y: 20, w: 90, h: 30),
                     src: PlanRect(x: 0, y: 0, w: 16, h: 16),
                     alpha: 0.7))

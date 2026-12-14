@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 import Glibc
 import NucleusRenderer
 internal import NucleusSynchronization
@@ -119,6 +120,21 @@ private enum FakeDmaBufImporter {
 }
 
 @Suite(.serialized) struct NucleusVulkanDmaBufTests {
+    @Test func linearLayoutRejectsTruncationAndOverflow() {
+        func valid(_ pitch: UInt64, offset: UInt64 = 0, width: UInt32 = 16) -> Bool {
+            DmaBufImageDescriptor(
+                fd: 5, width: width, height: 3, drmFormat: DrmFourcc.xrgb8888, modifier: 0,
+                planes: [DmaBufPlane(offset: offset, rowPitch: pitch)]
+            ).hasValidLayout
+        }
+        #expect(valid(64))
+        #expect(valid(80, offset: 16))
+        #expect(!valid(63))
+        #expect(!valid(.max))
+        #expect(!valid(64, offset: UInt64.max - 190))
+        #expect(!valid(1 << 34, width: .max))
+    }
+
     @Test func importFailureClosesDescriptorsBeforeAnyVulkanCall() {
         let descriptor = descriptorWithPipe()
         defer { _ = close(descriptor.writeFD) }
@@ -136,16 +152,14 @@ private enum FakeDmaBufImporter {
     }
 
     @Test func unsupportedFourccClosesDescriptorsBeforeAnyVulkanCall() {
-        let descriptor = descriptorWithPipe()
+        let descriptor = descriptorWithPipe(format: 0xffff_ffff)
         defer { _ = close(descriptor.writeFD) }
-        var unsupported = descriptor.value
-        unsupported.drmFormat = 0xffff_ffff
         FakeDmaBufImporter.reset(failure: .none)
 
         if let unexpected = unsafe importDmaBufImage(
             device: fakeDevice,
             operations: FakeDmaBufImporter.operations,
-            descriptor: unsupported)
+            descriptor: descriptor.value)
         {
             Issue.record("unsupported DRM fourcc unexpectedly imported an image")
             _ = unsafe consume unexpected
@@ -280,7 +294,7 @@ private enum FakeDmaBufImporter {
             graphicsQueue: OpaquePointer(bitPattern: 0x4444)!, graphicsQueueFamily: 0)
     }
 
-    private func descriptorWithPipe() -> (
+    private func descriptorWithPipe(format: UInt32 = DrmFourcc.xrgb8888) -> (
         value: DmaBufImageDescriptor,
         readFD: Int32,
         writeFD: Int32
@@ -292,7 +306,7 @@ private enum FakeDmaBufImporter {
                 fd: descriptors[0],
                 width: 16,
                 height: 16,
-                drmFormat: DrmFourcc.xrgb8888,
+                drmFormat: format,
                 modifier: 0,
                 planes: [
                     DmaBufPlane(offset: 0, rowPitch: 64)

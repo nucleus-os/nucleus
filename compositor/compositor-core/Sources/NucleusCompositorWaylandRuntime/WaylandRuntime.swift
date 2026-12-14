@@ -7,13 +7,13 @@
 // facade is the only way in, so the exe never touches the runtime's internals. Every entry runs on
 // the compositor's main actor (the loop drives them on that thread) and crosses only Sendable values.
 
+package import NucleusFramePlanning
 import Glibc
 package import NucleusCompositorServer
 package import NucleusCompositorServerTypes
 package import NucleusCompositorWindowManager
 package import NucleusCompositorWindowScene
 import NucleusLinuxPrimitives
-package import NucleusRenderer
 package import NucleusRenderModel
 import WaylandServer
 import WaylandProtocolTypes

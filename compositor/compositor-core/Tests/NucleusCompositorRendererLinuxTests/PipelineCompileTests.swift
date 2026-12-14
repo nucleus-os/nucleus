@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import NucleusComposition
@@ -219,7 +220,7 @@ import Testing
                 let skia = try requireValue(space.skiaColorSpace(), "\(space) has no Skia space")
                 let resolver = TestFrameResourceResolver()
                 unsafe resolver.textures[
-                    PlanTextureReference(role: .content, handle: TextureHandle(raw: 5))] =
+                    PlanTextureReference(role: .content, handle: PlanTextureHandle(raw: 5))] =
                     buffer.withColorSpace(skia)
                 let serial = UInt64(index + 1)
                 let before = unsafe context.onDemandPipelineCount()

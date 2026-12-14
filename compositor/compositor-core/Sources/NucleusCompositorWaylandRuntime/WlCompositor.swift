@@ -6,6 +6,7 @@
 // wl_surface is owned solely by its resource's user_data), used to drive the
 // presentation tick across every surface.
 
+internal import NucleusFramePlanning
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
 internal import NucleusCompositorWindowManager

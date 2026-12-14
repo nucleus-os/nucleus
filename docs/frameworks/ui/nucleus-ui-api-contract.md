@@ -69,16 +69,16 @@ geometry remains in `Double` until transaction lowering narrows it once for
 the render model.
 
 `draw(in:)` recreates the view's complete retained recording after display
-invalidation. Save/restore, transforms, clips, paths, gradients, text, images,
-and runtime effects are recording operations. Localized damage is an
+invalidation. Save/restore, transforms, clips, paths, gradients, text and
+images are recording operations. Localized damage is an
 optimization and does not change this semantic contract. Publication retains
 equal recordings by content. When the backing size, color range and image
 dependencies are stable and every command is localizable, the renderer
 copies the prior backing, clears only the outward-rounded pixel damage,
 and replays the complete recording under that clip. A replaced image can
 change pixels outside the view's local damage, so its new generation
-requires a full backing repaint. First paint, size changes, runtime
-effects, invalid damage, and composite-property changes conservatively
+requires a full backing repaint. First paint, size changes, invalid
+damage and composite-property changes conservatively
 repaint and damage the complete affected footprint.
 
 The view fills its rectangular backing. The layer applies the presented

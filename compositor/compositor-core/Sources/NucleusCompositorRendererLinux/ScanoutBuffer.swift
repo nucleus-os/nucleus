@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 // A GBM buffer object imported as a Vulkan render target. The renderer
 // composites into it; a KMS framebuffer over its planes scans it out, and a
 // virtual output reads it back.

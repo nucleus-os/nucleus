@@ -1,3 +1,5 @@
+internal import NucleusGraphics
+internal import NucleusFramePlanning
 import NucleusDiagnostics
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
@@ -282,7 +284,7 @@ import Darwin
             RRectMask(rect: PlanRect(x: 2, y: 2, w: 48, h: 48), radii: (10, 10, 10, 10)),
             RRectMask(rect: PlanRect(x: 14, y: 2, w: 36, h: 60), radii: (10, 10, 10, 10)),
         ]
-        let handle = TextureHandle(raw: 1)
+        let handle = PlanTextureHandle(raw: 1)
         var ops: [PlanOp] = []
         func next() -> (x: Float, y: Float) { origin(ops.count) }
         for mask in masks {

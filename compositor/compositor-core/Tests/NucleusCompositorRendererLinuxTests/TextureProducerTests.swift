@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import NucleusGraphics
@@ -151,21 +152,20 @@ import VulkanC
             let decodedPaintImage = nucleus.skia.makeRasterImageRGBA(
                 2, 2, pixels.span)
             let paintImage = unsafe recorder.makeTextureImage(decodedPaintImage)
+            let production = PaintProduction(
+                layerID: 12, revision: 1,
+                content: .init(
+                    commands: paintCommands, payload: linePayload, width: 24, height: 18),
+                scale: 2, localDamage: nil)
             let paintHandle = unsafe producer.producePaintCommands(
-                recorder: recorder, layerId: 12, revision: 1,
-                commands: paintCommands, payload: linePayload,
-                authoredWidth: 24, authoredHeight: 18,
-                contentWidth: 48, contentHeight: 36, range: .standard,
+                recorder: recorder, production: production, range: .standard,
                 resolveImage: { handle in
                     unsafe handle == 77 ? paintImage : nil
                 },
                 resolveEffect: { _ in nil })
             #expect(producer.drainStats().paintRepaint == 1)
             let paintHandle2 = unsafe producer.producePaintCommands(
-                recorder: recorder, layerId: 12, revision: 1,
-                commands: paintCommands, payload: linePayload,
-                authoredWidth: 24, authoredHeight: 18,
-                contentWidth: 48, contentHeight: 36, range: .standard,
+                recorder: recorder, production: production, range: .standard,
                 resolveImage: { handle in
                     unsafe handle == 77 ? paintImage : nil
                 },

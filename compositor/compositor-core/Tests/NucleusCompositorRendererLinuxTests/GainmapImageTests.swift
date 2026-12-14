@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import Glibc
 import NucleusEncodedImageTestSupport
 import NucleusRenderModel

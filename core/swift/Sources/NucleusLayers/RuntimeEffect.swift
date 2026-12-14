@@ -7,11 +7,11 @@
 /// the registration — they ride the per-frame payload blob, because they change
 /// every frame while the program does not. That split is the reason this store
 /// exists rather than compiling at each draw.
-public final class RuntimeEffect: Sendable {
-    public let handle: UInt64
+package final class RuntimeEffect: Sendable {
+    package let handle: UInt64
     private let resourceLifetime: LayerResourceLifetime?
 
-    public init(
+    package init(
         handle: UInt64,
         resourceLifetime: LayerResourceLifetime? = nil,
         retain: Bool = true
@@ -32,7 +32,7 @@ public final class RuntimeEffect: Sendable {
     /// Register an SkSL program, or share the handle of an identical one
     /// already registered.
     @MainActor
-    public static func register(
+    package static func register(
         sksl: String, in context: Context
     ) throws(LayerError) -> RuntimeEffect {
         let registrar = context.runtimeHost.operations.runtimeEffectRegistrar

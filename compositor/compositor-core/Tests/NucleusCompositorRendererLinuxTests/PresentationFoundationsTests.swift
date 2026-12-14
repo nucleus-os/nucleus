@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import Testing
 
 @testable import NucleusCompositorRendererLinux

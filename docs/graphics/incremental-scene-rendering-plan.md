@@ -69,7 +69,7 @@ one group translation. Report index updates separately from visible draws.
 ## Phase 2 — Derive visible work and sparse damage
 
 Start from the [mixed-refresh and rejected composition cases](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases).
-Today [frame planning](../../core/swift/Sources/NucleusRenderer/presentation/FramePlan.swift)
+Today [frame planning](../../frameworks/rendering/Sources/NucleusFramePlanning/FramePlan.swift)
 can cull occluded operations. The [frame driver](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
 still resolves resources before computing damage and clips composition
 to one bounding rectangle. The [color pass](../../core/swift/Sources/NucleusRenderer/render/FinalPass.swift)

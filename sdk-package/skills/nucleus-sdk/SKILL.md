@@ -8,7 +8,9 @@ description: Build apps and games on the Nucleus SDK (the nucleus-sdk Swift pack
 The `nucleus-sdk` package publishes three products:
 
 - `Nucleus`: NucleusUI (views, controls, text, layout, events) and the app model (`App`, scenes,
-  windows), with each platform's host chosen at runtime.
+  windows), with each platform's host chosen at runtime. Use `Font`, `TextRun`,
+  `TextLayout` and `TextLayoutLine` through `import Nucleus`. Supply the owning
+  context's `TextSystem` when laying out text.
 - `NucleusEngine`: the real-time 3D engine's layers: `EngineMath`, `EngineGPU` (a device-generic
   GPU API), `EngineGPUMetal` (its Metal 4 backend), `EngineShaders` (a prebuilt shader library),
   and `EngineProfile`.

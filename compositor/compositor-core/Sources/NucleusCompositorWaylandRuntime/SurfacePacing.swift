@@ -1,3 +1,4 @@
+internal import NucleusFramePlanning
 internal import NucleusCompositorServer
 import NucleusCompositorServerTypes
 internal import NucleusRenderModel

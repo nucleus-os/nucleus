@@ -1,6 +1,6 @@
 import Glibc
 internal import NucleusCompositorLcmsC
-package import NucleusRenderer
+package import NucleusGraphics
 
 /// Why an ICC profile cannot characterize a display.
 package struct ColorProfileError: Error, Equatable, CustomStringConvertible {

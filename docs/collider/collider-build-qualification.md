@@ -259,6 +259,24 @@ recipe edit can affect all consumers. Isolate a backend-specific input
 for the narrow invalidation trial. Reject stale hits and compare an
 unchanged rebuild. Verify offline execution after host acquisition.
 
+### Native frame planning
+
+The system Phase 4 split reused Linux Vulkan `8858db7a16d5`, Android
+Vulkan `b63a51359187` and Mac Metal `47a5b62ca8b9`. The Linux SDK
+Skia bundle `3a618b9d0062` remained reusable. Android host
+`8ece578ea438` built with the new graph. Both staged SDK clients
+passed. The drawing and text bridges still share one Skia link image.
+Collider checks them as one backend domain. Text shaping depends on
+typography and its backend without a UI exception.
+
+A walk edit reaches the packaged planner, native renderer and frame
+comparison. A portable metrics edit reaches text layout and the
+comparison without rebuilding the walk. A text service edit leaves
+both the comparison and Android reusable. A DMA-BUF layout edit reaches
+Wayland validation and Vulkan without reaching Metal or the browser.
+Repeat the [independence fixtures](#independence-fixtures) for these
+cases. Keep the Android dependency until the platform binding split.
+
 ### Windows Skia development evidence
 
 The [translated rendering trial](../graphics/native-render-qualification.md#windows-graphite-execution-under-proton)

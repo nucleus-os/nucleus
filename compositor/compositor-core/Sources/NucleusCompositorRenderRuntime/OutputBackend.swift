@@ -1,6 +1,8 @@
+package import NucleusRendering
+package import NucleusFramePlanning
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
-package import NucleusRenderer
+internal import NucleusRenderer
 
 /// Evidence for one requested target. A missing binding or renderer has
 /// no generation or revision to acknowledge.

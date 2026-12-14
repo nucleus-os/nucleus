@@ -127,8 +127,9 @@ repaint or full output-footprint damage.
 
 Images support destination rectangles, uniform local corner radii, optional
 alpha-mask tinting, and saturation. Text draws a retained shaped layout
-resource. Runtime effects accept finite scalar uniforms and are the explicit
-escape hatch for custom shaders.
+resource. Public shading supports colors and gradients. Backend-specific
+runtime effects use internal registrations. A raw program handle has no
+meaning outside its owning resource host.
 
 The API does not claim the full Core Graphics surface. It intentionally omits
 PDF contexts, patterns, arbitrary color spaces, path boolean operations,

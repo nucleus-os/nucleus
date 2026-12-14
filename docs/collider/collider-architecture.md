@@ -73,6 +73,12 @@ The command reads the modules and objects of its full closure and
 statically links the consumer for `wasm32-unknown-wasip1`. A consumer
 change leaves all framework compiles reusable.
 
+The frame consumer links a reactor. Chromium initializes it once, calls
+Swift to submit work and returns through the microtask queue to complete
+it. Its roots are frame planning, rendering contracts and text metrics.
+There is no font service, drawing backend or host event loop in the link.
+The other eight consumers run to exit.
+
 All first-party modules compile with the `Nucleus` package identity.
 Public libraries such as diagnostics need this to use package-only
 dependencies. Only the internal time, synchronization, frame and resource fixtures share

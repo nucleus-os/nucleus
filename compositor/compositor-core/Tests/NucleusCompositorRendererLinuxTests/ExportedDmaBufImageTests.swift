@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 import Glibc
 import NucleusSkiaGraphiteBridge
 import Testing

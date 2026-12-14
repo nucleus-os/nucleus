@@ -1,3 +1,5 @@
+internal import NucleusDmaBufLayout
+import NucleusGraphics
 #if os(Linux)
 import Glibc
 import NucleusCompositorRenderRuntime

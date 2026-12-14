@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 // The Linux window client's external-image surfaces. A surface is a client
 // surface of the shared render core, and a frame imports into it through
 // `registerSurfaceTexture`, the same DMA-BUF and sync_file path the compositor

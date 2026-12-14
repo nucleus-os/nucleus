@@ -50,13 +50,24 @@ const runtime = {
         throw exit
     }
 }
-document.body.replaceChildren()
-try {
+async function run() {
+    document.body.replaceChildren()
     const module = new WebAssembly.Module(Uint8Array.fromBase64(binary))
     instance = new WebAssembly.Instance(module, { wasi_snapshot_preview1: runtime })
-    try { instance.exports._start() }
-    catch (error) { if (error !== exit) throw error }
+    const api = instance.exports
+    if (api._initialize) {
+        api._initialize()
+        const serial = api.submitFrame()
+        if (!serial) throw Error("missing frame submission")
+        // Return to the browser between submission and completion.
+        await Promise.resolve()
+        api.completeFrame(serial)
+    } else {
+        try { api._start() }
+        catch (error) { if (error !== exit) throw error }
+    }
     document.body.textContent = "passed:" + Uint8Array.from(stdout).toBase64()
-} catch (error) {
-    document.body.textContent = "failed:" + error
 }
+run().catch(error => {
+    document.body.textContent = "failed:" + error
+})

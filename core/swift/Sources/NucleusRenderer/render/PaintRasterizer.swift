@@ -10,6 +10,7 @@
 
 import NucleusSkiaGraphiteBridge
 internal import NucleusGraphics
+internal import NucleusFramePlanning
 
 /// Safe facade over the Skia C++ paint bridge. Every pointer is borrowed only
 /// for its enclosing buffer closure and all C++ values remain render-thread
@@ -174,7 +175,7 @@ internal import NucleusGraphics
         else { return nil }
         paint.blurSigma = command.blurSigma * min(sx, sy)
         paint.saturation = command.saturation
-        paint.tintsImage = command.tintsImage
+        if case .coverage = command.sample { paint.tintsImage = true }
         paint.strokeWidth = command.strokeWidth * min(sx, sy)
         return paint
     }

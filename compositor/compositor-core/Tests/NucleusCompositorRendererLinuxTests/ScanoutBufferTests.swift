@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 import NucleusDrm
 import Foundation
 import Glibc
@@ -28,9 +29,9 @@ import VulkanC
             fd: -1, width: 64, height: 64, drmFormat: DrmFourcc.xrgb8888,
             modifier: 0, planes: [DmaBufPlane(offset: 0, rowPitch: 256)], use: .renderTarget)
         #expect(
-            probeDesc.usage.contains(.colorAttachmentBit)
-                && probeDesc.usage.contains(.inputAttachmentBit)
-                && probeDesc.usage.contains(.transferSrcBit),
+            probeDesc.use.usage.contains(.colorAttachmentBit)
+                && probeDesc.use.usage.contains(.inputAttachmentBit)
+                && probeDesc.use.usage.contains(.transferSrcBit),
             "render-target imports are drawable and readable")
 
         // Plane-layout packing: a single-plane XRGB layout marshals offset/stride.

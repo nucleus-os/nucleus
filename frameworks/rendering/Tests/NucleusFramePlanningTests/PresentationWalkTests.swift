@@ -1,0 +1,334 @@
+import NucleusRenderModel
+import Testing
+
+@testable import NucleusFramePlanning
+
+// emission — a backdrop ExecSpec, the resolved content TextureQuads (with
+// rounded-clip mask + opacity + the foreground-vibrancy reference to the ancestor
+// backdrop group), and a decoration shadow — plus the geometry projection. Pure
+// Swift; the GPU render of the plan is covered by the NucleusRenderer suite.
+@Suite struct PresentationWalkTests {
+    static func layer(
+        _ id: UInt64, kind: LayerKind = .container,
+        x: Float, y: Float, w: Float, h: Float,
+        opacity: Float = 1
+    ) -> LayerCreated {
+        LayerCreated(
+            nodeId: id,
+            kind: kind,
+            position: Point2D(x: x, y: y),
+            anchorPoint: Point2D(x: 0, y: 0),
+            opacity: opacity,
+            bounds: Bounds(w: w, h: h))
+    }
+
+    static func apply(_ transaction: Transaction, to tree: inout LayerTree) {
+        if case .failure(let error) = TransactionApplier.apply(
+            transaction,
+            to: &tree)
+        {
+            Issue.record("tree setup transaction failed: \(error)")
+        }
+    }
+
+    @Test func walkLayerTreeIntoFramePlan() {
+        var tree = LayerTree()
+        var transaction = Transaction(contextId: compositorContextId)
+
+        // Root 1: a backdrop-bearing container (200×200), with an external-content
+        // child (100×100) that opts into light vibrancy.
+        var backdropRoot = Self.layer(1, x: 0, y: 0, w: 200, h: 200)
+        backdropRoot.backdropAttachment = BackdropAttachment(
+            materialRole: .default, blendingMode: .behindWindow, state: .active,
+            appearance: .auto, emphasized: false, mask: .none, shape: .rect((0, 0, 200, 200)))
+
+        var contentChild = Self.layer(2, x: 10, y: 10, w: 100, h: 100)
+        contentChild.initialContent = .external(ClientSurfaceID(raw: 5))
+        var contentSample = LayerPropertyUpdate(nodeId: 2)
+        contentSample.contentSample = ContentSample(
+            sourceSurfaceId: 2, srcOrigin: (4, 8), srcSize: (200, 200),
+            logicalSize: Bounds(w: 100, h: 100), opaqueFullSurface: true)
+
+        // Root 3: paint content with rounded corners → masked texture quad.
+        var painted = Self.layer(3, x: 120, y: 20, w: 80, h: 80)
+        painted.initialContent = .paint(PaintContentHandle(raw: 9))
+        painted.visualStyle = VisualStyle(
+            backgroundColor: .init(0.1, 0.2, 0.3, 0.8),
+            borderTop: BorderEdge(width: 1, color: .init(1, 0, 0, 1)),
+            borderRight: BorderEdge(width: 2, color: .init(0, 1, 0, 1)),
+            borderBottom: BorderEdge(width: 3, color: .init(0, 0, 1, 1)),
+            borderLeft: BorderEdge(width: 4, color: .init(1, 1, 0, 1)),
+            cornerRadii: (16, 12, 8, 4))
+
+        // Root 4: a shadow decoration, no content.
+        var shadowed = Self.layer(4, x: 10, y: 120, w: 60, h: 60)
+        shadowed.visualStyle = VisualStyle(
+            shadow: LayerShadow(
+                offsetX: 0, offsetY: 4, blurRadius: 8, spreadRadius: 0,
+                color: .init(0, 0, 0, 0.5)))
+
+        // Root 5: a pure structural container — contributes nothing.
+        let structural = Self.layer(5, x: 130, y: 130, w: 50, h: 50)
+
+        // Root 6: a remote-host portal. It targets context 9, whose root has
+        // content and itself hosts context 10. Neither context 9 nor 10 is a
+        // compositor root; their layers render only through the remote hosts.
+        let remoteHost = Self.layer(
+            6,
+            kind: .remoteHost(ContextID(raw: 9)),
+            x: 30,
+            y: 40,
+            w: 0,
+            h: 0)
+
+        var hostedRoot = Self.layer(20, x: 5, y: 5, w: 20, h: 20)
+        hostedRoot.initialContent = .external(ClientSurfaceID(raw: 17))
+        let nestedHost = Self.layer(
+            21,
+            kind: .remoteHost(ContextID(raw: 10)),
+            x: 40,
+            y: 0,
+            w: 0,
+            h: 0)
+
+        var nestedRoot = Self.layer(30, x: 0, y: 0, w: 10, h: 10)
+        nestedRoot.initialContent = .paint(PaintContentHandle(raw: 31))
+
+        transaction.created = [
+            backdropRoot,
+            contentChild,
+            painted,
+            shadowed,
+            structural,
+            remoteHost,
+            hostedRoot,
+            nestedHost,
+            nestedRoot,
+        ]
+        transaction.inserted = [
+            LayerInserted(nodeId: 1, parentId: 0, index: 0),
+            LayerInserted(nodeId: 2, parentId: 1, index: 0),
+            LayerInserted(nodeId: 3, parentId: 0, index: 1),
+            LayerInserted(nodeId: 4, parentId: 0, index: 2),
+            LayerInserted(nodeId: 5, parentId: 0, index: 3),
+            LayerInserted(nodeId: 6, parentId: 0, index: 4),
+        ]
+        transaction.propertyUpdates = [contentSample]
+        Self.apply(transaction, to: &tree)
+
+        var hostedTransaction = Transaction(contextId: ContextID(raw: 9))
+        hostedTransaction.inserted = [
+            LayerInserted(nodeId: 20, parentId: 0, index: 0),
+            LayerInserted(nodeId: 21, parentId: 20, index: 0),
+        ]
+        Self.apply(hostedTransaction, to: &tree)
+
+        var nestedTransaction = Transaction(contextId: ContextID(raw: 10))
+        nestedTransaction.inserted = [
+            LayerInserted(nodeId: 30, parentId: 0, index: 0)
+        ]
+        Self.apply(nestedTransaction, to: &tree)
+
+        let target = RenderTarget(
+            outputId: 1,
+            logicalRect: LogicalRect(x: 0, y: 0, width: 200, height: 200),
+            pixelSize: PixelSize(width: 400, height: 400),
+            scale: 1, fractionalScale: 2, overlayUsableArea: UsableArea())
+
+        let plan = PresentationWalk.buildFramePlan(
+            tree: tree, target: target, frame: FrameInfo(outputId: 1))
+
+        // Backdrop is an inline command at the backdrop layer's exact z position.
+        #expect(plan.backdropDrawCount() == 1, "walk-backdrop-count")
+        let backdrop = plan.ops.compactMap { op -> ExecSpec? in
+            if case .backdrop(let command) = op { return command }
+            return nil
+        }.first
+        #expect(backdrop?.groupId == 1, "walk-backdrop-group")
+
+        // Content: four textured quads (external + paint + hosted external +
+        // nested hosted paint); the pure container emits nothing and the shadow
+        // layer emits no content.
+        #expect(plan.counters.textureQuads == 4, "walk-texture-quad-count")
+        #expect(plan.counters.shadowQuads == 1, "walk-shadow-quad-count")
+        #expect(plan.counters.fillQuads == 1, "walk-visual-style-count")
+        #expect(plan.resourceSummary.clientSurfaceIDs == [5, 17])
+        #expect(
+            plan.resourceSummary.textureReferences.map(\.handle.raw) == [
+                5, 9, 17, 31,
+            ])
+        #expect(
+            plan.resourceSummary.paintRequests.map(\.reference.handle.raw) == [
+                9, 31,
+            ])
+        #expect(plan.resourceSummary.shadowMaterials.map(\.layerId) == [4])
+        #expect(plan.resourceSummary.backdropBlurRegions.count == 1)
+
+        // op[0] = external content of layer 2, projected (10,10,100,100)→(20,20,200,200),
+        // carrying a foreground-vibrancy reference to the ancestor backdrop group.
+        let external = plan.ops.compactMap { op -> TextureQuad? in
+            if case .textureQuad(let q) = op, q.layerId == 2 { return q }
+            return nil
+        }.first
+        if let q = external {
+            #expect(q.layerId == 2 && q.role == .content, "walk-external-content")
+            #expect(q.dst == PlanRect(x: 20, y: 20, w: 200, h: 200), "walk-content-projection")
+            #expect(q.src == PlanRect(x: 4, y: 8, w: 200, h: 200), "walk-content-sample")
+            #expect(q.opaqueRect == q.dst, "walk-opaque-coverage")
+            #expect(q.foregroundVibrancy?.backdropGroupId == 1, "walk-vibrancy-group")
+            #expect(q.foregroundVibrancy?.variant == .light, "walk-vibrancy-variant")
+            #expect(q.maskRRect == nil, "walk-content-no-mask")
+        } else {
+            #expect(Bool(false), "walk-op0-texture")
+        }
+
+        // op[1] = paint content of layer 3 with a rounded-clip mask (radii × scale).
+        let paintedContent = plan.ops.compactMap { op -> TextureQuad? in
+            if case .textureQuad(let q) = op, q.layerId == 3 { return q }
+            return nil
+        }.first
+        if let q = paintedContent {
+            #expect(q.layerId == 3 && q.role == .paint, "walk-paint-content")
+            #expect(q.maskRRect != nil, "walk-paint-mask")
+            #expect(
+                q.maskRRect?.radii.0 == 32 && q.maskRRect?.radii.3 == 8,
+                "walk-paint-mask-radii-scaled")
+            #expect(q.foregroundVibrancy == nil, "walk-paint-no-vibrancy")
+        } else {
+            #expect(Bool(false), "walk-op1-texture")
+        }
+
+        let visualStyle = plan.ops.compactMap { op -> VisualStyleQuad? in
+            if case .visualStyle(let q) = op { return q }
+            return nil
+        }.first
+        #expect(
+            visualStyle?.dst == PlanRect(x: 240, y: 40, w: 160, h: 160),
+            "walk-style-projection")
+        #expect(
+            visualStyle.map { float4Equal($0.borderWidths, (2, 4, 6, 8)) } == true,
+            "walk-style-border-widths-scaled")
+        #expect(
+            visualStyle.map { float4Equal($0.cornerRadii, (32, 24, 16, 8)) } == true,
+            "walk-style-radii-scaled")
+        #expect(visualStyle?.backgroundColor.3 == 0.8, "walk-style-background")
+
+        // The shadow decoration of layer 4. At 2×, blurRadius 8 →
+        // sigma 8 physical pixels, padded by 3σ=24 on every side.
+        let shadow = plan.ops.compactMap { op -> ShadowQuad? in
+            if case .shadowQuad(let q) = op { return q }
+            return nil
+        }.first
+        if let q = shadow {
+            #expect(
+                q.dst == PlanRect(x: -4, y: 224, w: 168, h: 168), "walk-shadow-padded-destination")
+            #expect(q.src == PlanRect(x: 0, y: 0, w: 168, h: 168), "walk-shadow-full-raster-source")
+            #expect(
+                q.material?.layerId == 4 && q.material?.revision == 0, "walk-shadow-cache-identity")
+            #expect(
+                q.material?.shapeRect == PlanRect(x: 24, y: 24, w: 120, h: 120),
+                "walk-shadow-shape-inset")
+            #expect(q.material?.blurSigma == 8, "walk-shadow-scaled-sigma")
+            #expect(q.material?.color.3 == 0.5, "walk-shadow-material-alpha")
+        } else {
+            #expect(Bool(false), "walk-op2-shadow")
+        }
+
+        let hosted = plan.ops.compactMap { op -> TextureQuad? in
+            if case .textureQuad(let q) = op, q.layerId == 20 { return q }
+            return nil
+        }.first
+        #expect(
+            hosted?.role == .content && hosted?.texture == PlanTextureHandle(raw: 17),
+            "walk-remote-host-content")
+        #expect(hosted?.dst == PlanRect(x: 70, y: 90, w: 40, h: 40), "walk-remote-host-projection")
+
+        let nested = plan.ops.compactMap { op -> TextureQuad? in
+            if case .textureQuad(let q) = op, q.layerId == 30 { return q }
+            return nil
+        }.first
+        #expect(
+            nested?.role == .paint && nested?.texture == PlanTextureHandle(raw: 31),
+            "walk-nested-remote-host-content")
+        #expect(
+            nested?.dst == PlanRect(x: 150, y: 90, w: 20, h: 20),
+            "walk-nested-remote-host-projection")
+    }
+
+    @Test func presentationSurfaceWalksOnlyItsAssociatedRootContext() throws {
+        var tree = LayerTree()
+        var first = Self.layer(100, x: 0, y: 0, w: 40, h: 40)
+        first.initialContent = .paint(PaintContentHandle(raw: 1000))
+        var second = Self.layer(200, x: 0, y: 0, w: 40, h: 40)
+        second.initialContent = .paint(PaintContentHandle(raw: 2000))
+        var firstTransaction = Transaction(contextId: ContextID(raw: 7))
+        firstTransaction.created = [first, second]
+        firstTransaction.inserted = [
+            LayerInserted(nodeId: 100, parentId: 0, index: 0)
+        ]
+        Self.apply(firstTransaction, to: &tree)
+        var secondTransaction = Transaction(contextId: ContextID(raw: 8))
+        secondTransaction.inserted = [
+            LayerInserted(nodeId: 200, parentId: 0, index: 0)
+        ]
+        Self.apply(secondTransaction, to: &tree)
+
+        let target = RenderTarget(
+            outputId: 1,
+            logicalRect: LogicalRect(x: 0, y: 0, width: 100, height: 100),
+            pixelSize: PixelSize(width: 100, height: 100),
+            scale: 1,
+            fractionalScale: 1,
+            overlayUsableArea: UsableArea()
+        )
+        let plan = PresentationWalk.buildFramePlan(
+            tree: tree,
+            target: target,
+            frame: FrameInfo(outputId: 1),
+            rootContexts: [ContextID(raw: 8)]
+        )
+        let layerIDs = plan.ops.compactMap { operation -> UInt64? in
+            guard case .textureQuad(let quad) = operation else { return nil }
+            return quad.layerId
+        }
+
+        #expect(layerIDs == [200])
+    }
+
+    @Test func presentationSurfaceWalksOnlyItsPublishedRootWithinAContext() throws {
+        var tree = LayerTree()
+        let sceneRoot = Self.layer(50, x: 0, y: 0, w: 100, h: 100)
+        var wallpaper = Self.layer(100, x: 0, y: 0, w: 100, h: 100)
+        wallpaper.initialContent = .paint(PaintContentHandle(raw: 1000))
+        var bar = Self.layer(200, x: 0, y: 0, w: 100, h: 28)
+        bar.initialContent = .paint(PaintContentHandle(raw: 2000))
+        var transaction = Transaction(contextId: ContextID(raw: 8))
+        transaction.created = [sceneRoot, wallpaper, bar]
+        transaction.inserted = [
+            LayerInserted(nodeId: 50, parentId: 0, index: 0),
+            LayerInserted(nodeId: 100, parentId: 50, index: 0),
+            LayerInserted(nodeId: 200, parentId: 50, index: 1),
+        ]
+        Self.apply(transaction, to: &tree)
+
+        let target = RenderTarget(
+            outputId: 2,
+            logicalRect: LogicalRect(x: 0, y: 0, width: 100, height: 28),
+            pixelSize: PixelSize(width: 100, height: 28),
+            scale: 1,
+            fractionalScale: 1,
+            overlayUsableArea: UsableArea())
+        let plan = PresentationWalk.buildFramePlan(
+            tree: tree,
+            target: target,
+            frame: FrameInfo(outputId: 2),
+            rootContexts: [ContextID(raw: 8)],
+            rootLayerIDs: [200])
+        let layerIDs = plan.ops.compactMap { operation -> UInt64? in
+            guard case .textureQuad(let quad) = operation else { return nil }
+            return quad.layerId
+        }
+
+        #expect(layerIDs == [200])
+    }
+}

@@ -1,3 +1,4 @@
+package import NucleusGraphics
 // The presentation-backend boundary: the render core is platform-agnostic and
 // trades in these types; the concrete backend (Linux DRM/KMS scanout, a Vulkan
 // swapchain, Metal targets) supplies the frame target for its drawing backend.
@@ -7,21 +8,6 @@
 // it through Graphite, and asks the backend to scan out / queue-present it. The
 // backend owns output discovery, the per-output ring/slot or swapchain, page-flip
 // / present pacing, and session lifecycle.
-
-/// The result for one scheduled output. Only a submission or a proven
-/// unchanged image acknowledges the revision. A submission can still be
-/// discarded before presentation.
-package enum OutputRenderOutcome: Sendable, Equatable {
-    package enum Failure: Sendable, Equatable {
-        case unavailable, planning, acquisition, recording, finalization
-    }
-
-    case unchanged
-    case submitted
-    case blocked
-    case rejected
-    case failed(Failure)
-}
 
 /// The platform presentation backend the agnostic render core drives. Outputs are
 /// identified by a stable `UInt64` id (the connector id on Linux, a single id on

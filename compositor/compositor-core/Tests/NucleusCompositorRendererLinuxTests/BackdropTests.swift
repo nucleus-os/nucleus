@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Testing

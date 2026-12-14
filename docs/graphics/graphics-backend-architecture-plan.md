@@ -1,7 +1,7 @@
 # Graphics backend architecture plan
 
-Status: active. Phase 1 is in progress with [system Phase 4](../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation).
-Replay the Foundation and Wasm checks from system Phase 3 in Chromium.
+Status: active. Phase 1 passed with [system Phase 4](../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation).
+Phase 2 starts after Windows Phase 4.
 
 ## Invariant
 
@@ -14,7 +14,13 @@ of that choice. Keep one Swift entry point and `import Nucleus`.
 
 ## Phase 1 — Separate build inputs and rendering ownership
 
-Land with system Phase 4. Apply the [Skia build rules](../collider/collider-architecture.md#skia-build-configurations)
+Complete. Linux Vulkan, Android Vulkan and macOS Metal kept distinct
+[reusable inputs](../collider/collider-build-qualification.md#native-frame-planning).
+The device-free walk runs on both desktop test roles and in Chromium.
+The [native controls](../architecture/system-architecture-qualification.md#portable-frame-and-native-execution)
+passed on the existing frame loop.
+
+Apply the [Skia build rules](../collider/collider-architecture.md#skia-build-configurations)
 to Linux Vulkan, Android Vulkan and macOS Metal. Preserve the existing
 outputs and prove the [reuse cases](../collider/collider-build-qualification.md#graphics-configuration-changes).
 Keep the host responsible for native windows and events, the integration

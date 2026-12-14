@@ -1,3 +1,4 @@
+import NucleusGraphics
 // wp_color_manager_v1 on the router, driven over the wire: what the manager
 // advertises, how image descriptions are made and refused, how a surface's
 // description latches with its commit, and how outputs and surfaces report

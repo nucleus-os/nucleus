@@ -1,3 +1,4 @@
+internal import NucleusGraphics
 internal import NucleusRenderer
 internal import NucleusRendererVulkan
 internal import VulkanC

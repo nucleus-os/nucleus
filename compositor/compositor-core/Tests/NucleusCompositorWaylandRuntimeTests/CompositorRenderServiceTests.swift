@@ -1,3 +1,5 @@
+internal import NucleusDmaBufLayout
+import NucleusGraphics
 import Glibc
 import NucleusCompositorServer
 import NucleusRenderer

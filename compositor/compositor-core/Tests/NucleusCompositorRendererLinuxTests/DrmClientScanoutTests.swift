@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 import NucleusDrm
 import Glibc
 import NucleusRendererVulkan  // DmaBufPlane

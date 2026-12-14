@@ -537,7 +537,7 @@ worker events before Dawn write access. Require the Swift main actor to
 resume on the window thread after sleeping. A redundant wake after frame
 0 must leave the output idle. After both device generations, cancel a
 suspended main-actor task on quit and drain its cancellation on that thread.
-Run [PresentationWalk](../../../../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
+Run [PresentationWalk](../../../../../frameworks/rendering/Sources/NucleusFramePlanning/PresentationWalk.swift)
 with the publisher's context and view root. Resolve the plan's paint
 requests and retain their values and images through the corresponding slot fence.
 Keep one panel recorder and transparent output accumulator per device.

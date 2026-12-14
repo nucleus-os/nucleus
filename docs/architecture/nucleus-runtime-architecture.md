@@ -276,12 +276,37 @@ owns duplication and close. A failed duplication creates no owner.
 
 ## Rendering and presentation
 
+[Typography](../../frameworks/typography/Sources/NucleusTypography/TextSystem.swift)
+owns font resolution, layout requests and the lifetime of shaped layouts.
+The host installs its font service. The Skia text backend implements shaping
+and reports cache metrics. UI owns editing, selection and input methods.
+[Text metrics](../../frameworks/typography/Sources/NucleusTextMetrics/TextMetrics.swift)
+carry line geometry and source positions without a live backend.
+
+The [frame planner](../../frameworks/rendering/Sources/NucleusFramePlanning/PresentationWalk.swift)
+walks the retained revision for one target. It keeps ordered appearances
+separate from unique resource uses. A [paint production](../../frameworks/rendering/Sources/NucleusFramePlanning/PaintProduction.swift)
+binds local commands and their image dependencies to a revision, damage
+and scaled extent. A tinted image samples coverage. Destination blends
+read the earlier paint in that local image. Backdrop operations sample
+earlier contributions in the output. Rendering assigns cache entries,
+records passes and submits them in dependency order. Graphics describes
+[output color](../../frameworks/graphics/Sources/NucleusGraphics/OutputColor.swift)
+and [source encoding](../../frameworks/graphics/Sources/NucleusGraphics/SurfaceColorSpace.swift).
+The backend determines whether it can perform the conversion.
+
 The [render core](../../core/swift/Sources/NucleusRenderer/render/RenderCore.swift)
 uses one device for queue retirement, Graphite drawing and image exchange.
 The [presenter](../../core/swift/Sources/NucleusRenderer/render/PresentationBackend.swift)
 agrees with drawing on the borrowed target type. DRM also supplies a
 direct scanout decision paired with the device's ability to pin the
 accepted image for copies. Both paths share the same output ledger.
+The [DMA-BUF layout](../../frameworks/rendering/Sources/NucleusDmaBufLayout/DmaBufImageDescriptor.swift)
+separates dimensions, format, modifier, planes and intended use from
+the Vulkan image, acquire wait and attachment release. The caller owns
+borrowed descriptors. The Vulkan import consumes one duplicate per
+distinct descriptor, including on failure. Linux keeps its independent
+scanout reference until plane replacement.
 Only a device with a client upload queue accepts CPU staging. Metal
 composes imported textures without either optional operation.
 
@@ -604,7 +629,7 @@ The compositor's contracts to clients:
 uses scene visibility, window overlap, lock state and fullscreen
 occlusion. [Submission](../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/WlCompositor.swift)
 includes the shown roots' descendants for callbacks. It freezes each
-commit and attachment with its [views](../../core/swift/Sources/NucleusRenderer/presentation/FrameSampling.swift)
+commit and attachment with its [views](../../frameworks/rendering/Sources/NucleusFramePlanning/FrameSampling.swift)
 on the accepted path. The source and destination describe each mapping.
 Visible regions exclude proven opaque coverage in output pixels.
 Backdrop inputs can survive even with no directly visible pixels.

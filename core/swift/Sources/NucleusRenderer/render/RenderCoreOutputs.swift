@@ -1,3 +1,5 @@
+package import NucleusGraphics
+internal import NucleusFramePlanning
 package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy

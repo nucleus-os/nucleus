@@ -11,7 +11,7 @@ public enum PaintContentRegistrationError: Error, Sendable, Equatable {
     case outOfMemory
 }
 
-public enum RuntimeEffectRegistrationError: Error, Sendable, Equatable {
+package enum RuntimeEffectRegistrationError: Error, Sendable, Equatable {
     case invalidHandle
     case invalidArgument
     case outOfMemory
@@ -62,7 +62,7 @@ public protocol PaintContentRegistrar: AnyObject {
 /// Registers an SkSL program source and returns a handle. Compilation happens
 /// in the renderer at rasterization time, so registration is GPU-independent.
 @MainActor
-public protocol RuntimeEffectRegistrar: AnyObject {
+package protocol RuntimeEffectRegistrar: AnyObject {
     func register(sksl: String) throws(RuntimeEffectRegistrationError) -> UInt64
 }
 
@@ -87,7 +87,7 @@ public protocol ImageLifecycle: AnyObject, Sendable {
 /// Refcount hooks for a registered SkSL program. Handle-only, like
 /// `ClientSurfaceLifecycle`: the effect store is process-global, so there is no
 /// per-resource-host scoping to carry.
-public protocol RuntimeEffectLifecycle: AnyObject, Sendable {
+package protocol RuntimeEffectLifecycle: AnyObject, Sendable {
     func retain(handle: UInt64)
     func release(handle: UInt64)
 }

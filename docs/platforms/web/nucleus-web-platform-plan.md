@@ -1,7 +1,7 @@
 # Nucleus Web platform plan
 
 Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
-Phase 2 is in progress with system Phase 4. The [headless Foundation client](web-platform-qualification.md#headless-foundation)
+Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation). The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
 
@@ -78,7 +78,8 @@ Retain the consumer sources as the browser comparisons replace that runner.
 
 ## Phase 2 — Prove portable frame preparation
 
-During system Phase 4 qualify the [full Swift runtime](web-platform-qualification.md#browser-runtime)
+Complete. Linux and Chromium matched the [portable workload](web-platform-qualification.md#portable-frame-preparation), including delayed retirement and replacement.
+Preserve the [full Swift runtime](web-platform-qualification.md#browser-runtime)
 and run the same scene, damage, paint, glyph positions,
 sampling and retirement fixtures on native and Chromium. Use
 recorded shaping results to isolate frame preparation. Keep font discovery,

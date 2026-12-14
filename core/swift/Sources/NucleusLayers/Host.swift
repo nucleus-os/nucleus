@@ -16,13 +16,13 @@ internal import NucleusSynchronization
 public struct Host: Sendable {
     public let imageRegistrar: any ImageRegistrar
     public let paintContentRegistrar: any PaintContentRegistrar
-    public let runtimeEffectRegistrar: any RuntimeEffectRegistrar
+    package let runtimeEffectRegistrar: any RuntimeEffectRegistrar
     /// Binds client surfaces for layers to show.
     public let clientSurfaceBinder: any ClientSurfaceBinder
     public let contextIDAllocator: any ContextIDAllocator
     public let implicitActionRegistrar: any ImplicitActionRegistrar
 
-    public init(
+    package init(
         imageRegistrar: any ImageRegistrar,
         paintContentRegistrar: any PaintContentRegistrar,
         runtimeEffectRegistrar: any RuntimeEffectRegistrar,
@@ -42,13 +42,13 @@ public struct Host: Sendable {
 public struct LifecycleHost: Sendable {
     public let imageLifecycle: any ImageLifecycle
     public let paintContentLifecycle: any PaintContentLifecycle
-    public let runtimeEffectLifecycle: any RuntimeEffectLifecycle
+    package let runtimeEffectLifecycle: any RuntimeEffectLifecycle
     public let snapshotLifecycle: any SnapshotLifecycle
     /// Keeps bound client surfaces while layer content names them.
     public let clientSurfaceLifecycle: any ClientSurfaceLifecycle
     public let contextIDAllocator: any ContextIDAllocator
 
-    public init(
+    package init(
         imageLifecycle: any ImageLifecycle,
         paintContentLifecycle: any PaintContentLifecycle,
         runtimeEffectLifecycle: any RuntimeEffectLifecycle,

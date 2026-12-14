@@ -1,3 +1,4 @@
+internal import NucleusFramePlanning
 import CRT
 import GraphicsLaunch
 import NucleusAppHostBundle
@@ -536,10 +537,8 @@ private final class Panel: FrameResourceResolver {
             }
         }
         let stats = producer.drainStats()
-        let damage = FrameDamage.plan(
-            plan: plan, previous: previous,
-            forceFull: plan.frame.fullDamage || accumulator.needsFullRedraw,
-            width: target.pixelSize.width, height: target.pixelSize.height)
+        let damage = plan.prepareDamage(
+            previous: previous, preservesContents: !accumulator.needsFullRedraw)
         var transparent = nucleus.skia.Color()
         transparent.a = 0
         let (drawn, backdrops) = accumulator.composite(

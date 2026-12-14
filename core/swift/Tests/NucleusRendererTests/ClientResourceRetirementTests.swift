@@ -1,6 +1,6 @@
 import Testing
 
-@testable import NucleusRenderer
+internal import NucleusRendering
 
 @Suite
 struct ClientResourceRetirementTests {

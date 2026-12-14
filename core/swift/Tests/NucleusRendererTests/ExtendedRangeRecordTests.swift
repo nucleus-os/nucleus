@@ -10,6 +10,7 @@ import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Testing
 
+@testable import NucleusFramePlanning
 @testable import NucleusRenderer
 
 /// A frame records whether it draws a color beyond sRGB, which is what lets a

@@ -1,3 +1,6 @@
+package import NucleusDmaBufLayout
+package import NucleusGraphics
+package import NucleusRendering
 // The offscreen presenter: puts a `CompositorRenderer`'s frames on virtual
 // outputs. Each output is one GBM buffer on the renderer's node, imported as a
 // Vulkan render target; the core composites into it exactly as it composites
@@ -8,6 +11,7 @@
 // LIFETIME: each target's buffer retains the GBM device and its image the
 // Vulkan device. Releasing the presenter waits for the GPU, then releases them.
 
+package import NucleusFramePlanning
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel

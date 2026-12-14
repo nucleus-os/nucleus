@@ -6,6 +6,7 @@
 // output already shows. The GPU scales each copy to its destination's size.
 // Pixels reach mapped memory on a worker, never on the main actor.
 
+package import NucleusFramePlanning
 import NucleusSkiaGraphiteBridge
 
 #if canImport(Glibc)

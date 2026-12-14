@@ -213,3 +213,22 @@ private struct Matrix3 {
         (u * v).sum()
     }
 }
+
+extension ParametricCurve {
+    /// The linear value `encoded` decodes to, mirrored through the origin.
+    package func decode(_ encoded: Float) -> Float {
+        let magnitude = abs(encoded)
+        let linear =
+            magnitude < d
+            ? c * magnitude + f
+            : Float(pow(Double(max(a * magnitude + b, 0)), Double(g))) + e
+        return encoded < 0 ? -linear : linear
+    }
+
+    /// The same curve with its decoded values multiplied by `k`.
+    package func scaled(by k: Float) -> ParametricCurve {
+        guard k != 1 else { return self }
+        let root = Float(pow(Double(k), 1 / Double(g)))
+        return ParametricCurve(g: g, a: a * root, b: b * root, c: c * k, d: d, e: e * k, f: f * k)
+    }
+}

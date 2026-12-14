@@ -1,6 +1,8 @@
+package import NucleusGraphics
+internal import NucleusFramePlanning
 import Glibc
 internal import NucleusPresentation
-internal import NucleusRendering
+package import NucleusRendering
 internal import NucleusWindowing
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer

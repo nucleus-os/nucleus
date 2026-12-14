@@ -1,3 +1,4 @@
+package import NucleusGraphics
 import Foundation
 
 /// A `wlr-gamma-control` ramp: per-channel tables of equal length mapping an

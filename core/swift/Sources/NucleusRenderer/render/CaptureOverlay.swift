@@ -1,3 +1,4 @@
+internal import NucleusFramePlanning
 import NucleusSkiaGraphiteBridge
 
 package struct CaptureOverlay: Sendable {

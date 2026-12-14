@@ -1,3 +1,4 @@
+internal import NucleusGraphics
 // The DRM/KMS presenter: puts a `CompositorRenderer`'s frames on connectors. It
 // owns the GBM device, a `DrmOutput` (KMS atomic flip) per output with a
 // double-buffered ring of GBM scanout buffers (each imported as a Vulkan image +
@@ -13,11 +14,12 @@
 // order. The only explicit step is `prepareShutdown()`, the atomic commit that
 // disables the outputs.
 
+package import NucleusFramePlanning
 import NucleusDrm
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
-package import NucleusRenderer
+internal import NucleusRenderer
 internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC

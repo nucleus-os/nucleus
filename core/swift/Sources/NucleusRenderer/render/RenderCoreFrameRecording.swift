@@ -1,3 +1,6 @@
+package import NucleusGraphics
+package import NucleusRendering
+internal import NucleusFramePlanning
 import NucleusDiagnostics
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge

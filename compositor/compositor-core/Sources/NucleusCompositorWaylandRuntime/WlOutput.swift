@@ -1,3 +1,4 @@
+import NucleusGraphics
 // wl_output on the router. Advertises a compositor output through wl_output: on
 // bind it sends geometry + mode, then (v2+) scale + done, then (v4+) name +
 // description + done. This owner controls the advertised state.

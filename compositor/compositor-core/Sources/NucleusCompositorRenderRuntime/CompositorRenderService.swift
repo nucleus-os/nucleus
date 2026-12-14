@@ -1,3 +1,6 @@
+internal import NucleusDmaBufLayout
+package import NucleusGraphics
+internal import NucleusFramePlanning
 import NucleusDrm
 import Glibc
 package import NucleusCompositorRendererLinux

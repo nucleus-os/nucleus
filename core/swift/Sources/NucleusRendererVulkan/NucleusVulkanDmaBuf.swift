@@ -1,10 +1,10 @@
+package import NucleusDmaBufLayout
 // device as a VkImage. Used for both committed Wayland client buffers and the
 // GBM scanout BO. The pNext chain assembly (external-memory + explicit DRM
 // modifier plane layouts) and live import bind imported memory to the image.
 
 #if os(Linux) || os(Android)
 import NucleusDiagnostics
-import NucleusRenderer
 package import Vulkan
 package import VulkanC
 
@@ -21,61 +21,7 @@ private func logDmaBufImportFailure(_ descriptor: DmaBufImageDescriptor, _ stage
             + "planes=\(descriptor.planes.count)")
 }
 
-package struct DmaBufPlane: Equatable, Sendable {
-    /// Borrowed or owned dmabuf fd for this plane. `-1` means use the
-    /// descriptor's primary fd. `importDmaBufImage` consumes the fds it receives.
-    package var fd: Int32
-    package var offset: UInt64
-    package var rowPitch: UInt64
-    package init(fd: Int32 = -1, offset: UInt64, rowPitch: UInt64) {
-        self.fd = fd
-        self.offset = offset
-        self.rowPitch = rowPitch
-    }
-}
-
-package struct DmaBufImageDescriptor {
-    package var fd: Int32
-    package var width: UInt32
-    package var height: UInt32
-    /// DRM fourcc (e.g. `DRM_FORMAT_XRGB8888`).
-    package var drmFormat: UInt32
-    package var modifier: UInt64
-    package var planes: [DmaBufPlane]
-    /// The image usage the import is created with, fixed by its use.
-    package var usage: VK.ImageUsageFlags
-
-    package init(
-        fd: Int32, width: UInt32, height: UInt32, drmFormat: UInt32, modifier: UInt64,
-        planes: [DmaBufPlane], use: DmaBufImageUse = .sampled
-    ) {
-        self.fd = fd
-        self.width = width
-        self.height = height
-        self.drmFormat = drmFormat
-        self.modifier = modifier
-        self.planes = planes
-        self.usage = use.usage
-    }
-}
-
-/// What the renderer does with an imported DMA-BUF. The use fixes both the
-/// usage the image is created with and the format features its modifier must
-/// offer, so the modifier table a use advertises and the import it performs
-/// agree.
-package enum DmaBufImageUse: Sendable, CaseIterable {
-    /// Client content the compositor samples.
-    case sampled
-    /// A buffer the renderer draws into and reads back: an output's scanout
-    /// slot or a capture target. Graphite wraps it as a render target, which
-    /// needs input-attachment usage for its blends and transfer-source usage
-    /// for readback.
-    case renderTarget
-    /// A buffer another device scans out that the renderer copies each frame
-    /// into, because it cannot render in the layout that device takes:
-    /// NVIDIA offers linear only as a copy destination.
-    case copyDestination
-
+extension DmaBufImageUse {
     package var usage: VK.ImageUsageFlags {
         switch self {
         case .sampled: [.sampledBit]
@@ -95,16 +41,6 @@ package enum DmaBufImageUse: Sendable, CaseIterable {
         case .copyDestination:
             UInt64(VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT)
         }
-    }
-}
-
-package struct DmaBufFormatModifier: Equatable, Sendable {
-    package var format: UInt32
-    package var modifier: UInt64
-
-    package init(format: UInt32, modifier: UInt64) {
-        self.format = format
-        self.modifier = modifier
     }
 }
 
@@ -301,7 +237,7 @@ package func withDmaBufImportImageInfo<R>(
                 unsafe info.arrayLayers = 1
                 unsafe info.samples = VK_SAMPLE_COUNT_1_BIT
                 unsafe info.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT
-                unsafe info.usage = descriptor.usage.rawValue
+                unsafe info.usage = descriptor.use.usage.rawValue
                 unsafe info.sharingMode = VK_SHARING_MODE_EXCLUSIVE
                 unsafe info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED
                 return withUnsafePointer(to: &info) { unsafe body($0) }
@@ -424,11 +360,8 @@ func importDmaBufImage(
     // represented by the Vulkan disjoint-plane binding model and would attempt
     // to import the same consumed fd twice.
     let distinctPlaneFds = Set(ownedPlaneFds)
-    guard descriptor.width > 0,
-        descriptor.height > 0,
+    guard descriptor.hasValidLayout,
         vulkanFormatForDrm(descriptor.drmFormat) != VK_FORMAT_UNDEFINED,
-        (1...3).contains(descriptor.planes.count),
-        ownedPlaneFds.allSatisfy({ $0 >= 0 }),
         distinctPlaneFds.count == 1
             || distinctPlaneFds.count == ownedPlaneFds.count,
         let operations

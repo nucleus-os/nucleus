@@ -1,3 +1,4 @@
+import NucleusGraphics
 import Foundation
 import NucleusCompositorColorProfile
 import NucleusCompositorLcmsC

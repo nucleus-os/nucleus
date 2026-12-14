@@ -1,3 +1,4 @@
+internal import NucleusGraphics
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderer

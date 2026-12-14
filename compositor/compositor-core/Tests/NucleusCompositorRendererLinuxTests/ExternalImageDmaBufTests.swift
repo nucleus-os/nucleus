@@ -1,3 +1,5 @@
+internal import NucleusDmaBufLayout
+@testable import NucleusFramePlanning
 import NucleusDrm
 import Glibc
 import NucleusGraphics

@@ -1,3 +1,4 @@
+package import NucleusDmaBufLayout
 // The render core's Vulkan-only surface: bring-up over a `VulkanBootstrap`,
 // WSI surface creation, client DMA-BUF import with explicit-sync acquires, and
 // accumulator capture into a client DMA-BUF. The state behind each lives in
@@ -57,9 +58,13 @@ extension RenderCore where GPU == VulkanRenderGPU {
         drmFormat: UInt32, modifier: UInt64, planes: [DmaBufPlane],
         contentGeneration: UInt64, acquireFenceFd: Int32 = -1, retaining owner: AnyObject? = nil
     ) -> Bool {
-        guard clientSurfaceID != 0 else {
+        let allocation = DmaBufImageDescriptor(
+            fd: fd, width: width, height: height, drmFormat: drmFormat, modifier: modifier,
+            planes: planes)
+        guard clientSurfaceID != 0, allocation.hasValidLayout else {
             if acquireFenceFd >= 0 { close(acquireFenceFd) }
-            NucleusLogger(subsystem: "surface-texture").error("failed stage=invalid-id id=0")
+            NucleusLogger(subsystem: "surface-texture").error(
+                "failed stage=invalid-client-layout id=\(clientSurfaceID)")
             return false
         }
         let acquire: ClientAcquireSemaphore?
@@ -76,9 +81,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
         }
         return registerClientSurfaceImage(
             clientSurfaceID: clientSurfaceID,
-            image: VulkanClientImage(
-                fd: fd, width: width, height: height, drmFormat: drmFormat,
-                modifier: modifier, planes: planes, acquire: acquire, owner: owner),
+            image: VulkanClientImage(allocation: allocation, acquire: acquire, owner: owner),
             width: width, height: height,
             contentGeneration: contentGeneration)
     }

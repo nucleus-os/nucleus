@@ -1,3 +1,4 @@
+internal import NucleusGraphics
 // DRM color and cursor helpers over libdrm.
 //
 // Two pieces: the legacy color properties, held at identity, and cursor-plane

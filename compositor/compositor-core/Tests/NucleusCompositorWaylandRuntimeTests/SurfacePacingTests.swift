@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import NucleusRenderer
 import Testing
 

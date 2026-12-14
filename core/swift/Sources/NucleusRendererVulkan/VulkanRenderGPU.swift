@@ -1,3 +1,5 @@
+package import NucleusDmaBufLayout
+internal import NucleusRendering
 // The Vulkan render GPU: the device and its graphics queue, the Graphite context
 // over them, and every Vulkan resource the render core's client
 // surfaces need — imported DMA-BUF images and the acquire semaphores imported
@@ -22,12 +24,7 @@ import Android
 /// imported from the producer's sync_file and is consumed by the first
 /// submission that samples the image.
 @safe package struct VulkanClientImage {
-    var fd: Int32
-    var width: UInt32
-    var height: UInt32
-    var drmFormat: UInt32
-    var modifier: UInt64
-    var planes: [DmaBufPlane]
+    let allocation: DmaBufImageDescriptor
     var acquire: ClientAcquireSemaphore?
     var owner: AnyObject?
 }
@@ -333,20 +330,17 @@ package final class VulkanRenderGPU:
     }
 
     package func importClientImage(
-        _ image: VulkanClientImage,
+        _ commit: VulkanClientImage,
         forClientSurface clientSurfaceID: UInt64,
         recorder: nucleus.skia.Recorder,
         retiringPreviousAt previousRetirementSerial: UInt64
     ) -> nucleus.skia.Image? {
+        let image = commit.allocation
         func logFailure(_ stage: String) {
             NucleusLogger(subsystem: "surface-texture").error(
                 "failed stage=\(stage) id=\(clientSurfaceID) size=\(image.width)x\(image.height) "
                     + "format=\(image.drmFormat) modifier=\(image.modifier) "
                     + "planes=\(image.planes.count)")
-        }
-        guard !image.planes.isEmpty else {
-            logFailure("missing-planes")
-            return nil
         }
         guard
             let descriptor = Self.duplicatedImportDescriptor(
@@ -383,7 +377,7 @@ package final class VulkanRenderGPU:
         }
 
         retireClientImage(forClientSurface: clientSurfaceID, at: previousRetirementSerial)
-        importedSurfaceImages[clientSurfaceID] = unsafe ImportedImage(imported, client: image)
+        importedSurfaceImages[clientSurfaceID] = unsafe ImportedImage(imported, client: commit)
         #if os(Linux)
         // The surface displays its import now, not a texture uploads filled.
         clientTransfers?.release(clientSurface: clientSurfaceID, at: previousRetirementSerial)

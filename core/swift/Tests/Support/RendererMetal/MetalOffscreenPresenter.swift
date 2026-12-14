@@ -1,3 +1,4 @@
+import NucleusGraphics
 // A Metal presentation backend over offscreen textures: one output backed by a
 // small ring of shared-storage render targets. It follows the same
 // acquire → submit → complete lifecycle as the swapchain and DRM backends.

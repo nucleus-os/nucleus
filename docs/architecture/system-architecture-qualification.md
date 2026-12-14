@@ -233,6 +233,73 @@ Use an offscreen target to exercise device work without a window.
 Keep [multi-path execution](../graphics/native-render-qualification.md#graphics-launch-and-packaging)
 as a later gate on a host with two complete implementations.
 
+### Portable frame and native execution
+
+The Linux graph for `NucleusFramePlanning` contains eight modules.
+The [frame fixture](../../integration-tests/wasm-frame/main.swift)
+also links rendering and text metrics. Its [Chromium record](../platforms/web/web-platform-qualification.md#portable-frame-preparation)
+checks the exact import surface and the return to Swift after submission.
+The [independence tests](../../collider/internal/catalog/independence_test.go)
+require changes to the walk to reach both planners and the browser
+comparison while preserving the render model and the paint control.
+A text metrics change reaches the frame comparison. Text service and
+DMA-BUF edits leave it reusable. The layout still reaches Android through
+Vulkan until system Phase 6.
+
+The public `Nucleus` facade continues to supply font descriptors, layout,
+text runs and line geometry on Linux and macOS. The
+[external authoring client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+constructs a layout with the caller's text system. Both staged
+[SDK consumers](../../integration-tests/sdk-consumer/Sources/SDKConsumer/SDKConsumer.swift)
+use the same text run API. Preserve these source signatures and the
+re-exports. Recheck binary identity in frameworks Phase 6. The planner,
+paint production, renderer protocols and native layout stay package-only.
+
+The former UI shader case took an arbitrary integer with no supported
+way for an application to acquire and retain the owning program.
+No external fixture registered SkSL. Remove that case and handle from
+the public surface and keep source registration and lifetime inside
+the package. Reopen specialist source interop with a consumer that
+exercises registration, backend availability, failure and last use.
+Keep the explicit Metal and DMA-BUF image exchange fixtures.
+
+The release check on Linux ran 21 lanes including all nine Chromium
+comparisons, UI, external authoring, color, planning, rendering and the
+Wayland and render server paths. The dedicated Vulkan lanes passed two
+loader, 30 software device, 16 DRM renderer and 41 host tests on the
+virtual test seat using render node 128 for hardware. Check the
+[presentation failures](../desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
+independently of callback pacing. The Apple GPU, host, renderer, planner,
+render model and UI selection passed on the Mac Studio with Xcode 27.3.
+These checks establish offscreen pixels, last-reader release and virtual
+display behavior. They add no physical display or Android device evidence.
+
+#### Frame comparison
+
+Use the same release test caller as `FrameSamplingTests`. Build 64
+external layers of 200 by 200 logical points at x positions 18 points
+apart, cycling through 16 surface IDs. Project at scale two onto 2000
+by 1600 pixels. Time `PresentationWalk.buildFramePlan` with a continuous
+clock and consume operation, contribution and resource counts. Discard
+one warm batch. Each entry gives the median and range of seven batches
+of 512 walks, in microseconds per walk, on the Linux workstation with
+browser video and desktop activity. Collider ran the temporary probes
+sequentially without competing builds.
+
+| Revision | Median | Range | Capacities for operations, appearances, textures and surfaces |
+| --- | ---: | ---: | --- |
+| Phase 1 `6ed5556a` | 156.86 | 155.42–163.68 | 56, 64, 16, 31 |
+| Before the move `fe94c976` | 157.43 | 154.89–169.16 | 56, 64, 17, 31 |
+| Extracted planner | 165.59 | 160.32–167.73 | 56, 64, 16, 31 |
+
+Every frame produced 56 operations, 56 appearances, 16 references and
+16 sampled surfaces. The median rose 8.73 µs from Phase 1, within the
+preceding cut's spread. The walk and its recursive emission still
+compile together. FrameDriver now calls across a module boundary and
+supplies a clock for telemetry. The probe omits optional telemetry.
+Retain the cost check when changing the walk. Array capacity measures
+retained storage and gives no count of transient heap allocations.
+
 ## Build comparison
 
 Follow the [isolated trial procedure](../collider/collider-build-qualification.md#measuring-a-build).
@@ -432,7 +499,6 @@ Track the remaining shared state through its owning contract.
 | Evidence inside the current boundary | Owner and system phase | Behavior to retain |
 | --- | --- | --- |
 | NucleusDiagnostics via Foundation, and client host through the server umbrella | Catalog and consumers, 2. Separate remaining compositor policy imports in 7 | A missing direct edge fails on its active target. Client dispatch edits preserve server builds |
-| RuntimeEffectRegistrar carries SkSL. RenderGPU requires Graphite, scanout and upload operations. Metal returns nil or success for unused paths. ClientUpload carries DRM formats and descriptors | Graphics and presentation owners, 4 | Verify shader failure, color, staging refusal, exact offscreen output, completion and last-reader release with and without a native target |
 | NucleusWindowClientInput reaches the Graphite bridge directly. Host text installation selects a native provider | UI and text owners, 4–5 | Preserve shaping, fallback, composition and clipboard behavior without making input an owner of the drawing backend |
 | VkRequirements.platformDefault switches on Android. VulkanRenderGPU exposes sampled, target and copy modifier tables. NucleusVulkanDmaBuf compiles for Android | Vulkan capability owner and platform integrations, 6 | Keep headless selection, Android surface replacement, Linux format rejection and a shared feature failure. Preserve facade selection at assembly |
 | Native display policy, shell client and session dependencies reach into broad UI or host modules | Compositor in 7, shell and services in 8 | Check a failed display transaction, panel teardown and session restart independently |

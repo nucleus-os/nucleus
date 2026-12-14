@@ -102,12 +102,12 @@ func TestCatalogKeys(t *testing.T) {
 // Linux frameworks as they were; an import on every platform changes the
 // module everywhere, and with it the package Android builds.
 func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Declarations, before explain.Set) {
-	// Both desktops and Android consume rendering contracts. The portable
-	// render model rejects conditional imports before key resolution.
-	name, wayland := "NucleusRendering", "WaylandWire"
+	// Both desktops and Android consume the renderer. Portable rendering
+	// contracts reject conditional imports before key resolution.
+	name, wayland := "NucleusRenderer", "WaylandWire"
 	subject := slices.IndexFunc(declared.Modules, func(m framework.Module) bool { return m.Name == name })
 	if subject < 0 {
-		t.Fatal("missing shared rendering contracts")
+		t.Fatal("missing shared renderer")
 	}
 	compiled := func(module, owner string) string { return "framework." + module + ".release." + owner }
 
@@ -129,7 +129,7 @@ func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Dec
 		}
 	}
 
-	everywhere := changed(before, keys(t, ctx, importing(declared, subject, framework.Import{Name: "NucleusDiagnostics"})))
+	everywhere := changed(before, keys(t, ctx, importing(declared, subject, framework.Import{Name: "NucleusInput"})))
 	for _, reached := range []string{compiled(name, role.Linux), compiled(name, role.MacOS), "android.host"} {
 		if !slices.Contains(everywhere, reached) {
 			t.Errorf("an import by %s on every platform left %s unchanged", name, reached)

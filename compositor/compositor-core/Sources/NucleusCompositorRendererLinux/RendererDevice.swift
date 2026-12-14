@@ -1,9 +1,10 @@
+package import NucleusGraphics
 import Glibc
 import NucleusDiagnostics
 import NucleusDrm
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
-package import NucleusRenderer
+internal import NucleusRenderer
 internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC

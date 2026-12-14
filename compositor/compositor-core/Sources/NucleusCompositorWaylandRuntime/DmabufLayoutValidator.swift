@@ -1,4 +1,4 @@
-import NucleusRenderer
+internal import NucleusDmaBufLayout
 
 struct DmabufPlaneLayout: Equatable, Sendable {
     let offset: UInt32

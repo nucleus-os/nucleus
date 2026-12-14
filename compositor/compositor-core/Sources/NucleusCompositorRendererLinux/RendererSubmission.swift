@@ -1,3 +1,6 @@
+internal import NucleusDmaBufLayout
+package import NucleusGraphics
+package import NucleusRendering
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel

@@ -1,3 +1,4 @@
+package import NucleusGraphics
 package import NucleusRenderer
 /// One DMA-BUF plane. The file descriptor is borrowed for the synchronous
 /// service call; the render owner duplicates it before returning when retained.

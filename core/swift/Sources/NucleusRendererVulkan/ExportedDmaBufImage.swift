@@ -11,6 +11,7 @@
 #if os(Linux)
 import Glibc
 import NucleusDiagnostics
+package import NucleusDmaBufLayout
 package import Vulkan
 package import VulkanC
 

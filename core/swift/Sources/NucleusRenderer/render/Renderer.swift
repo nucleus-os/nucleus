@@ -5,6 +5,7 @@
 // serialization sits between the plan and the renderer, and no Swift callback
 // runs during recording/submission (the façade submit path is pure C++).
 
+internal import NucleusFramePlanning
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 

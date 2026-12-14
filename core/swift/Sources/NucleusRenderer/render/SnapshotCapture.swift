@@ -1,3 +1,4 @@
+internal import NucleusGraphics
 // Renderer-owned snapshot capture: allocate a render texture, draw a
 // device/world rect of the source into it, snapshot the result, and register it
 // in the texture registry. RenderCore then interns the texture in SnapshotService

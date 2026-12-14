@@ -1,4 +1,4 @@
-package import NucleusRenderer
+package import NucleusGraphics
 
 /// Where an attached output sits in the desktop and how it is driven.
 package struct OutputAttachment: Sendable, Equatable {

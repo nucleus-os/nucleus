@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import Glibc
 import NucleusCompositorWindowScene
 import NucleusLayers
@@ -6,8 +7,6 @@ import NucleusRenderModel
 import NucleusPresentation
 import NucleusWindowing
 import Testing
-
-@testable import NucleusRenderer
 
 // A window motion is one animation: the scene author springs the root's frame
 // once, the retained store evaluates it at whatever target a frame names, and

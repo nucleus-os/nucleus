@@ -1,7 +1,7 @@
 import Glibc
 import NucleusCompositorColorProfile
 import NucleusCompositorLcmsC
-import NucleusRenderer
+import NucleusGraphics
 import Testing
 
 /// ICC display profiles as calibration tools write them, built with Little

@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusCompositorWindowScene

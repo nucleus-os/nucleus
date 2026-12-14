@@ -1,3 +1,4 @@
+import NucleusGraphics
 import Testing
 
 @testable import NucleusCompositorRendererLinux

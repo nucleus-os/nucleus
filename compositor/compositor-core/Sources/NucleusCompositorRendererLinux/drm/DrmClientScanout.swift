@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 // Client-buffer KMS import for direct scanout.
 //
 // A committed client dmabuf is imported for the renderer as a Vulkan texture; the

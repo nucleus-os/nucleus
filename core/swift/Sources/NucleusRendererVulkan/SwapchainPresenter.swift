@@ -1,6 +1,7 @@
+package import NucleusGraphics
 #if os(Linux) || os(Android)
 import NucleusDiagnostics
-package import NucleusRenderer
+internal import NucleusRenderer
 import Vulkan
 package import VulkanC
 

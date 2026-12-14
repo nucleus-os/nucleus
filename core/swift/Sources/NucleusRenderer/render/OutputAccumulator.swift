@@ -1,3 +1,4 @@
+internal import NucleusGraphics
 // compositor-owned framebuffer that persists across output frames: scene
 // composition draws into it, the backdrop path samples its prefix snapshot at
 // the z-order checkpoint, screenshots/captures copy from it, and the present
@@ -8,6 +9,7 @@
 // (persistent Graphite surface + prefix snapshot + present copy) runs
 // best-effort where a Graphite context exists.
 
+internal import NucleusFramePlanning
 import NucleusSkiaGraphiteBridge
 
 /// Pure resize + invalidation bookkeeping, mirroring `PersistentOutput`'s

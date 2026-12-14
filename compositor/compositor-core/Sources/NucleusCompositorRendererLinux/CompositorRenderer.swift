@@ -1,3 +1,5 @@
+package import NucleusDmaBufLayout
+package import NucleusGraphics
 // The compositor's render device: the agnostic `RenderCore` over the Vulkan
 // device a DRM node selects, the client buffers it samples with their explicit
 // acquire and release points, snapshots, and captures. Where a frame goes is a

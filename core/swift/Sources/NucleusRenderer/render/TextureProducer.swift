@@ -1,3 +1,4 @@
+internal import NucleusGraphics
 // content and blurred shadows into cache textures. Each
 // rasterization is keyed by layer, authored content revision, and resolved
 // resource dependency revision so unchanged content is suppressed without
@@ -8,9 +9,9 @@
 // hardware-independently; the rasterization into a cache surface runs
 // best-effort over a real Graphite recorder.
 
+internal import NucleusFramePlanning
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-internal import NucleusGraphics
 
 /// Per-frame counters of producer GPU work (a representative subset of the
 /// counting fields).
@@ -270,31 +271,21 @@ final class TextureProducer {
         return true
     }
 
-    /// Rasterize a stored Swift paint command list into a cache texture for the
-    /// plan's `.paint` quad. Commands are authored in layer-local paint units;
-    /// `contentWidth`/`contentHeight` are the authored logical canvas projected at
-    /// the output raster scale. Destination transforms never choose raster size.
+    /// Encode a planned local visual on the current Graphite recorder.
     func producePaintCommands(
         recorder: nucleus.skia.Recorder,
-        layerId: UInt64,
-        revision: UInt64,
+        production: PaintProduction,
         imageDependencies: PaintImageDependencies = PaintImageDependencies(),
-        commands: [PaintCommand],
-        payload: [UInt8],
-        authoredWidth: Float,
-        authoredHeight: Float,
-        contentWidth: Int32,
-        contentHeight: Int32,
         range: ContentRange,
-        localDamage: NucleusRenderModel.RenderRect? = nil,
         resolveImage: (UInt64) -> nucleus.skia.Image?,
         resolveEffect: (UInt64) -> nucleus.skia.RuntimeEffect?
     ) -> UInt64? {
-        let width = max(1, contentWidth)
-        let height = max(1, contentHeight)
-        let sx = authoredWidth > 0 ? Float(width) / authoredWidth : 1
-        let sy = authoredHeight > 0 ? Float(height) / authoredHeight : 1
-        let rasterDamage = localDamage.flatMap {
+        let content = production.content
+        let width = production.width
+        let height = production.height
+        let sx = content.width > 0 ? Float(width) / content.width : 1
+        let sy = content.height > 0 ? Float(height) / content.height : 1
+        let rasterDamage = production.localDamage.flatMap {
             Self.rasterDamage(
                 $0,
                 scaleX: sx,
@@ -304,14 +295,14 @@ final class TextureProducer {
         }
 
         return unsafe produce(
-            recorder: recorder, layerId: layerId, revision: revision,
+            recorder: recorder, layerId: production.layerID, revision: production.revision,
             imageDependencies: imageDependencies,
             width: width, height: height, kind: .paint, range: range,
             damage: rasterDamage
         ) { canvas in
             if let headroom = imageDependencies.headroom { unsafe canvas.setHeadroom(headroom) }
             unsafe PaintRasterizer.draw(
-                commands: commands, payload: payload, onto: canvas,
+                commands: content.commands, payload: content.payload, onto: canvas,
                 scaleX: sx, scaleY: sy,
                 resolveImage: resolveImage, resolveEffect: resolveEffect)
         }

@@ -1,3 +1,4 @@
+@testable import NucleusFramePlanning
 import NucleusComposition
 import NucleusGraphics
 internal import NucleusRendering
@@ -132,22 +133,22 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         let plan = FramePlan()
         plan.appendTextureQuad(
             TextureQuad(
-                role: .content, texture: TextureHandle(raw: 41),
+                role: .content, texture: PlanTextureHandle(raw: 41),
                 dst: PlanRect(x: 0, y: 0, w: 10, h: 10),
                 src: PlanRect(x: 0, y: 0, w: 10, h: 10), alpha: 1))
         plan.appendTextureQuad(
             TextureQuad(
-                role: .paint, texture: TextureHandle(raw: 99),
+                role: .paint, texture: PlanTextureHandle(raw: 99),
                 dst: PlanRect(x: 0, y: 0, w: 10, h: 10),
                 src: PlanRect(x: 0, y: 0, w: 10, h: 10), alpha: 1))
         plan.appendTextureQuad(
             TextureQuad(
-                role: .content, texture: TextureHandle(raw: 7),
+                role: .content, texture: PlanTextureHandle(raw: 7),
                 dst: PlanRect(x: 0, y: 0, w: 10, h: 10),
                 src: PlanRect(x: 0, y: 0, w: 10, h: 10), alpha: 1))
         plan.appendTextureQuad(
             TextureQuad(
-                role: .content, texture: TextureHandle(raw: 41),
+                role: .content, texture: PlanTextureHandle(raw: 41),
                 dst: PlanRect(x: 0, y: 0, w: 10, h: 10),
                 src: PlanRect(x: 0, y: 0, w: 10, h: 10), alpha: 1))
         #expect(plan.resourceSummary.clientSurfaceIDs == [41, 7])
@@ -157,12 +158,12 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         let plan = FramePlan()
         plan.appendTextureQuad(
             TextureQuad(
-                role: .content, texture: TextureHandle(raw: 1),
+                role: .content, texture: PlanTextureHandle(raw: 1),
                 dst: PlanRect(x: 0, y: 0, w: 10, h: 10),
                 src: PlanRect(x: 0, y: 0, w: 10, h: 10), alpha: 1))
         plan.appendTextureQuad(
             TextureQuad(
-                role: .paint, texture: TextureHandle(raw: 1),
+                role: .paint, texture: PlanTextureHandle(raw: 1),
                 dst: PlanRect(x: 0, y: 0, w: 10, h: 10),
                 src: PlanRect(x: 0, y: 0, w: 10, h: 10), alpha: 1))
 
@@ -171,9 +172,9 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         #expect(
             Set(references) == [
                 PlanTextureReference(
-                    role: .content, handle: TextureHandle(raw: 1)),
+                    role: .content, handle: PlanTextureHandle(raw: 1)),
                 PlanTextureReference(
-                    role: .paint, handle: TextureHandle(raw: 1)),
+                    role: .paint, handle: PlanTextureHandle(raw: 1)),
             ])
     }
 
@@ -182,7 +183,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
         let plan = FramePlan()
         let reference = PlanTextureReference(
             role: .content,
-            handle: TextureHandle(raw: 7))
+            handle: PlanTextureHandle(raw: 7))
         for layerID in 1...3 {
             plan.appendTextureQuad(
                 TextureQuad(
@@ -353,7 +354,7 @@ struct RendererTestWakeSink: AsyncRenderWakeSink {
             unsafe resolver.textures[
                 PlanTextureReference(
                     role: .content,
-                    handle: TextureHandle(raw: 5))] = source
+                    handle: PlanTextureHandle(raw: 5))] = source
 
             var resolveCalls = 0
             let firstRequest = FrameDriver.FramePlanRequest(

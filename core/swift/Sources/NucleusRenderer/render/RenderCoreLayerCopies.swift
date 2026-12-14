@@ -3,6 +3,7 @@
 // own. A window captured on its own is one: its layers draw at its output's
 // scale whether or not any output shows them.
 
+internal import NucleusFramePlanning
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 

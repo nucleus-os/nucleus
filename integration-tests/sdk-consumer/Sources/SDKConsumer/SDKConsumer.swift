@@ -5,8 +5,10 @@ import Nucleus
 
 @main
 struct SDKConsumer: App {
+    private let title = TextRun(text: "Nucleus SDK Consumer", font: .systemFont(ofSize: 14))
+
     var body: some Scene {
-        WindowGroup("Nucleus SDK Consumer") {
+        WindowGroup(title.text) {
             ConsumerView()
         }
     }

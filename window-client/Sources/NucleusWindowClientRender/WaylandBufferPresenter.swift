@@ -1,3 +1,5 @@
+internal import NucleusDmaBufLayout
+internal import NucleusGraphics
 // One Wayland surface's presentation from buffers the application allocates.
 //
 // The renderer allocates each buffer as an exportable image in a format and

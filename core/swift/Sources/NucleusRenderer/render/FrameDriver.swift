@@ -1,3 +1,5 @@
+internal import NucleusGraphics
+internal import NucleusFramePlanning
 internal import NucleusRendering
 import NucleusDiagnostics
 internal import NucleusRenderModel
@@ -404,7 +406,8 @@ struct FrameRenderResult {
             frame: request.frame,
             rootContexts: request.rootContexts,
             rootLayerIDs: request.rootLayerIDs,
-            lockContexts: request.lockContexts
+            lockContexts: request.lockContexts,
+            sampleTime: { saturatingNanoseconds(started.duration(to: clock.now)) }
         )
         let extended =
             plan.needsExtendedRange
@@ -504,14 +507,9 @@ struct FrameRenderResult {
 
         phaseStart = clock.now
         let previous = previousLayerSnapshots[target.outputId]
-        let damage = FrameDamage.plan(
-            plan: plan, previous: previous,
-            forceFull: plan.frame.fullDamage || accumulator.needsFullRedraw,
-            width: target.pixelSize.width,
-            height: target.pixelSize.height, cursorDamage: cursor.damage)
-        plan.frame.fullDamage = damage.full
-        plan.frame.damageBounds = damage.bounds.map(planRectFromDamageRect)
-        for rect in damage.rects { plan.appendDamageRect(planRectFromDamageRect(rect)) }
+        let damage = plan.prepareDamage(
+            previous: previous, preservesContents: !accumulator.needsFullRedraw,
+            cursorDamage: cursor.damage)
         timings.damageNs = elapsedNanoseconds(phaseStart, clock.now)
 
         recording = true
@@ -521,7 +519,7 @@ struct FrameRenderResult {
         let shouldComposite = damage.full || damage.bounds != nil
         let contributions = plan.contributions.compactMap { view -> FrameContribution? in
             let reference = PlanTextureReference(
-                role: .content, handle: TextureHandle(raw: view.clientSurfaceID))
+                role: .content, handle: PlanTextureHandle(raw: view.clientSurfaceID))
             guard unsafe resolved[reference] != nil else { return nil }
             var result = view
             if !shouldComposite { result.path = .retained }

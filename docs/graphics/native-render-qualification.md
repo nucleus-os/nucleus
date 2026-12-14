@@ -278,10 +278,10 @@ The application host bundle supplies the paint store and resource
 lifetimes. [`RenderCommitSink`](../../core/swift/Sources/NucleusRenderHost/RenderCommitSink.swift)
 lowers layer transactions into `RetainedTreeStore`. Before acquiring
 the shared texture, update the views, publish, take the revision's damage
-and run [PresentationWalk](../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
+and run [PresentationWalk](../../frameworks/rendering/Sources/NucleusFramePlanning/PresentationWalk.swift)
 for the view root in the publisher's context. Keep one panel recorder
 per device. Run the frame driver's [texture resolution](../../core/swift/Sources/NucleusRenderer/render/FrameTexturePass.swift)
-and [damage planning](../../core/swift/Sources/NucleusRenderer/render/FrameDamage.swift).
+and [damage planning](../../frameworks/rendering/Sources/NucleusFramePlanning/FrameDamage.swift).
 Repair a transparent [output accumulator](../../core/swift/Sources/NucleusRenderer/render/OutputAccumulator.swift)
 and blend its snapshot over the direct producer's pixels. This adds a
 full-surface draw on each frame. The imported surface stays inside Dawn

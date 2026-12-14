@@ -1,3 +1,4 @@
+internal import NucleusRendering
 // Client images that reach their textures in the renderer's own submission.
 // Graphite copies an upload into a transfer buffer it chooses while it
 // records, on the main actor, and takes complete images only. Here a writer

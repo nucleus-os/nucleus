@@ -2,9 +2,9 @@
 
 Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
-observations separate from acceptance. Standalone input, geometry, time,
-paint, synchronization, diagnostics and resource disposal passed. Browser frames and native WebGPU
-remain unqualified.
+observations separate from acceptance. Full Swift controls and portable frame preparation passed in Chromium.
+Browser application hosting, WebGPU drawing and display timing remain
+unqualified.
 
 ## Browser runtime
 
@@ -20,9 +20,8 @@ lifetime separately in Web Phase 3.
 `collider test 'wasm-*'` executed all nine comparisons with Swift 6.4.3
 and Chrome Headless Shell 159.0.8154.59. The eight Phase 1 consumers
 and the [frame consumer](../../../integration-tests/wasm-frame/main.swift)
-matched Linux output. The initial frame check covers BGRA conversion
-and storage bounds. The linked render model used the same 14 runtime
-imports as Foundation. Capturing actor state in animation predicates
+matched Linux output. The [frame comparison](#portable-frame-preparation)
+uses the same 14 runtime imports as Foundation. Capturing actor state in animation predicates
 had pulled in executor checks and additional clock and polling imports.
 Value captures and ordered completion collection removed those imports.
 
@@ -42,6 +41,41 @@ cancellation, ownership and task progress, and matches native results in
 Chromium. Compare compressed size, startup, memory and frame costs before
 adopting a different runtime. Keep the toolchain investigation independent
 of the WebGPU drawing trials.
+
+## Portable frame preparation
+
+Run `collider test wasm-frame.linux-x86_64` and export the
+`test.wasm-frame.linux-x86_64:record` output. The [fixture](../../../integration-tests/wasm-frame/main.swift)
+links the production planner and rendering contracts with recorded text
+metrics. It needs no platform font service or device. Loading the entire
+text service pulled in the actor executor through isolated cleanup.
+Keeping line geometry and glyph positions separate preserved native
+cleanup and the runtime import boundary.
+
+Swift 6.4.3 and Chromium 159.0.8154.59 matched the Linux reference.
+The reactor exported memory, `_initialize`, `submitFrame` and
+`completeFrame` with 22 initial pages. Check the following workload
+again when selecting a drawing backend.
+
+- Reject invalid spans, strides, alignments and overflowing offsets.
+  Normalize BGRA with alpha and verify the default output encoding and
+  sRGB transfer. Evaluate opacity halfway through a linear animation.
+- Apply a transaction and project at scale two. Layers 1 and 3 sample
+  surface 7 with visible widths 16 and 8. Layer 2 uses paint 7 between
+  them. Exclude the offscreen surface. Redraw all 50 by 20 pixels on
+  the next identical revision when the target preserves nothing.
+- Produce a 16 by 12 extended-range image. Use the same image for
+  source and destination-in coverage, multiply a rectangle over it
+  and draw recorded text with source-over at glyph origins (2, 10)
+  and (11, 10). The text and image handles share a number.
+- Fail acquisition before submission. Fill the only slot, replace its
+  target, then retire the discarded submission after returning to the
+  browser. An early completion releases nothing. The matching completion
+  releases surface 7 once across both appearances, even on a duplicate
+  callback. No physical display time is available.
+
+This compares semantic results and lifetime. The drawing trial must
+also compare pixels, GPU completion, resource pressure and device loss.
 
 ## Swift and Collider
 

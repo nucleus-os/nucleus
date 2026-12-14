@@ -142,6 +142,10 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				binary := filepath.Join(dir, strings.TrimPrefix(name, "wasm.")+".wasm")
 				args := []string{"-I", dir, path, "-o", binary, "-Xlinker", "--gc-sections",
 					"-Xclang-linker", "-resource-dir=" + filepath.Join(root, "swift.xctoolchain/usr/lib/clang")}
+				if name == "wasm.frame" {
+					// The host calls back after Swift returns, with the instance live.
+					args = append(args, "-parse-as-library", "-Xclang-linker", "-mexec-model=reactor")
+				}
 				return map[string]string{"wasm": binary}, execute(task.Link, append(args, objects...))
 			}
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{path})

@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 import Testing
 import Vulkan
 import VulkanC

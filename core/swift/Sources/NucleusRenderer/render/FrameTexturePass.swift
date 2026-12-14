@@ -1,3 +1,5 @@
+internal import NucleusGraphics
+package import NucleusFramePlanning
 package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 
@@ -60,17 +62,10 @@ package protocol FrameResourceResolver: AnyObject {
             }
             let produced = unsafe producer.producePaintCommands(
                 recorder: recorder,
-                layerId: request.layerID,
-                revision: handle.raw,
+                production: request.production(
+                    content: content, scale: Float(target.fractionalScale)),
                 imageDependencies: imageDependencies,
-                commands: content.commands,
-                payload: content.payload,
-                authoredWidth: content.width,
-                authoredHeight: content.height,
-                contentWidth: pixelExtent(content.width * Float(target.fractionalScale)),
-                contentHeight: pixelExtent(content.height * Float(target.fractionalScale)),
                 range: paintRange(content),
-                localDamage: request.localDamage,
                 resolveImage: { unsafe paintImages[$0] },
                 resolveEffect: resolvePaintEffect)
             if let produced,
@@ -147,12 +142,5 @@ package protocol FrameResourceResolver: AnyObject {
                 unsafe resolved[reference] = unsafe image
             }
         }
-    }
-
-    private func pixelExtent(_ value: Float) -> Int32 {
-        if !value.isFinite || value <= 1 { return 1 }
-        let rounded = value.rounded(.up)
-        if rounded >= Float(Int32.max) { return Int32.max }
-        return Int32(rounded)
     }
 }

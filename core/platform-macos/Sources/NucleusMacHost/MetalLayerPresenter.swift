@@ -1,3 +1,4 @@
+import NucleusGraphics
 // The presentation backend for one window: a `CAMetalLayer` whose drawables the
 // render core records into. Each frame acquires the layer's next drawable;
 // Metal's render GPU presents it through a command buffer committed after the

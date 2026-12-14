@@ -130,7 +130,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		{"geometry", "NucleusGeometry"},
 		{"time", "NucleusTime"},
 		{"paint", "NucleusGraphics"},
-		{"frame", "NucleusRenderModel"},
+		{"frame", "NucleusFramePlanning"},
 		{"foundation", "FoundationClient"},
 		{"synchronization", "NucleusSynchronization"},
 		{"diagnostics", "NucleusDiagnostics"},
@@ -138,7 +138,11 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	} {
 		// Portable builds accept only unconditional Swift imports. Keep
 		// the builder's OS out of target selection.
-		closure := graph.Closure([]string{fixture.module}, "")
+		roots := []string{fixture.module}
+		if fixture.id == "frame" {
+			roots = append(roots, "NucleusRendering", "NucleusTextMetrics")
+		}
+		closure := graph.Closure(roots, "")
 		var products []check.Product
 		for _, name := range closure {
 			m := graph.Module(name)

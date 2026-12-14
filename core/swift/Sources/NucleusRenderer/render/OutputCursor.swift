@@ -1,3 +1,5 @@
+package import NucleusFramePlanning
+
 /// Authorized pointer image at one output's pixel position. Capture,
 /// composition and plane upload use the same premultiplied BGRA source.
 package struct OutputCursor: Equatable, Sendable {

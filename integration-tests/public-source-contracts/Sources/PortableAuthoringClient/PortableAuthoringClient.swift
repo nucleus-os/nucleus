@@ -44,3 +44,9 @@ public func makePortableColor() -> Color {
 public func makePortableTiming(curve: AnimationCurve) -> AnimationTiming {
     AnimationTiming(duration: 0.5, curve: curve)
 }
+
+/// Shapes text through the application's installed typography backend.
+@MainActor
+public func portableText(_ text: String, system: TextSystem) -> TextLayout {
+    TextLayout(text: text, font: .systemFont(ofSize: 14), textSystem: system)
+}

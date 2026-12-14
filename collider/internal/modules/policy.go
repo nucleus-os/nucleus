@@ -57,8 +57,8 @@ func Domain(m framework.Module) string {
 	}
 	switch n {
 	case "NucleusAnimation", "NucleusApplicationEvents", "NucleusComposition", "NucleusGraphics",
-		"NucleusPresentation", "NucleusRendering", "NucleusTransfer", "NucleusWindowing",
-		"NucleusLayers", "NucleusRenderModel", "NucleusAppHostBundle", "NucleusRenderHost",
+		"NucleusPresentation", "NucleusRendering", "NucleusTransfer", "NucleusTextMetrics", "NucleusTypography", "NucleusWindowing",
+		"NucleusLayers", "NucleusRenderModel", "NucleusDmaBufLayout", "NucleusFramePlanning", "NucleusAppHostBundle", "NucleusRenderHost",
 		"NucleusWindowClientContracts", "NucleusAndroidHostLifecycle", "NucleusCompositorServerTypes",
 		"NucleusCompositorRenderSession", "NucleusConfig", "NucleusConfigSyntax", "NucleusThemeAssetIO":
 		return "model"
@@ -66,13 +66,15 @@ func Domain(m framework.Module) string {
 		return "mechanism"
 	case "NucleusUI", "NucleusUIEmbedder", "NucleusApp":
 		return "ui"
-	case "NucleusRenderer", "NucleusSkiaGraphiteBridge":
+	case "NucleusRenderer":
 		return "drawing"
 	case "NucleusRendererVulkan", "NucleusRendererVulkanC":
 		return "vulkan"
 	case "NucleusRendererMetal":
 		return "metal"
-	case "NucleusTextBackend", "NucleusTextBackendNative", "NucleusTextRenderingBridge":
+	case "NucleusSkiaGraphiteBridge", "NucleusTextBackendNative", "NucleusTextRenderingBridge":
+		return "skia"
+	case "NucleusTextBackend":
 		return "text"
 	case "NucleusDmaBuf", "NucleusMetal":
 		return "surface"
@@ -123,10 +125,11 @@ var grants = map[string]string{
 	"wayland-server":  "foundation instrumentation wayland-types",
 	"mechanism":       "",
 	"ui":              "foundation model mechanism instrumentation",
-	"drawing":         "foundation model mechanism instrumentation",
-	"vulkan":          "foundation model drawing vulkan-binding",
-	"metal":           "drawing",
-	"text":            "instrumentation drawing",
+	"drawing":         "foundation model mechanism instrumentation skia",
+	"skia":            "instrumentation",
+	"vulkan":          "foundation model drawing skia vulkan-binding",
+	"metal":           "model drawing skia",
+	"text":            "foundation model instrumentation skia",
 	"gpu":             "foundation instrumentation",
 	"surface":         "ui",
 	"platform":        "foundation package",
@@ -151,7 +154,6 @@ type Migration struct {
 }
 
 var migrations = []Migration{
-	{"NucleusTextBackend", "NucleusUI", 4, "text shaping still uses UI vocabulary"},
 	{"NucleusCompositorServer", "NucleusRenderer", 7, "server state still carries renderer values"},
 	{"NucleusMacHost", "NucleusRenderer", 5, "window code still owns drawing"},
 	{"NucleusMacHost", "NucleusRendererMetal", 6, "drawable presentation still lives in the host"},
@@ -252,17 +254,12 @@ func validate(g framework.Graph, exceptions []Migration) error {
 			unit = m.Name
 		}
 		for _, other := range g.Modules {
-			if other.Name != m.Name && (other.Unit == unit || other.Name == unit) && !allowed(Domain(m), Domain(other)) && !sharedSkia(m, other) {
+			if other.Name != m.Name && (other.Unit == unit || other.Name == unit) && !allowed(Domain(m), Domain(other)) {
 				return fmt.Errorf("%s links forbidden %s through unit %s", m.Name, other.Name, unit)
 			}
 		}
 	}
 	return nil
-}
-
-// Drawing and text ship one copy of Skia until system phase 4.
-func sharedSkia(m, other framework.Module) bool {
-	return m.Unit == "NucleusSkia" && m.Name == "NucleusSkiaGraphiteBridge" && (other.Name == "NucleusTextBackendNative" || other.Name == "NucleusTextRenderingBridge")
 }
 
 func supports(name string, p framework.Platform) bool {
@@ -274,7 +271,7 @@ func supports(name string, p framework.Platform) bool {
 		return p == framework.Android
 	case name == "NucleusMacHost" || name == "NucleusMetal" || name == "NucleusRendererMetal" || name == "EngineGPUMetal":
 		return p == framework.MacOS
-	case strings.HasPrefix(name, "Vulkan"), strings.HasPrefix(name, "NucleusRendererVulkan"):
+	case name == "NucleusDmaBufLayout", strings.HasPrefix(name, "Vulkan"), strings.HasPrefix(name, "NucleusRendererVulkan"):
 		return p != framework.MacOS
 	}
 	return true

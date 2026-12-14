@@ -1,3 +1,4 @@
+package import NucleusGraphics
 import Foundation
 
 /// A client buffer's conversion to an output's signal in the three stages a

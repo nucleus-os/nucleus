@@ -2,15 +2,12 @@ package import NucleusLayers
 public import NucleusGeometry
 public import NucleusGraphics
 
-/// What fills a shape. `.color` uses the context's `fillColor`; the gradients
-/// and the SkSL escape hatch are peers, so reaching for a runtime effect is not
-/// a different kind of call than reaching for a gradient.
+/// A solid color or gradient used to fill a shape.
 public enum Shading: Sendable, Equatable {
     case color(Color)
     case linearGradient(from: Point, to: Point, stops: [GradientStop])
     case radialGradient(center: Point, radius: Double, stops: [GradientStop])
     case sweepGradient(center: Point, start: Double, end: Double, stops: [GradientStop])
-    case effect(RuntimeEffectHandle, uniforms: [Float])
 }
 
 public struct GradientStop: Sendable, Equatable {
@@ -21,13 +18,6 @@ public struct GradientStop: Sendable, Equatable {
         self.location = location
         self.color = color
     }
-}
-
-/// A registered SkSL program. The handle is minted once through the effect
-/// registrar and reused every frame; only its uniforms are per-frame data.
-public struct RuntimeEffectHandle: Sendable, Equatable {
-    public let id: UInt64
-    public init(id: UInt64) { self.id = id }
 }
 
 public enum LineCap: Sendable, Equatable { case butt, round, square }
@@ -465,10 +455,6 @@ public final class GraphicsContext {
             guard let geometry = narrow([center.x, center.y, start, end]) else { return false }
             scalars = geometry
             appendStops(stops, &scalars, &colors)
-        case .effect(let effect, let uniforms):
-            command.shading = .effect
-            command.effectHandle = effect.id
-            scalars = uniforms
         }
 
         guard let points = narrow(path.points) else { return false }
@@ -539,11 +525,6 @@ public final class GraphicsContext {
                 let stops = stops(input)
             else { return .color(canonicalColor(fallback)) }
             return .sweepGradient(center: center, start: start, end: end, stops: stops)
-        case .effect(let effect, let uniforms):
-            guard effect.id != 0, uniforms.allSatisfy(\.isFinite) else {
-                return .color(canonicalColor(fallback))
-            }
-            return .effect(effect, uniforms: uniforms)
         }
     }
 

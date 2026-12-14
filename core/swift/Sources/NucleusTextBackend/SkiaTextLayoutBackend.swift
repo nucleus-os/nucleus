@@ -1,11 +1,13 @@
 internal import NucleusTextBackendNative
 internal import NucleusTextRenderingBridge
-package import NucleusUI
+package import NucleusGeometry
+internal import NucleusGraphics
+package import NucleusTypography
 import Tracy
 
-/// Skia/SkParagraph implementation of NucleusUI's pure Swift text boundary.
+/// Skia/SkParagraph implementation of NucleusTypography's pure Swift text boundary.
 ///
-/// Hosts install this once at bring-up; merely importing NucleusUI no longer
+/// Hosts install this once at bring-up; merely importing NucleusTypography no longer
 /// loads a C++ module or silently chooses a native backend.
 @MainActor
 @safe
@@ -25,7 +27,11 @@ package final class SkiaTextLayoutBackend: TextLayoutBackend {
         else {
             return false
         }
-        system.installBackend(SkiaTextLayoutBackend())
+        system.installBackend(SkiaTextLayoutBackend()) { requests, creations, hits in
+            Trace.plot("swift.nucleus.text.layout_requests", requests)
+            Trace.plot("swift.nucleus.text.layout_creations", creations)
+            Trace.plot("swift.nucleus.text.retained_layout_hits", hits)
+        }
         return true
     }
 

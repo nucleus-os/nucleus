@@ -1,7 +1,8 @@
+package import NucleusDmaBufLayout
 import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderer
-package import NucleusRendererVulkan
+internal import NucleusRendererVulkan
 
 // The KMS presenter's side of client buffers: a KMS-importable reference to
 // each opaque client dma-buf, kept for direct scanout, and the release of a

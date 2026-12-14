@@ -1,3 +1,4 @@
+internal import NucleusFramePlanning
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 

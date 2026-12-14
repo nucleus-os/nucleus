@@ -112,6 +112,9 @@ func (c Comparison) Task() task.Task {
 			if c.Package != "" {
 				compile.Args = append(compile.Args, "-package-name", c.Package)
 			}
+			if binary == "wasm.frame" {
+				compile.Args = append(compile.Args, "-parse-as-library")
+			}
 			var reference, actual bytes.Buffer
 			err = env.Execute(ctx, []task.Action{
 				{Name: name + ".link", Class: task.Link, Command: compile},

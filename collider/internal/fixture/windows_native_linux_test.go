@@ -139,7 +139,6 @@ func TestWindowsNative(t *testing.T) {
 	core := filepath.Join(root, "../../core/swift/Sources")
 	bridge := core + "/NucleusSkiaGraphite/cxx"
 	render := core + "/NucleusRenderer/render"
-	presentation := core + "/NucleusRenderer/presentation"
 	text := filepath.Join(core, "../../render-cxx/skia")
 	rendering := core + "/NucleusTextRenderingBridge"
 	workspace := filepath.Join(root, "../..")
@@ -148,8 +147,8 @@ func TestWindowsNative(t *testing.T) {
 		paths[module.Name] = filepath.Join(workspace, module.Path)
 	}
 	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "NucleusTime", "NucleusSynchronization",
-		"NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusUI", "NucleusTextBackend",
-		"NucleusRendering", "NucleusRenderModel", "NucleusRenderHost", "NucleusAppHostBundle", "NucleusWindowing", "NucleusPresentation"}
+		"NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusTextMetrics", "NucleusTypography", "NucleusUI", "NucleusTextBackend",
+		"NucleusRendering", "NucleusRenderModel", "NucleusRenderHost", "NucleusAppHostBundle", "NucleusWindowing", "NucleusPresentation", "NucleusFramePlanning"}
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 	if err != nil {
@@ -167,7 +166,7 @@ func TestWindowsNative(t *testing.T) {
 			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/ucrt",
 			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", sdk + "/Lib/10.0.26100/ucrt",
 			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture),
-			"--ro-bind", bridge, bridge, "--ro-bind", render, render, "--ro-bind", presentation, presentation,
+			"--ro-bind", bridge, bridge, "--ro-bind", render, render,
 			"--ro-bind", text, text, "--ro-bind", rendering, rendering}
 		for _, name := range append(ui, "TracyBridge", "NucleusSecureMemoryC", "NucleusBlockingSynchronizationC") {
 			dir := paths[name]
@@ -306,19 +305,12 @@ func TestWindowsNative(t *testing.T) {
 	t.Run("Swift", func(t *testing.T) {
 		files := []string{fixture + "/Launch.swift"}
 		for _, name := range []string{
-			"PaintRasterizer", "PaintImageDependencies", "ContentRange", "TextureRegistry",
+			"PaintRasterizer", "PaintImageDependencies", "SkiaSurfaceRange", "TextureRegistry",
 			"TextureProducer", "Renderer", "Backdrop", "FrameTexturePass", "ImageResidencyLedger",
 			"BlockingSynchronization", "ImageDecodeQueue", "ImageResourceManager",
-			"FrameDamage", "OutputAccumulator", "OutputPresentationLedger",
+			"OutputAccumulator", "OutputPresentationLedger",
 		} {
 			files = append(files, render+"/"+name+".swift")
-		}
-		for _, name := range []string{
-			"PresentationWalk", "PresentationGeometry", "LayerGeometry", "PresentationFootprint", "PlanEmit",
-			"FramePlan", "ComposeHelpers", "RenderFrameInputs", "PresentationScene", "FrameSampling",
-			"PresentationDamage", "RenderTargetAssembly",
-		} {
-			files = append(files, presentation+"/"+name+".swift")
 		}
 		args := append(swift, "-I", fixture, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20",
 			"-Xcc", "-I"+toolchain+"/include", "-Xcc", "-I"+bridge+"/include", "-Xcc", "-fmodule-map-file="+bridge+"/include/NucleusSkiaGraphiteBridge.modulemap",
