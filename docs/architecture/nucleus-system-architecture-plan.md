@@ -386,7 +386,7 @@ Verify lifecycle, memory growth, JS reference disposal and resumption
 without WebGPU. Keep browser bindings out of portable Swift, host tool
 code out of target artifacts and canvas policy out of the backend.
 Carry forward the independent Orbit Studio results for retained controls
-and SkParagraph. Repeat the [landscape comparison](https://github.com/nucleus-os/nucleus/blob/01c77e51b8894ef73d365fb5134b10faecf08108/docs/platforms/web/browser-graphite-trial.md#landscape-in-nucleusui)
+and SkParagraph. Repeat the [landscape comparison](../platforms/web/browser-graphite-trial.md#landscape-in-nucleusui)
 after changes to slider and toggle recording. The Linux reference uses
 a CPU surface. Keep its pixel comparisons separate from Vulkan host
 qualification and the trial's private effects separate from public API.

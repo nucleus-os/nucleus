@@ -367,13 +367,11 @@ main-actor job. Keep main-actor progress as a separate gate when installing
 the browser event loop in system Phase 6. Do not block the host to drain
 the queue.
 
-When integrating the separate [Orbit Studio experiment](https://github.com/nucleus-os/nucleus/blob/407614b4ca4a2ffab944808ef50654f2ea16db4f/docs/platforms/web/browser-graphite-trial.md#orbit-studio),
-build NucleusSecureMemoryC from `frameworks/typography/Sources` and
-compile and link NucleusTextEditing after NucleusTextMetrics. Remove
-the trial rewrites for drag bytes, local file access, math imports and
-the layer append sentinel. Retest retained controls, keyboard input,
-reset and resize. The experiment still needs its observation and font
-adaptations. Keep this check separate from launch and job resumption.
+Run the [browser replay](browser-graphite-trial.md#replay-on-linux)
+after changes to the portable framework closure, NucleusSecureMemoryC,
+text editing or layer insertion. Keep retained controls and the
+trial's synchronous scene teardown separate from application launch
+and job resumption.
 
 ## Host and services
 

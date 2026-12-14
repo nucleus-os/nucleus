@@ -50,26 +50,9 @@ Two effects need trial-specific support.
   and opaque or hidden paint layers. Revisit these extensions when
   NucleusUI supports custom effect fills and adjustable clear glass.
 
-Follow [Linux setup](#replay-on-linux) through `browser`. Install GTK 4
-development files, pkg-config and Xvfb. From `collider/` run the following
-with the approved render node selected. Check the kernel log before and
-after each GPU probe and stop on a new fault.
-
-```sh
-for stage in showpaint showcase ui-paragraph ui-deps ui-module ui-native ui-text \
-    land-paint land-link linux-deps linux-text linux-land linux-check
-do
-    WEB_TRIAL=$stage collider --go-tool test -v -count=1 -timeout 12m ./internal/webtrial || exit 1
-done
-WEB_TRIAL=probe-reference collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
-WEB_TRIAL=probe-land collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
-WEB_TRIAL=land-compare collider --go-tool test -v -count=1 ./internal/webtrial
-WEB_TRIAL=land collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
-```
-
-The last command serves the new page. Use `WEB_TRIAL=live` instead
-for the original server or `WEB_TRIAL=linux-run` for a native window.
-Run them in separate terminals for side-by-side inspection.
+Follow [Linux replay](#replay-on-linux). From `collider/` use
+`WEB_TRIAL=land` for the retained page, `live` for the original or
+`linux-run` for a native window. Run each in its own terminal.
 `linux-check` renders offscreen, then opens an isolated Xvfb window,
 pauses it and switches scenes. The two Chrome probes use virtual X
 with ANGLE Vulkan. After checking live motion and pause the driver
@@ -83,8 +66,20 @@ normal GPU settings and checks pause, palette change and resize.
 On 2026-12-14 Chrome 159.0.8154.58 passed on the RTX 4090 with both
 ANGLE Vulkan and native Wayland ANGLE OpenGL with WebGPU Vulkan/GL
 interop. No new kernel Xid appeared. The original fault remains open.
-The single Wasm module measured 12,256,798 bytes raw and 4,613,966
-bytes at gzip level 9. Generated JS measured 111,226 and 27,399 bytes.
+The Phase 5 rebuild produced the following byte counts with
+`gzip -9nc`. Each row is independently linked. These sizes exclude
+the page shell and shared handwritten adapter.
+
+| Fixture | Wasm | Wasm gzip | Generated JS | JS gzip |
+| --- | ---: | ---: | ---: | ---: |
+| Original landscape | 9,078,651 | 3,393,048 | 111,205 | 27,468 |
+| Orbit Studio | 12,224,982 | 4,606,563 | 111,010 | 27,370 |
+| NucleusUI landscape | 12,274,548 | 4,621,362 | 111,268 | 27,404 |
+
+Both landscapes consume [one terrain shader](../../../platforms/web/trial/landscape/Terrain.sksl).
+The original is an independent drawing reference for the retained
+version. Both retained demos share scene execution, and all three pages
+share [device setup and queue completion](../../../platforms/web/trial/gpu.js).
 
 The [comparison](../../../collider/internal/webtrial/parity_test.go)
 measures mean absolute error across RGB channels on a 0–255 scale
@@ -134,19 +129,7 @@ one canvas and a startup or error message. The frame return value also
 reports the selected palette, petal count and guide visibility for the
 test. The adapter does no control hit testing or drawing.
 
-After the [Linux setup](#replay-on-linux) through `modules`, run from
-`collider/` with the qualified render node exported. The native Wayland
-check opens a temporary window. Check the kernel log before and after
-each GPU run as described below.
-
-```sh
-for stage in ui-paragraph ui-deps ui-module ui-native ui-text ui-paint ui-link
-do
-    WEB_TRIAL=$stage collider --go-tool test -v -count=1 -timeout 12m ./internal/webtrial || break
-done
-WEB_TRIAL=probe-wayland-orbit collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
-WEB_TRIAL=orbit collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
-```
+After [Linux replay](#replay-on-linux), start the `orbit` server.
 
 Open [Orbit Studio](http://localhost:8789/). The earlier landscape
 showcase and static gallery remain separate. The `probe-orbit` diagnostic
@@ -166,9 +149,8 @@ original print. The palette button worked again after resizing from
 the two probes. Full captures differed after focus within the outer
 four pixels of the viewport. No new kernel Xid appeared.
 
-The single module measured 12,205,548 bytes raw and 4,598,708 bytes
-with gzip level 9. Generated JS measured 110,968 bytes raw. The local
-server serves uncompressed assets. These are experimental build sizes,
+The local server serves uncompressed assets. The [size comparison](#matched-captures)
+uses the same build configuration for all three fixtures,
 including the embedded font. The test measures correctness and makes
 no claim about sustained frame rate.
 
@@ -180,23 +162,23 @@ It keeps the native source tree unchanged.
 
 - Compile the UI sources except retained observation and its storage
   and cancellation calls. This Swift snapshot lacks Observation and
-  Synchronization for Emscripten. Use byte arrays for drag payloads,
-  fail local file image resolution as unavailable and import the
-  Emscripten math functions through the existing private module alias.
-  Revisit when the browser SDK has these libraries and services.
-- The first real layer commit trapped in TransactionApplier on wasm32.
-  LayerTransaction uses UInt32.max for append. Convert with
-  `Int(clamping:)` in the generated render model. Both tree insertion
-  paths bound the index by the collection count. Promote the fix with
-  a shared 32-bit append test when the render model supports this host.
+  Synchronization for Emscripten. Revisit when the SDK supplies them.
+- System Phase 5 removed the need to rewrite drag data, local file
+  access, math imports and the layer append index. The trial compiles
+  the shared implementations with the private WasmLibc module alias.
+  Resolve the portable import order from Collider, including
+  NucleusTextEditing after NucleusTextMetrics. Both hosts use the
+  typography framework's NucleusSecureMemoryC.
 - Replace Fontconfig discovery with the embedded font manager. Give the
   textual C++ standard headers a single module owner across drawing and
   text. Copy three optional C++ results into Swift-owned values before
   their borrows expire. Recheck the unmodified native interfaces when
   the importer and libc++ overlay change.
 
-This trial retains one scene for the lifetime of one Wasm instance.
-It uses the existing experiment's direct entry and in-memory pasteboard.
+The host retains one scene until explicit disconnect. A terminal
+`pagehide` or native shutdown disconnects it. A page entering the
+back-forward cache retains its scene. The synchronous frame entry
+borrows the canvas for one call. The fixture uses an in-memory pasteboard.
 It does not qualify application entry and teardown, task scheduling,
 observation, editing, accessibility projection, multiple windows or
 recovery after device loss. The development snapshot warns about
@@ -219,18 +201,19 @@ inconclusive.
 The [Swift scene](../../../platforms/web/trial/Showcase.swift) owns
 layout, controls and animation. The [drawing code](../../../platforms/web/trial/Showcase.hpp)
 uses the shared rasterizer, shaped titles, an animated runtime shader,
-cached thumbnails and a draggable backdrop filter. After the build
-through browser below, showpaint and showcase compile and link this
-experiment without starting Chrome. The isolated view-vulkan run on
-the pinned shell captured desktop and narrow layouts and passed the
+cached thumbnails and a draggable backdrop filter. The `build` suite
+compiles and links this experiment without starting Chrome. The
+isolated `view-vulkan` run on the pinned shell captured desktop
+and narrow layouts and passed the
 pause and scene switch checks. This does not qualify desktop Chrome.
 
 The local [preview](../../../platforms/web/trial/preview.html) serves
-only saved images and HTML. With existing captures in
-`.nucleus/web-trial/capture`, run the following from `collider/`
-and open [the static gallery](http://localhost:8787/).
+only saved images and HTML. From `collider/`, generate captures in
+`.nucleus/web-trial/capture` and check the kernel log before starting
+[the static gallery](http://localhost:8787/).
 
 ```sh
+WEB_TRIAL=view-vulkan collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
 WEB_TRIAL=serve collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
 ```
 
@@ -353,41 +336,48 @@ The [opt-in Collider test](../../../collider/internal/webtrial/trial_test.go)
 uses the Go tool entry point so a normal build, Go suite or hosted job
 does not acquire a browser graphics SDK or require a GPU.
 
+Install GTK 4 development files, pkg-config, Xvfb and Chrome for the
+interactive probes. Check the kernel log and read the [fault report](#showcase-and-gpu-fault)
+before GPU work. Use a clean checkout and an idle build machine.
+
 ```sh
 collider plan wasm.frame skia.prebuilt.linux-x86_64
 cd collider
-for stage in setup skia native drawing snapshot configure stdlib plugin modules paint browser upstream canvas hybrid \
-    canvas512 hybrid512 canvasContext hybridContext canvas768 hybrid768 \
-    canvasBound canvasTiles canvasCompact canvasBoundAnalytic \
-    canvasCompactMotion canvasBoundAnalyticMotion \
-    canvasCompactTextMotion hybridCompactTextMotion \
-    canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion \
-    sdk swift direct control draw graphite split sources macros runtime rasterizer renderer single
+for stage in prepare build qualify
 do
-    WEB_TRIAL="$stage" collider --go-tool test -count=1 -timeout 45m -v ./internal/webtrial || exit 1
+    WEB_TRIAL="$stage" collider --go-tool test -count=1 -timeout 90m -v ./internal/webtrial || exit 1
 done
 ```
 
-Run setup once. It verifies downloads, exports the pinned source and
-dependencies, then applies the [experimental delta](../../../platforms/web/trial/emdawn.patch)
-to that private export. All compilation runs offline. Keep generated
-files under `.nucleus/web-trial`. Replay from fresh inputs after changing
-the port, source, GN options or patch. Only the last line of stages
-requires the Swift WASI SDK.
-The [snapshot recipe](../../../collider/internal/webtrial/snapshot_test.go)
-pins compiler, Swift source and string processing separately. It accepts
-the same SHA-256 verified archive at `.nucleus/snapshot.tar.gz` for
-offline reuse. Rerun modules, paint and browser for snapshot Swift
-changes, swift, rasterizer and renderer for release Swift changes,
-native, draw, browser and renderer for shared drawing changes, and only the
-affected browser stages for runner changes. These are explicit research
-steps without published keys or automatic incremental invalidation.
-The fresh replay compiled 1,312 Ninja actions including 15 Graphite Dawn
-objects. Linux Skia reused local key `8858db7a16d5`. All ten Wasm modules
-and `wasm.frame` (`54ed7b738959`) stayed hits. Preserve those keys when
-introducing regular tasks. Key the port headers and glue, compiler, patch,
-GN configuration, font, ICU data and archives separately from browser,
-adapter, loader and reference inputs.
+Run `prepare` once per fresh worktree. It verifies downloads, exports the
+pinned source, applies the [experimental delta](../../../platforms/web/trial/emdawn.patch)
+and builds Skia, SkParagraph and the Swift SDK inputs. Compilation runs
+offline. The [snapshot recipe](../../../collider/internal/webtrial/snapshot_test.go)
+accepts a SHA-256 verified compiler archive at `.nucleus/snapshot.tar.gz`
+or via `WEB_TRIAL_SWIFT_ARCHIVE`. Repeat from fresh inputs after changes
+to dependencies, patches or toolchain configuration.
+
+The [suite](../../../collider/internal/webtrial/suite_test.go) builds
+both Swift variants and the Linux reference. It checks the clean Git
+tree and SHA-256 of the executables, Wasm, glue, references and font
+before and after qualification. Keep outputs in `.nucleus/web-trial`.
+This checks local replay consistency. Production tasks still need keys
+for all toolchain inputs and a separate browser and adapter record.
+
+`qualify` runs the Linux check, GPU controls, matched canvas and hybrid
+paths, bounded animated text, both interactive fixtures and landscape
+comparison. Grouped probes compare kernel NVIDIA Xid records before and
+after each GPU run. Stop on a new fault. Run `qualify-wayland` separately
+with permission to show two temporary installed Chrome windows. Use
+individual stages only for diagnosis, with manual journal checks.
+For example, from `collider/` run the following in separate sessions.
+
+```sh
+WEB_TRIAL=qualify-wayland collider --go-tool test -v -count=1 -timeout 10m ./internal/webtrial
+WEB_TRIAL=land collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
+```
+
+Each local server snapshots its assets at startup. Restart after a rebuild.
 
 The [browser runner](../../../platforms/web/trial/run.js) uses pinned
 Chrome Headless Shell 159.0.8154.59 with a fresh offline profile and
@@ -401,6 +391,27 @@ RTX 4090, device 0x2684, driver 620.73.04. Developer WebGPU, unsafe API
 and blocklist flags limit this evidence to a controlled hardware trial.
 Repeat with [ordinary browser policy](https://developer.chrome.com/docs/web-platform/webgpu/troubleshooting-tips)
 and a secure served origin before claiming deployment support.
+
+### Phase 5 replay
+
+On 2026-12-14 a fresh checkout built 1,312 Skia actions and the
+Emscripten Swift standard library. Linux Skia reused `8858db7a16d5`.
+The ten headless GPU controls passed, as did the original and both
+retained demos, the Linux reference and the comparisons above. The
+landscape tests disconnected and recreated a scene after interaction
+on Linux and in Chrome. Both restored the initial control state.
+Chrome 159.0.8154.58 also passed both installed Wayland probes with
+ANGLE OpenGL and WebGPU Vulkan/GL interop. No new Xid appeared.
+These are correctness checks. Performance numbers below describe
+the earlier controlled experiments.
+
+`collider test 'wasm-*'` executed all ten native and Chromium
+comparisons in an isolated Collider cache. There, `collider build
+wasm.frame wasm.app --reproduce` reproduced `5135cda1a2e2` and
+`29d752aaae3b` and their portable modules. The shared cache lacked
+those two stored baselines on the first attempt. Native byte
+reproduction remains unverified because the host development packages
+differ from the declared Linux role.
 
 ## Toolchain findings
 
