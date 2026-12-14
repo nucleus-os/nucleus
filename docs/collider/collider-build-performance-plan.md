@@ -295,10 +295,11 @@ workflow, CI contract and contributor gates together when this lands.
 
 ### Schedule product work
 
-The [Android breakdown](collider-build-qualification.md#android-chain)
-identifies Swift host dependencies as the largest cold cost. Preserve
-unchanged staged inputs. Compare cold and incremental work separately
-and repeat the cross-checkout comparison on the hosted runner.
+The [Android comparison](collider-build-qualification.md#android-chain)
+identified Swift host dependencies as the largest cold cost. Stable
+staging brought forced warm Swift Build from 54.1s to 2.9s. Two local
+checkouts and the hosted runner matched all four output digests.
+Keep the cross-host reproduction check when compiler settings change.
 
 Repeat the [hosted publication burst](collider-build-qualification.md#hosted-publication-burst)
 with downstream priority at both CPU admission and request dispatch.

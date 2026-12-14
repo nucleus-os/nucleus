@@ -277,6 +277,27 @@ and repeat with `--debug`. Both row strides passed. Swift Testing
 reported 15 ms for both cases together in release. This uses the current
 48 by 96 fixture. Keep the old full-image workload separate.
 
+For the [full-image workload](../graphics/render-benchmarking.md#full-image-shm-reference),
+fetch the attested `benchmark.wayland.linux-x86_64` results at keys
+`b42042694a4d` and `4c46226f5fae` from the two broad runs below.
+The executable trees had the same SHA-256 digest
+`1c8bc517c64b581d2bbcbf7a941f9cfa1cb43ef5dd5a736e68ff6c18c07566f1`.
+Execution of the entire Wayland lane took 585.3s and 595.4s. For each
+of socket and storage, three iterations of ten pairs produced 120
+series of 2,048 exchanges at 800 × 600 and 120 of 256 at 3840 × 2160.
+Both runs retained all 276,480 timed exchanges per path. The table shows
+the median trial p99 in microseconds from each distribution, in run order.
+
+| Path | Size | Import | Capture |
+| --- | --- | ---: | ---: |
+| Socket | 800 × 600 | 203.5 → 194.4 | 287.1 → 280.2 |
+| Socket | 3840 × 2160 | 1,871.6 → 1,891.2 | 4,304.2 → 4,412.4 |
+| Storage | 800 × 600 | 132.5 → 120.3 | 220.0 → 199.2 |
+| Storage | 3840 × 2160 | 1,913.8 → 1,779.0 | 4,277.2 → 4,208.5 |
+
+Use these observations for coverage and intrinsic work. The hosted
+runners did not share a controlled CPU placement.
+
 [Slot tests](../../collider/internal/admission/queue_test.go) hold
 the heavy slot while an independent queue runs. Check priority, bounded
 overtaking, cancellation and full slot recovery. The
@@ -342,10 +363,29 @@ That queue led to [limiting job roots](ci-architecture.md#jobs) to the
 unresolved tasks in the complete plan. Verify that every selected job
 still resolves its required dependencies and rejects an incorrect key.
 
+The [paced broad rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49182834645)
+passed all fourteen jobs in 37m11s. The ten product traces covered
+35m20s wall time and a 34m56s critical path. They executed 1,211 tasks,
+reused 337 and reported no retries or blocked tasks. The 225 waits
+spanning publication took 900 polls. Median handoff regressed to 89.17s
+and p95 to 229.24s, with no negative intervals. Summed action slot wait
+was 35m04s. Publication occupied 43h08m summed over concurrent tasks.
+Signing overlaps that total.
+
+On the Linux test job's critical chain, publishing NucleusTypes took
+203.7s and NucleusAppHostProtocols 222.7s. Their executions took 6.6s
+and 1.2s. The benchmark job received its Wayland executable 14.5s after
+publication. ThreadSanitizer spent 270.7s publishing its NucleusTypes.
+This run paced requests in arrival order. Repeat under
+[downstream priority](ci-architecture.md#check-selection-trial) with
+the same aggregate budget. Require a lower handoff distribution and
+check the critical path, including any delay to unrelated leaves.
+Zero retries alone cannot qualify the schedule.
+
 ### Android chain
 
-In that rebuild the Android host spent 0.18s preparing the SDK, 9.22s
-resolving the package, 833.38s in Swift Build and 1.48s summed over
+In the direct import rebuild the Android host spent 0.18s preparing
+the SDK, 9.22s resolving the package, 833.38s in Swift Build and 1.48s summed over
 compiler import checks. Host publication took 10.57s including signing.
 The project consumed the host in the same job. Gradle verification took
 93.68s and project publication 8.85s. The host and project each ran
@@ -385,6 +425,33 @@ Build. The first recorded no compile or link commands. Gradle verification
 took 6.9s and 6.3s. Both checkouts reproduced all three keys and all
 four digests including the AAR. Use a fresh result cache with the same
 SwiftPM scratch directory to distinguish this from a complete cache hit.
+
+Repeat in a new checkout outside the home directory with a separate
+account cache. Run `collider setup --install` and verify the Tracy,
+Swift Java and JNI core submodules. Before setup covered Tracy, the
+fresh checkout omitted 88 input files and the Tracy bridge compile
+failed to find `TracyClient.cpp`. Initializing the missing submodule
+preserved both local packages and restored the host key.
+
+At `1757ae3f`, the hosted and developer builds still disagreed on the
+host tree. The same library code carried different DWARF line tables.
+With checkout and NDK under a common parent, Swift split two inlined
+C++ header names before remapping. Pass `-file-compilation-dir` to
+the driver. A frontend-only override preceded the driver's own value
+and had no effect. The two local checkouts then produced host key
+`77f9d988ab69`, project key `43d4901648f1` and identical digests for
+Skia, imports, the library tree and AAR. The second checkout's warm
+repeat ran no actions.
+
+The [hosted rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49187058007)
+verified the entire plan and selected only Android. All three keys and
+four digests agreed with both developer checkouts. Run
+`collider build android.host android.project --reproduce --await 1m`
+to materialize the verified Skia prerequisite and rebuild both named
+outputs. The warm Swift Build took 2.9s and Gradle verification took
+6.1s. Both products reproduced the attested results, including library
+tree `13094d84ea0d` and AAR `767449f92889`. This checks packaging.
+Device lifecycle checks remain separate.
 
 ## Hosted job selection
 
@@ -503,6 +570,9 @@ and the oldest tree. It retained the recent tree and unrelated data.
 The [shared extraction test](../../collider/internal/plan/resolve_test.go)
 ran eight concurrent consumers. Account for allocated regular file
 blocks separately from directories and apparent file length.
+After the first sweep the Linux checkout held 34,356,568,064 allocated
+file bytes against a 34,359,738,368 byte limit. Recheck the bound
+after the last active reader leaves.
 
 ## Open
 
@@ -514,6 +584,7 @@ blocks separately from directories and apparent file length.
   cursor library carries its installation prefix for icon lookup. The
   framework comparison holds that prebuilt input fixed. Qualify its
   relocation separately. The Linux ELF fixture does not establish
-  reproducible Apple debug bundles or Android packages.
+  reproducible Apple debug bundles. The [Android comparison](#android-chain)
+  covers the pinned arm64 package.
 - **Measurements.** These hosted observations are individual runs.
   Phases 5–7 take repeated measurements on the graph they change.

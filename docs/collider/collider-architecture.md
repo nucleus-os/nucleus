@@ -31,6 +31,10 @@ Collider is a Go module in `collider/`. `tools/collider` builds it from the
 checkout through Go's build cache and runs it, so every clone runs its own
 Collider; the `collider` command that `collider setup --install` puts on PATH
 runs the launcher of the checkout at or above the working directory.
+`collider setup --install` initializes missing submodules read directly by
+the build. TracyBridge reads the Tracy implementation and headers. The
+Android package resolves Swift Java and its JNI core from the checkout.
+Setup preserves submodules that are already checked out.
 
 ## Roles
 
