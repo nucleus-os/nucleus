@@ -7,6 +7,20 @@ import WaylandTestSupport
 
 @testable import NucleusCompositorWaylandRuntime
 
+extension WaylandShmSnapshot {
+    func matches(_ expected: [UInt8]) -> Bool {
+        withPixels { bytes in
+            guard bytes.count == expected.count, !expected.isEmpty else { return false }
+            // Both nonempty buffers remain borrowed for the full comparison.
+            return bytes.withUnsafeBufferPointer { actual in
+                expected.withUnsafeBytes { reference in
+                    unsafe memcmp(actual.baseAddress!, reference.baseAddress!, reference.count) == 0
+                }
+            }
+        }
+    }
+}
+
 enum Workload: String, CaseIterable, Codable {
     case sync, churn, input, descriptors, registries, shmImport, screencopy
 
@@ -127,13 +141,9 @@ final class Server {
     func verifyPixels(for workload: Workload) throws {
         if workload == .shmImport {
             defer { transfer.image = nil }
-            let expected = transfer.pattern
-            guard
-                transfer.image?.withPixels({ bytes in
-                    bytes.count == expected.count
-                        && expected.indices.allSatisfy { bytes[$0] == expected[$0] }
-                }) == true
-            else { throw BenchmarkFailure.semantic("imported pixels") }
+            guard transfer.image?.matches(transfer.pattern) == true else {
+                throw BenchmarkFailure.semantic("imported pixels")
+            }
         }
         guard workload == .screencopy else { return }
         var bytes = [UInt8](repeating: 0, count: transfer.byteCount)

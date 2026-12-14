@@ -84,7 +84,7 @@ final class StorageMeasurement: MeasurementEndpoint {
     }
 
     func run(
-        _ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int,
+        _ workload: Workload, warmup: Int, count: Int,
         timing: inout SeriesTiming
     ) throws -> Trial {
         image = nil
@@ -110,12 +110,7 @@ final class StorageMeasurement: MeasurementEndpoint {
             throw BenchmarkFailure.semantic("missing SHM copier")
         }
         if workload == .shmImport {
-            guard
-                image?.withPixels({ bytes in
-                    bytes.count == pattern.count
-                        && pattern.indices.allSatisfy { bytes[$0] == pattern[$0] }
-                }) == true
-            else {
+            guard image?.matches(pattern) == true else {
                 throw BenchmarkFailure.semantic("SHM snapshot pixels")
             }
             image = nil
@@ -130,7 +125,7 @@ final class StorageMeasurement: MeasurementEndpoint {
         }
         timing.validationNS += now() - checking
         return Trial(
-            workload: workload, pair: pair, second: second, requestBytes: 0,
+            workload: workload, requestBytes: 0,
             cpuNS: cpu + helperCPU, helperCPUNS: helperCPU, helperPeakRSSBytes: helper.peakBytes,
             peakRSSBytes: try BenchmarkResourceSnapshot.capture().maximumResidentBytes,
             samples: samples)

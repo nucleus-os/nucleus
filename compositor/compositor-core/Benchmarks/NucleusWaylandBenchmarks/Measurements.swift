@@ -13,7 +13,7 @@ func now(_ clock: clockid_t = CLOCK_MONOTONIC) -> UInt64 {
 }
 
 // Disjoint wall-clock intervals for one series. Keep collection outside
-// the exchange timestamps and the trial JSON used by existing comparisons.
+// the exchange timestamps and the raw trial data.
 struct SeriesTiming: Encodable {
     var warmupNS: UInt64 = 0
     var exchangesNS: UInt64 = 0
@@ -41,8 +41,6 @@ struct Sample: Codable {
 
 struct Trial: Codable {
     let workload: Workload
-    let pair: Int
-    let second: Bool
     let requestBytes: Int
     let cpuNS: UInt64
     let helperCPUNS: UInt64
@@ -166,12 +164,12 @@ extension Server {
     }
 
     func run(
-        _ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int,
+        _ workload: Workload, warmup: Int, count: Int,
         timing: inout SeriesTiming
     ) throws -> Trial {
         let connection = workload == .registries ? nil : try connect()
         let trial = try measure(
-            workload, connection: connection, pair: pair, second: second, warmup: warmup,
+            workload, connection: connection, warmup: warmup,
             count: count, timing: &timing)
         // Retiring a 4K surface may exhaust a turn before its pool and
         // buffer IDs. Finish the scheduled retirement before counting FDs.
@@ -180,7 +178,7 @@ extension Server {
     }
 
     private func measure(
-        _ workload: Workload, connection: WaylandTestClient?, pair: Int, second: Bool,
+        _ workload: Workload, connection: WaylandTestClient?,
         warmup: Int, count: Int, timing: inout SeriesTiming
     ) throws -> Trial {
         defer { connection?.destroy() }
@@ -216,7 +214,7 @@ extension Server {
         try verifyPixels(for: workload)
         timing.validationNS += now() - checking
         return Trial(
-            workload: workload, pair: pair, second: second,
+            workload: workload,
             requestBytes: request.bytes.count + (workload == .screencopy ? 8 : 0),
             cpuNS: cpu + helperCPU, helperCPUNS: helperCPU, helperPeakRSSBytes: helper.peakBytes,
             peakRSSBytes: try BenchmarkResourceSnapshot.capture().maximumResidentBytes,
@@ -230,7 +228,7 @@ protocol MeasurementEndpoint: AnyObject {
     init(width: Int, height: Int) throws
     var drained: Bool { get }
     func run(
-        _ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int,
+        _ workload: Workload, warmup: Int, count: Int,
         timing: inout SeriesTiming
     ) throws -> Trial
 }
@@ -263,7 +261,7 @@ struct WaylandBenchmarks {
         let directory = URL(fileURLWithPath: args[index + 1], isDirectory: true)
         try series(
             Server.self, directory: directory, cpu: cpu, iterations: count, width: 640, height: 360,
-            workloads: Workload.allCases, prefix: "", warmup: 256, samples: 2048)
+            workloads: Workload.allCases, prefix: "", warmup: 32, samples: 1024)
         for endpoint: any MeasurementEndpoint.Type in [Server.self, StorageMeasurement.self] {
             for (width, height) in [(800, 600), (3840, 2160)] {
                 try series(
@@ -271,7 +269,7 @@ struct WaylandBenchmarks {
                     height: height,
                     workloads: [.shmImport, .screencopy],
                     prefix: "\(endpoint.label)-\(width)x\(height)-",
-                    warmup: width == 800 ? 256 : 32, samples: width == 800 ? 2048 : 256)
+                    warmup: width == 800 ? 32 : 4, samples: width == 800 ? 1024 : 256)
             }
         }
 
@@ -284,11 +282,7 @@ struct WaylandBenchmarks {
     ) throws {
         let started = now()
         var timing = SeriesTiming()
-        let pairCount = 10
-        var observations: [Workload: [[Distribution.Observation]]] = [:]
-        for workload in workloads {
-            observations[workload] = Array(repeating: [], count: pairCount)
-        }
+        var observations: [Workload: [Distribution.Observation]] = [:]
         for iteration in 0..<count {
             var trials: [Trial] = []
             let server = try endpoint.init(width: width, height: height)
@@ -298,32 +292,23 @@ struct WaylandBenchmarks {
                 let warming = now()
                 var prime = SeriesTiming()
                 _ = try server.run(
-                    .shmImport, pair: 0, second: false, warmup: 1, count: 2, timing: &prime)
+                    .shmImport, warmup: 1, count: 2, timing: &prime)
                 timing.warmupNS += now() - warming
             }
-            for pair in 0..<pairCount {
-                for workload in workloads {
-                    let sampling = now()
-                    let before = try BenchmarkResourceSnapshot.capture()
-                    timing.validationNS += now() - sampling
-                    for second in [false, true] {
-                        trials.append(
-                            try server.run(
-                                workload, pair: pair, second: second, warmup: warmup,
-                                count: samples, timing: &timing
-                            ))
-                    }
-                    let checking = now()
-                    let after = try BenchmarkResourceSnapshot.capture()
-                    guard before.openFileDescriptors == after.openFileDescriptors,
-                        server.drained
-                    else {
-                        throw BenchmarkFailure.semantic(
-                            "resources after \(workload) \(width)x\(height) iteration \(iteration) pair \(pair), drained=\(server.drained), fds=\(before.openFileDescriptors)->\(after.openFileDescriptors)"
-                        )
-                    }
-                    timing.validationNS += now() - checking
+            for workload in workloads {
+                let sampling = now()
+                let before = try BenchmarkResourceSnapshot.capture()
+                timing.validationNS += now() - sampling
+                trials.append(
+                    try server.run(workload, warmup: warmup, count: samples, timing: &timing))
+                let checking = now()
+                let after = try BenchmarkResourceSnapshot.capture()
+                guard before.openFileDescriptors == after.openFileDescriptors, server.drained else {
+                    throw BenchmarkFailure.semantic(
+                        "resources after \(workload) \(width)x\(height) iteration \(iteration), drained=\(server.drained), fds=\(before.openFileDescriptors)->\(after.openFileDescriptors)"
+                    )
                 }
+                timing.validationNS += now() - checking
             }
             for trial in trials {
                 timing.samples += trial.samples.count
@@ -331,7 +316,7 @@ struct WaylandBenchmarks {
             }
             let computing = now()
             for trial in trials {
-                observations[trial.workload]?[trial.pair].append(Distribution.Observation(trial))
+                observations[trial.workload, default: []].append(Distribution.Observation(trial))
             }
             timing.distributionNS += now() - computing
             let encoding = now()

@@ -219,14 +219,14 @@ the sample loop. Read copier process clocks on either side and include
 their deltas in total CPU. Record the copier component separately. Report
 the maximum single copier `VmHWM` and the parent RSS as separate peaks.
 Shared snapshot pages can appear in both. Start persistent workers and
-populate reusable slots before sampling descriptor counts. Each pair
+populate reusable slots before sampling descriptor counts. Each trial
 must return open descriptor and surface counts to baseline.
 
 Each series writes `timing.json` beside its distribution, using the
 same filename prefix. Sum the five reports. Check that `exchangesNS`
 equals the sum of the raw samples' `roundTripNS`. Warmup includes the
 initial copier trial and checks during warmup. Validation measures
-post-exchange response checks, pixel and transfer checks and the paired
+post-exchange response checks, pixel and transfer checks and the per-trial
 resource checks. The validation clock read follows the latency endpoint
 and adds work to the enclosing CPU sample. Distribution includes
 observation construction, percentiles and the final summary. Separate
@@ -249,16 +249,28 @@ occupancy, copier CPU and the outer Collider action interval.
 Verify imported and captured bytes against a known pattern. The desktop
 measurements separately include GPU upload, composition and presentation.
 
-Each of three iterations runs ten pairs per workload. Each side warms up for
-256 exchanges and records 2,048. For each trial calculate batches per second
-from the sum of round-trip durations and nearest-rank p99 for both intervals.
-Take the median of the three observations at each pair index on each side.
-The one-sided noise allowance is the nonnegative nearest-rank 95th percentile
-of the ten relative regressions. For throughput use `1 − second / first` and
-for durations use `second / first − 1`. Keep all samples, including stalls,
-in the result archive. Review unstable distributions before accepting limits.
+Routine CI runs one trial per workload in each of three iterations.
+Warm up for 32 exchanges and record 1,024 at 640 × 360 and 800 × 600.
+At 3840 × 2160 warm up for four and record 256. The five series cover
+15 cases and retain 36,864 measured exchanges. Verify each response,
+compare the entire final image of each pixel trial and check cleanup.
+
+Calculate batches per second from the sum of round-trip durations and
+nearest-rank p99 for both intervals. Each metric in `distribution.json`
+is the median of three trial values. Retain every sample, including
+stalls. Use these summaries for diagnosis. A 256-sample p99 is the
+third slowest exchange. Establish noise with matched, repeated runs
+before treating a change as a regression.
 
 ### Protocol reference
+
+The archived comparison used ten pairs per iteration, with 256 warmups
+and 2,048 samples per side for the seven protocol workloads. It compared
+the median of three iterations on each side of each pair. Its one-sided
+noise allowance was the nonnegative nearest-rank 95th percentile of
+the ten relative regressions (`1 − second / first` for throughput,
+`second / first − 1` for durations). Routine CI no longer estimates
+that allowance or emits pair indices and sides.
 
 The [reference distribution](../../compositor/compositor-core/Benchmarks/Reference/wayland-protocol.json)
 covers 860,160 measured exchanges on logical CPU 2 of an i9-13900KF.
@@ -370,11 +382,11 @@ failure log in `dispatch` and the passing samples in
 
 ### Full-image SHM reference
 
-After the original seven workloads, run the same socket peer and CPU endpoint
+After the original seven workloads, the reference used the same socket peer and CPU endpoint
 at [800 × 600](../../compositor/compositor-core/Benchmarks/Reference/wayland-shm-800x600.json)
 and [3840 × 2160](../../compositor/compositor-core/Benchmarks/Reference/wayland-shm-3840x2160.json).
-Each side uses 256 warmup and 2,048 measured exchanges at 800 × 600 and
-32 warmup and 256 measured exchanges at 3840 × 2160. Both use three
+Each side used 256 warmup and 2,048 measured exchanges at 800 × 600 and
+32 warmup and 256 measured exchanges at 3840 × 2160. Both used three
 iterations of ten pairs. Preserve separate distributions and verify every
 trial's pixels, response count and cleanup. The 276,480 timed exchanges
 on CPU 2 measure the full copy in each direction, excluding GPU work.
@@ -511,7 +523,7 @@ The measured clients do not request commit timestamps.
 
 ### Dispatch cost and resource lifetime
 
-Run the five non-pixel workloads on CPU 2 with the standard three
+Run the five non-pixel workloads on CPU 2 with the archived three
 iterations and ten pairs. First instrument the scheduler and connection
 with monotonic timestamps. Report the median of 60 trial means per
 workload. Intervals nest and include probe overhead.
@@ -627,7 +639,7 @@ instrumentation. Keep them separate.
 ### Swift SHM storage measurements
 
 The [worker driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/StorageMeasurements.swift)
-runs after the socket workloads with the same dimensions, warmups, pair
+runs after the socket workloads with the same dimensions, warmups, sample
 counts, iterations and byte patterns. Each exchange admits one job and
 waits for the scheduler to deliver its result. Include the poll in
 round-trip time and exclude it from the sum of
