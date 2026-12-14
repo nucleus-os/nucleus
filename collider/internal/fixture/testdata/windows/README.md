@@ -186,7 +186,14 @@ import check. The images still import desktop libraries including
 Shell32 for CommandLineToArgvW and DbgHelp for symbol lookup. Check those
 dependencies at the GDK gate.
 
-CoreBehavior and DispatchPort completed under Proton. Scheduling passed
+CoreBehavior and DispatchPort completed under Proton. A subsequent
+source-mode DispatchPort run under Proton Experimental 11.0 (20261209)
+timed out after `Async control started`, before `Worker running`. Thread
+00e4 waited on `fls_section` held by 00e0 while 00e0 waited on
+`loader_section` held by 00e4. This detached-task control uses no actor,
+sleep, cancellation or graphics. Keep the failed run alongside the pass.
+
+Scheduling passed
 once and timed out twice with reciprocal waits in Wine's loader_section
 and fls_section. The instrumented timeout printed the entry marker and
 stalled before actor completion, ahead of the sleep and cancellation
