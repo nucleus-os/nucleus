@@ -2,6 +2,8 @@
 swift-vulkan/Sources/VulkanC/vulkan/** linguist-vendored
 
 # Unified diff context prefixes a blank or tab-indented line with one space.
+collider/internal/fixture/testdata/windows/games-runtime.patch whitespace=-blank-at-eol
+collider/internal/fixture/testdata/windows/graphics/skia-windows-llvm.patch whitespace=-blank-at-eol,-blank-at-eof
 collider/internal/windispatch/*.patch whitespace=-blank-at-eol,-space-before-tab
 
 # Generated bindings and test vectors owned by Collider
