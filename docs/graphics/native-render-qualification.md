@@ -65,12 +65,48 @@ reported row pitch. All 784 covered and 2,209 background pixels matched
 with 512-byte rows. The same texture was copied to a flip-discard back
 buffer. DXGI Present returned `S_OK` and the second fence completed.
 
+The two-queue follow-up used one device and a render target with
+simultaneous access enabled. Return the texture to COMMON between
+producers. Export a shared fence, reopen its handle and close the handle.
+The second direct queue waits for the triangle, clears an 8 by 8 magenta
+rectangle at (4, 2) and signals completion. The first queue waits before
+readback. The overlay replaced 16 triangle pixels and 48 background
+pixels. All 2,993 pixels matched and presentation returned `S_OK`.
+The fixture used GPU waits in both directions. It made no claim about
+physical queue overlap.
+
 This is a correctness observation on one translated path. Display
 visibility, native driver behavior, performance, Graphite recording,
-cross-queue ownership and [console validation](../platforms/console-platform-feasibility.md)
+Dawn access synchronization and [console validation](../platforms/console-platform-feasibility.md)
 remain open. Repeat when the toolchain, shader, translation libraries,
 adapter or driver changes. Record the exact inputs and keep native and
 translated results separate.
+
+### Windows Graphite build controls
+
+With Skia `8545bf8ac90e133321053bad6cce3f8c33788984` and its Dawn pin
+`afdeef949122882257993ac2d154b64095949386`, generate Dawn's version,
+C and C++ headers on the host. A Windows x64 C++20 translation unit
+compiled against those headers and Skia's public headers. It constructs a
+Dawn Graphite context, checks resource device identity, imports shared
+texture memory and wraps a WebGPU texture for rectangle recording,
+insertion and submission. No Skia or Dawn library was linked in that test.
+
+The pinned [Skia Dawn action](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/third_party/dawn/BUILD.gn)
+selects `clang-cl.exe` for a Windows target. Its [CMake helper](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/third_party/dawn/cmake_utils.py)
+selects `rc.exe`, `mt.exe` and `lib.exe` from Windows installation paths.
+Select host executables independently of the target headers and libraries.
+A Linux CMake control using LLVM 21 built the direct adapter archive and
+linked both a C++ control and the Swift caller. It did not run those
+upstream build actions. Verify CRT selection across the combined archive,
+Skia and Swift, including the upstream static C++ library dependency.
+
+Reopen with matching Windows archives and generated headers. Verify
+runtime support for shared resource import and DXGI fences, then replace
+the direct overlay with a Graphite recording under a real begin/end access
+interval. Retain the pixel oracle, failure paths and producer lifetime
+checks. The [pinned texture implementation](https://dawn.googlesource.com/dawn/+/afdeef949122882257993ac2d154b64095949386/src/dawn/native/d3d12/SharedTextureMemoryD3D12.cpp)
+requires simultaneous access and resets tracked state to COMMON.
 
 ## Controlled comparison
 
