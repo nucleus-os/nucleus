@@ -1,13 +1,9 @@
-#if os(Linux) || os(Android)
+#if os(Linux)
 import NucleusSkiaGraphiteBridge
 import Vulkan
 import VulkanC
 
-#if canImport(Glibc)
 import Glibc
-#elseif canImport(Android)
-import Android
-#endif
 
 /// Owns one imported client acquire semaphore. The sync fd is consumed on
 /// every initializer path and the Vulkan semaphore is destroyed exactly once.

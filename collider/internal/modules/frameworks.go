@@ -8,7 +8,7 @@ var frameworkModules = []Module{
 	{Name: "NucleusTextEditing", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTextEditing", Imports: Imports("NucleusTextMetrics", "NucleusSecureMemoryC")},
 	{Name: "NucleusTextEditingTests", Kind: TestSuite, Path: "frameworks/typography/Tests/NucleusTextEditingTests", Imports: Imports("NucleusTextEditing")},
 	{Name: "NucleusTypography", Kind: Library, Public: true, Path: "frameworks/typography/Sources/NucleusTypography", Imports: Imports("NucleusTextMetrics", "NucleusGeometry", "NucleusGraphics")},
-	{Name: "NucleusDmaBufLayout", Kind: Library, Path: "frameworks/rendering/Sources/NucleusDmaBufLayout", Platforms: []Platform{Linux, Android}},
+	{Name: "NucleusDmaBufLayout", Kind: Library, Path: "frameworks/rendering/Sources/NucleusDmaBufLayout", Platforms: []Platform{Linux}},
 	{Name: "NucleusFramePlanning", Kind: Library, Path: "frameworks/rendering/Sources/NucleusFramePlanning", Imports: Imports("NucleusRenderModel", "NucleusGeometry", "NucleusGraphics", "NucleusPresentation", "NucleusWindowing")},
 	{Name: "NucleusFramePlanningTests", Kind: TestSuite, Path: "frameworks/rendering/Tests/NucleusFramePlanningTests", Imports: Imports("NucleusFramePlanning", "NucleusRenderModel", "NucleusComposition", "NucleusPresentation", "NucleusWindowing")},
 	{Name: "NucleusAnimation", Kind: Library, Public: true, Path: "frameworks/animation/Sources/NucleusAnimation"},

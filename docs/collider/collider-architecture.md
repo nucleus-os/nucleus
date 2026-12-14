@@ -224,6 +224,11 @@ independently usable. Each temporary mixed responsibility names its exact
 edge, reason and [system phase](../architecture/nucleus-system-architecture-plan.md).
 Removing that edge requires deleting its exception.
 
+Native hosts drive lifecycle and call their platform presentation module.
+Only the presenter reaches the drawing backend and its native device API
+on that path. The Linux presenter also assembles text services. Linux
+accessibility projects UI state onto D-Bus independently of presentation.
+
 A first-party Swift source import requires an active direct declaration
 on that target. A re-export permits clients to use the vocabulary. An
 explicit import of its defining module still needs its own edge. For

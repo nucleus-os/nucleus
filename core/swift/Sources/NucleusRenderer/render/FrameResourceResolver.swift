@@ -8,7 +8,7 @@ import NucleusSkiaGraphiteBridge
 /// on the render actor before `FrameDriver` begins recording.
 @MainActor
 final class RenderCoreFrameResourceResolver<
-    GPU: RenderDevice & GraphiteDrawing & GraphiteImageExchange
+    GPU: RenderDevice & GraphiteDrawing
 >: FrameResourceResolver {
     unowned let owner: RenderCore<GPU>
 
@@ -17,7 +17,8 @@ final class RenderCoreFrameResourceResolver<
     }
 
     func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool {
-        owner.gpu.hasPendingAcquire(forClientSurface: surfaceID)
+        (owner.gpu as? any GraphiteImageExchange)?.hasPendingAcquire(forClientSurface: surfaceID)
+            ?? false
     }
 
     func paintContent(

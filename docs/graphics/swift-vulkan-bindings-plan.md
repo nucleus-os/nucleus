@@ -1,6 +1,6 @@
 # Swift Vulkan bindings
 
-Status: active. Complete Phases 1 and 2 in [system architecture Phase 6](../architecture/nucleus-system-architecture-plan.md#phase-6--consolidate-platforms-and-bindings).
+Status: active. Phases 1 and 2 passed their original-path checks in [system architecture Phase 6](../architecture/nucleus-system-architecture-plan.md#phase-6--consolidate-platforms-and-bindings).
 Complete Phases 3 and 4 after [render concurrency](render-concurrency-and-presentation-pipeline-plan.md)
 Phase 2 and before its device owner moves in Phase 3. Open render Phase 4
 with Phase 5. Complete Phase 6 immediately before the
@@ -66,6 +66,11 @@ Exercise selection without either capability on the headless path.
 Compare actual create inputs and device selection with the existing
 host fixtures. Repeat after the system Phase 6 move.
 
+**Evidence.** Linux renderer and compositor tests passed after selection
+and creation adopted the same contract. The synthetic matrix reproduced
+the unused synchronization feature failure before the change and passed
+for all three modes afterward.
+
 ## Phase 2 — Make registry interpretation verifiable
 
 Before moving the binding, freeze the [generator and ABI controls](swift-vulkan-qualification.md#registry-and-abi)
@@ -91,6 +96,10 @@ correction against the pinned headers. Run independent registry fixtures,
 ABI probes and the [Collider regeneration checks](swift-vulkan-qualification.md#generation-and-build-cost).
 Complete the system Phase 6 move with the generator, headers, registry,
 generated sources, tests and Collider declarations together.
+
+**Evidence.** The macOS generator fixtures and Linux C probes passed
+before relocation. The [qualification record](swift-vulkan-qualification.md#registry-and-abi)
+distinguishes Android cross-compilation from device execution.
 
 ## Phase 3 — Resolve dispatch and borrow structures
 

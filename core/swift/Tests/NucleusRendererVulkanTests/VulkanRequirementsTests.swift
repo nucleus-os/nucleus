@@ -1,3 +1,4 @@
+internal import NucleusDmaBufLayout
 import Testing
 import Vulkan
 import VulkanC
@@ -18,7 +19,7 @@ struct VulkanRequirementsTests {
     #if os(Linux)
     @Test("Linux presentation shares DMA-BUFs both ways and uses no window-system surface")
     func linuxRequirements() {
-        let contract = VkRequirements.contract(for: .platformDefault)
+        let contract = VkRequirements.contract(for: .dmaBuf)
         let device = contract.deviceExtensions
 
         #expect(contract.minimumApiVersion == VkVersion(major: 1, minor: 4))
@@ -72,9 +73,53 @@ struct VulkanRequirementsTests {
             })
     }
 
-    @Test("The queried and enabled feature chains have identical structure")
-    func featureContractChain() {
-        let contract = VkRequirements.contract(for: .platformDefault)
+    @Test(
+        "Each integration selects only its requested features",
+        arguments: VkRequirements.PresentationMode.allCases)
+    func featureSelection(mode: VkRequirements.PresentationMode) {
+        let contract = VkRequirements.contract(for: mode)
+        let android = mode == .androidSwapchain
+        #expect(contract.instanceExtensions.contains("VK_KHR_android_surface") == android)
+        #expect(contract.deviceExtensions.contains("VK_KHR_swapchain") == android)
+        #expect(
+            contract.deviceExtensions.contains("VK_EXT_external_memory_dma_buf")
+                == (mode == .dmaBuf))
+        var queries: [DmaBufImageUse] = []
+        _ = mode.discoverFormats {
+            queries.append($0)
+            return []
+        }
+        #expect(queries == (mode == .dmaBuf ? [.sampled, .renderTarget, .copyDestination] : []))
+
+        for bits in 0..<16 {
+            let missing = unsafe missingFeatures(contract: contract) { head in
+                let v13 = unsafe head.pointee.pNext!.assumingMemoryBound(
+                    to: VkPhysicalDeviceVulkan13Features.self)
+                let v12 = unsafe v13.pointee.pNext!.assumingMemoryBound(
+                    to: VkPhysicalDeviceVulkan12Features.self)
+                let v11 = unsafe v12.pointee.pNext!.assumingMemoryBound(
+                    to: VkPhysicalDeviceVulkan11Features.self)
+                unsafe v13.pointee.synchronization2 = bits & 1 == 0 ? 0 : 1
+                unsafe v12.pointee.timelineSemaphore = bits & 2 == 0 ? 0 : 1
+                unsafe v11.pointee.samplerYcbcrConversion = bits & 4 == 0 ? 0 : 1
+                if let next = unsafe v11.pointee.pNext {
+                    let maintenance = unsafe next.assumingMemoryBound(
+                        to: VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR.self)
+                    unsafe maintenance.pointee.swapchainMaintenance1 = bits & 8 == 0 ? 0 : 1
+                }
+            }
+            #expect(!missing.contains(.synchronization2))
+            #expect(missing.contains(.timelineSemaphore) == (bits & 2 == 0))
+            #expect(missing.contains(.samplerYcbcrConversion) == (bits & 4 == 0))
+            #expect(missing.contains(.swapchainMaintenance1) == (android && bits & 8 == 0))
+        }
+    }
+
+    @Test(
+        "The queried and enabled feature chains have identical structure",
+        arguments: VkRequirements.PresentationMode.allCases)
+    func featureContractChain(mode: VkRequirements.PresentationMode) {
+        let contract = VkRequirements.contract(for: mode)
         let enabled: (Bool, Bool, Bool, Bool)? =
             unsafe withRequiredFeatureEnableChain(contract: contract) { head in
                 guard let v13Raw = unsafe head.pointee.pNext else { return nil }

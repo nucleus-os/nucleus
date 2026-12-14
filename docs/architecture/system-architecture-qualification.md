@@ -243,8 +243,8 @@ The [independence tests](../../collider/internal/catalog/independence_test.go)
 require changes to the walk to reach both planners and the browser
 comparison while preserving the render model and the paint control.
 A text metrics change reaches the frame comparison. Text service and
-DMA-BUF edits leave it reusable. The layout still reaches Android through
-Vulkan until system Phase 6.
+DMA-BUF edits leave it reusable. The Linux layout and import files stay out
+of the Android source package and its build key.
 
 The public `Nucleus` facade continues to supply font descriptors, layout,
 text runs and line geometry on Linux and macOS. The
@@ -559,9 +559,9 @@ preserve all client inputs.
   one miss and one waiter, rebuilt both host and AAR, changed both
   outputs and reused Skia. The runs took 250.9, 83.4 and 85.0 s
   respectively. The shared capability is the positive control.
-  The Linux diagnostic reaching Android is excess work. Remove that
-  source from the Android package in Phase 6 while preserving shared
-  Vulkan coverage. These are real cross-build and packaging checks.
+  Phase 6 removed the Linux diagnostic from Android. The catalog
+  independence test now checks both the host and package against
+  Linux-only edits while preserving shared Vulkan coverage. These are real cross-build and packaging checks.
   Device lifecycle and presentation remain unmeasured.
 
 ### Historical attribution

@@ -8,5 +8,6 @@ var bindingsModules = []Module{
 	{Name: "VulkanC", Kind: SystemLibrary, Path: "swift-vulkan/Sources/VulkanC"},
 	{Name: "Vulkan", Kind: Library, Path: "swift-vulkan/Sources/Vulkan", Imports: Imports("VulkanC")},
 	{Name: "TracyTests", Kind: TestSuite, Path: "swift-tracy/Tests/TracyTests", Imports: Imports("Tracy"), Platforms: []Platform{Linux}},
-	{Name: "VulkanTests", Kind: TestSuite, Path: "swift-vulkan/Tests/VulkanTests", Imports: Imports("Vulkan"), Platforms: []Platform{Linux}},
+	{Name: "VulkanProbeC", Kind: CLibrary, Path: "swift-vulkan/Tests/VulkanProbeC", Imports: Imports("VulkanC"), Platforms: []Platform{Linux}},
+	{Name: "VulkanTests", Kind: TestSuite, Path: "swift-vulkan/Tests/VulkanTests", Imports: Imports("Vulkan", "VulkanC", "VulkanProbeC"), Platforms: []Platform{Linux}},
 }

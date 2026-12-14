@@ -165,52 +165,50 @@ package import VulkanC
         ? [VK.Ext.extPresentTiming, VK.Ext.khrPresentId2, VK.Ext.khrCalibratedTimestamps] : []
 }
 
-@unsafe private func supportsFeatures(
-    physicalDevice: VkPhysicalDevice,
-    dispatch: VK.InstanceDispatch,
-    contract: VkRequirements.Contract
-) -> Bool {
-    guard let getFeatures = unsafe dispatch.vkGetPhysicalDeviceFeatures2 else { return false }
-    var supported = false
+/// The driver fills only the borrowed query chain during the call.
+@unsafe func missingFeatures(
+    contract: VkRequirements.Contract,
+    query: (UnsafeMutablePointer<VkPhysicalDeviceFeatures2>) -> Void
+) -> [VkRequirements.Feature] {
+    var supported: Set<VkRequirements.Feature> = []
     unsafe withRequiredFeatureQueryChain(contract: contract) { pointer in
-        unsafe getFeatures(physicalDevice, pointer)
+        unsafe query(pointer)
         var feature = unsafe pointer.pointee.pNext
-        var timeline = !contract.requiresTimelineSemaphore
-        var synchronization2 = !contract.requiresSynchronization2
-        var ycbcr = !contract.requiresSamplerYcbcrConversion
-        var maintenance = !contract.requiresSwapchainMaintenance1
         while let raw = unsafe feature {
             let header = unsafe raw.assumingMemoryBound(to: VkBaseOutStructure.self)
             switch unsafe header.pointee.sType {
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES:
-                synchronization2 =
-                    unsafe raw.assumingMemoryBound(
-                        to: VkPhysicalDeviceVulkan13Features.self
-                    ).pointee.synchronization2 != 0
+                if unsafe raw.assumingMemoryBound(
+                    to: VkPhysicalDeviceVulkan13Features.self
+                ).pointee.synchronization2 != 0 {
+                    supported.insert(.synchronization2)
+                }
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES:
-                timeline =
-                    unsafe raw.assumingMemoryBound(
-                        to: VkPhysicalDeviceVulkan12Features.self
-                    ).pointee.timelineSemaphore != 0
+                if unsafe raw.assumingMemoryBound(
+                    to: VkPhysicalDeviceVulkan12Features.self
+                ).pointee.timelineSemaphore != 0 {
+                    supported.insert(.timelineSemaphore)
+                }
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES:
-                ycbcr =
-                    unsafe raw.assumingMemoryBound(
-                        to: VkPhysicalDeviceVulkan11Features.self
-                    ).pointee.samplerYcbcrConversion != 0
+                if unsafe raw.assumingMemoryBound(
+                    to: VkPhysicalDeviceVulkan11Features.self
+                ).pointee.samplerYcbcrConversion != 0 {
+                    supported.insert(.samplerYcbcrConversion)
+                }
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR:
-                maintenance =
-                    unsafe raw.assumingMemoryBound(
-                        to: VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR.self
-                    ).pointee.swapchainMaintenance1 != 0
+                if unsafe raw.assumingMemoryBound(
+                    to: VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR.self
+                ).pointee.swapchainMaintenance1 != 0 {
+                    supported.insert(.swapchainMaintenance1)
+                }
             default: break
             }
             unsafe feature = unsafe UnsafeMutableRawPointer(header.pointee.pNext)
         }
-        supported =
-            timeline && synchronization2
-            && ycbcr && maintenance
     }
-    return supported
+    return VkRequirements.Feature.allCases.filter {
+        contract.requested.contains($0) && !supported.contains($0)
+    }
 }
 
 // MARK: - Instance
@@ -328,13 +326,15 @@ extension VulkanDeviceLifetime {
     /// Borrows a physical-device handle from the instance supplied to
     /// `selectPhysicalDevice`; that instance must outlive every use.
     @safe package struct PhysicalSelection {
-        package var physicalDevice: VkPhysicalDevice
-        package var graphicsQueueFamily: UInt32
-        package var identity: VulkanDeviceIdentity
+        package let instance: VulkanInstanceLifetime
+        package let contract: VkRequirements.Contract
+        package let physicalDevice: VkPhysicalDevice
+        package let graphicsQueueFamily: UInt32
+        package let identity: VulkanDeviceIdentity
         /// The extensions present timing needs, when the device presents at
         /// an absolute time; empty otherwise. Device creation enables them
         /// with their features.
-        package var presentTimingExtensions: [String] = []
+        package let presentTimingExtensions: [String]
     }
 
     /// Pick the first physical device satisfying the complete Nucleus contract.
@@ -346,6 +346,11 @@ extension VulkanDeviceLifetime {
         requiredPresentationSurface: VkSurfaceKHR? = nil,
         queueFamilyPresentationSupport: ((VkInstance, VkPhysicalDevice, UInt32) -> Bool)? = nil
     ) -> PhysicalSelection? {
+        guard
+            (unsafe requiredPresentationSurface != nil)
+                == (contract.presentation == .androidSwapchain)
+        else { return nil }
+        let owner = instance
         let dispatch = instance.dispatch
         let instance = unsafe instance.handle
         guard let enumerate = unsafe dispatch.vkEnumeratePhysicalDevices,
@@ -392,11 +397,12 @@ extension VulkanDeviceLifetime {
                 log.info("\(name) lacks \(absent.joined(separator: ", "))")
                 continue
             }
-            guard
-                unsafe supportsFeatures(
-                    physicalDevice: device, dispatch: dispatch, contract: contract)
-            else {
-                log.info("\(name) lacks a required feature")
+            guard let getFeatures = unsafe dispatch.vkGetPhysicalDeviceFeatures2 else { return nil }
+            let missing = unsafe missingFeatures(contract: contract) { pointer in
+                unsafe getFeatures(device, pointer)
+            }
+            guard missing.isEmpty else {
+                log.info("\(name) lacks \(missing.map(\.rawValue).joined(separator: ", "))")
                 continue
             }
             var count: UInt32 = 0
@@ -406,7 +412,9 @@ extension VulkanDeviceLifetime {
                 repeating: VkQueueFamilyProperties(), count: Int(count))
             unsafe queueProps(device, &count, &families)
             for (index, family) in families.enumerated() {
-                guard family.queueFlags & VK.QueueFlags.graphicsBit.rawValue != 0 else { continue }
+                guard family.queueCount > 0,
+                    family.queueFlags & VK.QueueFlags.graphicsBit.rawValue != 0
+                else { continue }
                 let familyIndex = UInt32(index)
                 if let requiredPresentationSurface = unsafe requiredPresentationSurface {
                     guard
@@ -442,6 +450,7 @@ extension VulkanDeviceLifetime {
                             unsafe enumerateExtensions(device, nil, count, out)
                         }) : []
                 return unsafe PhysicalSelection(
+                    instance: owner, contract: contract.enabling(presentTiming),
                     physicalDevice: device, graphicsQueueFamily: familyIndex,
                     identity: identity, presentTimingExtensions: presentTiming)
             }
@@ -449,17 +458,14 @@ extension VulkanDeviceLifetime {
         return nil
     }
 
-    /// Create a logical device on `selection` with the required extensions and
-    /// modern feature chain. Returns nil on failure (e.g. a required extension or
-    /// feature is unsupported) — fail-closed, no fallback.
     /// Create the device `selection` names with the contract's extensions and
     /// features, and present timing's when it offers them. Returns nil on any
     /// failure.
     @unsafe package static func create(
-        selection: PhysicalSelection,
-        instance: VulkanInstanceLifetime,
-        contract: VkRequirements.Contract
+        selection: PhysicalSelection
     ) -> VulkanDeviceLifetime? {
+        let instance = selection.instance
+        let contract = selection.contract
         guard let createFn = unsafe instance.dispatch.vkCreateDevice,
             let deviceLoader = unsafe instance.dispatch.vkGetDeviceProcAddr
         else { return nil }
@@ -485,7 +491,7 @@ extension VulkanDeviceLifetime {
                 unsafe withRequiredFeatureEnableChain(
                     contract: contract
                 ) { featuresPtr in
-                    let extensions = contract.deviceExtensions + selection.presentTimingExtensions
+                    let extensions = contract.deviceExtensions
                     unsafe withCStringArray(extensions) { extPtr, extCount in
                         var ci = unsafe VkDeviceCreateInfo()
                         unsafe ci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO

@@ -71,7 +71,10 @@ func render(graph framework.Graph, module framework.Module, platform framework.P
 		edges = append(edges, ".target(name: "+strconv.Quote(binary)+")")
 	}
 	args := []string{"name: " + quoted, "dependencies: [" + strings.Join(edges, ", ") + "]"}
-	excludes := values(module.Exclude, platform)
+	var excludes []string
+	if platform != framework.Android {
+		excludes = values(module.Exclude, platform)
+	}
 	if module.Name == "TracyBridge" {
 		excludes = append(excludes, "tracy-public")
 	}

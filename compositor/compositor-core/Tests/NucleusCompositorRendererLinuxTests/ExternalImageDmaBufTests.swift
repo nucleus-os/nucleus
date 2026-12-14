@@ -60,7 +60,8 @@ private final class ReleaseLog {
             try requireTrue(statSucceeded, "fstat failed for DRM render node")
             let identity = try ScanoutBufferTests.renderNodeIdentity(drm.fileDescriptor)
             let bootstrap = try requireValue(
-                VulkanBootstrap.create(applicationName: applicationName, pipelineCache: nil),
+                VulkanBootstrap.create(
+                    applicationName: applicationName, pipelineCache: nil, presentation: .dmaBuf),
                 "Vulkan bootstrap failed")
             let resourceHost = SwiftResourceHost()
             self.drm = drm

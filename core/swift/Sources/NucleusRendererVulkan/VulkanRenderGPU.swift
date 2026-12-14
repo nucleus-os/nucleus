@@ -1,4 +1,3 @@
-package import NucleusDmaBufLayout
 internal import NucleusRendering
 // The Vulkan render GPU: the device and its graphics queue, the Graphite context
 // over them, and every Vulkan resource the render core's client
@@ -13,11 +12,23 @@ import NucleusSkiaGraphiteBridge
 package import Vulkan
 import VulkanC
 
-#if canImport(Glibc)
+#if os(Linux)
+package import NucleusDmaBufLayout
 import Glibc
-#elseif canImport(Android)
-import Android
-#endif
+
+extension VulkanRenderGPU: ClientUploadQueue, ScanoutImageExchange {
+    package typealias ClientImage = VulkanClientImage
+}
+
+extension VkRequirements.PresentationMode {
+    func discoverFormats(_ query: (DmaBufImageUse) -> [DmaBufFormatModifier]) -> (
+        sampled: [DmaBufFormatModifier], renderTarget: [DmaBufFormatModifier],
+        copyDestination: [DmaBufFormatModifier]
+    ) {
+        guard self == .dmaBuf else { return ([], [], []) }
+        return (query(.sampled), query(.renderTarget), query(.copyDestination))
+    }
+}
 
 /// A client DMA-BUF committed to a surface. The fds are borrowed from the
 /// caller, which keeps them open across the import; the acquire semaphore was
@@ -29,6 +40,8 @@ import Android
     var owner: AnyObject?
 }
 
+#endif
+
 /// The Vulkan device every Linux and Android renderer records on.
 ///
 /// Main-actor isolation serializes every raw handle and C++ RAII value. Every
@@ -37,10 +50,9 @@ import Android
 @MainActor
 @safe
 package final class VulkanRenderGPU:
-    RenderDevice, GraphiteDrawing, GraphiteImageExchange, ClientUploadQueue, ScanoutImageExchange
+    RenderDevice, GraphiteDrawing
 {
     package typealias FrameTarget = VulkanFrameTarget
-    package typealias ClientImage = VulkanClientImage
 
     /// The device, its graphics queue, and the instance it was created on. A
     /// presentation backend that shares this device (the WSI swapchain
@@ -55,6 +67,7 @@ package final class VulkanRenderGPU:
     package let presentsAtAbsoluteTime: Bool
     private let vulkanContract: VkRequirements.Contract
     package private(set) var graphiteContext: nucleus.skia.GraphiteContext
+    #if os(Linux)
     /// The DMA-BUF formats and modifiers the device imports as sampled client
     /// content.
     package let sampledDmaBufFormats: [DmaBufFormatModifier]
@@ -91,7 +104,6 @@ package final class VulkanRenderGPU:
     private var retiredSurfaceImages: [RetiredSurfaceImage] = []
     private var retiredClientAcquireSemaphores:
         [(serial: UInt64, semaphore: ClientAcquireSemaphore)] = []
-    #if os(Linux)
     /// The transfers of staged client images into their textures, made with
     /// the first upload.
     private var clientTransfers: ClientTransfers?
@@ -112,15 +124,16 @@ package final class VulkanRenderGPU:
         self.presentsAtAbsoluteTime = presentsAtAbsoluteTime
         self.vulkanContract = vulkanContract
         unsafe self.graphiteContext = unsafe context
-        self.sampledDmaBufFormats = unsafe queryDmaBufFormats(
-            physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
-            use: .sampled)
-        self.renderTargetDmaBufFormats = unsafe queryDmaBufFormats(
-            physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
-            use: .renderTarget)
-        self.copyDestinationDmaBufFormats = unsafe queryDmaBufFormats(
-            physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
-            use: .copyDestination)
+        #if os(Linux)
+        let formats = vulkanContract.presentation.discoverFormats { use in
+            unsafe queryDmaBufFormats(
+                physicalDevice: device.physicalDevice, instanceDispatch: device.instance.dispatch,
+                use: use)
+        }
+        sampledDmaBufFormats = formats.sampled
+        renderTargetDmaBufFormats = formats.renderTarget
+        copyDestinationDmaBufFormats = formats.copyDestination
+        #endif
     }
 
     /// Select the physical device `bootstrap`'s contract and `qualification`
@@ -160,12 +173,12 @@ package final class VulkanRenderGPU:
         else { return nil }
         guard
             let device = unsafe VulkanDeviceLifetime.create(
-                selection: selection, instance: instance, contract: contract)
+                selection: selection)
         else { return nil }
         let pipelineCachePath = bootstrap.pipelineCache?.path(for: selection.identity)
         let pipelineCacheSource = bootstrap.pipelineCache?.source(for: selection.identity)
         let context = unsafe device.makeGraphiteContext(
-            contract: contract, pipelineCachePath: pipelineCachePath,
+            contract: selection.contract, pipelineCachePath: pipelineCachePath,
             pipelineCacheSource: pipelineCacheSource)
         guard unsafe context.isValid() else { return nil }
         NucleusLogger(subsystem: "vulkan-device").info(
@@ -178,7 +191,7 @@ package final class VulkanRenderGPU:
             device: device, deviceIdentity: selection.identity,
             presentsAtAbsoluteTime: !selection.presentTimingExtensions.isEmpty,
             pipelineCache: bootstrap.pipelineCache,
-            context: context, vulkanContract: contract)
+            context: context, vulkanContract: selection.contract)
     }
 
     package func recreateGraphiteContext() -> Bool {
@@ -235,7 +248,11 @@ package final class VulkanRenderGPU:
         waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
         submissionSerial: UInt64
     ) -> nucleus.skia.SubmissionResult {
+        #if os(Linux)
         var waits = clientAcquireWaits(clientSurfaceIDs)
+        #else
+        var waits: [UInt] = []
+        #endif
         let result: nucleus.skia.SubmissionResult
         switch target.kind {
         case .swapchainColor:
@@ -277,9 +294,11 @@ package final class VulkanRenderGPU:
             result = unsafe graphiteContext.submitWithSemaphores(
                 recording, waits.span, 0, submissionSerial, false)
         }
+        #if os(Linux)
         if result.isOk() {
             retireClientAcquires(clientSurfaceIDs, at: submissionSerial)
         }
+        #endif
         return result
     }
 
@@ -288,15 +307,22 @@ package final class VulkanRenderGPU:
         waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
         submissionSerial: UInt64
     ) -> nucleus.skia.SubmissionResult {
+        #if os(Linux)
         let waits = clientAcquireWaits(clientSurfaceIDs)
+        #else
+        let waits: [UInt] = []
+        #endif
         let result = unsafe graphiteContext.submitWithSemaphores(
             recording, waits.span, 0, submissionSerial, false)
+        #if os(Linux)
         if result.isOk() {
             retireClientAcquires(clientSurfaceIDs, at: submissionSerial)
         }
+        #endif
         return result
     }
 
+    #if os(Linux)
     /// The opaque bit patterns of the pending acquire semaphores of
     /// `clientSurfaceIDs`, borrowed for one submission.
     private func clientAcquireWaits(_ clientSurfaceIDs: [UInt64]) -> [UInt] {
@@ -378,10 +404,8 @@ package final class VulkanRenderGPU:
 
         retireClientImage(forClientSurface: clientSurfaceID, at: previousRetirementSerial)
         importedSurfaceImages[clientSurfaceID] = unsafe ImportedImage(imported, client: commit)
-        #if os(Linux)
         // The surface displays its import now, not a texture uploads filled.
         clientTransfers?.release(clientSurface: clientSurfaceID, at: previousRetirementSerial)
-        #endif
         return unsafe wrapped
     }
 
@@ -507,11 +531,7 @@ package final class VulkanRenderGPU:
     }
 
     package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
-        #if os(Linux)
         ClientStagingBuffer.allocate(device: device, byteCount: byteCount)
-        #else
-        nil
-        #endif
     }
 
     package func stageClientUpload(
@@ -520,22 +540,14 @@ package final class VulkanRenderGPU:
         recorder: nucleus.skia.Recorder,
         retiringPreviousAt previousRetirementSerial: UInt64
     ) -> nucleus.skia.Image? {
-        #if os(Linux)
         if clientTransfers == nil { clientTransfers = ClientTransfers(device: device) }
         return unsafe clientTransfers?.stage(
             upload, forClientSurface: clientSurfaceID, recorder: recorder,
             retiringPreviousAt: previousRetirementSerial)
-        #else
-        return nil
-        #endif
     }
 
     package func submitClientUploads() -> Bool {
-        #if os(Linux)
         clientTransfers?.submit() ?? true
-        #else
-        true
-        #endif
     }
 
     package func retireClientImage(
@@ -553,9 +565,7 @@ package final class VulkanRenderGPU:
 
     package func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64) {
         retireClientImage(forClientSurface: clientSurfaceID, at: submissionSerial)
-        #if os(Linux)
         clientTransfers?.release(clientSurface: clientSurfaceID, at: submissionSerial)
-        #endif
     }
 
     /// A direct frame may still admit copies. Only its replacement or
@@ -584,16 +594,12 @@ package final class VulkanRenderGPU:
                 submissionSerial: $0.serial
             ).isComplete(completedSubmissionSerial: completedSerial)
         }
-        #if os(Linux)
         clientTransfers?.release(completedThrough: completedSerial)
-        #endif
         return releasedIDs
     }
 
     package func releaseAllClientResources() -> [UInt64] {
-        #if os(Linux)
         clientTransfers?.releaseAll()
-        #endif
         retiredClientAcquireSemaphores.removeAll()
         importedSurfaceImages.removeAll()
         var releasedIDs: [UInt64] = []
@@ -603,6 +609,12 @@ package final class VulkanRenderGPU:
         retiredSurfaceImages.removeAll()
         return releasedIDs
     }
+
+    #else
+    // A swapchain owns its images. There are no imported clients to retire.
+    package func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64] { [] }
+    package func releaseAllClientResources() -> [UInt64] { [] }
+    #endif
 
     package func waitForIdle() {
         _ = unsafe device.dispatch.vkQueueWaitIdle?(device.graphicsQueue)

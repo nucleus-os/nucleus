@@ -39,7 +39,9 @@ private struct IgnoredWakeSink: AsyncRenderWakeSink {
         func warmedCore() throws -> (RenderCore<VulkanRenderGPU>, Duration) {
             let started = ContinuousClock.now
             let bootstrap = try requireValue(
-                VulkanBootstrap.create(applicationName: "PipelineCacheTests", pipelineCache: cache),
+                VulkanBootstrap.create(
+                    applicationName: "PipelineCacheTests", pipelineCache: cache,
+                    presentation: .dmaBuf),
                 "Vulkan bootstrap failed")
             let resourceHost = SwiftResourceHost()
             let core = try requireValue(

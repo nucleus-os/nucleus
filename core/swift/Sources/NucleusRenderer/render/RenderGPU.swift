@@ -108,7 +108,7 @@ package protocol GraphiteImageExchange: AnyObject {
 
 /// Only integrations accepting CPU-written client buffers need transfers.
 @MainActor
-package protocol ClientUploadQueue: AnyObject {
+package protocol ClientUploadQueue: GraphiteImageExchange {
     /// Storage of `byteCount` bytes that a writer outside the renderer fills
     /// with a client image, or nil when the backend stages none.
     func makeClientStaging(byteCount: Int) -> (any ClientStaging)?

@@ -128,7 +128,7 @@ import VulkanC
             VulkanBootstrap.create(
                 applicationName: "GPUReleaseOrderTests", pipelineCache: nil,
                 // The compositor's contract imports and exports sync_files.
-                presentation: syncFiles ? .platformDefault : .headless,
+                presentation: syncFiles ? .dmaBuf : .headless,
                 enableValidation: true),
             "could not create a Vulkan instance with the validation layer")
         let resourceHost = SwiftResourceHost()

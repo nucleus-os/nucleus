@@ -18,6 +18,8 @@ const recipe = identity.Module + "/internal/vulkan"
 
 const (
 	generator = "swift-vulkan/Tools/VulkanGen"
+	headers   = "swift-vulkan/Sources/VulkanC/vulkan"
+	version   = "swift-vulkan/third-party/VULKAN_HEADERS_VERSION"
 	registry  = "swift-vulkan/third-party/vk.xml"
 	format    = ".swift-format"
 	// Bindings is the checked-in path of the generated bindings.
@@ -35,7 +37,7 @@ func Generate(name string) task.Task {
 		Outputs: []string{"tree"},
 		Tools:   []string{"swift"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{generator, registry, format})
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{generator, registry, headers, version, format})
 			return identity.Inputs{Sources: sources}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, directory string) (map[string]string, error) {
@@ -59,8 +61,12 @@ func Generate(name string) task.Task {
 					Command: command("/usr/bin/xcrun", append([]string{"swiftc", "-O", "-module-name", "VulkanGen", "-o", executable}, sources...)...),
 				},
 				{
-					Name: name + ".bindings", After: []string{name + ".compile"},
-					Command: command(executable, filepath.Join(env.Workspace, registry), bindings, "1"),
+					Name: name + ".fixtures", After: []string{name + ".compile"},
+					Command: command(executable, "--check", directory),
+				},
+				{
+					Name: name + ".bindings", After: []string{name + ".fixtures"},
+					Command: command(executable, registry, bindings, version, filepath.Join(headers, "vulkan_core.h")),
 				},
 				{
 					Name: name + ".format", After: []string{name + ".bindings"},

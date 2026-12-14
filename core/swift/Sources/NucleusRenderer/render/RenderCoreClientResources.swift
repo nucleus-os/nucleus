@@ -26,7 +26,7 @@ extension RenderCore {
     package func registerClientSurfaceImage(
         clientSurfaceID: UInt64, image: GPU.ClientImage, width: UInt32, height: UInt32,
         contentGeneration: UInt64
-    ) -> Bool {
+    ) -> Bool where GPU: GraphiteImageExchange {
         let commitInstant = telemetryClock.now
         func fail(_ stage: String) -> Bool {
             NucleusLogger(subsystem: "surface-texture").error(
@@ -151,7 +151,7 @@ extension RenderCore {
             upload.receipt.resolve(.accepted)
             // A surface switching from a GPU import stops displaying it with
             // this submission.
-            gpu.retireClientImage(forClientSurface: id, at: retirement.submissionSerial)
+            transfers.retireClientImage(forClientSurface: id, at: retirement.submissionSerial)
             let shown = unsafe shownImage(entry.image, clientSurfaceID: id)
             unsafe driver.registry.register(
                 key: .clientSurface(id), image: shown.image,
@@ -175,7 +175,7 @@ extension RenderCore {
 
     /// Drop a client surface's imported texture (surface destroyed / content
     /// detached). Evicts the registry entry and retires the GPU import.
-    package func releaseSurfaceTexture(clientSurfaceID: UInt64) {
+    package func releaseSurfaceTexture(clientSurfaceID: UInt64) where GPU: GraphiteImageExchange {
         clientCommitInstants[clientSurfaceID] = nil
         clientColorSpaces[clientSurfaceID] = nil
         _ = frameDriver?.registry.release(.clientSurface(clientSurfaceID))

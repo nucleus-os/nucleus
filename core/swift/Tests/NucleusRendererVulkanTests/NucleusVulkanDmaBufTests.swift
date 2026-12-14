@@ -147,8 +147,7 @@ private enum FakeDmaBufImporter {
             Issue.record("missing Vulkan operations unexpectedly imported an image")
             _ = unsafe consume unexpected
         }
-        #expect(fcntl(descriptor.readFD, F_GETFD) == -1)
-        #expect(errno == EBADF)
+        #expect(readerClosed(descriptor.writeFD))
     }
 
     @Test func unsupportedFourccClosesDescriptorsBeforeAnyVulkanCall() {
@@ -165,8 +164,7 @@ private enum FakeDmaBufImporter {
             _ = unsafe consume unexpected
         }
         #expect(FakeDmaBufImporter.events.isEmpty)
-        #expect(fcntl(descriptor.readFD, F_GETFD) == -1)
-        #expect(errno == EBADF)
+        #expect(readerClosed(descriptor.writeFD))
     }
 
     @Test func eachVulkanFailureRollsBackAcquiredResources() throws {
@@ -209,8 +207,7 @@ private enum FakeDmaBufImporter {
                 _ = unsafe consume unexpected
             }
             #expect(FakeDmaBufImporter.events == expectedEvents)
-            #expect(fcntl(descriptor.readFD, F_GETFD) == -1)
-            #expect(errno == EBADF)
+            #expect(readerClosed(descriptor.writeFD))
         }
     }
 
@@ -231,8 +228,7 @@ private enum FakeDmaBufImporter {
             let importedExpectedHandle =
                 unsafe image.handle == FakeDmaBufImporter.image
             #expect(importedExpectedHandle)
-            #expect(fcntl(descriptor.readFD, F_GETFD) == -1)
-            #expect(errno == EBADF)
+            #expect(readerClosed(descriptor.writeFD))
         }
         #expect(
             FakeDmaBufImporter.events == [
@@ -276,8 +272,8 @@ private enum FakeDmaBufImporter {
             _ = unsafe consume unexpected
         }
         #expect(FakeDmaBufImporter.events.isEmpty)
-        #expect(fcntl(pipes[0][0], F_GETFD) == -1)
-        #expect(fcntl(pipes[1][0], F_GETFD) == -1)
+        #expect(readerClosed(pipes[0][1]))
+        #expect(readerClosed(pipes[1][1]))
     }
 
     /// A device lifetime over fake handles whose dispatch resolves no entry
@@ -294,9 +290,15 @@ private enum FakeDmaBufImporter {
             graphicsQueue: OpaquePointer(bitPattern: 0x4444)!, graphicsQueueFamily: 0)
     }
 
+    // Another suite can reuse the descriptor number immediately after close.
+    // The retained writer identifies this pipe even after that reuse.
+    private func readerClosed(_ writer: Int32) -> Bool {
+        var status = pollfd(fd: writer, events: 0, revents: 0)
+        return unsafe poll(&status, 1, 0) == 1 && status.revents & Int16(POLLERR) != 0
+    }
+
     private func descriptorWithPipe(format: UInt32 = DrmFourcc.xrgb8888) -> (
         value: DmaBufImageDescriptor,
-        readFD: Int32,
         writeFD: Int32
     ) {
         var descriptors = [Int32](repeating: -1, count: 2)
@@ -311,7 +313,6 @@ private enum FakeDmaBufImporter {
                 planes: [
                     DmaBufPlane(offset: 0, rowPitch: 64)
                 ]),
-            descriptors[0],
             descriptors[1]
         )
     }

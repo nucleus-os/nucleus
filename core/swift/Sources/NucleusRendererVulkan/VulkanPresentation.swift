@@ -97,7 +97,7 @@ package final class VulkanBootstrap {
     package static func create(
         applicationName: String,
         pipelineCache: VulkanPipelineCache?,
-        presentation: VkRequirements.PresentationMode = .platformDefault,
+        presentation: VkRequirements.PresentationMode,
         enableValidation: Bool = false
     ) -> VulkanBootstrap? {
         let contract = VkRequirements.contract(for: presentation)
@@ -115,7 +115,7 @@ package final class VulkanBootstrap {
     package func createSurface(
         over nativeOwner: AnyObject, _ factory: VulkanSurfaceFactory
     ) -> VulkanSurface? {
-        guard !finalized,
+        guard !finalized, contract.presentation == .androidSwapchain,
             let token = unsafe factory(VulkanInstanceHandle(instance.handle))
         else { return nil }
         return unsafe VulkanSurface(

@@ -35,9 +35,13 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 		return SourcePackage{}, err
 	}
 	targets := make(map[string]string)
+	excluded := make(map[string][]string)
 	for _, module := range modules {
 		if !filepath.IsLocal(module.Path) || module.Path == "." {
 			return SourcePackage{}, fmt.Errorf("invalid SDK target path: %s at %q", module.Name, module.Path)
+		}
+		if platform == framework.Android {
+			excluded[module.Name] = values(module.Exclude, platform)
 		}
 		targets[module.Name] = filepath.ToSlash(filepath.Clean(module.Path))
 	}
@@ -60,10 +64,18 @@ func ResolveSourcePackage(ctx context.Context, workspace string, graph framework
 		}
 		for _, name := range slices.Sorted(maps.Keys(targets)) {
 			if relative, ok := strings.CutPrefix(source.Path, targets[name]+"/"); ok {
+				if slices.ContainsFunc(excluded[name], func(path string) bool {
+					return relative == path || strings.HasPrefix(relative, path+"/")
+				}) {
+					continue
+				}
 				staged[source.Path] = append(staged[source.Path], "Sources/"+name+"/"+relative)
 			}
 		}
 	}
+	// The destination package reads only staged inputs. Omitted sources
+	// must not invalidate the host when another platform changes.
+	sources = slices.DeleteFunc(sources, func(source identity.Source) bool { return len(staged[source.Path]) == 0 })
 	if _, ok := targets["TracyBridge"]; ok {
 		tracy, err := identity.GitSources(ctx, filepath.Join(workspace, tracyCheckout), []string{"public"})
 		if err != nil {

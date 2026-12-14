@@ -3,16 +3,12 @@ package import NucleusDmaBufLayout
 // GBM scanout BO. The pNext chain assembly (external-memory + explicit DRM
 // modifier plane layouts) and live import bind imported memory to the image.
 
-#if os(Linux) || os(Android)
+#if os(Linux)
 import NucleusDiagnostics
 package import Vulkan
 package import VulkanC
 
-#if canImport(Glibc)
 import Glibc
-#elseif canImport(Android)
-import Android
-#endif
 
 private func logDmaBufImportFailure(_ descriptor: DmaBufImageDescriptor, _ stage: String) {
     NucleusLogger(subsystem: "dmabuf-import").error(

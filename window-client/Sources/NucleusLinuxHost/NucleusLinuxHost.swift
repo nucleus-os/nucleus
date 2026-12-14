@@ -22,6 +22,7 @@ import Glibc
 internal import NucleusApp
 import NucleusDiagnostics
 internal import NucleusLayers
+import NucleusLinuxAccessibility
 import NucleusLinuxReactor
 import NucleusRenderHost
 import NucleusRenderModel
@@ -42,6 +43,8 @@ final class NucleusLinuxHost: PlatformAppHost {
     private let renderWake: NucleusDesktopRenderWakeSink
     private let exitSignalFileDescriptor: Int32
     private let applicationID: String
+    private let accessibility: AtSPIService
+    private let accessibilityBridge: AtSPIBridge
     private var controllers: [SceneID: LinuxSceneController] = [:]
     private var seat: NucleusDesktopSeat?
     private let inputRouter: NucleusDesktopInputRouter
@@ -61,11 +64,18 @@ final class NucleusLinuxHost: PlatformAppHost {
         self.renderWake = renderWake
         self.exitSignalFileDescriptor = exitSignalFileDescriptor
         self.applicationID = Self.defaultApplicationID()
+        accessibility = AtSPIService(applicationName: applicationID)
+        accessibilityBridge = AtSPIBridge(service: accessibility)
         // A session without input devices is legitimate: windows still render.
         let seat = NucleusDesktopSeat(client: desktop.wayland)
         self.seat = seat
         inputRouter = NucleusDesktopInputRouter(seat: seat, client: desktop.wayland)
         pasteboard = Pasteboard(adapter: UnavailablePasteboardAdapter())
+        accessibility.onAction = { [weak self] request in
+            guard let self, accessibilityBridge.perform(request) else { return false }
+            requestRender()
+            return true
+        }
         configureSelection()
         desktop.wayland.onGlobalChanged = { [weak self] kind in
             self?.waylandGlobalChanged(kind)
@@ -131,6 +141,7 @@ final class NucleusLinuxHost: PlatformAppHost {
             throw .presentationFailed(
                 "scene \(request.id.rawValue) has no Wayland window: \(error)")
         }
+        accessibilityBridge.attach(scene)
         controllers[request.id] = controller
         inputRouter.register(window: window, forSurface: controller.surfaceIdentity)
         // NucleusUI decides which cursor from the tracking areas under the
@@ -158,6 +169,7 @@ final class NucleusLinuxHost: PlatformAppHost {
         running = false
         desktop.wayland.onGlobalChanged = nil
         for controller in Array(controllers.values) { controller.close() }
+        accessibility.close()
         pasteboard.shutdown()
         selection = nil
     }
@@ -201,6 +213,15 @@ final class NucleusLinuxHost: PlatformAppHost {
                 events: Int16(POLLIN),
                 mode: .multishot),
         ]
+        deadlines.add(relativeMicroseconds: accessibility.timeoutMicroseconds())
+        let bus = accessibility.fileDescriptor
+        let events = accessibility.pollEvents
+        if NucleusWindowClientPollInterestPolicy.shouldRegister(fileDescriptor: bus, events: events)
+        {
+            interests.append(
+                LinuxReactorInterest(
+                    token: Token.accessibility.rawValue, fileDescriptor: bus, events: events))
+        }
         for descriptor in selection?.pollDescriptors ?? [] {
             interests.append(
                 LinuxReactorInterest(
@@ -223,6 +244,7 @@ final class NucleusLinuxHost: PlatformAppHost {
 
         var displayEvents: Int16 = 0
         let eventTime = NucleusWindowClientMonotonicClock.nowNanoseconds()
+        var accessibilityEvents: Int16 = 0
         for event in batch.events {
             if event.token >> Self.tokenKindShift == Token.selectionTransfer.rawValue {
                 selection?.processPollResult(
@@ -240,6 +262,9 @@ final class NucleusLinuxHost: PlatformAppHost {
             case .exitSignal:
                 _ = nucleus_window_client_consume_exit_signal(exitSignalFileDescriptor)
                 stop(status: 0, nil)
+            case .accessibility:
+                accessibilityEvents |=
+                    event.failureCode == nil ? event.returnedEvents : Int16(POLLERR)
             case .selectionTransfer, nil:
                 break
             }
@@ -250,6 +275,12 @@ final class NucleusLinuxHost: PlatformAppHost {
             client.markCompositorDisconnected()
             stop(status: 1, "the Wayland compositor disconnected")
             return false
+        }
+        // Finish the display read before dispatching actions that can change a scene.
+        if NucleusWindowClientPollResult(revents: accessibilityEvents).isTerminal {
+            accessibility.transportDidFail(operation: "polling AT-SPI")
+        } else if accessibilityEvents != 0 || accessibility.timeoutMicroseconds() == 0 {
+            _ = accessibility.process()
         }
         let afterDispatch = NucleusWindowClientMonotonicClock.nowNanoseconds()
         selection?.expireTransfers(nowNanoseconds: afterDispatch)
@@ -280,6 +311,7 @@ final class NucleusLinuxHost: PlatformAppHost {
         for controller in due {
             controller.prepareFrame(target: controller.target ?? .immediate(now))
         }
+        accessibilityBridge.publish()
         // Retained-layer animations and external frames awaiting release
         // belong to no one scene.
         if renderer.externalImages.awaitingRelease || desktop.retainedStore.hasActiveAnimations {
@@ -318,6 +350,7 @@ final class NucleusLinuxHost: PlatformAppHost {
     // MARK: Scenes
 
     func sceneDidClose(_ controller: LinuxSceneController) {
+        accessibilityBridge.detach(controller.scene)
         inputRouter.unregister(surfaceID: controller.surfaceIdentity)
         if controllers[controller.request.id] === controller {
             controllers[controller.request.id] = nil
@@ -375,6 +408,7 @@ final class NucleusLinuxHost: PlatformAppHost {
         case renderWake = 2
         case exitSignal = 3
         case selectionTransfer = 4
+        case accessibility = 5
     }
 }
 #endif

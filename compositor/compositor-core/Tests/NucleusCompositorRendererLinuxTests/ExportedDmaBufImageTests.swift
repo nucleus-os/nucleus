@@ -16,7 +16,7 @@ import VulkanC
     @Test(arguments: [DrmFourcc.argb8888, DrmFourcc.abgr16161616f])
     func gpuDRM_anExportedImageRendersAndImportsElsewhere(_ drmFormat: UInt32) throws {
         try unsafe withRequiredVulkanGraphite(
-            presentation: .platformDefault,
+            presentation: .dmaBuf,
             applicationName: "ExportedDmaBufImageTests"
         ) { device, context, recorder in
             try unsafe Self.renderAndImport(
@@ -99,7 +99,7 @@ import VulkanC
 
     @Test func gpuDRM_aModifierOutsideTheDevicesListIsRefused() throws {
         try unsafe withRequiredVulkanGraphite(
-            presentation: .platformDefault,
+            presentation: .dmaBuf,
             applicationName: "ExportedDmaBufImageTests"
         ) { device, _, _ in
             let invalid: UInt64 = 0x00ff_ffff_ffff_fff1

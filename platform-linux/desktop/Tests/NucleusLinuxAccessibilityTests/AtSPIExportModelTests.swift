@@ -33,6 +33,36 @@ struct AtSPIExportModelTests {
         return WindowScene(inMemoryWindows: [window])
     }
 
+    @Test func oneServiceRoutesMultipleScenesAndRetiresTheLastRoot() {
+        let first = Button(title: "First")
+        let second = Button(title: "Second")
+        let a = makeScene(root: first)
+        let b = makeScene(root: second)
+        let service = AtSPIService(applicationName: "Test")
+        defer { service.close() }
+        let bridge = AtSPIBridge(scene: a, service: service)
+        _ = b.accessibilityTree.publish()
+        bridge.attach(b)
+        bridge.attach(b)
+        var presses = 0
+        second.onPress { _ in presses += 1 }
+        let roots = bridge.publish().rootIDs
+        #expect(roots.count == 2)
+        #expect(bridge.perform(.init(target: second.accessibilityID, action: .press)))
+        #expect(presses == 1)
+        bridge.detach(a)
+        #expect(service.model.object(for: first.accessibilityID) == nil)
+        #expect(service.model.object(for: second.accessibilityID) != nil)
+        let replacement = makeScene(root: Button(title: "First"))
+        bridge.attach(replacement)
+        #expect(bridge.publish().rootIDs.count == 2)
+        #expect(!bridge.perform(.init(target: first.accessibilityID, action: .press)))
+        bridge.detach(b)
+        bridge.detach(replacement)
+        #expect(service.model.object(for: second.accessibilityID) == nil)
+        #expect(!bridge.perform(.init(target: second.accessibilityID, action: .press)))
+    }
+
     @Test func stablePathsRolesStatesAndActionsSurviveUpdates() throws {
         let root = View()
         let button = Button(title: "Apply")

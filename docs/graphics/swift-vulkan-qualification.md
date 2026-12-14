@@ -26,6 +26,19 @@ Check that an Android-only command can be called on Android without
 requiring its platform types on Linux. Distinguish cross-compilation
 evidence from execution on a device.
 
+The system Phase 6 baseline generated 576,473 bytes. Filtering Vulkan SC
+and emitting the Android guard and independent alias loader names yielded
+604,121 bytes. Regeneration on macOS reproduced that output after a
+fixture-only diagnostic change. The pinned registry aliases two surface
+capability tags that differ only by an underscore. They intentionally
+share a Swift member. A collision between independent values fails.
+
+Linux VulkanTests compared the application info layout, image handle,
+structure tag and 64-bit mask with C and exercised the union array and
+callback. The Android project cross-compiled the platform dispatch and
+linked the host. The C round trip ran on Linux only. Structures, unions
+and function pointer types still use the C importer for ABI fidelity.
+
 ## Generation and build cost
 
 Use [Collider generation](../collider/collider-architecture.md#generated-sources).

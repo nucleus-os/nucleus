@@ -1,6 +1,7 @@
 // AppKit owns the event loop and window lifetimes. Product assembly
 // supplies the shared services and binds each window's presentation target.
 #if os(macOS)
+internal import NucleusMacPresentation
 import AppKit
 internal import NucleusApp
 import NucleusRendering

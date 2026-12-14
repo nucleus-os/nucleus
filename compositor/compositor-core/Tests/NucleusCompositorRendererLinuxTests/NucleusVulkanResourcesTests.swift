@@ -20,12 +20,12 @@ import VulkanC
         #expect(VkRequirements.minimumApiVersion.major == 1, "version-min-major")
         #expect(VkRequirements.minimumApiVersion.minor == 4, "version-min-minor")
 
-        // Requirements source of truth (compositor presents through DRM/KMS = platformDefault).
-        let deviceExtensions = VkRequirements.deviceExtensions()
-        #expect(!VkRequirements.instanceExtensions().isEmpty, "req-instance-nonempty")
+        // Requirements source of truth (compositor presents through DRM/KMS = DMA-BUF).
+        let deviceExtensions = VkRequirements.deviceExtensions(for: .dmaBuf)
+        #expect(!VkRequirements.instanceExtensions(for: .dmaBuf).isEmpty, "req-instance-nonempty")
         #expect(deviceExtensions.contains(VK.Ext.extExternalMemoryDmaBuf), "req-device-dmabuf")
         #expect(deviceExtensions.contains(VK.Ext.khrTimelineSemaphore), "req-device-timeline")
-        let contract = VkRequirements.contract()
+        let contract = VkRequirements.contract(for: .dmaBuf)
         #expect(contract.requiresTimelineSemaphore, "req-feature-timeline")
         #expect(contract.requiresSamplerYcbcrConversion, "req-feature-ycbcr")
         #expect(!contract.requiresSynchronization2, "req-feature-synchronization2")
@@ -46,7 +46,7 @@ import VulkanC
 
     @Test func featureChain() {
         // Feature chain: FEATURES_2 -> VULKAN_1_3 -> VULKAN_1_2 -> VULKAN_1_1.
-        let contract = VkRequirements.contract(for: .platformDefault)
+        let contract = VkRequirements.contract(for: .dmaBuf)
         #expect(!contract.requiresSynchronization2, "chain-does-not-require-synchronization2")
         unsafe withRequiredFeatureEnableChain(contract: contract) { head in
             let headSType = unsafe head.pointee.sType

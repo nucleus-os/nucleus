@@ -3,8 +3,7 @@ internal import NucleusAndroidC
 internal import NucleusPresentation
 internal import NucleusRendering
 internal import NucleusRenderModel
-internal import NucleusRenderer
-internal import NucleusRendererVulkan
+internal import NucleusAndroidPresentation
 internal import NucleusSynchronization
 
 // The Android renderer: lifecycle bookkeeping over the shared render stack. Each
@@ -50,17 +49,6 @@ private final class AndroidRenderWakeSink: AsyncRenderWakeSink, Sendable {
     }
 }
 
-enum RenderStatus: Int32 {
-    case none = 0
-    case posted = 1
-    case no_surface = 2
-    case invalid_surface = 3
-    case recreated = 4
-    case acquire_failed = 5
-    case render_failed = 6
-    case present_failed = 7
-}
-
 @safe struct SurfaceBinding {
     var window: UnsafeMutableRawPointer? = nil
     var width: Int32 = 0
@@ -76,7 +64,7 @@ struct AndroidRenderer {
     var asset_provider_available_at_attach: Bool = false
     /// Where the renderer keeps its pipeline cache between runs: the app's
     /// cache directory.
-    private var pipelineCache: VulkanPipelineCache? = nil
+    private var cacheDirectory: String? = nil
     var surface: SurfaceBinding = SurfaceBinding()
     var attach_count: UInt64 = 0
     var start_count: UInt64 = 0
@@ -114,9 +102,7 @@ struct AndroidRenderer {
         _ surface: SurfaceBinding, _ assetProviderAvailable: Bool, _ cacheDirectory: String?
     ) -> Bool {
         self.surface = surface
-        self.pipelineCache = cacheDirectory.map {
-            VulkanPipelineCache(directory: $0 + "/nucleus/pipelines")
-        }
+        self.cacheDirectory = cacheDirectory
         self.surface_available_at_attach = unsafe surface.window != nil
         self.asset_provider_available_at_attach = assetProviderAvailable
         self.attached = true
@@ -159,7 +145,7 @@ struct AndroidRenderer {
         drained_event_count &+= UInt64(drainedEvents.count)
         last_event_hash = drainedEvents.hash
         render_attempt_count &+= 1
-        let status = renderVulkanFrame()
+        let status = renderFrame()
         last_render_status = status
         if status == .posted || status == .recreated {
             render_post_count &+= 1
@@ -218,7 +204,7 @@ struct AndroidRenderer {
         return Int32(hash & 0x7fff_ffff)
     }
 
-    private mutating func renderVulkanFrame() -> RenderStatus {
+    private mutating func renderFrame() -> RenderStatus {
         guard let window = unsafe surface.window else { return .no_surface }
         if surface.width <= 0 || surface.height <= 0 { return .invalid_surface }
         let width = surface.width
@@ -237,7 +223,7 @@ struct AndroidRenderer {
         var localResourceHost = resourceHost
         var localRetainedStore = retainedStore
         let wakeSink = asyncRenderWake
-        let pipelineCache = self.pipelineCache
+        let cacheDirectory = self.cacheDirectory
         let previousGeneration = engineSurfaceGeneration
         let result: (status: RenderStatus, width: Int32, height: Int32) =
             MainActor.assumeIsolated {
@@ -259,7 +245,7 @@ struct AndroidRenderer {
                     localRetainedStore = store
                     localEngine = unsafe AndroidRenderEngine(
                         window: window,
-                        pipelineCache: pipelineCache,
+                        cacheDirectory: cacheDirectory,
                         store: store,
                         resourceHost: host,
                         asyncRenderWakeSink: wakeSink)

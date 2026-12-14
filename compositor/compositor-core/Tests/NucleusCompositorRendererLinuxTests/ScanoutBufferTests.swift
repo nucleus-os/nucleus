@@ -68,7 +68,7 @@ import VulkanC
         // Bring up the Vulkan device the Graphite context will use. The GBM
         // allocation and this device are required to be the same physical GPU.
         try unsafe withRequiredVulkanGraphite(
-            presentation: .platformDefault,
+            presentation: .dmaBuf,
             applicationName: "ScanoutBufferTests",
             queueFamilyQualification: { instance, physicalDevice, _ in
                 unsafe Self.physicalDevice(

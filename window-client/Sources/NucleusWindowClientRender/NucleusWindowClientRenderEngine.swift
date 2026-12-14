@@ -2,6 +2,8 @@
 package import NucleusPresentation
 package import NucleusRendering
 import NucleusDiagnostics
+package import NucleusUI
+import NucleusTextBackend
 package import NucleusRenderModel
 package import NucleusRenderer
 package import NucleusRendererVulkan
@@ -85,6 +87,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
 
 @MainActor
 @safe package final class NucleusWindowClientRenderEngine {
+    package let textSystem = TextSystem()
     package let core: RenderCore<VulkanRenderGPU>
     /// The surfaces `ExternalImageView`s present DMA-BUF frames into.
     package let externalImages: WindowClientExternalImages
@@ -112,6 +115,10 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         asyncRenderWakeSink: any AsyncRenderWakeSink
     ) {
         let log = NucleusLogger(subsystem: "window-client-render")
+        guard SkiaTextLayoutBackend.install(in: textSystem) else {
+            log.error("conflicting Graphite text borrow provider")
+            return nil
+        }
         guard connection.dmaBuf != nil, connection.drmSyncobj != nil else {
             log.error(
                 "the compositor lacks zwp_linux_dmabuf_v1 or wp_linux_drm_syncobj_manager_v1, "
@@ -129,7 +136,7 @@ package enum WindowClientImageResidency: Sendable, Equatable {
         guard
             let bootstrap = VulkanBootstrap.create(
                 applicationName: "Nucleus Window Client", pipelineCache: .user(),
-                presentation: .platformDefault,
+                presentation: .dmaBuf,
                 enableValidation: enableValidation),
             let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,

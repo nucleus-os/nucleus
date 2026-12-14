@@ -82,6 +82,10 @@ func Domain(m framework.Module) string {
 		return "surface"
 	case "NucleusLinuxHost", "NucleusMacHost", "NucleusWindowClientHost", "NucleusAndroidCore":
 		return "host"
+	case "NucleusMacPresentation":
+		return "mac-presentation"
+	case "NucleusAndroidPresentation":
+		return "android-presentation"
 	case "NucleusWindowClientRender":
 		return "presentation"
 	case "NucleusCompositorServer", "NucleusCompositorWindowManager", "NucleusCompositorWindowScene", "NucleusCompositorPolicy":
@@ -91,7 +95,9 @@ func Domain(m framework.Module) string {
 	case "Nucleus", "NucleusDesktop", "NucleusShell", "NucleusShellRuntime", "NucleusCompositor", "NucleusRenderServerRuntime",
 		"NucleusAndroidJNI", "NucleusAndroidDeployment", "NucleusCommandLine", "NucleusSession", "NucleusGPUPerformanceService", "NucleusShellPamHelper":
 		return "assembly"
-	case "NucleusLinuxAccessibility", "NucleusLinuxEnvironment":
+	case "NucleusLinuxAccessibility":
+		return "accessibility"
+	case "NucleusLinuxEnvironment":
 		return "desktop-adapter"
 	case "NucleusShellPamC", "NucleusShellProcessC", "NucleusAndroidC":
 		return "platform"
@@ -117,35 +123,38 @@ func Domain(m framework.Module) string {
 // stay inside the consumer's capabilities. Check lower layers independently
 // so a facade or a test cannot launder access for one of its participants.
 var grants = map[string]string{
-	"foundation":      "",
-	"package":         "",
-	"model":           "foundation package",
-	"instrumentation": "",
-	"vulkan-binding":  "",
-	"wayland-types":   "",
-	"wayland-client":  "wayland-types",
-	"wayland-server":  "foundation instrumentation wayland-types",
-	"mechanism":       "",
-	"editing":         "model mechanism",
-	"ui":              "foundation model editing instrumentation",
-	"drawing":         "foundation model mechanism instrumentation skia",
-	"skia":            "instrumentation",
-	"vulkan":          "foundation model drawing skia vulkan-binding",
-	"metal":           "model drawing skia",
-	"text":            "foundation model instrumentation skia",
-	"gpu":             "foundation instrumentation",
-	"surface":         "ui",
-	"platform":        "foundation package",
-	"drm":             "",
-	"gpu-performance": "",
-	"desktop-adapter": "ui platform",
-	"service":         "foundation model platform",
-	"client":          "foundation model wayland-client wayland-types platform ui",
-	"presentation":    "foundation model client wayland-client wayland-types surface ui drm drawing vulkan vulkan-binding instrumentation platform",
-	"host":            "foundation model ui client platform wayland-client",
-	"policy":          "foundation model service package instrumentation",
-	"compositor":      "foundation model policy platform drm drawing vulkan vulkan-binding wayland-server wayland-types instrumentation package",
-	"shell":           "foundation model editing service ui platform",
+	"foundation":           "",
+	"package":              "",
+	"model":                "foundation package",
+	"instrumentation":      "",
+	"vulkan-binding":       "",
+	"wayland-types":        "",
+	"wayland-client":       "wayland-types",
+	"wayland-server":       "foundation instrumentation wayland-types",
+	"mechanism":            "",
+	"editing":              "model mechanism",
+	"ui":                   "foundation model editing instrumentation",
+	"drawing":              "foundation model mechanism instrumentation skia",
+	"skia":                 "instrumentation",
+	"vulkan":               "foundation model drawing skia vulkan-binding",
+	"metal":                "model drawing skia",
+	"text":                 "foundation model instrumentation skia",
+	"gpu":                  "foundation instrumentation",
+	"surface":              "ui",
+	"platform":             "foundation package",
+	"drm":                  "",
+	"gpu-performance":      "",
+	"desktop-adapter":      "ui platform",
+	"accessibility":        "ui platform",
+	"service":              "foundation model platform",
+	"client":               "foundation model wayland-client wayland-types platform ui",
+	"mac-presentation":     "foundation model ui drawing metal surface text",
+	"android-presentation": "model drawing vulkan vulkan-binding platform skia",
+	"presentation":         "foundation model text client wayland-client wayland-types surface ui drm drawing vulkan vulkan-binding instrumentation platform",
+	"host":                 "foundation model ui client platform wayland-client accessibility presentation mac-presentation android-presentation",
+	"policy":               "foundation model service package instrumentation",
+	"compositor":           "foundation model policy platform drm drawing vulkan vulkan-binding wayland-server wayland-types instrumentation package",
+	"shell":                "foundation model editing service ui platform",
 }
 
 // An exception is consumed by exactly one still-forbidden edge. Removing
@@ -158,17 +167,6 @@ type Migration struct {
 
 var migrations = []Migration{
 	{"NucleusCompositorServer", "NucleusRenderer", 7, "server state still carries renderer values"},
-	{"NucleusMacHost", "NucleusRenderer", 5, "window code still owns drawing"},
-	{"NucleusMacHost", "NucleusRendererMetal", 6, "drawable presentation still lives in the host"},
-	{"NucleusMacHost", "NucleusMetal", 6, "window surfaces still expose Metal"},
-	{"NucleusMacHost", "NucleusTextBackend", 5, "host constructs text services"},
-	{"NucleusWindowClientHost", "NucleusTextBackend", 5, "client constructs text services"},
-	{"NucleusWindowClientHost", "NucleusWindowClientRender", 6, "client owns frame submission"},
-	{"NucleusLinuxHost", "NucleusWindowClientRender", 6, "host selects Wayland presentation"},
-	{"NucleusAndroidCore", "VulkanC", 6, "host directly owns Vulkan handles"},
-	{"NucleusAndroidCore", "NucleusRenderer", 6, "host drives drawing"},
-	{"NucleusAndroidCore", "NucleusRendererVulkan", 6, "host owns swapchain presentation"},
-	{"NucleusAndroidCore", "NucleusTextRenderingBridge", 6, "host constructs text rendering"},
 }
 
 func allowed(from, to string) bool {
@@ -220,11 +218,7 @@ func validate(g framework.Graph, exceptions []Migration) error {
 				continue
 			}
 			i := slices.IndexFunc(exceptions, func(x Migration) bool { return x.From == m.Name && x.To == e.Name })
-			var platforms []framework.Platform
-			if m.Name == "NucleusMacHost" && (to == "metal" || to == "surface") {
-				platforms = []framework.Platform{framework.MacOS}
-			}
-			if i < 0 || used[i] || e.Use != "" || !slices.Equal(e.Platforms, platforms) {
+			if i < 0 || used[i] || e.Use != "" || len(e.Platforms) != 0 {
 				return fmt.Errorf("%s (%s): forbidden %s -> %s dependency %s -> %s", m.Name, m.Path, from, to, m.Name, e.Name)
 			}
 			used[i] = true
@@ -268,13 +262,13 @@ func validate(g framework.Graph, exceptions []Migration) error {
 func supports(name string, p framework.Platform) bool {
 	switch {
 	case strings.HasPrefix(name, "Wayland"), strings.HasPrefix(name, "NucleusLinux"), strings.HasPrefix(name, "NucleusCompositor"),
-		strings.HasPrefix(name, "NucleusDrm"), strings.HasPrefix(name, "NucleusGPUPerformance"), name == "NucleusDmaBuf", strings.HasPrefix(name, "NucleusWindowClient") && name != "NucleusWindowClientContracts":
+		strings.HasPrefix(name, "NucleusDrm"), strings.HasPrefix(name, "NucleusGPUPerformance"), name == "NucleusDmaBuf", name == "NucleusDmaBufLayout", strings.HasPrefix(name, "NucleusWindowClient") && name != "NucleusWindowClientContracts":
 		return p == framework.Linux
 	case strings.HasPrefix(name, "NucleusAndroid"):
 		return p == framework.Android
-	case name == "NucleusMacHost" || name == "NucleusMetal" || name == "NucleusRendererMetal" || name == "EngineGPUMetal":
+	case name == "NucleusMacHost" || name == "NucleusMacPresentation" || name == "NucleusMetal" || name == "NucleusRendererMetal" || name == "EngineGPUMetal":
 		return p == framework.MacOS
-	case name == "NucleusDmaBufLayout", strings.HasPrefix(name, "Vulkan"), strings.HasPrefix(name, "NucleusRendererVulkan"):
+	case strings.HasPrefix(name, "Vulkan"), strings.HasPrefix(name, "NucleusRendererVulkan"):
 		return p != framework.MacOS
 	}
 	return true

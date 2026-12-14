@@ -1,5 +1,7 @@
 import Testing
 import Vulkan
+import VulkanC
+import VulkanProbeC
 
 @Test func cStringArrayBorrowsEveryStringForTheBody() {
     unsafe withCStringArray([]) { pointers, count in
@@ -30,9 +32,28 @@ import Vulkan
     }
 }
 
-// Proves the plugin-generated Vulkan binding compiles and exposes the
-// scoped enums, typed Result, option sets, typed handles, dispatch tables, and
-// the extension/feature inventories.
+@Test func importerAgreesWithCompiledC() {
+    unsafe #expect(MemoryLayout<VkApplicationInfo>.size == vk_probe_size())
+    unsafe #expect(MemoryLayout<VkApplicationInfo>.alignment == vk_probe_alignment())
+    unsafe #expect(MemoryLayout<VkApplicationInfo>.offset(of: \.apiVersion) == vk_probe_offset())
+    unsafe #expect(MemoryLayout<VkImage>.size == vk_probe_handle())
+    #expect(VK.StructureType.applicationInfo.rawValue == vk_probe_tag())
+    #expect(VK.PipelineStageFlags2.copyBit.rawValue == vk_probe_mask())
+    let bits = vk_probe_color({ $0 ^ 0x8000_0000 }, 0x1234_5678)
+    #expect(bits == 0x9234_5678)
+}
+
+@Test func aliasUsesItsOwnLoaderName() {
+    let dispatch = unsafe VK.DeviceDispatch(nil) { _, name in
+        guard let name = unsafe name, unsafe String(cString: name) == "vkBindBufferMemory2KHR"
+        else { return nil }
+        return {}
+    }
+    let canonical = unsafe dispatch.vkBindBufferMemory2 != nil
+    let alias = unsafe dispatch.vkBindBufferMemory2KHR != nil
+    #expect(!canonical && alias)
+}
+
 @Test func resultClassification() {
     #expect(VK.Result.success.rawValue == 0)
     #expect(VK.Result.success.isSuccess)

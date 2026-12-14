@@ -1,7 +1,8 @@
 import NucleusGraphics
+internal import NucleusTime
 // The presentation backend for one window: a `CAMetalLayer` whose drawables the
 // render core records into. Each frame acquires the layer's next drawable;
-// Metal's render GPU presents it through a command buffer committed after the
+// the presenter displays it through a command buffer committed after the
 // frame's Graphite work, or, while the window is live-resizing, inside the Core
 // Animation transaction that carries the new window size. A completion marker
 // committed behind each frame bounds the frames in flight, so acquiring a
@@ -182,27 +183,33 @@ final class MetalLayerPresenter: PresentationBackend, MacWindowOutput {
                 guard presented > 0 else { return }
                 Task { @MainActor in
                     self?.inputLatency.presented(
-                        input, atNanoseconds: FrameTarget.nanoseconds(presented))
+                        input,
+                        atNanoseconds: saturatingNanoseconds(
+                            seconds: presented, roundToNearest: true))
                 }
             }
         }
-        return MetalFrameTarget(
-            texture: drawable.texture,
-            drawable: drawable,
-            presentsWithTransaction: layer.presentsWithTransaction)
+        return MetalFrameTarget(texture: drawable.texture)
     }
 
     func didSubmitTarget(_ outputID: UInt64) -> Bool {
-        guard outputID == self.outputID, acquired != nil,
+        guard outputID == self.outputID, let drawable = acquired,
             let marker = gpu.queue.makeCommandBuffer()
         else { return false }
-        marker.commit()
+        // Graphite already committed this frame on the same queue.
+        if layer.presentsWithTransaction {
+            marker.commit()
+            marker.waitUntilScheduled()
+            drawable.present()
+        } else {
+            marker.present(drawable)
+            marker.commit()
+        }
         inFlight.append(marker)
         return true
     }
 
-    /// The render GPU already presented the drawable behind the frame's work;
-    /// presenting here only closes the frame.
+    /// The submission marker schedules display. Close the frame here.
     func present(_ outputID: UInt64) -> Bool {
         guard outputID == self.outputID, acquired != nil else { return false }
         acquired = nil

@@ -1,4 +1,3 @@
-package import NucleusDmaBufLayout
 // The render core's Vulkan-only surface: bring-up over a `VulkanBootstrap`,
 // WSI surface creation, client DMA-BUF import with explicit-sync acquires, and
 // accumulator capture into a client DMA-BUF. The state behind each lives in
@@ -10,10 +9,9 @@ import NucleusDiagnostics
 package import NucleusRenderModel
 package import NucleusRenderer
 
-#if canImport(Glibc)
+#if os(Linux)
+package import NucleusDmaBufLayout
 import Glibc
-#elseif canImport(Android)
-import Android
 #endif
 
 @MainActor
@@ -48,6 +46,7 @@ extension RenderCore where GPU == VulkanRenderGPU {
         gpu.createSurface(over: nativeOwner, factory)
     }
 
+    #if os(Linux)
     // MARK: - Client DMA-BUFs
 
     /// Import a committed client DMA-BUF as the content of `clientSurfaceID`. The
@@ -122,5 +121,6 @@ extension RenderCore where GPU == VulkanRenderGPU {
         else { return nil }
         return .target(imported.target, retaining: imported.backing)
     }
+    #endif
 }
 #endif

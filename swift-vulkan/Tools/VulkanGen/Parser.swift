@@ -4,10 +4,7 @@ import Foundation  // FoundationXML's XML node overlay depends on the umbrella m
 import FoundationXML
 #endif
 
-// vk.xml → Registry, limited to the decls
-// the Swift backend renders. Uses Foundation's XML DOM; document order is
-// preserved (it drives output order).
-
+// Document order determines output order.
 private let apiConstantsName = "API Constants"
 
 extension XMLElement {
@@ -24,18 +21,27 @@ func requiredByApi(_ elem: XMLElement) -> Bool {
     return apis.split(separator: ",").contains("vulkan")
 }
 
-// Parse a decimal/hex integer into Int32 with wrapping semantics
-// (hex values up to 0xFFFFFFFF map through the bit pattern).
-func parseI32(_ s: String) -> Int32 {
-    if s.hasPrefix("0x") || s.hasPrefix("0X") {
-        let hex = String(s.dropFirst(2))
-        if let v = Int32(hex, radix: 16) { return v }
-        if let u = UInt32(hex, radix: 16) { return Int32(bitPattern: u) }
-        return 0
+private func names(_ value: String?) -> [String] {
+    value?.split(separator: ",").map(String.init) ?? []
+}
+
+private func declarator(_ element: XMLElement) -> Declarator {
+    guard let name = element.charData("name"), let type = element.charData("type") else {
+        fail("incomplete declarator: \(element.xmlString)")
     }
-    if let v = Int32(s) { return v }
-    if let u = UInt32(s) { return Int32(bitPattern: u) }
-    return 0
+    // Keep the mixed XML text in order, excluding documentation.
+    let spelling = (element.children ?? []).filter { $0.name != "comment" }
+        .compactMap(\.stringValue).joined()
+    let parts = spelling.components(separatedBy: "*")
+    let arrays = spelling.components(separatedBy: "[").dropFirst().map {
+        String($0.prefix { $0 != "]" })
+    }
+    return Declarator(
+        name: name, type: type, spelling: spelling, pointerDepth: parts.count - 1,
+        constLevels: parts.map { $0.split(whereSeparator: \.isWhitespace).contains("const") },
+        arrays: arrays, length: element.attr("len") ?? element.attr("altlen"),
+        optional: names(element.attr("optional")).map { $0 == "true" },
+        synchronization: element.attr("externsync"), values: element.attr("values"))
 }
 
 func parseRegistry(_ root: XMLElement) -> Registry {
@@ -71,10 +77,21 @@ private func parseDeclarations(_ root: XMLElement, _ decls: inout [Decl]) {
 private func parseTypeDecl(_ ty: XMLElement) -> Decl? {
     guard let category = ty.attr("category") else { return nil }  // foreign: not rendered
     switch category {
+    case "struct", "union":
+        guard let name = ty.attr("name") else { fail("unnamed \(category)") }
+        if let alias = ty.attr("alias") { return Decl(name: name, type: .aliasType(name: alias)) }
+        return Decl(
+            name: name,
+            type: .aggregate(
+                Aggregate(
+                    isUnion: category == "union",
+                    members: ty.elements(forName: "member").filter(requiredByApi).map(declarator),
+                    chainRoots: names(ty.attr("structextends")),
+                    allowsDuplicates: ty.attr("allowduplicate") == "true")))
     case "bitmask": return parseBitmaskType(ty)
     case "handle": return parseHandleType(ty)
     case "enum": return parseEnumAlias(ty)
-    default: return nil  // basetype/struct/union/funcpointer/define: not rendered
+    default: return nil  // C typedefs, function pointers and defines remain Clang-owned.
     }
 }
 
@@ -96,7 +113,10 @@ private func parseHandleType(_ ty: XMLElement) -> Decl? {
         return Decl(name: name, type: .aliasType(name: alias))
     }
     guard let name = ty.charData("name"), let handleType = ty.charData("type") else { return nil }
-    return Decl(name: name, type: .handle(isDispatchable: handleType == "VK_DEFINE_HANDLE"))
+    return Decl(
+        name: name,
+        type: .handle(
+            isDispatchable: handleType == "VK_DEFINE_HANDLE", parents: names(ty.attr("parent"))))
 }
 
 private func parseEnumAlias(_ elem: XMLElement) -> Decl? {
@@ -115,7 +135,9 @@ private func parseEnums(_ root: XMLElement, _ decls: inout [Decl]) {
 private func parseEnumFields(_ elem: XMLElement) -> EnumDecl {
     let enumType = elem.attr("type") ?? "enum"
     let isBitmask = enumType == "bitmask"
-    let bitwidth = elem.attr("bitwidth").flatMap { Int($0) } ?? 32
+    guard let bitwidth = Int(elem.attr("bitwidth") ?? "32"), [32, 64].contains(bitwidth) else {
+        fail("invalid bit width for \(elem.attr("name") ?? "enum")")
+    }
     var fields: [EnumField] = []
     for field in elem.elements(forName: "enum") {
         guard requiredByApi(field) else { continue }
@@ -129,16 +151,25 @@ func parseEnumField(_ field: XMLElement) -> EnumField? {
     let value: EnumValue
     if let v = field.attr("value") {
         if v.hasPrefix("0x") || v.hasPrefix("0X") {
-            value = .bitVector(parseI32(v))
+            guard let bits = UInt64(v.dropFirst(2), radix: 16) else {
+                fail("\(name): invalid hex \(v)")
+            }
+            value = .bitVector(bits)
         } else {
-            value = .int(parseI32(v))
+            if let n = Int32(v) {
+                value = .int(n)
+            } else if let bits = UInt64(v) {
+                value = .bitVector(bits)
+            } else {
+                fail("\(name): unsupported integer expression \(v)")
+            }
         }
     } else if let bitpos = field.attr("bitpos"), let b = Int(bitpos) {
         value = .bitpos(b)
     } else if let alias = field.attr("alias") {
         value = .alias(name: alias)
     } else {
-        return nil
+        fail("\(name): missing value, alias or bit position")
     }
     return EnumField(name: name, value: value)
 }
@@ -150,19 +181,15 @@ private func parseCommand(_ elem: XMLElement) -> Decl? {
     }
     guard let proto = elem.elements(forName: "proto").first,
         let name = proto.charData("name")
-    else { return nil }
+    else { fail("command without prototype: \(elem.xmlString)") }
 
-    var firstParamTypeName: String? = nil
-    for param in elem.elements(forName: "param") {
-        guard requiredByApi(param) else { continue }
-        // A plain (non-pointer) first param is a type name the dispatch
-        // classifier keys on; a pointer param classifies as the default level.
-        if !(param.stringValue ?? "").contains("*") {
-            firstParamTypeName = param.charData("type")
-        }
-        break
-    }
-    return Decl(name: name, type: .command(firstParamTypeName: firstParamTypeName))
+    let signature = Signature(
+        result: declarator(proto),
+        parameters: elem.elements(forName: "param").filter(requiredByApi).map(declarator),
+        success: names(elem.attr("successcodes")), errors: names(elem.attr("errorcodes")),
+        synchronization: elem.elements(forName: "implicitexternsyncparams")
+            .flatMap { $0.elements(forName: "param") }.compactMap(\.stringValue))
+    return Decl(name: name, type: .command(signature))
 }
 
 private func parseTags(_ root: XMLElement, _ tags: inout [String]) {
@@ -174,8 +201,9 @@ private func parseTags(_ root: XMLElement, _ tags: inout [String]) {
 
 private func splitFeatureLevel(_ ver: String, _ sep: Character) -> FeatureLevel {
     let parts = ver.split(separator: sep, omittingEmptySubsequences: false)
-    let major = parts.count > 0 ? UInt32(parts[0]) ?? 0 : 0
-    let minor = parts.count > 1 ? UInt32(parts[1]) ?? 0 : 0
+    guard parts.count == 2, let major = UInt32(parts[0]), let minor = UInt32(parts[1]) else {
+        fail("invalid Vulkan version \(ver)")
+    }
     return FeatureLevel(major: major, minor: minor)
 }
 
@@ -189,7 +217,9 @@ private func parseFeatures(_ root: XMLElement, _ features: inout [Feature]) {
             requires.append(parseRequire(require, parentExtnumber: nil))
         }
         features.append(
-            Feature(name: name, level: splitFeatureLevel(number, "."), requires: requires))
+            Feature(
+                name: name, level: splitFeatureLevel(number, "."), requires: requires,
+                dependency: feature.attr("depends")))
     }
 }
 
@@ -204,12 +234,14 @@ private func parseEnumExtension(_ elem: XMLElement, _ parentExtnumber: Int?) -> 
 
     if let offsetStr = elem.attr("offset"), let offset = Int(offsetStr) {
         let extnumber = elem.attr("extnumber").flatMap { Int($0) }
-        guard let actual = extnumber ?? parentExtnumber else { return nil }
+        guard let actual = extnumber ?? parentExtnumber, (1...1_000_000).contains(actual),
+            (0..<1000).contains(offset)
+        else { fail("\(name): invalid extension offset") }
         var value = enumExtOffsetToValue(actual, offset)
         if elem.attr("dir") == "-" { value = -value }
         return EnumExtension(
             extends: extends,
-            field: EnumField(name: name, value: .int(Int32(truncatingIfNeeded: value))))
+            field: EnumField(name: name, value: .int(Int32(value))))
     }
 
     guard let field = parseEnumField(elem) else { return nil }
@@ -230,15 +262,32 @@ private func parseRequire(_ require: XMLElement, parentExtnumber: Int?) -> Requi
             break
         }
     }
-    return Require(extends: extends, commands: commands)
+    return Require(extends: extends, commands: commands, dependency: require.attr("depends"))
 }
 
 private func parseExtensions(_ root: XMLElement, _ extensions: inout [Extension]) {
     guard let extensionsElem = root.elements(forName: "extensions").first else { return }
+    let protections = Dictionary(
+        uniqueKeysWithValues: root.elements(forName: "platforms")
+            .flatMap { $0.elements(forName: "platform") }.compactMap {
+                element -> (String, String)? in
+                guard let name = element.attr("name"), let protect = element.attr("protect") else {
+                    return nil
+                }
+                return (name, protect)
+            })
     for ext in extensionsElem.elements(forName: "extension") {
         guard requiredByApi(ext) else { continue }
-        if ext.attr("supported") == "disabled" { continue }
-        if let e = parseExtension(ext) { extensions.append(e) }
+        guard names(ext.attr("supported")).contains("vulkan") else { continue }
+        if var e = parseExtension(ext) {
+            if let platform = e.platform {
+                guard let guardName = protections[platform] else {
+                    fail("\(e.name): unknown platform \(platform)")
+                }
+                e.protection = guardName
+            }
+            extensions.append(e)
+        }
     }
 }
 
@@ -272,6 +321,7 @@ private func parseExtension(_ ext: XMLElement) -> Extension? {
 
     return Extension(
         name: name, number: number, extensionType: extType,
-        platform: platform, supported: ext.attr("supported"), requires: requires
+        platform: platform, supported: ext.attr("supported"),
+        dependency: ext.attr("depends"), promotion: ext.attr("promotedto"), requires: requires
     )
 }

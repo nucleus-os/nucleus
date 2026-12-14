@@ -1,6 +1,6 @@
 internal import NucleusAndroidC
-internal import NucleusRendering
-internal import NucleusRenderModel
+package import NucleusRendering
+package import NucleusRenderModel
 internal import NucleusRenderer
 internal import NucleusRendererVulkan
 internal import NucleusTextRenderingBridge
@@ -22,23 +22,34 @@ internal import VulkanC
 // The thread the JNI frame callback runs on is treated as the main actor; that
 // binding is part of the deferred on-device validation.
 
+package enum RenderStatus: Int32 {
+    case none = 0
+    case posted = 1
+    case no_surface = 2
+    case invalid_surface = 3
+    case recreated = 4
+    case acquire_failed = 5
+    case render_failed = 6
+    case present_failed = 7
+}
+
 @MainActor
-final class AndroidRenderEngine {
+package final class AndroidRenderEngine {
     private let core: RenderCore<VulkanRenderGPU>
     private let presenter: AndroidVulkanPresenter
     /// Surface generation the swapchain was last configured for; .max = unconfigured.
     private var configuredGeneration: UInt64 = .max
 
-    var lastExtentWidth: Int32 { presenter.lastExtentWidth }
-    var lastExtentHeight: Int32 { presenter.lastExtentHeight }
+    package var lastExtentWidth: Int32 { presenter.lastExtentWidth }
+    package var lastExtentHeight: Int32 { presenter.lastExtentHeight }
     var lastStatus: RenderStatus { presenter.lastStatus }
 
     /// Bring up the render core (Vulkan instance/device + Graphite context) and the
     /// swapchain presenter over its device. Returns nil if the GPU stack is
     /// unavailable.
-    init?(
+    package init?(
         window: UnsafeMutableRawPointer,
-        pipelineCache: VulkanPipelineCache?,
+        cacheDirectory: String?,
         store: RetainedTreeStore,
         resourceHost: SwiftResourceHost,
         asyncRenderWakeSink: any AsyncRenderWakeSink
@@ -52,7 +63,10 @@ final class AndroidRenderEngine {
         }
         guard
             let bootstrap = VulkanBootstrap.create(
-                applicationName: "Nucleus Android", pipelineCache: pipelineCache),
+                applicationName: "Nucleus Android",
+                pipelineCache: cacheDirectory.map {
+                    VulkanPipelineCache(directory: $0 + "/nucleus/pipelines")
+                }, presentation: .androidSwapchain),
             let surface = bootstrap.createSurface(
                 over: unsafe AndroidNativeWindowReference(acquiring: window),
                 { context in
@@ -98,7 +112,7 @@ final class AndroidRenderEngine {
     /// surface generation changes, advances animations to `frameTimeNanos`, the
     /// presentation the frame aims at, then records + presents the NucleusUI scene
     /// for that presentation (or clears when there is no damage).
-    func frame(
+    package func frame(
         width: Int32, height: Int32,
         generation: UInt64, frameTimeNanos: Int64
     ) -> RenderStatus {

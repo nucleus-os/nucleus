@@ -149,6 +149,7 @@ package struct ImportedClientBuffer {
         guard
             let bootstrap = VulkanBootstrap.create(
                 applicationName: "Nucleus Compositor", pipelineCache: .user(),
+                presentation: .dmaBuf,
                 enableValidation: enableValidation)
         else {
             rendererDrmLog.error("Vulkan instance bootstrap failed validation=\(enableValidation)")

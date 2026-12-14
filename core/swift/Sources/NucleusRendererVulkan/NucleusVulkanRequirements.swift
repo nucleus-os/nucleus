@@ -6,17 +6,15 @@ import Vulkan
 import VulkanC
 
 package enum VkRequirements {
-    /// How the render core presents. Selects the process-local presentation
-    /// contract at device creation. `platformDefault` is Android WSI, or on
-    /// Linux DMA-BUF sharing: importing buffers with sync_file acquires and
-    /// exporting render targets, as the compositor does for scanout and its
-    /// clients' buffers and a Wayland client does for the buffers it commits
-    /// and the frames its `ExternalImageView`s composite. `headless` creates
-    /// Graphite without any presentation or external-memory contract and is
-    /// the mandatory software-device test architecture.
-    package enum PresentationMode: Sendable, Equatable {
-        case platformDefault
+    /// The integration declares its device requirements before bootstrap.
+    package enum PresentationMode: Sendable, Equatable, CaseIterable {
+        case dmaBuf
+        case androidSwapchain
         case headless
+    }
+
+    enum Feature: String, CaseIterable, Sendable {
+        case timelineSemaphore, synchronization2, samplerYcbcrConversion, swapchainMaintenance1
     }
 
     /// The complete, non-negotiable Vulkan contract for one presentation
@@ -26,25 +24,37 @@ package enum VkRequirements {
         package let presentation: PresentationMode
         package let minimumApiVersion: VkVersion
         package let instanceExtensions: [String]
-        package let deviceExtensions: [String]
+        package private(set) var deviceExtensions: [String]
+
+        /// Keep optional extensions identical for device creation and Graphite.
+        func enabling(_ extensions: [String]) -> Self {
+            var selected = self
+            selected.deviceExtensions += extensions
+            return selected
+        }
         package let requiredInstanceEntryPoints: [String]
         package let requiredDeviceEntryPoints: [String]
-        package let requiresTimelineSemaphore: Bool
-        package let requiresSynchronization2: Bool
-        package let requiresSamplerYcbcrConversion: Bool
-        package let requiresSwapchainMaintenance1: Bool
+        let requested: Set<Feature>
+
+        package var requiresTimelineSemaphore: Bool { requested.contains(.timelineSemaphore) }
+        package var requiresSynchronization2: Bool { requested.contains(.synchronization2) }
+        package var requiresSamplerYcbcrConversion: Bool {
+            requested.contains(.samplerYcbcrConversion)
+        }
+        package var requiresSwapchainMaintenance1: Bool {
+            requested.contains(.swapchainMaintenance1)
+        }
     }
 
-    package static func contract(for mode: PresentationMode = .platformDefault) -> Contract {
+    package static func contract(for mode: PresentationMode) -> Contract {
         let presentationEntryPoints: [String]
         switch mode {
-        case .platformDefault:
-            #if os(Android)
+        case .androidSwapchain:
             presentationEntryPoints = [
                 "vkAcquireNextImageKHR", "vkCreateSwapchainKHR", "vkDestroySwapchainKHR",
                 "vkGetSwapchainImagesKHR", "vkQueuePresentKHR", "vkReleaseSwapchainImagesKHR",
             ]
-            #else
+        case .dmaBuf:
             // Importing client and scanout buffers, and exporting render
             // targets another process samples.
             presentationEntryPoints = [
@@ -52,7 +62,6 @@ package enum VkRequirements {
                 "vkGetMemoryFdKHR", "vkGetMemoryFdPropertiesKHR", "vkGetSemaphoreFdKHR",
                 "vkImportSemaphoreFdKHR",
             ]
-            #endif
         case .headless:
             presentationEntryPoints = []
         }
@@ -81,23 +90,7 @@ package enum VkRequirements {
             "vkDestroySurfaceKHR", "vkGetPhysicalDeviceSurfaceCapabilitiesKHR",
             "vkGetPhysicalDeviceSurfaceFormatsKHR", "vkGetPhysicalDeviceSurfaceSupportKHR",
         ]
-        let platformInstanceEntryPoints: [String]
-        let requiresWSI: Bool
-        switch mode {
-        case .platformDefault:
-            #if os(Android)
-            requiresWSI = true
-            platformInstanceEntryPoints = [
-                "vkCreateAndroidSurfaceKHR"
-            ]
-            #else
-            requiresWSI = false
-            platformInstanceEntryPoints = []
-            #endif
-        case .headless:
-            requiresWSI = false
-            platformInstanceEntryPoints = []
-        }
+        let requiresWSI = mode == .androidSwapchain
         return Contract(
             presentation: mode,
             minimumApiVersion: minimumApiVersion,
@@ -105,42 +98,35 @@ package enum VkRequirements {
             deviceExtensions: deviceExtensions(for: mode),
             requiredInstanceEntryPoints: commonInstanceEntryPoints
                 + (requiresWSI ? wsiInstanceEntryPoints : [])
-                + platformInstanceEntryPoints,
+                + (requiresWSI ? ["vkCreateAndroidSurfaceKHR"] : []),
             requiredDeviceEntryPoints: commonDeviceEntryPoints + presentationEntryPoints,
-            requiresTimelineSemaphore: true,
-            requiresSynchronization2: false,
-            requiresSamplerYcbcrConversion: true,
-            requiresSwapchainMaintenance1: requiresWSI)
+            requested: requiresWSI
+                ? [.timelineSemaphore, .samplerYcbcrConversion, .swapchainMaintenance1]
+                : [.timelineSemaphore, .samplerYcbcrConversion])
     }
 
     /// Instance extensions required to create the Nucleus instance.
-    package static func instanceExtensions(for mode: PresentationMode = .platformDefault)
+    package static func instanceExtensions(for mode: PresentationMode)
         -> [String]
     {
-        var exts = [
-            VK.Ext.khrGetPhysicalDeviceProperties2,
-            VK.Ext.khrExternalMemoryCapabilities,
-            VK.Ext.khrExternalSemaphoreCapabilities,
-        ]
+        let core = [VK.Ext.khrGetPhysicalDeviceProperties2]
         switch mode {
-        case .platformDefault:
-            #if os(Android)
-            exts += [
-                VK.Ext.khrSurface,
-                VK.Ext.khrGetSurfaceCapabilities2,
-                VK.Ext.khrSurfaceMaintenance1,
-                VK.Ext.khrAndroidSurface,
+        case .dmaBuf:
+            return core + [
+                VK.Ext.khrExternalMemoryCapabilities, VK.Ext.khrExternalSemaphoreCapabilities,
             ]
-            #endif
+        case .androidSwapchain:
+            return core + [
+                VK.Ext.khrSurface, VK.Ext.khrGetSurfaceCapabilities2,
+                VK.Ext.khrSurfaceMaintenance1, VK.Ext.khrAndroidSurface,
+            ]
         case .headless:
-            return [VK.Ext.khrGetPhysicalDeviceProperties2]
+            return core
         }
-        return exts
     }
 
     /// Device extensions required for presentation + GPU resource sharing.
-    package static func deviceExtensions(for mode: PresentationMode = .platformDefault) -> [String]
-    {
+    package static func deviceExtensions(for mode: PresentationMode) -> [String] {
         let core: [String] = [
             VK.Ext.khrTimelineSemaphore,
             VK.Ext.khrGetMemoryRequirements2,
@@ -150,10 +136,9 @@ package enum VkRequirements {
             VK.Ext.khrMaintenance3,
         ]
         switch mode {
-        case .platformDefault:
-            #if os(Android)
+        case .androidSwapchain:
             return [VK.Ext.khrSwapchain, VK.Ext.khrSwapchainMaintenance1] + core
-            #else
+        case .dmaBuf:
             return [
                 VK.Ext.khrExternalMemoryFd,
                 VK.Ext.extExternalMemoryDmaBuf,
@@ -162,7 +147,6 @@ package enum VkRequirements {
                 VK.Ext.khrExternalSemaphoreFd,
                 VK.Ext.extQueueFamilyForeign,
             ] + core
-            #endif
         case .headless:
             return core
         }

@@ -13,28 +13,12 @@
 
 #if os(macOS)
 import AppKit
+internal import NucleusMacPresentation
 import NucleusApp
 import NucleusPresentation
 import NucleusDiagnostics
 import NucleusUI
 import QuartzCore
-
-/// The controller supplies window geometry, published content and pacing.
-/// The output owns acquisition, rendering and retirement for that window.
-@MainActor
-protocol MacWindowOutput: AnyObject {
-    var isVisible: Bool { get }
-    var presentsWithTransaction: Bool { get set }
-    func resize(width: Double, height: Double, scale: Double)
-    func setHeadroom(_ headroom: Float)
-    func publish(contextID: UInt32, root: UInt64?, input: [UInt64])
-    func render(at target: FrameTarget) -> (consumed: Bool, needsFrame: Bool)
-    func waitForFrameSlot()
-    func pauseSession()
-    func resumeSession()
-    func waitForIdle()
-    func detach()
-}
 
 @MainActor
 final class MacSceneController: NSObject, NSWindowDelegate {

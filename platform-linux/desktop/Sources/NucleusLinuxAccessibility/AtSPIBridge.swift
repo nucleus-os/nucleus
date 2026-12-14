@@ -1,13 +1,13 @@
 package import NucleusUI
 
-/// Couples one retained scene's neutral semantic tree to a platform adapter.
-///
-/// Publishing is explicit and frame-aligned. Platform calls invoke actions
-/// through the latest published tree, so an object removed in the same frame
-/// cannot act on a stale view.
+/// One application export, preserving scene attachment order. Scene numbers
+/// can be reused, so route actions by the currently published semantic IDs.
 @MainActor
 package final class AtSPIBridge {
-    private let tree: AccessibilityTree
+    private var trees: [AccessibilityTree] = []
+    private var published = Set<ObjectIdentifier>()
+    private var owners: [AccessibilityID: AccessibilityTree] = [:]
+    private var snapshot = AccessibilityTreeSnapshot()
     private let applyUpdate:
         @MainActor (
             AccessibilityTreeSnapshot,
@@ -15,10 +15,10 @@ package final class AtSPIBridge {
         ) -> Void
 
     package init(
-        scene: WindowScene,
+        scene: WindowScene? = nil,
         service: AtSPIService
     ) {
-        tree = scene.accessibilityTree
+        if let scene { trees.append(scene.accessibilityTree) }
         applyUpdate = { snapshot, update in
             service.apply(snapshot: snapshot, update: update)
         }
@@ -32,19 +32,72 @@ package final class AtSPIBridge {
                 AccessibilityTreeUpdate
             ) -> Void
     ) {
-        tree = scene.accessibilityTree
+        trees.append(scene.accessibilityTree)
         self.applyUpdate = applyUpdate
+    }
+
+    package func attach(_ scene: WindowScene) {
+        let tree = scene.accessibilityTree
+        guard !trees.contains(where: { $0 === tree }) else { return }
+        trees.append(tree)
+    }
+
+    package func detach(_ scene: WindowScene) {
+        let tree = scene.accessibilityTree
+        guard let index = trees.firstIndex(where: { $0 === tree }) else { return }
+        trees.remove(at: index)
+        published.remove(ObjectIdentifier(tree))
+        let removed = owners.compactMap { $0.value === tree ? $0.key : nil }.sorted()
+        for id in removed {
+            owners[id] = nil
+            snapshot.nodes[id] = nil
+        }
+        snapshot.revision += 1
+        snapshot.rootIDs.removeAll { owners[$0] == nil }
+        applyUpdate(
+            snapshot,
+            AccessibilityTreeUpdate(
+                revision: snapshot.revision, rootIDs: snapshot.rootIDs, inserted: [], updated: [],
+                removed: removed, notifications: []))
     }
 
     @discardableResult
     package func publish() -> AccessibilityTreeUpdate {
-        let update = tree.publish()
-        applyUpdate(tree.snapshot, update)
+        snapshot.revision += 1
+        var update = AccessibilityTreeUpdate(
+            revision: snapshot.revision, rootIDs: [], inserted: [], updated: [],
+            removed: [], notifications: [])
+        for tree in trees {
+            let delta = tree.publish()
+            update.rootIDs += tree.snapshot.rootIDs
+            for id in delta.removed where owners[id] === tree {
+                owners[id] = nil
+                snapshot.nodes[id] = nil
+                update.removed.append(id)
+            }
+            // A scene can have published before joining this application.
+            let initial = published.insert(ObjectIdentifier(tree)).inserted
+            let inserted =
+                initial ? tree.snapshot.nodes.values.sorted { $0.id < $1.id } : delta.inserted
+            for node in inserted {
+                precondition(owners[node.id] == nil)
+                owners[node.id] = tree
+                snapshot.nodes[node.id] = node
+                update.inserted.append(node)
+            }
+            for node in delta.updated where !initial {
+                snapshot.nodes[node.id] = node
+                update.updated.append(node)
+            }
+            update.notifications += delta.notifications
+        }
+        snapshot.rootIDs = update.rootIDs
+        applyUpdate(snapshot, update)
         return update
     }
 
     @discardableResult
     package func perform(_ request: AccessibilityActionRequest) -> Bool {
-        tree.perform(request)
+        owners[request.target]?.perform(request) ?? false
     }
 }

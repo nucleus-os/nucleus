@@ -11,7 +11,7 @@ internal import NucleusDmaBufLayout
 package import NucleusDmaBuf
 package import NucleusRenderer
 package import NucleusRendererVulkan
-import NucleusUI
+internal import NucleusUI
 
 #if canImport(Glibc)
 import Glibc

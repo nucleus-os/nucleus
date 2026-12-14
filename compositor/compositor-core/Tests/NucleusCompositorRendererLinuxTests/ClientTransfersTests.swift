@@ -117,7 +117,7 @@ import NucleusGraphics
     @MainActor
     @Test func gpuDRM_stagedImagesAndRowsReachTheTextureGraphiteSamples() throws {
         try unsafe withRequiredVulkanGraphite(
-            presentation: .platformDefault, applicationName: "ClientTransfersTests"
+            presentation: .dmaBuf, applicationName: "ClientTransfersTests"
         ) { device, context, recorder in
             let transfers = try requireValue(
                 ClientTransfers(device: device), "could not create the client transfers")

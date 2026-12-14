@@ -4,7 +4,6 @@ public import NucleusRendering
 import NucleusDiagnostics
 package import NucleusLinuxReactor
 package import NucleusRenderModel
-internal import NucleusTextBackend
 package import NucleusUI
 public import NucleusWindowClientContracts
 package import NucleusWindowClientRender
@@ -127,11 +126,6 @@ public final class NucleusDesktopHost {
         let retainedStore = RetainedTreeStore(resourceHost: resourceHost)
         let applicationHost = NucleusAppHostBundle(
             resourceHost: resourceHost)
-        let textSystem = TextSystem()
-        guard SkiaTextLayoutBackend.install(in: textSystem) else {
-            log.error("conflicting Graphite text borrow provider")
-            return nil
-        }
         guard
             let renderer = NucleusWindowClientRenderEngine(
                 connection: wayland,
@@ -149,7 +143,7 @@ public final class NucleusDesktopHost {
         self.resourceHost = resourceHost
         self.retainedStore = retainedStore
         self.applicationHost = applicationHost
-        self.textSystem = textSystem
+        self.textSystem = renderer.textSystem
         self.renderer = renderer
     }
 }

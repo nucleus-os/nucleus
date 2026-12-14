@@ -7,17 +7,18 @@ import FoundationXML
 // Build-owned vk.xml → Swift binding generator (Vulkan), driven by a
 // Foundation XML parse plus the registry model/emitter.
 //
-// Usage: VulkanGen <vk.xml path> <output Vulkan.swift> <format-version>
-// The format-version arg only participates in the build cache key.
-
 func fail(_ msg: String) -> Never {
     FileHandle.standardError.write((msg + "\n").data(using: .utf8)!)
     exit(1)
 }
 
 let args = CommandLine.arguments
-guard args.count >= 3 else {
-    fail("usage: VulkanGen <vk.xml path> <output Vulkan.swift> <format-version>")
+if args.count == 3 && args[1] == "--check" {
+    try checkRegistry(in: URL(fileURLWithPath: args[2]))
+    exit(0)
+}
+guard args.count == 3 || args.count == 5 else {
+    fail("usage: VulkanGen <vk.xml path> <output Vulkan.swift> [version header]")
 }
 let xmlPath = args[1]
 let outPath = args[2]
@@ -32,6 +33,18 @@ do {
     fail("invalid vk.xml: \(error)")
 }
 guard let root = doc.rootElement() else { fail("invalid vk.xml: no root element") }
+
+if args.count == 5 {
+    let marker = try String(contentsOfFile: args[3], encoding: .utf8)
+    let header = try String(contentsOfFile: args[4], encoding: .utf8)
+    guard
+        let version = root.elements(forName: "types").first?.elements(forName: "type")
+            .first(where: { requiredByApi($0) && $0.charData("name") == "VK_HEADER_VERSION" })?
+            .stringValue?.split(whereSeparator: \.isWhitespace).last,
+        UInt32(version) != nil, marker.hasPrefix("VK_HEADER_VERSION \(version) "),
+        header.split(separator: "\n").contains("#define VK_HEADER_VERSION \(version)")
+    else { fail("VK_HEADER_VERSION mismatch between registry, version marker and C headers") }
+}
 
 var registry = parseRegistry(root)
 mergeEnumFields(&registry)
@@ -78,11 +91,15 @@ func mergeEnumFields(_ registry: inout Registry) {
         guard case .enumeration(var e) = registry.decls[i].type else { continue }
         guard let extensions = map[registry.decls[i].name] else { continue }
 
-        var seen = Set<String>()
-        var newFields: [EnumField] = []
-        for field in e.fields where seen.insert(field.name).inserted { newFields.append(field) }
-        for field in extensions where seen.insert(field.name).inserted { newFields.append(field) }
-        e.fields = newFields
+        var seen: [String: EnumValue] = [:]
+        e.fields = (e.fields + extensions).filter { field in
+            if let previous = seen[field.name] {
+                guard previous == field.value else { fail("\(field.name): conflicting values") }
+                return false
+            }
+            seen[field.name] = field.value
+            return true
+        }
         registry.decls[i].type = .enumeration(e)
     }
 }

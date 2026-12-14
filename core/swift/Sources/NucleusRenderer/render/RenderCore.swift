@@ -30,7 +30,7 @@ import Tracy
 /// are already main-actor-isolated).
 @MainActor
 /// Main-actor isolation serializes every C++ RAII value.
-@safe package final class RenderCore<GPU: RenderDevice & GraphiteDrawing & GraphiteImageExchange> {
+@safe package final class RenderCore<GPU: RenderDevice & GraphiteDrawing> {
     /// The authoritative retained tree; the commit sink folds transactions in.
     package let store: RetainedTreeStore
     package let resourceHost: SwiftResourceHost
