@@ -158,7 +158,7 @@ site root redirecting to the newest version.
   inherit.
 - **Links cross modules.** Modules convert in dependency order, each with its
   dependencies' archives, so a `NucleusUI` declaration naming `Rect` links to
-  `NucleusTypes`. `docc merge` combines them under a synthesized "Nucleus SDK"
+  `NucleusGeometry`. `docc merge` combines them under a synthesized "Nucleus SDK"
   landing page, and DocC's static-hosting transform writes the site.
 - **Only the publisher knows the version.** The site is built with the base
   path `nucleus-sdk/NUCLEUS-SDK-VERSION`. The docs action fails if that

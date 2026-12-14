@@ -1,6 +1,6 @@
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-import NucleusTypes
+import NucleusGraphics
 import Testing
 import Vulkan
 import VulkanC

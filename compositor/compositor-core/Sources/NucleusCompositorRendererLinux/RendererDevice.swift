@@ -1,5 +1,4 @@
 import Glibc
-internal import NucleusAppHostProtocols
 import NucleusDiagnostics
 import NucleusDrm
 import NucleusCompositorDrmC

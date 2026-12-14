@@ -3,8 +3,9 @@
 Status: active. Phase 1 is in progress in [system architecture Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
 The [execution order](../../README.md#web-applications) places the later
 gates. Input, geometry, time, paint payloads, synchronization and
-diagnostics and resource disposal passed on standalone Wasm and Linux. The headless
-Foundation comparison is open. Browser, renderer and SDK gates remain ahead.
+diagnostics and resource disposal passed on standalone Wasm and Linux.
+The headless Foundation comparison also passed on macOS. Browser,
+renderer and SDK gates remain ahead.
 
 ## Invariant
 
@@ -38,8 +39,10 @@ use full Swift and the matching Wasm SDK to compile
 [geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift)
 and [time arithmetic](../../../foundation/Sources/NucleusTime/Nanoseconds.swift)
 independently. The [paint comparison](web-platform-qualification.md#paint-payload-comparison)
-also compiles NucleusTypes against the input and geometry modules and
-checks byte sizes on wasm32. Collider links each consumer and runs it in
+compiles NucleusGraphics independently of input and checks byte sizes on
+wasm32. The [headless client](../../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)
+imports NucleusFoundation without package access.
+Collider links each consumer and runs it in
 WasmKit. Keep the single-owner, log receiver and disposal checks as
 controls when assembling the headless Foundation client.
 Use a normal native build of the same fixture as the reference. Check

@@ -1,10 +1,10 @@
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 import NucleusDiagnostics
 package import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 internal import NucleusTime
 
-internal import struct NucleusTypes.OutputPixelRect
+internal import struct NucleusPresentation.OutputPixelRect
 
 // The top-level per-frame renderer. `FrameDriver.renderFrame` builds a FramePlan
 // from the retained tree, pre-resolves each texture handle to a GPU image, composites

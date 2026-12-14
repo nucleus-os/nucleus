@@ -53,7 +53,8 @@ targets whose linker settings have no condition today. macOS link settings use l
 
 Make the portable closure compile against Darwin:
 
-- `NucleusTypes`, `NucleusFoundation`, `NucleusDiagnostics`;
+- `NucleusFoundation`, `NucleusDiagnostics`, `NucleusGraphics`,
+  `NucleusAnimation`, `NucleusComposition`, `NucleusPresentation` and `NucleusRendering`;
 - `NucleusLayers`, `NucleusUI`, `NucleusRenderModel`, `NucleusRenderHost`;
 - `NucleusApp`, `NucleusUIEmbedder`, `NucleusAppHostBundle`, `Tracy`.
 

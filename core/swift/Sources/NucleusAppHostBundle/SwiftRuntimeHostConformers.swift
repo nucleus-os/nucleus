@@ -5,8 +5,8 @@
 // an identity bind, no-op lifecycle). `nucleus_app_host_bundle_install_production`
 // constructs them directly alongside the `SwiftResourceHost`-backed conformers.
 
-import NucleusAppHostProtocols
-import NucleusTypes
+import NucleusComposition
+import NucleusGraphics
 internal import NucleusSynchronization
 
 #if canImport(Glibc)

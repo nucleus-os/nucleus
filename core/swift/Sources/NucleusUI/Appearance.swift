@@ -1,11 +1,12 @@
-public import NucleusTypes
+public import NucleusComposition
+public import NucleusGraphics
 
 public enum Appearance: Sendable, Equatable {
     case light
     case dark
 }
 
-public typealias Color = NucleusTypes.Color
+public typealias Color = NucleusGraphics.Color
 
 /// Named UI color roles, mirroring `NSColor`'s semantic color tokens.
 public enum SemanticColor: Sendable, Equatable {
@@ -57,4 +58,4 @@ public enum SemanticColor: Sendable, Equatable {
     }
 }
 
-public typealias Shadow = NucleusTypes.Shadow
+public typealias Shadow = NucleusComposition.Shadow

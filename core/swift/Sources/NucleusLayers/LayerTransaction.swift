@@ -1,4 +1,5 @@
-public import NucleusTypes
+public import NucleusComposition
+public import NucleusGraphics
 
 public struct LayerTransactionBatch: Sendable {
     public var contextID: ContextID

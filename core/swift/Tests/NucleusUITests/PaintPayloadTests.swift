@@ -1,10 +1,10 @@
 import NucleusUITestSupport
 import Testing
 
-import struct NucleusTypes.Color
-import struct NucleusTypes.PaintCommand
-import enum NucleusTypes.PaintPathVerb
-import enum NucleusTypes.PaintPayload
+import struct NucleusGraphics.Color
+import struct NucleusGraphics.PaintCommand
+import enum NucleusGraphics.PaintPathVerb
+import enum NucleusGraphics.PaintPayload
 import struct NucleusUI.AffineTransform
 import struct NucleusUI.Color
 import struct NucleusUI.GradientStop
@@ -18,7 +18,7 @@ import struct NucleusUI.Rect
 import enum NucleusUI.Shading
 
 private typealias UIColor = NucleusUI.Color
-private typealias PaintColor = NucleusTypes.Color
+private typealias PaintColor = NucleusGraphics.Color
 
 /// The payload blob is the one format written by `GraphicsContext` and read by
 /// the rasterizer. Both sides live in different modules, so these tests pin the
@@ -265,7 +265,7 @@ private typealias PaintColor = NucleusTypes.Color
 @Suite(.uiContext) struct TransformRecordingTests {
     private func imageCommand(
         _ configure: (GraphicsContext) -> Void
-    ) -> NucleusTypes.PaintCommand? {
+    ) -> NucleusGraphics.PaintCommand? {
         let graphics = GraphicsContext(textSystem: testTextSystem())
         configure(graphics)
         graphics.draw(ImageHandle(id: 1), in: Rect(x: 0, y: 0, width: 10, height: 20))

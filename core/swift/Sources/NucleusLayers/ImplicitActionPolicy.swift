@@ -1,5 +1,4 @@
-public import NucleusAppHostProtocols
-public import NucleusTypes
+public import NucleusComposition
 
 public struct Settings: Sendable, Equatable {
     public var reduceMotion: Bool
@@ -29,7 +28,7 @@ public enum ImplicitActionTemplate: Sendable, Equatable {
 }
 
 public struct ImplicitActionEntry: Sendable, Equatable {
-    public typealias KeyPath = NucleusTypes.ImplicitActionKeyPath
+    public typealias KeyPath = NucleusComposition.ImplicitActionKeyPath
 
     public let role: LayerRole
     public let keyPath: KeyPath
@@ -87,11 +86,11 @@ public enum ImplicitActionPolicy {
         ]
     }
 
-    public static func rows(settings: Settings) -> [NucleusTypes.ImplicitActionRow] {
+    public static func rows(settings: Settings) -> [NucleusComposition.ImplicitActionRow] {
         entries(settings: settings).map(row)
     }
 
-    private static func row(_ entry: ImplicitActionEntry) -> NucleusTypes.ImplicitActionRow {
+    private static func row(_ entry: ImplicitActionEntry) -> NucleusComposition.ImplicitActionRow {
         switch entry.template {
         case .spring(let mass, let stiffness, let damping):
             return .init(

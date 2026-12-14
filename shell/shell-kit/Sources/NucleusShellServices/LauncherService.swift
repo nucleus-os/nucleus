@@ -1,7 +1,7 @@
 internal import Foundation
 import NucleusControlClient
 import NucleusControlProtocol
-import NucleusFoundation
+import NucleusDiagnostics
 
 @MainActor
 package final class LauncherService {

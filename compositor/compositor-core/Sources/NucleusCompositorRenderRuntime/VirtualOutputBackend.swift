@@ -1,10 +1,11 @@
 import Glibc
-internal import NucleusAppHostProtocols
+internal import NucleusPresentation
+internal import NucleusRendering
+internal import NucleusWindowing
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
 package import NucleusRenderModel
 package import NucleusRenderer
-internal import NucleusTypes
 
 /// Outputs declared from values, for tests and headless runs.
 ///

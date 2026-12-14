@@ -1,12 +1,12 @@
 #if canImport(Metal)
 import Metal
-import NucleusAppHostProtocols
+import NucleusGraphics
+import NucleusRendering
 import NucleusPresentationBackendContractTestSupport
 import NucleusRenderModel
 import NucleusRenderer
 import NucleusRendererMetal
 import NucleusRendererMetalTestSupport
-import NucleusTypes
 import Testing
 
 private struct IgnoredWakeSink: AsyncRenderWakeSink {

@@ -3,11 +3,11 @@ import Glibc
 #elseif canImport(Darwin)
 import Darwin
 #endif
-internal import NucleusAppHostProtocols
+import NucleusGraphics
+internal import NucleusRendering
 import NucleusEncodedImageTestSupport
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-import NucleusTypes
 import Testing
 
 @testable import NucleusRenderer

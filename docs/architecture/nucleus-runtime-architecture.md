@@ -116,7 +116,8 @@ describes the target hierarchy.
 
 | Current sources | Responsibility |
 | --- | --- |
-| `foundation/` | Types, synchronization, diagnostics and application host protocols |
+| `foundation/` | Geometry, physical keys, time arithmetic, handle ownership, synchronization and diagnostics |
+| `frameworks/` | Graphics, animation, composition, input events, windowing, transfer, presentation and rendering contracts |
 | `core/` | Layers, rendering, UI, app model, macOS and Android hosts and native bridges |
 | `window-client/`, `desktop/` | Linux application host, shared Wayland client stack and desktop facade |
 | `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
@@ -136,7 +137,16 @@ Host events, rendering and the Wayland seat can use the geometry directly
 without importing UI. Coordinate spaces tied to surfaces, outputs and
 buffers remain separate.
 
-[PaintPayload](../../foundation/Sources/NucleusTypes/PaintPayload.swift)
+`NucleusFoundation` re-exports only geometry and diagnostics. Its complete
+closure adds synchronization. The [domain declarations](../../collider/internal/modules/frameworks.go)
+specify the dependencies of the former shared values and host operations.
+Applications use `import Nucleus` for animation and graphics. Desktop clients
+use `import NucleusDesktop` for windowing, application events, transfer,
+composition, output topology and the render wake sink. Registration
+errors follow the operations that produce them. The host supplies the
+wake implementation and controls the event loop.
+
+[PaintPayload](../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift)
 stores one draw's variable-length data in a shared byte array. The
 command's offset and length each fit UInt32. Its byte range must also
 fit the target's Int indices. Size calculation includes the header and

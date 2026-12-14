@@ -124,7 +124,7 @@ public struct PaintCommand: Swift.Equatable, Swift.Sendable {
     public var alpha: Swift.Float
     public var blurSigma: Swift.Float
     public var saturation: Swift.Float
-    public var color: NucleusTypes.Color
+    public var color: NucleusGraphics.Color
     public var imageHandle: Swift.UInt64
     public var textLayoutHandle: Swift.UInt64
     public var effectHandle: Swift.UInt64
@@ -148,7 +148,7 @@ public struct PaintCommand: Swift.Equatable, Swift.Sendable {
         x: Swift.Float = 0, y: Swift.Float = 0, w: Swift.Float = 0, h: Swift.Float = 0,
         radius: Swift.Float = 0, strokeWidth: Swift.Float = 0, fontSize: Swift.Float = 0,
         alpha: Swift.Float = 1, blurSigma: Swift.Float = 0, saturation: Swift.Float = 1,
-        color: NucleusTypes.Color = NucleusTypes.Color(r: 1, g: 1, b: 1, a: 1),
+        color: NucleusGraphics.Color = NucleusGraphics.Color(r: 1, g: 1, b: 1, a: 1),
         imageHandle: Swift.UInt64 = Swift.UInt64(),
         textLayoutHandle: Swift.UInt64 = Swift.UInt64(),
         effectHandle: Swift.UInt64 = Swift.UInt64(),

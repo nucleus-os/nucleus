@@ -1,6 +1,6 @@
 internal import NucleusCompositorServerTypes
 package import NucleusLayers
-internal import NucleusTypes
+internal import NucleusComposition
 
 /// Swift-owned policy that turns per-layer `BackdropMaterial` intent
 /// plus current frame state into the per-frame `BackdropDraw` list consumed by

@@ -5,7 +5,7 @@
 // the whole state machine.
 
 internal import NucleusAndroidHostLifecycle
-internal import NucleusAppHostProtocols
+internal import NucleusPresentation
 
 package enum AndroidErrorCode: Int32 {
     case none = 0

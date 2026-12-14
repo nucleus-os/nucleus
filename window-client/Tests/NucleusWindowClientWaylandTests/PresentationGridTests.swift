@@ -1,4 +1,3 @@
-import NucleusAppHostProtocols
 import Testing
 
 @testable import NucleusWindowClientWayland

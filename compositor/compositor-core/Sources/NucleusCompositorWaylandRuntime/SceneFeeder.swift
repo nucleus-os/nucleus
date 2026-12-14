@@ -24,7 +24,7 @@ internal import NucleusLinuxPrimitives
 import Tracy
 
 import struct NucleusRenderModel.TextureHandle
-import struct NucleusTypes.BufferPixelSize
+import struct NucleusGraphics.BufferPixelSize
 
 @MainActor
 final class SceneFeeder: BackgroundEffectDelegate, KdeBlurDelegate {

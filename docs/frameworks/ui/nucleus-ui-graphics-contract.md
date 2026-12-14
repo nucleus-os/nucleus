@@ -25,10 +25,11 @@ pre-transformed fast paths.
 
 ## Shared render values
 
-The in-process render path uses semantic Swift values rather than an internal
-binary protocol. `NucleusTypes` owns geometry, color, transform, handles,
-animation values, layer values, paint commands, paint payloads, coordinate
-spaces, and host values that retain the same meaning across stages.
+The in-process render path uses semantic Swift values. `NucleusGeometry`
+owns points, rectangles and transforms. `NucleusGraphics` owns color,
+handles, buffer coordinates, paint commands and payloads. `NucleusAnimation`
+owns timing curves and `NucleusComposition` owns layer values and actions.
+Windowing and presentation each own their respective coordinate spaces.
 
 `NucleusLayers` commits `LayerTransactionBatch` directly to a Swift
 `CommitSink`. `NucleusUI` exposes the shared geometry and color vocabulary and

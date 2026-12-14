@@ -1,5 +1,6 @@
 package import NucleusRenderModel
-package import NucleusTypes
+package import NucleusPresentation
+package import NucleusWindowing
 
 /// One appearance in output pixels. A missing source rectangle maps
 /// the entire image onto the destination. A backdrop can depend on

@@ -3,7 +3,7 @@ internal import NucleusTime
 internal import Tracy
 
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusAnimation
 
 /// A view property the compositor can interpolate without invoking main-actor
 /// setters on every frame.
@@ -44,11 +44,11 @@ package struct ViewAnimationRequest: Sendable, Equatable {
 /// How an animation moves between its endpoints.
 public struct AnimationTiming: Sendable, Equatable {
     public var duration: Double
-    public var curve: NucleusTypes.AnimationCurve
+    public var curve: NucleusAnimation.AnimationCurve
 
     public init(
         duration: Double,
-        curve: NucleusTypes.AnimationCurve = .bezier(.default)
+        curve: NucleusAnimation.AnimationCurve = .bezier(.default)
     ) {
         precondition(
             duration.isFinite && duration >= 0,

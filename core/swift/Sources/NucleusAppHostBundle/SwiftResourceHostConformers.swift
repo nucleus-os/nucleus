@@ -1,13 +1,13 @@
 //
-// Each conforms to a `NucleusAppHostProtocols` protocol
+// Each conforms to a domain registration or lifecycle protocol
 // and reads/writes its explicitly owned `SwiftResourceHost` (paint content,
 // images, snapshots, implicit actions) — the GPU-independent Swift stores the
 // renderer reads at frame time. The host-bundle install wires these into the
 // resource-host slots.
 
-import NucleusAppHostProtocols
+import NucleusComposition
+import NucleusGraphics
 import NucleusRenderModel
-import NucleusTypes
 
 // MARK: - Images
 
@@ -159,7 +159,7 @@ final class SwiftPaintContentRegistrar: PaintContentRegistrar {
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: Span<NucleusTypes.PaintCommand>,
+        commands: Span<NucleusGraphics.PaintCommand>,
         payload: Span<UInt8>
     ) throws(PaintContentRegistrationError) -> UInt64 {
         guard resourceHost.accepts(rawIdentity: resourceHostHandle) else {
@@ -233,7 +233,7 @@ final class SwiftImplicitActionRegistrar: ImplicitActionRegistrar {
         self.resourceHost = resourceHost
     }
 
-    func register(rows: Span<NucleusTypes.ImplicitActionRow>) {
+    func register(rows: Span<NucleusComposition.ImplicitActionRow>) {
         var values: [NucleusRenderModel.ImplicitActionRow] = []
         values.reserveCapacity(rows.count)
         for i in 0..<rows.count {

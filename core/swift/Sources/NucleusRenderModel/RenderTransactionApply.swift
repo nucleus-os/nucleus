@@ -10,7 +10,8 @@
 
 // MARK: - Well-known context ids
 
-package import NucleusTypes
+internal import NucleusComposition
+package import NucleusGraphics
 
 /// The compositor's own producer slot. Mirrors `compositor_context_id`.
 package let compositorContextId = ContextID(raw: 63)
@@ -127,7 +128,7 @@ package struct LayerPropertyUpdate: Sendable {
     package var resizing: LayerResizing?
     package var foregroundVibrancy: ForegroundVibrancyMode?
     package var visualStyle: VisualStyleDelta = .unchanged
-    package var backgroundColor: NucleusTypes.Color?
+    package var backgroundColor: NucleusGraphics.Color?
     package var cornerRadii: Float4?
     package var borderTop: BorderEdge?
     package var borderRight: BorderEdge?

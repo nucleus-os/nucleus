@@ -1,5 +1,5 @@
 package import NucleusLayers
-internal import NucleusTypes
+internal import NucleusGraphics
 package import NucleusUI
 
 // The embedder-facing surface of NucleusUI.

@@ -1,6 +1,7 @@
 package import NucleusLayers
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusComposition
+public import NucleusGraphics
 
 @MainActor
 open class View: Responder, Accessible, ~Sendable {

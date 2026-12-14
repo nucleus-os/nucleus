@@ -1,5 +1,6 @@
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusComposition
+public import NucleusGraphics
 
 public struct LayerID: RawRepresentable, Hashable, Sendable, Equatable {
     public var rawValue: UInt64
@@ -11,12 +12,12 @@ public struct LayerID: RawRepresentable, Hashable, Sendable, Equatable {
 
 // Values that pass unchanged through authoring and commit use the shared leaf
 // vocabulary. Producer-owned composites remain in NucleusLayers.
-public typealias LayerKind = NucleusTypes.LayerKind
-public typealias LayerRole = NucleusTypes.LayerRole
-public typealias ActionPolicy = NucleusTypes.ActionPolicy
-public typealias ForegroundVibrancyMode = NucleusTypes.ForegroundVibrancyMode
-public typealias AutoresizingMask = NucleusTypes.AutoresizingMask
-public typealias LayerResizing = NucleusTypes.LayerResizing
+public typealias LayerKind = NucleusComposition.LayerKind
+public typealias LayerRole = NucleusComposition.LayerRole
+public typealias ActionPolicy = NucleusComposition.ActionPolicy
+public typealias ForegroundVibrancyMode = NucleusComposition.ForegroundVibrancyMode
+public typealias AutoresizingMask = NucleusComposition.AutoresizingMask
+public typealias LayerResizing = NucleusComposition.LayerResizing
 
 public struct LayerDescriptor: Sendable, Equatable {
     public var kind: LayerKind

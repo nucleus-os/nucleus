@@ -1,7 +1,8 @@
-public import NucleusTypes
+public import NucleusComposition
+public import NucleusGraphics
 
 /// One side of a `Border`: its width in points and its color.
-public typealias BorderEdge = NucleusTypes.BorderEdge
+public typealias BorderEdge = NucleusComposition.BorderEdge
 
 /// The radius of each of a view's four corners, in points.
 ///

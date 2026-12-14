@@ -1,5 +1,4 @@
-import NucleusAppHostProtocols
-import NucleusTypes
+import NucleusComposition
 
 public struct ContextID: RawRepresentable, Hashable, Sendable, Equatable {
     public var rawValue: UInt32
@@ -8,8 +7,8 @@ public struct ContextID: RawRepresentable, Hashable, Sendable, Equatable {
         self.rawValue = rawValue
     }
 
-    public static let root = ContextID(rawValue: NucleusTypes.rootContextId)
-    public static let shellOverlay = ContextID(rawValue: NucleusTypes.shellOverlayContextId)
+    public static let root = ContextID(rawValue: NucleusComposition.rootContextId)
+    public static let shellOverlay = ContextID(rawValue: NucleusComposition.shellOverlayContextId)
     public static let compositor = ContextID(rawValue: 63)
 }
 

@@ -21,7 +21,6 @@ import NucleusDiagnostics
 internal import NucleusLayers
 import NucleusRenderModel
 import NucleusRenderer
-import NucleusTypes
 import WaylandServer
 
 private extension WaylandShmMetadata {

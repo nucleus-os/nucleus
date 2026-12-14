@@ -1,5 +1,5 @@
 #if os(Linux)
-package import NucleusAppHostProtocols
+package import NucleusPresentation
 import NucleusDiagnostics
 package import WaylandClientDispatch
 package import WaylandProtocolTypes

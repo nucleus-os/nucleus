@@ -1,4 +1,4 @@
-import NucleusTypes
+import NucleusGraphics
 import WaylandServer
 import WaylandServerDispatch
 

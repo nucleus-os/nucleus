@@ -1,3 +1,4 @@
+public import NucleusGraphics
 import Swift
 
 public enum BackdropAppearance: Swift.Sendable {
@@ -59,7 +60,7 @@ public struct VisualEffect: Swift.Equatable, Swift.Sendable {
     public let shapeKind: EffectShape
     public let cornerRadius: Swift.Double
     public let opacity: Swift.Double
-    public let tint: NucleusTypes.Color
+    public let tint: NucleusGraphics.Color
     public let maskImageHandle: Swift.UInt64
     public let shapeRect: SIMD4<Float>
     public let shapeRadius: SIMD4<Float>
@@ -74,7 +75,7 @@ public struct VisualEffect: Swift.Equatable, Swift.Sendable {
         shapeKind: EffectShape = .none,
         cornerRadius: Swift.Double = 0,
         opacity: Swift.Double = 0,
-        tint: NucleusTypes.Color = NucleusTypes.Color(),
+        tint: NucleusGraphics.Color = NucleusGraphics.Color(),
         maskImageHandle: Swift.UInt64 = Swift.UInt64(),
         shapeRect: SIMD4<Float> = SIMD4<Float>(repeating: 0),
         shapeRadius: SIMD4<Float> = SIMD4<Float>(repeating: 0)
@@ -102,7 +103,7 @@ public struct VisualEffect: Swift.Equatable, Swift.Sendable {
             Self.nonnegative(shapeRadius.w))
     }
 
-    public func withTint(_ tint: NucleusTypes.Color) -> VisualEffect {
+    public func withTint(_ tint: NucleusGraphics.Color) -> VisualEffect {
         VisualEffect(
             material: material,
             blendingMode: blendingMode,

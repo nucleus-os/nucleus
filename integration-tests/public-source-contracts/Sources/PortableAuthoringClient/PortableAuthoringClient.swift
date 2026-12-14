@@ -23,3 +23,24 @@ public func matchesShortcut(_ event: Event, key: PhysicalKey) -> Bool {
 public func portableGeometry(origin: Point, size: Size, angle: Double) -> (Rect, Transform) {
     (Rect(origin: origin, size: size), .rotation(radians: angle))
 }
+
+/// Checks the size and encodes one point through the application facade.
+public func makePointPayload() -> [UInt8]? {
+    let header = PaintPayloadHeader(verbCount: 1, pointCount: 2)
+    var blob: [UInt8] = []
+    guard let count = PaintPayload.byteCount(for: header),
+        let slice = PaintPayload.append(to: &blob, verbs: [.move], points: [1, 2]),
+        slice.length == count
+    else { return nil }
+    return blob
+}
+
+/// Construct a portable color through the application facade.
+public func makePortableColor() -> Color {
+    Color(0.25, 0.5, 0.75, 1)
+}
+
+/// Name the same timing curve the view animator accepts.
+public func makePortableTiming(curve: AnimationCurve) -> AnimationTiming {
+    AnimationTiming(duration: 0.5, curve: curve)
+}

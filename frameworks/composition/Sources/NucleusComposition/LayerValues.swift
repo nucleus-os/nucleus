@@ -1,3 +1,4 @@
+public import NucleusGraphics
 import Swift
 
 public enum ActionPolicy: Swift.Sendable {
@@ -58,7 +59,7 @@ public enum LayerResizing: Swift.Equatable, Swift.Sendable {
     /// The layer's frame, authored against its superlayer's model bounds, is
     /// resolved against the superlayer's presented bounds with the mask's
     /// flexible parts.
-    case autoresizing(NucleusTypes.AutoresizingMask)
+    case autoresizing(NucleusComposition.AutoresizingMask)
     /// The layer and its sublayers scale from the superlayer's top-left corner
     /// so that the layer's bounds cover the superlayer's presented bounds. The
     /// layer's position, anchor point, and transform do not apply. A layer
@@ -79,8 +80,8 @@ public enum LayerRole: Swift.UInt8, Swift.Sendable {
 
 public struct BorderEdge: Swift.Equatable, Swift.Sendable {
     public var width: Swift.Float
-    public var color: NucleusTypes.Color
-    public init(width: Swift.Float = 0, color: NucleusTypes.Color = NucleusTypes.Color()) {
+    public var color: NucleusGraphics.Color
+    public init(width: Swift.Float = 0, color: NucleusGraphics.Color = NucleusGraphics.Color()) {
         self.width = width
         self.color = color
     }
@@ -117,11 +118,11 @@ public struct Shadow: Swift.Equatable, Swift.Sendable {
     public let blurRadius: Swift.Double
     public let cornerRadius: Swift.Double
     public let opacity: Swift.Double
-    public let color: NucleusTypes.Color
+    public let color: NucleusGraphics.Color
     public init(
         offsetX: Swift.Double = 0, offsetY: Swift.Double = 3, blurRadius: Swift.Double = 3,
         cornerRadius: Swift.Double = 0, opacity: Swift.Double = 0,
-        color: NucleusTypes.Color = NucleusTypes.Color(0, 0, 0, 1)
+        color: NucleusGraphics.Color = NucleusGraphics.Color(0, 0, 0, 1)
     ) {
         self.offsetX = offsetX.isFinite ? offsetX : 0
         self.offsetY = offsetY.isFinite ? offsetY : 0
@@ -133,7 +134,7 @@ public struct Shadow: Swift.Equatable, Swift.Sendable {
 
     public static let none = Shadow()
 
-    public func withColor(_ color: NucleusTypes.Color) -> Shadow {
+    public func withColor(_ color: NucleusGraphics.Color) -> Shadow {
         Shadow(
             offsetX: offsetX, offsetY: offsetY, blurRadius: blurRadius,
             cornerRadius: cornerRadius, opacity: opacity, color: color)

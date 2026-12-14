@@ -1,5 +1,5 @@
 public import NucleusGeometry
-package import NucleusTypes
+package import NucleusGraphics
 
 #if canImport(Glibc)
 import Glibc

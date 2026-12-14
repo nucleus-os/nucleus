@@ -1,5 +1,3 @@
-import NucleusAppHostProtocols
-
 /// A registered SkSL program, referenced by paint commands through
 /// `PaintCommand.effectHandle`. Refcounted like `PaintContent`: registered at 1,
 /// released on `deinit`, evicted at 0.

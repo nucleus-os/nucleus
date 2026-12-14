@@ -1,8 +1,8 @@
 import NucleusDrm
 import Glibc
-internal import NucleusAppHostProtocols
+import NucleusGraphics
+internal import NucleusRendering
 import NucleusDmaBuf
-import NucleusFoundation
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import NucleusWindowClientRender

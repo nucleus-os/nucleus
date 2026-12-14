@@ -23,6 +23,15 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		signature    bool
 	}
 	tests := []row{
+		{"integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift",
+			[]string{"wasm.foundation", "test.wasm-foundation" + linux, "test.HeadlessFoundationTests" + linux, "test.HeadlessFoundationTests" + mac},
+			[]string{"wasm.module.NucleusFoundation", "framework.NucleusFoundation.release" + linux, "framework.NucleusFoundation.release" + mac, "wasm.paint", android}, false},
+		{"frameworks/presentation/Sources/NucleusPresentation/OutputDescriptor.swift",
+			[]string{"framework.NucleusControlProtocol.release" + linux, "framework.NucleusPresentation.release" + linux},
+			[]string{"framework.NucleusFoundation.release" + linux, "test.HeadlessFoundationTests" + mac, "wasm.foundation", "wasm.paint", "wasm.input"}, true},
+		{"frameworks/input/Sources/NucleusApplicationEvents/ApplicationInputEvent.swift",
+			[]string{"test.NucleusWindowClientInputIntegrationTests" + linux},
+			[]string{"wasm.input", "wasm.paint", "wasm.foundation", "framework.NucleusUI.release" + mac}, true},
 		{"swift-wayland/Sources/WaylandClientDispatch/Support/WaylandClientSupport.swift",
 			[]string{"framework.NucleusShell.release" + linux, "test.WaylandClientTests" + linux, "test.NucleusLinuxHostIntegrationTests" + linux},
 			[]string{"framework.NucleusCompositor.release" + linux, "framework.NucleusCompositorPolicy.library.release" + linux, "test.WaylandServerTests" + linux, "test.NucleusRenderServerRuntimeTests" + linux, android}, false},
@@ -39,15 +48,15 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"foundation/Sources/NucleusDiagnostics/NucleusLogger.swift",
 			[]string{"wasm.diagnostics", "test.wasm-diagnostics" + linux, "test.NucleusDiagnosticsTests" + linux, "test.NucleusDiagnosticsTests" + mac},
 			[]string{"wasm.synchronization", "wasm.paint", "wasm.time"}, false},
-		{"foundation/Sources/NucleusTypes/PaintPayload.swift",
-			[]string{"wasm.module.NucleusTypes", "wasm.paint", "test.wasm-paint" + linux, "test.NucleusRendererTests" + mac},
-			[]string{"wasm.module.NucleusGeometry", "wasm.module.NucleusInput", "wasm.input", "wasm.geometry", "wasm.time"}, false},
+		{"frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift",
+			[]string{"wasm.module.NucleusGraphics", "wasm.paint", "test.wasm-paint" + linux, "test.NucleusRendererTests" + mac},
+			[]string{"wasm.foundation", "wasm.module.NucleusGeometry", "wasm.module.NucleusInput", "wasm.input", "wasm.geometry", "wasm.time"}, false},
 		{"integration-tests/wasm-paint/main.swift",
 			[]string{"wasm.paint", "test.wasm-paint" + linux},
-			[]string{"wasm.module.NucleusTypes", "framework.NucleusTypes.release" + linux, "wasm.input", "wasm.geometry", android}, false},
+			[]string{"wasm.module.NucleusGraphics", "framework.NucleusGraphics.release" + linux, "wasm.input", "wasm.geometry", android}, false},
 		{"foundation/Sources/NucleusInput/PhysicalKey.swift",
-			[]string{"framework.NucleusInput.release" + linux, "framework.NucleusInput.release" + mac, "wasm.input", "test.wasm-input" + linux, "wasm.module.NucleusTypes", "wasm.paint"},
-			[]string{"framework.WaylandWire.release" + linux, "wasm.geometry", "test.wasm-geometry" + linux}, true},
+			[]string{"framework.NucleusInput.release" + linux, "framework.NucleusInput.release" + mac, "wasm.input", "test.wasm-input" + linux},
+			[]string{"framework.WaylandWire.release" + linux, "wasm.module.NucleusGraphics", "wasm.paint", "wasm.geometry", "test.wasm-geometry" + linux}, true},
 		{"foundation/Sources/NucleusTime/Nanoseconds.swift",
 			[]string{"framework.NucleusTime.release" + linux, "framework.NucleusTime.release" + mac, "wasm.time", "test.wasm-time" + linux, "test.NucleusUITests" + linux, "test.NucleusMacHostTests" + mac},
 			[]string{"framework.NucleusGeometry.release" + linux, "wasm.geometry", "wasm.input"}, true},
@@ -68,7 +77,7 @@ func checkIndependentEdits(t *testing.T, baseline explain.Set) {
 		{"core/swift/Sources/NucleusRendererVulkan/NucleusVulkanDmaBuf.swift", []string{"framework.NucleusCompositor.release" + linux, "test.NucleusLinuxHostIntegrationTests" + linux}, []string{"test.NucleusRendererTests" + mac}, false},
 		{"engine/Sources/EngineGPU/Device.swift", []string{"test.EngineGPUTests" + mac, "test.apple-gpu" + mac}, []string{"test.NucleusRendererTests" + mac, "framework.NucleusRenderer.release" + linux, android}, false},
 		{"core/swift/Sources/NucleusRendererVulkan/NucleusVulkanRequirements.swift", []string{android, "test.NucleusRendererVulkanTests" + linux}, []string{"test.NucleusRendererTests" + mac}, false},
-		{"foundation/Sources/NucleusTypes/HostContracts.swift", []string{"framework.NucleusUI.release" + mac, "framework.NucleusUI.release" + linux, android}, []string{"framework.WaylandWire.release" + linux}, true},
+		{"frameworks/graphics/Sources/NucleusGraphics/BufferValues.swift", []string{"framework.NucleusUI.release" + mac, "framework.NucleusUI.release" + linux, android}, []string{"framework.WaylandWire.release" + linux}, true},
 	}
 	changed := make([]map[string]bool, len(tests))
 	for i := range changed {

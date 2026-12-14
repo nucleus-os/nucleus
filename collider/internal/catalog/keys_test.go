@@ -107,7 +107,7 @@ func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Dec
 			t.Errorf("a Linux import by %s changed %s", name, task)
 		}
 	}
-	for _, unrelated := range []string{compiled(wayland, role.Linux), compiled("NucleusTypes", role.Linux), "framework.WaylandWire.library.release." + role.Linux} {
+	for _, unrelated := range []string{compiled(wayland, role.Linux), compiled("NucleusGraphics", role.Linux), "framework.WaylandWire.library.release." + role.Linux} {
 		if _, ok := before[unrelated]; !ok {
 			t.Fatalf("the catalog has no %s", unrelated)
 		}
@@ -122,7 +122,7 @@ func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Dec
 			t.Errorf("an import by %s on every platform left %s unchanged", name, reached)
 		}
 	}
-	for _, unrelated := range []string{compiled("WaylandWire", role.Linux), compiled("NucleusTypes", role.MacOS)} {
+	for _, unrelated := range []string{compiled("WaylandWire", role.Linux), compiled("NucleusGraphics", role.MacOS)} {
 		if slices.Contains(everywhere, unrelated) {
 			t.Errorf("an import by %s changed %s, which does not read it", name, unrelated)
 		}

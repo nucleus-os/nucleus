@@ -1,5 +1,5 @@
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusGraphics
 
 /// A single-line editable text control.
 ///

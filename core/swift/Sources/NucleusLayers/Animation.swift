@@ -1,13 +1,14 @@
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusAnimation
+public import NucleusComposition
 
 // Authored animation properties pass unchanged through the commit stage.
-public typealias LayerAnimationKeyPath = NucleusTypes.LayerAnimationKeyPath
+public typealias LayerAnimationKeyPath = NucleusComposition.LayerAnimationKeyPath
 
 /// Animation timing descriptor. Carries one of: linear (no
 /// params), cubic-bezier control points, or spring physics parameters —
 /// the consumer evaluator switches exhaustively over the enum.
-public typealias AnimationCurve = NucleusTypes.AnimationCurve
+public typealias AnimationCurve = NucleusAnimation.AnimationCurve
 
 /// Producer-owned animation value. Associated values prevent a scalar
 /// animation from carrying unused geometry and transform storage.

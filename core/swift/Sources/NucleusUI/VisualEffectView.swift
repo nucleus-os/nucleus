@@ -1,5 +1,5 @@
 package import NucleusLayers
-public import NucleusTypes
+public import NucleusGraphics
 
 /// AppKit-shaped semantic backdrop view. Apps name the
 /// material role (`.popover`, `.sidebar`, `.titlebar`, ...); the framework's

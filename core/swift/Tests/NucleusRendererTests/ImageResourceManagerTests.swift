@@ -4,7 +4,7 @@ import Glibc
 #elseif canImport(Darwin)
 import Darwin
 #endif
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 internal import NucleusSynchronization

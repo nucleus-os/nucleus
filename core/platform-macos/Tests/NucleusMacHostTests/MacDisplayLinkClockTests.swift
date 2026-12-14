@@ -1,5 +1,5 @@
 #if os(macOS)
-import NucleusAppHostProtocols
+import NucleusPresentation
 import NucleusMacHost
 import QuartzCore
 import Testing

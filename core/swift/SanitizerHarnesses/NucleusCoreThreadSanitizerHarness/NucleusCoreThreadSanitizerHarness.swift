@@ -1,6 +1,6 @@
 import Dispatch
 import Glibc
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 import NucleusRenderModel
 package import NucleusRenderer
 internal import NucleusSynchronization

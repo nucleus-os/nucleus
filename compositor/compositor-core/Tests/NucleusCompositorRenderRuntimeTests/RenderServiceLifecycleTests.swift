@@ -1,4 +1,4 @@
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 import NucleusCompositorServer
 import NucleusRenderModel
 import NucleusRenderer

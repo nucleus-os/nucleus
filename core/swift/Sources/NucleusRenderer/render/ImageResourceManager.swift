@@ -1,4 +1,4 @@
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import Tracy

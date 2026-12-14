@@ -13,7 +13,7 @@ import AppKit
 import Metal
 package import NucleusApp
 import NucleusAppHostBundle
-import NucleusAppHostProtocols
+import NucleusRendering
 import NucleusDiagnostics
 package import NucleusLayers
 import NucleusRenderHost

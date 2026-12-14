@@ -3,7 +3,7 @@ internal import NucleusCompositorRendererLinux
 internal import NucleusCompositorServer
 internal import NucleusConfig
 internal import NucleusControlProtocol
-import NucleusFoundation
+import NucleusPresentation
 import NucleusRenderer
 
 /// The compositor's end of the session's control channel: requests the

@@ -14,7 +14,8 @@
 import NucleusRenderer
 import NucleusCompositorServerTypes
 import NucleusRenderModel
-import NucleusTypes
+import NucleusGraphics
+import NucleusWindowing
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch

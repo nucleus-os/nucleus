@@ -1,6 +1,7 @@
 // Retained-layer content, structural role, and backdrop-attachment value types.
 
-package import NucleusTypes
+internal import NucleusComposition
+package import NucleusGraphics
 
 // MARK: - Geometry aliases
 
@@ -143,7 +144,7 @@ package struct BackdropAttachment: Equatable, Sendable {
     package var mask: BackdropMask
     package var shape: EffectShape
     /// Producer tint blended over the live blur sample; `a` is the mix factor.
-    package var tint: NucleusTypes.Color = NucleusTypes.Color()
+    package var tint: NucleusGraphics.Color = NucleusGraphics.Color()
     /// Material-level opacity attenuation (separate from `ModelProperties.opacity`).
     package var opacity: Float = 1
     /// Group identity for shared captures; `0` defers grouping to policy.
@@ -157,7 +158,7 @@ package struct BackdropAttachment: Equatable, Sendable {
         emphasized: Bool,
         mask: BackdropMask,
         shape: EffectShape,
-        tint: NucleusTypes.Color = NucleusTypes.Color(),
+        tint: NucleusGraphics.Color = NucleusGraphics.Color(),
         opacity: Float = 1,
         groupId: UInt64 = 0
     ) {

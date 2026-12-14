@@ -1,7 +1,7 @@
 import Foundation
 package import NucleusControlClient
 package import NucleusControlProtocol
-package import NucleusFoundation
+package import NucleusPresentation
 
 /// A frame a `TestRecorder` holds: the output's number for it, the
 /// presentation that showed it, and its pixels.

@@ -1,5 +1,5 @@
 import Glibc
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 import NucleusDrm
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge

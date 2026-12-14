@@ -1,6 +1,6 @@
 // Retained-layer nodes and the authoritative structural tree store.
 
-package import NucleusTypes
+package import NucleusComposition
 
 // MARK: - Node identity + role
 
@@ -9,9 +9,9 @@ package enum LayerId: Equatable, Sendable {
     case rasterPhase(groupId: UInt64, phaseIndex: UInt32)
 }
 
-package typealias LayerRole = NucleusTypes.LayerRole
-package typealias LayerResizing = NucleusTypes.LayerResizing
-package typealias AutoresizingMask = NucleusTypes.AutoresizingMask
+package typealias LayerRole = NucleusComposition.LayerRole
+package typealias LayerResizing = NucleusComposition.LayerResizing
+package typealias AutoresizingMask = NucleusComposition.AutoresizingMask
 
 // MARK: - Damage
 

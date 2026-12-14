@@ -17,7 +17,7 @@
 #if os(Linux)
 import Dispatch
 import Glibc
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 import NucleusDiagnostics
 internal import NucleusDrm
 internal import NucleusRenderer

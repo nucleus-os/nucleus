@@ -14,7 +14,7 @@ import NucleusDrm
 import Glibc
 import NucleusCompositorDrmC
 package import NucleusRenderModel
-package import NucleusAppHostProtocols
+package import NucleusRendering
 package import NucleusRenderer
 package import NucleusRendererVulkan
 internal import Vulkan

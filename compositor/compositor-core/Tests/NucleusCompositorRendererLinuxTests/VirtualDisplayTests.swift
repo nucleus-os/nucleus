@@ -1,7 +1,7 @@
 import Foundation
 import Glibc
 import NucleusRenderModel
-import NucleusTypes
+import NucleusGraphics
 import Testing
 
 @testable import NucleusCompositorRendererLinux

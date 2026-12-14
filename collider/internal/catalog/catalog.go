@@ -116,7 +116,8 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		{"input", "NucleusInput"},
 		{"geometry", "NucleusGeometry"},
 		{"time", "NucleusTime"},
-		{"paint", "NucleusTypes"},
+		{"paint", "NucleusGraphics"},
+		{"foundation", "FoundationClient"},
 		{"synchronization", "NucleusSynchronization"},
 		{"diagnostics", "NucleusDiagnostics"},
 		{"resources", "NucleusResources"},
@@ -133,7 +134,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 			if compiled[name] {
 				continue
 			}
-			plain := framework.Module{Name: name, Path: m.Path, Kind: framework.Library, Public: m.Public}
+			plain := framework.Module{Name: name, Path: m.Path, Kind: framework.Library, Public: m.Public, Client: m.Client}
 			for _, dep := range m.Imports {
 				plain.Imports = append(plain.Imports, framework.Import{Name: dep.Name})
 			}
@@ -141,7 +142,11 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 				panic("update the standalone Wasm build for the new " + name + " declaration")
 			}
 			deps := graph.Closure([]string{name}, "")
-			tasks = append(tasks, wasm.Library(name, m.Path, "Nucleus", deps[:len(deps)-1]))
+			pkg := "Nucleus"
+			if m.Client {
+				pkg = ""
+			}
+			tasks = append(tasks, wasm.Library(name, m.Path, pkg, deps[:len(deps)-1]))
 			compiled[name] = true
 		}
 		source := "integration-tests/wasm-" + fixture.id + "/main.swift"
@@ -163,7 +168,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 
 // Only internal comparisons get first-party package access.
 func comparisonPackage(m framework.Module) string {
-	if m.Public {
+	if m.Public || m.Client {
 		return ""
 	}
 	return "Nucleus"

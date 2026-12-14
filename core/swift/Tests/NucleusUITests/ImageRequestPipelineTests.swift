@@ -1,5 +1,5 @@
 import Foundation
-import NucleusAppHostProtocols
+import NucleusGraphics
 import NucleusLayers
 import NucleusUITestSupport
 internal import NucleusSynchronization

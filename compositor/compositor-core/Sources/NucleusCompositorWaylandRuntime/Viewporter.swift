@@ -7,7 +7,6 @@
 // raises bad_value, a request after the wl_surface is gone raises no_surface, and
 // a second get_viewport for one surface raises viewport_exists.
 
-import NucleusTypes
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch

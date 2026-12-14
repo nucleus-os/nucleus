@@ -9,7 +9,7 @@
 #if os(macOS)
 import CoreGraphics
 import Metal
-import NucleusAppHostProtocols
+import NucleusPresentation
 import NucleusRenderer
 import NucleusRendererMetal
 import QuartzCore

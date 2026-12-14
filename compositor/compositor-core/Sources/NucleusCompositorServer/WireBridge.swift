@@ -1,5 +1,4 @@
 package import NucleusCompositorServerTypes
-import NucleusTypes
 
 // `LogicalRect`/`RenderRect`/`PixelSize`/`UsableArea`/`DisplayMode` (Display.swift),
 // `WindowEdgeInsets` (WindowChrome.swift), and `RequestedSpecialMode` (Spaces.swift)

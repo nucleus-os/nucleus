@@ -1,6 +1,6 @@
-import NucleusAppHostProtocols
+import NucleusApplicationEvents
+import NucleusPresentation
 import NucleusGeometry
-import NucleusTypes
 import Testing
 
 @testable import NucleusWindowClientWayland

@@ -12,7 +12,7 @@
 
 #if os(Linux)
 import NucleusGeometry
-import NucleusTypes
+import NucleusApplicationEvents
 import WaylandClientDispatch
 import WaylandProtocolTypes
 

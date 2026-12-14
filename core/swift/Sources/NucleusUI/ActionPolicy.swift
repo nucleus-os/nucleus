@@ -1,3 +1,3 @@
-public import NucleusTypes
+public import NucleusComposition
 
-public typealias ActionPolicy = NucleusTypes.ActionPolicy
+public typealias ActionPolicy = NucleusComposition.ActionPolicy

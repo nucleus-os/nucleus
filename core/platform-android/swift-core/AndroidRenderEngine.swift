@@ -1,5 +1,5 @@
 internal import NucleusAndroidC
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 internal import NucleusRenderModel
 internal import NucleusRenderer
 internal import NucleusRendererVulkan

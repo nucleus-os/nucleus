@@ -10,7 +10,7 @@
 
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-internal import NucleusTypes
+internal import NucleusGraphics
 
 /// Safe facade over the Skia C++ paint bridge. Every pointer is borrowed only
 /// for its enclosing buffer closure and all C++ values remain render-thread
