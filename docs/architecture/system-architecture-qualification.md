@@ -255,6 +255,30 @@ follow-ups and session test recipe changes. A hit can reflect unchanged
 producer bytes or prior publication. The hosted selections do not give
 a controlled clean-build time comparison.
 
+## Swift optimization across modules
+
+Record the caller, callee and owning modules before and after the change.
+Capture the effective release flags for both sides, including whole-module
+optimization, library evolution and cross-module optimization. Hold the
+target, toolchain, hardware, workload and flags fixed across the pair.
+Compare any compiler policy change separately. [Frameworks Phase 6](../frameworks/nucleus-frameworks-plan.md#phase-6--set-the-abi-and-performance-policy)
+owns the comparison with the shipping SDK configuration.
+
+Exercise the changed call through its [runtime consumer](#runtime-witnesses).
+Keep the benchmark caller on the same side of the boundary as production.
+Verify equivalent results, then measure the work per operation and its
+effect on the consumer. For example, compare layout or command encoding
+CPU time alongside [frame timing](../graphics/render-benchmarking.md).
+Record the sample count, variation and change against the workload's budget.
+
+If cost rises beyond measured variation, use a profile and optimized
+compiler output to check for lost inlining or specialization, new dispatch,
+copies or allocations. Remeasure after correcting the cause. Require a
+measured benefit and [public surface review](#external-surface) for any
+new public `@inlinable` or `@frozen` commitment. Recheck the
+[invalidation matrix](../collider/collider-build-qualification.md#invalidation-matrix)
+when clients consume a serialized body or layout.
+
 ## Runtime witnesses
 
 Keep the [process graph](nucleus-runtime-architecture.md#runtime-graph),

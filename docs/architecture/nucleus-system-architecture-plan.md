@@ -103,6 +103,14 @@ measured run-to-run variation. Retain independent device tests where a
 fixture cannot establish timing, scanout or interoperability. Record
 unavailable hardware evidence as outstanding.
 
+For each Phase 3–10 split or merge, identify hot paths that gain or
+lose a Swift module boundary. Whole-module optimization (WMO) can
+optimize across files within a module. Moving a call across modules
+can change inlining and generic specialization.
+[Qualify the affected release paths](system-architecture-qualification.md#swift-optimization-across-modules)
+and resolve measured regressions before accepting the cut. If no hot
+path changes, record why.
+
 Review public declarations and re-exports as they move or change. Record
 the external use, consumer fixture, owning product, supported targets,
 availability and compatibility obligation. Exercise the fixture against
@@ -465,7 +473,8 @@ on the targets that product supports. Gate on verified Swift interfaces,
 SDK export and third-party consumption without checkout access.
 Compare clean and incremental builds, startup, loaded libraries, memory,
 interaction and frame costs against both the Phase 1 and Phase 2 baselines
-under matched conditions.
+under matched conditions. Replay the affected release paths to catch
+small costs that accumulated across successive module splits.
 Resolve regressions before acceptance. Remove all temporary edge exceptions
 and close the Phase 1 findings with their behavior and reuse evidence.
 Update the architecture documents and hand the ownership map to desktop
