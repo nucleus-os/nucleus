@@ -18,7 +18,9 @@ const server = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": f[1] }).end(readFileSync(f[0]))
 })
 server.listen(8787, "127.0.0.1")
-const normal = process.argv[2] === "view"
+const mode = process.argv[2]
+const normal = mode === "view" || mode === "probe-default"
+const probe = ["probe-default", "probe-headless"].includes(mode) ? "clear" : mode.split("probe-")[1]
 const args = normal
     ? []
     : [
@@ -33,7 +35,9 @@ const installed = process.argv[2] !== "view-vulkan"
 const chrome = spawn(
     installed ? "/chrome/chrome" : "/browser/chrome-headless-shell",
     [
-        "--headless",
+        ...(probe && mode !== "probe-headless"
+            ? ["--ozone-platform=x11", "--no-first-run", "--no-default-browser-check"]
+            : ["--headless"]),
         "--no-sandbox",
         "--disable-dev-shm-usage",
         "--disable-background-networking",
@@ -72,7 +76,12 @@ chrome.stdio[4].setEncoding("utf8").on("data", (data) => {
     }
 })
 const size = (width, height) =>
-    send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false })
+    send("Emulation.setDeviceMetricsOverride", {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: false,
+    })
 const captures = new Map()
 const shot = async (name) => {
     await wait(400)
@@ -81,11 +90,21 @@ const shot = async (name) => {
     return data
 }
 try {
+    if (probe) {
+        const { gpu } = await send("SystemInfo.getInfo")
+        console.log("graphics", gpu.auxAttributes.glRenderer, JSON.stringify(gpu.featureStatus))
+        if (!normal && !gpu.auxAttributes.glRenderer.includes(process.argv[3]))
+            throw Error("Unexpected ANGLE device")
+    }
     const { targetId } = await send("Target.createTarget", { url: "about:blank" })
     sessionId = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId
     await send("Runtime.enable")
+    if (probe) {
+        console.log("starting", probe, (await send("Browser.getVersion")).product)
+        await send("Page.bringToFront")
+    }
     await size(1340, 820)
-    await send("Page.navigate", { url: "http://127.0.0.1:8787/" })
+    await send("Page.navigate", { url: "http://127.0.0.1:8787/" + (probe ? "#" + probe : "") })
     for (let i = 0; i < 100; i++) {
         await wait(100)
         const { result } = await send("Runtime.evaluate", {
@@ -97,6 +116,21 @@ try {
             throw Error(result.value)
     }
     const initial = await shot("studio")
+    if (probe) {
+        const { result } = await send("Runtime.evaluate", {
+            expression: "document.querySelector('aside').hidden && document.body.dataset.completed",
+        })
+        if (result.value !== probe) throw Error("probe failed after submission")
+        console.log("captured", probe)
+    }
+    if (!probe || probe === "motion") await exercise(initial)
+    for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
+    console.log("Studio captures saved")
+} finally {
+    chrome.kill()
+    server.close()
+}
+async function exercise(initial) {
     const key = (key) => send("Input.dispatchKeyEvent", { type: "keyDown", key })
     await key(" ")
     await wait(500)
@@ -106,9 +140,4 @@ try {
     if (paused === (await shot("tide"))) throw Error("scene selection")
     await size(390, 1110)
     await shot("mobile")
-    for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
-    console.log("Studio passed")
-} finally {
-    chrome.kill()
-    server.close()
 }

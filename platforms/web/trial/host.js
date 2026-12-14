@@ -1,5 +1,6 @@
-import createStudio from "./showcase.mjs"
-
+const probe = location.hash.slice(1)
+const single = probe && probe !== "motion"
+const stages = ["import", "layout", "sky", "images", "glass"]
 const canvas = document.querySelector("canvas"),
     status = document.querySelector("aside")
 let stopped = false
@@ -17,19 +18,71 @@ async function start() {
         throw Error(
             "Hardware WebGPU is unavailable. Check WebGPU and hardware acceleration in chrome://gpu, then reload.",
         )
+    if (probe) {
+        console.log(
+            "adapter",
+            probe,
+            adapter.info.vendor,
+            adapter.info.architecture,
+            adapter.info.description,
+            navigator.gpu.getPreferredCanvasFormat(),
+        )
+        if (adapter.info.vendor !== "nvidia") throw Error("Unexpected adapter")
+    }
     const device = await adapter.requestDevice()
     device.lost.then((info) => fail("GPU device lost. Reload to rebuild. " + info.message))
     device.onuncapturederror = (e) => fail(e.error.message)
     const context = canvas.getContext("webgpu")
+    let w, h
+    if (probe === "clear" || probe === "copy") {
+        await new Promise(requestAnimationFrame)
+        layout()
+        const target = context.getCurrentTexture()
+        const encoder = device.createCommandEncoder()
+        const source =
+            probe === "copy"
+                ? device.createTexture({
+                      size: [target.width, target.height],
+                      format: target.format,
+                      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+                  })
+                : target
+        encoder
+            .beginRenderPass({
+                colorAttachments: [
+                    {
+                        view: source.createView(),
+                        loadOp: "clear",
+                        storeOp: "store",
+                        clearValue: [0.125, 0.25, 0.5, 1],
+                    },
+                ],
+            })
+            .end()
+        if (source !== target)
+            encoder.copyTextureToTexture({ texture: source }, { texture: target }, [
+                target.width,
+                target.height,
+            ])
+        device.queue.submit([encoder.finish()])
+        console.log("submitted", probe)
+        await device.queue.onSubmittedWorkDone()
+        if (!stopped) {
+            document.body.dataset.completed = probe
+            status.hidden = true
+        }
+        return
+    }
+    const level = single ? stages.indexOf(probe) : stages.indexOf("glass")
+    if (level < 0) throw Error("Unknown stage")
+    const { default: createStudio } = await import("./showcase.mjs")
     const studio = await createStudio({ preinitializedWebGPUDevice: device, onAbort: fail })
     if (!studio._startDrawing(0, 1, 0, 0, 0)) throw Error("Graphite initialization failed")
     studio._contextBytes(128 * 1024 * 1024)
     studio._recorderBytes(64 * 1024 * 1024)
     const data = studio._malloc(40)
     if (!data) throw Error("Could not allocate input")
-    let w,
-        h,
-        x = -1,
+    let x = -1,
         y = -1,
         last = 0,
         statsTime = 0,
@@ -46,7 +99,10 @@ async function start() {
         actions = []
     function layout() {
         w = Math.max(360, Math.min(1460, innerWidth))
-        h = w < 860 ? Math.min(490, (w - 32) * 1.05) + 730 : Math.max(694, Math.min(1000, innerHeight))
+        h =
+            w < 860
+                ? Math.min(490, (w - 32) * 1.05) + 730
+                : Math.max(694, Math.min(1000, innerHeight))
         const zoom = Math.min(1, innerWidth / w)
         canvas.style.width = w * zoom + "px"
         canvas.style.height = h * zoom + "px"
@@ -86,13 +142,24 @@ async function start() {
         last = t
         const memory = (studio._contextBytes(0) + studio._recorderBytes(0)) / 1e6
         // Swift and C++ consume ShowInput synchronously. Reacquire the view after heap growth.
-        new Float32Array(studio.HEAPU8.buffer, data, 9).set([w, h, dt, px, py, fps, cpu, queue, memory])
+        new Float32Array(studio.HEAPU8.buffer, data, 9).set([
+            w,
+            h,
+            dt,
+            px,
+            py,
+            fps,
+            cpu,
+            queue,
+            memory,
+        ])
         new Int32Array(studio.HEAPU8.buffer, data + 36, 1)[0] = action
         const begin = performance.now()
         studio.target = context.getCurrentTexture()
-        flags = studio._showFrame(data)
+        flags = studio._showFrame(data, level)
         studio.target = null
         if (flags < 0) throw Error("Graphite submission failed")
+        if (single) console.log("submitted", probe)
         const sent = performance.now()
         canvas.style.cursor = flags & 1 ? "pointer" : "default"
         await device.queue.onSubmittedWorkDone()
@@ -118,7 +185,9 @@ async function start() {
                 wait = 0
             }
         }
+        if (probe) document.body.dataset.completed = probe
         status.hidden = true
+        if (single) return
         busy = false
         if (!(flags & 2) || actions.length || dirty || px !== x || py !== y) schedule()
     }

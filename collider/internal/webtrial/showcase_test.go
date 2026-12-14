@@ -1,11 +1,47 @@
 package webtrial
 
 import (
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 )
+
+// Queue completion alone also succeeds when Chrome captures a transparent page.
+func checkCapture(t *testing.T, path, stage string, width, height int) {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	img, err := png.Decode(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Dx() != width || img.Bounds().Dy() != height {
+		t.Fatalf("unexpected screenshot bounds %v", img.Bounds())
+	}
+	flat := stage == "probe-clear" || stage == "probe-copy" || stage == "probe-import" ||
+		stage == "probe-default" || stage == "probe-headless"
+	colors := map[color.RGBA]bool{}
+	for y := 0; y < height; y += 10 {
+		for x := 0; x < width; x += 10 {
+			c := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA)
+			if c.A != 255 || flat && (c.R != 32 || c.G != 64 || c.B < 127 || c.B > 128) {
+				t.Fatalf("unexpected pixel at %d,%d: %v", x, y, c)
+			}
+			colors[c] = true
+		}
+	}
+	t.Logf("%s sampled colors: %d", stage, len(colors))
+	if !flat && len(colors) < 32 {
+		t.Fatal("missing scene detail")
+	}
+}
 
 // Keep the local preview independent of the WebGPU test host.
 func preview(src, d string) http.Handler {

@@ -182,7 +182,8 @@ func TestBrowser(t *testing.T) {
 				"-lswift_StringProcessing", "-Wl,--export=batch", "-Wl,--export=submitFrame", "-Wl,--export=completeFrame")
 		}
 		run(d, em+"/em++", append(flags, "-o", output)...)
-	case "view", "view-chrome", "view-vulkan", "direct", "graphite", "single", "split", "canvas", "hybrid", "control", "upstream",
+	case "probe-default", "probe-headless", "probe-clear", "probe-copy", "probe-import", "probe-layout", "probe-sky", "probe-images", "probe-glass", "probe-motion",
+		"view", "view-chrome", "view-vulkan", "direct", "graphite", "single", "split", "canvas", "hybrid", "control", "upstream",
 		"canvas512", "hybrid512", "canvasContext", "hybridContext", "canvas768", "hybrid768",
 		"canvasBound", "hybridBound", "canvasAnalytic", "canvasBoundAnalytic", "hybridBoundAnalytic",
 		"canvasTiles", "hybridTiles", "canvasCompact", "hybridCompact",
@@ -228,19 +229,34 @@ func TestBrowser(t *testing.T) {
 		for _, dev := range []string{render, "/dev/dri/" + filepath.Base(cards[0]), "/dev/nvidia" + string(minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
 			args = append(args, "--dev-bind", dev, dev)
 		}
-		if strings.HasPrefix(stage, "view") {
-			must(os.MkdirAll(d+"/capture", 0755))
+		if strings.HasPrefix(stage, "view") || strings.HasPrefix(stage, "probe-") {
+			capture := d + "/capture"
+			if strings.HasPrefix(stage, "probe-") {
+				capture = d + "/" + stage
+			}
+			must(os.MkdirAll(capture, 0755))
 			args = append(args, "--ro-bind", node, "/node", "--ro-bind", d+"/showcase.mjs", "/showcase.mjs",
-				"--ro-bind", d+"/showcase.wasm", "/showcase.wasm", "--bind", d+"/capture", "/capture")
+				"--ro-bind", d+"/showcase.wasm", "/showcase.wasm", "--bind", capture, "/capture")
 			if stage != "view-vulkan" {
 				args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
 			}
-			args = append(args, "--", "/node", "/trial/check.mjs", stage)
+			if strings.HasPrefix(stage, "probe-") && stage != "probe-headless" {
+				args = append(args, "--symlink", "usr/bin", "/bin", "--dir", "/var/lib/xkb",
+					"--ro-bind", "/etc/alternatives/awk", "/etc/alternatives/awk",
+					"--", "/usr/bin/xvfb-run", "-e", "/dev/stderr", "-s", "-screen 0 1600x1200x24")
+			} else {
+				args = append(args, "--")
+			}
+			args = append(args, "/node", "/trial/check.mjs", stage, string(model[1]))
 			cmd := exec.CommandContext(timeout, "bwrap", args...)
 			cmd.Env = []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json"}
 			cmd.Stdout = os.Stdout
 			cmd.Stderr = os.Stderr
 			must(cmd.Run())
+			checkCapture(t, capture+"/studio.png", stage, 1340, 820)
+			if stage == "probe-motion" {
+				checkCapture(t, capture+"/mobile.png", stage, 390, 1110)
+			}
 			return
 		}
 		for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs",

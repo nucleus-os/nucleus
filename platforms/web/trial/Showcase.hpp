@@ -103,8 +103,14 @@ static void paintSky(SkCanvas *c, float w, float h, int palette, float time, flo
     c->drawRect(SkRect::MakeWH(w, h), p);
 }
 
+// One cumulative drawing stage per isolated Chrome process.
+enum class ShowStage { Clear, Layout, Landscape, Thumbnails, Complete };
+static ShowStage stage;
+
 extern "C" void landscape(float x, float y, float w, float h, int palette, float time, float height,
                           int preview) {
+    if (stage < (preview ? ShowStage::Thumbnails : ShowStage::Landscape))
+        return;
     active->save();
     active->translate(x, y);
     float radius = preview ? 9 : 22;
@@ -193,7 +199,7 @@ extern "C" void icon(int kind, float x, float y, float size, unsigned color) {
 extern "C" void glass(float x, float y, float r, float blur) {
     SkPaint p;
     p.setAntiAlias(true);
-    if (blur > 0) {
+    if (blur > 0 && stage == ShowStage::Complete) {
         active->save();
         active->clipRRect(SkRRect::MakeOval(SkRect::MakeLTRB(x - r, y - r, x + r, y + r)), true);
         auto filter = SkImageFilters::Blur(blur, blur, nullptr);
@@ -216,7 +222,8 @@ extern "C" void glass(float x, float y, float r, float blur) {
             active->drawCircle(x + i * 6, y + j * 6, 1.35f, p);
 }
 
-extern "C" EMSCRIPTEN_KEEPALIVE int showFrame(ShowInput *input) {
+extern "C" EMSCRIPTEN_KEEPALIVE int showFrame(ShowInput *input, ShowStage level) {
+    stage = level;
     auto texture = wgpu::Texture::Acquire(acquireTexture());
     auto target = BackendTextures::MakeDawn(texture.Get());
     auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
@@ -226,9 +233,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE int showFrame(ShowInput *input) {
     impl->surface = surface;
     auto canvas = nucleus::skia::Surface(impl).getCanvas();
     active = surface->getCanvas();
-    active->clear(0xff101014);
+    active->clear(stage == ShowStage::Clear ? 0xff204080 : 0xff101014);
     active->scale(surface->width() / input->width, surface->height() / input->height);
-    int flags = showPaint(&canvas, input);
+    int flags = stage == ShowStage::Clear ? 0 : showPaint(&canvas, input);
     active = nullptr;
     return insert() && context->submit() ? flags : -1;
 }

@@ -40,13 +40,74 @@ WEB_TRIAL=serve collider --go-tool test -v -count=1 -timeout 0 ./internal/webtri
 ```
 
 Capture files are local artifacts. Keep live view, view-chrome and
-view-vulkan trials separate from this server. Resume GPU diagnosis on
-a disposable host with independent recovery. A process namespace still
-shares the kernel driver. Start with a single clear and submission,
-then isolate canvas import, the landscape shader, image snapshots,
-backdrop reads, repeated frames and resize. Record the browser GPU log
-and kernel events at each step. Require clean repeated runs on the
-target configuration before reopening interactive desktop testing.
+view-vulkan trials separate from this server.
+
+### Isolated fault investigation
+
+The first Xid 31 reported a CE0 virtual write to an unmapped page in
+Chrome at 20:06:16 UTC. The pinned shell started two seconds later.
+Separate the earlier Xid 13 shader multiprocessor faults from this
+incident. On December 10–11 all 25 distinct faulting DispatchWorker
+PIDs matched Linux host integration test executables with no arguments.
+The desktop release exit test reproduced that process pattern after
+reboot and passed once without an Xid. The historical test logs are
+unavailable. Neither attribution to that test nor a connection to
+Chrome is established.
+
+On December 14 after reboot, installed Chrome 159.0.8154.58 with
+Vulkan ANGLE on an RTX 4090 (620.73.04) completed all eight stages
+under Xvfb without a new Xid. The preferred canvas format matched
+the requested rgba8unorm. The first three stages produced opaque
+blue samples. Layout, landscape, thumbnails and glass produced
+155, 4839, 4983 and 4984 distinct sampled colors respectively at
+1340 × 820. These counts detect gross capture failures and are
+not visual parity thresholds. Motion, pause, scene switch and
+390 × 1110 resize passed. No stage exercised desktop scanout.
+
+Two negative controls failed independently of the kernel fault.
+With default graphics settings under Xvfb (`probe-default`), Chrome
+selected llvmpipe and offered no hardware adapter. With Vulkan in
+installed headless Chrome (`probe-headless`), even the standalone
+WebGPU clear completed but DevTools captured transparent black.
+The same transparent captures occurred through the single-frame
+glass stage. The motion assertion also failed on this clean boot.
+Reject transparent captures even on successful queue completion.
+This establishes a separate capture or presentation problem without
+Swift or Skia. It does not locate the failure inside Chrome.
+
+After building showcase, run one stage at a time from `collider/`
+with the qualified render node exported as below. Install Xvfb and
+xauth on the host. The [runner](../../../collider/internal/webtrial/trial_test.go)
+uses a fresh profile and private network, display and device namespace.
+The kernel driver remains shared. Save stderr and inspect kernel
+events after each stage. Stop on any new Xid or failed assertion.
+
+```sh
+since=$(date --iso-8601=seconds)
+WEB_TRIAL=probe-clear collider --go-tool test -v -count=1 -timeout 90s ./internal/webtrial
+journalctl -b -k --since "$since" -g 'NVRM: Xid'
+```
+
+Advance from `probe-clear` to `probe-copy` (offscreen clear and texture
+copy), then `probe-import` (Graphite canvas clear), `probe-layout`
+(Swift scene and text), `probe-sky`, `probe-images`, `probe-glass`
+and `probe-motion`. Each probe writes only to its own capture directory.
+The host imports the current texture once per frame. Graphite wraps
+it without destroying the borrowed texture. Submission precedes the
+first yield and the next frame waits asynchronously for queue and
+Graphite completion. This review found no explicit reuse across resize.
+
+The desktop Chrome GPU process after reboot used Wayland. The
+original process's launch flags are unavailable. Before attributing
+the fault to drawing, establish whether adapter acquisition succeeded
+at all. The next comparison needs the desktop's Chrome GPU report,
+including Ozone backend, ANGLE renderer, WebGPU status and workarounds.
+Match those settings in a fresh profile before adding presentation
+through the desktop compositor. The virtual display trials disable
+Vulkan surface presentation and expose only one GPU. They leave
+desktop presentation, multi-GPU interaction and the original profile
+unresolved. Keep the public preview static until the target path has
+passed repeated checks with kernel monitoring.
 
 ## Replay on Linux
 
