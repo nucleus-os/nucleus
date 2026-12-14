@@ -153,8 +153,8 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,293,632 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,686,848 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,297,728 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,690,944 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite,
@@ -164,7 +164,7 @@ DLLs, the font and the 10,876,560-byte ICU data file. The
 records the additional text archives and ICU symbol isolation.
 The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`143b541e66b472114c1063a2400d44181c7b3bc144dc8998a3ee62967cd220ee`.
+`6f11b891f9694ec5c4923a5d699a9d5f860f311518509e4a91042c72e1c5195c`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -235,8 +235,8 @@ Publish one retained view hierarchy through
 [`ViewLayerPublisher`](../../core/swift/Sources/NucleusUI/ViewLayerPublisher.swift).
 The application host bundle supplies the paint store and resource
 lifetimes. [`RenderCommitSink`](../../core/swift/Sources/NucleusRenderHost/RenderCommitSink.swift)
-lowers layer transactions into `RetainedTreeStore`. During each Dawn
-write interval, update the views, publish, take the revision's damage
+lowers layer transactions into `RetainedTreeStore`. Before acquiring
+the shared texture, update the views, publish, take the revision's damage
 and run [PresentationWalk](../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
 for the view root in the publisher's context. Keep one panel recorder
 per device. Run the frame driver's [texture resolution](../../core/swift/Sources/NucleusRenderer/render/FrameTexturePass.swift)
@@ -249,14 +249,17 @@ Graphite resources.
 
 Use the 38 by 22 [toggle](../../core/swift/Sources/NucleusUI/Toggle.swift)
 and the [progress indicator](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
-Selection alternates every frame. The switch changes every two frames.
-Reveal 0, 3, 48, 105, 135, 192, 237 and 240 columns. Restore the clip
+Selection alternates through frame 5 and holds for the last two frames.
+The switch is on for frames 2, 3 and 7.
+Reveal 0, 3, 48, 105, 135, 192, 192 and 240 columns. Restore the clip
 before drawing three labels. Keep the direct triangle and blended
 rectangle visible beside the panel.
 
 The first publication created eleven view layers and nine paint entries.
-Fifteen updates retained the layer identities. Each changed two properties
-through the publisher's diff. Toggle and badge indicator changes required
+The remaining fifteen frames retained the layer identities. Across two
+devices, sixteen frames used fourteen tree revisions. On both devices,
+frame 6 kept the preceding revision. Frame 7 changed one property. Other updates
+changed two. Toggle and badge indicator changes required
 new paint. A second publication of each unchanged state
 skipped the root subtree with no new commit or registration. At zero
 progress the plan omitted the fill and emitted eight paint requests.
@@ -270,8 +273,12 @@ quadrants and indicator exactly from retirement order.
 
 Run the [decode queue](../../core/swift/Sources/NucleusRenderer/render/ImageDecodeQueue.swift)
 with one Windows worker per device. Normalize the padded rows and make
-immutable raster pixels on the worker. Before shared texture access, the
-fixture waits up to ten seconds for a Win32 event. The render owner
+immutable raster pixels on the worker. Post one scripted thread message
+per available slot. Use `MsgWaitForMultipleObjectsEx` to dispatch window
+messages and service worker notifications under one ten-second deadline
+per slot. Inject a redundant wake after frame 0. The
+[output ledger](../../core/swift/Sources/NucleusRenderer/render/OutputPresentationLedger.swift)
+must reject that wake without planning or submitting a frame. The render owner
 drains the [image manager](../../core/swift/Sources/NucleusRenderer/render/ImageResourceManager.swift)
 and uploads with the device's panel recorder. Each upload must invalidate
 only the consuming output. On frame 4, finish a retry before replacing
@@ -293,9 +300,10 @@ The first combined image and indicator update preserved all 128 stale
 image pixels outside the indicator's 16 by 8 damage. Require identical
 image dependencies before preserving any of a prior backing. Frames 1,
 3 and 7 then repainted just the indicator. Frame 4 repainted the entire
-badge despite local damage. Frame 6 repainted it with unchanged commands.
+badge despite local damage. Frame 6 repainted only the badge after a
+worker wake with no tree change, commit or new paint registration.
 The first frame and both image replacements forced full output repair.
-The five partial repairs covered bounds of 256 by 156 or 256 by 128.
+The five partial repairs covered 256 by 156, 256 by 128 or 240 by 156.
 
 Each displaced handle stopped resolving while the previous slot retained
 its image, source upload and accumulator snapshot. After the final fence,
@@ -352,22 +360,25 @@ The failed run also drained the cache to zero entries before teardown.
 Both devices presented eight 384 by 224 frames each, covering 1,376,256
 readback pixels in total. Each frame had 155 fully white text pixels. The
 largest contour and clip deviations were 29 and 13. Both slots retired
-at 48 per device, or 60 with the extra timestamp batch. Swift kept two
-revisions in flight, retaining each plan's paint values and images even after a
-replacement removed the old registration. The slot's fence and panel
+at 48 per device, or 60 with the extra timestamp batch. Accept the staged
+snapshot and acknowledge damage only after DXGI presentation and queue
+signaling succeed. Swift kept two frames in flight, retaining each plan's
+paint values and images even after a replacement removed the old
+registration. The slot's fence and panel
 pixel checks preceded its synchronous retirement callback. An older
-retirement left the newer revision dirty. Only the last retirement per
+retirement left newer work dirty. Frame 5 retired while frame 6 shared
+its tree revision with a newer image. Only the last retirement per
 device marked the tree presented. Swift verified release of the captured
 state through a weak reference. Three text handles survived all sixteen
-revisions and both devices. Publisher invalidation
+frames and both devices. Publisher invalidation
 emptied the retained tree. No live paint entries or text handles remained.
 The earlier aliased C++ control had 942 white pixels per frame. Its
 glyph counts do not apply to shaped antialiased text.
 
 The launcher compiles selected renderer sources directly. Its
 `FrameResourceResolver` supplies unit-scale SDR paint. The Windows fixture
-owns submission and waits for worker notifications at fixed frame indices.
-Full RenderCore assembly, event-driven frame scheduling, encoded images,
+owns submission and supplies scripted inputs to the Win32 message loop.
+Full RenderCore assembly, continuous window scheduling, encoded images,
 effects, system font fallback, desktop input and native Windows remain open.
 
 ### Windows producer fence teardown

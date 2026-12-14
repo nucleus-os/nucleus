@@ -416,6 +416,12 @@ resolved the blocking library at `8b922a8c68d3`, the Graphite bridge at
 passed. Android rebuilt the host at `380519c8ef6a`. The next plan reused
 both test results, the Android host and Linux Skia `8858db7a16d5`.
 
+Sharing the output ledger's revision completion check rebuilt the Linux
+renderer at `76d6495b41c9`. All 92 renderer tests (`e1ecbb71b0d1`) and
+187 compositor renderer tests (`8718e17b831e`) passed. The Android host
+rebuilt at `cbba344adfa0`. A second plan reused both results and the
+host. Linux and Android Skia remained at `8858db7a16d5` and `b63a51359187`.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)

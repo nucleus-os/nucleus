@@ -449,13 +449,15 @@ Foundation and WinSDK. Keep the separate games partition checks.
 
 Publish a retained NucleusUI tree with three labels, a toggle, a
 progress indicator and an image badge. Use the application host bundle, render commit sink
-and retained store. Update the views inside each Dawn write interval.
+and retained store. Pump Win32 messages and worker events before Dawn
+write access. Post one update per available slot and require a redundant
+wake after frame 0 to leave the output idle.
 Run [PresentationWalk](../../../../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
 with the publisher's context and view root. Resolve the plan's paint
 requests and retain their values and images through the corresponding slot fence.
 Keep one panel recorder and transparent output accumulator per device.
 Repair the accumulator with the frame driver's damage plan and blend its
-snapshot over the producer texture. Require 8, 2, 1, 1, 2, 0, 2 and 1
+snapshot over the producer texture. Require 8, 2, 1, 1, 2, 0, 1 and 2
 paint rasterizations per device. Check that displaced handles stop resolving.
 Require stable layer identities and three live text handles.
 Repeat each publication unchanged and check that it skips the subtree
@@ -466,22 +468,25 @@ its pixels under one handle on zero-based frames 4 and 6. Change only
 the indicator's local drawing on frames 1, 3, 4 and 7. Require partial
 badge paint on frames 1, 3 and 7. On frame 4 check that the small local
 damage survives publication and that the image change forces a full
-badge repaint. Frame 6 must refresh the image without a new badge
-recording. Require full output repair only on frames 0, 4 and 6.
+badge repaint. Frame 6 must refresh the image on worker completion with
+no tree change or new paint registration. Require full output repair
+only on frames 0, 4 and 6. Use a frame serial independent of tree revision.
 
 After the small triangle batches and any optional copy diagnostic, resize
 to 384 by 224. Draw the panel in the same Graphite recording as the blend
 control. Retire eight frames per generation. Check the left 80 columns
 against the triangle and blend equations. Check the rest against the
 independent geometry and CPU text reference in [Native.cpp](graphics/Native.cpp).
-Require eight ordered record and retirement pairs per device, release of the Swift
+Accept a recording only after a successful Present and fence signal.
+Require eight ordered record, acceptance and retirement callbacks per device, release of the Swift
 capture on return, eight panel rows with zero errors per generation, fence values
 of 48 (60 with copy timing), both timeline releases and device recovery.
 Keep edge deviations visible. The [qualification record](../../../../../docs/graphics/native-render-qualification.md#windows-swift-transfer-panel)
 defines the local comparison limits. Invalidate the publisher after
 retirement. Check that no retained layers, paint registrations or text
 handles survive teardown. Check that an older retirement keeps the next
-revision dirty and only the latest retirement clears it. Drain and evict
+frame dirty even across two submissions with the same tree revision.
+Only the latest retirement clears it. Drain and evict
 the cache before destroying the device, including on verification failure.
 Check for an empty registry and a cold start on the replacement device.
 Retire the old upload and accumulator snapshot with the slot. Clear
@@ -493,7 +498,7 @@ wait for each decode before shared access. Drain the prior retry after
 replacement on frame 4 and require no invalidation from that stale result.
 Check upload generations 1, 3 and 4 per device. Join the worker before
 dropping the recorder. The fixture uses unit-scale SDR paint. Encoded
-images, event-driven frame scheduling and effects remain outside this trial.
+images, continuous window scheduling and effects remain outside this trial.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at
