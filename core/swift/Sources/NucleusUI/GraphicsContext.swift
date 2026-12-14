@@ -65,6 +65,29 @@ public struct PaintRecording: Sendable, Equatable {
     public var isEmptyDrawing: Bool { commands.isEmpty }
 }
 
+/// One named fill owned by a control. Keep only its current local shape.
+/// Color, position, clipping and compositing come from the current draw.
+struct FillVisual {
+    enum Shape: Equatable {
+        case roundedRect(radius: Double)
+        case ellipse
+    }
+
+    final class Geometry: Sendable {
+        let shape: Shape
+        let size: Size
+        let payload: [UInt8]
+
+        init(shape: Shape, size: Size, payload: [UInt8]) {
+            self.shape = shape
+            self.size = size
+            self.payload = payload
+        }
+    }
+
+    fileprivate(set) var geometry: Geometry?
+}
+
 /// The drawing surface handed to `View.draw(in:)`.
 ///
 /// A class, not an `inout` struct: AppKit's `NSGraphicsContext` is a class, and
@@ -203,6 +226,40 @@ public final class GraphicsContext {
     }
 
     // MARK: - Drawing
+
+    /// Emit a solid shape into this view's ordered recording. The slot
+    /// keeps encoded geometry across draws without owning a layer or image.
+    func fill(_ visual: inout FillVisual, shape: FillVisual.Shape, in rect: Rect, color: Color) {
+        guard rect.isFinite, !rect.isEmpty else { return }
+        if visual.geometry?.shape != shape || visual.geometry?.size != rect.size {
+            var path = Path()
+            let local = Rect(origin: .zero, size: rect.size)
+            switch shape {
+            case .roundedRect(let radius): path.addRoundedRect(local, radius: radius)
+            case .ellipse: path.addEllipse(in: local)
+            }
+            var bytes: [UInt8] = []
+            guard !path.isEmpty, let points = narrow(path.points),
+                PaintPayload.append(to: &bytes, verbs: path.verbs, points: points) != nil
+            else { return }
+            visual.geometry = FillVisual.Geometry(shape: shape, size: rect.size, payload: bytes)
+        }
+        guard let bytes = visual.geometry?.payload,
+            let offset = UInt32(exactly: storedRecording.payload.count),
+            let length = UInt32(exactly: bytes.count),
+            bytes.count <= Int.max - storedRecording.payload.count
+        else { return }
+        var command = PaintCommand(kind: .path)
+        applyStyle(&command, color: color)
+        let transform = state.transform
+        defer { state.transform = transform }
+        translateBy(x: rect.origin.x, y: rect.origin.y)
+        guard applyCurrentTransform(to: &command) else { return }
+        command.payloadOffset = offset
+        command.payloadLength = length
+        storedRecording.payload.append(contentsOf: bytes)
+        append(command)
+    }
 
     public func fill(_ path: Path) {
         fill(path, with: .color(state.fillColor))

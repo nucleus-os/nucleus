@@ -43,28 +43,23 @@ open class Toggle: Control, ~Sendable {
         Size(width: 38, height: 22)
     }
 
+    private var track = FillVisual()
+    private var thumb = FillVisual()
+
+    /// The track and thumb share one recording and retain their own paths.
     open override func draw(in context: GraphicsContext) {
-        let track = Rect(origin: .zero, size: bounds.size)
-        var path = Path()
-        path.addRoundedRect(track, radius: bounds.size.height / 2)
-        context.fillColor = resolve(isOn ? .role(.primary) : .role(.surfaceVariant))
-        context.fill(path)
+        context.fill(
+            &track, shape: .roundedRect(radius: bounds.size.height / 2),
+            in: Rect(origin: .zero, size: bounds.size),
+            color: resolve(isOn ? .role(.primary) : .role(.surfaceVariant)))
 
         let inset = 3.0
         let diameter = max(0, bounds.size.height - inset * 2)
-        let x =
-            isOn
-            ? max(inset, bounds.size.width - inset - diameter)
-            : inset
-        var thumb = Path()
-        thumb.addEllipse(
-            in: Rect(
-                x: x,
-                y: inset,
-                width: diameter,
-                height: diameter))
-        context.fillColor = resolve(isOn ? .role(.onPrimary) : .role(.onSurfaceVariant))
-        context.fill(thumb)
+        let x = isOn ? max(inset, bounds.size.width - inset - diameter) : inset
+        context.fill(
+            &thumb, shape: .ellipse,
+            in: Rect(x: x, y: inset, width: diameter, height: diameter),
+            color: resolve(isOn ? .role(.onPrimary) : .role(.onSurfaceVariant)))
     }
 }
 

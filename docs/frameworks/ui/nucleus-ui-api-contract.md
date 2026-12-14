@@ -71,6 +71,12 @@ Origins are top-left and Y increases downward. A host-provided
 geometry remains in `Double` until transaction lowering narrows it once for
 the render model.
 
+Controls can retain separate local paths for their fills. A slider or
+toggle updates the thumb transform and color independently of its track.
+The progress bar records its fill under the view's rounded clip. These
+visuals share one view, hit target and backing. Each draw still records
+all visible parts in order.
+
 `draw(in:)` recreates the view's complete retained recording after display
 invalidation. Save/restore, transforms, clips, paths, gradients, text and
 images are recording operations. Localized damage is an

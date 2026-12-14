@@ -20,8 +20,13 @@ public final class ProgressIndicator: View, ~Sendable {
         case vertical
     }
 
+    /// The direction of the fill and the axis of the intrinsic thickness.
     public var orientation: Orientation = .horizontal {
-        didSet { if orientation != oldValue { setNeedsLayout() } }
+        didSet {
+            guard orientation != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            setNeedsDisplay()
+        }
     }
 
     /// Progress from 0 to 1.
@@ -34,9 +39,25 @@ public final class ProgressIndicator: View, ~Sendable {
         set {
             let clamped = newValue.isFinite ? min(1, max(0, newValue)) : 0
             guard clamped != storedProgress else { return }
+            let before = fillBounds
             storedProgress = clamped
             accessibilityValue = String(clamped)
-            setNeedsLayout()
+            let after = fillBounds
+            switch orientation {
+            case .horizontal:
+                setNeedsDisplay(
+                    Rect(
+                        x: min(before.size.width, after.size.width), y: 0,
+                        width: abs(after.size.width - before.size.width), height: bounds.size.height
+                    ))
+            case .vertical:
+                setNeedsDisplay(
+                    Rect(
+                        x: 0, y: min(before.origin.y, after.origin.y), width: bounds.size.width,
+                        height: abs(after.size.height - before.size.height)))
+            case .horizontalCentered:
+                setNeedsDisplay(before.union(after))
+            }
         }
     }
 
@@ -56,22 +77,9 @@ public final class ProgressIndicator: View, ~Sendable {
         didSet { if barCornerRadius != oldValue { setNeedsLayout() } }
     }
 
-    /// The fill is a *full-size* bar revealed through a clip.
-    ///
-    /// Drawing it at the fraction's width instead would square off its trailing
-    /// end, so a rounded bar at 5% shows a stubby rectangle rather than the
-    /// rounded cap it has at 100%. Clipping a full-size copy keeps both ends
-    /// exactly the shape the track has. This is the reference's approach and the
-    /// reason is worth keeping with it.
-    private let fillClip = View()
-    private let fill = View()
-
     public override init() {
         super.init()
         clipsToBounds = true
-        fillClip.clipsToBounds = true
-        fillClip.addSubview(fill)
-        addSubview(fillClip)
         isAccessibilityElement = true
         accessibilityRole = .progressIndicator
         accessibilityValue = "0.0"
@@ -85,7 +93,7 @@ public final class ProgressIndicator: View, ~Sendable {
 
     private func applyColors() {
         backgroundColor = resolve(trackColor)
-        fill.backgroundColor = resolve(fillColor)
+        setNeedsDisplay()
     }
 
     public override func viewDidChangeEffectiveAppearance() {
@@ -97,38 +105,30 @@ public final class ProgressIndicator: View, ~Sendable {
         super.environmentDependencies
     }
 
+    /// The single layer masks both the track and fill at its rounded ends.
     public override func layout() {
         super.layout()
         let size = bounds.size
-        guard size.width > 0, size.height > 0 else { return }
+        cornerRadius = CornerRadius(barCornerRadius ?? (min(size.width, size.height) / 2))
+    }
 
-        // Fully rounded unless told otherwise: half the short side.
-        let radius = barCornerRadius ?? (min(size.width, size.height) / 2)
-        cornerRadius = CornerRadius(radius)
-        fill.cornerRadius = CornerRadius(radius)
-
-        // The fill is always the full bar; only the window onto it moves.
-        fill.frame = Rect(origin: .zero, size: size)
-
+    private var fillBounds: Rect {
+        let size = bounds.size
         switch orientation {
         case .horizontal:
-            fillClip.frame = Rect(
-                x: 0, y: 0, width: size.width * progress, height: size.height)
-            fill.frame = Rect(origin: .zero, size: size)
+            return Rect(x: 0, y: 0, width: size.width * progress, height: size.height)
         case .horizontalCentered:
             let width = size.width * progress
-            let x = (size.width - width) / 2
-            fillClip.frame = Rect(x: x, y: 0, width: width, height: size.height)
-            // The fill stays put in the bar's coordinates, so its rounded ends
-            // remain at the bar's ends rather than travelling with the window.
-            fill.frame = Rect(x: -x, y: 0, width: size.width, height: size.height)
+            return Rect(x: (size.width - width) / 2, y: 0, width: width, height: size.height)
         case .vertical:
             let height = size.height * progress
-            fillClip.frame = Rect(
-                x: 0, y: size.height - height, width: size.width, height: height)
-            fill.frame = Rect(
-                x: 0, y: -(size.height - height), width: size.width, height: size.height)
+            return Rect(x: 0, y: size.height - height, width: size.width, height: height)
         }
+    }
+
+    /// Paints the revealed part of the fill over the track in the same backing.
+    public override func draw(in context: GraphicsContext) {
+        context.fillRect(fillBounds, color: resolve(fillColor), cornerRadius: 0)
     }
 
     /// A bar has a natural thickness and no natural length — the layout decides

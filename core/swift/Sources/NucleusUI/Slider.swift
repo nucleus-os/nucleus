@@ -117,31 +117,32 @@ open class Slider: Control, ~Sendable {
         return super.handleEvent(event)
     }
 
+    private var track = FillVisual()
+    private var progress = FillVisual()
+    private var thumb = FillVisual()
+
+    /// Changing the value resizes the progress fill and moves the thumb.
     public override func draw(in context: GraphicsContext) {
         let trackY = bounds.size.height / 2 - 2
-        let track = Rect(x: 0, y: trackY, width: bounds.size.width, height: 4)
-        var trackPath = Path()
-        trackPath.addRoundedRect(track, radius: 2)
-        context.fillColor = resolve(.role(.surfaceVariant))
-        context.fill(trackPath)
+        context.fill(
+            &track, shape: .roundedRect(radius: 2),
+            in: Rect(x: 0, y: trackY, width: bounds.size.width, height: 4),
+            color: resolve(.role(.surfaceVariant)))
 
         let x = bounds.size.width * normalizedValue
-        var fill = Path()
-        fill.addRoundedRect(
-            Rect(x: 0, y: trackY, width: x, height: 4),
-            radius: 2)
-        context.fillColor = resolve(.role(.primary))
-        context.fill(fill)
+        context.fill(
+            &progress, shape: .roundedRect(radius: 2),
+            in: Rect(x: 0, y: trackY, width: x, height: 4),
+            color: resolve(.role(.primary)))
 
-        var thumb = Path()
-        thumb.addEllipse(
+        context.fill(
+            &thumb, shape: .ellipse,
             in: Rect(
                 x: x - Slider.thumbDiameter / 2,
                 y: bounds.size.height / 2 - Slider.thumbDiameter / 2,
                 width: Slider.thumbDiameter,
-                height: Slider.thumbDiameter))
-        context.fillColor = resolve(.role(.onSurface))
-        context.fill(thumb)
+                height: Slider.thumbDiameter),
+            color: resolve(.role(.onSurface)))
     }
 
     package var normalizedValue: Double {

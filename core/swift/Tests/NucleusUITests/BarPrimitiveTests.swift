@@ -142,10 +142,13 @@ import Testing
         return bar
     }
 
-    private func fillClipFrame(_ bar: ProgressIndicator) -> Rect {
+    private func paintedFill(_ bar: ProgressIndicator) -> Rect {
         bar.layoutIfNeeded()
-        // The clip is the bar's only subview; the fill sits inside it.
-        return bar.subviews.first?.frame ?? .zero
+        bar.displayIfNeeded()
+        let commands = bar.layerContent.recording.commands
+        guard commands.count == 2, let fill = commands.last else { return .zero }
+        return Rect(
+            x: Double(fill.x), y: Double(fill.y), width: Double(fill.w), height: Double(fill.h))
     }
 
     // MARK: - Value
@@ -153,15 +156,15 @@ import Testing
     @Test func progressDrivesTheFilledWidth() {
         let bar = makeBar()
         bar.progress = 0.25
-        #expect(fillClipFrame(bar).size.width == 25)
+        #expect(paintedFill(bar).size.width == 25)
 
         bar.progress = 1
-        #expect(fillClipFrame(bar).size.width == 100)
+        #expect(paintedFill(bar).size.width == 100)
     }
 
     @Test func anEmptyBarShowsNoFill() {
         let bar = makeBar()
-        #expect(fillClipFrame(bar).size.width == 0)
+        #expect(paintedFill(bar).size.width == 0)
     }
 
     /// A caller dividing by a total that briefly reads zero should get an empty
@@ -190,25 +193,26 @@ import Testing
 
     // MARK: - Geometry
 
-    /// The fill is a full-size bar behind a moving window, so its rounded end
-    /// matches the track's at any value. Drawing it at the fraction's width
-    /// would square that end off.
-    @Test func theFillIsFullSizeBehindAClip() {
+    @Test func advancingAndRemovingTheFillDamagesOnlyTheChangedBand() {
         let bar = makeBar()
-        bar.progress = 0.1
-        bar.layoutIfNeeded()
-
-        let clip = bar.subviews.first
-        let fill = clip?.subviews.first
-        #expect(clip?.frame.size.width == 10)
-        #expect(fill?.frame.size.width == 100, "the fill is the whole bar; the window is small")
+        bar.progress = 0.25
+        #expect(paintedFill(bar).size.width == 25)
+        #expect(bar.hitTest(Point(x: 10, y: 4)) === bar)
+        bar.progress = 0.75
+        #expect(!bar.needsLayout)
+        #expect(paintedFill(bar).size.width == 75)
+        #expect(bar.cachedPaintDamage == Rect(x: 25, y: 0, width: 50, height: 8))
+        bar.progress = 0
+        #expect(paintedFill(bar).isEmpty)
+        #expect(bar.layerContent.recording.commands.count == 1)
+        #expect(bar.cachedPaintDamage == Rect(x: 0, y: 0, width: 75, height: 8))
     }
 
     @Test func aCentredBarFillsOutwardFromTheMiddle() {
         let bar = makeBar()
         bar.orientation = .horizontalCentered
         bar.progress = 0.5
-        let clip = fillClipFrame(bar)
+        let clip = paintedFill(bar)
         #expect(clip.size.width == 50)
         #expect(clip.origin.x == 25, "centred, so a quarter of the bar on each side")
     }
@@ -218,7 +222,7 @@ import Testing
         let bar = makeBar(width: 8, height: 100)
         bar.orientation = .vertical
         bar.progress = 0.25
-        let clip = fillClipFrame(bar)
+        let clip = paintedFill(bar)
         #expect(clip.size.height == 25)
         #expect(clip.origin.y == 75, "anchored to the bottom")
     }
@@ -262,5 +266,53 @@ import Testing
 
     @Test func aBarDescribesItselfAsAProgressIndicator() {
         #expect(ProgressIndicator().accessibilityRole == .progressIndicator)
+    }
+}
+
+@MainActor
+@Suite(.uiContext) struct RetainedFillTests {
+    @Test func movingOrRecoloringAnEllipseReusesItsLocalPath() throws {
+        var fill = FillVisual()
+        let rect = Rect(x: 2, y: 3, width: 16, height: 16)
+        let first = GraphicsContext(textSystem: testTextSystem())
+        first.fill(&fill, shape: .ellipse, in: rect, color: Color(0, 0, 0, 1))
+        let geometry = try #require(fill.geometry)
+        let moved = Rect(x: 14, y: 7, width: 16, height: 16)
+
+        let actual = GraphicsContext(textSystem: testTextSystem())
+        let expected = GraphicsContext(textSystem: testTextSystem())
+        for context in [actual, expected] {
+            context.scaleBy(x: 2, y: 3)
+            context.clip(to: Rect(x: 0, y: 0, width: 20, height: 20))
+            context.alpha = 0.5
+            context.shouldAntialias = false
+        }
+        let transform = actual.currentTransform
+        actual.fill(&fill, shape: .ellipse, in: moved, color: Color(1, 1, 1, 1))
+        #expect(fill.geometry === geometry)
+        #expect(actual.currentTransform == transform)
+
+        var path = Path()
+        path.addEllipse(in: Rect(origin: .zero, size: moved.size))
+        expected.translateBy(x: moved.origin.x, y: moved.origin.y)
+        expected.fill(path, with: .color(Color(1, 1, 1, 1)))
+        #expect(actual.recording == expected.recording)
+
+        actual.fill(&fill, shape: .roundedRect(radius: 2), in: moved, color: Color(1, 1, 1, 1))
+        #expect(fill.geometry !== geometry)
+    }
+
+    @Test func aSliderMovesItsThumbWithoutChangingTheTrack() throws {
+        let slider = Slider()
+        slider.frame = Rect(x: 0, y: 0, width: 100, height: 24)
+        slider.value = 0.25
+        slider.displayIfNeeded()
+        let before = slider.layerContent.recording.commands
+        slider.value = 0.75
+        slider.displayIfNeeded()
+        let after = slider.layerContent.recording.commands
+        try #require(before.count == 3 && after.count == 3)
+        #expect(before[0] == after[0])
+        #expect(after[2].transformTX - before[2].transformTX == 50)
     }
 }
