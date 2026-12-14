@@ -19,6 +19,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  linux-role:
+    uses: ./.github/workflows/linux-role.yml
+
   collider:
     strategy:
       fail-fast: false
@@ -59,6 +62,7 @@ jobs:
   # The whole tree's hygiene, as the pre-push hook checks a push's changes.
   # The pinned Swift's swift-format formats as every developer's does.
   hygiene:
+    needs: linux-role
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
@@ -78,11 +82,11 @@ jobs:
           key: go-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('collider/go.mod', 'collider/go.sum') }}
           restore-keys: |
             go-check-${{ runner.os }}-${{ runner.arch }}-
+      - uses: ./.github/actions/linux-role
+        with:
+          key: ${{ needs.linux-role.outputs.key }}
       - name: Check the tree's hygiene
-        run: |
-          tools/install-swift-toolchain-linux.sh swift-sdk/toolchain-inputs.json "$RUNNER_TEMP/swift"
-          export PATH="$RUNNER_TEMP/swift/usr/bin:$PATH"
-          tools/check-hygiene.sh
+        run: tools/check-hygiene.sh
 
   # One job plans the run: every task hosted CI runs falls in exactly one job,
   # by role and build group, and only the jobs with work run.
@@ -133,7 +137,7 @@ jobs:
   # store; any other run publishes nothing, and shares what it builds and
   # what fails with its other jobs as this run's artifacts.
   build:
-    needs: plan
+    needs: [plan, linux-role]
     if: needs.plan.outputs.jobs != '[]'
     name: ${{ matrix.name }}
     strategy:
@@ -172,6 +176,7 @@ jobs:
       - name: Produce this job's tasks
         uses: ./.github/actions/products
         with:
+          linux-role: ${{ needs.linux-role.outputs.key }}
           name: ${{ matrix.name }}
           mode: ${{ env.PROTECTED == 'true' && 'publish' || 'share' }}
           tasks: ${{ matrix.tasks }}

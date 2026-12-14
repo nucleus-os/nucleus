@@ -10,7 +10,11 @@ permissions:
   packages: read
 
 jobs:
+  linux-role:
+    uses: ./.github/workflows/linux-role.yml
+
   reproduce:
+    needs: linux-role
     strategy:
       fail-fast: false
       matrix:
@@ -26,6 +30,7 @@ jobs:
       - name: Rebuild and compare this role's products
         uses: ./.github/actions/products
         with:
+          linux-role: ${{ needs.linux-role.outputs.key }}
           name: reproduce-${{ matrix.runner }}
           tasks: '*'
           mode: reproduce

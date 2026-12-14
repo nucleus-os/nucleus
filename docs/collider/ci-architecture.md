@@ -23,6 +23,18 @@ the store, and execution.
   `gpu-drm` and `session-kms` lanes need a GPU render node and the test seat
   `collider setup --install` adds, and run by hand.
 
+The [Linux role workflow](../../.github/workflows/linux-role.yml) prepares
+one environment alongside planning. Pin it to the hosted image version,
+architecture, role declarations, Swift distribution and installation
+recipes. An exact cache hit skips preparation. On a miss verify and
+unpack Swift, resolve the Ubuntu dependency set once, record its archive
+digests and prove installation offline before saving the environment.
+Hygiene and Linux product jobs [restore that same entry](../../.github/actions/linux-role/action.yml).
+Check the image and entire archive set before activating it with downloads
+disabled. Keep dpkg triggers, the user systemd manager and sandbox on the
+host. Each build still checks its own toolchain facts and planned keys.
+The environment contains no checkout, built products or credentials.
+
 The Linux installer uses the hosted image's Ubuntu sources for package
 index updates, candidate checks and installation. If the image lacks
 that file it supplies the signed Ubuntu archive for the runner's release
@@ -86,6 +98,8 @@ for pull requests.
   It reports each runner against its role. Reuse compiled packages.
   Force a fresh test run with `-count=1` because Git reads checkout
   inputs and the compiler and editor run outside the Go test process.
+- `linux-role` supplies the prepared environment to CI and reproduction.
+  It has read-only repository access and needs no signing identity.
 - `hygiene` runs `tools/check-hygiene.sh` over the whole tree on Linux with
   the pinned Swift, so its swift-format formats as every developer's does.
   The docs section checks local inline links and headings, domain paths,
@@ -206,7 +220,9 @@ The repository's Actions cache, 10 GB evicted least recently used, holds
 each OS's Go toolchain, module, and build cache, one entry per `go.sum`,
 since Go's build cache reuses what is unchanged within it, and Gradle's
 distributions and dependency cache for the jobs that build the Android
-project. Swift builds keep no Actions cache: a job fetches every framework
+project. The prepared Linux role uses an exact cache entry without
+prefix restoration. A missing or incompatible entry fails activation.
+Swift builds keep no Actions cache: a job fetches every framework
 product whose key is unchanged and compiles only the frameworks a change
 touches.
 

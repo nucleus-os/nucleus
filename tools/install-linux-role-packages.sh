@@ -1,15 +1,35 @@
 #!/usr/bin/env bash
-# Install the Linux role's declared packages, and bubblewrap for the build
-# sandbox, on a CI runner.
+# Prepare the hosted image's Linux role once. Each disposable runner
+# activates exactly those packages locally so dpkg, triggers and systemd
+# see a normal installation.
 #
 # Use the runner's Ubuntu mirror for every operation. Extra feeds on the
 # hosted image can fail independently and supply none of the role inputs.
 # If the image lacks its Ubuntu sources, use the signed archive directly.
 set -euo pipefail
 
-roles=${1:?usage: install-linux-role-packages.sh ROLES_JSON}
-mapfile -t packages < <(python3 -I -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["linux-x86_64"]["packages"]))' "$roles")
+mode=${1:?usage: install-linux-role-packages.sh prepare|activate DIRECTORY}
+directory=${2:?missing role directory}
+roles=collider/roles.json
+mapfile -t packages < <(jq -er '."linux-x86_64".packages | keys[]' "$roles")
+(( ${#packages[@]} > 0 ))
 packages+=(bubblewrap)
+export LC_ALL=C
+
+if [[ "$mode" == activate ]]; then
+	(
+		cd "$directory"
+		# Recompute the entire set, including the base image, so neither
+		# extra packages nor an incomplete restore can enter apt.
+		[[ $(<image) == "${ImageVersion:?}" ]]
+		sha256sum -- *.deb image | diff -u SHA256SUMS -
+	)
+	sudo apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
+		--no-download install -y "$directory"/*.deb
+	dpkg-query -W "${packages[@]}"
+	exit
+fi
+[[ "$mode" == prepare ]]
 
 # The packages apt has no candidate for.
 missing() {
@@ -61,5 +81,11 @@ for attempt in $(seq 1 "$attempts"); do
 	sleep $((attempt * 15))
 done
 
-sudo apt-get "${apt_options[@]}" install -y -o Acquire::Retries=3 "${packages[@]}"
-dpkg-query -W "${packages[@]}"
+mkdir -p "$directory"
+archives=$(mktemp -d)
+sudo apt-get "${apt_options[@]}" install -y --download-only -o Acquire::Retries=3 \
+	-o Dir::Cache::archives="$archives" "${packages[@]}"
+mv "$archives"/*.deb "$directory/"
+cd "$directory"
+printf '%s\n' "${ImageVersion:?}" > image
+sha256sum -- *.deb image > SHA256SUMS

@@ -1,0 +1,25 @@
+name: Activate the prepared Linux role
+description: Restore the exact Swift installation and offline Ubuntu package set
+inputs:
+  key:
+    description: The prepared role for this workflow
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      id: restore
+      with:
+        path: ~/.cache/nucleus/linux-role
+        key: ${{ inputs.key }}
+        fail-on-cache-miss: true
+    - name: Activate system packages offline and select Swift
+      shell: bash
+      env:
+        EXACT: ${{ steps.restore.outputs.cache-hit }}
+      run: |
+        [[ "$EXACT" == true ]]
+        role=$HOME/.cache/nucleus/linux-role
+        tools/install-linux-role-packages.sh activate "$role/packages"
+        "$role/swift/usr/bin/swift" --version
+        echo "$role/swift/usr/bin" >> "$GITHUB_PATH"
