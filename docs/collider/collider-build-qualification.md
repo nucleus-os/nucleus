@@ -279,8 +279,8 @@ The opt-in experiment used Collider acquisition, identity and sandboxed
 builds outside the product graph. Key the local Ninja directory on the
 host role, target and GN arguments, source pins, patch digests, Visual
 Studio manifest, sandbox layout, compiler environment and host tools.
-The D3D12-only key began `503798a14998` and adding Skia Vulkan yielded
-`e3d446247615`. Repeat both builds and require no Ninja work.
+The D3D12-only Skia key began `b4b99ac58168` and adding Skia Vulkan
+yielded `fca098f3535b`. Repeat both builds and require no Ninja work.
 
 Separate output paths reached Dawn through generated source filenames.
 Mount the dependency inputs at `/windows` and each private build at
@@ -291,9 +291,21 @@ object's timestamp and DLL CRT directives. The two independent builds
 then produced identical generated include trees (nine files) and the
 same 55,242,284-byte Dawn archive with SHA-256
 `a735ece3ce19bf82a9bacb6ad138c16a84f721998eeb323113ab25d4a1e5a06d`.
-This supports separate reuse of Dawn when only Skia Vulkan changes.
-Both builds still compiled Dawn on this host. Validate independent
-worktrees and hosts before publishing a shared product.
+
+The subsequent local product trial gave Dawn its own Collider cache
+entry (`efdddee41292`). Build with the pinned GN action on a miss.
+Retain the archive and generated include tree together. Verify their
+paths and contents on each lease. The consumer GN overlay removes the
+nested build dependency and uses the read-only product. Both Skia
+configurations acquired the same entry and built without private
+Dawn trees. Compilation and linking consumed that same product.
+In an isolated cache, modifying either the archive or a header forced
+replacement while an intact entry was reused.
+
+The experiment fixes the producer's Skia GN defaults and assumes
+unchanged staged sources and host libraries. Validate the full recipe
+closure, independent worktrees and hosts before publishing a shared
+product.
 
 The corresponding Skia plan entries remained reusable on Linux
 (`8858db7a16d5`), Android (`b63a51359187`) and macOS (`307e1ec1c178`).

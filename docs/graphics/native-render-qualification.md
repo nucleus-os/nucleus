@@ -153,15 +153,15 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,123,392 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,513,536 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,126,976 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,516,608 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
 and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
 DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`b4ac8e2579940b94b5e76d3f4edde5a05169e95247df977da6cc5cd94f5d7dea`.
+`522df651a53127953ab77d796ca4b8133c805e04430adf9336d58d95c9b2d80a`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -228,7 +228,8 @@ submission, scheduling and overlay work. Present and CPU validation are
 outside these intervals. Neither fence completion nor a successful
 Present supplies a display timestamp.
 
-One optimized diagnostic ran on the shared RTX 4090, driver 620.73.04,
+The original diagnostic reopened the exported fence for each access.
+It ran on the shared RTX 4090, driver 620.73.04,
 Proton Experimental 11.0 (20261209), private Xvfb, CPUs 0–31 and nice
 15 without a concurrent build or performance lease. For each generation,
 resize the target to 1920 by 1080, keep the fixed 73 by 41 viewport
@@ -250,10 +251,49 @@ both select the maximum. Tail estimates and performance budgets remain open.
 | Direct | Readback | 369.280, 371.872, 333.568, 627.360, 322.880, 320.928 | 351.424 | 627.360 |
 | Direct | Back buffer | 17.792, 19.360, 17.664, 19.808, 18.112, 19.040 | 18.576 | 19.808 |
 
-Trace CPU recording, fence exchange and queue occupancy separately
-before changing composition. The direct control replays a clear, while
-Graphite records a clipped blend and reopens a returned fence. The
-workloads differ and the observations cannot isolate a backend cost.
+### Windows fence handoff diagnostic
+
+Repeat the copy diagnostic with host timestamps around both submissions
+and the overlay. Defer logging until retirement. Keep the draw, readback,
+present, two warmup frames and six measured frames per device unchanged.
+The [pinned queue](https://dawn.googlesource.com/dawn/+/afdeef949122882257993ac2d154b64095949386/src/dawn/native/d3d12/QueueD3D12.cpp)
+retains a shared fence. Retain the returned WebGPU object and the opened
+D3D12 fence together for one device generation. Reopen on identity change.
+Never key on the borrowed handle alone. Each slot keeps both owners
+through retirement and waits on the value from its own access. The trial
+opened one return fence per device across all sizes and both slots.
+
+The host handoff starts after enqueuing the producer signal and ends
+before copy submission. Opening or retaining is a subinterval. The
+queue handoff uses the two producer timestamps around the exchange.
+These clocks overlap. Do not add their intervals.
+
+| Trial | Interval | Six observations (µs) | Median | Maximum |
+| --- | --- | --- | ---: | ---: |
+| Reopen, first | Open or retain | 1038.400, 1184.300, 1036.300, 1027.200, 989.800, 1403.900 | 1037.350 | 1403.900 |
+| Reopen, first | Host handoff | 1436.000, 1388.400, 1270.700, 1243.300, 1218.500, 2032.000 | 1329.550 | 2032.000 |
+| Reopen, first | Queue handoff | 1544.960, 1383.584, 1333.344, 1299.200, 1288.192, 2080.416 | 1358.464 | 2080.416 |
+| Reuse, first | Open or retain | 0.200, 0.100, 0.100, 0.100, 0.100, 0.100 | 0.100 | 0.200 |
+| Reuse, first | Host handoff | 275.700, 100.900, 91.600, 85.000, 79.200, 264.300 | 96.250 | 275.700 |
+| Reuse, first | Queue handoff | 494.592, 322.560, 364.000, 415.904, 300.128, 625.728 | 389.952 | 625.728 |
+| Reopen, replacement | Open or retain | 1418.400, 1078.500, 1076.200, 1052.000, 1208.800, 1061.900 | 1077.350 | 1418.400 |
+| Reopen, replacement | Host handoff | 1810.400, 1369.100, 1386.100, 1282.400, 1406.600, 1305.400 | 1377.600 | 1810.400 |
+| Reopen, replacement | Queue handoff | 1885.184, 1452.032, 1353.856, 1318.560, 1479.776, 1387.520 | 1419.776 | 1885.184 |
+| Reuse, replacement | Open or retain | 0.200, 0.100, 0.100, 0.100, 0.100, 0.100 | 0.100 | 0.200 |
+| Reuse, replacement | Host handoff | 414.400, 178.900, 109.900, 102.000, 96.300, 86.600 | 105.950 | 414.400 |
+| Reuse, replacement | Queue handoff | 1723.968, 639.776, 402.432, 447.456, 501.536, 531.968 | 516.752 | 1723.968 |
+| Direct control | Host handoff | 1.100, 1.200, 1.200, 0.900, 1.200, 1.200 | 1.200 | 1.200 |
+| Direct control | Queue handoff | 291.808, 439.296, 301.728, 366.336, 296.960, 411.456 | 334.032 | 439.296 |
+
+On the first device, the median host time to queue the wait itself was
+1.0 µs with reopening. Opening the handle took 1,037.35 µs. With reuse,
+the median recording, insertion and submission intervals were 32.15,
+15.30 and 44.70 µs. The replacement device still had a 1,723.968 µs
+queue handoff. All frames passed. The same small-sample limits apply
+as in the copy diagnostic. One sequential translated run gives no native
+speed guarantee or migration budget. The direct control replays a clear
+while Graphite records a clipped blend. Trace queue occupancy separately
+before attributing the remaining delay.
 
 ## Controlled comparison
 
