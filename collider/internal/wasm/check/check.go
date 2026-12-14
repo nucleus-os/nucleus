@@ -30,6 +30,7 @@ type Comparison struct {
 // Product supplies the native module and library for one framework.
 type Product struct {
 	Name, Module, Library string
+	ImportSlot            string
 }
 
 func (c Comparison) Task() task.Task {
@@ -37,7 +38,7 @@ func (c Comparison) Task() task.Task {
 	slots := map[string]string{binary: "wasm"}
 	needs := []string{binary}
 	for _, p := range c.Native {
-		slots[p.Module], slots[p.Library] = "module", "tree"
+		slots[p.Module], slots[p.Library] = p.ImportSlot, "tree"
 		needs = append(needs, p.Module, p.Library)
 	}
 	return task.Task{
@@ -76,7 +77,7 @@ func (c Comparison) Task() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			abi, err := inspect(data)
+			abi, err := inspect(data, binary == "wasm.app")
 			if err != nil {
 				return nil, err
 			}
@@ -87,7 +88,7 @@ func (c Comparison) Task() task.Task {
 			var libs []string
 			args := []string{"-swift-version", "6", "-O"}
 			for _, p := range c.Native {
-				path, err := env.Fetch(ctx, p.Module, "module")
+				path, err := env.Fetch(ctx, p.Module, p.ImportSlot)
 				if err != nil {
 					return nil, err
 				}
@@ -112,7 +113,7 @@ func (c Comparison) Task() task.Task {
 			if c.Package != "" {
 				compile.Args = append(compile.Args, "-package-name", c.Package)
 			}
-			if binary == "wasm.frame" {
+			if binary == "wasm.frame" || binary == "wasm.app" {
 				compile.Args = append(compile.Args, "-parse-as-library")
 			}
 			var reference, actual bytes.Buffer

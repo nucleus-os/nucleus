@@ -122,6 +122,13 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 						return nil, err
 					}
 					dest := filepath.Join(dir, imports[i]+".swiftmodule")
+					if imports[i] == "NucleusSecureMemoryC" && slot == "module" {
+						dest = filepath.Join(dir, imports[i]+".h")
+						contents := []byte("module NucleusSecureMemoryC { header \"NucleusSecureMemoryC.h\" export * }\n")
+						if err := os.WriteFile(filepath.Join(dir, "module.modulemap"), contents, 0600); err != nil {
+							return nil, err
+						}
+					}
 					if slot == "object" {
 						dest = filepath.Join(dir, imports[i]+".o")
 						objects = append(objects, dest)
@@ -142,7 +149,7 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				binary := filepath.Join(dir, strings.TrimPrefix(name, "wasm.")+".wasm")
 				args := []string{"-I", dir, path, "-o", binary, "-Xlinker", "--gc-sections",
 					"-Xclang-linker", "-resource-dir=" + filepath.Join(root, "swift.xctoolchain/usr/lib/clang")}
-				if name == "wasm.frame" {
+				if name == "wasm.frame" || name == "wasm.app" {
 					// The host calls back after Swift returns, with the instance live.
 					args = append(args, "-parse-as-library", "-Xclang-linker", "-mexec-model=reactor")
 				}
@@ -153,6 +160,20 @@ func build(name, module, path, packageName string, imports []string) task.Task {
 				return nil, err
 			}
 			object := filepath.Join(dir, module+".o")
+			if module == "NucleusSecureMemoryC" {
+				// The volatile wipe requires only the compiler's stddef.h.
+				header := filepath.Join(dir, module+".h")
+				data, err := os.ReadFile(filepath.Join(path, "include", module+".h"))
+				if err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(header, data, 0600); err != nil {
+					return nil, err
+				}
+				cmd := process.Command{Path: filepath.Join(chain.Bin, "clang"), Dir: env.Workspace, Isolated: true,
+					Args: []string{"-target", Target, "-ffreestanding", "-O2", "-I", filepath.Join(path, "include"), "-c", filepath.Join(path, module+".c"), "-o", object}}
+				return map[string]string{"module": header, "object": object}, env.Execute(ctx, []task.Action{{Name: name + ".compile", Class: task.Compile, Command: cmd}})
+			}
 			binary := filepath.Join(dir, module+".swiftmodule")
 			args := []string{"-I", dir, "-parse-as-library", "-module-name", module, "-whole-module-optimization",
 				"-emit-module", "-emit-module-path", binary, "-emit-object", "-o", object}

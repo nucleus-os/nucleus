@@ -6,6 +6,10 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif canImport(EmscriptenLibc)
+import EmscriptenLibc
+#elseif canImport(WASILibc)
+import WASILibc
 #endif
 
 /// A column-major transform used by views and their backing layers.

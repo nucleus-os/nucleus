@@ -27,3 +27,11 @@ func deploymentProductsExposeTheirSupportedContracts() {
     _ = makeDesktopConfiguration()
     _ = makePortableViewHierarchy
 }
+
+@Test
+@MainActor
+func dragPreservesBinaryContent() async throws {
+    let bytes: [UInt8] = [0, 255, 128]
+    let received = try await portableDragBytes(bytes)
+    #expect(received == bytes)
+}

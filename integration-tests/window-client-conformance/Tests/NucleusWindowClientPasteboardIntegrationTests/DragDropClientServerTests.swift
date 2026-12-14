@@ -1,4 +1,3 @@
-import Foundation
 import Glibc
 import NucleusRenderServerTestSupport
 import NucleusUI
@@ -182,8 +181,8 @@ struct DragDropClientServerTests {
         preview.frame = Rect(x: 0, y: 0, width: 12, height: 12)
         let configuration = DragSourceConfiguration(
             payloadProviders: [
-                "text/plain": { Data("drag-payload".utf8) },
-                "application/octet-stream": { Data([0xFF]) },
+                "text/plain": { Array("drag-payload".utf8) },
+                "application/octet-stream": { [0xFF] },
             ],
             allowedOperations: [.copy, .move],
             maximumPayloadBytes: 128,
@@ -216,7 +215,7 @@ struct DragDropClientServerTests {
             droppedPayload
                 == DragPayload(
                     contentType: "text/plain",
-                    data: Data("drag-payload".utf8)))
+                    data: Array("drag-payload".utf8)))
         #expect(lifecycle.last == "drop")
         #expect(sourceOutcomes == [.performed(.move)])
         #expect(preview.superview == nil)
@@ -270,7 +269,7 @@ struct DragDropClientServerTests {
         let unauthorizedSession = source.drag.startDrag(
             from: sourceView,
             source: DragSourceConfiguration(payloadProviders: [
-                "text/plain": { Data() }
+                "text/plain": { [] }
             ]),
             originSurface: source.surface,
             at: .zero)
@@ -282,7 +281,7 @@ struct DragDropClientServerTests {
         let authorizedSession = source.drag.startDrag(
             from: sourceView,
             source: DragSourceConfiguration(
-                payloadProviders: ["text/plain": { Data("x".utf8) }],
+                payloadProviders: ["text/plain": { Array("x".utf8) }],
                 completion: { outcomes.append($0) }),
             originSurface: source.surface,
             at: .zero)

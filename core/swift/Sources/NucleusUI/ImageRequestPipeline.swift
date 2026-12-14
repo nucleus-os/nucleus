@@ -1,4 +1,6 @@
+#if os(Linux) || os(macOS) || os(Android) || os(Windows)
 internal import Foundation
+#endif
 package import NucleusLayers
 public import NucleusGeometry
 
@@ -680,6 +682,7 @@ public final class ImageRequestPipeline {
     /// Reads a file's header, growing the read until the header is complete:
     /// a JPEG's frame header can follow large metadata.
     private nonisolated static func readFile(_ path: String) -> Resolution {
+        #if os(Linux) || os(macOS) || os(Android) || os(Windows)
         guard let handle = FileHandle(forReadingAtPath: path) else {
             return .failure(.unresolved)
         }
@@ -697,6 +700,10 @@ public final class ImageRequestPipeline {
             }
             chunk = min(chunk * 4, 1 << 20)
         }
+        #else
+        // A resource path has no ambient filesystem authority in a browser.
+        return .failure(.unresolved)
+        #endif
     }
 
     private nonisolated static func classify(

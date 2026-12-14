@@ -1,6 +1,8 @@
 package import NucleusLayers
 public import NucleusGeometry
+#if canImport(Tracy)
 internal import Tracy
+#endif
 
 @MainActor
 public struct WindowHitTestResult {
@@ -332,12 +334,16 @@ public final class WindowScene: ~Sendable {
             throw .invalidArgument(
                 detail: "a disconnected WindowScene cannot publish")
         }
+        #if canImport(Tracy)
         let traceZone = Trace.beginZone("nucleus.window_scene.publish", color: Trace.Color.blue)
         defer {
             traceZone.end()
         }
+        #endif
         let displayWindows = windowsForDisplay()
+        #if canImport(Tracy)
         Trace.plot("swift.nucleus.window_scene.windows", UInt64(displayWindows.count))
+        #endif
         let visualContent = try publisher.publish(
             windows: displayWindows,
             includes: windowIncluded
@@ -370,7 +376,9 @@ public final class WindowScene: ~Sendable {
         let displayWindows = windowsForDisplay().filter { window in
             windowIncluded(window) && window.isVisible && window.root != nil
         }
+        #if canImport(Tracy)
         Trace.plot("swift.nucleus.window_scene.windows", UInt64(displayWindows.count))
+        #endif
         let windowContent = try publisher.publish(windows: displayWindows)
         let windowRecords = zip(displayWindows, windowContent).enumerated().map { index, pair in
             PublicationRecord(level: pair.0.level, sequence: index * 2, content: pair.1)

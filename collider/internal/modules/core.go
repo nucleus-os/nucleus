@@ -5,7 +5,7 @@ import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 var coreModules = []Module{
 	{Name: "NucleusLayers", Kind: Library, Path: "core/swift/Sources/NucleusLayers", Imports: Imports("NucleusGeometry", "NucleusSynchronization", "NucleusAnimation", "NucleusComposition", "NucleusGraphics")},
 	{Name: "NucleusSecureMemoryC", Kind: CLibrary, Path: "core/swift/Sources/NucleusSecureMemoryC"},
-	{Name: "NucleusUI", Kind: Library, Public: true, Path: "core/swift/Sources/NucleusUI", Imports: Imports("NucleusTypography", "NucleusTime", "NucleusGeometry", "NucleusInput", "NucleusLayers", "NucleusSecureMemoryC", "Tracy", "NucleusAnimation", "NucleusComposition", "NucleusGraphics")},
+	{Name: "NucleusUI", Kind: Library, Public: true, Path: "core/swift/Sources/NucleusUI", Imports: append(Imports("NucleusTypography", "NucleusTime", "NucleusGeometry", "NucleusInput", "NucleusLayers", "NucleusSecureMemoryC", "NucleusAnimation", "NucleusComposition", "NucleusGraphics"), Only("Tracy", Linux, MacOS, Android))},
 	{Name: "NucleusApp", Kind: Library, Public: true, Path: "core/swift/Sources/NucleusApp", Imports: Imports("NucleusUI", "NucleusLayers", "NucleusDiagnostics")},
 	{Name: "NucleusRenderModel", Kind: Library, Path: "core/swift/Sources/NucleusRenderModel", Imports: Imports("NucleusSynchronization", "NucleusComposition", "NucleusGraphics")},
 	{Name: "NucleusAppHostBundle", Kind: Library, Path: "core/swift/Sources/NucleusAppHostBundle", Imports: Imports("NucleusSynchronization", "NucleusLayers", "NucleusRenderModel", "NucleusComposition", "NucleusGraphics"), Upcoming: []string{"InternalImportsByDefault"}},

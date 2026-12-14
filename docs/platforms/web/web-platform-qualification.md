@@ -330,6 +330,22 @@ stripping. Neither tag is a qualified Nucleus pin.
 
 ## Host and services
 
+Run `collider test wasm-app.linux-x86_64`. The [app comparison](../../../integration-tests/wasm-app/main.swift)
+keeps one Swift instance across three timer turns. Launch returns with
+a live scene. An unknown key carries composed text to the focused field.
+One frame consumes coalesced requests using injected time. A semantic
+action runs before detach interrupts composition. Verify the removal diff
+and rejection of a stale action. Chrome Headless Shell 159.0.8154.59
+and Linux produced the same output with Swift 6.4.3.
+
+Chromium rejected synchronous compilation of this 13,469,904-byte module
+on the main thread. Compile asynchronously and keep the virtual clock
+stepping until the result arrives. The app alone adds `clock_res_get`,
+`clock_time_get` and `poll_oneoff` to the 14 diagnostic runtime imports.
+Any blocking poll fails the comparison. This measures returning callbacks
+without a GPU. It leaves service cancellation, executor scheduling and
+the production runtime open.
+
 [JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
 [event loop](https://github.com/swiftwasm/JavaScriptKit/blob/main/Sources/JavaScriptEventLoop/JavaScriptEventLoop.swift)
 are the initial trial. Run a Swift main-actor continuation after startup, a

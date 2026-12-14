@@ -76,6 +76,7 @@ package final class ApplicationLifetime {
 @MainActor
 package protocol PlatformAppHost: AnyObject {
     var lifetime: ApplicationLifetime { get }
+    var interactionClock: UIClock { get }
     func tearDownScenes()
 
     /// Return the real visual context for one typed scene request.
@@ -105,6 +106,8 @@ package protocol PlatformAppHost: AnyObject {
 }
 
 extension PlatformAppHost {
+    package var interactionClock: UIClock { .continuous }
+
     package func detach() {
         guard !lifetime.isDetached else { return }
         lifetime.isDetached = true
@@ -173,11 +176,14 @@ package enum NucleusAppRuntime {
 @MainActor
 package final class InMemoryAppHost: PlatformAppHost {
     package let lifetime = ApplicationLifetime()
+    package let interactionClock: UIClock
     private let runtimeHost = LayerRuntimeHost.inMemory()
     package private(set) var presentedScenes:
         [(request: ScenePresentationRequest, scene: WindowScene)] = []
 
-    package init() {}
+    package init(clock: UIClock = .continuous) {
+        interactionClock = clock
+    }
 
     package func makeContext(
         for request: ScenePresentationRequest
@@ -255,7 +261,8 @@ final class SceneMaterializer {
         let uiContext = UIContext(
             services: services,
             resourceHostHandle: visualContext.commitSink.resourceHostHandle,
-            runtimeHost: visualContext.runtimeHost)
+            runtimeHost: visualContext.runtimeHost,
+            clock: host.interactionClock)
         let scene = try Application.withContexts(
             uiContext: uiContext,
             visualContext: visualContext

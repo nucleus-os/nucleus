@@ -54,7 +54,7 @@ func (r *reader) block() []byte {
 	return r.Next(int(n))
 }
 
-func inspect(data []byte) (contract, error) {
+func inspect(data []byte, application bool) (contract, error) {
 	var c contract
 	file := reader{Buffer: bytes.NewBuffer(data)}
 	if string(file.Next(8)) != "\x00asm\x01\x00\x00\x00" {
@@ -82,6 +82,11 @@ func inspect(data []byte) (contract, error) {
 					return c, fmt.Errorf("unexpected Wasm import %q.%q; require a WASI preview 1 function", module, name)
 				}
 				switch name {
+				case "clock_res_get", "clock_time_get", "poll_oneoff":
+					if !application {
+						return c, fmt.Errorf("unexpected application runtime import %q", name)
+					}
+					fallthrough
 				case "args_get", "args_sizes_get", "environ_get", "environ_sizes_get",
 					"fd_close", "fd_fdstat_get", "fd_prestat_get", "fd_prestat_dir_name",
 					"fd_read", "fd_seek", "fd_write", "path_open", "proc_exit", "random_get":

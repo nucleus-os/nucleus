@@ -50,3 +50,12 @@ public func makePortableTiming(curve: AnimationCurve) -> AnimationTiming {
 public func portableText(_ text: String, system: TextSystem) -> TextLayout {
     TextLayout(text: text, font: .systemFont(ofSize: 14), textSystem: system)
 }
+
+/// Transfers an opaque drag representation using only the umbrella import.
+@MainActor
+public func portableDragBytes(_ bytes: [UInt8]) async throws -> [UInt8] {
+    let type = "application/octet-stream"
+    let source = DragSourceConfiguration(payloadProviders: [type: { bytes }])
+    let data = try await source.payloadProviders[type]!()
+    return DragPayload(contentType: type, data: data).data
+}

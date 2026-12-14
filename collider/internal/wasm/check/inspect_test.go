@@ -15,13 +15,22 @@ func TestCommandContract(t *testing.T) {
 	}
 	const wasi = "wasi_snapshot_preview1"
 	input := header + function(wasi, "fd_write") + memory
-	got, err := inspect([]byte(input))
+	got, err := inspect([]byte(input), false)
 	if err != nil || got.InitialPages != 20 || got.MaximumPages == nil || *got.MaximumPages != 64 ||
 		!slices.Equal(got.Imports, []string{wasi + ".fd_write"}) {
 		t.Fatalf("contract %+v, error %v", got, err)
 	}
+	for _, name := range []string{"clock_res_get", "clock_time_get", "poll_oneoff", "path_unlink_file"} {
+		data := []byte(header + function(wasi, name) + memory)
+		if _, err := inspect(data, false); err == nil {
+			t.Errorf("command accepted %s", name)
+		}
+		if _, err := inspect(data, true); (err == nil) != (name != "path_unlink_file") {
+			t.Errorf("application import %s: %v", name, err)
+		}
+	}
 	for i := range len(input) {
-		if _, err := inspect([]byte(input[:i])); err == nil {
+		if _, err := inspect([]byte(input[:i]), false); err == nil {
 			t.Errorf("accepted command truncated at %d", i)
 		}
 	}
@@ -34,7 +43,7 @@ func TestCommandContract(t *testing.T) {
 		"oversize":         "\x02\xff\xff\xff\xff\x10" + memory,
 		"truncated import": "\x02\x02\x01\x80" + memory,
 	} {
-		if _, err := inspect([]byte(header + sections)); err == nil {
+		if _, err := inspect([]byte(header+sections), false); err == nil {
 			t.Errorf("accepted %s", name)
 		}
 	}

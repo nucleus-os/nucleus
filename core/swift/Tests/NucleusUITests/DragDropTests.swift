@@ -1,4 +1,3 @@
-import Foundation
 import NucleusUI
 import NucleusUITestSupport
 import Testing
@@ -7,9 +6,9 @@ import Testing
 @Suite(.uiContext) struct DragDropTests {
     @MainActor
     private final class PayloadGate {
-        var continuation: CheckedContinuation<Data, any Error>?
+        var continuation: CheckedContinuation<[UInt8], any Error>?
 
-        func load() async throws -> Data {
+        func load() async throws -> [UInt8] {
             try await withCheckedThrowingContinuation {
                 continuation = $0
             }
@@ -97,7 +96,7 @@ import Testing
             var localDropLocation: Point?
             var outcomes: [DragCompletionOutcome] = []
             let fixture = makeFixture(
-                payload: { Data("hello".utf8) },
+                payload: { Array("hello".utf8) },
                 completion: { outcomes.append($0) },
                 events: { name, info in
                     names.append(name)
@@ -106,7 +105,7 @@ import Testing
                     }
                 },
                 perform: { _, payload in
-                    payload.data == Data("hello".utf8)
+                    payload.data == Array("hello".utf8)
                 })
 
             if accessibility {
@@ -188,7 +187,7 @@ import Testing
         }
         _ = fixture.scene.updateDrag(at: Point(x: 390, y: 290))
         fixture.scene.cancelDrag()
-        gate.continuation?.resume(returning: Data("late".utf8))
+        gate.continuation?.resume(returning: Array("late".utf8))
 
         #expect(await drop.value == .cancelled)
         #expect(applied == 0)
@@ -200,7 +199,7 @@ import Testing
         var applied = 0
         var outcomes: [DragCompletionOutcome] = []
         let fixture = makeFixture(
-            payload: { Data(repeating: 1, count: 65) },
+            payload: { [UInt8](repeating: 1, count: 65) },
             completion: { outcomes.append($0) },
             events: { _, _ in },
             perform: { _, _ in
@@ -219,7 +218,7 @@ import Testing
     @Test func participantRemovalAndSceneDisconnectCompleteOnce() throws {
         var outcomes: [DragCompletionOutcome] = []
         let fixture = makeFixture(
-            payload: { Data() },
+            payload: { [] },
             completion: { outcomes.append($0) },
             events: { _, _ in },
             perform: { _, _ in true })

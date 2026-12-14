@@ -219,9 +219,10 @@ fallback. Secure controls never write their contents.
 The out-of-process shell projects the context pasteboard through the Wayland
 data-control protocol. Offers and transfers have one owner, bounded buffers,
 nonblocking file descriptors, generation checks, and idempotent cancellation.
-Portable drag-and-drop uses the same async transfer principles; the compositor
-adapter performs Wayland serial validation and action negotiation at the wire
-boundary.
+DragSourceConfiguration.PayloadProvider returns `[UInt8]` asynchronously.
+DragPayload.data preserves those bytes, including zeros and invalid UTF-8.
+The compositor adapter validates Wayland serials and negotiates actions at
+the wire boundary.
 
 ## Accessibility publication
 

@@ -1,4 +1,6 @@
+#if canImport(Tracy)
 internal import Tracy
+#endif
 
 package struct AccessibilityPublicationMetrics: Sendable, Equatable {
     package var nodesVisited: UInt64 = 0
@@ -748,6 +750,7 @@ public final class AccessibilityTree: ~Sendable {
     private func publishMetrics(
         _ metrics: AccessibilityPublicationMetrics
     ) {
+        #if canImport(Tracy)
         Trace.plot(
             "swift.nucleus.accessibility.nodes_visited",
             metrics.nodesVisited)
@@ -766,6 +769,7 @@ public final class AccessibilityTree: ~Sendable {
         Trace.plot(
             "swift.nucleus.accessibility.events_emitted",
             metrics.eventsEmitted)
+        #endif
     }
 
     private struct NotificationKey: Hashable {

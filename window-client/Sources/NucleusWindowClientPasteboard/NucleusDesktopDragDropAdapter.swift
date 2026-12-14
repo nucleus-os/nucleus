@@ -1,4 +1,3 @@
-import Foundation
 import Glibc
 package import NucleusUI
 package import NucleusWindowClientRuntime
@@ -475,7 +474,7 @@ import WaylandProtocolTypes
     private func receive(
         offer: Offer,
         mime: String
-    ) async throws -> Data {
+    ) async throws -> [UInt8] {
         guard !isShutdown,
             incoming?.offer === offer,
             offer.mimeTypes.contains(mime)
@@ -500,7 +499,7 @@ import WaylandProtocolTypes
                     self?.cancelRead(requestID: requestID)
                 }
             }
-        return Data(try result.get())
+        return try result.get()
     }
 
     private func startRead(
@@ -606,7 +605,7 @@ import WaylandProtocolTypes
                 self.installSourceWrite(
                     source: source,
                     requestID: requestID,
-                    payload: Array(data))
+                    payload: data)
             } catch {
                 source.providerTasks.removeValue(forKey: requestID)
                 source.pendingDescriptors.removeValue(

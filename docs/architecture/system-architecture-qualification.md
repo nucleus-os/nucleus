@@ -368,6 +368,14 @@ Phase 5 its 16 modules included UI, layers, diagnostics, secure storage
 and Tracy. The umbrella selected the default host. Application launch
 had no owner for the app after the host returned.
 
+The drag provider result, `DragPayload.data` and the `data:` argument of
+`DragPayload.init(contentType:data:)` changed from Foundation `Data` to
+`[UInt8]`. This breaks existing callers. The portable client now checks
+an opaque binary round trip. Compare it with the Wayland transfer fixture.
+Removing native file access reduced the linked app from 34 to 32 runtime
+imports. Replacing `Data` removed 15 more, including filesystem operations. The Wayland transport already
+uses byte arrays.
+
 Keep a weak reference to each of two independently launched apps.
 Verify that a repeated start leaves the first app intact, a failure
 constructing the second scene releases the first scene and disconnect

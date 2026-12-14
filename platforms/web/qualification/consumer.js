@@ -45,6 +45,18 @@ const runtime = {
             crypto.getRandomValues(bytes.subarray(i, i + 65536))
         return 0
     },
+    clock_res_get(id, address) {
+        if (id !== 0 && id !== 1) return 28
+        view().setBigUint64(address, 1000000n, true)
+        return 0
+    },
+    clock_time_get(id, precision, address) {
+        if (id !== 0 && id !== 1) return 28
+        const milliseconds = id === 0 ? Date.now() : performance.now()
+        view().setBigUint64(address, BigInt(Math.floor(milliseconds * 1e6)), true)
+        return 0
+    },
+    poll_oneoff() { throw Error("blocking wait on the browser thread") },
     proc_exit(code) {
         if (code !== 0) throw Error("Swift exited with " + code)
         throw exit
@@ -52,10 +64,16 @@ const runtime = {
 }
 async function run() {
     document.body.replaceChildren()
-    const module = new WebAssembly.Module(Uint8Array.fromBase64(binary))
-    instance = new WebAssembly.Instance(module, { wasi_snapshot_preview1: runtime })
+    const module = await WebAssembly.compile(Uint8Array.fromBase64(binary))
+    instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: runtime })
     const api = instance.exports
-    if (api._initialize) {
+    if (api.applicationTurn) {
+        api._initialize()
+        for (let turn = 0; turn <= 2; ++turn) {
+            await new Promise(resolve => setTimeout(resolve, 0))
+            api.applicationTurn(turn)
+        }
+    } else if (api._initialize) {
         api._initialize()
         const serial = api.submitFrame()
         if (!serial) throw Error("missing frame submission")
@@ -68,6 +86,8 @@ async function run() {
     }
     document.body.textContent = "passed:" + Uint8Array.from(stdout).toBase64()
 }
+// Keep virtual time advancing in small steps while Chromium compiles off-thread.
+const pending = setInterval(() => {}, 1)
 run().catch(error => {
     document.body.textContent = "failed:" + error
-})
+}).finally(() => clearInterval(pending))

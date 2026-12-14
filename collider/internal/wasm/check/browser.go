@@ -54,7 +54,7 @@ func prepareBrowser(ctx context.Context, root, dir string, wasm []byte) (process
 			"--ro-bind", "/etc/fonts", "/etc/fonts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
 			"--ro-bind", filepath.Join(dir, "chrome-headless-shell-linux64"), "/browser",
 			"--ro-bind", page, "/consumer.html", "--chdir", "/tmp", "--",
-			"/browser/chrome-headless-shell", "--no-sandbox", "--dump-dom", "--disable-gpu",
+			"/browser/chrome-headless-shell", "--no-sandbox", "--dump-dom", "--virtual-time-budget=60000", "--disable-gpu",
 			"--user-data-dir=/tmp/profile", "file:///consumer.html"},
 		Env: []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}, Dir: dir,
 	}, nil

@@ -1,6 +1,8 @@
 package import NucleusLayers
 internal import NucleusTime
+#if canImport(Tracy)
 internal import Tracy
+#endif
 
 public import NucleusGeometry
 public import NucleusAnimation
@@ -92,7 +94,9 @@ public final class AnimationHandle: ~Sendable {
 
     package private(set) var isPublished = false
     package private(set) var presentationToken: PresentationCompletionToken?
+    #if canImport(Tracy)
     private let startedAt = ContinuousClock.now
+    #endif
     private var cancellation: (@MainActor () -> Void)?
     private var completionCallbacks: [@MainActor (AnimationOutcome) -> Void] = []
 
@@ -140,10 +144,12 @@ public final class AnimationHandle: ~Sendable {
     package func resolve(_ outcome: AnimationOutcome) {
         guard self.outcome == nil else { return }
         self.outcome = outcome
+        #if canImport(Tracy)
         let nanoseconds = saturatingNanoseconds(startedAt.duration(to: ContinuousClock.now))
         Trace.plot(
             "swift.nucleus.animation.completion_latency_ns",
             nanoseconds)
+        #endif
         cancellation = nil
         let callbacks = completionCallbacks
         completionCallbacks.removeAll(keepingCapacity: false)

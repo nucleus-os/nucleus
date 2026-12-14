@@ -6,6 +6,10 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif canImport(EmscriptenLibc)
+import EmscriptenLibc
+#elseif canImport(WASILibc)
+import WASILibc
 #elseif os(Windows)
 import CRT
 #endif

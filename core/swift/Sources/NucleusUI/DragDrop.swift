@@ -1,4 +1,3 @@
-public import Foundation
 public import NucleusGeometry
 
 public struct DragSessionID: Hashable, Sendable, Comparable {
@@ -71,11 +70,14 @@ public struct DragDropInfo: Sendable, Equatable {
     }
 }
 
+/// A transferred representation of the source's offered content.
 public struct DragPayload: Sendable, Equatable {
     public let contentType: String
-    public let data: Data
+    /// The exact bytes supplied for the negotiated content type.
+    public let data: [UInt8]
 
-    public init(contentType: String, data: Data) {
+    /// Pairs the transferred bytes with their content type.
+    public init(contentType: String, data: [UInt8]) {
         self.contentType = contentType
         self.data = data
     }
@@ -90,8 +92,9 @@ public enum DragCompletionOutcome: Sendable, Equatable {
 
 @MainActor
 public struct DragSourceConfiguration {
+    /// Loads the requested representation on demand as uninterpreted bytes.
     public typealias PayloadProvider =
-        @MainActor @Sendable () async throws -> Data
+        @MainActor @Sendable () async throws -> [UInt8]
 
     public let offer: DragOfferMetadata
     public let maximumPayloadBytes: Int
@@ -166,7 +169,7 @@ package final class DragSession {
     var proposal: DragDropProposal?
     var lastInfo: DragDropInfo?
     var pendingDrop: Task<Void, Never>?
-    var pendingPayload: Task<Data, any Error>?
+    var pendingPayload: Task<[UInt8], any Error>?
     var isTerminal = false
 
     init(
@@ -427,7 +430,7 @@ extension WindowScene {
         let targetGeneration = session.targetGeneration
         let sourceID = session.sourceView?.id
         let targetID = target.id
-        let data: Data
+        let data: [UInt8]
         do {
             let payloadTask = Task { @MainActor in
                 try await provider()

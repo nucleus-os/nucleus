@@ -1,5 +1,7 @@
 package import NucleusLayers
+#if canImport(Tracy)
 internal import Tracy
+#endif
 
 internal import enum NucleusComposition.LayerKind
 
@@ -75,8 +77,10 @@ package final class ViewLayerPublisher: ~Sendable {
             rootParent == nil || rootParent?.context === context,
             "published root parent belongs to another visual context"
         )
+        #if canImport(Tracy)
         let traceZone = Trace.beginZone("nucleus.view_layer.publish", color: Trace.Color.blue)
         defer { traceZone.end() }
+        #endif
 
         if let firstContext = roots.first?.view.uiContext {
             precondition(
@@ -153,7 +157,9 @@ package final class ViewLayerPublisher: ~Sendable {
             metrics: &metrics)
         let removedViewIDs = removedCachedSubtrees(
             rootedAt: removalCandidates.subtracting(structurallyPresent))
+        #if canImport(Tracy)
         Trace.plot("swift.nucleus.view_layer.snapshots", UInt64(snapshots.count))
+        #endif
 
         try publish(
             snapshots: snapshots,

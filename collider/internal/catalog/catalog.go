@@ -131,30 +131,41 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		{"time", "NucleusTime"},
 		{"paint", "NucleusGraphics"},
 		{"frame", "NucleusFramePlanning"},
+		{"app", "NucleusApp"},
 		{"foundation", "FoundationClient"},
 		{"synchronization", "NucleusSynchronization"},
 		{"diagnostics", "NucleusDiagnostics"},
 		{"resources", "NucleusResources"},
 	} {
-		// Portable builds accept only unconditional Swift imports. Keep
-		// the builder's OS out of target selection.
+		// Native and portable closures differ when an adapter such as
+		// Tracy is available only on native targets.
 		roots := []string{fixture.module}
 		if fixture.id == "frame" {
 			roots = append(roots, "NucleusRendering", "NucleusTextMetrics")
 		}
 		closure := graph.Closure(roots, "")
 		var products []check.Product
-		for _, name := range closure {
-			m := graph.Module(name)
+		for _, name := range graph.Closure(roots, framework.Linux) {
+			slot := "module"
+			if graph.Module(name).Kind == framework.CLibrary {
+				slot = "interface"
+			}
 			products = append(products, check.Product{
 				Name: name, Module: native.CompileTask(name), Library: native.LinkTask(name),
+				ImportSlot: slot,
 			})
+		}
+		for _, name := range closure {
+			m := graph.Module(name)
 			if compiled[name] {
 				continue
 			}
 			plain := framework.Module{Name: name, Path: m.Path, Kind: framework.Library, Public: m.Public, Client: m.Client}
+			if name == "NucleusSecureMemoryC" {
+				plain.Kind = framework.CLibrary
+			}
 			for _, dep := range m.Imports {
-				plain.Imports = append(plain.Imports, framework.Import{Name: dep.Name})
+				plain.Imports = append(plain.Imports, framework.Import{Name: dep.Name, Platforms: dep.Platforms})
 			}
 			if !reflect.DeepEqual(m, plain) {
 				panic("update the portable Wasm build for the new " + name + " declaration")
@@ -169,6 +180,10 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		}
 		source := "integration-tests/wasm-" + fixture.id + "/main.swift"
 		packageName := comparisonPackage(graph.Module(fixture.module))
+		if fixture.id == "app" {
+			// The host installs package-scoped services, just like native assembly.
+			packageName = "Nucleus"
+		}
 		binary := wasm.Command(fixture.id, source, packageName, closure)
 		comparison := check.Comparison{
 			Name: "test.wasm-" + fixture.id + "." + role.Linux, Source: source,

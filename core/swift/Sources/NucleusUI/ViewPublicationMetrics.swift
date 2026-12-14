@@ -1,4 +1,6 @@
+#if canImport(Tracy)
 internal import Tracy
+#endif
 
 package struct ViewPublicationMetrics: Sendable, Equatable {
     package var nodesVisited: UInt64 = 0
@@ -39,6 +41,7 @@ package struct ViewPublicationMetrics: Sendable, Equatable {
 
 extension ViewLayerPublisher {
     func publishMetrics(_ metrics: ViewPublicationMetrics) {
+        #if canImport(Tracy)
         Trace.plot(
             "swift.nucleus.view_layer.nodes_visited",
             metrics.nodesVisited)
@@ -138,5 +141,6 @@ extension ViewLayerPublisher {
         Trace.plot(
             "swift.nucleus.view_layer.commits",
             metrics.commits)
+        #endif
     }
 }
