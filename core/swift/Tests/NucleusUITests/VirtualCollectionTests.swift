@@ -93,6 +93,20 @@ import Testing
         return grid
     }
 
+    @Test func gridMotionUsesTheMaterializedRowExtentIncludingGaps() throws {
+        let grid = makeGrid(count: 501)
+        grid.overscanRows = 1
+        grid.setContentOffset(Point(x: 0, y: 1_050), animated: true)
+        let intent = try #require(grid.presentationIntent)
+        #expect(intent.sample(progress: 0.1)?.sample == .covered(Point(x: 0, y: 105)))
+        let far = try #require(intent.sample(progress: 1))
+        #expect(far.sample == .requiresPreparation(Point(x: 0, y: 1_050)))
+        grid.columns = .fixed(count: 3)
+        grid.layoutIfNeeded()
+        #expect(!grid.applyPresentation(far))
+        #expect(grid.contentOffset == .zero)
+    }
+
     @Test func fixedColumnsAndSquareCellsResolveDeterministically() {
         let grid = makeGrid()
         #expect(grid.resolvedColumnCount == 2)

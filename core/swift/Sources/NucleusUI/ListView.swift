@@ -335,6 +335,13 @@ open class ListView: ScrollView {
         reconcileVisibleRows(forceGeometry: true)
     }
 
+    override var preparedCoverage: ScrollCoverage {
+        ScrollCoverage(
+            snapshot: snapshotGeneration,
+            top: offset(forRow: materializedRange.lowerBound),
+            bottom: offset(forRow: materializedRange.upperBound))
+    }
+
     public func visibleRowRange() -> Range<Int> {
         guard rowCount > 0, clipView.frame.size.height > 0 else {
             return 0..<0

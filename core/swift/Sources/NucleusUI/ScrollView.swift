@@ -164,7 +164,8 @@ open class ScrollView: View {
     private var dragTimestampNanoseconds: UInt64?
     private var continuousTimestampNanoseconds: UInt64?
     private var kineticHandle: AnimationHandle?
-    private var kineticGeneration: UInt64 = 0
+    private var motion: ScrollMotion?
+    private var appliedProgress = 0.0
     private var indicatorFadeGeneration: UInt64 = 0
 
     public override init() {
@@ -210,6 +211,22 @@ open class ScrollView: View {
         kineticHandle?.cancel()
         uiContext.cancelAnimations(owner: verticalScrollIndicator)
         uiContext.cancelAnimations(owner: horizontalScrollIndicator)
+    }
+
+    /// End direct and animated interaction before the same view can be reused.
+    open override func retainedHierarchyWillDetach() {
+        super.retainedHierarchyWillDetach()
+        cancelKineticScrolling()
+        dragLocation = nil
+        dragTimestampNanoseconds = nil
+        continuousTimestampNanoseconds = nil
+        scrollVelocity = .zero
+        restingTarget = nil
+        interactionPhase = .idle
+        indicatorFadeGeneration &+= 1
+        uiContext.cancelAnimations(owner: verticalScrollIndicator)
+        uiContext.cancelAnimations(owner: horizontalScrollIndicator)
+        updateIndicatorVisibility()
     }
 
     // MARK: - Scroll position
@@ -591,43 +608,86 @@ open class ScrollView: View {
         return true
     }
 
-    /// Moves the content to `target` over `duration`, easing out, in `phase`.
+    var preparedCoverage: ScrollCoverage {
+        ScrollCoverage(snapshot: 0, top: 0, bottom: contentSize.height)
+    }
+
+    var presentationIntent: ScrollPresentationIntent? {
+        guard let motion, attachmentGeneration == motion.attachment,
+            documentView?.id == motion.document,
+            documentView?.attachmentGeneration == motion.documentAttachment
+        else { return nil }
+        return ScrollPresentationIntent(
+            motion: motion,
+            geometryRevision: max(
+                dirtyGenerations.geometry, clipView.dirtyGenerations.geometry,
+                documentView?.dirtyGenerations.geometry ?? 0),
+            offsetRevision: clipView.dirtyGenerations.scrolling,
+            viewport: clipView.frame.size, content: contentSize,
+            minimum: minimumOffset, maximum: maximumOffset,
+            axes: scrollableAxes, coverage: preparedCoverage)
+    }
+
+    /// Recheck the grant before any callback. A sample outside the prepared
+    /// range requests a synchronous UI update. The collection reconciles its
+    /// rows in onInternalScroll before observers or publication see the move.
+    @discardableResult
+    func applyPresentation(_ result: ScrollPresentationIntent.Result) -> Bool {
+        guard result.intent == presentationIntent, result.progress > appliedProgress else {
+            return false
+        }
+        appliedProgress = result.progress
+        switch result.sample {
+        case .covered(let offset):
+            contentOffset = offset
+        case .requiresPreparation(let offset):
+            contentOffset = offset
+            setNeedsLayout()
+        }
+        return true
+    }
+
     private func animate(to target: Point, duration: Double, phase: ScrollInteractionPhase) {
-        let start = contentOffset
+        let next = ScrollMotion(
+            id: uiContext.allocateGeneration(), view: id, attachment: attachmentGeneration,
+            document: documentView?.id, documentAttachment: documentView?.attachmentGeneration,
+            start: contentOffset, target: target, duration: duration)
+        motion = next
+        appliedProgress = 0
         restingTarget = target
         interactionPhase = phase
+        guard motion == next else { return }
         showIndicators()
-        kineticGeneration &+= 1
-        let generation = kineticGeneration
-        kineticHandle = uiContext.animateValue(
+        let handle = uiContext.animateValue(
             owner: self,
             property: AnimationPropertyKey(rawValue: "scroll.kinetic"),
             from: 0,
             to: 1,
             options: ValueAnimationOptions(
-                timing: AnimationTiming(
-                    duration: duration,
-                    curve: .bezier(.easeOut))),
+                timing: AnimationTiming(duration: next.duration, curve: .bezier(.easeOut))),
             update: { [weak self] progress in
-                guard let self, self.kineticGeneration == generation else { return }
-                self.contentOffset = Point(
-                    x: start.x + (target.x - start.x) * progress,
-                    y: start.y + (target.y - start.y) * progress)
+                guard let self, self.motion == next, let intent = self.presentationIntent,
+                    let result = intent.sample(progress: progress)
+                else { return }
+                self.applyPresentation(result)
             },
             completion: { [weak self] _ in
-                guard let self, self.kineticGeneration == generation else { return }
+                guard let self, self.motion == next else { return }
+                self.motion = nil
                 self.kineticHandle = nil
                 self.scrollVelocity = .zero
                 self.finishInteraction()
             })
+        if motion == next { kineticHandle = handle }
     }
 
     private func cancelKineticScrolling() {
-        guard kineticHandle != nil else { return }
-        kineticGeneration &+= 1
-        kineticHandle?.cancel()
+        guard motion != nil else { return }
+        motion = nil
+        let handle = kineticHandle
         kineticHandle = nil
         scrollVelocity = .zero
+        handle?.cancel()
     }
 
     // MARK: - Indicators

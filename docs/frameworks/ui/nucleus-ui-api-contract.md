@@ -161,6 +161,18 @@ identity; a content `revision` controls reconfiguration independently of
 selection and focus. View and paint counts remain bounded to the viewport,
 overscan, and reuse pool.
 
+The UI owner decides whether to glide and where to stop. A
+[scroll intent](../../../core/swift/Sources/NucleusUI/ScrollPresentation.swift)
+carries its motion identity, view and document attachments, geometry and
+offset revisions, travel limits and prepared viewport coverage. Lists and
+grids report the extent of materialized rows for the current snapshot.
+A sample within coverage can move the clip. Beyond that range it requests
+UI preparation. The current frame loop reconciles that range synchronously
+before notifying observers or publishing. Sampling reads no live UI state.
+The owner rejects stale revisions, repeated or regressing progress and
+results issued before a detach. Moving evaluation onto the render
+executor belongs to [native motion](../../graphics/render-concurrency-and-presentation-pipeline-plan.md#phase-5--animate-and-scroll-on-the-render-executor).
+
 Scrollable content consumes continuous distance. Controls that step through
 discrete values use `ScrollDetentAccumulator` to accumulate fractional steps,
 discard the remainder on reversal, and cap wheel events at one step apiece.

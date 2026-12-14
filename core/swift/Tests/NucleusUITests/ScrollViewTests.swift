@@ -516,6 +516,33 @@ import Testing
         #expect(scroll.contentOffset.y == 120)
     }
 
+    @Test func motionRejectsOldGeometryDuplicateSamplesAndRetiredDocuments() throws {
+        let scroll = makeScrollView()
+        scroll.setContentOffset(Point(x: 0, y: 200), animated: true)
+        let initial = try #require(scroll.presentationIntent)
+        #expect(initial.sample(progress: .nan) == nil)
+        let pending = try #require(initial.sample(progress: 0.5))
+        scroll.frame.size.height = 150
+        scroll.layoutIfNeeded()
+        #expect(!scroll.applyPresentation(pending))
+        #expect(scroll.contentOffset == .zero)
+
+        let resized = try #require(scroll.presentationIntent)
+        let valid = try #require(resized.sample(progress: 0.5))
+        #expect(scroll.applyPresentation(valid))
+        #expect(!scroll.applyPresentation(valid))
+        #expect(scroll.contentOffset.y == 100)
+        let latest = try #require(scroll.presentationIntent)
+        let old = try #require(latest.sample(progress: 0.25))
+        #expect(!scroll.applyPresentation(old))
+        let final = try #require(latest.sample(progress: 1))
+        let document = try #require(scroll.documentView)
+        document.removeFromSuperview()
+        scroll.documentView = document
+        #expect(!scroll.applyPresentation(final))
+        #expect(scroll.contentOffset.y == 100)
+    }
+
     @Test func anAnimatedMoveReportsItsPhaseAndTarget() {
         let scroll = makeScrollView()
         var phases: [ScrollInteractionPhase] = []
@@ -664,6 +691,40 @@ private final class PressRecordingView: View {
         list.layoutIfNeeded()
         list.applySnapshot(try! CollectionSnapshot(ids: Array(0..<rows)))
         return (list, { built })
+    }
+
+    @Test func motionUsesPreparedRowsAndExpiresOnSnapshotOrAttachmentChange() throws {
+        let (list, built) = makeList(rows: 10_000)
+        let parent = View()
+        parent.addSubview(list)
+        let target = Point(x: 0, y: 2_000)
+        list.setContentOffset(target, animated: true)
+        let initial = try #require(list.presentationIntent)
+        #expect(initial.sample(progress: 0.01)?.sample == .covered(Point(x: 0, y: 20)))
+        let pending = try #require(initial.sample(progress: 1))
+        #expect(pending.sample == .requiresPreparation(target))
+        #expect(list.rowView(at: 100) == nil)
+        list.applySnapshot(try CollectionSnapshot(ids: Array((0..<10_000).reversed())))
+        #expect(!list.applyPresentation(pending))
+
+        list.setContentOffset(.zero, animated: false)
+        list.setContentOffset(target, animated: true)
+        let retiring = try #require(list.presentationIntent?.sample(progress: 1))
+        list.removeFromSuperview()
+        #expect(list.interactionPhase == .idle)
+        #expect(list.restingTarget == nil)
+        parent.addSubview(list)
+        list.setContentOffset(target, animated: true)
+        #expect(!list.applyPresentation(retiring))
+        #expect(list.contentOffset == .zero)
+        var sawPreparedRows = false
+        list.onScroll = { [weak list] offset in
+            if offset == target { sawPreparedRows = list?.rowView(at: 100) != nil }
+        }
+        _ = list.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 0))
+        _ = list.uiContext.advanceFrame(FrameTime(targetPresentationNanoseconds: 1_000_000_000))
+        #expect(sawPreparedRows)
+        #expect(built() < 60)
     }
 
     /// The point of the class: ten thousand rows, a handful of views.
