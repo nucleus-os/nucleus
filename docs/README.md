@@ -88,7 +88,7 @@ verification below.
    changes and cursor fallback as their owners move. The
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
-3. Complete Phases 6 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
+3. Complete Phases 7 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Preserve the [Web portability checks](#web-applications) from Foundation.
    [Graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md)
    passed in system Phase 4 alongside portable frame preparation. Preserve the
@@ -97,9 +97,9 @@ verification below.
    and preserve the [module rules](collider/collider-architecture.md#frameworks).
    Prove independence and review the affected SDK
    surface as each domain moves with its consumers. Phases 4 and 5 defined
-   the visual and presentation contracts used below. With Phase 6
-   complete [Swift Vulkan bindings](graphics/swift-vulkan-bindings-plan.md)
-   Phases 1 and 2 before moving the binding. Phase 9 completes
+   the visual and presentation contracts used below. Phase 6 completed
+   [Swift Vulkan bindings](graphics/swift-vulkan-bindings-plan.md)
+   Phases 1 and 2 and moved the native bindings. Phase 9 completes
    [product boundary](engine/nucleus-engine-product-boundary-plan.md) Phases 1–3
    and [GPU Phase 1](graphics/nucleus-gpu-plan.md) before the Phase 10 SDK audit.
    Phase 11 lands with frameworks Phase 6 in the SDK sequence below.

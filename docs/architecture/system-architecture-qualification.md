@@ -650,6 +650,28 @@ Track the remaining shared state through its owning contract.
   [concurrency inventory](../desktop/desktop-concurrency-plan.md#phase-1--map-ownership-and-establish-the-baseline).
   Preserve the current executors until those measurements exist.
 
+### Native platforms and bindings
+
+System Phase 6 moved native hosts into `platforms` and native bindings
+into `bindings`. Keep the Tracy checkout pinned at its existing gitlink.
+Compare [Vulkan regeneration and ABI](../graphics/swift-vulkan-qualification.md#registry-and-abi)
+and run Wayland generation. Both outputs matched after relocation.
+Check the host paths with `collider graph` and the direct-import and
+link checks. The catalog rejects a host reaching a graphics API directly
+and preserves the Android build for changes to Linux DMA-BUF imports.
+
+- Linux passed Vulkan and renderer tests, headless rendering, host
+  integration and 13 accessibility tests. The RTX 4090 virtual-display
+  lane passed 16 compositor and 41 application tests while the desktop
+  and browser remained active. Check failed imports, buffer release,
+  callback teardown, settled motion and stale accessibility actions.
+- The Mac peer passed the host, Apple GPU and staged consumer checks.
+  Offscreen pixels and allocations are independent of AppKit window
+  behavior. The staged Linux SDK consumer also built and ran.
+- The Android arm64 host compiled the generated surface call and passed
+  Gradle packaging. Four portable lifecycle tests passed on Linux. Repeat
+  surface replacement and late callbacks on Android hardware separately.
+
 ### Assumptions to remove
 
 | Evidence inside the current boundary | Owner and system phase | Behavior to retain |

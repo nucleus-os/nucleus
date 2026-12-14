@@ -1,9 +1,9 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 5 are complete. Phase 6 is in progress.
+Status: active. Phases 1 through 6 are complete. Phase 7 is next.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
-Complete Phases 6 through 10 before
+Complete Phases 7 through 10 before
 [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -415,14 +415,11 @@ application and compositor paths share DMA-BUF mechanisms and retain
 separate Wayland commit and DRM plane policy. Collider enforces these
 boundaries without host migration exceptions.
 
-Keep generated declarations, native shims and their regeneration inputs
-together. Compile each portable contract without its OS implementation.
-
-Gate on the existing combinations, including Android generation, conditional
-imports, native link closure and SDK consumer builds. Prove that offscreen
-rendering needs no window, Android performs no DMA-BUF discovery and the
-Linux paths need no swapchain. Test host loss, callback teardown, failed
-resource imports and missing required capabilities. Preserve the existing
+The [native checks](system-architecture-qualification.md#native-platforms-and-bindings)
+passed on Linux and macOS, including both SDK consumers, headless and
+hardware rendering, Android cross-compilation and Gradle packaging.
+Android device presentation remains a separate hardware check.
+Preserve the existing
 [Linux application host](../platforms/linux/linux-app-host-plan.md) feature sequence.
 
 ## Phase 7 — Isolate compositor policy and mechanisms
