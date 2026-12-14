@@ -55,6 +55,8 @@ func TestBrowser(t *testing.T) {
 	sk := d + "/skia"
 	sdk := d + "/swift-6.4.3-RELEASE_wasm.artifactbundle/swift-6.4.3-RELEASE_wasm/wasm32-unknown-wasip1"
 	lib := sdk + "/swift.xctoolchain/usr/lib/swift_static"
+	bridge := root + "/core/swift/Sources/NucleusSkiaGraphite/cxx"
+	swiftSource := d + "/swift-51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2"
 	objects := []string{}
 	export := []string{"build", "wasm.frame"}
 	for _, m := range strings.Fields("NucleusGraphics NucleusSynchronization NucleusWindowing NucleusGeometry NucleusTextMetrics NucleusPresentation NucleusRendering NucleusComposition NucleusRenderModel NucleusFramePlanning") {
@@ -63,6 +65,61 @@ func TestBrowser(t *testing.T) {
 		export = append(export, "--output", "wasm.module."+m+":object="+obj, "--output", "wasm.module."+m+":module="+d+"/"+m+".swiftmodule")
 	}
 	switch stage {
+	case "modules", "paint", "plugin":
+		modules(t, root, d, stage, d+"/stdlib/lib/swift/clang/include", run)
+	case "snapshot", "configure", "stdlib":
+		snapshot(t, d, stage, run)
+	case "runtime":
+		gen := d + "/generated/swift/Runtime"
+		must(os.MkdirAll(gen, 0755))
+		config, e := os.ReadFile(swiftSource + "/include/swift/Runtime/CMakeConfig.h.in")
+		must(e)
+		must(os.WriteFile(gen+"/CMakeConfig.h", []byte(strings.NewReplacer("@SWIFT_VERSION_MAJOR@", "6", "@SWIFT_VERSION_MINOR@", "4").Replace(string(config))), 0644))
+		run(d, em+"/em++", "-c", "-O2", "-std=c++20", "-fno-exceptions", "-DSWIFT_THREADING_NONE=1",
+			"-DSWIFT_STDLIB_HAS_STDIN=1", "-DLLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1", "-DNDEBUG",
+			"-I"+d+"/generated", "-I"+swiftSource+"/include", "-I"+swiftSource+"/stdlib/public/SwiftShims",
+			"-I/usr/lib/llvm-22/include", swiftSource+"/stdlib/public/stubs/Random.cpp",
+			swiftSource+"/stdlib/public/stubs/Stubs.cpp",
+			swiftSource+"/stdlib/public/CommandLineSupport/CommandLine.cpp")
+	case "sources":
+		a, e := acquire.Fetch(ctx,
+			"https://codeload.github.com/swiftlang/swift/tar.gz/51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2",
+			"7a43b7782a66c870a56567068f1b9169826cef727efba33e2cfd4aa1d18605f3")
+		must(e)
+		defer a.Release()
+		run(d, "tar", "-xzf", a.Path)
+		run(swiftSource, "patch", "-p1", "--batch", "--fuzz=0", "-i", src+"/swift-browser.patch")
+	case "macros":
+		chain, e := role.FindLinuxToolchain(ctx)
+		must(e)
+		host := chain.Usr() + "/lib/swift/host"
+		env = append(env, "PATH="+chain.Bin+":"+os.Getenv("PATH"))
+		inputs, e := filepath.Glob(swiftSource + "/lib/Macros/Sources/SwiftMacros/*.swift")
+		must(e)
+		run(d, chain.Bin+"/swiftc", append([]string{"-emit-library", "-module-name", "SwiftMacros", "-I", host,
+			"-L", host, "-Xlinker", "-rpath", "-Xlinker", host, "-o", "libSwiftMacros.so"}, inputs...)...)
+	case "rasterizer", "drawing":
+		chain, e := role.FindLinuxToolchain(ctx)
+		must(e)
+		if stage == "drawing" {
+			run(d, em+"/em++", "-c", "-O2", "-std=c++20", "-fwasm-exceptions", "-I"+bridge+"/include",
+				"-I"+chain.Usr()+"/include", "-I"+sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT",
+				"-DSKVX_DISABLE_SIMD", "-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG",
+				bridge+"/Drawing.cpp", "-o", "Drawing.o")
+			return
+		}
+		env = append(env, "PATH="+chain.Bin+":"+os.Getenv("PATH"))
+		cpp := sdk + "/WASI.sdk/include/c++/v1"
+		headerView(must, d, lib, cpp, "wasi")
+		run(d, chain.Bin+"/swiftc", "-target", "wasm32-unknown-wasip1", "-swift-version", "6", "-O",
+			"-static-stdlib", "-sdk", sdk+"/WASI.sdk", "-resource-dir", d+"/resources", "-I", d, "-parse-as-library",
+			"-package-name", "Nucleus", "-whole-module-optimization", "-cxx-interoperability-mode=default", "-Xcc",
+			"-std=c++20", "-Xcc", "-nostdinc++", "-Xcc", "-isystem", "-Xcc", d+"/headers", "-Xcc",
+			"-D_WASI_EMULATED_SIGNAL", "-Xcc", "-I"+chain.Usr()+"/include", "-Xcc",
+			"-fmodule-map-file="+bridge+"/include/NucleusSkiaGraphiteBridge.modulemap",
+			root+"/core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift", src+"/Renderer.swift",
+			"-module-name", "TrialRenderer", "-emit-object", "-o", "Paint.o", "-load-plugin-library",
+			d+"/libSwiftMacros.so")
 	case "native":
 		c := exec.CommandContext(ctx, "collider", "build", "skia.prebuilt.linux-x86_64", "--output", "skia.prebuilt.linux-x86_64:tree="+d+"/native")
 		c.Stdout = os.Stdout
@@ -74,9 +131,9 @@ func TestBrowser(t *testing.T) {
 		args := []string{"-std=c++20", "-O2", "-DNDEBUG", "-fno-rtti", "-Iinclude/skia", src + "/draw.cpp", "-o", "reference", "-Wl,--start-group"}
 		run(d, "/usr/bin/clang++-21", append(append(args, libs...), "-Wl,--end-group", "-lfontconfig", "-lpthread", "-ldl")...)
 		run(d, d+"/reference")
-	case "draw", "combine", "adapt":
+	case "draw", "combine", "renderer", "browser":
 		flags := []string{
-			"--use-port=" + port + "/emdawnwebgpu.port.py", "-std=c++20", "-fno-exceptions", "-fno-rtti", "-O2",
+			"--use-port=" + port + "/emdawnwebgpu.port.py", "-std=c++20", "-fwasm-exceptions", "-fno-rtti", "-O2",
 			"-I" + sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD",
 			"-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG", src + "/draw.cpp",
 			"--embed-file", sk + "/resources/fonts/Roboto-Regular.ttf@/font.ttf",
@@ -87,11 +144,29 @@ func TestBrowser(t *testing.T) {
 			flags = append(flags, sk+"/out/lib"+a+".a")
 		}
 		output := "draw.mjs"
-		if stage != "draw" {
+		if stage == "browser" {
+			output = "browser.mjs"
+			runtime := d + "/stdlib/lib/swift/emscripten"
+			chain, e := role.FindLinuxToolchain(ctx)
+			must(e)
+			for _, obj := range objects {
+				flags = append(flags, "browser/"+filepath.Base(obj))
+			}
+			flags = append(flags, "-DTRIAL_RENDERER", "-DBROWSER_RUNTIME", "-I"+bridge, "-I"+bridge+"/include",
+				"-I"+chain.Usr()+"/include", "browser/Paint.o", "Drawing.o", "browser/Frame.o", runtime+"/wasm32/swiftrt.o",
+				"-L"+runtime, "-lswiftCore", "-lswift_Concurrency", "-lswiftEmscriptenLibc", "-lswiftCxx",
+				"-lswift_StringProcessing", "-lswiftCommandLineSupport",
+				"-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render,_serviceJob,_malloc,_free",
+				"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$lengthBytesUTF8,$stringToUTF8")
+		} else if stage != "draw" {
 			output = "unadapted.mjs"
-			if stage == "adapt" {
+			if stage == "renderer" {
 				output = "single.mjs"
-				flags = append(flags, src+"/runtime.cpp", "-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render")
+				chain, e := role.FindLinuxToolchain(ctx)
+				must(e)
+				flags = append(flags, "-DTRIAL_RENDERER", "-I"+bridge, "-I"+bridge+"/include",
+					"-I"+chain.Usr()+"/include", "Paint.o", "Drawing.o", "CommandLine.o", "Random.o", "Stubs.o",
+					"-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render")
 			}
 			flags = append(flags, objects...)
 			flags = append(flags, "swift.o", lib+"/wasi/wasm32/swiftrt.o", "-L"+lib+"/wasi",
@@ -99,7 +174,8 @@ func TestBrowser(t *testing.T) {
 				"-lswift_StringProcessing", "-Wl,--export=batch", "-Wl,--export=submitFrame", "-Wl,--export=completeFrame")
 		}
 		run(d, em+"/em++", append(flags, "-o", output)...)
-	case "direct", "graphite", "single", "split":
+	case "direct", "graphite", "single", "split", "canvas", "hybrid", "control", "upstream",
+		"canvas512", "hybrid512", "canvasContext", "hybridContext", "canvas768", "hybrid768":
 		render := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")
 		if !regexp.MustCompile("^/dev/dri/renderD[0-9]+$").MatchString(render) {
 			t.Fatal("select the qualified render node")
@@ -140,7 +216,8 @@ func TestBrowser(t *testing.T) {
 		for _, dev := range []string{render, "/dev/dri/" + filepath.Base(cards[0]), "/dev/nvidia" + string(minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
 			args = append(args, "--dev-bind", dev, dev)
 		}
-		for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs", "single.wasm", "one.rgba", "two.rgba"} {
+		for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs",
+			"single.wasm", "browser.mjs", "browser.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba"} {
 			args = append(args, "--ro-bind-try", d+"/"+file, "/"+file)
 		}
 		args = append(args, "--", "/browser/chrome-headless-shell", "--no-sandbox", "--enable-logging=stderr",
@@ -195,7 +272,7 @@ func TestBrowser(t *testing.T) {
 		}
 		run(d, chain.Bin+"/swiftc", append(flags, "-I", src, "-D", "LINK_GRAPHITE", "-emit-object", "-o", stage+".o")...)
 		run(d, chain.Bin+"/swiftc", append(append(flags, "-o", stage+".wasm", "-Xlinker", "--gc-sections", "-Xclang-linker", "-resource-dir="+sdk+"/swift.xctoolchain/usr/lib/clang", "-Xclang-linker", "-mexec-model=reactor"), objects...)...)
-	case "setup":
+	case "setup", "sdk":
 		unpack := func(url, digest string) {
 			a, e := acquire.Fetch(ctx, url, digest)
 			must(e)
@@ -206,9 +283,12 @@ func TestBrowser(t *testing.T) {
 				run(d, "tar", "-xf", a.Path)
 			}
 		}
+		if stage == "sdk" {
+			unpack("https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz", "5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12")
+			return
+		}
 		unpack("https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.tar.xz", "7f9040402eddaa48a673ba1d4268a83b3271222fe6534d7d579f8607e715ebd0")
 		unpack("https://github.com/google/dawn/releases/download/v20261105.214757/emdawnwebgpu_pkg-v20261105.214757.zip", "a6295de2d97473924952f8d09888c08165d753d2ec118622c5303e4fc6d7de7b")
-		unpack("https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz", "5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12")
 		unpack("https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-headless-shell-linux64.zip", "175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693")
 		must(skia.LinuxGN.Install(ctx, d+"/gn"))
 		must(skia.LinuxNinja.Install(ctx, d+"/ninja"))
@@ -226,7 +306,7 @@ func TestBrowser(t *testing.T) {
  skia_use_system_libpng=false skia_use_libpng_decode=false skia_use_libpng_encode=false skia_use_libjpeg_turbo_decode=false
  skia_use_libjpeg_turbo_encode=false skia_use_libwebp_decode=false skia_use_libwebp_encode=false
  skia_use_piex=false skia_use_wuffs=false
- extra_cflags=["-I` + port + `/webgpu/include","-I` + port + `/webgpu_cpp/include"]`
+ extra_cflags=["-sSUPPORT_LONGJMP=wasm","-I` + port + `/webgpu/include","-I` + port + `/webgpu_cpp/include"]`
 		run(sk, d+"/gn", "gen", "out", "--args="+args)
 		run(sk, d+"/ninja", "-C", "out", "-j12", "skia", "skshaper")
 	default:

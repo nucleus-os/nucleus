@@ -34,6 +34,14 @@ static void paint(SkSurface *, unsigned);
 #include <emscripten.h>
 #include <malloc.h>
 
+#ifdef TRIAL_RENDERER
+#include "DrawingPriv.hpp"
+extern "C" void paintGroup(const void *, const void *, int);
+#ifndef BROWSER_RUNTIME
+extern "C" __attribute__((swiftcall)) void _swift_stdlib_overrideUnsafeArgvArgc(char **, int);
+#endif
+#endif
+
 extern "C" EMSCRIPTEN_KEEPALIVE unsigned allocatedBytes() { return mallinfo().uordblks; }
 
 // One scalar import per iteration. Keep the same dependency chain in Wasm.
@@ -54,9 +62,31 @@ using namespace skgpu::graphite;
 static std::unique_ptr<Context> context;
 static std::unique_ptr<Recorder> recorder;
 
+#ifdef BROWSER_RUNTIME
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned recorderBytes(unsigned limit) {
+    if (limit)
+        recorder->setMaxBudgetedBytes(limit);
+    return recorder->currentBudgetedBytes();
+}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned contextBytes(unsigned limit) {
+    if (limit)
+        context->setMaxBudgetedBytes(limit);
+    return context->currentBudgetedBytes();
+}
+#endif
+
 EM_JS(WGPUTexture, acquireTexture, (), { return WebGPU.importJsTexture(Module['target']); });
 
 extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing() {
+#ifdef TRIAL_RENDERER
+#ifndef BROWSER_RUNTIME
+    static char *argv[] = {nullptr};
+    _swift_stdlib_overrideUnsafeArgvArgc(argv, 0);
+#endif
+    // Exercise the existing exception boundary, including stack unwinding.
+    if (nucleus::skia::interopOr(1, []() -> int { throw 7; }) != 1)
+        return 0;
+#endif
     DawnBackendContext backend;
     backend.fDevice = wgpu::Device::Acquire(emscripten_webgpu_get_device());
     backend.fQueue = backend.fDevice.GetQueue();
@@ -76,8 +106,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
     auto texture = wgpu::Texture::Acquire(acquireTexture());
     auto target = BackendTextures::MakeDawn(texture.Get());
     auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
-    if (!surface || surface->width() != int(batch & 255) * 16 ||
-        surface->height() != int(batch >> 8 & 255) * 16)
+    int x = batch & 255, y = batch >> 8 & 255;
+    if (!surface || !((surface->width() == x * 16 && surface->height() == y * 16) ||
+                      (surface->width() == x * 240 && surface->height() == y * 180)))
         return 0;
     paint(surface.get(), batch);
     auto recording = recorder->snap();
@@ -108,14 +139,19 @@ int main() {
     auto mgr = SkFontMgr_New_FontConfig(nullptr, SkFontScanner_Make_FreeType());
     if (!prepare(mgr, SkData::MakeFromFileName("skia/resources/fonts/Roboto-Regular.ttf")))
         return 1;
-    for (int scale : {1, 2}) {
-        auto surface = SkSurfaces::Raster(SkImageInfo::Make(
-            128 * scale, 96 * scale, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+    for (int scale : {1, 2, 15, 30}) {
+        auto surface =
+            SkSurfaces::Raster(SkImageInfo::Make(128 * scale, (scale > 2 ? 72 : 96) * scale,
+                                                 kRGBA_8888_SkColorType, kPremul_SkAlphaType));
         paint(surface.get(), 0x80800608);
         SkPixmap pixels;
         if (!surface->peekPixels(&pixels))
             return 2;
-        auto file = fopen(scale == 1 ? "one.rgba" : "two.rgba", "wb");
+        auto file = fopen(scale == 1    ? "one.rgba"
+                          : scale == 2  ? "two.rgba"
+                          : scale == 15 ? "hd.rgba"
+                                        : "uhd.rgba",
+                          "wb");
         if (!file || fwrite(pixels.addr(), pixels.computeByteSize(), 1, file) != 1 || fclose(file))
             return 3;
     }
@@ -131,28 +167,40 @@ static int prepare(sk_sp<SkFontMgr> mgr, sk_sp<SkData> data) {
     SkTextBlobBuilderRunHandler handler(sample, {8, 65});
     shaper->shape(sample, sizeof(sample) - 1, font, true, 118, &handler);
     text = handler.makeBlob();
+    if (!text)
+        return 0;
+#ifndef TRIAL_RENDERER
     auto result = SkRuntimeEffect::MakeForShader(
         SkString("half4 main(float2 p) { return half4(0, 1, 0, 1); }"));
     if (!result.effect || !text)
         return 0;
     effect = result.effect->makeShader(nullptr, nullptr, 0);
+    if (!effect)
+        return 0;
+#endif
     uint32_t pixels[] = {0xffffffff, 0xff00ffff, 0xffff0000, 0xff00ff00};
     tile = SkImages::RasterFromPixmapCopy(
         SkPixmap(SkImageInfo::Make(2, 2, kRGBA_8888_SkColorType, kPremul_SkAlphaType), pixels, 8));
-    return effect && tile;
+    return tile != nullptr;
 }
 
 static void paint(SkSurface *surface, unsigned batch) {
     auto c = surface->getCanvas();
     c->clear(SkColorSetARGB(batch >> 24, 255, 0, 0));
-    float scale = surface->width() / 128.f;
-    c->scale(scale, scale);
+    c->scale(surface->width() / 128.f, surface->height() / 96.f);
     c->save();
     c->clipRect(SkRect::MakeLTRB(4, 4, 124, 92));
     SkPaint p;
     p.setAntiAlias(true);
     SkPoint points[] = {{8, 8}, {96, 48}};
     SkColor4f colors[] = {SkColors::kWhite, SkColors::kBlue};
+#ifdef TRIAL_RENDERER
+    auto impl = std::make_shared<nucleus::skia::Surface::Impl>();
+    impl->surface = sk_ref_sp(surface);
+    auto canvas = nucleus::skia::Surface(impl).getCanvas();
+    auto image = nucleus::skia::wrapImage(tile, impl);
+    paintGroup(&canvas, &image, 0);
+#else
     p.setShader(SkShaders::LinearGradient(points, {{colors, {}, SkTileMode::kClamp}, {}}));
     c->drawPath(
         SkPathBuilder().moveTo(5, 60).quadTo(25, -30, 118, 42).lineTo(45, 60).close().detach(), p);
@@ -160,6 +208,7 @@ static void paint(SkSurface *surface, unsigned batch) {
     p.setColor(SK_ColorCYAN);
     p.setBlendMode(SkBlendMode::kMultiply);
     c->drawCircle(36, 38, 22, p);
+#endif
     c->save();
     c->clipRect(SkRect::MakeLTRB(12, 24, 52, 48));
     auto blur = SkImageFilters::Blur(2, 2, nullptr);
@@ -171,14 +220,22 @@ static void paint(SkSurface *surface, unsigned batch) {
     c->drawTextBlob(text, 0, 0, p);
     c->saveLayerAlpha(nullptr, 192);
     c->translate(70, 6);
+#ifdef TRIAL_RENDERER
+    paintGroup(&canvas, &image, 1);
+#else
     c->drawImageRect(tile, SkRect::MakeWH(40, 28), SkSamplingOptions(SkFilterMode::kLinear));
+#endif
     p.setBlendMode(SkBlendMode::kDstIn);
     SkColor4f mask[] = {SkColors::kTransparent, SkColors::kWhite};
     p.setShader(SkShaders::LinearGradient(points, {{mask, {}, SkTileMode::kClamp}, {}}));
     c->drawPaint(p);
     c->restore();
     p.setBlendMode(SkBlendMode::kSrcOver);
+#ifdef TRIAL_RENDERER
+    paintGroup(&canvas, &image, 2);
+#else
     p.setShader(effect);
     c->drawRect(SkRect::MakeXYWH(96, 64, 20, 20), p);
+#endif
     c->restore();
 }

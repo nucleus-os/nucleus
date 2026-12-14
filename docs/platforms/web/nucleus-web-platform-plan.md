@@ -173,12 +173,22 @@ drawing and full browser services follow independently of desktop scheduling.
 ## Phase 4 — Select and qualify WebGPU drawing
 
 The early [Graphite experiment](browser-graphite-trial.md) ran full
-Swift and Graphite together in Chromium. Keep the production gate after
-system Phase 6. Start with one device and queue, Graphite drawing and
-Nucleus-owned composition. Compare direct canvas drawing with a shared
-texture for the full workload. Resolve the runtime ABI and upstream
-Skia changes before selecting a link model. Preserve the split-module
-result as a comparison with bounded value transfer.
+Swift, PaintRasterizer and Graphite together in Chromium. Qualify one
+module targeting Emscripten first. The development toolchain removed
+the Swift WASI SDK dependency. Resolve the remaining importer changes,
+generated host imports and Skia port before adoption. Keep the
+production gate after system Phase 6 and the split-module control for
+bounded value transfer.
+
+Nucleus owns one device, queue and frame plan. Draw the final ordered
+group to the current canvas texture when Graphite can produce the
+complete output there. Render into owned textures when a later pass
+needs to sample the result, a cache retains it or composition combines
+independent producers. Preserve paint order and color rules in either
+case. Compare both on the full workload before adopting a scheduling
+policy. Qualify context cache pressure separately from recorder
+pressure. Require bounded intermediate allocations at full output size
+and measure reuse during resize before setting budgets.
 
 Use the [resolved graphics build inputs](../../collider/collider-architecture.md#skia-build-configurations)
 for any Skia trial. Separate browser Wasm and native Dawn artifacts.

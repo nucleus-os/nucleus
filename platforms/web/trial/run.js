@@ -80,9 +80,14 @@ async function run(generation) {
     let draw,
         api,
         crossings = 0
-    const canvasOnly = mode === "graphite"
-    if (mode !== "direct") {
-        const file = mode === "single" ? "single" : "draw"
+    const canvasPath = mode.startsWith("canvas")
+    const hybrid = mode.startsWith("hybrid")
+    const large = canvasPath || hybrid || mode === "control"
+    const canvasOnly = mode === "graphite" || canvasPath
+    const browser = mode === "upstream" || canvasPath || hybrid
+    const integrated = browser || mode === "single"
+    if (mode !== "direct" && mode !== "control") {
+        const file = browser ? "browser" : integrated ? "single" : "draw"
         const factory = (await import("/" + file + ".mjs")).default
         const module = await WebAssembly.compileStreaming(fetch("/" + file + ".wasm"))
         draw = await factory({
@@ -104,8 +109,11 @@ async function run(generation) {
             },
         })
         check(draw._startDrawing(), "Dawn context or shaping")
+        if (mode.endsWith("512")) draw._recorderBytes(512 * 1024 * 1024)
+        if (mode.endsWith("Context")) draw._contextBytes(512 * 1024 * 1024)
+        if (mode.endsWith("768")) draw._contextBytes(768 * 1024 * 1024)
     }
-    if (mode === "single")
+    if (integrated)
         api = { submitFrame: draw._submitFrame, completeFrame: draw._completeFrame, batch: draw._batch }
     else if (!canvasOnly) {
         instance = (
@@ -119,6 +127,23 @@ async function run(generation) {
     const swift = now()
     const serial = api ? api.submitFrame() : 1
     check(serial, "missing submission")
+    if (browser && generation === 2) {
+        check(draw._serviceJob(0) === 0, "enqueue")
+        const turn = () => new Promise((resolve) => setTimeout(resolve, 0))
+        await turn()
+        check(draw._serviceJob(1) === 0, "suspend")
+        const old = draw.HEAPU8
+        const before = old.length
+        const address = draw._malloc(before)
+        check(address && !old.byteLength && draw.HEAPU8.length > before, "growth")
+        draw._free(address)
+        await turn()
+        check(draw._serviceJob(2) === 0, "resume")
+        await turn()
+        const result = draw._serviceJob(3)
+        log({ before, after: draw.HEAPU8.length, result })
+        check(result === 42, "task progress")
+    }
     const format = "rgba8unorm"
     const shader = device.createShaderModule({
         code: `
@@ -160,8 +185,8 @@ async function run(generation) {
         const canvas = document.createElement("canvas")
         document.body.replaceChildren(canvas)
         const batch = api ? api.batch(scale) : 0x80800000 + scale * 0x608
-        canvas.width = (batch & 255) * 16
-        canvas.height = ((batch >>> 8) & 255) * 16
+        canvas.width = (batch & 255) * (large ? 240 : 16)
+        canvas.height = ((batch >>> 8) & 255) * (large ? 180 : 16)
         const context = canvas.getContext("webgpu")
         context.configure({
             device,
@@ -198,7 +223,19 @@ async function run(generation) {
         })
         const reference =
             draw &&
-            new Uint8Array(await (await fetch(scale === 1 ? "/one.rgba" : "/two.rgba")).arrayBuffer())
+            new Uint8Array(
+                await (
+                    await fetch(
+                        large
+                            ? scale === 1
+                                ? "/hd.rgba"
+                                : "/uhd.rgba"
+                            : scale === 1
+                              ? "/one.rgba"
+                              : "/two.rgba",
+                    )
+                ).arrayBuffer(),
+            )
         const frames = generation === 1 ? 32 : 1
         for (let i = 0; i < frames; i++) {
             crossings = 0
@@ -208,7 +245,7 @@ async function run(generation) {
             if (draw) {
                 draw.target = shared || current
                 check(
-                    mode === "single" ? draw._render(scale) : draw._draw(api ? api.batch(scale) : batch),
+                    integrated ? draw._render(scale) : draw._draw(api ? api.batch(scale) : batch),
                     "Graphite draw",
                 )
                 draw.target = null
@@ -229,7 +266,7 @@ async function run(generation) {
                         {
                             view: target.createView(),
                             loadOp: "clear",
-                            clearValue: [0, 0, 1, 1],
+                            clearValue: hybrid ? [0, 0, 0, 0] : [0, 0, 1, 1],
                             storeOp: "store",
                         },
                     ],
@@ -244,7 +281,7 @@ async function run(generation) {
                 encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow: 256 }, [1, 1])
             if (sample && draw)
                 encoder.copyTextureToBuffer(
-                    { texture: shared || target },
+                    { texture: large ? target : shared || target },
                     { buffer: marker, bytesPerRow: canvas.width * 4 },
                     [canvas.width, canvas.height],
                 )
@@ -274,21 +311,29 @@ async function run(generation) {
                 if (draw) {
                     await marker.mapAsync(GPUMapMode.READ)
                     const pixels = new Uint8Array(marker.getMappedRange())
-                    const offset = (72 * scale * canvas.width + 104 * scale) * 4
+                    const offset = (canvas.height * 0.75 * canvas.width + (canvas.width * 104) / 128) * 4
                     const green = [...pixels.slice(offset, offset + 4)]
                     check(reference.length === pixels.length, "reference extent")
-                    let sum = 0,
+                    let peak = 0,
+                        sum = 0,
                         max = 0,
                         different = 0
                     for (let j = 0; j < pixels.length; j++) {
                         const diff = Math.abs(reference[j] - pixels[j])
                         sum += diff
-                        max = Math.max(max, diff)
+                        if (diff > max) {
+                            max = diff
+                            peak = j
+                        }
                         if (diff > 8) different++
                     }
-                    log({ mae: sum / bytes, max, different, bytes })
+                    const digest = crypto.subtle.digest("SHA-256", pixels)
+                    const x = (peak >> 2) % canvas.width,
+                        y = Math.floor((peak >> 2) / canvas.width)
+                    const stats = { mae: sum / bytes, max, different, bytes, x, y, channel: peak % 4 }
                     check(sum / bytes < 5, "raster divergence")
                     marker.unmap()
+                    log({ ...stats, sha256: new Uint8Array(await digest).toHex() })
                     check(green.join() === "0,255,0,255", "effect mismatch " + green)
                 }
                 log({
@@ -301,15 +346,25 @@ async function run(generation) {
                     submitted: submitted - start,
                     completed: completed - start,
                 })
-                check(pixel.join() === (canvasOnly ? "128,0,0,128" : "128,0,127,255"), "blend mismatch")
+                check(
+                    pixel.join() === (canvasOnly || hybrid ? "128,0,0,128" : "128,0,127,255"),
+                    "blend mismatch",
+                )
             } else costs.push([submitted - begin, completed - begin, gpu])
         }
         const mean = (k) => costs.reduce((s, c) => s + c[k], 0) / costs.length
+        const sorted = costs.map((c) => c[1]).sort((a, b) => a - b)
         if (costs.length)
             log({
                 scale,
+                width: canvas.width,
+                height: canvas.height,
                 cpu: mean(0),
                 queueInclusive: mean(1),
+                queueMedian: (sorted[14] + sorted[15]) / 2,
+                queueP95: sorted[28],
+                recorderBytes: draw?._recorderBytes?.(0),
+                contextBytes: draw?._contextBytes?.(0),
                 gpuPasses: timestamps ? mean(2) : null,
                 queries,
                 metrics,
@@ -363,8 +418,33 @@ async function run(generation) {
             "missing pipeline failure",
         )
     }
+    // Invalidate the owner while an upload and a map request are outstanding.
+    // A successful late map is just as stale as a rejection.
+    const pending = device.createBuffer({
+        size: 4096,
+        usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    })
+    device.queue.writeBuffer(pending, 0, new Uint8Array(4096))
+    let invalidated = false
+    const settlement = pending.mapAsync(GPUMapMode.READ).then(
+        () => {
+            check(invalidated, "synchronous map")
+            pending.unmap()
+            return "discarded"
+        },
+        (e) => {
+            check(
+                invalidated && ["AbortError", "OperationError"].includes(e.name),
+                "unexpected map rejection " + e,
+            )
+            return e.name
+        },
+    )
+    invalidated = true
     device.destroy()
     check((await device.lost).reason === "destroyed", "unexpected loss")
+    log({ pendingMap: await settlement })
+    pending.destroy()
 }
 run(1)
     .then(() => run(2))

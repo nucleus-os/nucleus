@@ -36,8 +36,10 @@ wait for a second Windows renderer.
 
 The [browser trial](../platforms/web/browser-graphite-trial.md) exercised
 Graphite on both the current canvas texture and a texture sampled by a
-separate WebGPU pass. Preserve that choice per ordered group. Keep the
-browser device and queue under one owner. Share paint and retirement
+separate WebGPU pass. Both paths reused Swift PaintRasterizer and
+the C++ drawing bridge. Preserve that choice per ordered group. Require
+an owned texture for output sampled or retained beyond the canvas turn.
+Keep the browser device and queue under one owner. Share paint and retirement
 contracts with native paths while resolving Emdawn separately from
 Windows Dawn and its native dependencies.
 

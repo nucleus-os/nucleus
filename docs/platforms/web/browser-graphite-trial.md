@@ -11,7 +11,9 @@ no product dependency.
 ## Replay on Linux
 
 Use a fresh worktree after `collider setup --install`, with Node on PATH
-(25.8.1 here), unzip, patch, Bubblewrap and an NVIDIA Vulkan ICD. Set
+(25.8.1 here), unzip, patch, Bubblewrap and an NVIDIA Vulkan ICD. Use
+Ubuntu 26.04 x86_64 with CMake, Ninja, LLVM and Clang 22 development
+packages, Clang 21 and zlib development files for this recipe. Set
 `NUCLEUS_TEST_DRM_RENDER_NODE` to the approved render node before starting.
 The [opt-in Collider test](../../../collider/internal/webtrial/trial_test.go)
 uses the Go tool entry point so a normal build, Go suite or hosted job
@@ -20,9 +22,11 @@ does not acquire a browser graphics SDK or require a GPU.
 ```sh
 collider plan wasm.frame skia.prebuilt.linux-x86_64
 cd collider
-for stage in setup swift direct skia native draw graphite adapt single split
+for stage in setup skia native drawing snapshot configure stdlib plugin modules paint browser upstream canvas hybrid \
+    canvas512 hybrid512 canvasContext hybridContext canvas768 hybrid768 \
+    sdk swift direct control draw graphite split sources macros runtime rasterizer renderer single
 do
-    WEB_TRIAL="$stage" collider --go-tool test -count=1 -timeout 45m -v ./internal/webtrial || break
+    WEB_TRIAL="$stage" collider --go-tool test -count=1 -timeout 45m -v ./internal/webtrial || exit 1
 done
 ```
 
@@ -30,8 +34,14 @@ Run setup once. It verifies downloads, exports the pinned source and
 dependencies, then applies the [experimental delta](../../../platforms/web/trial/emdawn.patch)
 to that private export. All compilation runs offline. Keep generated
 files under `.nucleus/web-trial`. Replay from fresh inputs after changing
-the port, source, GN options or patch. Rerun swift and adapt for Swift
-changes, native, draw and adapt for shared drawing changes, and only the
+the port, source, GN options or patch. The first two lines through hybrid768
+require no Swift WASI SDK. The last adds the release SDK controls.
+The [snapshot recipe](../../../collider/internal/webtrial/snapshot_test.go)
+pins compiler, Swift source and string processing separately. It accepts
+the same SHA-256 verified archive at `.nucleus/snapshot.tar.gz` for
+offline reuse. Rerun modules, paint and browser for snapshot Swift
+changes, swift, rasterizer and renderer for release Swift changes,
+native, draw, browser and renderer for shared drawing changes, and only the
 affected browser stages for runner changes. These are explicit research
 steps without published keys or automatic incremental invalidation.
 The fresh replay compiled 1,312 Ninja actions including 15 Graphite Dawn
@@ -56,7 +66,7 @@ and a secure served origin before claiming deployment support.
 
 ## Toolchain findings
 
-Use [full Swift 6.4.3](https://www.swift.org/documentation/articles/wasm-getting-started.html)
+The release control uses [full Swift 6.4.3](https://www.swift.org/documentation/articles/wasm-getting-started.html)
 with its matching SDK, static optimized objects and wasm32 single-thread
 ABI. The existing [frame fixture](../../../integration-tests/wasm-frame/main.swift)
 still checks the scene walk, damage, paint dependencies, glyph positions,
@@ -68,7 +78,7 @@ control passes that value through JS with independent heaps, no pointer
 exchange and no transferred pixel buffers. The draw target is an opaque
 per-turn resource held by the JS owner.
 
-Repeat these negative controls individually with the same command and
+Repeat these 6.4.3 negative controls individually with the same command and
 `WEB_TRIAL` value. Expect a nonzero exit and verify the specific diagnostic.
 
 | Probe | Observed boundary |
@@ -78,33 +88,80 @@ Repeat these negative controls individually with the same command and
 | headers | Removing C++ standard includes let the object compile. The reactor link then failed to find libswiftCxx. This does not establish usable C++ bindings. |
 | combine | Emscripten linked the Swift runtime and framework objects up to unresolved `errno`, `__wasi_args_sizes_get` and `__wasi_args_get`. |
 
-The [adapt experiment](../../../platforms/web/trial/runtime.cpp) supplies
-an empty argument vector and one errno cell with both musl accessors.
-Defining only the primary accessor also pulled in the secondary symbol's
-archive member and failed with duplicate `__errno_location`. Keep this
-single-thread experiment out of production. Emscripten 7.0.5 (LLVM 24)
-owns libc, libc++, dlmalloc, startup, growing linear memory and the
-indirect function table. Link swiftrt and Swift archives without a second
-CRT, WASI libc, allocator or embedded runtime. Instantiate the ES module
-once per device generation, let constructors finish, call exported Swift
-entry points, return to JS, then retire on callbacks. C++ builds without
-exceptions or RTTI. No unwind, Swift error or borrowed pointer crosses
-the integer ABI. Swift executor progress, arbitrary libc use, heap growth
-during callbacks and cross-language exception behavior remain unproved.
+Rebuilding the release runtime's CommandLine, Random and Stubs objects
+against Emscripten libc removed the handwritten errno and argument
+definitions. The release fixture sets an empty argument vector through
+Swift's private override with the Swift calling convention. Its
+[private source delta](../../../platforms/web/trial/swift-browser.patch)
+enables getentropy and recognizes libc++'s `std.__2` inline namespace.
+This mixed SDK experiment remains a diagnostic control.
+
+### Full Swift targeting Emscripten
+
+Prefer the December 11 development snapshot's
+[Emscripten target](https://github.com/swiftlang/swift/blob/85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f/utils/swift_build_support/swift_build_support/products/emscriptenstdlib.py)
+for follow-up qualification. Build the full single-threaded Swift
+standard library, Cxx, concurrency, string processing and EmscriptenLibc
+against Emscripten 7.0.5's sysroot. Recompile all ten frame modules and
+the fixture for `wasm32-unknown-emscripten`. A compiler module alias
+selects EmscriptenLibc for existing conditional math imports. Replace
+the alias with explicit platform selection when adopting this SDK.
+Emscripten owns startup, libc, libc++, dlmalloc, growing linear memory
+and one function table. Link swiftrt once. Use the upstream
+[argument implementation](https://github.com/swiftlang/swift/blob/85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f/stdlib/public/CommandLineSupport/CommandLine.cpp)
+and supply its UTF-8 helpers in generated glue. No argument override,
+replacement Swift runtime object or WASI startup enters this link.
+
+Three importer problems remain. Importing modular libc++ exposed musl
+math macros inside qualified calls such as `__math::signbit` and missed
+xlocale.h. Give the importer textual libc headers, a private libc++
+include tree without its module map and Emscripten's compat directory.
+The [SwiftifyImport macro](https://github.com/swiftlang/swift/blob/85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f/lib/Macros/Sources/SwiftMacros/SwiftifyImportMacro.swift)
+misses `std.__2.span`, leaving __cxxConst and raw span conversion errors.
+Rebuild that host plugin with the additional prefix. The snapshot defines
+SWIFT_ESCAPABLE as SWIFT_SELF_CONTAINED. Remove the duplicate annotation
+only in the importer copy of Graphite.hpp. These are trial inputs.
+Require an unmodified SDK and a single compatible header before adoption.
+
+The [paint client](../../../platforms/web/trial/Renderer.swift) calls
+the existing [PaintRasterizer](../../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift)
+and [Drawing.cpp](../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Drawing.cpp)
+for the gradient path, transformed multiply shape, sampled image and
+runtime shader. C++ lends handles during each synchronous group. Keep
+the remaining shaping, backdrop and mask orchestration in the fixture.
+Exercise a real throw caught inside interopOr. Enable
+[Wasm exceptions](https://emscripten.org/docs/porting/exceptions.html)
+for the bridge and [Wasm longjmp](https://emscripten.org/docs/porting/setjmp-longjmp.html)
+for Skia dependencies. Mismatched FreeType and PNG objects required
+emscripten_longjmp. No exception crosses Swift.
+
+The [task fixture](../../../platforms/web/trial/Jobs.swift) checks argv,
+requests randomness and services a TaskExecutor one job per browser turn.
+Suspend on a checked continuation, force malloc to grow memory, verify
+the old JS view detached, resume on another turn and check the retained
+array and result 42 before redrawing. This proves explicit scheduling.
+Default executor progress, deadlines and cancellation still need tests.
 
 The standalone Swift reactor exports memory, `_initialize`, submitFrame,
 completeFrame and batch. It retained the [14 runtime imports](web-platform-qualification.md#browser-runtime).
-Graphite alone had 99 function imports and 51 exports. The single module
-had 100 and 55, including one memory and one exported table. Inspect with
+Graphite alone had 88 imports and 51 exports. The release combined build
+had 89 and 55. The snapshot initially exported 17,983 symbols including
+Swift property accessors. The Wasm object marked these EXPORTED and
+NO_STRIP. For this closed link unit, pass `-Xfrontend -internalize-at-link`
+to both the standard library and client modules. This suppresses
+[unconditional retention](https://github.com/swiftlang/swift/blob/85458febdc1f1fd3eb5b7e2aa6116ed7f41a0b4f/lib/IRGen/GenDecl.cpp)
+and reduced the 11,934,476 byte Wasm and approximately 2.2 MiB loader
+to the sizes below. The final browser build had 93 imports and 83 exports.
+Reassess for separately linked clients. Inspect with
 `WebAssembly.Module.imports` and `WebAssembly.Module.exports` on the built
 bytes. Even Graphite alone imported fd_close, fd_write, fd_read,
 environ_sizes_get, environ_get, fd_seek, fd_pread and clock_time_get
-under wasi_snapshot_preview1. Full Swift added random_get. Emscripten
-provides these in its generated loader. Neither artifact passes the
-zero-WASI criterion. Renaming the namespace leaves the same obligations.
-Reopen with a full Swift browser runtime built against the same libc,
-randomness, diagnostics and startup conventions, then repeat the entire
-portable suite with an import audit. Keep WASI private to assembly.
+under wasi_snapshot_preview1. Full Swift added random_get and the
+snapshot also pulled in clock_res_get. Emscripten provides these in its
+generated loader. Zero Swift WASI SDK dependencies and zero WASI imports
+are separate gates. To close the latter, eliminate the underlying libc
+dependencies or obtain a supported browser implementation, then repeat
+the portable suite. Renaming the namespace leaves the same obligations.
 
 ## Skia and submission
 
@@ -137,7 +194,8 @@ one ordered group with a clipped antialiased quadratic path, gradient,
 multiply circle, backdrop blur, ICU and HarfBuzz shaping of “Wi office”
 in Roboto, filtered image, translated opacity layer, destination-in mask
 and green runtime shader. Submit without CPU sync. In hybrid mode a WGSL
-pass samples the same RGBA8 texture and blends over blue on that queue.
+pass samples the same RGBA8 texture and blends over blue on that queue
+for the small fixtures and over transparent black for matched output.
 No JS calls represent individual paint operations. The browser owns
 allocation and destruction. Skia retains the imported texture through
 recording and submission. Acquire a new canvas texture and finish encoding
@@ -149,14 +207,17 @@ The browser detached each canvas with its last submission outstanding,
 replaced 128×96 at 1× with 256×192 at 2×, rejected an invalid async
 pipeline with shader diagnostics, destroyed the drained device, observed
 loss and rebuilt both sizes with new instances from the same descriptions.
-This covers controlled destruction. Unexpected loss while a map, upload
-or Graphite callback is pending still needs cancellation and abandonment
-tests. Preserve device generations independently of canvas generations.
+After Graphite drained, a separate 4 KiB upload and pending map tested
+invalidation at device destruction. Both generations rejected the map
+with AbortError. Unexpected loss during Graphite work still needs
+cancellation and abandonment tests. Preserve device generations
+independently of canvas generations.
 
 ## Measurements
 
-One instrumented run on 2026-12-14 with other Chrome processes and the
-desktop active. Nearby GPU use was 23% and 1,316 MiB. No exclusive seat.
+Instrumented runs on 2026-12-14 with other Chrome processes and the
+desktop active. Nearby GPU samples ranged from 21 to 39 percent and
+1,344 to 1,513 MiB used. No exclusive seat.
 Treat the results as feasibility measurements. All times are milliseconds.
 Start at runner entry after loading the test script. Device includes the
 adapter request. Module setup includes instrumentation, Wasm compilation,
@@ -167,10 +228,13 @@ completion on a replacement device in the same page.
 
 | Path | Device | Modules and setup after device | Submit | Done | Rebuild |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Direct Swift textured control | 49.0 | 17.3 | 93.3 | 108.6 | 81.8 |
-| Graphite to canvas without Swift | 51.8 | 40.7 | 145.3 | 355.6 | 105.5 |
-| Split hybrid | 49.2 | 64.1 | 180.8 | 384.9 | 123.8 |
-| Single hybrid | 50.9 | 47.5 | 172.9 | 377.9 | 114.8 |
+| Direct Swift textured control | 55.2 | 19.2 | 102.2 | 117.6 | 92.0 |
+| Graphite to canvas without Swift | 54.1 | 44.6 | 144.1 | 382.1 | 120.5 |
+| Split hybrid | 49.9 | 66.3 | 184.0 | 404.0 | 133.2 |
+| Release single hybrid | 50.0 | 41.9 | 175.3 | 393.5 | 125.6 |
+| Emscripten Swift hybrid | 50.6 | 42.0 | 180.8 | 394.0 | 123.4 |
+| Matched canvas starting at 1080p | 50.0 | 40.7 | 170.9 | 409.5 | 153.7 |
+| Matched hybrid starting at 1080p | 53.6 | 39.1 | 188.6 | 425.7 | 154.4 |
 
 Means of the middle 30 of 32 frames at each size follow. CPU is elapsed
 encoding through submission including JS instrumentation. GPU sums
@@ -181,10 +245,11 @@ from these serialized timings.
 
 | Path | CPU 1× / 2× | GPU 1× / 2× | Queue 1× / 2× |
 | --- | ---: | ---: | ---: |
-| Direct | 0.097 / 0.083 | 0.0039 / 0.0039 | 0.920 / 0.757 |
-| Graphite canvas | 0.363 / 0.320 | 0.0314 / 0.0365 | 3.327 / 3.273 |
-| Split hybrid | 0.410 / 0.420 | 0.0349 / 0.0410 | 0.977 / 1.080 |
-| Single hybrid | 0.403 / 0.373 | 0.0346 / 0.0409 | 1.120 / 1.013 |
+| Direct | 0.063 / 0.053 | 0.0036 / 0.0038 | 2.493 / 1.870 |
+| Graphite canvas | 0.370 / 0.350 | 0.0318 / 0.0373 | 3.227 / 3.230 |
+| Split hybrid | 0.473 / 0.410 | 0.0394 / 0.0461 | 1.343 / 1.283 |
+| Release single hybrid | 0.497 / 0.417 | 0.0397 / 0.0461 | 1.530 / 1.307 |
+| Emscripten Swift hybrid | 0.440 / 0.420 | 0.0396 / 0.0453 | 1.137 / 1.333 |
 
 The direct control uploads four bytes per frame and draws one triangle.
 It does far less work. The canvas control also omits Swift and the final
@@ -207,7 +272,7 @@ single pixels and four full images to CPU outside steady samples.
 Timestamp readbacks are instrumentation. Measure physical allocations,
 GPU residency and staging peaks separately.
 
-The Graphite module called JS imports 326 times on the first frame,
+The small Graphite module called JS imports 326 times on the first frame,
 238 on the resized frame and 190 on each last sample. Count each shared
 import object once. A calibration of 100,000 instrumented scalar imports
 took 1.0 ms against 0–0.1 ms in Wasm. This includes the counter and timer
@@ -219,24 +284,77 @@ Both still pay Emdawn's device API crossings.
 | Component | Raw bytes | gzip -9n bytes |
 | --- | ---: | ---: |
 | Swift reactor | 8,314,262 | 2,201,271 |
-| Graphite Wasm | 5,792,286 | 2,280,229 |
-| Graphite ES module | 109,279 | 26,874 |
-| Combined Wasm | 9,670,471 | 3,656,789 |
-| Combined ES module | 109,540 | 26,949 |
+| Graphite Wasm | 5,804,917 | 2,287,562 |
+| Graphite ES module | 107,379 | 26,606 |
+| Release combined Wasm | 9,711,926 | 3,673,505 |
+| Release combined ES module | 107,640 | 26,688 |
+| Emscripten Swift combined Wasm | 9,046,769 | 3,382,222 |
+| Emscripten Swift combined ES module | 111,157 | 27,453 |
 | Roboto source | 35,408 | 20,066 |
 | Reduced ICU source data | 864,880 | 460,830 |
-| Instrumented runner | 15,377 | 4,636 |
-| Generated single test page | 2,107 | 868 |
+| Instrumented runner | 18,806 | 5,559 |
+| Generated upstream test page | 2,109 | 870 |
 
 Font and reduced Flutter ICU data are embedded. Do not add them again.
 Sizes are local file measurements, excluding test references and HTTP
 overhead. The standalone Swift linker and Emscripten optimize differently.
 Recompare with matched stripping before assigning savings to module count.
-The single linear memory ended at 20,774,912 bytes versus 19,529,728 and
-1,441,792 separately. Emscripten mallinfo reported 1,283,256 allocated
-bytes before close and 1,035,584 afterwards in single mode, versus
-1,281,640 and 1,034,040 for Graphite alone. These snapshots include
-runtime caches and exclude the separate Swift heap in split mode.
+The Emscripten Swift heap grew from 20,185,088 to 24,248,320 bytes
+in the suspension probe. Release single used 20,840,448 bytes versus
+19,529,728 and 1,441,792 separately. For the small Emscripten Swift
+workload mallinfo reported 1,406,720 bytes allocated before close and
+1,160,384 afterwards. The large workload reported 1,503,864 and
+1,220,016. These snapshots include runtime caches.
+
+### Matched canvas and hybrid
+
+Scale the same 128×96 logical scene independently on both axes to fill
+1920×1080 and 3840×2160. This stresses large masks, text and effects.
+It does not model a denser UI. Use the same Emscripten Swift module and
+scene for both paths. Canvas wraps the current texture. Hybrid draws to
+a reusable texture, samples it over transparent black and adds one
+render pass. Control is the separate minimal textured triangle.
+
+| Path | CPU 1080p / 4K | GPU passes 1080p / 4K | Queue 1080p / 4K |
+| --- | ---: | ---: | ---: |
+| Control | 0.090 / 0.093 | 0.009 / 0.030 | 2.193 / 2.680 |
+| Canvas | 0.570 / 0.767 | 0.109 / 0.638 | 3.550 / 23.773 |
+| Hybrid | 0.530 / 0.813 | 0.107 / 0.651 | 1.433 / 24.760 |
+
+The 4K gap between pass time and queue completion prompted independent
+budget changes. The pinned recorder and context default to 256 MiB each.
+Suffix 512 changes only the recorder. Context changes only the context
+to 512 MiB. Suffix 768 changes only the context to 768 MiB. Counts below
+subtract the preceding 1080p run and include the hybrid output texture.
+
+| 4K change | Canvas / hybrid texture creations over 32 frames | Queue mean | Queue median | Queue p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 356 / 357 | 23.77 / 24.76 | 23.7 / 24.6 | 24.6 / 26.3 |
+| Recorder 512 | 356 / 357 | 23.93 / 24.11 | 23.9 / 24.0 | 25.1 / 25.3 |
+| Context 512 | 72 / 73 | 12.08 / 12.54 | 11.95 / 12.25 | 13.1 / 14.8 |
+| Context 768 | 10 / 11 | 3.44 / 3.43 | 3.3 / 3.4 | 4.4 / 4.0 |
+
+At the last 4K sample Graphite reported 63,929,344 recorder bytes and
+709,036,460 context bytes at default limits. The latter reached
+759,368,108 with the larger context budget. Budgeted resources can exceed
+the cache limit. These figures do not measure physical residency. Last
+frame import calls fell from 367 to 301. Both paths issued 64 internal
+texture copies covering 52,494,016 texels across both sizes, four RGBA
+and 2,930,176 R8 texels of buffer uploads and 416 queue-write bytes.
+The hybrid pass added no copy. Graphite created 18 render pipelines
+including seven new ones at resize. The hybrid added one async pipeline.
+The result implicates context resource reuse. It does not identify
+individual driver stalls. Avoid setting a global 768 MiB default. Bound
+effect layers, trace lifetimes and qualify pressure, eviction and several
+canvases before choosing a per-device budget.
+
+Final canvas SHA-256 matched across both paths, budget settings, first
+and last samples and reconstruction. Prefixes were `07f1a08f` and
+`df4d3925`. Relative to native raster, 1080p had mean channel error
+0.226, maximum 227 at (653, 775) and 32,464 channels over eight. At
+4K the values were 0.072, 122 at (1090, 1790) and 34,517. Both maxima
+were green near the text baseline. Isolate glyph coverage and hinting
+before accepting local differences.
 
 ## Correctness and decision
 
@@ -252,7 +370,7 @@ Localize outliers and agree per-operation tolerances before claiming
 visual parity. This is a new matched reference. Existing native Vulkan
 and Metal application captures still need replay.
 
-Prefer one module if the runtime owners support the ABI. Keep the
+Prioritize one full Swift Emscripten module for qualification. Keep the
 split experiment as evidence for a fallback decision if that fails.
 The split preserved device ownership and avoided bulk transfers for this
 tiny description. Measure bounded paint streams, glyph arrays, decoded
@@ -269,13 +387,15 @@ macOS Metal, Windows Dawn/D3D12 and browser WebGPU. Keep native handles,
 fences, presentation feedback, shader formats, font discovery and browser
 promises in their own adapters. The existing native Graphite bridge
 requires platform targets and synchronization. This probe reused the
-planner and Skia, with a separate bounded C++ recorder. It did not replay
+planner, paint rasterizer and drawing bridge with a separate bounded
+Graphite recorder. It did not replay
 the entire Phase 2 command stream, prove multilingual fallback, qualify
 native offscreen WebGPU, run the browser application host or qualify the
 public GPU API.
 
 Upstream work has three independently reproducible cases. Give Swift
-the cxx and headers diagnostics plus the libc symbol list. Give Skia
+the release diagnostics and the Emscripten module map, span and
+SwiftifyImport cases above. Give Skia
 the Wasm GN edge and the modern callback patch, with no-tick teardown
 and loss tests. Give Emscripten and Swift the remaining import inventory
 when evaluating a shared browser libc. No port defect was isolated in
