@@ -126,8 +126,7 @@ try {
     }
     const { targetId } = await send("Target.createTarget", {
         url: "about:blank",
-        hidden: probe === "adapter",
-        newWindow: wayland && probe !== "adapter",
+        ...(probe === "adapter" ? { hidden: true, background: true } : { newWindow: wayland }),
     })
     sessionId = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId
     await send("Runtime.enable")

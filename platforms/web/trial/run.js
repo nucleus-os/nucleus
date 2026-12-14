@@ -1,3 +1,5 @@
+import { hardwareDevice } from "./gpu.js"
+
 const now = () => performance.now()
 const check = (ok, reason) => {
     if (!ok) throw Error(reason)
@@ -63,8 +65,50 @@ async function verifyStream(device, draw) {
     log({ stream: errors, peaks })
     check(!peaks.clear && !peaks.external && peaks.paint <= 1, "frame stream pixel mismatch")
 }
+// Exercise the interactive adapter without exhausting memory on the host.
+// Destroy the first device while a pipeline is still being initialized.
+async function startupFailures() {
+    const lost = Promise.withResolvers()
+    const fail = (message) => lost.reject(Error(message))
+    const device = await hardwareDevice("startup", fail, (owner, info) =>
+        lost.resolve({ owner, info }),
+    )
+    const shader = device.createShaderModule({
+        code: "@compute @workgroup_size(1) fn main() {}",
+    })
+    const pending = device.createComputePipelineAsync({
+        layout: "auto",
+        compute: { module: shader },
+    })
+    const outcome = pending.then(
+        () => "discarded",
+        (error) => {
+            check(error instanceof GPUPipelineError, "unexpected initialization failure")
+            return error.reason
+        },
+    )
+    device.destroy()
+    const { owner, info } = await lost.promise
+    check(owner === device && info.reason === "destroyed", "startup loss")
+    log({ startupPipeline: await outcome })
+    let failure
+    const next = await hardwareDevice(
+        "replacement",
+        (message) => (failure = message),
+        () => {},
+    )
+    next.dispatchEvent(
+        new GPUUncapturedErrorEvent("uncapturederror", {
+            error: new GPUOutOfMemoryError("injected allocation failure"),
+        }),
+    )
+    check(failure === "injected allocation failure", "lost allocation error")
+    next.destroy()
+    await next.lost
+}
 async function run(generation) {
     if (mode === "direct" && generation === 1) {
+        await startupFailures()
         const rejected = await navigator.gpu.requestAdapter()
         check(rejected && !rejected.info.isFallbackAdapter, "missing control adapter")
         let refused = false
