@@ -11,7 +11,7 @@
 internal import NucleusRenderModel
 
 internal import struct NucleusGeometry.Rect
-internal import struct NucleusTypes.Color
+internal import struct NucleusGraphics.Color
 
 enum PresentationWalk {
     /// Walk `tree` from its roots and produce a complete FramePlan onto `target`.

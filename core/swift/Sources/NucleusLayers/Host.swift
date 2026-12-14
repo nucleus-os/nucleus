@@ -1,5 +1,5 @@
-public import NucleusAppHostProtocols
-import NucleusTypes
+public import NucleusComposition
+public import NucleusGraphics
 internal import NucleusSynchronization
 
 /// Runtime registry of the host-protocol references that NucleusLayers
@@ -10,8 +10,7 @@ internal import NucleusSynchronization
 /// compositor startup. Tests can install a mock instance directly via
 /// a concrete host graph without involving the assembly layer.
 ///
-/// NucleusLayers imports `NucleusAppHostProtocols` (low-level protocol
-/// declarations) but never `NucleusAppHostBundle` (the production
+/// NucleusLayers imports graphics and composition protocols but never `NucleusAppHostBundle` (the production
 /// assembly). The dep direction is core → protocols ← assembly.
 @MainActor
 public struct Host: Sendable {
@@ -164,7 +163,7 @@ private final class InMemoryPaintContentRegistrar: PaintContentRegistrar {
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: Span<NucleusTypes.PaintCommand>,
+        commands: Span<NucleusGraphics.PaintCommand>,
         payload: Span<UInt8>
     ) throws(PaintContentRegistrationError) -> UInt64 {
         return identities.nextHandleValue()
@@ -206,7 +205,7 @@ private final class InMemoryContextIDAllocator: ContextIDAllocator {
 }
 
 private final class InMemoryImplicitActionRegistrar: ImplicitActionRegistrar {
-    func register(rows: Span<NucleusTypes.ImplicitActionRow>) {}
+    func register(rows: Span<NucleusComposition.ImplicitActionRow>) {}
 }
 
 private final class InMemoryImageLifecycle: ImageLifecycle {

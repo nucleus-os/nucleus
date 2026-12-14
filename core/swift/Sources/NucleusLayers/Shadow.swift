@@ -1,3 +1,3 @@
-public import NucleusTypes
+public import NucleusComposition
 
-public typealias Shadow = NucleusTypes.Shadow
+public typealias Shadow = NucleusComposition.Shadow

@@ -1,19 +1,18 @@
 import NucleusFoundation
 
-/// Checks the size and encodes one point through the Foundation facade.
-public func makePointPayload() -> [UInt8]? {
-    let header = PaintPayloadHeader(verbCount: 1, pointCount: 2)
-    var blob: [UInt8] = []
-    guard let count = PaintPayload.byteCount(for: header),
-        let slice = PaintPayload.append(to: &blob, verbs: [.move], points: [1, 2]),
-        slice.length == count
-    else { return nil }
-    return blob
+/// Construct geometry without any application or graphics import.
+public func makeFoundationValues() -> Rect {
+    Rect(origin: Point(x: 2, y: 3), size: Size(width: 40, height: 20))
 }
 
-public func makeFoundationValues() -> (Color, Rect) {
-    (
-        Color(0.25, 0.5, 0.75, 1),
-        Rect(origin: Point(x: 2, y: 3), size: Size(width: 40, height: 20))
-    )
+/// Run the same headless consumer on both native roles and standalone Wasm.
+public func exerciseFoundation() {
+    let middle = makeFoundationValues().insetBy(dx: 4, dy: 5)
+    precondition(middle == Rect(x: 6, y: 8, width: 32, height: 10))
+    let registration = NucleusLogging.install(maximumRecordBytes: 64) { line in
+        precondition(line == "[nucleus][info][headless] ready\n")
+        print(line, terminator: "")
+    }
+    NucleusLogger(subsystem: "headless").info("ready")
+    registration.cancel()
 }

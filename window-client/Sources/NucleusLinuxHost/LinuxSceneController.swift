@@ -11,7 +11,7 @@
 
 #if os(Linux)
 internal import NucleusApp
-import NucleusAppHostProtocols
+import NucleusPresentation
 import NucleusDiagnostics
 internal import NucleusUI
 internal import NucleusWindowClientContracts

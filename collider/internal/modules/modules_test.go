@@ -52,6 +52,24 @@ func TestDomainBoundaries(t *testing.T) {
 	check(t, base, []Migration{{"NucleusRenderModel", "Vulkan", 4, "old"}}, "obsolete")
 }
 
+func TestFoundationRejectsHostAndDrawingContracts(t *testing.T) {
+	for _, dependency := range []string{"NucleusGraphics", "NucleusApplicationEvents", "NucleusRendering", "NucleusPresentation", "NucleusWindowing", "NucleusUI", "NucleusLinuxHost"} {
+		g, err := NewGraph(Declarations{
+			Products: []Import{Only("NucleusFoundation", Linux)},
+			Modules: []Module{
+				{Name: "NucleusFoundation", Path: "foundation/Sources/NucleusFoundation", Imports: Imports(dependency)},
+				{Name: dependency},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validate(g, nil); err == nil || !strings.Contains(err.Error(), "NucleusFoundation -> "+dependency) {
+			t.Fatalf("expected forbidden Foundation edge to %s, got %v", dependency, err)
+		}
+	}
+}
+
 func TestProductRejectsIndirectPlatformReach(t *testing.T) {
 	// Each assembly point may select an implementation. Its selection
 	// still has to be valid for every product that ships it.

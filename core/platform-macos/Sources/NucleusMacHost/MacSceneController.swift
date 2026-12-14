@@ -14,7 +14,7 @@
 #if os(macOS)
 import AppKit
 import NucleusApp
-import NucleusAppHostProtocols
+import NucleusPresentation
 import NucleusDiagnostics
 import NucleusRenderer
 import NucleusRendererMetal

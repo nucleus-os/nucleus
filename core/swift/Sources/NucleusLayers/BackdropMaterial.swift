@@ -1,22 +1,23 @@
-public import NucleusTypes
+public import NucleusComposition
+internal import NucleusGraphics
 
 // Backdrop discriminators and the semantic visual-effect value pass unchanged
-// through authoring and commit, so NucleusTypes owns them.
+// through authoring and commit, so NucleusComposition owns them.
 
-public typealias BackdropMaterialKind = NucleusTypes.BackdropMaterialKind
-public typealias BackdropBlendingMode = NucleusTypes.BackdropBlendingMode
-public typealias BackdropState = NucleusTypes.BackdropState
-public typealias BackdropAppearance = NucleusTypes.BackdropAppearance
-public typealias BackdropMask = NucleusTypes.BackdropMask
-public typealias EffectShape = NucleusTypes.EffectShape
+public typealias BackdropMaterialKind = NucleusComposition.BackdropMaterialKind
+public typealias BackdropBlendingMode = NucleusComposition.BackdropBlendingMode
+public typealias BackdropState = NucleusComposition.BackdropState
+public typealias BackdropAppearance = NucleusComposition.BackdropAppearance
+public typealias BackdropMask = NucleusComposition.BackdropMask
+public typealias EffectShape = NucleusComposition.EffectShape
 
 /// Producer-side description of a backdrop. Role-level only — kernel
 /// parameters (passes/offset/noise/saturation/alpha) are decided by the
 /// consumer-side BackdropCatalog from `(material, state, appearance)` plus
 /// the per-appearance intensity override.
-public typealias BackdropMaterial = NucleusTypes.VisualEffect
+public typealias BackdropMaterial = NucleusComposition.VisualEffect
 
-extension NucleusTypes.VisualEffect {
+extension NucleusComposition.VisualEffect {
     // The consumer ignores blending mode when the material is `.none`.
     public static let none = BackdropMaterial(
         material: .none, blendingMode: .behindWindow, opacity: 0)
@@ -29,7 +30,7 @@ extension NucleusTypes.VisualEffect {
     /// `factor` (clamped to [0, 1]).
     package func attenuatingTint(by factor: Float) -> BackdropMaterial {
         withTint(
-            NucleusTypes.Color(
+            NucleusGraphics.Color(
                 r: tint.r, g: tint.g, b: tint.b, a: tint.a * max(0, min(1, factor)),
                 in: .extendedSRGB))
     }

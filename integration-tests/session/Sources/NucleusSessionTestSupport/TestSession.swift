@@ -4,7 +4,7 @@ import NucleusLinuxSessionC
 package import NucleusConfig
 package import NucleusControlClient
 package import NucleusControlProtocol
-package import NucleusFoundation
+package import NucleusPresentation
 
 /// Why a test session could not start or stop cleanly.
 package struct TestSessionFailure: Error, CustomStringConvertible {

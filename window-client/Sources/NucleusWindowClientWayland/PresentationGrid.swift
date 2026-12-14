@@ -1,4 +1,4 @@
-package import NucleusAppHostProtocols
+package import NucleusPresentation
 
 /// The refresh grid a surface's `wp_presentation` feedback reports, and the
 /// frame target it gives a tick.

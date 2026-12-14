@@ -1,4 +1,4 @@
-package import NucleusTypes
+package import NucleusComposition
 
 //
 // Template choice is policy authored Swift-side: a `(role, key path) → action
@@ -33,9 +33,9 @@ package struct BasicScalarParams: Equatable, Sendable {
     }
 }
 
-package typealias ImplicitActionKeyPath = NucleusTypes.ImplicitActionKeyPath
-package typealias ImplicitActionKind = NucleusTypes.ImplicitActionKind
-package typealias ImplicitActionRow = NucleusTypes.ImplicitActionRow
+package typealias ImplicitActionKeyPath = NucleusComposition.ImplicitActionKeyPath
+package typealias ImplicitActionKind = NucleusComposition.ImplicitActionKind
+package typealias ImplicitActionRow = NucleusComposition.ImplicitActionRow
 
 /// Resident lookup for Swift-authored implicit-action policy. Mirrors
 /// `ImplicitActionTable`. `roleCount` is `dock + 1` (the last `LayerRole`).

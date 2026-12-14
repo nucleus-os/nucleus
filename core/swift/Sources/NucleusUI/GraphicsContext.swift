@@ -1,6 +1,6 @@
 package import NucleusLayers
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusGraphics
 
 /// What fills a shape. `.color` uses the context's `fillColor`; the gradients
 /// and the SkSL escape hatch are peers, so reaching for a runtime effect is not

@@ -15,7 +15,7 @@ The `nucleus-sdk` package publishes three products:
 - `NucleusFoundation` provides shared low-level utilities. Both `import Nucleus`
   and `import NucleusFoundation` expose `Point`, `Size`, `Rect` and `Transform`
   for use in public signatures. For low-level paint encoding through
-  `NucleusFoundation`, unwrap `PaintPayload.byteCount(for:)` and
+  `import Nucleus`, unwrap `PaintPayload.byteCount(for:)` and
   `PaintPayload.append`. A failed append leaves the blob unchanged.
   Record the command only after receiving its offset and length.
   Use `NucleusLogging.install(maximumRecordBytes:receive:)` to receive

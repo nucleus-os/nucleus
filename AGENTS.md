@@ -30,8 +30,9 @@ implementation and qualification records.
 
 ## Repository map
 
-- `foundation/` owns shared types, synchronization, diagnostics and the
-  current host protocols. `core/` owns UI, rendering, application code,
+- `foundation/` owns geometry, physical keys, clocks, synchronization,
+  resource ownership and diagnostics. `frameworks/` owns the domain values
+  and host contracts. `core/` owns UI, rendering, application code,
   native bridges and the macOS and Android hosts.
 - `window-client/` owns the Linux application host and shared Wayland
   client stack. `desktop/` contains the NucleusDesktop facade.

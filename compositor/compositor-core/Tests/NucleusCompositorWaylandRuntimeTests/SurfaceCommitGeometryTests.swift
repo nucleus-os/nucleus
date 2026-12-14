@@ -1,4 +1,5 @@
-import NucleusTypes
+import NucleusGraphics
+import NucleusWindowing
 import Testing
 
 @testable import NucleusCompositorWaylandRuntime

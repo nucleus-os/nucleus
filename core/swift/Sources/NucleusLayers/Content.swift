@@ -1,5 +1,4 @@
-import NucleusAppHostProtocols
-public import NucleusTypes
+public import NucleusGraphics
 
 public enum LayerContent: Sendable, Equatable {
     case none
@@ -226,11 +225,11 @@ public final class ClientSurfaceContent: Sendable {
 
 /// Borrow a recording's command and payload arrays for the duration of the
 /// synchronous `body` call; the host registrar reads both in place. No element
-/// mapping: `PaintCommand` *is* `NucleusTypes.PaintCommand`.
+/// mapping: `PaintCommand` *is* `NucleusGraphics.PaintCommand`.
 package func withPaintRecording<T>(
     _ commands: [PaintCommand],
     _ payload: [UInt8],
-    _ body: (Span<NucleusTypes.PaintCommand>, Span<UInt8>) -> T
+    _ body: (Span<NucleusGraphics.PaintCommand>, Span<UInt8>) -> T
 ) -> T {
     body(commands.span, payload.span)
 }

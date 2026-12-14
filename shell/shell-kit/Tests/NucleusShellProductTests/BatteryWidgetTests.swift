@@ -1,4 +1,4 @@
-import NucleusTypes
+import NucleusGraphics
 import NucleusUI
 import NucleusUIEmbedder
 import NucleusUITestSupport
@@ -194,7 +194,7 @@ import Testing
     @Test func clickingReportsAnAnchor() {
         let widget = makeWidget(BatteryLevel(fraction: 0.5))
         // The anchor is compared inside the closure: `Rect` is ambiguous in this
-        // file (NucleusTypes declares one too), so the types stay inferred.
+        // file (NucleusGraphics declares one too), so the types stay inferred.
         var anchorWasBounds = false
         var activations = 0
         widget.onActivate = { widget, rect in

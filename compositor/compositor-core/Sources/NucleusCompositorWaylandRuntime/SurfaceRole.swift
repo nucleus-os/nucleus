@@ -1,4 +1,4 @@
-import NucleusTypes
+import NucleusGraphics
 
 /// Permanent role identity shared by every protocol capable of assigning a
 /// `wl_surface` role.

@@ -1,6 +1,7 @@
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-import NucleusTypes
+import NucleusComposition
+import NucleusGraphics
 import Testing
 
 @testable import NucleusRenderer

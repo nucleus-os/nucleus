@@ -89,8 +89,9 @@ their recorded digests.
 ### Paint payload comparison
 
 Run `collider test wasm-paint.linux-x86_64`. The [paint consumer](../../../integration-tests/wasm-paint/main.swift)
-(Git blob `7d63d6e26ed5b33f51e9d6465e16aabd02e37105`) imports NucleusTypes
-with its real NucleusGeometry and NucleusInput dependencies. WASILibc
+imports NucleusGraphics. The original trial (Git blob
+`7d63d6e26ed5b33f51e9d6465e16aabd02e37105`) used NucleusTypes
+with its NucleusGeometry and NucleusInput dependencies. WASILibc
 supplies the power function used by color conversion. Linux and WasmKit
 decoded an extended-range color, path and scalar at a nonzero offset.
 They rejected truncated ranges, impossible counts, unknown verbs and
@@ -123,6 +124,21 @@ Linux and WasmKit observed no owner after failed acquisition, zero
 releases after transfer, one after explicit disposal and a second when
 a later borrow threw. Check the counts before process exit.
 
+### Headless Foundation
+
+Run `collider test wasm-foundation.linux-x86_64` and
+`collider test HeadlessFoundationTests` on each applicable native role.
+The [external client](../../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)
+imports only NucleusFoundation. It checks a rectangle inset and logs
+through a bounded receiver before cancelling the registration. Linux
+and WasmKit emitted the same line. The same client ran on macOS. The
+Wasm command consumes separate client, Foundation, geometry, diagnostics
+and synchronization objects, without a host, UI, graphics SDK or driver.
+With Swift 6.4.3 the 7,207,397-byte command (SHA-256
+`82a9a269a899b83d94f87f094330792e6d5b17a6afcb61ef550f8aacaca56281`)
+started at 20 pages with no maximum. It retained the input client's
+14 WASI imports and exported only memory and `_start`.
+
 ### Foundation witnesses
 
 | Witness | Required trial |
@@ -131,7 +147,7 @@ a later borrow threw. Check the counts before process exit.
 | [PhysicalKey](../../../foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
 | [Geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
 | [Time](../../../foundation/Sources/NucleusTime/Nanoseconds.swift) | Compare elapsed durations and finite second readings with explicit rounding. Keep origin selection and time acquisition in the caller. |
-| [Paint payload](../../../foundation/Sources/NucleusTypes/PaintPayload.swift) | Reject unrepresentable counts, alignment overflow and out-of-bounds ranges before reserving storage or indexing bytes. |
+| [Paint payload](../../../frameworks/graphics/Sources/NucleusGraphics/PaintPayload.swift) | Reject unrepresentable counts, alignment overflow and out-of-bounds ranges before reserving storage or indexing bytes. |
 | [Lock](../../../foundation/Sources/NucleusSynchronization/Lock.swift) | Exercise single-owner access and nested callback attempts without pthread or blocking waits. Keep native contention and sanitizer tests. A no-op lock cannot prove isolation. |
 | [Diagnostics](../../../foundation/Sources/NucleusDiagnostics/NucleusLogger.swift) | Capture bounded records with a supplied sink and a missing sink. Keep descriptor writes and closing authority in their adapter. |
 | [Application launch](../../../core/swift/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |

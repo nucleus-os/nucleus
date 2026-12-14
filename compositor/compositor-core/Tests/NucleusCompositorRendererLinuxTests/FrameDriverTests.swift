@@ -1,7 +1,8 @@
-internal import NucleusAppHostProtocols
+import NucleusComposition
+import NucleusGraphics
+internal import NucleusRendering
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-import NucleusTypes
 import Testing
 
 @testable import NucleusRenderer

@@ -1,6 +1,6 @@
 package import NucleusLayers
 
-internal import protocol NucleusAppHostProtocols.ContextIDAllocator
+internal import protocol NucleusComposition.ContextIDAllocator
 
 /// Stable semantic identity for a `View`.
 ///

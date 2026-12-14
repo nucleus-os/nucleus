@@ -1,4 +1,3 @@
-import NucleusTypes
 import NucleusUITestSupport
 import Testing
 
@@ -6,7 +5,7 @@ import Testing
 
 @MainActor
 @Suite(.uiContext) struct GeometryTransactionTests {
-    // Geometry and effect behavior is shared through `NucleusTypes`; memory
+    // Geometry and effect behavior is shared through `NucleusGraphics`; memory
     // layout is not part of this same-build Swift contract.
 
     @Test func directFrameSetGet() throws {

@@ -3,7 +3,8 @@
 // `LogicalRect`, `PixelSize` — no protocol or backend dependency. Nothing
 // throughout the live presentation path.
 
-internal import NucleusTypes
+internal import NucleusPresentation
+internal import NucleusWindowing
 
 /// Stable per-output identity. Mirrors `Display.DisplayID` (`u64`).
 typealias DisplayID = UInt64

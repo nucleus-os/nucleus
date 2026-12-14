@@ -1,6 +1,5 @@
 package import NucleusCompositorServer
 internal import NucleusCompositorServerTypes
-internal import NucleusTypes
 
 @MainActor
 extension WindowManager {

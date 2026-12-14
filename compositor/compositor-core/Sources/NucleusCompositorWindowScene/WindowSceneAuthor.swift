@@ -1,7 +1,8 @@
 package import NucleusLayers
 import NucleusRenderHost
 
-internal import NucleusTypes
+internal import NucleusComposition
+internal import NucleusGraphics
 
 /// Failure type for the scene author's rich-throwing entry points. One case: the
 /// caller maps any thrown layer/transaction error to this single tag.

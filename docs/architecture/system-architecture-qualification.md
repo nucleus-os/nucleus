@@ -20,9 +20,20 @@ preparation and one release after transfer and disposal. On Linux,
 `NucleusLinuxPrimitivesTests` observed an open pipe after transfer and
 EOF after destruction of its final writer.
 
+Run `test.HeadlessFoundationTests` on both native roles and
+`test.wasm-foundation.linux-x86_64` on Linux. They exercise the same
+[external client](../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift).
+Check `collider graph NucleusFoundation` on both platforms. The product,
+geometry, diagnostics and synchronization are its complete closure.
+Changing the client leaves the frameworks reusable. Changing a graphics,
+windowing or presentation contract must leave the headless client reusable.
+The Linux test program's ELF dependencies included the client and those
+four Nucleus libraries. The native test did not link a UI, window client,
+graphics driver or application host.
+
 The [paint comparison](../platforms/web/web-platform-qualification.md#paint-payload-comparison)
 checks target index width and command length independently. Compile the
-[Foundation client](../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)
+[application client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 with the failable size and append operations. Exercise malformed slices
 by corrupting a valid recording after encoding. Verify rejection in
 both the codec and rasterizer, including a valid sibling command.

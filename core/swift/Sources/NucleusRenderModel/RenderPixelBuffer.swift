@@ -1,4 +1,4 @@
-package import NucleusAppHostProtocols
+package import NucleusGraphics
 
 /// A raw image as it arrives from a sender: pixels, a layout, and a stride.
 ///

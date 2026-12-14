@@ -1,7 +1,7 @@
 package import NucleusLayers
 internal import Tracy
 
-internal import enum NucleusTypes.LayerKind
+internal import enum NucleusComposition.LayerKind
 
 package struct ViewLayerRootPlacement: Sendable, Equatable {
     package var id: WindowID

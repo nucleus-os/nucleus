@@ -1,5 +1,6 @@
 #if os(Linux)
-package import NucleusAppHostProtocols
+package import NucleusPresentation
+package import NucleusRendering
 import NucleusDiagnostics
 package import NucleusRenderModel
 package import NucleusRenderer

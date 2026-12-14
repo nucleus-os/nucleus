@@ -1,6 +1,5 @@
 import Glibc
 package import NucleusCompositorServerTypes
-import NucleusTypes
 
 package typealias DisplayID = UInt64
 package typealias SpaceID = UInt32

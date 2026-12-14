@@ -1,74 +1,76 @@
-/// Coordinate-space vocabulary shared by protocol ingestion, scene authoring,
-/// input, and presentation. These deliberately do not inter-convert implicitly:
-/// every boundary must name the transform it applies.
+public import NucleusGraphics
+public import NucleusWindowing
 
-public struct BufferPixelSize: Equatable, Sendable {
-    public var width: UInt32
-    public var height: UInt32
+public struct OutputID: RawRepresentable, Codable, Hashable, Sendable {
+    public var rawValue: UInt64
+    public init(rawValue: UInt64) { self.rawValue = rawValue }
+}
 
-    public init(width: UInt32 = 0, height: UInt32 = 0) {
-        self.width = width
-        self.height = height
+public enum OutputTransform: Sendable, CaseIterable {
+    case normal
+    case rotate90
+    case rotate180
+    case rotate270
+    case flipped
+    case flipped90
+    case flipped180
+    case flipped270
+}
+
+public struct OutputScale: Equatable, Sendable {
+    public var pointsToPixels: Double
+
+    public init(pointsToPixels: Double) {
+        precondition(pointsToPixels.isFinite && pointsToPixels > 0)
+        self.pointsToPixels = pointsToPixels
+    }
+
+    public static let one = OutputScale(pointsToPixels: 1)
+}
+
+public struct RefreshRate: Equatable, Sendable {
+    public var millihertz: UInt32
+
+    public init(millihertz: UInt32) {
+        precondition(millihertz > 0)
+        self.millihertz = millihertz
     }
 }
 
-/// Buffer-local pixels. Floating point is required by wp_viewport source crops.
-public struct BufferPixelRect: Equatable, Sendable {
-    public var x: Double
-    public var y: Double
-    public var width: Double
-    public var height: Double
+public struct OutputDescriptor: Equatable, Sendable {
+    public var id: OutputID
+    public var name: String
+    public var logicalFrame: GlobalLogicalRect
+    public var pixelSize: OutputPixelSize
+    public var scale: OutputScale
+    public var transform: OutputTransform
+    public var refreshRate: RefreshRate
+    public var color: ColorDescription
 
-    public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0) {
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
+    public init(
+        id: OutputID,
+        name: String,
+        logicalFrame: GlobalLogicalRect,
+        pixelSize: OutputPixelSize,
+        scale: OutputScale,
+        transform: OutputTransform = .normal,
+        refreshRate: RefreshRate,
+        color: ColorDescription = ColorDescription()
+    ) {
+        self.id = id
+        self.name = name
+        self.logicalFrame = logicalFrame
+        self.pixelSize = pixelSize
+        self.scale = scale
+        self.transform = transform
+        self.refreshRate = refreshRate
+        self.color = color
     }
 }
 
-public struct SurfaceLogicalSize: Equatable, Sendable {
-    public var width: Double
-    public var height: Double
-
-    public init(width: Double = 0, height: Double = 0) {
-        self.width = width
-        self.height = height
-    }
-}
-
-public struct SurfaceLogicalRect: Equatable, Sendable {
-    public var x: Double
-    public var y: Double
-    public var width: Double
-    public var height: Double
-
-    public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0) {
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
-    }
-
-    public var maxX: Double { x + width }
-    public var maxY: Double { y + height }
-}
-
-public struct GlobalLogicalRect: Equatable, Sendable {
-    public var x: Double
-    public var y: Double
-    public var width: Double
-    public var height: Double
-
-    public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0) {
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
-    }
-
-    public var maxX: Double { x + width }
-    public var maxY: Double { y + height }
+public struct DamageRegion: Equatable, Sendable {
+    public var rects: [OutputPixelRect]
+    public init(rects: [OutputPixelRect] = []) { self.rects = rects }
 }
 
 public struct OutputPixelSize: Equatable, Sendable {
@@ -157,4 +159,8 @@ private func saturatedExtent(_ value: Double) -> UInt32 {
     let rounded = value.rounded(.up)
     if rounded >= Double(UInt32.max) { return .max }
     return UInt32(rounded)
+}
+
+public protocol OutputTopologyProvider: AnyObject, Sendable {
+    var outputs: [OutputDescriptor] { get }
 }

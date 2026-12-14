@@ -1,4 +1,4 @@
-public import NucleusTypes
+public import NucleusGraphics
 
 /// A named colour slot in a theme.
 ///

@@ -1,5 +1,5 @@
 import NucleusAppHostBundle
-import NucleusAppHostProtocols
+import NucleusGraphics
 import NucleusLayers
 import NucleusRenderHost
 import NucleusRenderModel

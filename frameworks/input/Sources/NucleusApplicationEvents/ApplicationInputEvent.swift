@@ -1,18 +1,6 @@
 public import NucleusGeometry
 public import NucleusInput
-import Swift
-
-// MARK: - Stable host identities
-
-public struct SurfaceID: RawRepresentable, Codable, Hashable, Sendable {
-    public var rawValue: UInt64
-    public init(rawValue: UInt64) { self.rawValue = rawValue }
-}
-
-public struct OutputID: RawRepresentable, Codable, Hashable, Sendable {
-    public var rawValue: UInt64
-    public init(rawValue: UInt64) { self.rawValue = rawValue }
-}
+public import NucleusWindowing
 
 public struct SeatID: RawRepresentable, Codable, Hashable, Sendable {
     public var rawValue: UInt64
@@ -24,117 +12,10 @@ public struct DeviceID: RawRepresentable, Codable, Hashable, Sendable {
     public init(rawValue: UInt64) { self.rawValue = rawValue }
 }
 
-public struct BufferID: RawRepresentable, Codable, Hashable, Sendable {
-    public var rawValue: UInt64
-    public init(rawValue: UInt64) { self.rawValue = rawValue }
-}
-
 public struct InputSequenceID: RawRepresentable, Codable, Hashable, Sendable {
     public var rawValue: UInt64
     public init(rawValue: UInt64) { self.rawValue = rawValue }
 }
-
-// MARK: - Output and presentation values
-
-public enum OutputTransform: Sendable, CaseIterable {
-    case normal
-    case rotate90
-    case rotate180
-    case rotate270
-    case flipped
-    case flipped90
-    case flipped180
-    case flipped270
-}
-
-public struct OutputScale: Equatable, Sendable {
-    public var pointsToPixels: Double
-
-    public init(pointsToPixels: Double) {
-        precondition(pointsToPixels.isFinite && pointsToPixels > 0)
-        self.pointsToPixels = pointsToPixels
-    }
-
-    public static let one = OutputScale(pointsToPixels: 1)
-}
-
-public struct RefreshRate: Equatable, Sendable {
-    public var millihertz: UInt32
-
-    public init(millihertz: UInt32) {
-        precondition(millihertz > 0)
-        self.millihertz = millihertz
-    }
-}
-
-public enum ColorPrimaries: Sendable {
-    case sRGB
-    case displayP3
-    case rec2020
-}
-
-public enum TransferFunction: Sendable {
-    case sRGB
-    case linear
-    case perceptualQuantizer
-    case hybridLogGamma
-}
-
-public struct ColorDescription: Equatable, Sendable {
-    public var primaries: ColorPrimaries
-    public var transferFunction: TransferFunction
-
-    public init(
-        primaries: ColorPrimaries = .sRGB,
-        transferFunction: TransferFunction = .sRGB
-    ) {
-        self.primaries = primaries
-        self.transferFunction = transferFunction
-    }
-}
-
-public struct OutputDescriptor: Equatable, Sendable {
-    public var id: OutputID
-    public var name: String
-    public var logicalFrame: GlobalLogicalRect
-    public var pixelSize: OutputPixelSize
-    public var scale: OutputScale
-    public var transform: OutputTransform
-    public var refreshRate: RefreshRate
-    public var color: ColorDescription
-
-    public init(
-        id: OutputID,
-        name: String,
-        logicalFrame: GlobalLogicalRect,
-        pixelSize: OutputPixelSize,
-        scale: OutputScale,
-        transform: OutputTransform = .normal,
-        refreshRate: RefreshRate,
-        color: ColorDescription = ColorDescription()
-    ) {
-        self.id = id
-        self.name = name
-        self.logicalFrame = logicalFrame
-        self.pixelSize = pixelSize
-        self.scale = scale
-        self.transform = transform
-        self.refreshRate = refreshRate
-        self.color = color
-    }
-}
-
-public struct DamageRegion: Equatable, Sendable {
-    public var rects: [OutputPixelRect]
-    public init(rects: [OutputPixelRect] = []) { self.rects = rects }
-}
-
-public struct SynchronizationToken: RawRepresentable, Hashable, Sendable {
-    public var rawValue: UInt64
-    public init(rawValue: UInt64) { self.rawValue = rawValue }
-}
-
-// MARK: - Role-neutral application input
 
 public enum InputEventKind: Sendable, Equatable {
     case pointerEnter
@@ -310,47 +191,7 @@ public struct ApplicationInputEvent: Sendable, Equatable {
     }
 }
 
-public enum WindowLifecycleEvent: Sendable {
-    case created
-    case shown
-    case hidden
-    case focused
-    case unfocused
-    case closeRequested
-    case destroyed
-}
-
-public struct WindowLifecycleUpdate: Sendable {
-    public var surfaceID: SurfaceID
-    public var event: WindowLifecycleEvent
-    public var logicalFrame: SurfaceLogicalRect
-
-    public init(
-        surfaceID: SurfaceID,
-        event: WindowLifecycleEvent,
-        logicalFrame: SurfaceLogicalRect
-    ) {
-        self.surfaceID = surfaceID
-        self.event = event
-        self.logicalFrame = logicalFrame
-    }
-}
-
-public enum RenderUploadKind: Sendable {
-    case image
-    case pixels
-    case paintCommands
-    case runtimeEffect
-}
-
-public struct RenderUpload: Sendable {
-    public var bufferID: BufferID
-    public var kind: RenderUploadKind
-    public var bytes: [UInt8]
-
-    public init(bufferID: BufferID, kind: RenderUploadKind, bytes: [UInt8]) {
-        self.bufferID = bufferID
-        self.kind = kind
-        self.bytes = bytes
-    }
+@MainActor
+public protocol ApplicationEventSink: AnyObject {
+    func receive(_ event: ApplicationInputEvent)
 }

@@ -2,7 +2,7 @@ import NucleusUI
 import NucleusUITestSupport
 import Testing
 
-import enum NucleusTypes.PaintCommandKind
+import enum NucleusGraphics.PaintCommandKind
 
 @MainActor
 @Suite(.uiContext) struct ViewStyleTests {

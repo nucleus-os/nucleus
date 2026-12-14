@@ -14,7 +14,7 @@
 // combined with shell-overlay facts by the composition root.
 
 internal import NucleusCompositorServer
-import struct NucleusTypes.BufferPixelSize
+import struct NucleusGraphics.BufferPixelSize
 import WaylandServer
 
 /// The dmabuf attributes of a fullscreen root's committed buffer, neutral of the

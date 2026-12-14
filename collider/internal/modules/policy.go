@@ -56,7 +56,9 @@ func Domain(m framework.Module) string {
 		return "gpu"
 	}
 	switch n {
-	case "NucleusLayers", "NucleusRenderModel", "NucleusAppHostBundle", "NucleusRenderHost",
+	case "NucleusAnimation", "NucleusApplicationEvents", "NucleusComposition", "NucleusGraphics",
+		"NucleusPresentation", "NucleusRendering", "NucleusTransfer", "NucleusWindowing",
+		"NucleusLayers", "NucleusRenderModel", "NucleusAppHostBundle", "NucleusRenderHost",
 		"NucleusWindowClientContracts", "NucleusAndroidHostLifecycle", "NucleusCompositorServerTypes",
 		"NucleusCompositorRenderSession", "NucleusConfig", "NucleusConfigSyntax", "NucleusThemeAssetIO":
 		return "model"

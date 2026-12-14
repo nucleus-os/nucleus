@@ -1,5 +1,4 @@
 package import NucleusLayers
-internal import NucleusTypes
 
 /// Registered paint content plus the layer update that binds it.
 ///

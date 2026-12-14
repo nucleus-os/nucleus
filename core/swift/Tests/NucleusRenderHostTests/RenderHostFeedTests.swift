@@ -6,7 +6,8 @@
 
 import NucleusLayers
 import NucleusRenderModel
-import NucleusTypes
+import NucleusComposition
+import NucleusGraphics
 import Testing
 
 @testable import NucleusRenderHost
@@ -155,7 +156,7 @@ import Testing
         var transaction = NucleusLayers.LayerTransaction(context: context)
         let layer = transaction.createLayer()
 
-        for keyPath in NucleusTypes.LayerAnimationKeyPath.allCases {
+        for keyPath in NucleusComposition.LayerAnimationKeyPath.allCases {
             let animation: NucleusLayers.Animation
             if keyPath == .transform {
                 animation = .transform(
@@ -175,7 +176,7 @@ import Testing
 
         let batch = try #require(sink.transactions.last)
         let lowered = RenderTransactionLowering.lower(batch)
-        let expected = NucleusTypes.LayerAnimationKeyPath.allCases.compactMap {
+        let expected = NucleusComposition.LayerAnimationKeyPath.allCases.compactMap {
             keyPath -> NucleusRenderModel.RenderAnimationKeyPath? in
             switch keyPath {
             case .none: nil
@@ -261,7 +262,7 @@ import Testing
 
         let border = NucleusLayers.BorderEdge(
             width: 3,
-            color: NucleusTypes.Color(1, 0, 0, 1))
+            color: NucleusGraphics.Color(1, 0, 0, 1))
         var borderUpdate = NucleusLayers.LayerTransaction(context: context)
         try borderUpdate.setProperties(
             NucleusLayers.LayerPropertyUpdate(borderTop: border),
@@ -444,7 +445,7 @@ import Testing
         let popover = NucleusLayers.BackdropMaterial(
             material: .popover, blendingMode: .behindWindow, state: .active,
             appearance: .dark, cornerRadius: 18, opacity: 0.9,
-            tint: NucleusTypes.Color(r: 0.1, g: 0.2, b: 0.3, a: 0.8))
+            tint: NucleusGraphics.Color(r: 0.1, g: 0.2, b: 0.3, a: 0.8))
         do {
             var t = NucleusLayers.LayerTransaction(context: ctx)
             let root = t.createLayer(
@@ -454,7 +455,7 @@ import Testing
                     opacity: 1, backdropMaterial: popover, backdropGroupID: 42,
                     shadow: NucleusLayers.Shadow(
                         blurRadius: 8, opacity: 0.5,
-                        color: NucleusTypes.Color(0, 0, 0, 1))))
+                        color: NucleusGraphics.Color(0, 0, 0, 1))))
             try t.insert(root, into: nil, at: freshIndex())
             try t.commit()
 
@@ -474,7 +475,7 @@ import Testing
             #expect(attachment?.blendingMode == .behindWindow, "backdrop-blend")
             #expect(attachment?.appearance == .dark, "backdrop-appearance")
             #expect(attachment?.groupId == 42, "backdrop-group")
-            #expect(node?.model.visualStyle?.backgroundColor == NucleusTypes.Color(0, 0, 0, 0.9))
+            #expect(node?.model.visualStyle?.backgroundColor == NucleusGraphics.Color(0, 0, 0, 0.9))
             let initialRadii = node?.model.visualStyle?.cornerRadii
             #expect(
                 initialRadii?.0 == 18 && initialRadii?.1 == 18
@@ -566,7 +567,7 @@ import Testing
             try transaction.insert(layer, into: nil, at: freshIndex())
             let border = NucleusLayers.BorderEdge(
                 width: 2,
-                color: NucleusTypes.Color(0.2, 0.4, 0.6, 0.8))
+                color: NucleusGraphics.Color(0.2, 0.4, 0.6, 0.8))
             try transaction.setProperties(
                 NucleusLayers.LayerPropertyUpdate(
                     foregroundVibrancy: .dark,
@@ -653,11 +654,12 @@ import Testing
         }
         #expect(
             loweredShadow(
-                NucleusLayers.Shadow(opacity: 0, color: NucleusTypes.Color(r: 0, g: 0, b: 0, a: 1)))
+                NucleusLayers.Shadow(
+                    opacity: 0, color: NucleusGraphics.Color(r: 0, g: 0, b: 0, a: 1)))
                 == .clear, "shadow-zero-alpha-clear")
         if case .set(let s)? = loweredShadow(
             NucleusLayers.Shadow(
-                blurRadius: 4, opacity: 0.5, color: NucleusTypes.Color(r: 0, g: 0, b: 0, a: 1)))
+                blurRadius: 4, opacity: 0.5, color: NucleusGraphics.Color(r: 0, g: 0, b: 0, a: 1)))
         {
             #expect(s.blurRadius == 4 && s.color.a == 0.5, "shadow-set")
         } else {

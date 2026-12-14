@@ -1,6 +1,6 @@
 package import NucleusLayers
 
-internal import NucleusTypes
+internal import NucleusComposition
 
 /// Fully resolved render contract for one backdrop layer. Values in this type
 /// cross to the renderer once per frame and are executed without further policy lookup.

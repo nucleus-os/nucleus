@@ -1,6 +1,5 @@
-import NucleusAppHostProtocols
+import NucleusGraphics
 import NucleusLayers
-import NucleusTypes
 import NucleusUI
 import NucleusUITestSupport
 import Testing
@@ -18,7 +17,7 @@ final class CountingPaintContentRegistrar: PaintContentRegistrar {
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: Span<NucleusTypes.PaintCommand>,
+        commands: Span<NucleusGraphics.PaintCommand>,
         payload: Span<UInt8>
     ) throws(PaintContentRegistrationError) -> UInt64 {
         registrationCount += 1

@@ -1,6 +1,6 @@
 import Dispatch
 import Foundation
-internal import NucleusAppHostProtocols
+internal import NucleusRendering
 import NucleusRenderModel
 internal import NucleusSynchronization
 import Testing

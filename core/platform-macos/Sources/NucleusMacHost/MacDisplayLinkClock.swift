@@ -3,7 +3,7 @@
 
 #if os(macOS)
 import AppKit
-package import NucleusAppHostProtocols
+package import NucleusPresentation
 internal import NucleusTime
 import QuartzCore
 

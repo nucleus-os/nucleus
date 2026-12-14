@@ -1,5 +1,5 @@
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusGraphics
 internal import Tracy
 
 #if canImport(Glibc)

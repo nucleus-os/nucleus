@@ -8,12 +8,13 @@
 // keycodes, never text.
 //
 // This target deliberately does not import NucleusUI. It resolves native
-// evdev/Wayland values here and emits the process-neutral NucleusTypes record.
+// evdev/Wayland values here and emits the process-neutral application input record.
 
 #if os(Linux)
 import NucleusGeometry
 import NucleusInput
-package import NucleusTypes
+package import NucleusApplicationEvents
+internal import NucleusWindowing
 import NucleusWindowClientRuntime
 import NucleusWindowClientXkbC
 import WaylandClient

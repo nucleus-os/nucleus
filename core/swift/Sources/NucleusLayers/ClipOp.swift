@@ -1,5 +1,5 @@
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusComposition
 
 /// Composition-time rounded-rect clip applied to a layer's subtree.
 /// Corresponds to the rect+per-corner-radii+local-transform shape used by Skia
@@ -10,9 +10,9 @@ public import NucleusTypes
 /// `antiAlias` is a `Bool`, and `transform` contains the row-major 3×3 matrix).
 /// The named-field initializer and `GeometryRect` convenience live here with
 /// the layer-authoring API.
-public typealias ClipOp = NucleusTypes.ClipOp
+public typealias ClipOp = NucleusComposition.ClipOp
 
-extension NucleusTypes.ClipOp {
+extension NucleusComposition.ClipOp {
     public init(
         rectX: Float, rectY: Float, rectW: Float, rectH: Float,
         radiusTL: Float = 0, radiusTR: Float = 0, radiusBR: Float = 0, radiusBL: Float = 0,

@@ -15,7 +15,7 @@
 internal import NucleusRenderModel
 
 internal import struct NucleusGeometry.Rect
-internal import struct NucleusTypes.OutputPixelSize
+internal import struct NucleusPresentation.OutputPixelSize
 
 struct HostedContextGeometry {
     var rootLayerId: UInt64

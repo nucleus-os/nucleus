@@ -1,5 +1,6 @@
 import NucleusGeometry
-import NucleusTypes
+import NucleusComposition
+import NucleusGraphics
 import Testing
 
 @Suite struct SharedValueTests {

@@ -1,5 +1,4 @@
 package import NucleusCompositorServer
-internal import NucleusTypes
 
 package typealias LayerSurfaceID = UInt64
 

@@ -1,5 +1,3 @@
-public import NucleusTypes
-
 public enum ImageRegistrationError: Error, Sendable, Equatable {
     case invalidHandle
     case invalidArgument
@@ -23,11 +21,6 @@ public enum RuntimeEffectRegistrationError: Error, Sendable, Equatable {
 public enum ClientSurfaceBindError: Error, Sendable, Equatable {
     /// The id is zero, which names no surface.
     case invalidArgument
-}
-
-public enum ContextIDError: Error, Sendable, Equatable {
-    case outOfMemory
-    case contextIDExhausted
 }
 
 @MainActor
@@ -61,7 +54,7 @@ public protocol PaintContentRegistrar: AnyObject {
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: Span<NucleusTypes.PaintCommand>,
+        commands: Span<NucleusGraphics.PaintCommand>,
         payload: Span<UInt8>
     ) throws(PaintContentRegistrationError) -> UInt64
 }
@@ -79,16 +72,6 @@ public protocol RuntimeEffectRegistrar: AnyObject {
 public protocol ClientSurfaceBinder: AnyObject {
     /// The handle layer content names the surface `clientSurfaceID` by.
     func bind(clientSurfaceID: UInt64) throws(ClientSurfaceBindError) -> UInt64
-}
-
-public protocol ContextIDAllocator: AnyObject, Sendable {
-    func reserve() throws(ContextIDError) -> UInt32
-    func release(_ id: UInt32)
-}
-
-@MainActor
-public protocol ImplicitActionRegistrar: AnyObject {
-    func register(rows: Span<NucleusTypes.ImplicitActionRow>)
 }
 
 public protocol PaintContentLifecycle: AnyObject, Sendable {
@@ -120,13 +103,4 @@ public protocol ClientSurfaceLifecycle: AnyObject, Sendable {
     func retain(handle: UInt64)
     /// Give up one holder's claim on the surface `handle` names.
     func release(handle: UInt64)
-}
-
-/// Receives frame demand produced by asynchronous renderer work.
-///
-/// Implementations are owned by the platform host and must be safe to call
-/// from a renderer pthread. They wake the host event loop without entering
-/// main-actor render state directly.
-public protocol AsyncRenderWakeSink: Sendable {
-    nonisolated func signalRenderWork()
 }

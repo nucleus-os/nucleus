@@ -5,7 +5,7 @@ import NucleusCompositorRenderRuntime
 import NucleusInput
 import NucleusRenderServerTestSupport
 import NucleusSessionTestSupport
-import NucleusTypes
+import NucleusApplicationEvents
 import NucleusWindowClientWayland
 import Testing
 

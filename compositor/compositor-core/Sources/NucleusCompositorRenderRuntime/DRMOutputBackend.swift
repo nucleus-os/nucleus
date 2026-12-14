@@ -1,5 +1,5 @@
 import Glibc
-package import NucleusAppHostProtocols
+package import NucleusRendering
 package import NucleusCompositorRendererLinux
 package import NucleusCompositorServer
 internal import NucleusLayers

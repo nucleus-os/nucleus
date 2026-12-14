@@ -1,6 +1,6 @@
 internal import NucleusLayers
 
-internal import enum NucleusTypes.LayerAnimationKeyPath
+internal import enum NucleusComposition.LayerAnimationKeyPath
 internal import struct NucleusGeometry.Rect
 
 extension ViewLayerPublisher {

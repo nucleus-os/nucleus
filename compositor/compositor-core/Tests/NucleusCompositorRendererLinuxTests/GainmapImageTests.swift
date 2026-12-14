@@ -2,7 +2,7 @@ import Glibc
 import NucleusEncodedImageTestSupport
 import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-import NucleusTypes
+import NucleusGraphics
 import Testing
 
 @testable import NucleusRenderer

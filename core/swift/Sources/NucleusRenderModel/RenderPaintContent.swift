@@ -7,7 +7,7 @@
 // — it works in a headless bring-up where no Graphite recorder exists.
 // Refcounted: registered at 1, evicted at 0.
 
-package import NucleusTypes
+package import NucleusGraphics
 internal import NucleusSynchronization
 
 // MARK: - Store

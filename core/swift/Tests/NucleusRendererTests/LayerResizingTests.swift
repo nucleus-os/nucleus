@@ -1,5 +1,7 @@
 import NucleusRenderModel
-import NucleusTypes
+import NucleusComposition
+import NucleusPresentation
+import NucleusWindowing
 import Testing
 
 @testable import NucleusRenderer

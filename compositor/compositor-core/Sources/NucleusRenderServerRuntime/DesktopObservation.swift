@@ -3,7 +3,7 @@ package import NucleusCompositorServer
 internal import NucleusCompositorWaylandRuntime
 internal import NucleusCompositorWindowScene
 package import NucleusControlProtocol
-import NucleusFoundation
+import NucleusPresentation
 
 /// What the control socket's `windows`, `frames`, and `watch` read: the
 /// desktop's windows, each output's presentation record, and the events that

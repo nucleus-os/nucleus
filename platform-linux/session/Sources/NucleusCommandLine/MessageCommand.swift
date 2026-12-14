@@ -4,7 +4,7 @@ import Glibc
 import NucleusConfig
 import NucleusControlClient
 import NucleusControlProtocol
-import NucleusFoundation
+import NucleusPresentation
 
 // The `nucleus` command runs a session and controls the running one. `msg` is a
 // thin client over the session's control socket. Native package managers own

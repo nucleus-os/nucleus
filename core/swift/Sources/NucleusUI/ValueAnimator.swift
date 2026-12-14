@@ -1,5 +1,5 @@
 internal import NucleusTime
-package import NucleusTypes
+package import NucleusAnimation
 
 #if canImport(Glibc)
 import Glibc

@@ -1,5 +1,5 @@
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusGraphics
 /// Line layout policy for a multiline editor.
 public enum TextViewLineLayout: Sendable, Equatable {
     case wrap

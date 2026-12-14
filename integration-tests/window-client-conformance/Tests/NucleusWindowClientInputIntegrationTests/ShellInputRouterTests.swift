@@ -1,5 +1,7 @@
 import NucleusLayers
-import NucleusTypes
+import NucleusApplicationEvents
+import NucleusGraphics
+import NucleusWindowing
 import NucleusUI
 import NucleusUIEmbedder
 import NucleusUITestSupport

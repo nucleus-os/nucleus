@@ -1,7 +1,6 @@
 import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusLayers
-import NucleusTypes
 import Testing
 
 @testable import NucleusCompositorWindowManager

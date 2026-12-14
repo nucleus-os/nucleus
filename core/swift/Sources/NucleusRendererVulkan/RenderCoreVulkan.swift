@@ -4,7 +4,7 @@
 // `VulkanRenderGPU`.
 
 #if os(Linux) || os(Android)
-package import NucleusAppHostProtocols
+package import NucleusRendering
 import NucleusDiagnostics
 package import NucleusRenderModel
 package import NucleusRenderer

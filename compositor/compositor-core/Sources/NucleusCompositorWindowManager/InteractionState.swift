@@ -1,6 +1,5 @@
 package import NucleusCompositorServer
 package import NucleusCompositorServerTypes
-internal import NucleusTypes
 
 package enum WindowInteraction {
     case idle

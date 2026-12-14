@@ -10,7 +10,7 @@
 
 internal import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
-internal import NucleusTypes
+internal import NucleusGraphics
 
 /// Per-frame counters of producer GPU work (a representative subset of the
 /// counting fields).

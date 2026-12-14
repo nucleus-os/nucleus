@@ -8,8 +8,9 @@ passed on Linux and macOS.
 Input, geometry, time arithmetic, paint payloads, synchronization,
 diagnostics and resource disposal passed
 [standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
-Next, move the mixed values and host protocols to their domain owners
-and remove their Foundation re-exports.
+The mixed values and host protocols have moved to domain owners. The
+headless client runs on both native roles and standalone Wasm. Compare
+build costs and complete downstream qualification before Phase 4.
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -222,16 +223,16 @@ handle conversions in system adapters. Give each native resource one
 closing owner and explicit borrowing rules. Test acquisition failure and
 teardown after a borrow without requiring a window or graphics device.
 
-Dismantle the mixed `NucleusAppHostProtocols` umbrella. Move each
-definition with its consumers and remove the Foundation re-export.
+The mixed `NucleusAppHostProtocols` umbrella and `NucleusTypes` are gone.
+Foundation exports only geometry and diagnostics.
 Keep the [desktop consumer](../../integration-tests/public-source-contracts/Sources/DesktopClient/DesktopClient.swift)
 able to supply a render wake sink through its supported product.
 
 Input uses [NucleusInput.PhysicalKey](../../foundation/Sources/NucleusInput/PhysicalKey.swift)
 from host values through [UI events](../../core/swift/Sources/NucleusUI/Event.swift).
 The [native adapters](nucleus-runtime-architecture.md#package-graph)
-own translation. Preserve this boundary when moving the remaining input
-vocabulary out of the mixed types module.
+own translation. [Application events](../../frameworks/input/Sources/NucleusApplicationEvents/ApplicationInputEvent.swift)
+combine a physical key and optional composed text with their target.
 
 Gate on a headless Foundation consumer on both roles, deterministic clock
 and resource disposal tests, and a closure free of app hosts, UI, graphics
@@ -241,11 +242,9 @@ on native and standalone Wasm targets.
 
 ### Foundation ownership
 
-At `ee793eb9` [NucleusTypes](../../foundation/Sources/NucleusTypes)
-contains 46 public structs, 31 enums and two constants. Use these
-owners for the moves. Helpers and extensions follow the values they
-implement. A row assigns responsibility without requiring a module.
-Check external use before moving or removing any public declaration.
+The [framework declarations](../../collider/internal/modules/frameworks.go)
+assign the former shared types and protocols to the owners below.
+Helpers and extensions follow the values they implement.
 
 | Owner | Current values and responsibilities |
 | --- | --- |
@@ -258,11 +257,10 @@ Check external use before moving or removing any public declaration.
 | Presentation | Output identity, transform, scale, refresh rate, descriptor, output pixel geometry, global-to-output conversion and output damage. |
 | Rendering | Upload kinds and records, synchronization tokens and the obligations to signal work and release uploaded data. |
 
-Split [host protocols](../../foundation/Sources/NucleusAppHostProtocols)
-with the same owners. Graphics takes pixel format, image, paint,
+Host operations follow the same owners. Graphics takes pixel format, image, paint,
 effect, snapshot and client surface registration and lifetimes.
 Composition takes context allocation and implicit action registration.
-Move each error with the operation that reports it. Presentation owns
+Errors live with the operation that reports them. Presentation owns
 frame targets, presentation clocks, topology and input latency records.
 Application and windowing own their respective event sinks. Transfer
 owns pasteboard access. Rendering defines upload and wake requirements.

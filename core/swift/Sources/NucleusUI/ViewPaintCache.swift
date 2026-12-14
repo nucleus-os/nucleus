@@ -1,11 +1,11 @@
 internal import NucleusLayers
 
-internal import struct NucleusTypes.Color
-internal import enum NucleusTypes.PaintBlendMode
-internal import struct NucleusTypes.PaintCommand
-internal import struct NucleusTypes.PaintCommandFlags
-internal import enum NucleusTypes.PaintCommandKind
-internal import enum NucleusTypes.PaintShading
+internal import struct NucleusGraphics.Color
+internal import enum NucleusGraphics.PaintBlendMode
+internal import struct NucleusGraphics.PaintCommand
+internal import struct NucleusGraphics.PaintCommandFlags
+internal import enum NucleusGraphics.PaintCommandKind
+internal import enum NucleusGraphics.PaintShading
 
 extension ViewLayerPublisher {
     struct PaintCacheKey: Hashable {

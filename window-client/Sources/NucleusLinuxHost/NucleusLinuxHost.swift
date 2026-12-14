@@ -20,7 +20,6 @@
 import Foundation
 import Glibc
 package import NucleusApp
-import NucleusAppHostProtocols
 import NucleusDiagnostics
 package import NucleusLayers
 import NucleusLinuxReactor

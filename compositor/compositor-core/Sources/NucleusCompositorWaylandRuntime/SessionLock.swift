@@ -8,7 +8,6 @@
 // only once the gate reports every output has presented a locked frame.
 
 import NucleusRenderModel
-import NucleusTypes
 import WaylandProtocolTypes
 import WaylandServer
 import WaylandServerDispatch

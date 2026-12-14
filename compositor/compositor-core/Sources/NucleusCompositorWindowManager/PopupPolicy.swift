@@ -1,6 +1,5 @@
 internal import NucleusCompositorServer
 package import NucleusCompositorServerTypes
-internal import NucleusTypes
 
 private struct PopupRect: Equatable {
     var x: Int32

@@ -1,4 +1,4 @@
-package import NucleusFoundation
+package import NucleusPresentation
 
 /// A rectangle in the desktop's logical coordinates.
 package struct ControlRect: Codable, Equatable, Sendable {

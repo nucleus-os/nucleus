@@ -1,5 +1,4 @@
 package import NucleusCompositorServerTypes
-import NucleusTypes
 
 /// Shared failure type for NucleusCompositorServer caller-boundary (`*Host`)
 /// requirements that distinguish an invalid request from transient output

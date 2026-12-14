@@ -6,8 +6,9 @@ import Testing
 
 @Test
 func foundationFacadeConstructsCanonicalValues() {
-    let (color, rect) = makeFoundationValues()
-    #expect(color.a == 1)
+    let rect = makeFoundationValues()
+    #expect(makePortableColor().a == 1)
+    #expect(makePortableTiming(curve: .linear).curve == .linear)
     #expect(rect.size.width == 40)
     let (frame, transform) = portableGeometry(origin: rect.origin, size: rect.size, angle: 0)
     #expect(frame == rect)
@@ -19,6 +20,10 @@ func foundationFacadeConstructsCanonicalValues() {
 @MainActor
 func deploymentProductsExposeTheirSupportedContracts() {
     #expect(makeSessionMilestone() == .compositorReady)
+    let input = makeDesktopInput(surface: .init(rawValue: 7))
+    #expect(input.surfaceID?.rawValue == 7)
+    #expect(input.text == "é")
+    _ = makeDesktopHost
     _ = makeDesktopConfiguration()
     _ = makePortableViewHierarchy
 }

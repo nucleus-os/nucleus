@@ -1,7 +1,7 @@
 public import NucleusGeometry
-public import NucleusTypes
+public import NucleusGraphics
 
-public typealias ImageHandle = NucleusTypes.ImageHandle
+public typealias ImageHandle = NucleusGraphics.ImageHandle
 
 extension ImageRequestSource {
     fileprivate var isIcon: Bool {

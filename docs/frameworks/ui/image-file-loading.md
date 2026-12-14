@@ -188,9 +188,8 @@ each other. Dedupe keys off content: a path directly, and an FNV-1a hash otherwi
 raw pixels have no name and a notification re-sending an unchanged icon on every update
 would otherwise register a fresh decode each time.
 
-`PixelChannelOrder` lives in `NucleusAppHostProtocols`, not the render tier: both sides of
-the seam speak it, and putting it in the renderer would force every producer to depend on
-the renderer merely to name a byte order.
+`NucleusGraphics` owns `PixelChannelOrder`. Producers describe their
+source layout without depending on a renderer.
 
 Two details in `RawPixelBuffer` are worth stating because getting either wrong fails
 quietly rather than loudly. **Stride is separate from width** — senders pad rows, and

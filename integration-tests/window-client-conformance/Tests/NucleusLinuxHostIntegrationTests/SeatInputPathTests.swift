@@ -5,7 +5,6 @@ import NucleusCompositorServer
 import NucleusCompositorServerTypes
 import NucleusCompositorWaylandRuntime
 import NucleusRenderServerTestSupport
-import NucleusTypes
 import NucleusUI
 import NucleusUITestSupport
 import NucleusWindowClientInput

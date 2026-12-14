@@ -1,6 +1,6 @@
 internal import NucleusLayers
 
-internal import enum NucleusTypes.LayerKind
+internal import enum NucleusComposition.LayerKind
 internal import struct NucleusGeometry.Point
 internal import struct NucleusGeometry.Rect
 internal import struct NucleusGeometry.Size

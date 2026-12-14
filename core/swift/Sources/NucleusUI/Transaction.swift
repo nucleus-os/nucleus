@@ -1,5 +1,5 @@
 package import NucleusLayers
-public import NucleusTypes
+public import NucleusComposition
 
 /// Immutable mutation policy for one scoped semantic transaction.
 public struct TransactionConfiguration: Sendable, Equatable {

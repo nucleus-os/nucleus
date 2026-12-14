@@ -1,3 +1,3 @@
-public import NucleusTypes
+public import NucleusComposition
 
-public typealias LayerRole = NucleusTypes.LayerRole
+public typealias LayerRole = NucleusComposition.LayerRole

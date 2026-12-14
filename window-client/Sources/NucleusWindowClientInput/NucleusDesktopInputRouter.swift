@@ -1,5 +1,4 @@
-internal import NucleusAppHostProtocols
-import NucleusTypes
+import NucleusApplicationEvents
 package import NucleusUI
 package import NucleusWindowClientWayland
 

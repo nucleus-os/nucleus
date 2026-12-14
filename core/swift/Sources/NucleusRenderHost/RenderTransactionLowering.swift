@@ -14,7 +14,8 @@
 
 package import NucleusLayers
 package import NucleusRenderModel
-import NucleusTypes
+import NucleusComposition
+import NucleusGraphics
 
 package enum RenderTransactionLowering {
     /// Lower one committed layers transaction into a render-model transaction
@@ -184,7 +185,7 @@ package enum RenderTransactionLowering {
     }
 
     private static func lowerAnimationKeyPath(
-        _ keyPath: NucleusTypes.LayerAnimationKeyPath
+        _ keyPath: NucleusComposition.LayerAnimationKeyPath
     ) -> NucleusRenderModel.RenderAnimationKeyPath? {
         switch keyPath {
         case .none: nil
@@ -475,7 +476,7 @@ package enum RenderTransactionLowering {
                 blurRadius: renderFloat(shadow.blurRadius),
                 spreadRadius: 0,
                 cornerRadius: renderFloat(shadow.cornerRadius),
-                color: NucleusTypes.Color(
+                color: NucleusGraphics.Color(
                     r: shadow.color.r,
                     g: shadow.color.g,
                     b: shadow.color.b,
@@ -495,7 +496,7 @@ package enum RenderTransactionLowering {
         let cornerRadii =
             hasShapeRadii ? shapeRadii : uniformRadii(renderFloat(effect.cornerRadius))
         return NucleusRenderModel.VisualStyle(
-            backgroundColor: NucleusTypes.Color(0, 0, 0, renderFloat(effect.opacity)),
+            backgroundColor: NucleusGraphics.Color(0, 0, 0, renderFloat(effect.opacity)),
             cornerRadii: cornerRadii,
             shadow: nil
         )
