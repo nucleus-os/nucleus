@@ -273,6 +273,9 @@ independently of callback pacing. The Apple GPU, host, renderer, planner,
 render model and UI selection passed on the Mac Studio with Xcode 27.3.
 These checks establish offscreen pixels, last-reader release and virtual
 display behavior. They add no physical display or Android device evidence.
+At `3de52d4e` all 13 [hosted jobs](https://github.com/nucleus-os/nucleus/actions/runs/49359702360)
+passed, including the Linux and Mac tests, Android build, all three
+sanitizers and the Wayland benchmark.
 
 #### Frame comparison
 
