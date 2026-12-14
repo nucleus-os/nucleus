@@ -17,6 +17,51 @@ import Testing
     #expect(img.height == 2)
 }
 
+/// Pixels written in place are the image's pixels, and once they are, the
+/// value that lent them for writing lends nothing: an image cannot change.
+@Test func pixelsWrittenInPlaceBecomeTheImage() {
+    let written: [UInt8] = [
+        255, 0, 0, 255, 0, 255, 0, 255,
+        0, 0, 255, 255, 64, 64, 64, 128,
+    ]
+    var pixels = RasterFixturePixels(width: 2, height: 2)
+    #expect(pixels.isValid)
+    let arrivedZeroed = pixels.withBytes { bytes in
+        guard bytes.count == written.count else { return false }
+        var zeroed = true
+        for index in written.indices {
+            zeroed = zeroed && bytes[index] == 0
+            bytes[index] = written[index]
+        }
+        return zeroed
+    }
+    #expect(arrivedZeroed, "sixteen bytes, all zero until written")
+    let image = pixels.finish()
+    #expect(image.isValid)
+    #expect(image.width == 2)
+    #expect(image.height == 2)
+    var read = [UInt8](repeating: 0, count: written.count)
+    #expect(image.readPixelsRGBA(into: &read, rowBytes: 8))
+    #expect(read == written)
+
+    #expect(!pixels.isValid)
+    let remaining = pixels.withBytes { $0.count }
+    #expect(remaining == 0)
+    let second = pixels.finish()
+    #expect(!second.isValid)
+}
+
+@Test func pixelsOfAnInvalidSizeAreRefused() {
+    for (width, height) in [(0, 4), (4, 0), (-1, 4), (32_769, 1), (32_768, 32_768)] {
+        var pixels = RasterFixturePixels(width: Int32(width), height: Int32(height))
+        #expect(!pixels.isValid)
+        let count = pixels.withBytes { $0.count }
+        #expect(count == 0)
+        let image = pixels.finish()
+        #expect(!image.isValid)
+    }
+}
+
 @Test func paintInteropEnumsAcceptEveryDeclaredValueAndRejectUnknownValues() {
     var paint = nucleus.skia.Paint()
 

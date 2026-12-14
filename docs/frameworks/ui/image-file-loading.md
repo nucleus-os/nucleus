@@ -200,10 +200,25 @@ truncating; truncating loses half a level on every channel of every pixel, which
 a uniform darkening of anything semi-transparent. The D-Bus spec sends straight alpha and
 the GPU wants premultiplied, so the conversion is not optional.
 
-Raw pixels go to `makeRasterImageRGBA` rather than `TextureRegistry.uploadShm`. The plan
-named the upload path, but the decode seam wants an image and that façade already
-produces one directly; routing through the registry would allocate a texture handle
-nothing asked for.
+Raw pixels become an image rather than going to `TextureRegistry.uploadShm`. The plan
+named the upload path, but the decode seam wants an image; routing through the registry
+would allocate a texture handle nothing asked for.
+
+**A decoded raw image exists once.** `makeRasterPixelsRGBA` allocates the image's memory
+zeroed, `RawPixelBuffer.writePremultipliedRGBA(into:)` converts the sender's bytes into
+it in one pass, and `finish` makes that memory the image's pixels without copying them.
+The conversion is chosen by the source layout before the first pixel: premultiplied RGBA
+copies each row, the other four-byte layouts reorder and premultiply one word a pixel,
+and the three-byte layouts expand to opaque. It is portable Swift, so the same conversion
+runs on every target, WebAssembly included, and it is the only definition of the rounding
+above.
+
+The `raw-pixel-conversion` workloads of `benchmark.core` measure it. On x86_64 the
+optimizer vectorizes every layout: about 0.4 ns a pixel to premultiply, a 4K image in
+under 4 ms, and about 0.15 ns to copy or reorder, against roughly 3.7 ns for the
+conversion this replaced, which filled an intermediate array one bounds-checked byte at a
+time before the façade copied it. A hand-written SIMD kernel is worth reconsidering only
+if conversion becomes a visible share of decode latency for an image larger than these.
 
 **ICO is *not* hand-rolled, against the plan.** The reference hand-rolls a decoder because
 Skia's BMP codec forces alpha to `0xFF` on 32bpp. A probe against Skia's ICO path here

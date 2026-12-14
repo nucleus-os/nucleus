@@ -1000,6 +1000,51 @@ RasterImage makeRasterImageRGBA(
     });
 }
 
+struct RasterPixels::Impl {
+    SkImageInfo info;
+    sk_sp<SkData> data;
+};
+
+RasterPixels::RasterPixels() noexcept = default;
+RasterPixels::RasterPixels(std::shared_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+bool RasterPixels::isValid() const noexcept { return impl_ && impl_->data != nullptr; }
+
+std::span<uint8_t> RasterPixels::bytes() noexcept {
+    if (!isValid()) return {};
+    return {static_cast<uint8_t *>(impl_->data->writable_data()), impl_->data->size()};
+}
+
+RasterImage RasterPixels::finish() noexcept {
+    return interopOr(RasterImage(nullptr), [&] {
+        if (!isValid()) return RasterImage(nullptr);
+        auto image = std::make_shared<RasterImage::Impl>();
+        image->image = SkImages::RasterFromData(
+            impl_->info, std::exchange(impl_->data, nullptr), impl_->info.minRowBytes());
+        return RasterImage(std::move(image));
+    });
+}
+
+RasterPixels makeRasterPixelsRGBA(int32_t width, int32_t height) noexcept {
+    return interopOr(RasterPixels(), [&] {
+        if (validateRasterDimensions(width, height) != RasterDecodeStatus::success) {
+            return RasterPixels();
+        }
+        auto impl = std::make_shared<RasterPixels::Impl>();
+        impl->info = SkImageInfo::Make(
+            width, height, kRGBA_8888_SkColorType, kPremul_SkAlphaType, workingColorSpace());
+        const size_t size = impl->info.computeMinByteSize();
+        // calloc, not an allocation the façade fills: a large image's zero
+        // pages come from the kernel as its writer first touches them, so
+        // zeroing is not a second pass over the memory.
+        void *memory = std::calloc(size, 1);
+        if (memory == nullptr) return RasterPixels();
+        impl->data = SkData::MakeWithProc(
+            memory, size,
+            [](const void *pixels, void *) { std::free(const_cast<void *>(pixels)); }, nullptr);
+        return RasterPixels(std::move(impl));
+    });
+}
+
 Image Recorder::makeTextureImage(const RasterImage &image) const noexcept {
     return interopOr(Image(nullptr), [&] {
         if (!isValid()) return Image(nullptr);

@@ -49,80 +49,134 @@ package struct RawPixelBuffer: Equatable, Sendable {
             != nil
     }
 
-    /// Convert to tightly-packed premultiplied RGBA8888, which is what the
-    /// texture upload path takes. Returns `nil` if the buffer does not describe
-    /// itself consistently.
-    package func normalizedRGBA() -> [UInt8]? {
-        guard isWellFormed else { return nil }
+    /// Write the image as tightly packed premultiplied RGBA8888, which is what
+    /// the texture upload path takes, into `destination`: exactly
+    /// `width * height * 4` bytes. Returns `false`, having written nothing, if
+    /// the buffer does not describe itself consistently or `destination` is
+    /// another size.
+    ///
+    /// The caller supplies the destination so a decoder can pass the memory its
+    /// image will own: the conversion is then the only pass over the pixels,
+    /// and no second copy of them exists.
+    ///
+    /// A straight colour channel becomes `(channel * alpha + 127) / 255`.
+    /// Rounding rather than truncating: truncating loses roughly half a level
+    /// on every channel of every pixel, which reads as a uniform darkening
+    /// across any semi-transparent image.
+    package func writePremultipliedRGBA(into destination: inout MutableSpan<UInt8>) -> Bool {
+        guard isWellFormed else { return false }
+        let (rowBytes, rowOverflow) = width.multipliedReportingOverflow(by: 4)
+        guard !rowOverflow else { return false }
+        let (byteCount, countOverflow) = rowBytes.multipliedReportingOverflow(by: height)
+        guard !countOverflow, destination.count == byteCount else { return false }
 
-        let pixelCount = width.multipliedReportingOverflow(by: height)
-        guard !pixelCount.overflow else { return nil }
-        let outputCount = pixelCount.partialValue.multipliedReportingOverflow(
-            by: 4)
-        guard !outputCount.overflow else { return nil }
-
-        let sourceBytesPerPixel = order.sourceBytesPerPixel
-        var out = [UInt8](repeating: 0, count: outputCount.partialValue)
-
-        for y in 0..<height {
-            let rowStart = y * rowStride
-            for x in 0..<width {
-                let i = rowStart + x * sourceBytesPerPixel
-                let r: UInt8
-                let g: UInt8
-                let b: UInt8
-                let a: UInt8
-                switch order {
-                case .rgba:
-                    r = pixels[i]
-                    g = pixels[i + 1]
-                    b = pixels[i + 2]
-                    a = pixels[i + 3]
-                case .bgra:
-                    b = pixels[i]
-                    g = pixels[i + 1]
-                    r = pixels[i + 2]
-                    a = pixels[i + 3]
-                case .argb:
-                    a = pixels[i]
-                    r = pixels[i + 1]
-                    g = pixels[i + 2]
-                    b = pixels[i + 3]
-                case .rgb:
-                    r = pixels[i]
-                    g = pixels[i + 1]
-                    b = pixels[i + 2]
-                    a = 255
-                case .bgr:
-                    b = pixels[i]
-                    g = pixels[i + 1]
-                    r = pixels[i + 2]
-                    a = 255
+        // Unchecked from here. `isWellFormed` proved that row `y` holds
+        // `width` source pixels at `y * rowStride`, and the count above that
+        // it holds `width` destination pixels at `y * rowBytes`; every access
+        // below stays inside one such row.
+        pixels.withUnsafeBytes { source in
+            destination.withUnsafeMutableBytes { output in
+                guard let from = source.baseAddress, let to = output.baseAddress else { return }
+                for y in 0..<height {
+                    let sourceRow = unsafe from + y * rowStride
+                    let outputRow = unsafe to + y * rowBytes
+                    switch (order, isPremultiplied) {
+                    case (.rgba, true):
+                        unsafe outputRow.copyMemory(from: sourceRow, byteCount: rowBytes)
+                    case (.rgba, false):
+                        unsafe Self.convertWords(sourceRow, outputRow, width) {
+                            Self.premultiplied($0)
+                        }
+                    case (.bgra, true):
+                        unsafe Self.convertWords(sourceRow, outputRow, width) {
+                            Self.exchangingRedAndBlue($0)
+                        }
+                    case (.bgra, false):
+                        unsafe Self.convertWords(sourceRow, outputRow, width) {
+                            Self.premultiplied(Self.exchangingRedAndBlue($0))
+                        }
+                    case (.argb, true):
+                        unsafe Self.convertWords(sourceRow, outputRow, width) {
+                            Self.movingAlphaLast($0)
+                        }
+                    case (.argb, false):
+                        unsafe Self.convertWords(sourceRow, outputRow, width) {
+                            Self.premultiplied(Self.movingAlphaLast($0))
+                        }
+                    case (.rgb, _):
+                        unsafe Self.expandOpaque(sourceRow, outputRow, width, red: 0, blue: 2)
+                    case (.bgr, _):
+                        unsafe Self.expandOpaque(sourceRow, outputRow, width, red: 2, blue: 0)
+                    }
                 }
-
-                let o = (y * width + x) * 4
-                if isPremultiplied || a == 255 {
-                    out[o] = r
-                    out[o + 1] = g
-                    out[o + 2] = b
-                } else {
-                    out[o] = RawPixelBuffer.premultiply(r, a)
-                    out[o + 1] = RawPixelBuffer.premultiply(g, a)
-                    out[o + 2] = RawPixelBuffer.premultiply(b, a)
-                }
-                out[o + 3] = a
             }
         }
-        return out
+        return true
     }
 
-    /// Multiply a channel by alpha with rounding.
+    // The conversions below treat a four-byte pixel as one little-endian word:
+    // its first byte is the word's low eight bits. An RGBA pixel is therefore
+    // red in bits 0-7, green in 8-15, blue in 16-23 and alpha in 24-31. One
+    // word a pixel, with no branch on its value, is the form the optimizer
+    // turns into vector code on every target.
+
+    /// Convert `count` four-byte pixels from `source` into `output`.
+    @inline(__always)
+    private static func convertWords(
+        _ source: UnsafeRawPointer, _ output: UnsafeMutableRawPointer, _ count: Int,
+        _ convert: (UInt32) -> UInt32
+    ) {
+        for x in 0..<count {
+            let pixel = UInt32(
+                littleEndian: unsafe source.loadUnaligned(fromByteOffset: x &* 4, as: UInt32.self))
+            unsafe output.storeBytes(
+                of: convert(pixel).littleEndian, toByteOffset: x &* 4, as: UInt32.self)
+        }
+    }
+
+    /// Convert `count` three-byte pixels, whose red and blue channels are the
+    /// bytes at those offsets, into opaque RGBA.
+    @inline(__always)
+    private static func expandOpaque(
+        _ source: UnsafeRawPointer, _ output: UnsafeMutableRawPointer, _ count: Int,
+        red: Int, blue: Int
+    ) {
+        for x in 0..<count {
+            let r = UInt32(unsafe source.load(fromByteOffset: x &* 3 &+ red, as: UInt8.self))
+            let g = UInt32(unsafe source.load(fromByteOffset: x &* 3 &+ 1, as: UInt8.self))
+            let b = UInt32(unsafe source.load(fromByteOffset: x &* 3 &+ blue, as: UInt8.self))
+            let pixel = r | (g << 8) | (b << 16) | 0xFF00_0000
+            unsafe output.storeBytes(
+                of: pixel.littleEndian, toByteOffset: x &* 4, as: UInt32.self)
+        }
+    }
+
+    /// BGRA as RGBA, or the reverse.
+    @inline(__always)
+    private static func exchangingRedAndBlue(_ pixel: UInt32) -> UInt32 {
+        (pixel & 0xFF00_FF00) | ((pixel & 0x00FF_0000) >> 16) | ((pixel & 0x0000_00FF) << 16)
+    }
+
+    /// ARGB as RGBA.
+    @inline(__always)
+    private static func movingAlphaLast(_ pixel: UInt32) -> UInt32 {
+        (pixel >> 8) | (pixel << 24)
+    }
+
+    /// A straight RGBA pixel with its colour channels multiplied by its alpha.
     ///
-    /// `+ 127` rather than truncation: truncating loses roughly half a level on
-    /// every channel of every pixel, which reads as a uniform darkening across
-    /// any semi-transparent image.
-    static func premultiply(_ channel: UInt8, _ alpha: UInt8) -> UInt8 {
-        UInt8((Int(channel) * Int(alpha) + 127) / 255)
+    /// With `t = channel * alpha + 128`, `(t + (t >> 8)) >> 8` equals
+    /// `(channel * alpha + 127) / 255` for every pair of bytes, without a
+    /// division. `t` and the sum both fit sixteen bits, so red and blue are
+    /// computed together in the two halves of one word.
+    @inline(__always)
+    private static func premultiplied(_ pixel: UInt32) -> UInt32 {
+        let alpha = pixel >> 24
+        var redBlue = (pixel & 0x00FF_00FF) &* alpha &+ 0x0080_0080
+        redBlue = ((redBlue &+ ((redBlue >> 8) & 0x00FF_00FF)) >> 8) & 0x00FF_00FF
+        var green = ((pixel >> 8) & 0xFF) &* alpha &+ 0x80
+        green = (green &+ (green >> 8)) & 0xFF00
+        return redBlue | green | (alpha << 24)
     }
 
     /// A content hash, for deduplicating registrations of identical pixels.

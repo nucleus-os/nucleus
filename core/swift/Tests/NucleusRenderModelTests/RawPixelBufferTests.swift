@@ -16,17 +16,17 @@ import Testing
 
     @Test func everyOrderNormalizesToRGBA() {
         let expected: [UInt8] = [10, 20, 30, 255]
-        #expect(single(.rgba, [10, 20, 30, 255]).normalizedRGBA() == expected)
-        #expect(single(.bgra, [30, 20, 10, 255]).normalizedRGBA() == expected)
-        #expect(single(.argb, [255, 10, 20, 30]).normalizedRGBA() == expected)
-        #expect(single(.rgb, [10, 20, 30]).normalizedRGBA() == expected)
-        #expect(single(.bgr, [30, 20, 10]).normalizedRGBA() == expected)
+        #expect(single(.rgba, [10, 20, 30, 255]).converted() == expected)
+        #expect(single(.bgra, [30, 20, 10, 255]).converted() == expected)
+        #expect(single(.argb, [255, 10, 20, 30]).converted() == expected)
+        #expect(single(.rgb, [10, 20, 30]).converted() == expected)
+        #expect(single(.bgr, [30, 20, 10]).converted() == expected)
     }
 
     /// A three-channel order has no alpha to carry, so it is opaque.
     @Test func anOrderWithoutAlphaIsOpaque() {
         #expect(!PixelChannelOrder.rgb.hasAlpha)
-        #expect(single(.rgb, [1, 2, 3]).normalizedRGBA()?[3] == 255)
+        #expect(single(.rgb, [1, 2, 3]).converted()?[3] == 255)
     }
 
     @Test func bytesPerPixelFollowsTheOrder() {
@@ -46,7 +46,7 @@ import Testing
         ]
         let buffer = RawPixelBuffer(
             width: 2, height: 2, rowStride: 8, order: .rgb, pixels: pixels)
-        let out = buffer.normalizedRGBA()
+        let out = buffer.converted()
         #expect(out?.count == 16)
         #expect(out?[0] == 1)
         #expect(out?[4] == 2)
@@ -61,7 +61,7 @@ import Testing
             width: 2, height: 2, rowStride: 8, order: .rgb,
             pixels: [UInt8](repeating: 7, count: 8 + 6))
         #expect(buffer.isWellFormed)
-        #expect(buffer.normalizedRGBA() != nil)
+        #expect(buffer.converted() != nil)
     }
 
     // MARK: - Premultiplication
@@ -69,7 +69,7 @@ import Testing
     /// The notification spec sends straight alpha; the GPU wants premultiplied.
     @Test func straightAlphaIsPremultiplied() {
         let buffer = single(.rgba, [255, 255, 255, 128])
-        let out = buffer.normalizedRGBA()
+        let out = buffer.converted()
         #expect(out?[0] == 128, "white at half alpha premultiplies to half")
         #expect(out?[3] == 128, "alpha itself is unchanged")
     }
@@ -78,19 +78,53 @@ import Testing
         let buffer = RawPixelBuffer(
             width: 1, height: 1, order: .rgba, isPremultiplied: true,
             pixels: [64, 64, 64, 128])
-        #expect(buffer.normalizedRGBA()?[0] == 64)
+        #expect(buffer.converted()?[0] == 64)
     }
 
     /// Truncating instead of rounding loses half a level on every channel of
     /// every pixel, which reads as a uniform darkening.
     @Test func premultiplicationRounds() {
-        #expect(RawPixelBuffer.premultiply(255, 255) == 255)
-        #expect(RawPixelBuffer.premultiply(255, 0) == 0)
-        #expect(RawPixelBuffer.premultiply(128, 128) == 64, "truncation would give 63")
+        #expect(single(.rgba, [255, 255, 255, 255]).converted() == [255, 255, 255, 255])
+        #expect(
+            single(.rgba, [128, 128, 128, 128]).converted() == [64, 64, 64, 128],
+            "truncation would give 63")
+    }
+
+    /// Every channel value at every alpha, in each layout that carries one:
+    /// the result is `(channel * alpha + 127) / 255` exactly, in each of the
+    /// three colour channels.
+    @Test func premultiplicationIsExactForEveryChannelAndAlpha() {
+        for order in [PixelChannelOrder.rgba, .bgra, .argb] {
+            var pixels: [UInt8] = []
+            pixels.reserveCapacity(256 * 256 * 4)
+            for alpha in 0...255 {
+                for channel in 0...255 {
+                    let (r, g, b) = (UInt8(channel), UInt8(255 - channel), UInt8(channel ^ 0x55))
+                    switch order {
+                    case .rgba: pixels += [r, g, b, UInt8(alpha)]
+                    case .bgra: pixels += [b, g, r, UInt8(alpha)]
+                    default: pixels += [UInt8(alpha), r, g, b]
+                    }
+                }
+            }
+            let out = RawPixelBuffer(width: 256, height: 256, order: order, pixels: pixels)
+                .converted()
+            var expected: [UInt8] = []
+            expected.reserveCapacity(256 * 256 * 4)
+            for alpha in 0...255 {
+                for channel in 0...255 {
+                    for value in [channel, 255 - channel, channel ^ 0x55] {
+                        expected.append(UInt8((value * alpha + 127) / 255))
+                    }
+                    expected.append(UInt8(alpha))
+                }
+            }
+            #expect(out == expected, "\(order)")
+        }
     }
 
     @Test func fullyTransparentPixelsPremultiplyToNothing() {
-        #expect(single(.rgba, [200, 100, 50, 0]).normalizedRGBA() == [0, 0, 0, 0])
+        #expect(single(.rgba, [200, 100, 50, 0]).converted() == [0, 0, 0, 0])
     }
 
     // MARK: - Validation
@@ -98,7 +132,7 @@ import Testing
     @Test func aBufferShorterThanItsGeometryIsRejected() {
         let buffer = RawPixelBuffer(width: 4, height: 4, order: .rgba, pixels: [1, 2, 3, 4])
         #expect(!buffer.isWellFormed)
-        #expect(buffer.normalizedRGBA() == nil)
+        #expect(buffer.converted() == nil)
     }
 
     @Test func aStrideNarrowerThanTheRowIsRejected() {
@@ -126,17 +160,34 @@ import Testing
         ]
         for buffer in cases {
             #expect(!buffer.isWellFormed)
-            #expect(buffer.normalizedRGBA() == nil)
+            #expect(buffer.converted() == nil)
             _ = buffer.contentHash()
         }
     }
 
+    /// The destination is the caller's, so its size is the caller's claim: one
+    /// that is not the image's exact size is refused before anything is written.
+    @Test func aDestinationOfAnotherSizeIsRefusedUntouched() {
+        let buffer = RawPixelBuffer(
+            width: 2, height: 1, order: .rgba, isPremultiplied: true,
+            pixels: [1, 2, 3, 4, 5, 6, 7, 8])
+        for count in [0, 4, 7, 9, 16] {
+            var out = [UInt8](repeating: 0xAA, count: count)
+            var span = out.mutableSpan
+            let written = buffer.writePremultipliedRGBA(into: &span)
+            #expect(!written)
+            #expect(out == [UInt8](repeating: 0xAA, count: count))
+        }
+    }
+
+    /// Rows wide enough to reach a vectorized body and its remainder, in every
+    /// layout, against the conversion written out one channel at a time.
     @Test func boundedRandomLayoutsNormalizeExactlyWhenWellFormed() {
         var random = RawPixelRandom(seed: propertySeed())
         let orders: [PixelChannelOrder] = [.rgba, .bgra, .argb, .rgb, .bgr]
         for _ in 0..<1_024 {
-            let width = 1 + random.index(32)
-            let height = 1 + random.index(32)
+            let width = 1 + random.index(96)
+            let height = 1 + random.index(8)
             let order = orders[random.index(orders.count)]
             let minimumStride = width * order.sourceBytesPerPixel
             let rowStride = minimumStride + random.index(17)
@@ -155,12 +206,38 @@ import Testing
                 isPremultiplied: random.index(2) == 0,
                 pixels: pixels)
             #expect(buffer.isWellFormed == !truncate)
-            let normalized = buffer.normalizedRGBA()
+            let normalized = buffer.converted()
             #expect((normalized != nil) == !truncate)
             if let normalized {
-                #expect(normalized.count == width * height * 4)
+                #expect(normalized == reference(buffer))
             }
         }
+    }
+
+    /// The conversion's definition, one channel at a time.
+    private func reference(_ buffer: RawPixelBuffer) -> [UInt8] {
+        var out: [UInt8] = []
+        for y in 0..<buffer.height {
+            for x in 0..<buffer.width {
+                let i = y * buffer.rowStride + x * buffer.order.sourceBytesPerPixel
+                let p = buffer.pixels
+                let (r, g, b, a): (UInt8, UInt8, UInt8, UInt8) =
+                    switch buffer.order {
+                    case .rgba: (p[i], p[i + 1], p[i + 2], p[i + 3])
+                    case .bgra: (p[i + 2], p[i + 1], p[i], p[i + 3])
+                    case .argb: (p[i + 1], p[i + 2], p[i + 3], p[i])
+                    case .rgb: (p[i], p[i + 1], p[i + 2], 255)
+                    case .bgr: (p[i + 2], p[i + 1], p[i], 255)
+                    }
+                for channel in [r, g, b] {
+                    out.append(
+                        buffer.isPremultiplied
+                            ? channel : UInt8((Int(channel) * Int(a) + 127) / 255))
+                }
+                out.append(a)
+            }
+        }
+        return out
     }
 
     // MARK: - Identity
@@ -184,6 +261,37 @@ import Testing
         #expect(
             single(.rgba, [1, 2, 3, 4]).contentHash()
                 != single(.bgra, [1, 2, 3, 4]).contentHash())
+    }
+
+    /// The same bytes are two images, `[50, 25, 10, 128]` and
+    /// `[100, 50, 20, 128]`, according to whether their alpha is straight. One
+    /// key for both would hand a registration the other's decoded image.
+    @Test func premultiplicationIsPartOfTheIdentity() {
+        let bytes: [UInt8] = [100, 50, 20, 128]
+        let straight = RawPixelBuffer(width: 1, height: 1, order: .rgba, pixels: bytes)
+        let premultiplied = RawPixelBuffer(
+            width: 1, height: 1, order: .rgba, isPremultiplied: true, pixels: bytes)
+        #expect(straight.converted() == [50, 25, 10, 128])
+        #expect(premultiplied.converted() == bytes)
+        #expect(straight.contentHash() != premultiplied.contentHash())
+        #expect(
+            ImageSource(content: .raw(straight)).dedupeKey
+                != ImageSource(content: .raw(premultiplied)).dedupeKey)
+    }
+}
+
+extension RawPixelBuffer {
+    /// What the conversion writes, or `nil` when it refuses the buffer. The
+    /// destination has the size the geometry claims wherever a test could
+    /// allocate that, so a refusal is the conversion's own judgement of the
+    /// buffer.
+    fileprivate func converted() -> [UInt8]? {
+        let (pixelCount, overflow) = width.multipliedReportingOverflow(by: height)
+        let representable = !overflow && (0...(1 << 20)).contains(pixelCount)
+        var out = [UInt8](repeating: 0, count: representable ? pixelCount * 4 : 0)
+        var span = out.mutableSpan
+        let written = writePremultipliedRGBA(into: &span)
+        return written ? out : nil
     }
 }
 

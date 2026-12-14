@@ -353,6 +353,42 @@ import Testing
         #expect(reads.withLock { $0 } == [held, held])
     }
 
+    /// Straight BGRA in padded rows, the last without its padding: the upload
+    /// receives each pixel as premultiplied RGBA and none of the padding.
+    @Test func aRawBufferReachesTheUploadAsPremultipliedRGBA() {
+        let uploaded = Lock<[UInt8]>([])
+        let queue = ImageDecodeQueue(wakeSink: TestWakeSink(), workerCount: 1)
+        let manager = unsafe ImageResourceManager(
+            decodeQueue: queue,
+            uploadOperation: { raster in
+                var pixels = [UInt8](repeating: 0xAA, count: 24)
+                var span = pixels.mutableSpan
+                let read =
+                    raster.width() == 2 && raster.height() == 3
+                    && raster.readPixelsRGBA(&span, 8)
+                uploaded.withLock { $0 = read ? pixels : [] }
+                return unsafe nucleus.skia.makeRasterSurface(2, 3).snapshotImage()
+            })
+        defer { manager.shutdown() }
+        let source = ImageSource(
+            content: .raw(
+                RawPixelBuffer(
+                    width: 2, height: 3, rowStride: 12, order: .bgra,
+                    pixels: [
+                        30, 20, 10, 255, 200, 100, 50, 128, 9, 9, 9, 9,
+                        0, 0, 255, 255, 255, 255, 255, 0, 9, 9, 9, 9,
+                        128, 128, 128, 128, 1, 2, 3, 255,
+                    ])))
+        _ = unsafe manager.image(handle: 9, source: source, outputID: 1)
+        #expect(wait(for: .ready(generation: 1), handle: 9, manager: manager))
+        #expect(
+            uploaded.withLock { $0 } == [
+                10, 20, 30, 255, 25, 50, 100, 128,
+                255, 0, 0, 255, 0, 0, 0, 0,
+                64, 64, 64, 128, 3, 2, 1, 255,
+            ])
+    }
+
     @Test func uploadWorkIsBoundedAndReadyDrawDoesNotDecode() {
         let decodeCount = Lock(0)
         let uploadCount = Lock(0)

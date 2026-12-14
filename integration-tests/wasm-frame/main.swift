@@ -44,7 +44,10 @@ func checkStorage() {
     let pixels = RawPixelBuffer(
         width: 1, height: 2, rowStride: 8, order: .bgra,
         pixels: [50, 100, 200, 255, 0, 0, 0, 0, 20, 40, 60, 0])
-    precondition(pixels.normalizedRGBA() == [200, 100, 50, 255, 0, 0, 0, 0])
+    var converted = [UInt8](repeating: 0xAA, count: 8)
+    var destination = converted.mutableSpan
+    let written = pixels.writePremultipliedRGBA(into: &destination)
+    precondition(written && converted == [200, 100, 50, 255, 0, 0, 0, 0])
     let layout = PixelStorageLayout(
         width: 1, height: 2, stride: 8, order: .bgra, offset: 4, alignment: 4, capacity: 16)
     precondition(layout?.bytes == 4..<16)

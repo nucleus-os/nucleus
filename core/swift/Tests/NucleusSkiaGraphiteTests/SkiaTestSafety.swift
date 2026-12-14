@@ -1,5 +1,29 @@
 import NucleusSkiaGraphiteBridge
 
+/// Test-only safe view over pixels a caller writes in place. The bytes are
+/// lent only inside `withBytes`, while the wrapper keeps the pixels unfinished.
+@safe struct RasterFixturePixels {
+    private var pixels: nucleus.skia.RasterPixels
+
+    init(width: Int32, height: Int32) {
+        pixels = nucleus.skia.makeRasterPixelsRGBA(width, height)
+    }
+
+    var isValid: Bool { pixels.isValid() }
+
+    mutating func withBytes<Result>(_ body: (inout MutableSpan<UInt8>) -> Result) -> Result {
+        let memory = unsafe pixels.bytes()
+        let bytes = unsafe UnsafeMutableBufferPointer(
+            start: memory.__dataUnsafe(), count: Int(memory.size()))
+        var span = unsafe bytes.mutableSpan
+        return body(&span)
+    }
+
+    mutating func finish() -> RasterFixtureImage {
+        RasterFixtureImage(pixels.finish())
+    }
+}
+
 /// Test-only safe view over an immutable C++ raster image. The wrapper never
 /// exposes the RAII value, and readback validates the live byte span it lends.
 @safe struct RasterFixtureImage {

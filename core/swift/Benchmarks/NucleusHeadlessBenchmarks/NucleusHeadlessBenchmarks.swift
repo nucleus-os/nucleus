@@ -11,6 +11,7 @@ struct NucleusHeadlessBenchmarks {
                 + textAndCollectionBenchmarks()
                 + resourceBenchmarks()
                 + renderModelBenchmarks()
+                + pixelConversionBenchmarks()
             try await BenchmarkProgram.run(
                 workloads: workloads,
                 arguments: Array(CommandLine.arguments.dropFirst()),

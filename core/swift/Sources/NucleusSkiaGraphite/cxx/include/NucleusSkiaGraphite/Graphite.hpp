@@ -610,6 +610,31 @@ RasterImage makeRasterImageRGBA(
     int32_t width, int32_t height,
     std::span<const uint8_t> pixels [[clang::noescape]]) noexcept;
 
+/// The memory of one RGBA8888 image, tightly packed and premultiplied, for a
+/// caller that produces the pixels itself. It is zeroed when allocated and
+/// written in place, and `finish` makes it an image's pixels without copying
+/// them.
+class SWIFT_ESCAPABLE SWIFT_SELF_CONTAINED RasterPixels {
+public:
+    struct Impl;
+    RasterPixels() noexcept;
+    explicit RasterPixels(std::shared_ptr<Impl> impl) noexcept;
+    bool isValid() const noexcept;
+    /// The pixels: `width * height * 4` bytes, or none once finished or when
+    /// invalid.
+    std::span<uint8_t> bytes() noexcept [[clang::lifetimebound]];
+    /// Move the pixels into an immutable image. Every copy of this value is
+    /// invalid afterwards, so nothing can write to the image.
+    RasterImage finish() noexcept;
+
+private:
+    std::shared_ptr<Impl> impl_;
+};
+
+/// Allocate the pixels of a `width` by `height` image. Returned invalid on a
+/// size error or when the memory is unavailable.
+RasterPixels makeRasterPixelsRGBA(int32_t width, int32_t height) noexcept;
+
 /// Make a raster half-float RGBA image from CPU pixels: tightly packed IEEE
 /// binary16 bits, opaque, in the working space. Lookup tables and threshold
 /// maps take this form. Returned invalid on a size/argument error.

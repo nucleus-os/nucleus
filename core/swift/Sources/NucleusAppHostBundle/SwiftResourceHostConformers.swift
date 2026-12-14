@@ -35,11 +35,11 @@ final class SwiftImageRegistrar: ImageRegistrar {
     ) throws(ImageRegistrationError) -> UInt64 {
         guard !encoded.isEmpty, maxWidth > 0, maxHeight > 0
         else { throw ImageRegistrationError.invalidArgument }
-        var bytes = [UInt8](repeating: 0, count: encoded.count)
-        for i in 0..<encoded.count { bytes[i] = encoded[i] }
         guard resourceHost.isLive else { throw .invalidHandle }
         return resourceHost.images.register(
-            ImageSource(content: .encoded(bytes: bytes), maxWidth: maxWidth, maxHeight: maxHeight))
+            ImageSource(
+                content: .encoded(bytes: copyContiguousSpan(encoded)),
+                maxWidth: maxWidth, maxHeight: maxHeight))
     }
 
     func register(
@@ -50,11 +50,9 @@ final class SwiftImageRegistrar: ImageRegistrar {
             let order = PixelChannelOrder(rawValue: channelOrder)
         else { throw ImageRegistrationError.invalidArgument }
 
-        var bytes = [UInt8](repeating: 0, count: pixels.count)
-        for i in 0..<pixels.count { bytes[i] = pixels[i] }
         let buffer = RawPixelBuffer(
             width: Int(width), height: Int(height), rowStride: Int(rowStride),
-            order: order, isPremultiplied: isPremultiplied, pixels: bytes)
+            order: order, isPremultiplied: isPremultiplied, pixels: copyContiguousSpan(pixels))
         // Reject a buffer that does not describe itself consistently here, rather
         // than registering a handle that can only ever fail to draw.
         guard buffer.isWellFormed else { throw ImageRegistrationError.invalidArgument }

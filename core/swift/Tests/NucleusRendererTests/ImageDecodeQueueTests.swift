@@ -371,6 +371,14 @@ import Glibc
         #expect(decoded.height == 3)
     }
 
+    @Test func aRawBufferShorterThanItsGeometryFailsToDecode() {
+        let buffer = RawPixelBuffer(
+            width: 4, height: 4, order: .rgba, pixels: [1, 2, 3, 4])
+        #expect(
+            failure(ImageDecodeQueue.decode(ImageSource(content: .raw(buffer))))
+                == .decodeFailure)
+    }
+
     @Test func shutdownRefusesNewWork() {
         let queue = ImageDecodeQueue(wakeSink: TestWakeSink())
         queue.shutdown()
