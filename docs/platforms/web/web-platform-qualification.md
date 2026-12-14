@@ -2,9 +2,9 @@
 
 Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
-observations separate from acceptance. Full Swift controls and portable frame preparation passed in Chromium.
-Browser application hosting, WebGPU drawing and display timing remain
-unqualified.
+observations separate from acceptance. Full Swift controls, portable
+frame preparation and the GPU-disabled recording host passed in Chromium.
+Production services, WebGPU drawing and display timing remain unqualified.
 
 ## Browser runtime
 
@@ -319,23 +319,40 @@ include frame requests, listeners, keyboard and composition events and
 selection. Its [WebGPU bindings](https://github.com/swiftwasm/WebAPIKit/blob/0.2.0/Sources/WebGPU/Generated.swift)
 include adapter requests, async pipeline creation and current textures.
 The WebGPU target also pulls in DOM, WebAudio, WebAnimations and WebGL1.
-This establishes build dependencies. Measure the linked cost after dead
-stripping. The app fixture pins JavaScriptKit for qualification only.
+Run the [comparison](../../../collider/internal/wasm/check/dom_test.go)
+on Linux from `collider/`. Set either variable alone to isolate a trial.
 
-1. Resolve both releases with the pinned Swift compiler. Check the actual
-   dependency graph, SwiftSyntax and macro host build, strict concurrency
-   boundary and runtime bundle under offline replay. Keep the application's
-   Swift language mode unchanged.
-2. Compare JavaScriptKit alone with the typed DOM consumer. Exercise
-   listener removal using the original JS function identity, cancelled
-   frame requests, exception conversion, null results and absent methods.
-   Check availability before generated calls that force unwrap a JS
-   function. Require repeated mount and detach to return retained objects
-   and callbacks to baseline.
-3. Compare incremental compilation, linked bytes and crossings for
-   frame-sized batches. Select the smallest verified binding surface.
-   Retain qualified DOM bindings even if the GPU binding fails its
-   independent trial. Recheck on either dependency or Web IDL changes.
+```sh
+NUCLEUS_DOM_TRIAL=1 NUCLEUS_HISTORY_TRIAL=1 collider --go-tool test -v -timeout 10m -count=1 ./internal/wasm/check
+```
+
+On 2026-12-14 the Swift 6 [probe](../../../platforms/web/qualification/dom/Probe.swift)
+used the application's pinned runtime. Collider acquired verified archives
+before isolated compilation. The typed build added JavaScriptBigIntSupport
+and WebAPIKit's ECMAScript, WebAPIBase and DOM in their declared language
+modes. Neither build needed SwiftSyntax or a macro plugin.
+
+| Binding | Raw linked Wasm bytes | JavaScriptKit calls per warm batch | Clicks delivered across two dispatches |
+| --- | ---: | ---: | ---: |
+| JavaScriptKit 0.64.0 | 8,391,457 | 96 | 1 |
+| With WebAPIKit DOM 0.2.0 | 65,334,447 | 97 | 2 |
+
+Each batch checks a missing method and a thrown selector error through
+JavaScriptKit, a null query, a button listener and frame cancellation.
+The [driver](../../../platforms/web/qualification/dom/probe.js) counts
+calls into the JS import table on the second run. These are probe costs,
+not application frame counts. Both variants reached the next animation
+callback without firing the cancelled callback.
+
+Keep JavaScriptKit and browser-owned listener handles. WebAPIKit wrapped
+the same Swift closure separately for add and remove. Dispatch after
+removal still invoked it. The typed binary also required 17 extra SDK
+descriptor and path imports starting with `fd_fdstat_set_flags`. Only the
+diagnostic driver supplied throwing imports. None ran. A successful
+comparison records this failure of the typed candidate. Reopen on
+binding or generator changes when removal suppresses the second click,
+callback retention returns to baseline, imports fit the audited host
+and the linked cost justifies adoption. Qualify WebGPU separately.
 
 ## Returning application
 
@@ -386,21 +403,41 @@ non-ASCII reply as two characters.
 The [binding task](../../../collider/internal/wasm/bindings/kit.go)
 builds the dynamic API and event loop from JavaScriptKit 0.64.0 with
 their C modules and matching 45,006-byte runtime. The linked Wasm measured
-14,067,759 bytes. It imports 17 SDK functions, 26 JavaScriptKit functions
+14,080,071 bytes. It imports 17 SDK functions, 26 JavaScriptKit functions
 and 35 BridgeJS intrinsics. As in [upstream assembly](https://github.com/swiftwasm/JavaScriptKit/blob/0.64.0/Plugins/PackageToJS/Templates/instantiate.js),
 any use of the latter traps in this configuration. No macro plugin or
 SwiftSyntax build runs. Any blocking poll fails the comparison.
 
-An isolated cache executed all ten comparisons. Removing absolute
-source-info sidecars changed the binding tree from `e79eb59ea0ec`
-to `e3053ede8090`. Only the bindings and application rebuilt.
-NucleusUI retained `cbc7577e0194`, the frame retained `110126b846d8`
-and identical application outputs reused comparison `7b1d243c390a`.
+For the browser-only checks, use the same instance.
 
-The driver injects suspension and provider replies. Real navigation,
-back-forward cache, permissions, multiple roots, timer fairness under
-sustained work and the typed DOM comparison remain open. The recording
-captures publication order and visibility without rendering pixels.
+1. Suspend the primary root. Mount another scene with the same scene
+   number in a same-origin iframe. Exercise persisted hide and restore
+   while frozen. Remeasure focus, scale and border-box width on resume.
+   Remove the element, reuse its slot and send input to both elements.
+   Require only the new listener to run. Navigate the iframe and verify
+   exactly one retirement per mount. The two peer publications supplement
+   the two native comparisons. This target records visibility without pixels.
+2. Cancel before provider registration, reenter Swift synchronously from
+   JS and catch promise rejection. Resume 256 promises in 16 main-actor
+   batches with an explicit timer yield per batch. Require keyboard input
+   from an unrelated timer before completion. This tests cooperative work
+   under load. Arbitrary Swift code can still monopolize the thread.
+
+The opt-in [history trial](../../../platforms/web/qualification/history.mjs)
+uses Node and installed Chrome under `/opt/google/chrome` in a disposable
+headless profile with GPU disabled and private loopback only. Navigate to
+another page and call `history.back()`. Require persisted pagehide and
+pageshow, a hidden document, suspension, renewed frame demand and the
+original reactor completing paste. Reject a second launch. Chrome 159
+restored the scene. A ticket sometimes ran before navigation, leaving
+no damage on return. Invalidate on persisted pageshow even in that case.
+The pinned headless shell exercises scripted transitions on every run.
+Clipboard permissions and provider replies remain simulated.
+
+An isolated cache executed all ten comparisons. NucleusUI retained
+`cbc7577e0194` and the frame retained `110126b846d8`. The binding build
+`6ba3960513c3` reused the same runtime bytes. Application `9f602810b86b`
+ran as comparison `aef6fa25d705`.
 
 Run the [browser replay](browser-graphite-trial.md#replay-on-linux)
 after changes to the portable framework closure, NucleusSecureMemoryC,
@@ -423,13 +460,9 @@ terrain, within-window blur, lens capture, disabled controls and reset.
 Repeat the matched states when a framework effect API replaces either
 private trial extension.
 
-[JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
-[event loop](https://github.com/swiftwasm/JavaScriptKit/blob/main/Sources/JavaScriptEventLoop/JavaScriptEventLoop.swift)
-are the initial trial. Run a Swift main-actor continuation after startup, a
-timer competing with repeated promises, synchronous callback reentry
-and a cancelled operation whose JS promise completes later. Compare a
-small direct import at the hot boundary when bridge costs warrant it.
-Record startup model, retained objects, generated code and data movement.
+Repeat the [returning application](#returning-application) for lifecycle
+or executor changes. Compare a small direct import at the hot boundary
+when bridge costs warrant it. Record retained objects and data movement.
 Use [animation callbacks](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame)
 with delayed and missing turns. Test without cross-origin isolation,
 workers, shared memory or GPU. Validate [shared memory deployment](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer)

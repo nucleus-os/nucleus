@@ -18,9 +18,10 @@ const (
 	browserDigest = "175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693"
 	loader        = "platforms/web/qualification/consumer.js"
 	appLoader     = "platforms/web/qualification/application.js"
+	bridgeLoader  = "platforms/web/qualification/bridge.js"
 )
 
-func prepareBrowser(ctx context.Context, root, dir string, wasm, bindings []byte) (process.Command, error) {
+func prepareBrowser(ctx context.Context, root, dir string, wasm, bindings []byte, driver string) (process.Command, error) {
 	const source = "https://storage.googleapis.com/chrome-for-testing-public/" + chromium + "/linux64/chrome-headless-shell-linux64.zip"
 	download, err := acquire.Fetch(ctx, source, browserDigest)
 	if err != nil {
@@ -40,11 +41,13 @@ func prepareBrowser(ctx context.Context, root, dir string, wasm, bindings []byte
 		return process.Command{}, err
 	}
 	if len(bindings) != 0 {
-		host, err := os.ReadFile(filepath.Join(root, appLoader))
-		if err != nil {
-			return process.Command{}, err
+		for _, script := range []string{driver, bridgeLoader} {
+			host, err := os.ReadFile(filepath.Join(root, script))
+			if err != nil {
+				return process.Command{}, err
+			}
+			js = append(append(host, '\n'), js...)
 		}
-		js = append(append(host, '\n'), js...)
 	}
 	// A self-contained page needs neither a server nor file access from JS.
 	page := filepath.Join(dir, "consumer.html")

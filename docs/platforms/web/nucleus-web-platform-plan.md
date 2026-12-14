@@ -2,9 +2,9 @@
 
 Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
 Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
-Phase 3 is active. The [returning application](web-platform-qualification.md#returning-application)
-passed the browser executor and frame checks in system Phase 6.
-Binding qualification and document lifecycle remain open.
+Phase 3 passed the [returning application](web-platform-qualification.md#returning-application)
+and [binding checks](web-platform-qualification.md#browser-bindings) during system Phase 6.
+Phase 4 follows completion of system Phase 6.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
@@ -113,19 +113,14 @@ frame preparation in Chrome. It used an experimental single-threaded
 host with a synchronous frame entry. The [landscape trial](browser-graphite-trial.md#landscape-in-nucleusui)
 also ran one view tree on native Linux raster and browser Graphite.
 Qualify custom effect recording and adjustable glass independently of
-the trial's private renderer extensions. Keep the lifecycle and service
-gates below, including normal application startup.
+the trial's private renderer extensions in the drawing trials.
 
-The full Swift host returned from launch in Chromium. The portable
-fixture exercised a live scene, layout, focus, editing, semantic actions,
-injected time, cancellation and reuse across timer turns. It serviced
-explicit executor jobs. Installing JavaScriptEventLoop at Swift entry
-resumed an ordinary main-actor paste. Two animation callbacks published
-the initial and replacement scenes with WebGPU disabled.
-
-During system Phase 6 complete the browser binding comparison. Verify
-the document lifecycle, bounded job progress under load and shutdown
-with independent roots. Preserve native launch and embedded host behavior.
+The GPU-disabled recording host passed with full Swift. The same
+application entry ran on Linux and in Chromium. JavaScriptEventLoop
+resumed an ordinary main-actor paste after memory growth. Two roots
+shared an instance and advanced independently. Timer input progressed
+during bounded promise batches. Removal, slot reuse, navigation and
+back-forward cache restoration preserved scene ownership.
 
 Preserve the application's Swift `@main` source. Prove a host-driven
 entry that initializes once, materializes scenes, returns to JS and can
@@ -154,13 +149,12 @@ Qualify shared memory separately under its deployment requirements.
 ### Swift and JavaScript
 
 Use [JavaScriptKit](https://github.com/swiftwasm/JavaScriptKit) and its
-`JavaScriptEventLoop` product first for browser interop and Swift task
-progress. Prefer [WebAPIKit](https://github.com/swiftwasm/WebAPIKit)
-for typed DOM operations that pass the [binding checks](web-platform-qualification.md#browser-bindings).
-It builds on JavaScriptKit. Resolve one compatible pair and one matching
-JS runtime. Keep both packages in browser bindings and host assembly.
-Portable Swift frameworks and native WebGPU have no
-edge to either package. Keep JS types out of public re-exports.
+`JavaScriptEventLoop` product for browser interop and Swift task
+progress. Pin one matching JS runtime. Let the browser adapter own
+listener identity and cancellation. [WebAPIKit](https://github.com/swiftwasm/WebAPIKit)
+failed the [listener removal check](web-platform-qualification.md#browser-bindings).
+Keep bindings in browser assembly. Portable Swift frameworks and native
+WebGPU have no edge to these packages. Keep JS types out of public re-exports.
 
 Use a narrow checked JavaScriptKit call for a missing API or a binding
 that loses callback identity or error information. Avoid parallel wrappers

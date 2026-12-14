@@ -74,7 +74,8 @@ private final class Clipboard: PasteboardAdapter {
     var reply: CheckedContinuation<String?, Never>?
 
     func readString() async throws(PasteboardFailure) -> String? {
-        await withCheckedContinuation { continuation in
+        guard !Task.isCancelled else { throw .cancelled }
+        return await withCheckedContinuation { continuation in
             precondition(reply == nil)
             reply = continuation
             #if arch(wasm32)
@@ -116,6 +117,7 @@ private final class Clipboard: PasteboardAdapter {
 
 @MainActor
 private final class Session {
+    private weak var application: Fixture?
     let clipboard = Clipboard()
     var pasted: Bool?
     var pasteTask: Task<Void, Never>?
@@ -128,12 +130,14 @@ private final class Session {
     var requests = 0
     var frames = 0
 
-    init<A: App>(_ app: A.Type) throws {
+    init<A: App>(_ app: A.Type, slot: Int = 0) throws {
         host = InMemoryAppHost(
             clock: UIClock(
                 now: { .init(rawValue: 42) },
                 sleepUntil: { _ in throw CancellationError() }))
         try NucleusAppRuntime.start(app, on: host)
+        application = Fixture.current
+        precondition(application != nil)
         scene = host.presentedScenes[0].scene
         let window = scene.windows[0]
         field = window.contentView as! TextField
@@ -146,7 +150,7 @@ private final class Session {
             guard let self else { return }
             requests += 1
             #if arch(wasm32)
-            _ = JSObject.global.fixtureHost.object!.requestFrame!()
+            _ = JSObject.global.fixtureHost.object!.requestFrame!(slot)
             #endif
         }
         field.requestFrames { [weak self] time in
@@ -176,7 +180,7 @@ private final class Session {
     }
 
     func advance(_ milliseconds: Double) throws {
-        precondition(Fixture.current != nil && scene.uiContext.clock.now.rawValue == 42)
+        precondition(application != nil && scene.uiContext.clock.now.rawValue == 42)
         scene.receiveInput(Event(type: .keyDown, keyCode: .unknown, characters: "é"))
         precondition(field.stringValue == "é")
         try recordFrame(milliseconds)
@@ -209,7 +213,7 @@ private final class Session {
 
     func close() {
         host.detach()
-        precondition(Fixture.current == nil && scene.windows.isEmpty)
+        precondition(application == nil && scene.windows.isEmpty)
         precondition(!field.hasMarkedText && !field.isFocused && field.stringValue == "é")
         let tree = scene.accessibilityTree
         precondition(!tree.perform(.init(target: field.accessibilityID, action: .focus)))
@@ -222,6 +226,97 @@ private final class Session {
 @MainActor private var session: Session?
 @MainActor private var retired: Transport?
 @MainActor private weak var previous: Session?
+
+#if arch(wasm32)
+@MainActor private var peer: Session?
+@MainActor private weak var lastPeer: Session?
+
+// Each host owns an independent application, even when both allocate
+// the same scene number. The browser adapter owns the DOM generation.
+@_expose(wasm, "mountPeer")
+@c(mountPeer)
+@MainActor
+func mountPeer() {
+    precondition(peer == nil && lastPeer == nil)
+    let other = try! Session(Fixture.self, slot: 1)
+    precondition(other.scene !== session!.scene)
+    precondition(
+        other.host.presentedScenes[0].request.id == session!.host.presentedScenes[0].request.id)
+    peer = other
+}
+
+@_expose(wasm, "peerInput")
+@c(peerInput)
+@MainActor
+func peerInput() {
+    peer!.scene.receiveInput(Event(type: .keyDown, keyCode: .unknown, characters: "x"))
+}
+
+@_expose(wasm, "peerFrame")
+@c(peerFrame)
+@MainActor
+func peerFrame(_ time: Double) {
+    precondition(peer!.field.stringValue == "x" && peer!.field.isFocused)
+    precondition(session!.field.stringValue.isEmpty && session!.frames == 0)
+    try! peer!.recordFrame(time)
+}
+
+@_expose(wasm, "detachPeer")
+@c(detachPeer)
+@MainActor
+func detachPeer() {
+    lastPeer = peer
+    peer!.host.detach()
+    peer = nil
+    precondition(lastPeer == nil)
+}
+
+@_expose(wasm, "exerciseJobs")
+@c(exerciseJobs)
+@MainActor
+func exerciseJobs() {
+    let early = Task { try await Clipboard().readString() }
+    early.cancel()
+    Task {
+        do {
+            _ = try await early.value
+            preconditionFailure("cancelled read ran")
+        } catch {
+            precondition(error as? PasteboardFailure == .cancelled)
+        }
+        let driver = JSObject.global.fixtureHost.object!
+        // Reentry must see a fully installed continuation. Complete the
+        // operation before the provider registration call itself returns.
+        let result = await withCheckedContinuation { (reply: CheckedContinuation<Int, Never>) in
+            let callback = JSOneshotClosure { arguments in
+                precondition(arguments.first?.number == 17)
+                reply.resume(returning: 17)
+                return .undefined
+            }
+            _ = driver.reenter!(callback)
+        }
+        precondition(result == 17)
+        do {
+            _ = try await JSPromise.reject("denied").value()
+            preconditionFailure("expected a rejected promise")
+        } catch {
+            precondition((error as? JSException)?.thrownValue.string == "denied")
+        }
+        // A promise chain can refill the microtask queue forever. Bound the
+        // producer too, even when a virtual clock stands still during a drain.
+        for batch in 0..<16 {
+            for index in 0..<16 {
+                let value = try! await JSPromise.resolve(index).value()
+                precondition(value.number == Double(index))
+            }
+            let turn = driver.yieldTurn!(batch).object!
+            _ = try! await JSPromise(unsafelyWrapping: turn).value()
+        }
+        _ = driver.finished!()
+    }
+}
+
+#endif
 
 #if arch(wasm32)
 @_expose(wasm, "applicationTurn")

@@ -52,7 +52,7 @@ func (c Comparison) Task() task.Task {
 			consumed := map[string]string{}
 			paths := []string{c.Source, loader}
 			if binary == "wasm.app" {
-				paths = append(paths, appLoader)
+				paths = append(paths, appLoader, bridgeLoader)
 				digest, err := env.Digest(binary, "runtime")
 				if err != nil {
 					return identity.Inputs{}, err
@@ -101,7 +101,7 @@ func (c Comparison) Task() task.Task {
 					return nil, err
 				}
 			}
-			browser, err := prepareBrowser(ctx, env.Workspace, dir, data, runtime)
+			browser, err := prepareBrowser(ctx, env.Workspace, dir, data, runtime, appLoader)
 			if err != nil {
 				return nil, err
 			}

@@ -18,8 +18,8 @@ import (
 
 // JavaScriptKit 0.64.0. Compile the dynamic API and executor only. No
 // BridgeJS macro invocation, host plugin or SwiftSyntax in this fixture.
-const kitRevision = "0628da70ac182ec34adfa8731195c9c5a82ef83a"
-const kitDigest = "6a12bc7c165a507037ed29014002d526609c42e94035472e6680822cab4ffd02"
+const KitRevision = "0628da70ac182ec34adfa8731195c9c5a82ef83a"
+const KitDigest = "6a12bc7c165a507037ed29014002d526609c42e94035472e6680822cab4ffd02"
 
 func Task() task.Task {
 	return task.Task{
@@ -27,7 +27,7 @@ func Task() task.Task {
 		Tools: []string{"swift"}, Outputs: []string{"tree", "runtime"}, Recipe: identity.Module + "/internal/wasm/bindings",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			p, err := wasm.ReadPins(env.Workspace)
-			return identity.Inputs{Arguments: []string{wasm.Target, p.Snapshot, p.WasmSDK.SHA256, kitRevision, kitDigest}}, err
+			return identity.Inputs{Arguments: []string{wasm.Target, p.Snapshot, p.WasmSDK.SHA256, KitRevision, KitDigest}}, err
 		},
 		Run: build,
 	}
@@ -43,7 +43,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	if err := os.Mkdir(tree, 0755); err != nil {
 		return nil, err
 	}
-	kit, err := acquire.Fetch(ctx, "https://codeload.github.com/swiftwasm/JavaScriptKit/tar.gz/"+kitRevision, kitDigest)
+	kit, err := acquire.Fetch(ctx, "https://codeload.github.com/swiftwasm/JavaScriptKit/tar.gz/"+KitRevision, KitDigest)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func build(ctx context.Context, env *task.Env, dir string) (map[string]string, e
 	}
 	// Sources/JavaScriptKit/Runtime/index.mjs is a symlink to this template.
 	const runtime = "Plugins/PackageToJS/Templates/runtime.mjs"
-	const prefix = "JavaScriptKit-" + kitRevision + "/"
+	const prefix = "JavaScriptKit-" + KitRevision + "/"
 	if err := env.Execute(ctx, []task.Action{
 		unpack("sdk", sdk.Archive),
 		unpack("bindings", kit.Path, "--strip-components=1", prefix+"Sources", prefix+runtime),

@@ -382,11 +382,10 @@ ordinary main-actor paste needed a browser executor in Phase 6.
 ## Phase 6 — Consolidate platforms and bindings
 
 The [returning application](../platforms/web/web-platform-qualification.md#returning-application)
-now runs Swift `@main`, records two scene publications from browser
-animation callbacks and resumes a main-actor paste after memory growth.
-It releases a pending callback before scene reuse. Finish Web Phase 3
-with the remaining binding and document lifecycle checks without
-WebGPU. Keep browser bindings out of portable Swift, host tool
+passed Web Phase 3 without WebGPU. Swift `@main` returned to Chromium.
+Two roots advanced independently, a main-actor paste resumed after
+memory growth and the browser restored the original scene from history.
+Keep listener ownership in JS after the [binding comparison](../platforms/web/web-platform-qualification.md#browser-bindings). Keep browser bindings out of portable Swift, host tool
 code out of target artifacts and canvas policy out of the backend.
 Carry forward the independent Orbit Studio results for retained controls
 and SkParagraph. Repeat the [landscape comparison](../platforms/web/browser-graphite-trial.md#landscape-in-nucleusui)
