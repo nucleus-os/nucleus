@@ -8,6 +8,8 @@ import Android
 import Darwin
 #elseif canImport(WASILibc)
 import WASILibc
+#elseif os(Windows)
+import CRT
 #endif
 
 /// The meaning of a color's components: the primaries and white point they
