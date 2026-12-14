@@ -1,8 +1,23 @@
 # Linux to Windows Swift experiment
 
-Run from the worktree's `collider/` directory with `NUCLEUS_PROTON_DIR`
-set to the absolute path of the Proton installation containing `proton`
-and `version`. Omitting it skips execution of the Windows binaries.
+Run from the worktree's `collider/` directory. Import Valve Proton
+Experimental once from an absolute path to the restored Linux installation
+(Steam app 1493710, public build 27263902, Experimental 11.0-20261209).
+The [fixture](../../windows_proton_linux_test.go) copies the launcher,
+Wine, default prefix, DXVK and VKD3D-Proton into
+`.nucleus/windows-proton/<tree SHA-256>`. It excludes local settings,
+locks and the Steam fixup timestamp. Inspect the new depot and update
+the build and digest together when advancing Experimental.
+
+```sh
+NUCLEUS_WINDOWS_PROTON_SOURCE="/absolute/path/to/Proton - Experimental" collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProton$'
+```
+
+Execution rechecks the cached tree on each lease and fails if it is
+missing or changed. It needs neither Steam nor network access. Each
+launch gets a disposable overlay and prefix. Linux system libraries,
+Python, display tools and the GPU driver still come from the host.
+Select only build steps to work without the runner.
 
 ```sh
 NUCLEUS_WINDOWS_PROBE=1 collider --go-tool test -count=1 -v ./internal/fixture -run TestWindowsProbe
@@ -64,9 +79,9 @@ CPU topology alone does not guarantee progress. With it mounted, both
 `Foundation` and the Foundation-free `AsyncControl` have timed out
 before the detached task's first marker. Proton logged a circular wait
 between ntdll's `loader_section` and `fls_section`. Earlier Foundation
-runs completed. Compare the same binaries on native Windows and a
-separately pinned Proton build before attributing this to Swift or
-the target OS. Reproduce with the desktop probe environment above and
+runs completed. Compare the same binaries on native Windows before
+attributing this to Swift or the target OS. Reproduce with the desktop
+probe environment above and
 `-run '^TestWindowsProbe$/^(AsyncControl|Foundation)$'`.
 
 The Swift callback fixture passes a captured closure into a C++ DLL as
@@ -141,8 +156,7 @@ The SHA-256 values below identify the downloaded archives.
 | [Swift](https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/swift-6.4.3-RELEASE) | `bb81b230b21c408b5dd9aae46063961a129c7fbf1b68e844fef4f1871c96a5f2` |
 | [Dispatch](https://codeload.github.com/swiftlang/swift-corelibs-libdispatch/tar.gz/refs/tags/swift-6.4.3-RELEASE) | `87c3778dd2b3c9278a650bdaaf9ae42e5d85ef4d6c8bda70fb446a0a1c8f2b30` |
 
-Set `NUCLEUS_PROTON_DIR` for execution. Check that all three Proton
-subtests run. Use the following from `collider/`.
+Check that all three Proton subtests run. Use the following from `collider/`.
 
 ```sh
 NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_GAMES_PROBE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProbe$/^Games$/^(Partition|BuildDispatch|SwiftSource|CorePort|CoreBehavior|AsyncPort|DispatchPort|Scheduling)$'
@@ -220,22 +234,20 @@ gates above remain open.
 
 ## Scheduling controls
 
-Use the same executable with both private prefixes. Keep failures visible
-even when one runtime passes. The second command runs after provisioning
-and FullSource. Set `NUCLEUS_PROTON_DIR` to the first runtime.
+Run after provisioning and FullSource. To replay the original failures
+without rebuilding, use the second command with the preserved
+`.nucleus/windows-cross/scheduling/{Scheduling,DispatchPort}/static.exe`
+files. It checks both executable hashes and uses a fresh private Xvfb
+display and prefix for each.
 
 ```sh
-export NUCLEUS_WINDOWS_COMPARISON_PROTON=1
-collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsComparisonProton$'
 NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_GAMES_PROBE=1 NUCLEUS_GAMES_SOURCE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProbe$/^Games$/^(DispatchPort|Scheduling)$'
+NUCLEUS_WINDOWS_SCHEDULING_REPLAY=1 collider --go-tool test -count=1 -timeout 4m -v ./internal/fixture -run '^TestWindowsSchedulingReplay$'
 ```
 
-The comparison uses GE-Proton11-18 x86_64 from its pinned release
-archive. Both runs use the same SDK runtime overlay and separate Xvfb
-displays. The graphics tests use only the first runtime.
-
-The paired actor image (`026c6e151163`, SHA-256 prefix) completed
-under Experimental and timed out under GE. The detached-task image
+In the earlier comparison the actor image (`026c6e151163`, SHA-256 prefix)
+completed under Experimental and timed out under GE-Proton11-18.
+The detached-task image
 (`be5a2b626c6f`) timed out under both. All three logs showed reciprocal
 Wine loader and fiber-local storage waits before the completion markers.
 Retain each failure when later runs pass.
@@ -255,7 +267,7 @@ requires different platform services.
 
 ## D3D12 desktop experiment
 
-Set `NUCLEUS_PROTON_DIR` and `NUCLEUS_TEST_DRM_RENDER_NODE` as for Vulkan.
+Set `NUCLEUS_TEST_DRM_RENDER_NODE` as for Vulkan.
 Provisioning extracts the [Linux DXC release](https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/linux_dxc_2026_11_25.x86_x64.tar.gz)
 under `.nucleus/windows-cross/dxc-1.10.2611` after verifying archive SHA-256
 `71ee050836a94a9086dd8dfae37c7aa82e7bec55743f4601c3c38d6fb648f005`.
@@ -337,8 +349,8 @@ remain open. See [native render qualification](../../../../../docs/graphics/nati
 
 Use Tools and Acquire from the device experiment below. Both controls
 now use the full pinned source export. Keep the compile and dispatch
-checks independent of creating a GPU device. Set `NUCLEUS_PROTON_DIR`
-and require the nested Proton check. Run from `collider/`.
+checks independent of creating a GPU device. Require the nested Proton
+check. Run from `collider/`.
 
 ```sh
 NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_WINDOWS_GRAPHITE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProbe$/^(GraphiteHeaders|DawnAction)$'
@@ -365,7 +377,7 @@ symbol set cannot establish a working graphics implementation.
 Use the source-built Swift runtime, Windows headers and libraries, Linux
 DXC, Proton and private display environment above. Run from `collider/`
 on the Linux host with Swiftly selecting Swift 6.4.3. Set
-`NUCLEUS_PROTON_DIR` and `NUCLEUS_TEST_DRM_RENDER_NODE` as for the direct
+`NUCLEUS_TEST_DRM_RENDER_NODE` as for the direct
 control. Enable only the designated RTX 4090. Require all nested Proton
 checks to run. No native Windows machine or public SDK product is involved.
 

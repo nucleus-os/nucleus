@@ -61,6 +61,13 @@ in separate private prefixes. All three timeouts showed reciprocal
 `loader_section` and `fls_section` waits. Keep the two controls separate
 from graphics. Compare these binaries on Windows before assigning a cause.
 
+Replaying the preserved binaries on the cached Experimental build
+`27263902` reproduced the actor timeout after `Scheduling started`.
+Threads `00e4` and `00e0` each waited for the lock held by the other
+in `fls_section` and `loader_section`. The detached task completed in
+its own prefix. Keep the actor failure open independently of the passing
+graphics checks.
+
 The D3D12 experiment used a shared RTX 4090, private Xvfb and Proton
 Experimental 11.0 (20261209). Wine's built-in D3D12 failed device creation
 with `0x80070057`. Use Proton's matching VKD3D-Proton and DXVK libraries
@@ -392,6 +399,13 @@ Both it and the combined image above ran their D3D12 path on the RTX 4090
 with NVIDIA 620.73.04 and Proton Experimental 11.0 (20261209). Each
 session used its own Xwayland display, disposable Proton prefix and
 1024 by 768 vkms output at scale one.
+
+The [offline fixture](../../collider/internal/fixture/testdata/windows/README.md#linux-to-windows-swift-experiment)
+repeated both packages with Collider's cached Valve Experimental build
+`27263902`. All fourteen private Xvfb launch cases passed with 48
+error-free panel readbacks. The two headless sessions reproduced the
+counts below with the same executable hashes. Steam supplies the initial
+depot. Neither test path launches Steam or reads its live installation.
 
 The first Xwayland capture showed why a successful Present and matching
 readback alone cannot qualify visible output. The desktop bar covered

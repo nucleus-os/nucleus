@@ -431,6 +431,16 @@ lane at `eb728b50cb62` passed the xterm control and skipped Proton.
 Both Windows configurations reused Dawn and Skia. Changing the display
 server required no relink.
 
+The Windows fixture imports one restored Valve Proton Experimental
+build into a separate Collider cache. The runner tree digest
+(`82584c7e51e2`) entered the KMS execution arguments alongside the
+executable digest and fresh exchange path. The two sessions executed
+at `facdb5f20009` and `edc24a618d8a` with the same cached Linux runtime
+and unchanged Windows executables. The fresh path also changes the key,
+so these runs do not isolate invalidation by the runner alone.
+Offline integrity tests rejected changed payloads, executable bits,
+symlink targets and extra files. Host Linux libraries remain external.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
