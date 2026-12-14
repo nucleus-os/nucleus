@@ -38,6 +38,13 @@ time change. The Linux external source contract, both staged SDK clients
 and the Android host build passed. A warm standalone run reused all
 twelve tasks across the three comparisons.
 
+The [combined hosted run](https://github.com/nucleus-os/nucleus/actions/runs/49218347941)
+at `f009eb3e` passed all thirteen jobs. Relative to `f217ce11`, the
+resolved plan retained 681 task keys, changed 568 and added 29. No
+task disappeared. After publication `collider ci jobs` resolved all
+1,278 keys and scheduled no product jobs. This comparison includes
+both the public geometry move and the package-only time change.
+
 Begin with the [Web build controls](../platforms/web/web-platform-qualification.md#build-and-reuse).
 For every portable cut record the same fixture's source digest, native
 and Wasm target graphs, artifact imports, runtime, results and the keys

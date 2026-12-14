@@ -100,6 +100,11 @@ their recorded digests.
 
 ## Build and reuse
 
+After [hosted execution](https://github.com/nucleus-os/nucleus/actions/runs/49218347941)
+at `f009eb3e`, `collider build wasm.input wasm.geometry wasm.time --reproduce`
+on the separate Linux checkout reproduced all three published binaries
+with the digests recorded here.
+
 The initial plan preserved all 1,247 existing keys and added two Linux
 tests job tasks. A fresh isolated store executed the Linux framework
 compile and link, cross-build and comparison. A warm repeat reused all
