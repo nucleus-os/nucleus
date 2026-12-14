@@ -88,10 +88,10 @@ verification below.
    changes and cursor fallback as their owners move. The
    [failure cases](desktop/compositor/compositor-hardware-qualification.md#presentation-failure-cases)
    record repeatable checks and open device evidence.
-3. Complete Phases 4 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
+3. Complete Phases 5 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Preserve the [Web portability checks](#web-applications) from Foundation.
-   Complete [graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md)
-   in system Phase 4 alongside portable frame preparation. Preserve the
+   [Graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md)
+   passed in system Phase 4 alongside portable frame preparation. Preserve the
    existing native builds. Later graphics phases have separate gates.
    Compare each cut with the [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline)
    and preserve the [module rules](collider/collider-architecture.md#frameworks).

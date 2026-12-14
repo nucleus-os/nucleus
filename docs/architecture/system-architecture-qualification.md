@@ -225,7 +225,7 @@ alone gives no assurance about client behavior.
 
 During Foundation and portable frame preparation, inspect both the
 target graph and executable imports for accidental host, graphics SDK
-or driver dependencies. In system Phase 4 compare the current native
+or driver dependencies. Compare the current native
 [Skia builds](../collider/collider-build-qualification.md#graphics-configuration-changes)
 and preserve the Wasm consumer. In Phases 5 and 6 verify that window
 creation and surface replacement stay with their respective owners.
@@ -295,10 +295,65 @@ sequentially without competing builds.
 Every frame produced 56 operations, 56 appearances, 16 references and
 16 sampled surfaces. The median rose 8.73 µs from Phase 1, within the
 preceding cut's spread. The walk and its recursive emission still
-compile together. FrameDriver now calls across a module boundary and
-supplies a clock for telemetry. The probe omits optional telemetry.
+compile together. `FrameDriver` in `NucleusRenderer` now calls the walk
+in `NucleusFramePlanning` and supplies a clock for telemetry. Both
+libraries use `-O`, `-wmo` and library evolution with no explicit
+cross-module optimization flag. The probe omits optional telemetry.
 Retain the cost check when changing the walk. Array capacity measures
 retained storage and gives no count of transient heap allocations.
+
+Repeat `gpuDRM_frameCopiesCostAt4KLessThanARefresh` on the RTX 4090.
+After three warmups the test times five full repaints followed by five
+with a BGRA copy. Measure the host call to `renderWithScanout`. Waiting
+for GPU idle and observing the copy receipt occur outside that interval.
+
+| Revision | Plain median | Copy median | Slowest copy |
+| --- | ---: | ---: | ---: |
+| Phase 1 `6ed5556a` | 97 µs | 157 µs | 2.89 ms |
+| Extracted planner | 119 µs | 171 µs | 4.22 ms |
+
+Both runs stayed within the 8.33 ms added cost gate, including the
+slower first copy. Five samples cannot establish a tail distribution.
+Both used two 3840 by 2160 GBM buffers and one 33,177,600 byte destination
+with one mapping per copy. Verify the center pixel, presentation before
+copy completion, destination seals and zero outstanding mappings. These
+checks cover the explicit buffers and copies, leaving transient allocator
+traffic and physical display timing unmeasured.
+
+#### Planner build comparison
+
+Repeat the [build comparison](#build-comparison) with the Linux release
+and AddressSanitizer selection and the Mac host and Apple GPU selection.
+Use two cold and warm pairs per host at each revision. Keep the extracted
+trees on Mac and start with fresh trees on Linux. Both use isolated
+compiler and product caches. The table gives medians in seconds. Compare
+within each host and keep the [dependency enforcement baseline](#dependency-enforcement-baseline)
+separate from the immediate effect of the move.
+
+| Host and revision | Tasks / outputs | Cold critical path | Summed compile | Warm critical path | Store seconds / MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux `fe94c976` | 258 / 559 | 157.6 | 590.4 | 1.6 | 2.7 / 754.6 |
+| Linux `3de52d4e` | 266 / 579 | 159.6 | 602.7 | 1.8 | 2.7 / 756.5 |
+| Mac `fe94c976` | 79 / 183 | 59.0 | 129.4 | 1.4 | 0.6 / 97.8 |
+| Mac `3de52d4e` | 85 / 198 | 56.6 | 131.0 | 1.6 | 0.6 / 98.6 |
+
+Each repeated build reproduced all task keys and output digests. All
+eight warm runs executed zero tasks. Linux retained 182 keys, changed
+76 and added eight tasks for the planner and DMA-BUF layout in two
+configurations. Mac retained 41 keys, changed 38 and added six tasks
+for the planner, text metrics and typography. The [edit controls](../collider/collider-build-qualification.md#native-frame-planning)
+distinguish ongoing invalidation from the initial module moves.
+
+On Linux the new release planner task took 4.2 seconds in both runs.
+The release renderer task fell by 4.4 and 5.2 seconds. Graphics now
+compiles the color descriptions and took 1.6 to 2.0 seconds longer.
+Both configurations also build the layout module. Summed compile time
+varied from 578.4 to 602.3 seconds before and 601.7 to 603.7 after,
+including variation in unchanged dependencies. The Linux critical path
+rose above the dependency enforcement baseline but stayed below both
+[Foundation split](#foundation-split) and Phase 1. On Mac the extra
+compiler work left the cold critical path below all three comparisons.
+Recheck these costs at the UI split.
 
 ## Build comparison
 

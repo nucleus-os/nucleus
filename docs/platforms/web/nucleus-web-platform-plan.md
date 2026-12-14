@@ -48,9 +48,9 @@ independently. The [paint comparison](web-platform-qualification.md#paint-payloa
 compiles NucleusGraphics independently of input and checks byte sizes on
 wasm32. The [headless client](../../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)
 imports NucleusFoundation without package access.
-Collider links each consumer and runs it in
-WasmKit for the original baseline. Keep the single-owner, log receiver
-and disposal checks as frame preparation joins the Chromium lane.
+Collider originally ran each linked consumer in WasmKit. Chromium now
+runs these same comparisons, including the single-owner, log receiver
+and disposal checks.
 Use a normal native build of the same fixture as the reference. Check
 the actual import section and fail on any unexpected host requirement.
 A compilation of copied sample types cannot close this gate.
@@ -74,7 +74,7 @@ execution and key browser tests by the actual environment. Follow the
 
 The single-threaded Wasm consumer passed alongside the native controls
 for 32-bit bounds, deterministic cancellation and resource disposal.
-Retain the consumer sources as the browser comparisons replace that runner.
+Retain these sources as controls for browser and toolchain changes.
 
 ## Phase 2 — Prove portable frame preparation
 

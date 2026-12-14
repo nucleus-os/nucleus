@@ -1,10 +1,9 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 3 are complete. Phase 4 is in progress.
-The [Foundation split](system-architecture-qualification.md#foundation-split)
-and [standalone comparisons](system-architecture-qualification.md#wasm-portability)
-passed. Separate graphics, composition and presentation with graphics
-Phase 1 and Web Phase 2. Complete Phases 4 through 10 before
+Status: active. Phases 1 through 4 are complete. Phase 5 is next.
+Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
+and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
+Complete Phases 5 through 10 before
 [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -267,20 +266,17 @@ passed the text consumer checks.
 
 ## Phase 4 — Separate graphics, composition and presentation
 
-Complete [graphics Phase 1](../graphics/graphics-backend-architecture-plan.md#phase-1--separate-build-inputs-and-rendering-ownership)
-with the existing native targets. Prove distinct Skia configuration
-inputs and reuse before adding alternative drawing implementations.
-Run the Phase 3 Wasm consumers in Chromium with full Swift. Defer multi-backend
+Phase 4 finished with [graphics Phase 1](../graphics/graphics-backend-architecture-plan.md#phase-1--separate-build-inputs-and-rendering-ownership)
+and [Web Phase 2](../platforms/web/nucleus-web-platform-plan.md#phase-2--prove-portable-frame-preparation).
+Linux Vulkan and macOS Metal passed the [native checks](system-architecture-qualification.md#portable-frame-and-native-execution).
+Android Vulkan built with its existing Skia configuration. Full Swift
+in Chromium runs the same frame walk, damage preparation and retirement
+contracts on a transient recording target. Completion after submission
+returns no display timestamp. Keep permission to draw, submission,
+resource retirement and display evidence distinct. Defer multi-backend
 selection until two complete paths have passed on the same host.
 
-Complete [Web Phase 2](../platforms/web/nucleus-web-platform-plan.md#phase-2--prove-portable-frame-preparation).
-Exercise the same graph preparation on Wasm with a transient target and
-asynchronous completion. Separate permission to draw, submission,
-resource retirement and evidence of display. Require precise outcomes
-when no display timestamp or persistent back buffer exists. Draw on
-native targets through their existing execution paths throughout.
-
-Define the boundaries for [incremental scene rendering](../graphics/incremental-scene-rendering-plan.md)
+Preserve the boundaries for [incremental scene rendering](../graphics/incremental-scene-rendering-plan.md)
 and [visual primitives and materials](../graphics/visual-primitives-and-materials-plan.md).
 Distinguish immutable local visuals, shared presentation properties, derived
 indices and target-specific work. Keep draw order, sampling scope, resource
@@ -341,11 +337,12 @@ replace a view without losing a held source or rereading released pixels.
 Describe visible contributions and authorized copy results independently
 of GPU draws. A display can consume an image without a GPU command.
 
-Gate on device-free scene, animation, color and damage tests, equivalent
-rendering on the existing backends and correct release across failed
-submission, scanout replacement and capture. Compare frame cost, copies,
-allocations and visual results with Phase 1. Preserve the existing frame
-loop until the [render plan](../graphics/render-concurrency-and-presentation-pipeline-plan.md)
+Repeat the device-free scene, animation, color and damage tests and the
+native release checks for failed submission, scanout replacement and
+capture. Compare [frame cost, copies and allocations](system-architecture-qualification.md#frame-comparison)
+and visual results with Phase 1.
+Preserve the existing frame loop until the
+[render plan](../graphics/render-concurrency-and-presentation-pipeline-plan.md)
 changes scheduling.
 
 ## Phase 5 — Separate UI and application hosting
