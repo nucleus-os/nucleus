@@ -24,8 +24,12 @@ if [[ "$mode" == activate ]]; then
 		[[ $(<image) == "${ImageVersion:?}" ]]
 		sha256sum -- *.deb image | diff -u SHA256SUMS -
 	)
-	sudo apt-get -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts=- \
-		--no-download install -y "$directory"/*.deb
+	# --no-download drops the absolute paths of local debs in APT 3.
+	# Keep its local file transport, disable feeds and isolate networking.
+	empty=$(mktemp -d)
+	sudo unshare --net apt-get -o Dir::Etc::sourcelist=/dev/null \
+		-o Dir::Etc::sourceparts="$empty" install -y "$directory"/*.deb
+	rmdir "$empty"
 	dpkg-query -W "${packages[@]}"
 	exit
 fi
@@ -83,6 +87,7 @@ done
 
 mkdir -p "$directory"
 archives=$(mktemp -d)
+chmod 755 "$archives"
 sudo apt-get "${apt_options[@]}" install -y --download-only -o Acquire::Retries=3 \
 	-o Dir::Cache::archives="$archives" "${packages[@]}"
 mv "$archives"/*.deb "$directory/"
