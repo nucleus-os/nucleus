@@ -138,6 +138,7 @@ func TestWindowsNative(t *testing.T) {
 	core := filepath.Join(root, "../../core/swift/Sources")
 	bridge := core + "/NucleusSkiaGraphite/cxx"
 	paint := core + "/NucleusRenderer/render/PaintRasterizer.swift"
+	presentation := core + "/NucleusRenderer/presentation"
 	text := filepath.Join(core, "../../render-cxx/skia")
 	rendering := core + "/NucleusTextRenderingBridge"
 	workspace := filepath.Join(root, "../..")
@@ -147,7 +148,7 @@ func TestWindowsNative(t *testing.T) {
 	}
 	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "NucleusTime", "NucleusSynchronization",
 		"NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusUI", "NucleusTextBackend",
-		"NucleusRenderModel", "NucleusRenderHost", "NucleusAppHostBundle"}
+		"NucleusRenderModel", "NucleusRenderHost", "NucleusAppHostBundle", "NucleusWindowing", "NucleusPresentation"}
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 	if err != nil {
@@ -165,7 +166,7 @@ func TestWindowsNative(t *testing.T) {
 			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/ucrt",
 			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", sdk + "/Lib/10.0.26100/ucrt",
 			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture),
-			"--ro-bind", bridge, bridge, "--ro-bind", paint, paint,
+			"--ro-bind", bridge, bridge, "--ro-bind", paint, paint, "--ro-bind", presentation, presentation,
 			"--ro-bind", text, text, "--ro-bind", rendering, rendering}
 		for _, name := range append(ui, "TracyBridge", "NucleusSecureMemoryC") {
 			dir := paths[name]
@@ -303,10 +304,19 @@ func TestWindowsNative(t *testing.T) {
 			"/I"+secure+"/include", "/Fo"+build+"/secure.obj", secure+"/NucleusSecureMemoryC.c")
 	})
 	t.Run("Swift", func(t *testing.T) {
-		run(t, append(swift, "-I", fixture, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20",
+		files := []string{fixture + "/Launch.swift", paint}
+		for _, name := range []string{
+			"PresentationWalk", "PresentationGeometry", "LayerGeometry", "PresentationFootprint", "PlanEmit",
+			"FramePlan", "ComposeHelpers", "RenderFrameInputs", "PresentationScene", "FrameSampling",
+			"PresentationDamage", "RenderTargetAssembly",
+		} {
+			files = append(files, presentation+"/"+name+".swift")
+		}
+		args := append(swift, "-I", fixture, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20",
 			"-Xcc", "-I"+toolchain+"/include", "-Xcc", "-I"+bridge+"/include", "-Xcc", "-fmodule-map-file="+bridge+"/include/NucleusSkiaGraphiteBridge.modulemap",
 			"-I", text+"/include", "-enable-upcoming-feature", "InternalImportsByDefault",
-			"-emit-object", fixture+"/Launch.swift", paint, "-o", build+"/launch.obj")...)
+			"-emit-object", "-o", build+"/launch.obj")
+		run(t, append(args, files...)...)
 	})
 	exe := build + "/d3d12.exe"
 	if t.Failed() {

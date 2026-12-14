@@ -220,6 +220,7 @@ struct QueueTrace {
 
 struct PanelBatch {
   const graphics::PaintPanel &paint;
+  const graphics::RetirePanel &retire;
   unsigned submitted = 0, verified = 0;
 };
 
@@ -233,6 +234,7 @@ struct GraphiteOverlay {
   PanelBatch &panels;
   QueueTrace *trace;
   bool showPanel = false;
+  unsigned panelIndex = 0;
   QueueTrace::FrameTiming *frame = nullptr;
   wgpu::SharedTextureMemory memory;
   wgpu::Texture texture;
@@ -292,8 +294,10 @@ struct GraphiteOverlay {
     if (measure)
       sample.access = Clock::now();
     std::optional<trial::PanelDraw> panel;
-    if (showPanel)
-      panel.emplace(trial::PanelDraw{panels.paint, panels.submitted++});
+    if (showPanel) {
+      panelIndex = panels.submitted++;
+      panel.emplace(trial::PanelDraw{panels.paint, panelIndex});
+    }
     bool submitted = trial::submitOverlay(context, texture,
                                           measure ? &sample : nullptr, panel);
     if (measure)
@@ -509,6 +513,7 @@ struct GraphiteOverlay {
                 "peak %u, clip peak %u\n",
                 index, mismatches, ink, deviations, peak, clipPeak);
     REQUIRE(!mismatches && ink > 100);
+    REQUIRE(panelIndex == index && panels.retire(panelIndex));
     ++panels.verified;
     return true;
   }
@@ -713,7 +718,8 @@ bool vulkan() {
 }
 #endif
 
-bool probe(const graphics::PaintPanel &paintPanel) {
+bool probe(const graphics::PaintPanel &paintPanel,
+           const graphics::RetirePanel &retirePanel) {
   wgpu::InstanceDescriptor desc{};
   // Dawn guards raw D3D12 resource imports. Only pass our own device's
   // resources.
@@ -809,7 +815,7 @@ bool probe(const graphics::PaintPanel &paintPanel) {
       auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
       REQUIRE(owner);
       ReturnFence returned;
-      PanelBatch panels{paintPanel};
+      PanelBatch panels{paintPanel, retirePanel};
       int status = verifyFrame(
           owner.Get(),
           [&] {
@@ -926,11 +932,13 @@ bool graphics::drawVulkan() noexcept {
 #endif
 }
 
-bool graphics::drawD3D12(const PaintPanel &paint) noexcept {
-  if (!paint)
+bool graphics::drawD3D12(const PaintPanel &paint,
+                         const RetirePanel &retire) noexcept {
+  if (!paint || !retire)
     return false;
   dawnProcSetProcs(&dawn::native::GetProcs());
-  bool ok = nucleus::skia::interopOr(false, [&] { return probe(paint); });
+  bool ok = nucleus::skia::interopOr(
+      false, [&] { return probe(paint, retire); });
   dawnProcSetProcs(nullptr);
   return ok && !failed;
 }

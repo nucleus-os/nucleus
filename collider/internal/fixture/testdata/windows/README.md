@@ -446,8 +446,11 @@ Foundation and WinSDK. Keep the separate games partition checks.
 
 Publish a retained NucleusUI tree with three labels, a toggle and a
 progress indicator. Use the application host bundle, render commit sink
-and retained store. Capture the eight revisions before acquiring the
-texture. Require stable layer identities and three live text handles.
+and retained store. Update the views inside each Dawn write interval.
+Run [PresentationWalk](../../../../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
+with the publisher's context and view root. Resolve the plan's paint
+requests and retain their values through the corresponding slot fence.
+Require stable layer identities and three live text handles.
 Repeat each publication unchanged and check that it skips the subtree
 without committing or registering paint. When the selection moves and
 the fill clip changes, only a toggle state change needs new paint.
@@ -457,15 +460,17 @@ to 384 by 224. Draw the panel in the same Graphite recording as the blend
 control. Retire eight frames per generation. Check the left 80 columns
 against the triangle and blend equations. Check the rest against the
 independent geometry and CPU text reference in [Native.cpp](graphics/Native.cpp).
-Require two ordered sequences of eight callbacks, release of the Swift
+Require eight ordered record and retirement pairs per device, release of the Swift
 capture on return, eight panel rows with zero errors per generation, fence values
 of 48 (60 with copy timing), both timeline releases and device recovery.
 Keep edge deviations visible. The [qualification record](../../../../../docs/graphics/native-render-qualification.md#windows-swift-transfer-panel)
 defines the local comparison limits. Invalidate the publisher after
 retirement. Check that no retained layers, paint registrations or text
-handles survive teardown. The fixture walks translated layers and
-rectangular clips directly. Full frame planning, image and effect
-resolution remain outside this trial.
+handles survive teardown. Check that an older retirement keeps the next
+revision dirty and only the latest retirement clears it. The fixture
+replays the plan's unit-scale paint quads directly on the canvas. The
+production texture cache, image and effect resolution remain outside
+this trial.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at
