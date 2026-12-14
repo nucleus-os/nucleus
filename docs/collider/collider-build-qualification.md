@@ -238,6 +238,27 @@ asked. Each is gone, with the change that removed it.
   left its work directory in `.nucleus`. The next resolution to claim a
   directory empties it.
 
+## Graphics configuration changes
+
+Land the existing-target checks with [graphics Phase 1](../graphics/graphics-backend-architecture-plan.md).
+Add rows for new configurations as their consumers land. Compare the
+planned work, resolved keys, materialized archive and header digests,
+actual commands and executed tests in a clean and a warm checkout.
+
+| Change | Must reach | Must remain reusable |
+| --- | --- | --- |
+| Windows Dawn-only dependency or option | Every consuming Dawn or combined build, affected links and graphics tests | Vulkan-only builds without that input, Metal and portable preparation |
+| Target ABI, SDK or compiler | All artifacts consuming that target input and their affected consumers | Unrelated targets and independent host tools |
+| DXC version, included HLSL or shader profile | Affected DXIL, consuming package or link and draw test | Skia builds that consume none of those inputs and unrelated shaders |
+| Runtime launch override | Selection and execution trials | Every compiled and packaged artifact |
+| App preference change | App configuration, affected assembly and selection tests | Identical Skia configurations and shader products |
+| Add or remove a packaged backend | Affected link, SDK contents, availability diagnostics and launch tests | Existing independent single-path artifacts |
+
+Inspect actual compiler and loader dependencies. A shared source pin or
+recipe edit can affect all consumers. Isolate a backend-specific input
+for the narrow invalidation trial. Reject stale hits and compare an
+unchanged rebuild. Verify offline execution after host acquisition.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)

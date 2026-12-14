@@ -90,6 +90,9 @@ verification below.
    record repeatable checks and open device evidence.
 3. Complete Phases 3 through 10 of the [system architecture plan](architecture/nucleus-system-architecture-plan.md).
    Start the [Web portability checks](#web-applications) with Foundation.
+   Complete [graphics backend Phase 1](graphics/graphics-backend-architecture-plan.md)
+   in system Phase 4 alongside portable frame preparation. Preserve the
+   existing native builds. Later graphics phases have separate gates.
    Compare each cut with the [dependency enforcement baseline](architecture/system-architecture-qualification.md#dependency-enforcement-baseline)
    and preserve the [module rules](collider/collider-architecture.md#frameworks).
    Prove independence and review the affected SDK
@@ -366,6 +369,11 @@ Public builds require only platform sources and independent fixtures.
 4. Preserve the editor and tools stages before the
    [Windows Vulkan host](platforms/windows/windows-vulkan-app-host-plan.md). Its prerequisites
    remain engine core completion and hosted CI qualification.
+   After Windows Phase 4, graphics Phase 2 qualifies Vulkan and the
+   [D3D12 backend](graphics/d3d12-backend-plan.md) independently.
+   Follow with launch selection in graphics Phase 3. Graphics Phase 4
+   adds mixed SDK delivery after both Windows and frameworks Phase 7.
+   Keep the first Vulkan SDK and the Web track independent of this work.
 5. After the intervening downstream stages, extend
    [platform reach](platforms/nucleus-platform-reach-plan.md) to mobile and arm64
    desktops. Private product qualification stays with the consumer.
@@ -443,6 +451,9 @@ Public builds require only platform sources and independent fixtures.
   3. [Shell desktop widgets](desktop/shell/shell-desktop-widgets-plan.md).
 
 - [Multi-channel release promotion](distribution/multi-channel-release-promotion-plan.md)
+- [Console platform feasibility](platforms/console-platform-feasibility.md)
+  requires authorized SDK and hardware access for restricted gates.
+  Windows development trials can supply preliminary evidence only.
 - [Windows Vulkan app host](platforms/windows/windows-vulkan-app-host-plan.md) waits until the
   engine core and hosted CI plans are complete. Start the
   [Linux development checks](platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)

@@ -59,6 +59,8 @@ APIs and their structural ownership rules.
 | Android application | Vulkan and swapchain operations | Bind an `ANativeWindow`, qualify its surface and handle replacement |
 | macOS application | Metal | Acquire and present `CAMetalLayer` drawables with the window's timing |
 | Offscreen renderer | Vulkan or Metal | Supply a target without a window or display |
+| Planned Windows application | Vulkan | Bind a Win32 surface and manage the Vulkan swapchain |
+| Windows D3D12 trial | D3D12 | Bind DXGI to the same Win32 host and retire back buffers on replacement |
 | Planned browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
 | Native offscreen qualification | WebGPU | Supply native bindings and a texture without a canvas, JS or Wasm |
 | Standalone Wasm qualification | None | Run the portable closure with explicit runtime imports and no browser |
@@ -72,14 +74,20 @@ integration that joins them.
 
 Derive boundaries from existing consumers and failure cases. Prefer
 concrete types and static specialization where they suffice. Add no
-universal backend protocol, plugin registry or runtime switching mechanism.
+universal backend protocol, plugin registry or live switching mechanism.
+Product assembly declares the allowed graphics paths. Runtime assembly
+can select among packaged paths at launch when multiple paths qualify
+on one host. Preserve concrete construction for a single path. Keep
+device loss and recovery within the chosen API. The
+[graphics backend plan](../graphics/graphics-backend-architecture-plan.md)
+owns launch policy, eligibility, failure handling and mixed delivery.
 The planned [Windows Vulkan host](../platforms/windows/windows-vulkan-app-host-plan.md)
 and [mobile Metal hosts](../platforms/nucleus-platform-reach-plan.md#phase-2--provide-ios-and-ipados-hosts)
 test the design when their own phases start. They add no targets here.
 Use the [Windows development checks](../platforms/windows/windows-vulkan-app-host-plan.md#linux-development-checks)
 to verify that the target selects Win32 on either builder. Proton belongs
 to test execution. Keep its environment out of application semantics,
-platform selection and the Vulkan backend.
+platform selection and every graphics backend.
 
 ## Target repository
 
@@ -226,7 +234,9 @@ vocabulary out of the mixed types module.
 
 Gate on a headless Foundation consumer on both roles, deterministic clock
 and resource disposal tests, and a closure free of app hosts, UI, graphics
-backends and desktop protocols.
+backends and desktop protocols. Keep driver discovery and launch
+preferences out of Foundation. Verify [graphics independence](system-architecture-qualification.md#graphics-independence)
+on native and standalone Wasm targets.
 
 ### Foundation ownership
 
@@ -263,6 +273,12 @@ The latter must leave portable input, UI and macOS compilation reusable.
 Exercise the key through the native adapter and a text consumer.
 
 ## Phase 4 — Separate graphics, composition and presentation
+
+Complete [graphics Phase 1](../graphics/graphics-backend-architecture-plan.md#phase-1--separate-build-inputs-and-rendering-ownership)
+with the existing native targets. Prove distinct Skia configuration
+inputs and reuse before adding alternative drawing implementations.
+Preserve the Phase 3 standalone Wasm checks. Defer multi-backend
+selection until two complete paths have passed on the same host.
 
 Complete [Web Phase 2](../platforms/web/nucleus-web-platform-plan.md#phase-2--prove-portable-frame-preparation).
 Exercise the same graph preparation on Wasm with a transient target and

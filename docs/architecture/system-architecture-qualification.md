@@ -195,6 +195,18 @@ re-exported Diagnostics without declaring it directly. Phase 2 corrected
 the declaration. A stable fingerprint
 alone gives no assurance about client behavior.
 
+## Graphics independence
+
+During Foundation and portable frame preparation, inspect both the
+target graph and executable imports for accidental host, graphics SDK
+or driver dependencies. In system Phase 4 compare the current native
+[Skia builds](../collider/collider-build-qualification.md#graphics-configuration-changes)
+and preserve the Wasm consumer. In Phases 5 and 6 verify that window
+creation and surface replacement stay with their respective owners.
+Use an offscreen target to exercise device work without a window.
+Keep [multi-path execution](../graphics/native-render-qualification.md#graphics-launch-and-packaging)
+as a later gate on a host with two complete implementations.
+
 ## Build comparison
 
 Follow the [isolated trial procedure](../collider/collider-build-qualification.md#measuring-a-build).

@@ -7,6 +7,71 @@ recording that delays presentation, loses a capture, changes an edge or
 moves work to another process fails. Qualify an operation on a particular
 backend and workload. Keep an independent reference for its semantics.
 
+## Graphics launch and packaging
+
+Use the same external Swift application and scene for all
+[launch trials](graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch).
+Record the artifact digest, packaged paths, request source, ordered
+candidates, device and driver, required features, presentation target,
+rejections and final choice. Run from a clean environment without the
+source checkout. Separate automatic policy from a forced selection.
+
+| Trial | Required evidence |
+| --- | --- |
+| Single path | One complete drawing path, no unselected backend dependencies, unchanged application source |
+| Both paths | Same executable digest for both forced launches, correct renderer and surface, matching reference scene and input behavior |
+| Automatic launch | App preferences precede host defaults, an ineligible preferred path releases all partial state before the next candidate |
+| Optional driver missing | Process reaches selection without loader failure and the remaining eligible path starts |
+| Forced unknown, absent or unsuitable path | Actionable failure with requested path and unmet requirement, no silent substitution |
+| All candidates rejected | One diagnostic per attempted path, no published device or retained workers |
+| Cancellation, surface replacement and device loss | No stale callbacks or cross-generation resources, bounded retirement and same-API recovery or explicit failure |
+| Mixed package | One coherent Skia symbol set, measured size and startup cost, no other driver loaded on forced launch or host shader tools packaged |
+
+Inspect dynamic dependencies and their actual loads. Verify app and
+framework imports, shader artifacts and the [Collider reuse matrix](../collider/collider-build-qualification.md#graphics-configuration-changes).
+Apply the controlled comparison below before drawing performance conclusions.
+
+## Windows graphics experiments
+
+Linux x86_64 cross-compiled Windows x64 Swift 6.4.3 with MSVC-compatible
+headers and Windows SDK 10.0.26100. The isolated source trial rebuilt Swift
+Core, concurrency, Dispatch and BlocksRuntime. The executable link omitted
+stock Swift static archives and retained the SDK startup object and Windows
+system libraries. Check the loaded Swift module paths, archive references
+and final PE imports. The games header control excluded 18 known symbols
+and exposed the five tested argument and symbol lookup functions. This
+screen does not establish the complete platform allowlist.
+
+With the source-built runtime under Proton, core behavior and detached
+tasks completed. The actor scheduling fixture passed once and timed out
+twice. The instrumented hang occurred after entry and before actor
+completion. Wine reported reciprocal waits on loader and fiber-local
+storage locks. Separate Windows thread pool and Dispatch group controls
+each completed 32 callbacks. Retain the failures. Compare the same
+executables on Windows before assigning a cause.
+
+The D3D12 experiment used a shared RTX 4090, private Xvfb and Proton
+Experimental 11.0 (20261209). Wine's built-in D3D12 failed device creation
+with `0x80070057`. Use Proton's matching VKD3D-Proton and DXVK libraries
+inside the test environment only. A Swift caller drove a desktop C++
+adapter with a feature level 12_0 device. Linux DXC 1.10.2611 compiled
+vertex and pixel shaders to Shader Model 6.0 DXIL and DXV validated both.
+
+Reproduce with a 73 by 41 RGBA8 target, triangle vertices at (8, 6),
+(64, 6) and (8, 34), and a distinct background. Encode integer pixel
+coordinates in red and green. After a fenced copy, check every pixel
+center against the three edges and compare all four channels using the
+reported row pitch. All 784 covered and 2,209 background pixels matched
+with 512-byte rows. The same texture was copied to a flip-discard back
+buffer. DXGI Present returned `S_OK` and the second fence completed.
+
+This is a correctness observation on one translated path. Display
+visibility, native driver behavior, performance, Graphite recording,
+cross-queue ownership and [console validation](../platforms/console-platform-feasibility.md)
+remain open. Repeat when the toolchain, shader, translation libraries,
+adapter or driver changes. Record the exact inputs and keep native and
+translated results separate.
+
 ## Controlled comparison
 
 Use the [render measurement rules](render-benchmarking.md#acceptance-and-reporting)

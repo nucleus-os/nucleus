@@ -151,6 +151,32 @@ consumers. A second path of imports still makes a shared dependency
 visible. Links, runtime packaging and domain checks retain link-only
 edges.
 
+## Skia build configurations
+
+Collider already creates distinct Linux, Android and macOS prebuilts.
+Each platform declares GN arguments, dependencies, tools and packaged
+archives. The shared recipe currently disables Dawn. The
+[graphics plan](../graphics/graphics-backend-architecture-plan.md)
+extends this model when a consumer needs another drawing path.
+
+Resolve a concrete configuration from the execution target and ABI,
+SDK and toolchain, required drawing paths, font provider, codecs and
+other consumed capabilities. Keep the builder role distinct from the
+target. Reuse the pinned Skia source and matching dependencies. Keep
+only genuine invariants shared. Resolve backend options once, including
+explicit exclusions, and reject unsupported combinations before building.
+Do not generate a Cartesian product or infer the backend from the OS.
+
+Key the resolved GN arguments, Ninja targets, dependency revisions,
+tool identities, target inputs, recipe and packaged headers and archives.
+Use the same resolved inputs for acquisition, offline builds and export.
+Canonicalize unordered sets. Keep runtime preference order out of the
+Skia key. Give coexisting configurations distinct task identities.
+A single link image needs one coherent set of Skia symbols. A combined
+artifact is a separate configuration when both paths are required.
+Track host shader compilers separately from target libraries and key
+the actual shader inputs. Check [configuration changes](collider-build-qualification.md#graphics-configuration-changes).
+
 ## Frameworks
 
 [Module declarations](../../collider/internal/modules/nucleus.go) are grouped

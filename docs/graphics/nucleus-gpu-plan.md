@@ -15,6 +15,16 @@ devices, queues, synchronization, memory accounting, profiling, external
 images and shader tooling. Keep application passes, shader schemas and
 content outside the platform.
 
+### Application graphics selection
+
+Treat the [application drawing path](graphics-backend-architecture-plan.md)
+and a general GPU device as distinct choices. A renderer using Dawn
+does not publish a WebGPU or D3D12 device API. Require an explicit
+consumer, device and adapter identity, synchronization and lifetime
+evidence before sharing resources. Preserve backend-specific features
+and reject unmet mandatory requirements during launch selection.
+Keep Phase 2 scoped to Vulkan and Slang.
+
 ### WebGPU capability review
 
 The [Web drawing trials](../platforms/web/web-platform-qualification.md#rendering-decision)

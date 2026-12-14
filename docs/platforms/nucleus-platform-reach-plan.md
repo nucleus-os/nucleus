@@ -17,6 +17,11 @@ The platform supplies reusable hosts, SDK slices, toolchains, graphics,
 audio and input. Downstream consumers own content, renderer tiers, export
 and product validation. Keep restricted platform material outside this tree.
 
+The [console feasibility gates](console-platform-feasibility.md) run
+independently when authorized inputs exist. Keep D3D12 reusable outside
+GDK and require target-specific validation before declaring console reach.
+Neither mixed graphics packaging nor console access gates mobile work.
+
 ## Phase 1 — Complete Windows host capabilities
 
 After the Windows x86_64 host, add WASAPI audio playback and capture,

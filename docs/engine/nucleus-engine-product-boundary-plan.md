@@ -100,6 +100,14 @@ Gate:
 
 ## Phase 3 — Split the engine from the platform
 
+Keep application launch policy in [runtime assembly](../graphics/graphics-backend-architecture-plan.md).
+The public GPU layer owns device and queue operations and privileged
+native integrations with explicit lifetimes. The consumer owns required
+features, shaders and content. Preserve advanced capabilities on eligible
+devices. Test unsupported requests, cross-device rejection and retirement
+with independent fixtures. No engine code or restricted SDK enters the
+application dependency closure.
+
 Complete the [GPU plan](../graphics/nucleus-gpu-plan.md) Phase 1 as part of this
 phase. Preserve the [system architecture](../architecture/nucleus-system-architecture-plan.md)
 Phase 9 ownership review. Record the intentional product replacement

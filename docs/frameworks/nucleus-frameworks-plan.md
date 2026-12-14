@@ -170,6 +170,12 @@ and task identity continue to govern reuse.
 
 ## Phase 6 — Set the ABI and performance policy
 
+Keep driver types, Skia build choices and native handles outside
+portable application interfaces. Review any launch preferences against
+an external Swift consumer in [graphics Phase 3](../graphics/graphics-backend-architecture-plan.md#phase-3--select-a-path-at-launch).
+Preserve existing `import Nucleus` source without configuration.
+Do not freeze experimental flags or a backend enumeration into the ABI.
+
 Include the [Wasm consumer](../architecture/system-architecture-qualification.md#wasm-portability)
 in the public source review. Separate the compiler's module boundaries
 from the deployment link model. Verify static linking, entry points,
@@ -244,6 +250,11 @@ body-only edit to a framework rebuilds that framework alone, while an
 interface edit rebuilds the frameworks that import it.
 
 ## Phase 7 — Ship the SDK's frameworks as binaries and publish it
+
+Ship the resolved dependencies of each qualified target. Verify a
+single-backend consumer without the other drivers, headers or shader
+tools installed. The [mixed SDK gate](../graphics/graphics-backend-architecture-plan.md#phase-4--ship-the-selected-configurations)
+extends this check when two paths qualify. It does not delay this phase.
 
 This phase qualifies the native slices. Preserve target-specific products
 and metadata in the generator. [Web delivery](../platforms/web/nucleus-web-platform-plan.md#phase-6--deliver-the-web-sdk)

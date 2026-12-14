@@ -154,6 +154,15 @@ drawing and full browser services follow independently of desktop scheduling.
 
 ## Phase 4 — Select and qualify WebGPU drawing
 
+Use the [resolved graphics build inputs](../../collider/collider-architecture.md#skia-build-configurations)
+for any Skia trial. Separate browser Wasm and native Dawn artifacts.
+Browser WebGPU leaves the underlying device API to the browser.
+Never require a Windows backend selector, DXGI, native Dawn handles or
+DXIL for browser execution. A [Windows Dawn trial](../../graphics/d3d12-backend-plan.md)
+can inform a comparison. It cannot qualify canvas presentation, browser
+scheduling, Wasm C++ interoperability or Web SDK size. Keep native WebGPU
+and standalone Wasm checks independent.
+
 Run the [rendering trials](web-platform-qualification.md#rendering-decision)
 before choosing the implementation. First draw and read back a small
 offscreen workload with native WebGPU. Then submit a textured, blended

@@ -14,7 +14,7 @@ arm64 is not a supported target.
 
 Make Linux a first-class development host for Windows applications as
 each [development check](#linux-development-checks) passes. Keep the
-builder, Windows target ABI, execution environment and Vulkan backend
+builder, Windows target ABI, execution environment and graphics backend
 independent. Linux can test a fetched Windows build through Proton before
 it can build one. A Linux-built executable can run on Windows even when
 Proton lacks a required capability.
@@ -43,9 +43,13 @@ A Proton failure leaves native Windows execution available.
 
 ## Decisions
 
-- **Vulkan, not Direct3D 12.** Windows is a new platform host on the existing
-  Vulkan backend, not a new GPU backend.
-- **Hard requirements.** Use the shared Vulkan 1.4 floor with dynamic
+- **Vulkan first.** Qualify this host on the existing Vulkan backend.
+  Keep HWND ownership, lifecycle and input independent of Vulkan.
+  After Phase 4, reuse this host for the [D3D12 trial](../../graphics/d3d12-backend-plan.md)
+  with DXGI presentation. [Graphics Phases 2–4](../../graphics/graphics-backend-architecture-plan.md)
+  own the second path, launch selection and additive SDK packaging.
+  Preserve Phases 5–7 for the first Vulkan-only application.
+- **Vulkan requirements.** Use the shared Vulkan 1.4 floor with dynamic
   rendering, synchronization2, timeline semaphores,
   `VK_KHR_win32_surface`, `VK_KHR_external_memory_win32`, and
   `VK_KHR_external_semaphore_win32`. Device creation fails without them.
@@ -76,7 +80,9 @@ A Proton failure leaves native Windows execution available.
 ## Linux development checks
 
 Use one target graph and one set of fixtures. For each phase below,
-start with a native Windows reference. Change one variable at a time.
+establish a native Windows reference for qualification. Linux development
+experiments can precede it. Preserve their [results and limits](../../graphics/native-render-qualification.md#windows-graphics-experiments)
+separately. Change one variable at a time.
 
 | Producer | Runner | Question |
 | --- | --- | --- |
@@ -166,7 +172,7 @@ the repository and shared product store. If required inputs cannot be
 provisioned, document the blocker and continue with fetched binaries.
 
 Inspect PE architecture, imports and packaged runtime dependencies.
-Execute the Linux output on clean Windows, then through Proton. Repeat
+Execute the Linux output on clean Windows and through Proton. Repeat
 with Foundation, async work and the bidirectional C++ fixture above.
 Pass owned values and callbacks across the DLL boundary and verify
 destruction with the matching allocator. Require matching observable
@@ -181,11 +187,12 @@ header only on Windows. Run [binding qualification](../../graphics/swift-vulkan-
 against the Windows ABI and loader before using the offscreen backend.
 Keep surface and handle transfer policy with the Win32 adapter.
 
-`skia.prebuilt.windows-x86_64` builds Skia for `target_os="win"` with
+The Vulkan configuration of the [Windows Skia prebuilt](../../collider/collider-architecture.md#skia-build-configurations)
+builds Skia for `target_os="win"` with
 `clang-cl` and the MSVC toolset, from the same pinned checkout and the same
 recipe as the other roles, with Graphite on Vulkan and the DirectWrite font
-manager, and without fontconfig and FreeType. Its tree holds the same headers
-and one `.lib` per archive the other roles produce. The Windows font
+manager, and without fontconfig and FreeType. Export the headers and
+archives for that resolved configuration. The Windows font
 integration supplies the text backend with a font manager created by
 `SkFontMgr_New_DirectWrite`. The Skia bridge links the archives on Windows
 as it does on Linux.
