@@ -380,6 +380,14 @@ graph (`f38a8ad47302`), renderer (`538ffe599daf`) and UI (`6b62b990b572`)
 tests. All 968 passed. The next plan reused the five test results, the
 Android host and both Linux and Android Skia prebuilts.
 
+Live publication added NucleusWindowing and NucleusPresentation to the
+Windows Swift build. The launcher compiles the presentation planner with
+the rasterizer. The planner uses NucleusTime directly for resource summary
+timing so it can build independently of FrameDriver. The paint reveal fix
+rebuilt the Linux renderer at `e2ca9237b394` and all 91 renderer tests
+passed at `dbe852f84e44`. The Android host rebuilt at `59e7e5be000b`.
+The next plan reused both results and the same Skia prebuilts.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)

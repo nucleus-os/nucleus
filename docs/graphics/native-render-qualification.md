@@ -153,8 +153,8 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 67,997,696 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,390,912 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,111,360 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,504,576 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite,
@@ -164,7 +164,7 @@ DLLs, the font and the 10,876,560-byte ICU data file. The
 records the additional text archives and ICU symbol isolation.
 The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`548b959f97851432a0eabce428a4d2b509e36c3b5cf13177a883eabc55714068`.
+`19654e4785a40d955b3073dd496d4a9ff958f9096f49264b1458c46227a85a84`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -235,11 +235,12 @@ Publish one retained view hierarchy through
 [`ViewLayerPublisher`](../../core/swift/Sources/NucleusUI/ViewLayerPublisher.swift).
 The application host bundle supplies the paint store and resource
 lifetimes. [`RenderCommitSink`](../../core/swift/Sources/NucleusRenderHost/RenderCommitSink.swift)
-lowers layer transactions into `RetainedTreeStore`. Capture the tree and
-its paint values at each revision before later commits replace them.
-During Dawn write access, traverse each snapshot in child order with
-local translations and rectangular subtree clips. A synchronous Swift
-callback uses the imported surface's canvas and the renderer's
+lowers layer transactions into `RetainedTreeStore`. During each Dawn
+write interval, update the views, publish, take the revision's damage
+and run [PresentationWalk](../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
+for the view root in the publisher's context. Each frame redraws the
+whole target. Resolve the plan's paint requests and replay its ordered
+paint quads with the imported surface's canvas and the renderer's
 [`PaintRasterizer`](../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift).
 
 Use the 38 by 22 [toggle](../../core/swift/Sources/NucleusUI/Toggle.swift)
@@ -250,10 +251,20 @@ before drawing three labels. Keep the direct triangle and blended
 rectangle visible beside the panel.
 
 The first publication created ten view layers and eight paint entries.
-Seven updates retained the layer identities. Each changed two properties
-through the publisher's diff. Only the three toggle changes required new
+Fifteen updates retained the layer identities. Each changed two properties
+through the publisher's diff. Only the seven toggle changes required new
 paint, one entry each. A second publication of each unchanged state
-skipped the root subtree with no new commit or registration.
+skipped the root subtree with no new commit or registration. At zero
+progress the plan omitted the fill and emitted seven paint requests.
+Every other plan emitted eight.
+
+The initial plan placed the fill's rounded corner at the reveal boundary.
+At 48 columns this caused 22 pixel failures. For paint without an explicit
+source sample, preserve the whole backing destination and its corner mask.
+Clip the draw to the visible footprint used for occlusion and damage.
+The [raster test](../../core/swift/Tests/NucleusRendererTests/PaintDamageTests.swift)
+reveals a central strip and checks every pixel, including a stripe
+that would move if the image were squeezed into the clip.
 
 The first zero-progress run exposed two errors. The fill remained
 visible because a zero-width clip lowered to a clear. Preserve an empty
@@ -294,17 +305,21 @@ corner difference to x = 153, giving 13 failures.
 Both devices presented eight 384 by 224 frames each, covering 1,376,256
 readback pixels in total. Each frame had 155 fully white text pixels. The
 largest contour and clip deviations were 29 and 13. Both slots retired
-at 48 per device, or 60 with the extra timestamp batch. Swift checked
-callback order and count across both generations and verified release
-of the captured state through a weak reference. Three text handles
-survived all eight revisions and both devices. Publisher invalidation
+at 48 per device, or 60 with the extra timestamp batch. Swift kept two
+revisions in flight, retaining each plan's paint values even after a
+replacement removed the old registration. The slot's fence and panel
+pixel checks preceded its synchronous retirement callback. An older
+retirement left the newer revision dirty. Only the last retirement per
+device marked the tree presented. Swift verified release of the captured
+state through a weak reference. Three text handles survived all sixteen
+revisions and both devices. Publisher invalidation
 emptied the retained tree. No live paint entries or text handles remained.
 The earlier aliased C++ control had 942 white pixels per frame. Its
 glyph counts do not apply to shaped antialiased text.
 
-The launcher compiles the rasterizer directly and uses a fixture walk
-of prepublished snapshots. Production frame planning, live publication
-during presentation, full renderer assembly, image and effect resolution,
+The launcher compiles the production planner and rasterizer directly.
+Its fixture draws unit-scale paint commands into the shared texture.
+The production texture cache and compositor, image and effect resolution,
 system font fallback, desktop input and native Windows remain open.
 
 ### Windows producer fence teardown
