@@ -9,7 +9,7 @@ import (
 
 func TestAdmission(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := New(2)
+		a := New(2, 7)
 		release, err := a.Acquire(t.Context(), true, 0)
 		if err != nil {
 			t.Fatal(err)

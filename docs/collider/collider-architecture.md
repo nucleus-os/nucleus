@@ -292,10 +292,12 @@ estimates the longest remaining chain from each selected producer by
 counting downstream edges. Builds waiting on other jobs count consumers
 across the hosted catalog and exclude hardware lanes. Local builds count
 the selected tasks. CPU slots and paced registry requests use separate
-[queues](../../collider/internal/admission/queue.go) with the same policy.
-Give priority to ready work with the longest remaining chain. Break ties
-in arrival order and admit the oldest eligible request at least every
-eighth grant. Keep one heavy action active at a time. Cancelling a queued
+[queues](../../collider/internal/admission/queue.go). Give priority to ready
+work with the longest remaining chain and break ties in arrival order.
+Admit the oldest eligible CPU request at least every eighth grant and
+the oldest registry request at least every other start. A transfer or
+verification may return to the registry queue several times. Keep one
+heavy action active at a time. Cancelling a queued
 request or racing a grant releases any reservation. These decisions leave
 keys and prerequisites unchanged.
 

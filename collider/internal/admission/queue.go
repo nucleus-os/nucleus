@@ -15,6 +15,7 @@ type Queue struct {
 	heavy       bool
 	waiting     []*request
 	prioritized int
+	maxBypasses int
 }
 
 type request struct {
@@ -24,12 +25,13 @@ type request struct {
 }
 
 // New creates a queue with capacity slots. At most one heavy request
-// may hold a slot at a time.
-func New(capacity int) *Queue {
-	if capacity < 1 {
-		panic("admission requires a positive capacity")
+// may hold a slot at a time. At most maxBypasses consecutive grants
+// can pass the oldest eligible request.
+func New(capacity, maxBypasses int) *Queue {
+	if capacity < 1 || maxBypasses < 0 {
+		panic("invalid admission limits")
 	}
-	return &Queue{available: capacity}
+	return &Queue{available: capacity, maxBypasses: maxBypasses}
 }
 
 // Acquire returns the release function for one slot, or the cancellation
@@ -74,8 +76,7 @@ func (a *Queue) Acquire(ctx context.Context, heavy bool, priority int) (func(), 
 	}
 }
 
-// Prefer the longest downstream chain, FIFO on ties. Give at least
-// every eighth admission to the oldest eligible request under pressure.
+// Prefer the longest downstream chain, FIFO on ties.
 func (a *Queue) dispatch() {
 	for a.available > 0 && len(a.waiting) > 0 {
 		first, best := -1, -1
@@ -93,7 +94,7 @@ func (a *Queue) dispatch() {
 		if first < 0 {
 			return
 		}
-		if a.prioritized >= 7 {
+		if a.prioritized >= a.maxBypasses {
 			best = first
 		}
 		if first == best {

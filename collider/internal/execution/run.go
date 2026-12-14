@@ -111,7 +111,7 @@ func Open(ctx context.Context, workspace string, report *Report, header trace.He
 	if session.trace, err = trace.Create(session.dir, header, report.Redact); err != nil {
 		return fail(err)
 	}
-	session.slots = admission.New(runtime.GOMAXPROCS(0))
+	session.slots = admission.New(runtime.GOMAXPROCS(0), 7)
 
 	session.ctx, session.cancel = context.WithCancel(ctx)
 	session.escalate = make(chan struct{})

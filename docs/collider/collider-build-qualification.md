@@ -314,21 +314,21 @@ reported 15 ms for both cases together in release. This uses the current
 
 For the [full-image workload](../graphics/render-benchmarking.md#full-image-shm-reference),
 fetch the attested `benchmark.wayland.linux-x86_64` results at keys
-`b42042694a4d` and `4c46226f5fae` from the two broad runs below.
+`b42042694a4d`, `4c46226f5fae` and `122e72738609` from the broad runs below.
 The executable trees had the same SHA-256 digest
 `1c8bc517c64b581d2bbcbf7a941f9cfa1cb43ef5dd5a736e68ff6c18c07566f1`.
-Execution of the entire Wayland lane took 585.3s and 595.4s. For each
+Execution of the entire Wayland lane took 585.3s, 595.4s and 661.8s. For each
 of socket and storage, three iterations of ten pairs produced 120
 series of 2,048 exchanges at 800 × 600 and 120 of 256 at 3840 × 2160.
-Both runs retained all 276,480 timed exchanges per path. The table shows
+All three runs retained all 276,480 timed exchanges per path. The table shows
 the median trial p99 in microseconds from each distribution, in run order.
 
 | Path | Size | Import | Capture |
 | --- | --- | ---: | ---: |
-| Socket | 800 × 600 | 203.5 → 194.4 | 287.1 → 280.2 |
-| Socket | 3840 × 2160 | 1,871.6 → 1,891.2 | 4,304.2 → 4,412.4 |
-| Storage | 800 × 600 | 132.5 → 120.3 | 220.0 → 199.2 |
-| Storage | 3840 × 2160 | 1,913.8 → 1,779.0 | 4,277.2 → 4,208.5 |
+| Socket | 800 × 600 | 203.5 → 194.4 → 204.4 | 287.1 → 280.2 → 279.8 |
+| Socket | 3840 × 2160 | 1,871.6 → 1,891.2 → 1,824.0 | 4,304.2 → 4,412.4 → 4,327.8 |
+| Storage | 800 × 600 | 132.5 → 120.3 → 132.3 | 220.0 → 199.2 → 206.6 |
+| Storage | 3840 × 2160 | 1,913.8 → 1,779.0 → 1,767.5 | 4,277.2 → 4,208.5 → 4,173.0 |
 
 Use these observations for coverage and intrinsic work. The hosted
 runners did not share a controlled CPU placement.
@@ -411,11 +411,58 @@ On the Linux test job's critical chain, publishing NucleusTypes took
 203.7s and NucleusAppHostProtocols 222.7s. Their executions took 6.6s
 and 1.2s. The benchmark job received its Wayland executable 14.5s after
 publication. ThreadSanitizer spent 270.7s publishing its NucleusTypes.
-This run paced requests in arrival order. Repeat under
-[downstream priority](ci-architecture.md#check-selection-trial) with
-the same aggregate budget. Require a lower handoff distribution and
-check the critical path, including any delay to unrelated leaves.
-Zero retries alone cannot qualify the schedule.
+This run paced requests in arrival order.
+
+The [downstream priority run](https://github.com/nucleus-os/nucleus/actions/runs/49190805746)
+kept the same 1,800 requests per minute. The workflow took 36m04s and
+failed two checks. All ten product traces completed, covering 34m26s
+with a 33m58s critical path, 1,210 executions, 337 hits, one failed test
+and no blocked tasks or registry retries. Of 2,367 shared output slots,
+2,362 digests matched. The Android host tree and AAR changed with the
+[driver mapping](#android-chain). The remaining three differences were
+benchmark measurements. The removed 301 location archives and one
+missing pass record also reduced publication work. Keep those differences
+and runner variation in view when comparing schedules.
+
+| Measurement | Arrival order | Downstream priority |
+| --- | ---: | ---: |
+| Handoffs spanning publication | 225 | 139 |
+| Polls | 900 | 522 |
+| Median / p95, all handoffs | 89.2 / 229.2s | 56.4 / 341.5s |
+| Median / p95, 122 common pairs | 106.7 / 229.2s | 53.3 / 341.5s |
+| Runtime median / p95 | 102.0 / 237.2s | 158.8 / 351.0s |
+| Benchmark median / p95 | 75.3 / 132.6s | 43.6 / 96.4s |
+| Summed publication | 43h08m | 70h48m |
+| Summed action slot wait | 35m04s | 1h31m53s |
+
+Match by producer task and consuming job across runs and by verified
+key within a run. Neither run had negative intervals. Publishing
+NucleusTypes and NucleusAppHostProtocols took 15.7s and 20.6s in the
+Linux tests job. ThreadSanitizer published NucleusTypes in 25.4s.
+Publishing the benchmark executable itself rose from 37.0s to 217.7s,
+but it finished 1,347s into the producing job, down from 1,467s.
+Its handoff took 9.9s. The longest wait after publication was 367.2s
+for runtime assembly to receive NucleusGPUPerformanceC in three polls.
+
+Each registry operation takes multiple turns. In
+`TestVerificationUnderSustainedPublication` run four writers with 32
+requests each against a reader needing four consecutive round trips.
+At one start per second, permitting seven bypasses per oldest grant
+took 48s to serve the reader. Permitting one took 24s in ten trials.
+All 132 requests still took 131s. The independent producer fixture
+retained its 8s bound. Repeat the hosted comparison with this limit.
+Require lower handoff delays including the tail, no starvation and
+no unexplained critical path or resource regression.
+
+The two failures were the [editor timeout](#matched-check-timings)
+and a race in the Linux session fixture. The fixture now publishes a
+replacement PID before the configuration marker. Verify both replacement
+children after compositor restart. The focused test passed 20 repetitions
+and all 30 session tests passed with three repetitions and again with
+one. The [follow-up](https://github.com/nucleus-os/nucleus/actions/runs/49194867385)
+passed both race suites, hygiene, planning and the Linux test job.
+Only five tasks executed, the two fixture and test compiles, their
+links and the test. The job reused 58 verified products.
 
 ### Android chain
 
@@ -556,7 +603,7 @@ The read-only planning token resolved the next lookup. The success-filtered
 index still returned an older baseline while the push history listed
 the completed revision. Read recent pushes and select a completed success.
 Check the jobs and full trees before projecting reuse. The maintainer
-account did not exercise first-time contributor approval.
+account did not exercise external contributor approval.
 
 Seed failures locally in an isolated checkout. On both roles, separately
 inject a failing expectation in the isolated planner and the real catalog
@@ -685,5 +732,11 @@ recovery. Only Linux has the socket filter tests.
   relocation separately. The Linux ELF fixture does not establish
   reproducible Apple debug bundles. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
-- **Measurements.** These hosted observations are individual runs.
-  Phases 5–7 take repeated measurements on the graph they change.
+- **Hosted scheduling.** Repeat the [publication burst](#hosted-publication-burst)
+  with the tighter registry bound. Check the slowest runtime handoffs
+  as well as the median. The virtual queue test isolates overtaking.
+  Only hosted traces can establish the effect on signing, verification
+  and publication under real load.
+- **Check selection.** Keep full execution until an approved external
+  fork exercises the [selection controls](#selection-controls) and
+  matched dispatch trials show a saving with planning included.

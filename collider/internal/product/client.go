@@ -45,7 +45,7 @@ func OpenRepository(name string, credential auth.CredentialFunc, perMinute int) 
 func Client(credential auth.CredentialFunc, perMinute int) *auth.Client {
 	base := http.DefaultTransport
 	if perMinute > 0 {
-		base = &paced{base: base, turn: admission.New(1), interval: time.Minute/time.Duration(perMinute) + time.Nanosecond}
+		base = newPaced(base, time.Minute/time.Duration(perMinute)+time.Nanosecond)
 	}
 	return &auth.Client{
 		Client:     &http.Client{Transport: &retry.Transport{Base: base, Policy: func() retry.Policy { return registryPolicy }}},
@@ -71,6 +71,13 @@ type paced struct {
 	turn     *admission.Queue
 	interval time.Duration
 	next     time.Time
+}
+
+func newPaced(base http.RoundTripper, interval time.Duration) *paced {
+	// A single proof or transfer takes several turns in this queue.
+	// Give at least every other start to the oldest request so that
+	// repeated overtaking does not compound at each round trip.
+	return &paced{base: base, turn: admission.New(1, 1), interval: interval}
 }
 
 func (p *paced) RoundTrip(req *http.Request) (*http.Response, error) {

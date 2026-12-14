@@ -9,8 +9,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/nucleus-os/nucleus/collider/internal/admission"
 )
 
 type dispatch func(*http.Request) (*http.Response, error)
@@ -21,10 +19,10 @@ func TestConcurrentRequestBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		at := make(chan time.Duration, 101)
-		p := &paced{interval: time.Second, turn: admission.New(1), base: dispatch(func(r *http.Request) (*http.Response, error) {
+		p := newPaced(dispatch(func(r *http.Request) (*http.Response, error) {
 			at <- time.Since(start)
 			return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
-		})}
+		}), time.Second)
 		var group sync.WaitGroup
 		for range 100 {
 			group.Go(func() {
@@ -63,32 +61,37 @@ func TestConcurrentRequestBudget(t *testing.T) {
 	})
 }
 
+func pacedRequests(t *testing.T) func(context.Context, string) {
+	p := newPaced(dispatch(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+	}), time.Second)
+	return func(ctx context.Context, method string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, "https://registry.invalid/", nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if _, err := p.RoundTrip(req); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestProducerCanPublishAheadOfQueuedLeaves(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, depth := range []int{0, 1} {
 			start := time.Now()
-			p := &paced{interval: time.Second, turn: admission.New(1), base: dispatch(func(*http.Request) (*http.Response, error) {
-				return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
-			})}
-			send := func(ctx context.Context) {
-				req, err := http.NewRequestWithContext(ctx, "PUT", "https://registry.invalid/", nil)
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				if _, err := p.RoundTrip(req); err != nil {
-					t.Error(err)
-				}
-			}
+			send := pacedRequests(t)
 			var leaves sync.WaitGroup
 			for range 100 {
-				leaves.Go(func() { send(t.Context()) })
+				leaves.Go(func() { send(t.Context(), "PUT") })
 			}
 			synctest.Wait()
 			// The producer joins a saturated queue and needs four
 			// sequential requests to make its product visible.
 			for range 4 {
-				send(WithPriority(t.Context(), depth))
+				send(WithPriority(t.Context(), depth), "PUT")
 			}
 			ready := time.Since(start)
 			leaves.Wait()
@@ -98,6 +101,41 @@ func TestProducerCanPublishAheadOfQueuedLeaves(t *testing.T) {
 			if elapsed := time.Since(start); elapsed != 103*time.Second {
 				t.Errorf("depth %d: all requests took %s", depth, elapsed)
 			}
+		}
+	})
+}
+
+// A runtime prerequisite can have little downstream depth but still
+// need several requests to verify a product. Keep four deeper chains
+// continuously ready while that reader makes four sequential requests.
+func TestVerificationUnderSustainedPublication(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		send := pacedRequests(t)
+		const writers = 4
+		var group sync.WaitGroup
+		for range writers {
+			group.Go(func() {
+				ctx := WithPriority(t.Context(), 2)
+				for range 32 {
+					send(ctx, "PUT")
+				}
+			})
+		}
+		synctest.Wait()
+		for range 4 {
+			before := time.Now()
+			send(WithPriority(t.Context(), 1), "GET")
+			// At most one request per writer was already in line.
+			// Reserve at least half the starts for arrival order.
+			if wait := time.Since(before); wait > 2*(writers+1)*time.Second {
+				t.Errorf("verification request waited %s", wait)
+			}
+		}
+		t.Logf("verified after %s", time.Since(start))
+		group.Wait()
+		if elapsed := time.Since(start); elapsed != (writers*32+4-1)*time.Second {
+			t.Errorf("all requests took %s", elapsed)
 		}
 	})
 }

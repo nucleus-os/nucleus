@@ -121,8 +121,10 @@ This leaves headroom under the observed 2,000 per minute. Each publisher
 paces attempts below the retry transport, including transfers, lookups
 and proof requests. There is no burst credit after idle time. Apply the
 [ready work priority](collider-architecture.md#execution) to queued starts
-so a producer can deliver its proof ahead of unrelated leaves. Release
-the slot before the network transfer. Anonymous readers and the run's own
+so a producer can deliver its proof ahead of unrelated leaves. Reserve
+at least every other start for the oldest request to bound the delay
+for [repeated verification requests](collider-build-qualification.md#hosted-publication-burst).
+Release the slot before the network transfer. Anonymous readers and the run's own
 artifacts remain separate.
 
 The Reproduce workflow (`reproduce.yml`), dispatched by hand, rebuilds the

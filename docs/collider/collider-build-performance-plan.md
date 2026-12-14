@@ -310,8 +310,13 @@ staging brought forced warm Swift Build from 54.1s to 2.9s. Two local
 checkouts and the hosted runner matched all four output digests.
 Keep the cross-host reproduction check when compiler settings change.
 
-Repeat the [hosted publication burst](collider-build-qualification.md#hosted-publication-burst)
-with downstream priority at both CPU admission and request dispatch.
+The [hosted publication burst](collider-build-qualification.md#hosted-publication-burst)
+with downstream priority at both CPU admission and request dispatch
+cut median handoff but increased p95, especially for runtime assembly.
+Reserving every other registry start for the oldest request halved
+verification time in the saturated queue fixture. Repeat on a broad
+hosted workload at the same 1,800 requests per minute. Include common
+producer and consumer pairs and report the full population separately.
 Compare product-ready to consumer-start delay, build slot contention,
 publication time, retries and terminal failures at the same aggregate
 request budget. Compare co-location of serial chains against independent
