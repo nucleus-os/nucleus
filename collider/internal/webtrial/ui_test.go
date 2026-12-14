@@ -52,7 +52,7 @@ func trialFont(t *testing.T, text, out, font string) {
 }
 
 func uiImports(root, out string) []string {
-	return []string{"-Xcc", "-fmodule-map-file=" + root + "/swift-tracy/Sources/TracyBridge/include/TracyBridge.modulemap",
+	return []string{"-Xcc", "-fmodule-map-file=" + root + "/bindings/tracy/Sources/TracyBridge/include/TracyBridge.modulemap",
 		"-Xcc", "-fmodule-map-file=" + out + "/Secure.modulemap"}
 }
 
@@ -64,7 +64,7 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 	}
 	graph := resolveModules(t)
 	secure := filepath.Join(root, graph.graph.Module("NucleusSecureMemoryC").Path)
-	tracy := root + "/swift-tracy/Sources/TracyBridge"
+	tracy := root + "/bindings/tracy/Sources/TracyBridge"
 	flags = append(flags, uiImports(root, out)...)
 	build := func(name string, files []string) {
 		if len(files) == 0 {
@@ -81,7 +81,7 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 		for _, name := range []string{"TraceBridge", "SystemTraceMarkers"} {
 			run(out, em+"em++", "-std=c++20", "-O2", "-I"+tracy+"/include", "-c", tracy+"/"+name+".cpp", "-o", name+".o")
 		}
-		build("Tracy", []string{root + "/swift-tracy/Sources/Tracy/Trace.swift"})
+		build("Tracy", []string{root + "/bindings/tracy/Sources/Tracy/Trace.swift"})
 		for _, name := range graph.ui {
 			build(name, graph.sources(t, root, name))
 		}

@@ -29,9 +29,9 @@ const (
 	target  = "NucleusAndroidDeployment"
 	// pins are the resolved versions of the packages swift-java depends
 	// on, which the bindings generator resolves before its offline build.
-	pins = "core/platform-android/Package.resolved"
+	pins = "platforms/android/Package.resolved"
 	// kotlinContract declares the JNI functions the library exports.
-	kotlinContract = "core/android/nucleus/src/main/kotlin/dev/nucleus/android/NucleusNative.kt"
+	kotlinContract = "platforms/android/gradle/nucleus/src/main/kotlin/dev/nucleus/android/NucleusNative.kt"
 	// triple is the Swift SDK target for the oldest API level Nucleus runs on.
 	triple = "aarch64-unknown-linux-android" + skia.AndroidAPI
 	// minimumThunks is the fewest swift-java AndroidHost thunks a complete

@@ -2,7 +2,7 @@
 
 This directory contains the Gradle packaging scaffold for the Swift Android application host.
 
-Collider builds `android.bindings` from the pinned swift-java packages, `core/platform-android/Package.resolved` and the JNI sources. It supplies the generated Swift and Java, Android modules and runtime to `android.host`. SwiftPM cross-compiles the host from Collider's framework declarations. Changes outside the JNI inputs reuse the bindings.
+Collider builds `android.bindings` from the pinned swift-java packages, `platforms/android/Package.resolved` and the JNI sources. It supplies the generated Swift and Java, Android modules and runtime to `android.host`. SwiftPM cross-compiles the host from Collider's framework declarations. Changes outside the JNI inputs reuse the bindings.
 
 AGP owns Kotlin compilation, AAR/APK packaging, signing, alignment and device tasks. The AAR packages `libnucleus-android.so`, `libSwiftJava.so`, `libc++_shared.so`, the Java and Kotlin wrappers, manifest and host metadata.
 

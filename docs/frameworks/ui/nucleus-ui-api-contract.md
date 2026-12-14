@@ -260,10 +260,10 @@ and cached subtrees while retaining the last snapshot for the final
 removal diff.
 
 Platform bridges translate the neutral snapshot and action vocabulary.
-The Linux shell installs the [AT-SPI bridge](accessibility-architecture.md#current-linux-implementation)
-at its composition root. Standalone application hosts currently expose
-the semantic tree to host code. They do not install an AT-SPI service
-or an AppKit projection. NucleusUI has no D-Bus or toolkit dependency. Secure text is redacted from
+The Linux application host and shell each install the
+[AT-SPI bridge](accessibility-architecture.md#current-linux-implementation)
+at their composition root. The Mac host exposes the semantic tree to host
+code and has no AppKit projection yet. NucleusUI has no D-Bus or toolkit dependency. Secure text is redacted from
 value, description, selection, and action-related exports.
 
 Each host's AT-SPI service owns one bus connection and fallback slot. It

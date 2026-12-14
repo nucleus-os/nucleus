@@ -204,9 +204,10 @@ the backend instead of taking an existential.
 - `SwapchainPresenter` and `ScanoutSurface`.
 
 `NucleusRendererMetal` (Apple) holds `MetalRenderGPU` over `MTLDevice` and
-`MTLCommandQueue`. Its `MetalFrameTarget` is an `MTLTexture`, optionally with
-the `CAMetalDrawable` it came from; a drawable presents through a command buffer
-committed on the same queue after Graphite's submission.
+`MTLCommandQueue`. Its `MetalFrameTarget` carries the target texture.
+`NucleusMacPresentation` retains the drawable. Its marker follows
+Graphite on the same queue and schedules display or waits for scheduling
+before presenting in the live-resize transaction.
 
 `Graphite.hpp` stays one header with per-platform seams, as Phase 2 left it.
 The compositor's `RendererDevice`, the window-client render engine, and the
@@ -239,7 +240,7 @@ twelve macOS-lane bundles pass under plain SwiftPM, including 19
 `NucleusMacHostTests`, the `FrameCallbackTests`, and a tabular-digits layout
 test on the Skia text stack.
 
-`core/platform-macos/` owns `NucleusMacHost`, which conforms to
+`platforms/macos/` owns `NucleusMacHost`, which conforms to
 `PlatformAppHost`.
 
 - **Run loop.** `run()` blocks on `NSApplication.run()`.
@@ -259,7 +260,7 @@ test on the Skia text stack.
 - **Magnify and rotate.** NucleusUI gains `magnify` and `rotate` event types
   carrying `magnification` and `rotation`. AppKit's events and the Wayland
   pointer-gestures protocol both produce them.
-- **Keyboard.** The [Mac host](../../../core/platform-macos/Sources/NucleusMacHost/MacVirtualKey.swift)
+- **Keyboard.** The [Mac host](../../../platforms/macos/Sources/NucleusMacHost/MacVirtualKey.swift)
   maps virtual key codes to `PhysicalKey` and forwards composed text separately.
 - **Cursor and appearance.**
   - NucleusUI `Cursor` values map to `NSCursor`.

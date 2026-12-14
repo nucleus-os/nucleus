@@ -555,7 +555,7 @@ func TestWindowsProbe(t *testing.T) {
 			t.Skip("opt in to isolated GPU probe")
 		}
 		dir := t.TempDir()
-		run(t, dir, "clang-cl", append(clang, "/I"+root+"/../../swift-vulkan/Sources/VulkanC", "/Fosurface.obj", src+"/Surface.cpp")...)
+		run(t, dir, "clang-cl", append(clang, "/I"+root+"/../../bindings/vulkan/Sources/VulkanC", "/Fosurface.obj", src+"/Surface.cpp")...)
 		run(t, dir, "lld-link", append(paths, "/subsystem:console", "/out:surface.exe", "user32.lib", "surface.obj")...)
 		runProton(t, dir+"/surface.exe", root+"/runtime", 0, "Vulkan surface ok")
 	})

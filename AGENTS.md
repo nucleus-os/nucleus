@@ -32,18 +32,20 @@ implementation and qualification records.
 
 - `foundation/` owns geometry, physical keys, clocks, synchronization,
   resource ownership and diagnostics. `frameworks/` owns the domain values
-  and host contracts. `core/` owns UI, rendering, application code,
-  native bridges and the macOS and Android hosts.
-- `window-client/` owns the Linux application host and shared Wayland
+  and host contracts. `core/` owns UI, rendering, application code and
+  native bridges. `platforms/macos/` and `platforms/android/` own their
+  application hosts and presentation integrations.
+- `platforms/linux/window-client/` owns the Linux application host and shared Wayland
   client stack. `desktop/` contains the NucleusDesktop facade.
 - `compositor/` and `shell/` own the Linux compositor and desktop UI.
-  `platform-linux/` includes system adapters and the session supervisor.
+  `platforms/linux/` includes system adapters and the session supervisor.
   `session/`, `config/` and `ipc/` carry contracts and service code.
 - `engine/` contains the current NucleusEngine GPU, math, profiling and
   shader modules. The [product boundary plan](docs/engine/nucleus-engine-product-boundary-plan.md)
   owns the future split.
-- `swift-wayland/`, `swift-vulkan/`, `swift-tracy/` and `cef/` hold
-  integrations. `third-party/` holds pinned dependencies.
+- `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/` and `bindings/cef/` hold
+  integrations. `third-party/` and `swift-tracy/third-party/` hold pinned
+  dependencies.
 - `collider/` is the Go build tool. Its `internal/modules/` declarations
   own the module graph. `swift-sdk/` pins toolchain inputs and pkg-config
   definitions.

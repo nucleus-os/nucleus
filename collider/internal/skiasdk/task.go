@@ -35,7 +35,7 @@ var bridges = []string{
 // bridgeIncludes are the other SDK targets' header directories the bridges
 // include. Their headers ship with those targets, not the Skia bundle.
 var bridgeIncludes = []string{
-	"swift-tracy/Sources/TracyBridge/include",
+	"bindings/tracy/Sources/TracyBridge/include",
 }
 
 const (

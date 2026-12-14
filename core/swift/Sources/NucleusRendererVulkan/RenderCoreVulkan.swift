@@ -1,5 +1,5 @@
 // The render core's Vulkan-only surface: bring-up over a `VulkanBootstrap`,
-// WSI surface creation, client DMA-BUF import with explicit-sync acquires, and
+// client DMA-BUF import with explicit-sync acquires, and
 // accumulator capture into a client DMA-BUF. The state behind each lives in
 // `VulkanRenderGPU`.
 
@@ -36,14 +36,6 @@ extension RenderCore where GPU == VulkanRenderGPU {
         else { return nil }
         bootstrap.finalized = true
         return core
-    }
-
-    /// Create a platform `VkSurfaceKHR` on the core's instance, over the
-    /// native surface `nativeOwner` owns; the surface retains it.
-    package func createSurface(
-        over nativeOwner: AnyObject, _ factory: VulkanSurfaceFactory
-    ) -> VulkanSurface? {
-        gpu.createSurface(over: nativeOwner, factory)
     }
 
     #if os(Linux)

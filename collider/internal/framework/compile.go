@@ -84,7 +84,7 @@ func (build Build) compilation(module Module) compilation {
 		// A fixed batch count groups primary files independently of the
 		// runner's CPU count and retains an object per source.
 		c.Swift = slices.Clone(c.Swift)
-		if i := slices.Index(c.Swift, "-O"); i >= 0 {
+		if i := slices.Index(c.Swift, "-O"); i >= 0 && !module.RetainOptimization {
 			c.Swift[i] = "-Onone"
 		}
 		c.Swift = append(c.Swift, "-enable-batch-mode", "-driver-batch-count", "4")

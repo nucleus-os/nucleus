@@ -104,7 +104,7 @@ sanitizer harnesses with their owner.
 | `frameworks/gpu` | General GPU contracts, math and profiling from `engine/` at the [engine separation](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform) |
 | `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. Add qualified WebGPU device and drawing code here. The general GPU implementation joins them at the engine separation |
 | `platforms/web/` | Browser lifecycle, document, services, semantic projection and canvas integration. Isolate Swift runtime imports in the loader |
-| `platforms/{linux,macos,android}/` | Native hosts, system, input, display, accessibility and service adapters from `platform-linux/`, `window-client/` and core. Keep integrations with the platform that needs them, separate from host lifecycle |
+| `platforms/{linux,macos,android}/` | Native hosts, system, input, display, accessibility and service adapters. Keep integrations with the platform that needs them, separate from host lifecycle |
 | `desktop/{compositor,shell,session,services,contracts}/` | Linux desktop policy, products, supervisors, service implementations and their messages from compositor, shell, session, config, IPC and Linux trees |
 | `bindings/` | Foreign API bindings and generators for Wayland, Vulkan, Tracy and CEF. Separate browser JS and DOM bindings from native WebGPU bindings. Keep vendor checkouts under their pinned submodule ownership |
 | `products/` | Supported product facades and host selection from core and the current `desktop/Sources/`. Executable assembly stays with the owning runtime |
@@ -396,25 +396,24 @@ Repeat the [drawing trials](../platforms/web/web-platform-qualification.md#rende
 with the qualified host in Web Phase 4. Keep production WebGPU selection
 independent of this gate.
 
-Complete [Swift Vulkan Phases 1 and 2](../graphics/swift-vulkan-bindings-plan.md)
-in order before moving the binding. Reconcile the renderer's feature
-selection with device creation. Verify the registry model and C ABI on
-the original paths, then repeat regeneration and target checks after
-the move. Keep generator tools out of the target closure. Each integration
+[Swift Vulkan Phases 1 and 2](../graphics/swift-vulkan-bindings-plan.md)
+passed selection, generation and Linux C ABI checks before relocation.
+The macOS generator reproduced the same output under `bindings/vulkan`.
+Generator tools remain outside the target closure. Each integration
 supplies its presentation and external image requirements before device
 selection. The shared Vulkan backend combines them with rendering needs,
 checks support and enables the required features. The binding describes
 the foreign API and structural resource ownership. GPU retirement belongs
 to the device owner. Defer changes in command encoding to the render sequence.
 
-Move the Linux reactor, device access, D-Bus, accessibility projections
-and Wayland client under their platform owners. Verify one AT-SPI service
-per host across multiple scenes, including final removal and stale actions
-on scene replacement. Separate AppKit drawable integration from Metal device operations and Android surface ownership
-from Vulkan swapchain operations. Share Linux DMA-BUF import and export
-where the application and compositor agree on ownership. Keep Wayland
-commit and DRM plane policy separate. Adapters enforce use lifetimes
-and translate failures.
+The Linux reactor, device access, D-Bus, accessibility and Wayland
+client now live under `platforms/linux`. One AT-SPI service exports
+multiple scenes and the tests cover replacement, stale actions and
+final removal. Mac presentation owns drawable scheduling. Android
+presentation retains the native window for its Vulkan surface. Linux
+application and compositor paths share DMA-BUF mechanisms and retain
+separate Wayland commit and DRM plane policy. Collider enforces these
+boundaries without host migration exceptions.
 
 Keep generated declarations, native shims and their regeneration inputs
 together. Compile each portable contract without its OS implementation.

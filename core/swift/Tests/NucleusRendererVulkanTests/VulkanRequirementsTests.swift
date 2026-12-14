@@ -131,6 +131,13 @@ struct VulkanRequirementsTests {
                 guard let v11Raw = unsafe v12.pointee.pNext else { return nil }
                 let v11 = unsafe v11Raw.assumingMemoryBound(
                     to: VkPhysicalDeviceVulkan11Features.self)
+                if let next = unsafe v11.pointee.pNext {
+                    let maintenance = unsafe next.assumingMemoryBound(
+                        to: VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR.self)
+                    let value = unsafe maintenance.pointee.swapchainMaintenance1
+                    #expect(value == 1)
+                    #expect(unsafe maintenance.pointee.pNext == nil)
+                }
                 return (
                     unsafe v13.pointee.synchronization2 != 0,
                     unsafe v12.pointee.timelineSemaphore != 0,
@@ -157,6 +164,13 @@ struct VulkanRequirementsTests {
                 guard let v11Raw = unsafe v12.pointee.pNext else { return nil }
                 let v11 = unsafe v11Raw.assumingMemoryBound(
                     to: VkPhysicalDeviceVulkan11Features.self)
+                if let next = unsafe v11.pointee.pNext {
+                    let maintenance = unsafe next.assumingMemoryBound(
+                        to: VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR.self)
+                    let value = unsafe maintenance.pointee.swapchainMaintenance1
+                    #expect(value == 0)
+                    #expect(unsafe maintenance.pointee.pNext == nil)
+                }
                 return (
                     unsafe v13.pointee.synchronization2 == 0,
                     unsafe v12.pointee.timelineSemaphore == 0,

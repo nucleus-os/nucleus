@@ -85,6 +85,17 @@ the installed shell where applicable.
 
 ## Display work
 
+### Window motion cadence
+
+Tile opaque and translucent kitty windows across halves and corners.
+Record the first move, resize acknowledgement, each presentation and
+settlement. Report the longest interval during motion, skipped refreshes
+and the distribution of intervals relative to the output period. Separate
+cold pipeline compilation and the wait for client content. Use presentation
+feedback for cadence. The [pixel checks](../../integration-tests/window-client-conformance/Tests/NucleusLinuxHostIntegrationTests/KittyWindowMotionTests.swift)
+scan two full images on the serving thread, so capture completion times
+include observer work. Keep timing out of the visual pass criteria.
+
 ### Choose a pacing output
 
 Use the [pacing fixture](../../compositor/compositor-core/Tests/NucleusCompositorWaylandRuntimeTests/SurfacePacingTests.swift)
@@ -618,7 +629,7 @@ exchange. Preserve the elapsed tail when comparing responsiveness.
 For attribution, temporarily expose Collider's existing lane trace option
 to the benchmark command. Use two pairs per iteration. Record the first
 dispatch boundaries in `CLOCK_BOOTTIME`. Join those intervals to CPU 2
-scheduler slices in Perfetto alongside the [Tracy markers](../../swift-wayland/Sources/WaylandServer/WaylandDiagnostics.swift).
+scheduler slices in Perfetto alongside the [Tracy markers](../../bindings/wayland/Sources/WaylandServer/WaylandDiagnostics.swift).
 Of 3,072 exchanges, 60 exceeded 1 ms in dispatch and flush. In all 60 the
 actor switched out runnable and the copier occupied over 90% of the first
 dispatch interval, with a median of 97.8%. This isolates competition on
@@ -700,7 +711,7 @@ even samples and 17 µs on odd ones. The larger time outside service on
 odd samples includes worker execution, scheduling and wakeup.
 
 The [driver](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/StorageMeasurements.swift)
-holds the previous image until the next delivery. The [worker](../../swift-wayland/Sources/WaylandServer/WaylandShmStorage.swift)
+holds the previous image until the next delivery. The [worker](../../bindings/wayland/Sources/WaylandServer/WaylandShmStorage.swift)
 allocates a fresh array for each read. Alternating allocation and last
 release are plausible contributors. The samples lack page-fault counts,
 allocation identities and worker timestamps. The
@@ -757,7 +768,7 @@ region and about 31,000 further faults combined. The observed run had
 2,570, 0 and 0 imports over 8⅓ ms. Sampling does not identify the earlier
 allocation that left less room. Keep these diagnostics out of acceptance.
 
-Run the [probe](../../swift-wayland/Benchmarks/WaylandShmProbe/Probe.swift)
+Run the [probe](../../bindings/wayland/Benchmarks/WaylandShmProbe/Probe.swift)
 alone on hardware with two physical cores. The lane requires local
 placement control. Hosted CI builds the program. A cached lane returns
 the existing measurements. Check the run record before counting a trial.
@@ -1002,7 +1013,7 @@ after capture. Another offers the same burst without reading and is
 replaced on disconnection. A fresh connection sends a memfd with its
 registry request, waits through the foreground cycle, creates and destroys
 a 4 KiB SHM pool with that descriptor, synchronizes and disconnects.
-This measures delayed protocol delivery. The [storage fixtures](../../swift-wayland/Tests/WaylandServerTests/WaylandRetainedCommitTests.swift)
+This measures delayed protocol delivery. The [storage fixtures](../../bindings/wayland/Tests/WaylandServerTests/WaylandRetainedCommitTests.swift)
 separately hold an admitted transfer while another client presents. Repeat
 that delay on the integrated server during desktop qualification.
 

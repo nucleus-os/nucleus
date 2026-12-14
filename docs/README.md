@@ -485,4 +485,4 @@ current behavior before using one to change a requirement or claim support.
 - [Native render qualification](graphics/native-render-qualification.md)
 - [Swift Vulkan qualification](graphics/swift-vulkan-qualification.md)
 - [Noctalia parity inventory](desktop/shell/noctalia-parity-inventory.md)
-- [CEF](../cef/README.md) states how the official distributions are acquired, packaged, and moved to a new release.
+- [CEF](../bindings/cef/README.md) states how the official distributions are acquired, packaged, and moved to a new release.

@@ -92,6 +92,9 @@ type Module struct {
 	// Package is the third-party package the module comes from; Path is
 	// relative to its pinned checkout. Nucleus's own modules have none.
 	Package string
+	// RetainOptimization keeps the configured optimizer for a test suite
+	// that measures its own generated code, including allocation counts.
+	RetainOptimization bool
 	// StartsSessions marks a test suite whose tests start Nucleus sessions.
 	// A session owns its processes through a cgroup its user's systemd
 	// manager delegates to it, so the suite runs in a delegated unit.

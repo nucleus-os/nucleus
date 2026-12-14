@@ -16,7 +16,7 @@ This document is a current architecture reference, not an implementation diary.
   targets; the [Linux x86_64 build host plan](../collider/collider-architecture.md)
   retires the Linux arm64 build.
 - Android arm64 is an application target for the Nucleus SDK. Nucleus
-  applications run natively on Android through the [Android application host](../../core/android/README.md),
+  applications run natively on Android through the [Android application host](../../platforms/android/gradle/README.md),
   which handles lifecycle events, input and Vulkan presentation.
 - Collider's Go declarations own every first-party Swift, C, and C++ module,
   and Collider builds each as a framework with `swiftc` and `clang`; no
@@ -118,13 +118,14 @@ describes the target hierarchy.
 | --- | --- |
 | `foundation/` | Geometry, physical keys, time arithmetic, handle ownership, synchronization and diagnostics |
 | `frameworks/` | Graphics, animation, composition, input events, windowing, transfer, presentation and rendering contracts |
-| `core/` | Layers, rendering, UI, app model, macOS and Android hosts and native bridges |
-| `window-client/`, `desktop/` | Linux application host, shared Wayland client stack and desktop facade |
+| `core/` | Layers, rendering, UI, app model and native bridges |
+| `platforms/macos/`, `platforms/android/` | Native application lifecycle and presentation adapters |
+| `platforms/linux/window-client/`, `desktop/` | Linux application host, shared Wayland client stack and desktop facade |
 | `compositor/`, `shell/` | Wayland/DRM compositor and out-of-process desktop UI |
-| `platform-linux/` | Linux primitives, reactor, system services, accessibility and session supervisor |
+| `platforms/linux/` | Linux primitives, reactor, system services, accessibility and session supervisor |
 | `session/`, `ipc/`, `config/` | Session and control protocols, transport, configuration and services |
 | `engine/` | Math, GPU abstractions, Metal, profiling and shaders |
-| `swift-wayland/`, `swift-vulkan/`, `swift-tracy/` | Protocol, graphics and tracing integrations |
+| `bindings/wayland/`, `bindings/vulkan/`, `bindings/tracy/`, `bindings/cef/` | Protocol, graphics, tracing and CEF integrations |
 
 Collider links no Nucleus module. It reaches product code through process
 contracts such as the session launcher's options and supervisor status file.
@@ -159,7 +160,7 @@ storage. A malformed slice drops that draw and leaves other slices usable.
 converts elapsed durations and finite second readings into bounded
 nanoseconds. It has no clock source or epoch. [UIClock](../../core/swift/Sources/NucleusUI/UIClock.swift)
 owns interaction deadlines relative to its injected origin. Animation
-sampling uses the presentation clock. The [Mac display link](../../core/platform-macos/Sources/NucleusMacHost/MacDisplayLinkClock.swift)
+sampling uses the presentation clock. The [Mac display link](../../platforms/macos/Sources/NucleusMacHost/MacDisplayLinkClock.swift)
 supplies media time rounded to the nearest nanosecond. Elapsed telemetry
 and animation durations discard sub-nanosecond fractions. Equal units
 alone do not allow subtraction across clock domains.
@@ -167,8 +168,8 @@ alone do not allow subtraction across clock domains.
 Host events, UI controls and shortcuts share [NucleusInput.PhysicalKey](../../foundation/Sources/NucleusInput/PhysicalKey.swift).
 NucleusUI re-exports NucleusInput so an application importing only
 Nucleus can use the key in its own public declarations.
-The [Wayland client](../../window-client/Sources/NucleusWindowClientWayland/EvdevKey.swift)
-translates evdev positions. The [Mac host](../../core/platform-macos/Sources/NucleusMacHost/MacVirtualKey.swift)
+The [Wayland client](../../platforms/linux/window-client/Sources/NucleusWindowClientWayland/EvdevKey.swift)
+translates evdev positions. The [Mac host](../../platforms/macos/Sources/NucleusMacHost/MacVirtualKey.swift)
 translates virtual keys. Both use `.unknown` for unmapped positions.
 Text consumers insert the composed characters supplied by the input
 method independently of the physical key.
@@ -182,18 +183,29 @@ application available for subsequent turns. Detach closes admission,
 disconnects the scenes and then releases the application. A failed
 launch unwinds adopted scenes through the same path.
 
-[Linux assembly](../../window-client/Sources/NucleusLinuxHost/LinuxApplicationAssembly.swift)
+[Linux assembly](../../platforms/linux/window-client/Sources/NucleusLinuxHost/LinuxApplicationAssembly.swift)
 blocks process signals before creating the shared Wayland desktop and
 its rendering workers. The loop receives a connected desktop, wake
 source and exit descriptor. The seat owns one selection across windows.
 Closing a window shuts down its image requests. Closing the host also
 retires the shared pasteboard and removes the global-change callback.
+One AT-SPI service shares the reactor with Wayland. Its bridge exports
+the attached scenes in order and drops a closing scene's action routes
+before publishing removal.
 
-[Mac assembly](../../core/platform-macos/Sources/NucleusMacHost/MacApplicationAssembly.swift)
-selects the device, render core, text backend and external images.
+Each Vulkan integration declares its mode before device selection.
+Linux applications and the compositor share DMA-BUF allocation, import
+and retirement. The Wayland presenter owns surface commits and release
+points. DRM owns plane assignment. Android lifecycle code hands a window
+generation to NucleusAndroidPresentation, which holds its own reference
+through swapchain teardown. Offscreen devices need neither integration.
+
+[Mac assembly](../../platforms/macos/Sources/NucleusMacHost/MacApplicationAssembly.swift)
+creates [presentation services](../../platforms/macos/Sources/NucleusMacPresentation/MacApplicationServices.swift)
+that select the device, render core, text backend and external images.
 The controller supplies a window layer, logical size, backing scale,
-published root and display target to the [window output](../../core/platform-macos/Sources/NucleusMacHost/MacSceneController.swift).
-The [Metal adapter](../../core/platform-macos/Sources/NucleusMacHost/MetalLayerPresenter.swift)
+published root and display target to the [window output](../../platforms/macos/Sources/NucleusMacHost/MacSceneController.swift).
+The [Metal adapter](../../platforms/macos/Sources/NucleusMacPresentation/MetalLayerPresenter.swift)
 owns output geometry, acquisition, presentation and retirement.
 The controller stops its clock and drains the output before disconnecting
 the scene and detaching its output. Each window owns its pasteboard.
@@ -234,7 +246,7 @@ from any state it can reach, including a failed bring-up and a thrown error.
 For independent handles, [OwnedHandle](../../foundation/Sources/NucleusResources/OwnedHandle.swift)
 holds the closing obligation. A consuming transfer hands the raw handle
 and obligation to the recipient. Explicit disposal or destruction runs
-the adapter's release operation once. The [Linux adapter](../../platform-linux/Sources/NucleusLinuxPrimitives/LinuxRuntimePrimitives.swift)
+the adapter's release operation once. The [Linux adapter](../../platforms/linux/Sources/NucleusLinuxPrimitives/LinuxRuntimePrimitives.swift)
 validates descriptors before adoption, scopes each syscall borrow and
 owns duplication and close. A failed duplication creates no owner.
 
@@ -245,8 +257,7 @@ owns duplication and close. A failed duplication creates no owner.
   - GBM buffers, DRM framebuffers, GEM handles, and syncobj timelines retain
     `GbmDeviceLifetime` or `DrmDeviceLifetime`, which owns the descriptor and
     closes it through the seat for the primary node;
-  - a `VulkanSurface` retains the Wayland surface or `ANativeWindow` it was
-    created over;
+  - the Android `VulkanSurface` retains its `ANativeWindow` until destruction;
   - every client proxy retains its `WaylandClientConnectionLifetime`, and a
     request-created proxy retains its creator and object arguments, so its
     destructor request always precedes theirs;
@@ -694,7 +705,7 @@ reports the chosen submission's timing and every client binding of
 that output as soon as its flip arrives. A superseded commit seen only
 on another display uses that display's flip. Output generation and
 submission identify the proof. Hardware flags require a hardware flip.
-Under VRR [protocol](../../swift-wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml)
+Under VRR [protocol](../../bindings/wayland/Protocols/wayland-protocols/stable/presentation-time/presentation-time.xml)
 version 1 gets zero refresh and newer versions get the fastest known
 interval. Only version 3 gets rate flags. Consecutive client-driven
 direct updates with different attachments on the same binding prove
@@ -800,7 +811,7 @@ Skia and CEF are unmodified upstream releases. `core/third-party/skia` is a
 commit on Skia's newest `chrome/mNNN` milestone branch, fetched from Skia's
 canonical repository, and tracks Skia's milestones on its own. CEF is the
 official minimal distribution `cef-builds.spotifycdn.com` publishes for a
-stable release on CEF's newest release branch: `cef/distribution.json` pins
+stable release on CEF's newest release branch: `bindings/cef/distribution.json` pins
 its CEF and Chromium commits and each target's SHA-256, Collider acquires it
 on the host and packages it, and Nucleus builds no Chromium. A need upstream
 does not meet is met through configuration or in Nucleus's own code, never by

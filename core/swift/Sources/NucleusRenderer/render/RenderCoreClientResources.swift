@@ -76,7 +76,7 @@ extension RenderCore {
     /// receipt says what became of it.
     @discardableResult
     package func registerClientUpload(clientSurfaceID: UInt64, upload: ClientUpload) -> Bool
-    where GPU: ClientUploadQueue {
+    where GPU: ClientUploadQueue & GraphiteImageExchange {
         let commitInstant = telemetryClock.now
         guard clientSurfaceID != 0, frameDriver != nil else {
             upload.receipt.resolve(.refused)
@@ -103,7 +103,7 @@ extension RenderCore {
     func submitPendingClientUploads(only clientSurfaceID: UInt64? = nil) {
         guard !pendingClientUploads.isEmpty, let driver = frameDriver else { return }
         // Only registerClientUpload can populate this queue.
-        guard let transfers = gpu as? any ClientUploadQueue else {
+        guard let transfers = gpu as? any ClientUploadQueue & GraphiteImageExchange else {
             preconditionFailure("Pending uploads require a transfer queue")
         }
         var uploads: [(id: UInt64, pending: PendingClientUpload)] = []

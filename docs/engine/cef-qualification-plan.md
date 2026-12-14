@@ -6,7 +6,7 @@ target consumes CEF, so nothing delivered depends on this qualification.
 ## Invariant
 
 Nucleus embeds CEF's official binary distribution and builds no Chromium.
-`cef/distribution.json` pins one CEF release: its version, the CEF and Chromium
+`bindings/cef/distribution.json` pins one CEF release: its version, the CEF and Chromium
 commits its README states, and for Linux x86_64 and macOS arm64
 the minimal distribution's SHA-1 from CEF's index and its SHA-256. The `cef`
 component acquires each archive on the host by SHA-256 and checks that its
@@ -51,5 +51,5 @@ implicit-synchronization fallback, or leaked processes and resources.
 
 ## Phase 2 — Close the plan
 
-Move the qualified embedding rules into [`cef/README.md`](../../cef/README.md) and
+Move the qualified embedding rules into [`bindings/cef/README.md`](../../bindings/cef/README.md) and
 the engine's embedding contract, and remove this plan.

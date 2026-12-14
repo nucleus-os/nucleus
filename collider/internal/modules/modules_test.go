@@ -31,6 +31,19 @@ func TestDomainBoundaries(t *testing.T) {
 		}
 	}
 	check(t, base, nil, "")
+	for _, edge := range []struct{ host, backend string }{
+		{"NucleusLinuxHost", "NucleusRendererVulkan"},
+		{"NucleusWindowClientHost", "NucleusTextBackend"},
+		{"NucleusMacHost", "NucleusRendererMetal"},
+		{"NucleusAndroidCore", "VulkanC"},
+	} {
+		mods := []Module{
+			{Name: "Nucleus", Imports: Imports(edge.host)},
+			{Name: edge.host, Imports: Imports(edge.backend)},
+			{Name: edge.backend},
+		}
+		check(t, mods, nil, edge.host+" -> "+edge.backend)
+	}
 	for _, c := range []struct {
 		from int
 		edge Import

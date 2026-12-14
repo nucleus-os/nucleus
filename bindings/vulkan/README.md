@@ -16,8 +16,8 @@ generated from the Khronos registry (`vk.xml`).
   linked. Android / Wayland surface extensions are behind platform guards.
 
 Declare direct imports of `Vulkan` and `VulkanC` in the
-[Collider catalog](../collider/internal/modules/nucleus.go) for each
-consuming target. The [binding plan](../docs/graphics/swift-vulkan-bindings-plan.md)
+[Collider catalog](../../collider/internal/modules/nucleus.go) for each
+consuming target. The [binding plan](../../docs/graphics/swift-vulkan-bindings-plan.md)
 owns the migration to scoped structures and typed command calls.
 
 ## Regenerating the bindings
@@ -30,6 +30,6 @@ together. Regenerate on the macOS build role.
 collider generate vulkan
 ```
 
-Follow [binding qualification](../docs/graphics/swift-vulkan-qualification.md)
+Follow [binding qualification](../../docs/graphics/swift-vulkan-qualification.md)
 for generation, target ABI and runtime checks. Keep renderer device
 requirements and submission policy in the consuming adapter.

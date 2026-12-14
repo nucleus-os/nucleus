@@ -41,6 +41,11 @@ let countingLogger: MallocLogger = { type, _, _, _, _, _ in
     guard type & mallocLogTypeAllocate != 0,
         countedThread.load(ordering: .relaxed) == UInt(bitPattern: unsafe pthread_self())
     else { return }
+    // Stack inspection can instantiate Swift metadata and re-enter malloc
+    // while the runtime holds the metadata cache lock. Ignore allocations
+    // made by the observer itself. Only this thread can pass the guard.
+    countedThread.store(0, ordering: .relaxed)
+    defer { countedThread.store(UInt(bitPattern: unsafe pthread_self()), ordering: .relaxed) }
     if calledFromDriver() {
         driverAllocations.add(1, ordering: .relaxed)
     } else {
@@ -70,8 +75,7 @@ final class Probe {
 }
 
 /// Optimized builds only. Unoptimized code allocates accessor-coroutine frames and generic boxes
-/// on every call, which says nothing about the shipped engine; and the counting hook, itself
-/// unoptimized Swift, would re-enter malloc.
+/// on every call, which says nothing about the shipped engine.
 @Suite(
     .serialized,
     .enabled(if: isOptimized, "allocation-free encoding is a property of optimized builds"))

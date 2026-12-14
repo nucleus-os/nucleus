@@ -5,7 +5,7 @@
 they do not run protocol generation themselves.
 
 Generated dispatch isolation, handler binding, and resource ownership are
-defined by [Swift Wayland Architecture](../docs/desktop/wayland/swift-wayland-architecture.md).
+defined by [Swift Wayland Architecture](../../docs/desktop/wayland/swift-wayland-architecture.md).
 
 ## Modules
 

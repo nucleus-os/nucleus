@@ -17,13 +17,13 @@ import (
 const recipe = identity.Module + "/internal/vulkan"
 
 const (
-	generator = "swift-vulkan/Tools/VulkanGen"
-	headers   = "swift-vulkan/Sources/VulkanC/vulkan"
-	version   = "swift-vulkan/third-party/VULKAN_HEADERS_VERSION"
-	registry  = "swift-vulkan/third-party/vk.xml"
+	generator = "bindings/vulkan/Tools/VulkanGen"
+	headers   = "bindings/vulkan/Sources/VulkanC/vulkan"
+	version   = "bindings/vulkan/third-party/VULKAN_HEADERS_VERSION"
+	registry  = "bindings/vulkan/third-party/vk.xml"
 	format    = ".swift-format"
 	// Bindings is the checked-in path of the generated bindings.
-	Bindings = "swift-vulkan/Sources/Vulkan/Vulkan.swift"
+	Bindings = "bindings/vulkan/Sources/Vulkan/Vulkan.swift"
 )
 
 // Generate compiles the generator, runs it over the registry, and formats the

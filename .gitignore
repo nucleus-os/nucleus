@@ -49,14 +49,14 @@ Desktop.ini
 *.exp
 *.node
 /core/build/
-/core/.gradle-out/
+/platforms/android/.gradle-out/
 
 # Android build and source state
-/core/android/.gradle/
-/core/android/.cxx/
-/core/android/local.properties
-/core/android/build/
-/core/android/app/build/
+/platforms/android/gradle/.gradle/
+/platforms/android/gradle/.cxx/
+/platforms/android/gradle/local.properties
+/platforms/android/gradle/build/
+/platforms/android/gradle/app/build/
 
 # JavaScript package-manager and tool state
 **/node_modules/

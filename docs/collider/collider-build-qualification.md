@@ -66,7 +66,7 @@ The [system qualification](../architecture/system-architecture-qualification.md#
 compares real keys, compiler actions and executed consumers. Preserve
 each row from its owning [system phase](../architecture/nucleus-system-architecture-plan.md)
 onward. Until then use the measured reach as an upper bound.
-Android still reads the Linux DMA-BUF file through the Vulkan module.
+Android stages only the Vulkan sources selected for that target.
 
 | Edit | Must rebuild and revalidate | Must remain reusable | System phase |
 | --- | --- | --- | --- |
@@ -89,7 +89,7 @@ device evidence separately from build coverage.
 
 The model rows repeat on real sources by editing one file of a framework
 and building the lanes above it. On the frozen Wayland server sources,
-with `swift-wayland/Sources/WaylandWire/Encoder.swift` and the wire and
+with `bindings/wayland/Sources/WaylandWire/Encoder.swift` and the wire and
 loopback lanes beside the address wire lane, 47 tasks:
 
 - A private edit to a function body executed 13 tasks: the module's
@@ -273,9 +273,10 @@ A walk edit reaches the packaged planner, native renderer and frame
 comparison. A portable metrics edit reaches text layout and the
 comparison without rebuilding the walk. A text service edit leaves
 both the comparison and Android reusable. A DMA-BUF layout edit reaches
-Wayland validation and Vulkan without reaching Metal or the browser.
+Wayland validation and Linux Vulkan while Android, Metal and the browser
+remain reusable.
 Repeat the [independence fixtures](#independence-fixtures) for these
-cases. Keep the Android dependency until the platform binding split.
+cases.
 
 ### Windows Skia development evidence
 

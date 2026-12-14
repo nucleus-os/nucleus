@@ -97,7 +97,7 @@ hardware cases open in [hardware qualification](compositor-hardware-qualificatio
 ## Phase 2 — Keep imports for the lifetime of reusable storage
 
 After the GPU and display owners separate, run the controls again.
-The [client pool](../../../window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
+The [client pool](../../../platforms/linux/window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
 reuses up to three buffers. Today the [Vulkan importer](../../../core/swift/Sources/NucleusRendererVulkan/VulkanRenderGPU.swift)
 wraps a new image on attachment and the [presenter](../../../compositor/compositor-core/Sources/NucleusCompositorRendererLinux/RendererClientBuffers.swift)
 replaces its scanout reference. Follow the per-buffer ownership in

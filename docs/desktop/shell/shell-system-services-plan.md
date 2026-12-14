@@ -79,7 +79,7 @@ snapshot change and the documented command result.
 
 ## Phase 3 — Audio
 
-Add a PipeWire adapter in `platform-linux`.
+Add a PipeWire adapter in `platforms/linux`.
 
 - **Devices.** Sinks and sources with description, port availability,
   volume and mute; the default sink and source, read and set through the

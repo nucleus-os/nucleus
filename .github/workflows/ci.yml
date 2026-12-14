@@ -172,7 +172,7 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
-          key: gradle-${{ runner.os }}-${{ hashFiles('core/android/**/*.gradle.kts', 'core/android/gradle/**') }}
+          key: gradle-${{ runner.os }}-${{ hashFiles('platforms/android/gradle/**/*.gradle.kts', 'platforms/android/gradle/gradle/**') }}
           restore-keys: |
             gradle-${{ runner.os }}-
       - name: Produce this job's tasks

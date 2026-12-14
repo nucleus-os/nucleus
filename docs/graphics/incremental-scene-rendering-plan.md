@@ -111,7 +111,7 @@ latest scene delta is empty. Invalidate history on renderer replacement.
 
 Carry bounded, disjoint regions across each boundary.
 
-1. The [Linux presenter](../../window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
+1. The [Linux presenter](../../platforms/linux/window-client/Sources/NucleusWindowClientRender/WaylandBufferPresenter.swift)
    currently damages the whole buffer. Report changes since the previous
    surface commit in buffer coordinates. Repair the acquired client image
    from its own history. Repainting an older pool slot can touch unchanged

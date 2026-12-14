@@ -18,7 +18,7 @@ dependencies {
     testImplementation(libs.junit)
 }
 
-val coreRoot = layout.projectDirectory.dir("../..")
+val repositoryRoot = layout.projectDirectory.dir("../../../..")
 val nucleusNativeLibrary = providers.gradleProperty("nucleus.nativeLibrary")
 val swiftJavaNativeLibrary = providers.gradleProperty("nucleus.swiftJavaLibrary")
 val nucleusGeneratedJava = providers.gradleProperty("nucleus.generatedJava")
@@ -140,7 +140,7 @@ extensions.configure<com.android.build.api.dsl.LibraryExtension>("android") {
             // build. The generated directory is populated by buildNucleusAndroidNative,
             // which the compile tasks depend on (wired below).
             java.directories.add(
-                coreRoot.dir("../third-party/swift-java/SwiftKitCore/src/main/java").asFile.path
+                repositoryRoot.dir("third-party/swift-java/SwiftKitCore/src/main/java").asFile.path
             )
             java.directories.add(
                 nucleusGeneratedJava.get()

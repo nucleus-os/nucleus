@@ -1,5 +1,5 @@
 #if os(Linux) || os(Android)
-import Vulkan
+package import Vulkan
 package import VulkanC
 
 /// Opaque, non-owning Vulkan tokens passed across the renderer's platform-host
@@ -27,17 +27,6 @@ package import VulkanC
     }
 }
 
-@safe package struct VulkanSurfaceHandle: @unchecked Sendable {
-    private let raw: UnsafeRawPointer
-    package init(_ value: VkSurfaceKHR) {
-        unsafe raw = UnsafeRawPointer(value)
-    }
-    package var vkSurface: VkSurfaceKHR {
-        unsafe OpaquePointer(raw)
-    }
-}
-
-package typealias VulkanSurfaceFactory = (VulkanInstanceHandle) -> VulkanSurfaceHandle?
 package typealias VulkanQueuePresentationProbe = (
     VulkanInstanceHandle, VulkanPhysicalDeviceHandle, UInt32
 ) -> Bool
@@ -49,10 +38,7 @@ package enum VulkanPresentationQualification {
     case surface(VulkanSurface)
 }
 
-/// Owns one platform `VkSurfaceKHR`, created through the same factory path on
-/// every WSI platform. It retains the instance it was created on and the
-/// platform object its native surface belongs to, such as a Wayland surface
-/// or an Android window, and both outlive it.
+/// The native owner and instance both outlive the presentation surface.
 @MainActor
 @safe package final class VulkanSurface {
     let instance: VulkanInstanceLifetime
@@ -113,13 +99,14 @@ package final class VulkanBootstrap {
     /// Create a platform `VkSurfaceKHR` over the native surface `nativeOwner`
     /// owns; the surface retains it.
     package func createSurface(
-        over nativeOwner: AnyObject, _ factory: VulkanSurfaceFactory
+        over nativeOwner: AnyObject,
+        _ factory: (VkInstance, borrowing VK.InstanceDispatch) -> VkSurfaceKHR?
     ) -> VulkanSurface? {
         guard !finalized, contract.presentation == .androidSwapchain,
-            let token = unsafe factory(VulkanInstanceHandle(instance.handle))
+            let handle = unsafe factory(instance.handle, instance.dispatch)
         else { return nil }
         return unsafe VulkanSurface(
-            instance: instance, handle: token.vkSurface, nativeOwner: nativeOwner)
+            instance: instance, handle: handle, nativeOwner: nativeOwner)
     }
 }
 #endif

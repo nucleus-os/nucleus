@@ -940,7 +940,7 @@ renderer. The library-backed compositor copied the mapped rows into
 owned storage. The first Swift candidate used positional I/O.
 Both retain an image independently of subsequent client writes.
 
-Run the [SHM probe](../../swift-wayland/Benchmarks/WaylandShmProbe/Probe.swift)
+Run the [SHM probe](../../bindings/wayland/Benchmarks/WaylandShmProbe/Probe.swift)
 with the [placement procedure](render-benchmarking.md#4k-destination-page-faults).
 The final trial interleaves one positional read, one bulk mapped copy
 and 2,160 mapped row copies of the same 33,177,600-byte file. Rotate
@@ -1285,7 +1285,7 @@ snapshot that the GPU can read directly. The GPU still transfers pixels
 to a texture. The [paired drain cost](#paired-uploads) includes other
 actor work. Measure the savings directly.
 
-The [worker destination](../../swift-wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
+The [worker destination](../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift)
 already holds immutable pixels before the renderer
 [coalesces uploads](../../core/swift/Sources/NucleusRenderer/render/RenderCoreClientResources.swift).
 The [frame driver](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
@@ -1384,7 +1384,7 @@ Use host-visible, coherent, cached memory. The uncached system memory
 type took about 42 ms even for a packed 4K copy.
 
 The parent sent the unsealed source and one destination FD over the
-[existing channel](../../swift-wayland/Sources/WaylandSocketC/ShmProcess.c).
+[existing channel](../../bindings/wayland/Sources/WaylandSocketC/ShmProcess.c).
 It bracketed the worker write and its own reads separately with
 [DMA_BUF_IOCTL_SYNC](https://docs.kernel.org/driver-api/dma-buf.html),
 retrying interrupted or temporarily unavailable operations. End the
@@ -1415,7 +1415,7 @@ memfd first. These timings measure storage cost, without Graphite.
 | One copier dropping the previous slot on switch | 6.98 / 9.82 | 6.89 / 9.73 |
 | Separate probe unmapping before every acknowledgement | 6.89 / 9.86 | 6.93 / 9.94 |
 
-The [copier](../../swift-wayland/Sources/WaylandShmWorker/Worker.swift)
+The [copier](../../bindings/wayland/Sources/WaylandShmWorker/Worker.swift)
 normally caches two writable destinations. Simply alternating tokens
 left both mapped. With exclusive assignment or an ordered drop on each
 switch, checks of the copier's descriptors and mappings after each fill
@@ -1593,7 +1593,7 @@ Local probe sources, results and Collider inputs are in
 
 #### Idle worker selection
 
-Use the [real scheduler](../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+Use the [real scheduler](../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
 with four readers and one unsealed 3840 × 2160 pool per client. Retain
 each current image until its successor arrives. Submit each client in
 turn or queue the whole group, rotating the first client each round.
@@ -1710,7 +1710,7 @@ A copier maps only its own thread's allocations, so no mapping changes
 process. Idle storage holds another connection's stale pixels and never
 leaves the compositor without a complete overwrite or a row list.
 
-Use the [real scheduler](../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+Use the [real scheduler](../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
 with four workers and one unsealed 3840 × 2160 pool per client on the
 RTX 4090 workstation. Queue every client each round and rotate the
 first. Run 28 rounds per case, discard four and repeat the whole matrix

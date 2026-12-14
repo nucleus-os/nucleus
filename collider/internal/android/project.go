@@ -13,7 +13,7 @@ import (
 )
 
 // project is the Gradle build that packages the Android host.
-const project = "core/android"
+const project = "platforms/android/gradle"
 
 // Project runs the Gradle project's verifyDebug, which tests the Kotlin
 // wrapper, assembles the library AAR and the signed smoke application, and

@@ -26,18 +26,18 @@ import (
 const recipe = identity.Module + "/internal/wayland"
 
 const (
-	protocols = "swift-wayland/Protocols"
+	protocols = "bindings/wayland/Protocols"
 	core      = protocols + "/wayland/wayland.xml"
 )
 
 // The committed roots generation writes.
 const (
-	wireVectors    = "swift-wayland/Tests/WaylandWireTests/Generated"
-	clientC        = "swift-wayland/Sources/WaylandClientC"
-	protocolsC     = "swift-wayland/protocol-runtime/Sources/WaylandProtocolsC"
-	protocolTypes  = "swift-wayland/protocol-runtime/Sources/WaylandProtocolTypes/Generated"
-	serverDispatch = "swift-wayland/Sources/WaylandServerDispatch/Generated"
-	clientDispatch = "swift-wayland/Sources/WaylandClientDispatch/Generated"
+	wireVectors    = "bindings/wayland/Tests/WaylandWireTests/Generated"
+	clientC        = "bindings/wayland/Sources/WaylandClientC"
+	protocolsC     = "bindings/wayland/protocol-runtime/Sources/WaylandProtocolsC"
+	protocolTypes  = "bindings/wayland/protocol-runtime/Sources/WaylandProtocolTypes/Generated"
+	serverDispatch = "bindings/wayland/Sources/WaylandServerDispatch/Generated"
+	clientDispatch = "bindings/wayland/Sources/WaylandClientDispatch/Generated"
 )
 
 // Roots are the committed directories the generated tree covers.
@@ -45,7 +45,7 @@ var Roots = []string{clientC, protocolsC, protocolTypes, serverDispatch, clientD
 
 // Generator is the generator's own package: its manifest, pins, sources,
 // and tests.
-const Generator = "swift-wayland/generator"
+const Generator = "bindings/wayland/generator"
 
 // Protocols Nucleus does not bind: superseded or replaced versions.
 var excluded = []string{

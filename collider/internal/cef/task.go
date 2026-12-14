@@ -1,5 +1,5 @@
 // Package cef packages CEF's official minimal binary distributions. Nucleus
-// builds no Chromium: cef/distribution.json pins the release.
+// builds no Chromium: bindings/cef/distribution.json pins the release.
 package cef
 
 import (
@@ -25,7 +25,7 @@ import (
 const recipe = identity.Module + "/internal/cef"
 
 const (
-	manifest  = "cef/distribution.json"
+	manifest  = "bindings/cef/distribution.json"
 	origin    = "https://cef-builds.spotifycdn.com/"
 	framework = "Chromium Embedded Framework.framework"
 )

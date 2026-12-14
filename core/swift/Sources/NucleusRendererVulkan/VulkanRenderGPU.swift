@@ -16,10 +16,6 @@ import VulkanC
 package import NucleusDmaBufLayout
 import Glibc
 
-extension VulkanRenderGPU: ClientUploadQueue, ScanoutImageExchange {
-    package typealias ClientImage = VulkanClientImage
-}
-
 extension VkRequirements.PresentationMode {
     func discoverFormats(_ query: (DmaBufImageUse) -> [DmaBufFormatModifier]) -> (
         sampled: [DmaBufFormatModifier], renderTarget: [DmaBufFormatModifier],
@@ -40,6 +36,13 @@ extension VkRequirements.PresentationMode {
     var owner: AnyObject?
 }
 
+// Both integrations draw on a device. Only Linux receives external
+// images and staged uploads or hands an image to scanout.
+package typealias VulkanDeviceCapabilities =
+    RenderDevice & GraphiteDrawing & GraphiteImageExchange & ClientUploadQueue
+    & ScanoutImageExchange
+#else
+package typealias VulkanDeviceCapabilities = RenderDevice & GraphiteDrawing
 #endif
 
 /// The Vulkan device every Linux and Android renderer records on.
@@ -49,9 +52,10 @@ extension VkRequirements.PresentationMode {
 /// so releasing them in any order never reaches a destroyed device.
 @MainActor
 @safe
-package final class VulkanRenderGPU:
-    RenderDevice, GraphiteDrawing
-{
+package final class VulkanRenderGPU: VulkanDeviceCapabilities {
+    #if os(Linux)
+    package typealias ClientImage = VulkanClientImage
+    #endif
     package typealias FrameTarget = VulkanFrameTarget
 
     /// The device, its graphics queue, and the instance it was created on. A
@@ -199,17 +203,6 @@ package final class VulkanRenderGPU:
             contract: vulkanContract, pipelineCachePath: pipelineCache?.path(for: deviceIdentity),
             pipelineCacheSource: pipelineCache?.source(for: deviceIdentity))
         return unsafe graphiteContext.isValid()
-    }
-
-    /// Create a platform `VkSurfaceKHR` on this device's instance, over the
-    /// native surface `nativeOwner` owns; the surface retains it.
-    package func createSurface(
-        over nativeOwner: AnyObject, _ factory: VulkanSurfaceFactory
-    ) -> VulkanSurface? {
-        guard let token = unsafe factory(VulkanInstanceHandle(device.instance.handle))
-        else { return nil }
-        return unsafe VulkanSurface(
-            instance: device.instance, handle: token.vkSurface, nativeOwner: nativeOwner)
     }
 
     // MARK: - Frame targets and submission

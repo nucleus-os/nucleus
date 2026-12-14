@@ -41,8 +41,10 @@ activated: it prefers `dbus-broker`, which activates services as units of the
 user's systemd manager, outside the session, where the registry finds the
 login's own accessibility bus instead.
 
-The native shell installs `AtSPIBridge` and `AtSPIService` at its composition
-root. Export-model, wire-boundary, private-bus live, reconnect, malformed
+The native shell and the Linux application host each install one
+`AtSPIBridge` and `AtSPIService`. The bridge combines scene roots in
+attachment order, dispatches actions by semantic ID and removes a
+scene's objects on detach, including the last root. Export-model, wire-boundary, private-bus live, reconnect, malformed
 request, announcement, action, and teardown tests define the Linux contract.
 
 ## NitroUI mapping

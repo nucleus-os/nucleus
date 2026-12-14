@@ -52,7 +52,7 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 	tb := native + "NucleusTextRenderingBridge"
 	graph := resolveModules(t)
 	secure := filepath.Join(root, graph.graph.Module("NucleusSecureMemoryC").Path)
-	tracy := root + "/swift-tracy/Sources/TracyBridge"
+	tracy := root + "/bindings/tracy/Sources/TracyBridge"
 	sk := d + "/include/skia"
 	flags := []string{"-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out}
 	flags = append(flags, uiImports(root, out)...)
@@ -66,7 +66,7 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 		must(os.WriteFile(out+"/Secure.modulemap", []byte(`module NucleusSecureMemoryC { header "`+secure+`/include/NucleusSecureMemoryC.h" export * }`), 0644))
 		run("clang-21", "-O2", "-I"+secure+"/include", "-c", secure+"/NucleusSecureMemoryC.c")
 		run("clang++-21", "-std=c++20", "-O2", "-I"+tracy+"/include", "-c", tracy+"/TraceBridge.cpp", tracy+"/SystemTraceMarkers.cpp")
-		build("Tracy", []string{root + "/swift-tracy/Sources/Tracy/Trace.swift"})
+		build("Tracy", []string{root + "/bindings/tracy/Sources/Tracy/Trace.swift"})
 		for _, name := range slices.Concat(graph.frame, graph.ui, []string{"NucleusUI"}) {
 			files := graph.sources(t, root, name)
 			for i, file := range files {

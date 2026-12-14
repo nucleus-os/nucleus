@@ -4,6 +4,7 @@ package import NucleusRenderModel
 internal import NucleusRenderer
 internal import NucleusRendererVulkan
 internal import NucleusTextRenderingBridge
+internal import Vulkan
 internal import VulkanC
 
 // The Android render engine: the `@MainActor` owner of the shared render stack on
@@ -69,30 +70,17 @@ package final class AndroidRenderEngine {
                 }, presentation: .androidSwapchain),
             let surface = bootstrap.createSurface(
                 over: unsafe AndroidNativeWindowReference(acquiring: window),
-                { context in
-                    let instance = unsafe context.vkInstance
-                    guard
-                        let raw = unsafe vkGetInstanceProcAddr(
-                            instance,
-                            "vkCreateAndroidSurfaceKHR")
-                    else {
+                { instance, dispatch in
+                    guard let create = unsafe dispatch.vkCreateAndroidSurfaceKHR else { return nil }
+                    // The acquired ANativeWindow stays alive through surface destruction.
+                    var info = unsafe VkAndroidSurfaceCreateInfoKHR()
+                    unsafe info.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR
+                    unsafe info.window = OpaquePointer(window)
+                    var surface: VkSurfaceKHR?
+                    guard unsafe create(instance, &info, nil, &surface) == VK_SUCCESS else {
                         return nil
                     }
-                    let function = unsafe unsafeBitCast(
-                        raw,
-                        to: UnsafeMutableRawPointer.self)
-                    var surface: UnsafeMutableRawPointer?
-                    let result = unsafe nucleus_vk_create_android_surface(
-                        function,
-                        UnsafeMutableRawPointer(instance),
-                        window,
-                        &surface)
-                    guard result == VK_SUCCESS.rawValue,
-                        let surface = unsafe surface
-                    else {
-                        return nil
-                    }
-                    return unsafe VulkanSurfaceHandle(OpaquePointer(surface))
+                    return unsafe surface
                 }),
             let core = RenderCore<VulkanRenderGPU>.create(
                 bootstrap: bootstrap,

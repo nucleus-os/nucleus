@@ -1,5 +1,5 @@
 # Vendored Khronos headers
-swift-vulkan/Sources/VulkanC/vulkan/** linguist-vendored
+bindings/vulkan/Sources/VulkanC/vulkan/** linguist-vendored
 
 # Unified diff context prefixes a blank or tab-indented line with one space.
 collider/internal/fixture/testdata/windows/games-runtime.patch whitespace=-blank-at-eol
@@ -7,11 +7,11 @@ collider/internal/fixture/testdata/windows/graphics/skia-windows-llvm.patch whit
 collider/internal/windispatch/*.patch whitespace=-blank-at-eol,-space-before-tab
 
 # Generated bindings and test vectors owned by Collider
-swift-vulkan/Sources/Vulkan/Vulkan.swift linguist-generated
-swift-wayland/Sources/WaylandServerC/** linguist-generated
-swift-wayland/Sources/WaylandClientC/** linguist-generated
-swift-wayland/protocol-runtime/Sources/WaylandProtocolsC/** linguist-generated
-swift-wayland/protocol-runtime/Sources/WaylandProtocolTypes/Generated/** linguist-generated
-swift-wayland/Sources/WaylandServerDispatch/Generated/** linguist-generated
-swift-wayland/Sources/WaylandClientDispatch/Generated/** linguist-generated
-swift-wayland/Tests/WaylandWireTests/Generated/** linguist-generated
+bindings/vulkan/Sources/Vulkan/Vulkan.swift linguist-generated
+bindings/wayland/Sources/WaylandServerC/** linguist-generated
+bindings/wayland/Sources/WaylandClientC/** linguist-generated
+bindings/wayland/protocol-runtime/Sources/WaylandProtocolsC/** linguist-generated
+bindings/wayland/protocol-runtime/Sources/WaylandProtocolTypes/Generated/** linguist-generated
+bindings/wayland/Sources/WaylandServerDispatch/Generated/** linguist-generated
+bindings/wayland/Sources/WaylandClientDispatch/Generated/** linguist-generated
+bindings/wayland/Tests/WaylandWireTests/Generated/** linguist-generated

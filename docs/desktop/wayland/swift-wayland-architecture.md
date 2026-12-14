@@ -71,16 +71,16 @@ against the blocking, truncation and error tests first. Four storage
 threads serve at most one operation a connection at a time.
 
 The server reads checked rows into a fixed-size
-[destination](../../../swift-wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
+[destination](../../../bindings/wayland/Sources/WaylandServer/WaylandShmSnapshot.swift).
 One worker writes it, zeroes padding and publishes only a complete image.
-Each storage thread starts a [copier](../../../swift-wayland/Sources/WaylandShmWorker/Worker.swift)
+Each storage thread starts a [copier](../../../bindings/wayland/Sources/WaylandShmWorker/Worker.swift)
 on its first read. The compositor maps only its own size-sealed snapshot,
 read-only. Send both descriptors over a private packet socket. A lifetime
 token identifies each mapping within that copier. Retire it on migration
 or final release. Keep at most one source and two destinations mapped per
 copier. Remap a growing source before touching the new extent.
 
-The [scheduler](../../../swift-wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
+The [scheduler](../../../bindings/wayland/Sources/WaylandServer/WaylandShmWorkers.swift)
 selects the first eligible job before choosing a worker. Serialize pool
 access per connection. Prefer an idle worker that last served the same
 connection, then an unclaimed one, then the most recently idle worker.
@@ -92,7 +92,7 @@ its descriptor and storage credits immediately.
 Check the file before dispatch and its extent again after copying. A
 shrink within the last page can return zeros without a fault. A missing
 page raises SIGBUS in the copier alone. On a failed handoff, lost reply
-or timeout the [reader](../../../swift-wayland/Sources/WaylandServer/WaylandShmReader.swift)
+or timeout the [reader](../../../bindings/wayland/Sources/WaylandServer/WaylandShmReader.swift)
 stops and reaps the copier before returning the failed transfer. The next
 read starts a fresh process. Never retry a partial image.
 
@@ -108,7 +108,7 @@ slots under pressure. Disconnect and scheduler shutdown drop idle slots
 and prevent later returns from repopulating the cache.
 
 An idle slot can supply unchanged rows only when its last successful
-[generation](../../../swift-wayland/Sources/WaylandServer/WaylandShmUpdate.swift)
+[generation](../../../bindings/wayland/Sources/WaylandServer/WaylandShmUpdate.swift)
 is one of the same surface's two preceding attachments with the same
 layout and mapping. At commit, project [damage](../../../compositor/compositor-core/Sources/NucleusCompositorWaylandRuntime/SurfaceShmDamage.swift)
 through the final viewport, scale and transform onto whole buffer rows.
@@ -140,7 +140,7 @@ and lends immutable rows without a lock over client I/O.
 
 ## Generated Surface
 
-[SwiftWaylandGen](../../../swift-wayland/generator) generates a typed Swift
+[SwiftWaylandGen](../../../bindings/wayland/generator) generates a typed Swift
 request decoder and event senders for each interface. A request's opcode
 and negotiated version select its signature before the queue transfers
 any descriptors. Object arguments resolve against the sender's table.
@@ -177,7 +177,7 @@ release. The compositor suite runs independently of the library matrix.
 
 The compositor executable, shell and Nucleus applications load
 `WaylandClientDispatch` through the application frameworks. Its
-[interface reference](../../../swift-wayland/Sources/WaylandClientC/WaylandClientC.h)
+[interface reference](../../../bindings/wayland/Sources/WaylandClientC/WaylandClientC.h)
 to `wl_fixes_interface` requires a client library exporting the 1.24 ABI
 at load time, before the first bind. The Swift server modules require
 neither C library. External peers negotiate over the socket and use

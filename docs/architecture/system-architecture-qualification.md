@@ -159,7 +159,7 @@ on each desktop, and the deployment package on Android.
 | --- | --- | ---: | --- |
 | Linux x86_64 | Nucleus 60, Desktop 61, Engine 6, Foundation 5, SessionProtocol 4, compositor 88, shell 75, command line 34, PAM helper 3, GPU performance service 3, SHM worker 2 | 116 | 96 across 62 suites, 13 other executables and 21 libraries |
 | macOS arm64 | Nucleus 24, Engine 9, Foundation 5 | 31 | 29 across 17 suites, EngineProfileSmoke and 11 libraries |
-| Android arm64, built on Linux | NucleusAndroidDeployment 32 | 32 | NucleusAndroidHostLifecycleTests is declared separately. No catalog lane runs it |
+| Android arm64, built on Linux | NucleusAndroidDeployment 32 | 32 | Linux runs NucleusAndroidHostLifecycleTests independently of JNI |
 
 Take product names from `Products` and installed programs from the
 [runtime recipe](../../collider/internal/devruntime/runtime.go). Subtract
@@ -168,9 +168,9 @@ set, including SDK clients, fixtures, oracles, benchmarks, smoke programs
 and sanitizer harnesses. No test suite or extra executable is in a
 shipping closure. `ArgumentParserToolInfo` is reached through
 `NucleusCommandLine → ArgumentParser`. `NucleusDmaBuf` on macOS is
-test reach despite its public interface check. The Android lifecycle
-suite needs a runnable owner in platform Phase 6. Preserve its path as
-declared-only until one exists.
+test reach despite its public interface check. Phase 6 added a Linux lane for the
+portable Android lifecycle suite. It exercises lookup across close,
+owner-thread rejection and balanced replace, detach and shutdown.
 
 | Target family | Accountable owner and evidence |
 | --- | --- |
@@ -655,8 +655,6 @@ Track the remaining shared state through its owning contract.
 | Evidence inside the current boundary | Owner and system phase | Behavior to retain |
 | --- | --- | --- |
 | NucleusDiagnostics via Foundation, and client host through the server umbrella | Catalog and consumers, 2. Separate remaining compositor policy imports in 7 | A missing direct edge fails on its active target. Client dispatch edits preserve server builds |
-| NucleusWindowClientInput reaches the Graphite bridge directly. Host text installation selects a native provider | UI and text owners, 4–5 | Preserve shaping, fallback, composition and clipboard behavior without making input an owner of the drawing backend |
-| VkRequirements.platformDefault switches on Android. VulkanRenderGPU exposes sampled, target and copy modifier tables. NucleusVulkanDmaBuf compiles for Android | Vulkan capability owner and platform integrations, 6 | Keep headless selection, Android surface replacement, Linux format rejection and a shared feature failure. Preserve facade selection at assembly |
 | Native display policy, shell client and session dependencies reach into broad UI or host modules | Compositor in 7, shell and services in 8 | Check a failed display transaction, panel teardown and session restart independently |
 | Engine and renderer validation share the Apple GPU lane | Public GPU owner, 9 | A private device edit leaves independent renderer validation reusable and reruns actual exchange coverage |
 

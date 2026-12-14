@@ -32,15 +32,13 @@ owning moves and update the links with each move.
 
 ## Phase 1 — Reconcile feature selection and enablement
 
-Open system Phase 6 with the current implementation. In the
-[renderer contract](../../core/swift/Sources/NucleusRendererVulkan/NucleusVulkanRequirements.swift)
-`requiresSynchronization2` is false. The
+The [renderer contract](../../core/swift/Sources/NucleusRendererVulkan/NucleusVulkanRequirements.swift)
+leaves synchronization2 disabled. The
 [feature query](../../core/swift/Sources/NucleusRendererVulkan/NucleusVulkanResources.swift)
-still folds the reported bit into device acceptance while creation leaves
-it disabled. Reproduce that disagreement with synthetic reports first.
-Keep this correction independent of introducing a command that uses it.
+rejects missing requested bits only. Enable synchronization2 with its
+first consumer in Phase 5.
 
-Replace `platformDefault` with explicit requirements from the selected
+Use explicit requirements from the selected
 [integration](../architecture/nucleus-system-architecture-plan.md#platform-and-backend-independence).
 Supply instance requirements before instance creation and surface or
 queue evidence before device selection. Keep the selection algorithm
@@ -75,7 +73,7 @@ for all three modes afterward.
 
 Before moving the binding, freeze the [generator and ABI controls](swift-vulkan-qualification.md#registry-and-abi)
 and measure the existing output. Extend the
-[registry model](../../swift-vulkan/Tools/VulkanGen/Model.swift) to retain
+[registry model](../../bindings/vulkan/Tools/VulkanGen/Model.swift) to retain
 command signatures, result sets, handle parents, structure members,
 pointer levels, constness, lengths, optionality and fixed arrays. Preserve
 structure tags, chain roots, duplicate rules, external synchronization,

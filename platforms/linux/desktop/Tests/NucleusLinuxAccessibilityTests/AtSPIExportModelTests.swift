@@ -59,6 +59,7 @@ struct AtSPIExportModelTests {
         #expect(!bridge.perform(.init(target: first.accessibilityID, action: .press)))
         bridge.detach(b)
         bridge.detach(replacement)
+        #expect(service.model.objects[AtSPIExportModel.rootPath]?.childPaths == [])
         #expect(service.model.object(for: second.accessibilityID) == nil)
         #expect(!bridge.perform(.init(target: second.accessibilityID, action: .press)))
     }
