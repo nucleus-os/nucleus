@@ -1,0 +1,16 @@
+#!/bin/bash
+# Links the main checkout's AGENTS.local.md and CLAUDE.local.md into a linked
+# worktree that lacks them. Both hold one machine's instructions and are
+# ignored, so a new worktree would start without them. Git runs this hook when
+# `git worktree add` checks the worktree out, before any agent starts there. A
+# clone enables it with `git config core.hooksPath tools/git-hooks`.
+set -euo pipefail
+here=$(git rev-parse --show-toplevel)
+main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+[[ -n $main && $main != "$here" ]] || exit 0
+for name in AGENTS.local.md CLAUDE.local.md; do
+  [[ -e $main/$name ]] || continue
+  [[ -e $here/$name || -L $here/$name ]] && continue
+  ln -s "$main/$name" "$here/$name" ||
+    echo "post-checkout: could not link $name from $main" >&2
+done

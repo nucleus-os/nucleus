@@ -161,7 +161,9 @@ implementation and qualification records.
   `main` cancels the run in progress, and its run then covers both. A
   Markdown-only push starts no run. SDK publication is paused until Phase 7 of
   the [Nucleus frameworks plan](docs/frameworks/nucleus-frameworks-plan.md).
-- Every clone sets `git config core.hooksPath tools/git-hooks`. Its pre-push
+- Every clone sets `git config core.hooksPath tools/git-hooks`. Its
+  post-checkout hook links the main checkout's `AGENTS.local.md` and
+  `CLAUDE.local.md` into a new worktree. Its pre-push
   hook runs `tools/check-hygiene.sh --changes` over what the push sends; CI's
   hygiene job runs the same checks over the whole tree (Swift formatting; no
   `Synchronization.Mutex`, since ThreadSanitizer cannot see its contended
