@@ -1014,6 +1014,16 @@ The [19m59s run](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)
 spent 14m29s building the combined Swift package and 1m35s verifying
 the Android project. Record the generator, runtime compiles, extraction,
 destination package and Gradle verification separately after the split.
+
+In [the split build](https://github.com/nucleus-os/nucleus/actions/runs/49402502715/job/152056262398)
+the cold Linux generator took 596.4 s. Extraction took 0.1 s, runtime
+compilation and linking 72.7 s, destination SwiftPM 58.7 s and Gradle
+84.1 s. Linux reproduced the published bindings tree `4ab745125bf9`,
+host tree `4dbddcfa7faa`, imports `ef9f5c1cb29f` and AAR `4727161b60df`.
+The generated Java and Swift matched the earlier package-based runtime
+trial. Both runtime libraries exported the same symbols and required the
+same shared libraries, with 16 KiB load alignment.
+
 The following measurements describe the previous combined build.
 
 In the direct import rebuild the Android host spent 0.18s preparing
@@ -1126,6 +1136,20 @@ Repeat after Swift driver changes or if suite execution grows enough to
 offset compilation savings. The framework reproduction test checks more
 primary files than batches across cold release and address builds.
 
+The [cold recipe run](https://github.com/nucleus-os/nucleus/actions/runs/49402502715)
+took 23m48s. All 14 jobs passed. Its seven Linux product jobs executed
+1,227 distinct task names and key prefixes. Compare individual release
+compile actions against the [earlier run](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)
+because the recipe change invalidated more products.
+
+| Suite | Earlier | Batched with `-Onone` |
+| --- | ---: | ---: |
+| Linux UI | 187.7 s | 156.2 s |
+| Linux compositor Wayland runtime | 166.8 s | 65.5 s |
+| Linux compositor renderer | 110.4 s | 44.5 s |
+| Linux text editing | 5.1 s | 6.6 s |
+| macOS UI | 296.7 s | 91.0 s |
+
 ## Hosted job selection
 
 In [run 49392375757](https://github.com/nucleus-os/nucleus/actions/runs/49392375757)
@@ -1143,7 +1167,9 @@ to start was four seconds. Only one other job exceeded 47 seconds,
 a [Collider job](https://github.com/nucleus-os/nucleus/actions/runs/49373861173)
 that waited 603 seconds. Compare job creation and start timestamps
 before changing workflow dependencies. The timestamps cannot identify
-the runner provider's reason for a delay.
+the runner provider's reason for a delay. The cold recipe run repeated
+the delay. Both Mac product jobs waited 310 seconds and started at the
+same second on separate runners.
 
 The [warm test edit](https://github.com/nucleus-os/nucleus/actions/runs/48950878630)
 took 3m51s. The Linux tests and AddressSanitizer jobs executed nine
