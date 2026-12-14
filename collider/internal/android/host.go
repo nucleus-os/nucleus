@@ -1,7 +1,9 @@
 package android
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -242,18 +244,86 @@ func hostSources(ctx context.Context, env *task.Env, graph framework.Graph) (hos
 	return hostPackage{manifest: manifest, sources: sources}, append(slices.Clone(sources.Sources), others...), nil
 }
 
-// stage replaces the package at path with the declared one and its pins.
+// stage renders the complete package before updating SwiftPM's inputs.
+// The checkout lock protects both the package and its scratch directory.
 func (pkg hostPackage) stage(workspace, path string) error {
-	if err := os.RemoveAll(path); err != nil {
+	next := path + ".incoming"
+	if err := os.RemoveAll(next); err != nil {
 		return err
 	}
+	defer os.RemoveAll(next)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	if err := pkg.sources.Stage(path, []byte(pkg.manifest)); err != nil {
+	if err := pkg.sources.Stage(next, []byte(pkg.manifest)); err != nil {
 		return err
 	}
-	return copyFile(filepath.Join(workspace, pins), filepath.Join(path, "Package.resolved"))
+	if err := copyFile(filepath.Join(workspace, pins), filepath.Join(next, "Package.resolved")); err != nil {
+		return err
+	}
+	return installPackage(next, path)
+}
+
+// Keep an unchanged file and its modification time. Replacing every file
+// makes Swift Build recompile the entire destination on a one-file edit.
+// Walk only matching directories. Never follow links in a previous stage.
+func installPackage(next, path string) error {
+	old, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return os.Rename(next, path)
+	}
+	if err != nil {
+		return err
+	}
+	fresh, err := os.Lstat(next)
+	if err != nil {
+		return err
+	}
+	if old.IsDir() && fresh.IsDir() {
+		previous, err := os.ReadDir(path)
+		if err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(next)
+		if err != nil {
+			return err
+		}
+		keep := make(map[string]bool, len(entries))
+		for _, entry := range entries {
+			name := entry.Name()
+			keep[name] = true
+			if err := installPackage(filepath.Join(next, name), filepath.Join(path, name)); err != nil {
+				return err
+			}
+		}
+		for _, entry := range previous {
+			if !keep[entry.Name()] {
+				if err := os.RemoveAll(filepath.Join(path, entry.Name())); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if old.Mode().IsRegular() && old.Mode() == fresh.Mode() && old.Size() == fresh.Size() {
+		a, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		b, err := os.ReadFile(next)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(a, b) {
+			return nil
+		}
+	}
+	if old.IsDir() || fresh.IsDir() {
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+	}
+	return os.Rename(next, path)
 }
 
 // checkLocalPackages requires each local package's submodule to be checked
