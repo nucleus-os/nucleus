@@ -1,0 +1,14 @@
+--- a/webgpu/src/library_webgpu.js
++++ b/webgpu/src/library_webgpu.js
+@@ -1062,7 +1062,10 @@
+     var data = _memalign(16, mapped.byteLength);
+     HEAPU8.fill(0, data, mapped.byteLength);
+     WebGPU.Internals.bufferOnUnmaps[bufferPtr].push(() => {
+-      new Uint8Array(mapped).set(HEAPU8.subarray(data, data + mapped.byteLength));
++      // Device loss detaches the mapping before Graphite retires the buffer.
++      if (!mapped.detached) {
++        new Uint8Array(mapped).set(HEAPU8.subarray(data, data + mapped.byteLength));
++      }
+       _free(data);
+     });
+     return data;

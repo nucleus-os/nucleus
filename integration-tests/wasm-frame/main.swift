@@ -65,7 +65,7 @@ func checkStorage() {
     print("validated BGRA storage and lease range")
 }
 
-func checkPaint(_ request: FramePaintRequest) {
+func recordedPaint() -> (PaintContentStore.Content, TextLayoutLine, [UInt64: [Double]]) {
     let content = PaintContentStore.Content(
         commands: [
             PaintCommand(kind: .image, blend: .src, w: 8, h: 6, imageHandle: 9),
@@ -75,6 +75,16 @@ func checkPaint(_ request: FramePaintRequest) {
                 color: Color(1.2, 0, 0, 1, in: .extendedSRGB)),
             PaintCommand(kind: .textLayout, x: 1, y: 1, w: 6, h: 5, textLayoutHandle: 9),
         ], width: 8, height: 6)
+    // Recorded shaping for two glyphs with unequal advances. Rendering
+    // consumes the text layout in its own namespace even when IDs coincide.
+    let line = TextLayoutLine(
+        text: "Wi", frame: .init(x: 0, y: 0, width: 6, height: 5), baselineOffsetFromTop: 4)
+    let origins: [UInt64: [Double]] = [9: [0, 4.5]]
+    return (content, line, origins)
+}
+
+func checkPaint(_ request: FramePaintRequest) {
+    let (content, line, origins) = recordedPaint()
     let paint = request.production(content: content, scale: 2)
     precondition(paint.layerID == 2 && paint.revision == 7)
     precondition(paint.width == 16 && paint.height == 12 && paint.content.needsExtendedRange)
@@ -83,11 +93,6 @@ func checkPaint(_ request: FramePaintRequest) {
     precondition(draws.compactMap(\.sample) == [.image(9), .coverage(9), .text(9)])
     precondition(draws.map(\.blend) == [.src, .dstIn, .multiply, .srcOver])
 
-    // Recorded shaping for two glyphs with unequal advances. Rendering
-    // consumes the text layout in its own namespace even when IDs coincide.
-    let line = TextLayoutLine(
-        text: "Wi", frame: .init(x: 0, y: 0, width: 6, height: 5), baselineOffsetFromTop: 4)
-    let origins: [UInt64: [Double]] = [9: [0, 4.5]]
     var positions: [Int] = []
     for draw in draws {
         guard case .text(let id) = draw.sample, let offsets = origins[id] else { continue }

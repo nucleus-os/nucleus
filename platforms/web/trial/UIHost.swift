@@ -36,6 +36,7 @@ private final class TrialScene {
     private var pressed = false
 
     init(frame: Rect) throws {
+        #if LANDSCAPE
         let resources = SwiftResourceHost()
         let bundle = NucleusAppHostBundle(resourceHost: resources)
         store = RetainedTreeStore(resourceHost: resources)
@@ -50,7 +51,6 @@ private final class TrialScene {
         let ui = UIContext(
             services: services, resourceHostHandle: resources.identity.rawValue,
             runtimeHost: bundle.layersHost)
-        #if LANDSCAPE
         let registered = try NucleusLayers.RuntimeEffect.register(sksl: terrainSource, in: visual)
         effectID = registered.handle
         let source = Array(terrainSource.utf8)
@@ -68,19 +68,19 @@ private final class TrialScene {
                 Landscape(effect: registered, backend: backend, counters: names)
             )
         }
-        #else
-        (window, studio) = ui.construct {
-            (Window(title: "Orbit studio", frame: frame), OrbitStudio())
-        }
-        #endif
         window.setContentView(studio)
         scene = WindowScene(windows: [window], uiContext: ui, visualContext: visual)
-        #if LANDSCAPE
         studio.fullscreen = { [weak self] in self?.fullscreen = true }
-        #endif
         scene.transition(to: .active)
         window.orderFront()
         window.makeKey()
+        #else
+        precondition(orbit.ready)
+        store = orbit.store
+        scene = orbit.scene!
+        window = scene.windows[0]
+        studio = window.contentView as! StudioView
+        #endif
     }
 
     func dispatch(_ action: Int32, x: Double, y: Double, time: UInt64) {
@@ -199,11 +199,11 @@ private final class TrialScene {
 
 @MainActor private var host: TrialScene?
 
-// Disconnect the retained tree before releasing the host. A future frame
-// constructs a new scene, even if the renderer and device are reused.
+// Disconnect only at terminal detach. Device replacement retains the scene.
 @MainActor
 @c(closeUI)
 public func closeUI() -> Int32 {
+    #if LANDSCAPE
     do {
         try host?.scene.disconnect()
         host = nil
@@ -212,6 +212,11 @@ public func closeUI() -> Int32 {
         print("Scene teardown failed", error)
         return 0
     }
+    #else
+    orbit.detach()
+    host = nil
+    return 1
+    #endif
 }
 
 // Both single-threaded hosts call on the main thread. The two canvas pointers

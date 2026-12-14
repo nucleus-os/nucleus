@@ -105,6 +105,9 @@ func asset(path string) http.HandlerFunc {
 
 func serveApp(src, d, app, script string) http.Handler {
 	mux := http.NewServeMux()
+	if app == "orbit" {
+		mux.HandleFunc("GET /runtime.mjs", asset(d+"/runtime.mjs"))
+	}
 	for route, path := range map[string]string{
 		"/{$}":               src + "/" + app + ".html",
 		"/gpu.js":            src + "/gpu.js",

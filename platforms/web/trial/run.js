@@ -8,7 +8,77 @@ const compare = /Bound|Analytic|Tiles|Compact/.test(mode)
 const motion = mode.endsWith("Motion")
 const baseline = new Map()
 const hashes = new Map()
+async function verifyStream(device, draw) {
+    const size = [50, 20]
+    const target = device.createTexture({
+        size,
+        format: "rgba8unorm",
+        usage:
+            GPUTextureUsage.RENDER_ATTACHMENT |
+            GPUTextureUsage.COPY_SRC |
+            GPUTextureUsage.TEXTURE_BINDING |
+            GPUTextureUsage.COPY_DST,
+    })
+    const read = device.createBuffer({
+        size: 256 * 20,
+        usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+    })
+    const reference = new Uint8Array(await (await fetch("/stream.rgba")).arrayBuffer())
+    check(reference.length === 4000, "stream reference size")
+    draw.target = target
+    try {
+        check(draw._streamFrame(), "frame stream submission")
+    } finally {
+        draw.target = null
+    }
+    const encoder = device.createCommandEncoder()
+    encoder.copyTextureToBuffer({ texture: target }, { buffer: read, bytesPerRow: 256 }, size)
+    device.queue.submit([encoder.finish()])
+    await read.mapAsync(GPUMapMode.READ)
+    const pixels = new Uint8Array(read.getMappedRange())
+    const counts = { external: 0, paint: 0, clear: 0 }
+    const errors = { ...counts },
+        peaks = { ...counts }
+    for (let y = 0; y < 20; y++)
+        for (let x = 0; x < 50; x++) {
+            const region =
+                y < 4 || y >= 16
+                    ? "clear"
+                    : (x >= 2 && x < 18) || x >= 42
+                      ? "external"
+                      : x >= 22 && x < 38
+                        ? "paint"
+                        : "clear"
+            for (let i = 0; i < 4; i++) {
+                const delta = Math.abs(pixels[256 * y + 4 * x + i] - reference[200 * y + 4 * x + i])
+                counts[region]++
+                errors[region] += delta
+                peaks[region] = Math.max(peaks[region], delta)
+            }
+        }
+    read.unmap()
+    read.destroy()
+    target.destroy()
+    for (const region of Object.keys(counts)) errors[region] /= counts[region]
+    log({ stream: errors, peaks })
+    check(!peaks.clear && !peaks.external && peaks.paint <= 1, "frame stream pixel mismatch")
+}
 async function run(generation) {
+    if (mode === "direct" && generation === 1) {
+        const rejected = await navigator.gpu.requestAdapter()
+        check(rejected && !rejected.info.isFallbackAdapter, "missing control adapter")
+        let refused = false
+        try {
+            await rejected.requestDevice({
+                requiredLimits: {
+                    maxTextureDimension2D: rejected.limits.maxTextureDimension2D + 1,
+                },
+            })
+        } catch (error) {
+            refused = error.name === "OperationError"
+        }
+        check(refused, "device accepted excessive limit")
+    }
     const start = now()
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" })
     check(adapter, "no WebGPU adapter")
@@ -147,7 +217,11 @@ async function run(generation) {
         if (mode.endsWith("768")) draw._contextBytes(768 * 1024 * 1024)
     }
     if (integrated)
-        api = { submitFrame: draw._submitFrame, completeFrame: draw._completeFrame, batch: draw._batch }
+        api = {
+            submitFrame: draw._submitFrame,
+            completeFrame: draw._completeFrame,
+            batch: draw._batch,
+        }
     else if (!canvasOnly) {
         instance = (
             await WebAssembly.instantiateStreaming(fetch("/swift.wasm"), {
@@ -160,6 +234,7 @@ async function run(generation) {
     const swift = now()
     const serial = api ? api.submitFrame() : 1
     check(serial, "missing submission")
+    if (mode === "upstream") await verifyStream(device, draw)
     if (browser && generation === 2) {
         check(draw._serviceJob(0) === 0, "enqueue")
         const turn = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -179,15 +254,7 @@ async function run(generation) {
     }
     const format = "rgba8unorm"
     const shader = device.createShaderModule({
-        code: `
-        @group(0) @binding(0) var src: texture_2d<f32>;
-        @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
-            var v = array(vec2f(-1,-1), vec2f(3,-1), vec2f(-1,3));
-            return vec4f(v[i],0,1);
-        }
-        @fragment fn fs(@builtin(position) p:vec4f)->@location(0) vec4f {
-            return textureLoad(src,vec2i(p.xy)%vec2i(textureDimensions(src)),0);
-        }`,
+        code: await (await fetch(new URL("./blend.wgsl", import.meta.url))).text(),
     })
     const blend = { srcFactor: "one", dstFactor: "one-minus-src-alpha" }
     const pipeline =
@@ -195,7 +262,10 @@ async function run(generation) {
         (await device.createRenderPipelineAsync({
             layout: "auto",
             vertex: { module: shader },
-            fragment: { module: shader, targets: [{ format, blend: { color: blend, alpha: blend } }] },
+            fragment: {
+                module: shader,
+                targets: [{ format, blend: { color: blend, alpha: blend } }],
+            },
         }))
     const compiled = now()
     let binding, texture
@@ -307,7 +377,11 @@ async function run(generation) {
             }
             const sample = generation === 0 || i === 0 || i === 31 || (motion && i === 16)
             if (sample)
-                encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow: 256 }, [1, 1])
+                encoder.copyTextureToBuffer(
+                    { texture: target },
+                    { buffer, bytesPerRow: 256 },
+                    [1, 1],
+                )
             if (sample && draw)
                 encoder.copyTextureToBuffer(
                     { texture: large ? target : shared || target },
@@ -340,7 +414,8 @@ async function run(generation) {
                 if (draw) {
                     await marker.mapAsync(GPUMapMode.READ)
                     const pixels = new Uint8Array(marker.getMappedRange())
-                    const offset = (canvas.height * 0.75 * canvas.width + (canvas.width * 104) / 128) * 4
+                    const offset =
+                        (canvas.height * 0.75 * canvas.width + (canvas.width * 104) / 128) * 4
                     const green = [...pixels.slice(offset, offset + 4)]
                     const moving = motion && (generation === 0 ? i === 1 : i === 16)
                     const key = scale + (moving ? "-moving" : "-static")
@@ -390,14 +465,24 @@ async function run(generation) {
                     const digest = crypto.subtle.digest("SHA-256", pixels)
                     const x = (peak >> 2) % canvas.width,
                         y = Math.floor((peak >> 2) / canvas.width)
-                    const stats = { mae: sum / bytes, max, different, bytes, x, y, channel: peak % 4 }
+                    const stats = {
+                        mae: sum / bytes,
+                        max,
+                        different,
+                        bytes,
+                        x,
+                        y,
+                        channel: peak % 4,
+                    }
                     check(sum / bytes < 5, "raster divergence")
                     marker.unmap()
                     const sha256 = new Uint8Array(await digest).toHex()
                     log({ ...stats, moving, sha256 })
                     if (generation && mode.includes("Text")) {
-                        if (moving) check(hashes.get(scale + "-static") !== sha256, "missing motion")
-                        if (hashes.has(key)) check(hashes.get(key) === sha256, "unstable pixels " + key)
+                        if (moving)
+                            check(hashes.get(scale + "-static") !== sha256, "missing motion")
+                        if (hashes.has(key))
+                            check(hashes.get(key) === sha256, "unstable pixels " + key)
                         hashes.set(key, sha256)
                     }
                     check(green.join() === "0,255,0,255", "effect mismatch " + green)
@@ -487,6 +572,18 @@ async function run(generation) {
             rejected && (await device.popErrorScope()) instanceof GPUValidationError,
             "missing pipeline failure",
         )
+    }
+    if (mode === "direct" && generation === 1) {
+        const reported = Promise.withResolvers()
+        device.onuncapturederror = (event) => {
+            event.preventDefault()
+            log({ uncaptured: event.error.message })
+            reported.resolve(event.error)
+        }
+        device.createBuffer({ size: 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.STORAGE })
+        await device.queue.onSubmittedWorkDone()
+        check((await reported.promise) instanceof GPUValidationError, "uncaptured validation error")
+        device.onuncapturederror = (e) => console.error("TRIAL FAIL", e.error.message)
     }
     // Invalidate the owner while an upload and a map request are outstanding.
     // A successful late map is just as stale as a rejection.

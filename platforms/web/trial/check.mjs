@@ -10,6 +10,7 @@ const app = process.argv[2].endsWith("-land")
       : "showcase"
 const script = app === "orbit" ? "orbit" : "host"
 const files = {
+    ...(app === "orbit" && { "/runtime.mjs": ["/runtime.mjs", "text/javascript"] }),
     "/": ["/trial/" + app + ".html", "text/html"],
     "/gpu.js": ["/trial/gpu.js", "text/javascript"],
     ["/" + script + ".js"]: ["/trial/" + script + ".js", "text/javascript"],
@@ -307,6 +308,30 @@ async function exerciseOrbit(initial) {
     await click(930, 547)
     if (initial === (await shot("lagoon")) || (await state()) !== 1181)
         throw Error("palette action")
+    if (!wayland) {
+        const result = await send("Runtime.evaluate", {
+            awaitPromise: true,
+            expression: `(async () => {
+                const old = document.querySelector("canvas")
+                if (old.dataset.generation !== "1") return false
+                window.loseAfterSubmit()
+                for (let i = 0; i < 100; i++) {
+                    await new Promise(resolve => setTimeout(resolve, 80))
+                    if (!old.isConnected && document.querySelector("canvas").dataset.generation === "2")
+                        return true
+                }
+                return false
+            })()`,
+        })
+        if (!result.result.value || (await state()) !== 1181)
+            throw Error("lost scene on device replacement")
+        await shot("restored")
+        if (!captures.get("restored").equals(captures.get("lagoon"))) {
+            for (const name of ["lagoon", "restored"])
+                writeFileSync("/capture/" + name + ".png", captures.get(name))
+            throw Error("restored pixels changed")
+        }
+    }
     await click(1134, 474)
     await shot("guides")
     if ((await state()) !== 1180) throw Error("guide toggle")

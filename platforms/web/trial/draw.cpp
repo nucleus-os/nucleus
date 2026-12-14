@@ -17,6 +17,9 @@ static sk_sp<SkTextBlob> text, largeText;
 static bool separateText;
 static sk_sp<SkShader> effect;
 static sk_sp<SkImage> tile;
+#if !defined(__EMSCRIPTEN__) || (defined(BROWSER_RUNTIME) && !defined(UI_TRIAL))
+#include "FrameStream.hpp"
+#endif
 static int prepare(sk_sp<SkFontMgr>, sk_sp<SkData>);
 static bool paint(SkSurface *, unsigned, int frame);
 
@@ -77,6 +80,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned contextBytes(unsigned limit) {
 #endif
 
 EM_JS(WGPUTexture, acquireTexture, (), { return WebGPU.importJsTexture(Module['target']); });
+// emscripten_webgpu_get_device caches the first device for the module's
+// lifetime. Import a reference per context so the Swift scene can survive loss.
+EM_JS(WGPUDevice, acquireDevice, (), { return WebGPU.importJsDevice(Module['preinitializedWebGPUDevice']); });
 
 static bool boundLayer;
 #ifdef SHOWCASE
@@ -99,7 +105,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int bounded, int analytic, int 
         return 0;
 #endif
     DawnBackendContext backend;
-    backend.fDevice = wgpu::Device::Acquire(emscripten_webgpu_get_device());
+    backend.fDevice = wgpu::Device::Acquire(acquireDevice());
     backend.fQueue = backend.fDevice.GetQueue();
     ContextOptions options;
     options.fAvoidDepthMode = analytic;
@@ -121,6 +127,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int bounded, int analytic, int 
     if (!prepare(mgr, data))
         return 0;
     tile = SkImages::TextureFromImage(recorder.get(), tile);
+#ifdef BROWSER_RUNTIME
+    streamImage = SkImages::TextureFromImage(recorder.get(), streamImage);
+    if (!streamImage)
+        return 0;
+#endif
     return tile != nullptr;
 #endif
 }
@@ -172,6 +183,20 @@ extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
 }
 
 #endif
+#if defined(BROWSER_RUNTIME) && !defined(UI_TRIAL)
+extern "C" void recordStream(void *, void *);
+extern "C" EMSCRIPTEN_KEEPALIVE int streamFrame() {
+    auto texture = wgpu::Texture::Acquire(acquireTexture());
+    auto target = BackendTextures::MakeDawn(texture.Get());
+    auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
+    if (!surface || surface->width() != 50 || surface->height() != 20)
+        return 0;
+    surface->getCanvas()->clear(SK_ColorTRANSPARENT);
+    Stream stream{surface.get()};
+    recordStream(&stream, surface->getCanvas());
+    return insert() && context->submit();
+}
+#endif
 extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
     context->checkAsyncWorkCompletion();
     if (context->hasUnfinishedGpuWork())
@@ -181,6 +206,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
         largeText.reset();
         effect.reset();
         tile.reset();
+#if defined(BROWSER_RUNTIME) && !defined(UI_TRIAL)
+        streamFace.reset();
+        streamImage.reset();
+#endif
         recorder.reset();
         context.reset();
     }
@@ -193,6 +222,8 @@ int main() {
     auto mgr = SkFontMgr_New_FontConfig(nullptr, SkFontScanner_Make_FreeType());
     if (!prepare(mgr, SkData::MakeFromFileName("skia/resources/fonts/Roboto-Regular.ttf")))
         return 1;
+    if (!referenceStream())
+        return 4;
     struct Reference {
         int scale;
         int frame;
@@ -219,6 +250,9 @@ int main() {
 
 static int prepare(sk_sp<SkFontMgr> mgr, sk_sp<SkData> data) {
     SkFont font(mgr->makeFromData(data), 16);
+#if !defined(__EMSCRIPTEN__) || (defined(BROWSER_RUNTIME) && !defined(UI_TRIAL))
+    prepareStream(font);
+#endif
     auto shaper = SkShapers::HB::ShapeThenWrap(SkUnicodes::ICU::Make(), mgr);
     if (!shaper || !font.getTypeface())
         return 0;

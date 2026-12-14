@@ -158,6 +158,19 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 		d + "/install/emscripten/cache/sysroot", "-Xfrontend", "-internalize-at-link", "-swift-version", "6",
 		"-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out,
 		"-module-alias", "WasmLibc=EmscriptenLibc", "-emit-object"}
+	if stage == "ui-kit" {
+		buildKit(t, d, out, bin, flags, run)
+		return
+	}
+	if stage == "ui-app" {
+		graph := resolveModules(t)
+		for _, name := range graph.app {
+			args := append(flags, uiImports(root, out)...)
+			args = append(args, graph.arguments(name)...)
+			run(out, bin+"/swiftc", append(args, graph.sources(t, root, name)...)...)
+		}
+		return
+	}
 	if stage == "ui-deps" || stage == "ui-module" {
 		buildUI(t, root, d, out, bin, stage, flags, run)
 		return
@@ -170,7 +183,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			run(out, bin+"/swiftc", append(args, files...)...)
 		}
 		run(out, bin+"/swiftc", append(flags, "-module-name", "Frame", "-I", src, "-D", "LINK_GRAPHITE",
-			root+"/integration-tests/wasm-frame/main.swift", src+"/Batch.swift", src+"/Jobs.swift", "-o", "Frame.o")...)
+			root+"/integration-tests/wasm-frame/main.swift", src+"/Batch.swift", src+"/Jobs.swift", src+"/FrameStream.swift", "-o", "Frame.o")...)
 		return
 	}
 	bridge := root + "/core/swift/Sources/NucleusSkiaGraphite/cxx"
@@ -263,7 +276,8 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			flags = append(append(flags, "-D", "LANDSCAPE"), files...)
 			object = "Land.o"
 		} else {
-			flags = append(flags, src+"/Controls.swift")
+			flags = append(flags, kitIncludes(out)...)
+			flags = append(flags, src+"/Controls.swift", src+"/OrbitApp.swift")
 		}
 	}
 	if stage == "showpaint" {

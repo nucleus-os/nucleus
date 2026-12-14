@@ -13,8 +13,8 @@ import (
 // build the UI additions in the graph's order. Native C++ text, drawing
 // and trace inputs are supplied separately by each host recipe.
 type trialModules struct {
-	graph     framework.Graph
-	frame, ui []string
+	graph          framework.Graph
+	frame, ui, app []string
 }
 
 func resolveModules(t *testing.T) trialModules {
@@ -28,6 +28,12 @@ func resolveModules(t *testing.T) trialModules {
 	for _, name := range graph.Closure([]string{"NucleusUI", "NucleusRenderHost", "NucleusAppHostBundle"}, "") {
 		if !slices.Contains(m.frame, name) && name != "NucleusUI" && name != "NucleusSecureMemoryC" {
 			m.ui = append(m.ui, name)
+		}
+	}
+	built := slices.Concat(m.frame, m.ui, []string{"NucleusUI", "NucleusSecureMemoryC"})
+	for _, name := range graph.Closure([]string{"NucleusApp"}, "") {
+		if !slices.Contains(built, name) {
+			m.app = append(m.app, name)
 		}
 	}
 	return m
@@ -61,7 +67,7 @@ func (m trialModules) arguments(name string) []string {
 func TestTrialModules(t *testing.T) {
 	m := resolveModules(t)
 	built := map[string]bool{"NucleusSecureMemoryC": true}
-	for _, name := range slices.Concat(m.frame, m.ui, []string{"NucleusUI"}) {
+	for _, name := range slices.Concat(m.frame, m.ui, []string{"NucleusUI"}, m.app) {
 		if built[name] {
 			t.Fatal("duplicate compilation", name)
 		}

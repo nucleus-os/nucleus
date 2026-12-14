@@ -44,7 +44,14 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 				paint = "browser/Land.o"
 				flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI")
 			} else {
-				flags = append(flags, "-sEXPORTED_FUNCTIONS=_closeUI")
+				// SwiftRuntime resolves swjs_* by name on the original instance.
+				flags = append(flags, "-sEXPORTED_FUNCTIONS=_closeUI", "-Wl,--export=__main_argc_argv", "-sINVOKE_RUN=0", "-g2",
+					"--js-library", "browser/imports.js",
+					"browser/JavaScriptKit.o", "browser/JavaScriptEventLoop.o",
+					"browser/_CJavaScriptKit.o", "browser/_CJavaScriptEventLoop.o")
+				for _, name := range graph.app {
+					flags = append(flags, "browser/"+name+".o")
+				}
 			}
 			flags = append(flags, "-DUI_TRIAL", sk+"/out/libskparagraph.a", "-lswift_RegexParser")
 			for _, name := range graph.ui {

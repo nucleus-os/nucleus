@@ -14,11 +14,11 @@ import (
 
 // Diagnostic stages remain individually selectable. Only these ordered suites
 // can issue or validate the manifest for a clean qualification run.
-const buildStages = `native drawing modules paint browser draw
+const buildStages = `webgpu-build native drawing modules paint browser draw
  swift runtime rasterizer renderer
- showpaint showcase ui-deps ui-module ui-native ui-text ui-paint ui-link land-paint land-link
+ showpaint showcase ui-deps ui-module ui-app ui-kit ui-native ui-text ui-paint ui-link land-paint land-link
  linux-deps linux-text linux-land`
-const checks = `linux-check direct graphite split single upstream control canvas hybrid
+const checks = `linux-check offscreen direct graphite split single upstream control canvas hybrid
  canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
  probe-orbit probe-reference probe-land land-compare`
 
@@ -44,6 +44,7 @@ func manifest(t *testing.T, d, tree string) string {
 	var result strings.Builder
 	fmt.Fprintln(&result, tree)
 	files := strings.Fields("linux/landscape swift.wasm one.rgba two.rgba hd.rgba uhd.rgba hd-motion.rgba uhd-motion.rgba skia/resources/fonts/Roboto-Regular.ttf chrome-headless-shell-linux64/chrome-headless-shell")
+	files = append(files, "offscreen", "wgpu/lib/libwgpu_native.so", "runtime.mjs", "stream.rgba")
 	for _, name := range strings.Fields("draw single browser showcase land orbit") {
 		files = append(files, name+".mjs", name+".wasm")
 	}
@@ -88,7 +89,7 @@ func suite(t *testing.T, root, d, src, mode string) {
 	}
 	for _, stage := range strings.Fields(stages) {
 		t.Log("Running", stage)
-		if mode != "build" && stage != "linux-check" && stage != "land-compare" {
+		if mode != "build" && stage != "linux-check" && stage != "land-compare" && stage != "offscreen" {
 			guardedProbe(t, func() { runStage(t, root, d, src, stage) })
 		} else {
 			runStage(t, root, d, src, stage)

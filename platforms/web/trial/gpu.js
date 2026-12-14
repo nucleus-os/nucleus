@@ -1,6 +1,6 @@
 // Shared presentation policy for interactive trials. The measurement
 // harness instruments its own device and request options separately.
-export async function hardwareDevice(probe, fail) {
+export async function hardwareDevice(probe, fail, lost) {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" })
     if (!adapter || adapter.info.isFallbackAdapter)
         throw Error("Hardware WebGPU is unavailable in this browser.")
@@ -18,14 +18,17 @@ export async function hardwareDevice(probe, fail) {
     const device = await adapter.requestDevice()
     if (probe) console.log("device ready", probe)
 
-    device.lost.then((info) => fail("GPU device lost. Reload to rebuild. " + info.message))
+    device.lost.then((info) => {
+        if (lost) lost(device, info)
+        else fail("GPU device lost. Reload to rebuild. " + info.message)
+    })
     device.onuncapturederror = (e) => fail(e.error.message)
     return device
 }
 
-export async function startGraphite(module, device, fail) {
+export async function startGraphite(module, device, fail, options = {}) {
     const { default: create } = await import(module)
-    const app = await create({ preinitializedWebGPUDevice: device, onAbort: fail })
+    const app = await create({ ...options, preinitializedWebGPUDevice: device, onAbort: fail })
     if (!app._startDrawing(0, 1, 0, 0, 0)) throw Error("Graphite initialization failed")
     if (app._closeUI) {
         window.addEventListener("pagehide", (event) => {

@@ -56,6 +56,14 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 	for _, dev := range []string{render, "/dev/dri/" + filepath.Base(cards[0]), "/dev/nvidia" + string(minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
 		args = append(args, "--dev-bind", dev, dev)
 	}
+	if stage == "offscreen" {
+		args = append(args, "--ro-bind", d+"/offscreen", "/offscreen", "--ro-bind", d+"/wgpu/lib", "/wgpu", "--", "/offscreen", string(model[1]))
+		cmd := exec.CommandContext(timeout, "bwrap", args...)
+		cmd.Env = []string{"HOME=/tmp", "LD_LIBRARY_PATH=/wgpu", "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json"}
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		must(cmd.Run())
+		return
+	}
 	if strings.HasPrefix(stage, "view") || strings.HasPrefix(stage, "probe-") {
 		capture := d + "/capture"
 		if strings.HasPrefix(stage, "probe-") {
@@ -68,6 +76,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 		}
 		if strings.HasSuffix(stage, "-orbit") {
 			app = "/orbit"
+			args = append(args, "--ro-bind", d+"/runtime.mjs", "/runtime.mjs")
 		}
 		args = append(args, "--ro-bind", node, "/node", "--ro-bind", d+app+".mjs", app+".mjs",
 			"--ro-bind", d+app+".wasm", app+".wasm", "--bind", capture, "/capture")
@@ -117,7 +126,7 @@ func chrome(t *testing.T, root, d, src, stage, node string) {
 	}
 	for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs",
 		"single.wasm", "browser.mjs", "browser.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba",
-		"hd-motion.rgba", "uhd-motion.rgba"} {
+		"hd-motion.rgba", "uhd-motion.rgba", "stream.rgba"} {
 		args = append(args, "--ro-bind-try", d+"/"+file, "/"+file)
 	}
 	args = append(args, "--", "/browser/chrome-headless-shell", "--no-sandbox", "--enable-logging=stderr",

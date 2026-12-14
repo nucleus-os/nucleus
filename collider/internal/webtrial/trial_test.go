@@ -43,7 +43,7 @@ func TestBrowser(t *testing.T) {
 		suite(t, root, d, src, stage)
 		return
 	case "prepare":
-		for _, part := range strings.Fields("setup snapshot sdk sources skia ui-paragraph configure stdlib plugin macros") {
+		for _, part := range strings.Fields("setup port webgpu-sdk snapshot sdk sources skia ui-paragraph configure stdlib plugin macros") {
 			t.Log("Preparing", part)
 			runStage(t, root, d, src, part)
 		}
@@ -82,6 +82,17 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		export = append(export, "--output", "wasm.module."+m+":object="+obj, "--output", "wasm.module."+m+":module="+d+"/"+m+".swiftmodule")
 	}
 	switch stage {
+	case "port":
+		run(d+"/emdawnwebgpu_pkg", "patch", "--batch", "--fuzz=0", "-p1", "-i", src+"/device-loss.patch")
+	case "webgpu-sdk":
+		a, err := acquire.Fetch(ctx, "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip", "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a")
+		must(err)
+		defer a.Release()
+		run(d, "unzip", "-oq", a.Path, "-d", "wgpu")
+	case "webgpu-build":
+		run(d, "/usr/bin/clang++-21", "-std=c++20", "-O2", "-Iwgpu/include", src+"/Offscreen.cpp", "-Lwgpu/lib", "-lwgpu_native", "-o", "offscreen")
+	case "offscreen":
+		guardedProbe(t, func() { chrome(t, root, d, src, stage, node) })
 	case "serve":
 		serveShowcase(t, src, d)
 	case "live":
@@ -104,7 +115,7 @@ func runStage(t *testing.T, root, d, src, stage string) {
 		chain, e := role.FindLinuxToolchain(ctx)
 		must(e)
 		textNative(t, root, d, chain.Usr()+"/include", run)
-	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-text", "ui-paint", "land-paint":
+	case "modules", "paint", "plugin", "showpaint", "ui-deps", "ui-module", "ui-app", "ui-kit", "ui-text", "ui-paint", "land-paint":
 		modules(t, root, d, stage, d+"/stdlib/lib/swift/clang/include", run)
 	case "snapshot", "configure", "stdlib":
 		snapshot(t, d, stage, run)
