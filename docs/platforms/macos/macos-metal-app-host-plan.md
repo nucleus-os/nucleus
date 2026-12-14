@@ -255,8 +255,8 @@ test on the Skia text stack.
 - **Magnify and rotate.** NucleusUI gains `magnify` and `rotate` event types
   carrying `magnification` and `rotation`. AppKit's events and the Wayland
   pointer-gestures protocol both produce them.
-- **Keyboard.** A macOS virtual-key table maps key codes to `KeyCode`, beside
-  the evdev table.
+- **Keyboard.** The [Mac host](../../../core/platform-macos/Sources/NucleusMacHost/MacVirtualKey.swift)
+  maps virtual key codes to `PhysicalKey` and forwards composed text separately.
 - **Cursor and appearance.**
   - NucleusUI `Cursor` values map to `NSCursor`.
   - The effective appearance and accent color feed the color scheme.

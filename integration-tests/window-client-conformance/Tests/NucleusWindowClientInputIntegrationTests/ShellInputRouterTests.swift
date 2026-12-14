@@ -143,26 +143,13 @@ import struct NucleusUI.Point
 
     // MARK: - Keyboard
 
-    @Test func evdevKeyCodesMapOntoTheNeutralSpace() {
-        #expect(PhysicalKey(linuxEvdevCode: 1) == .escape)
-        #expect(PhysicalKey(linuxEvdevCode: 14) == .delete)
-        #expect(PhysicalKey(linuxEvdevCode: 15) == .tab)
-        #expect(PhysicalKey(linuxEvdevCode: 28) == .return)
-        #expect(PhysicalKey(linuxEvdevCode: 96) == .return, "keypad enter is still Return")
-        #expect(PhysicalKey(linuxEvdevCode: 57) == .space)
-        #expect(PhysicalKey(linuxEvdevCode: 103) == .upArrow)
-        #expect(PhysicalKey(linuxEvdevCode: 105) == .leftArrow)
-        #expect(PhysicalKey(linuxEvdevCode: 106) == .rightArrow)
-        #expect(PhysicalKey(linuxEvdevCode: 108) == .downArrow)
-        #expect(PhysicalKey(linuxEvdevCode: 111) == .forwardDelete)
-    }
-
     /// Composed text rides alongside the keycode. This is the whole reason the
     /// shell compiles the keymap it is handed: a keycode cannot say what a
     /// layout, dead key, or compose sequence produced.
     @Test func composedTextBecomesTheEventsCharacters() throws {
         let event = try #require(translate(keyEvent(keycode: 30, text: "ä")))
         #expect(event.type == .keyDown)
+        #expect(event.keyCode == .letterA)
         #expect(event.characters == "ä")
     }
 

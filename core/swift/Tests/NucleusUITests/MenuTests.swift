@@ -22,7 +22,7 @@ struct MenuTests {
     }
 
     private func key(
-        _ code: KeyCode,
+        _ code: PhysicalKey,
         modifiers: EventModifierFlags = [],
         characters: String? = nil
     ) -> Event {

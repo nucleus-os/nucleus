@@ -2,6 +2,7 @@
 import Foundation
 import Glibc
 import NucleusCompositorRenderRuntime
+import NucleusInput
 import NucleusRenderServerTestSupport
 import NucleusSessionTestSupport
 import NucleusTypes
@@ -79,7 +80,7 @@ struct TestSeatInputTests {
                 client.pump(fixture)
             }
         }
-        #expect(keys.pressed.first == PhysicalKey(linuxEvdevCode: UInt32(Self.keyA)))
+        #expect(keys.pressed.first == .letterA)
     }
 }
 #endif

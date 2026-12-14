@@ -18,7 +18,7 @@ open class Control: View, ~Sendable {
     private var storedIsHighlighted = false
     private var storedIsPressed = false
     private var storedIsSelected = false
-    private var keyboardActivationKey: KeyCode?
+    private var keyboardActivationKey: PhysicalKey?
 
     public var isEnabled: Bool {
         get { storedIsEnabled }
@@ -85,7 +85,7 @@ open class Control: View, ~Sendable {
     }
 
     /// Generic controls activate with Space. Buttons add Return.
-    open var keyboardActivationKeys: Set<KeyCode> { [.space] }
+    open var keyboardActivationKeys: Set<PhysicalKey> { [.space] }
 
     public override init() {
         super.init()

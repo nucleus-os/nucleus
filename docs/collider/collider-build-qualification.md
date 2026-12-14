@@ -60,7 +60,6 @@ The [system qualification](../architecture/system-architecture-qualification.md#
 compares real keys, compiler actions and executed consumers. Preserve
 each row from its owning [system phase](../architecture/nucleus-system-architecture-plan.md)
 onward. Until then use the measured reach as an upper bound.
-In particular, evdev still lives inside the shared UI source and
 Android still reads the Linux DMA-BUF file through the Vulkan module.
 
 | Edit | Must rebuild and revalidate | Must remain reusable | System phase |

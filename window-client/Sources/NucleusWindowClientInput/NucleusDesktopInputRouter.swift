@@ -306,7 +306,7 @@ package final class NucleusDesktopInputRouter: NucleusDesktopSeatDelegate, Appli
                 modifierFlags: modifiers,
                 location: lastLocation,
                 timestampNanoseconds: event.timestampNanoseconds,
-                keyCode: KeyCode(rawValue: event.key.rawValue),
+                keyCode: event.key,
                 characters: event.text,
                 isARepeat: event.isRepeat)
         case .pointerLeave, .keyboardEnter, .keyboardLeave,

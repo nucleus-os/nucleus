@@ -1,3 +1,4 @@
+@_exported import NucleusInput
 public import NucleusTypes
 
 /// Modifier keys held when an event occurred. Corresponds to `NSEvent.ModifierFlags`.
@@ -66,204 +67,6 @@ public enum PointerTool: Sendable, Equatable {
     case finger
     case stylus
     case eraser
-}
-
-/// A physical key, in a platform-neutral space.
-///
-/// Deliberately *not* evdev, XKB, or virtual-keycode values: `core/` resolves no
-/// compositor or shell dependency, so it cannot adopt either platform's
-/// numbering without picking a side. Adapters translate. Text input comes from
-/// `Event.characters`, which is composed input — a key code answers "which key",
-/// never "what did the user type".
-/// A key, in the framework's own vocabulary.
-///
-/// **A closed space.** A platform code that does not map to a named key becomes
-/// `.unknown` rather than passing through as a raw value. That is not fastidious:
-/// when raw evdev codes were passed through, they landed on the low-numbered
-/// named constants — the "1" key (evdev 2) compared equal to `.return`, "q"
-/// (evdev 16) to `.pageUp` — and every view that switches on `keyCode` before
-/// inserting text acted on a keystroke the user never made.
-///
-/// Text is carried by `Event.characters`, which is what a view should insert.
-/// `keyCode` answers "which key", never "what did it produce".
-public struct KeyCode: RawRepresentable, Hashable, Sendable {
-    public var rawValue: UInt32
-    public init(rawValue: UInt32) { self.rawValue = rawValue }
-
-    public static let unknown = KeyCode(rawValue: 0)
-
-    // Editing and control. These values are historical and kept stable.
-    public static let escape = KeyCode(rawValue: 1)
-    public static let `return` = KeyCode(rawValue: 2)
-    public static let tab = KeyCode(rawValue: 3)
-    public static let space = KeyCode(rawValue: 4)
-    public static let delete = KeyCode(rawValue: 5)
-    public static let forwardDelete = KeyCode(rawValue: 6)
-    public static let insert = KeyCode(rawValue: 7)
-
-    // Navigation.
-    public static let leftArrow = KeyCode(rawValue: 10)
-    public static let rightArrow = KeyCode(rawValue: 11)
-    public static let upArrow = KeyCode(rawValue: 12)
-    public static let downArrow = KeyCode(rawValue: 13)
-    public static let home = KeyCode(rawValue: 14)
-    public static let end = KeyCode(rawValue: 15)
-    public static let pageUp = KeyCode(rawValue: 16)
-    public static let pageDown = KeyCode(rawValue: 17)
-
-    // Letters, identified by the key's unmodified legend rather than by what it
-    // types — a shortcut is bound to a position on the keyboard, and the
-    // character depends on the layout and the modifiers.
-    public static let letterA = KeyCode(rawValue: 100)
-    public static let letterB = KeyCode(rawValue: 101)
-    public static let letterC = KeyCode(rawValue: 102)
-    public static let letterD = KeyCode(rawValue: 103)
-    public static let letterE = KeyCode(rawValue: 104)
-    public static let letterF = KeyCode(rawValue: 105)
-    public static let letterG = KeyCode(rawValue: 106)
-    public static let letterH = KeyCode(rawValue: 107)
-    public static let letterI = KeyCode(rawValue: 108)
-    public static let letterJ = KeyCode(rawValue: 109)
-    public static let letterK = KeyCode(rawValue: 110)
-    public static let letterL = KeyCode(rawValue: 111)
-    public static let letterM = KeyCode(rawValue: 112)
-    public static let letterN = KeyCode(rawValue: 113)
-    public static let letterO = KeyCode(rawValue: 114)
-    public static let letterP = KeyCode(rawValue: 115)
-    public static let letterQ = KeyCode(rawValue: 116)
-    public static let letterR = KeyCode(rawValue: 117)
-    public static let letterS = KeyCode(rawValue: 118)
-    public static let letterT = KeyCode(rawValue: 119)
-    public static let letterU = KeyCode(rawValue: 120)
-    public static let letterV = KeyCode(rawValue: 121)
-    public static let letterW = KeyCode(rawValue: 122)
-    public static let letterX = KeyCode(rawValue: 123)
-    public static let letterY = KeyCode(rawValue: 124)
-    public static let letterZ = KeyCode(rawValue: 125)
-
-    // Digit row.
-    public static let digit0 = KeyCode(rawValue: 130)
-    public static let digit1 = KeyCode(rawValue: 131)
-    public static let digit2 = KeyCode(rawValue: 132)
-    public static let digit3 = KeyCode(rawValue: 133)
-    public static let digit4 = KeyCode(rawValue: 134)
-    public static let digit5 = KeyCode(rawValue: 135)
-    public static let digit6 = KeyCode(rawValue: 136)
-    public static let digit7 = KeyCode(rawValue: 137)
-    public static let digit8 = KeyCode(rawValue: 138)
-    public static let digit9 = KeyCode(rawValue: 139)
-
-    /// The digit-row key for `value`, or `.unknown` outside 0...9.
-    public static func digit(_ value: Int) -> KeyCode {
-        guard (0...9).contains(value) else { return .unknown }
-        return KeyCode(rawValue: UInt32(130 + value))
-    }
-
-    // Punctuation that shortcuts commonly bind: zoom is minus/equal everywhere.
-    public static let minus = KeyCode(rawValue: 150)
-    public static let equal = KeyCode(rawValue: 151)
-    public static let leftBracket = KeyCode(rawValue: 152)
-    public static let rightBracket = KeyCode(rawValue: 153)
-    public static let backslash = KeyCode(rawValue: 154)
-    public static let semicolon = KeyCode(rawValue: 155)
-    public static let quote = KeyCode(rawValue: 156)
-    public static let grave = KeyCode(rawValue: 157)
-    public static let comma = KeyCode(rawValue: 158)
-    public static let period = KeyCode(rawValue: 159)
-    public static let slash = KeyCode(rawValue: 160)
-
-    // Function keys.
-    public static let f1 = KeyCode(rawValue: 170)
-    public static let f2 = KeyCode(rawValue: 171)
-    public static let f3 = KeyCode(rawValue: 172)
-    public static let f4 = KeyCode(rawValue: 173)
-    public static let f5 = KeyCode(rawValue: 174)
-    public static let f6 = KeyCode(rawValue: 175)
-    public static let f7 = KeyCode(rawValue: 176)
-    public static let f8 = KeyCode(rawValue: 177)
-    public static let f9 = KeyCode(rawValue: 178)
-    public static let f10 = KeyCode(rawValue: 179)
-    public static let f11 = KeyCode(rawValue: 180)
-    public static let f12 = KeyCode(rawValue: 181)
-}
-
-extension KeyCode {
-    /// Map a Linux evdev keycode to a framework key.
-    ///
-    /// The platform is named in the label because the table *is* platform
-    /// knowledge, and it lives here so there is exactly one copy of it — the
-    /// shell's input router and the compositor's overlay both used to carry
-    /// their own, which is how they came to disagree with each other and with
-    /// the constants they produced.
-    ///
-    /// Unmapped codes are `.unknown`. See the type's note on why.
-    public init(linuxEvdevCode code: UInt32) {
-        self = KeyCode.evdevTable[code] ?? .unknown
-    }
-
-    /// evdev's letter and digit rows are keyboard-ordered, not alphabetical, so
-    /// this is a table rather than arithmetic.
-    private static let evdevTable: [UInt32: KeyCode] = [
-        1: .escape, 14: .delete, 15: .tab, 28: .return, 96: .return, 57: .space,
-        110: .insert, 111: .forwardDelete,
-
-        102: .home, 103: .upArrow, 104: .pageUp, 105: .leftArrow,
-        106: .rightArrow, 107: .end, 108: .downArrow, 109: .pageDown,
-
-        2: .digit1, 3: .digit2, 4: .digit3, 5: .digit4, 6: .digit5,
-        7: .digit6, 8: .digit7, 9: .digit8, 10: .digit9, 11: .digit0,
-
-        12: .minus, 13: .equal, 26: .leftBracket, 27: .rightBracket,
-        43: .backslash, 39: .semicolon, 40: .quote, 41: .grave,
-        51: .comma, 52: .period, 53: .slash,
-
-        16: .letterQ, 17: .letterW, 18: .letterE, 19: .letterR, 20: .letterT,
-        21: .letterY, 22: .letterU, 23: .letterI, 24: .letterO, 25: .letterP,
-        30: .letterA, 31: .letterS, 32: .letterD, 33: .letterF, 34: .letterG,
-        35: .letterH, 36: .letterJ, 37: .letterK, 38: .letterL,
-        44: .letterZ, 45: .letterX, 46: .letterC, 47: .letterV, 48: .letterB,
-        49: .letterN, 50: .letterM,
-
-        59: .f1, 60: .f2, 61: .f3, 62: .f4, 63: .f5, 64: .f6,
-        65: .f7, 66: .f8, 67: .f9, 68: .f10, 87: .f11, 88: .f12,
-    ]
-
-    /// Map a macOS virtual key code (`NSEvent.keyCode`, the Carbon `kVK_`
-    /// constants) to a framework key.
-    ///
-    /// Virtual key codes name positions on the ANSI keyboard, independent of the
-    /// active layout, which is the same promise the evdev table makes. Unmapped
-    /// codes are `.unknown`.
-    public init(macVirtualKeyCode code: UInt16) {
-        self = KeyCode.macVirtualKeyTable[code] ?? .unknown
-    }
-
-    /// Like evdev, the virtual key space follows the original ADB keyboard
-    /// matrix rather than the alphabet, so this is a table too.
-    private static let macVirtualKeyTable: [UInt16: KeyCode] = [
-        0x35: .escape, 0x33: .delete, 0x30: .tab, 0x24: .return, 0x4C: .return,
-        0x31: .space, 0x72: .insert, 0x75: .forwardDelete,
-
-        0x73: .home, 0x7E: .upArrow, 0x74: .pageUp, 0x7B: .leftArrow,
-        0x7C: .rightArrow, 0x77: .end, 0x7D: .downArrow, 0x79: .pageDown,
-
-        0x12: .digit1, 0x13: .digit2, 0x14: .digit3, 0x15: .digit4, 0x17: .digit5,
-        0x16: .digit6, 0x1A: .digit7, 0x1C: .digit8, 0x19: .digit9, 0x1D: .digit0,
-
-        0x1B: .minus, 0x18: .equal, 0x21: .leftBracket, 0x1E: .rightBracket,
-        0x2A: .backslash, 0x29: .semicolon, 0x27: .quote, 0x32: .grave,
-        0x2B: .comma, 0x2F: .period, 0x2C: .slash,
-
-        0x0C: .letterQ, 0x0D: .letterW, 0x0E: .letterE, 0x0F: .letterR, 0x11: .letterT,
-        0x10: .letterY, 0x20: .letterU, 0x22: .letterI, 0x1F: .letterO, 0x23: .letterP,
-        0x00: .letterA, 0x01: .letterS, 0x02: .letterD, 0x03: .letterF, 0x05: .letterG,
-        0x04: .letterH, 0x26: .letterJ, 0x28: .letterK, 0x25: .letterL,
-        0x06: .letterZ, 0x07: .letterX, 0x08: .letterC, 0x09: .letterV, 0x0B: .letterB,
-        0x2D: .letterN, 0x2E: .letterM,
-
-        0x7A: .f1, 0x78: .f2, 0x63: .f3, 0x76: .f4, 0x60: .f5, 0x61: .f6,
-        0x62: .f7, 0x64: .f8, 0x65: .f9, 0x6D: .f10, 0x67: .f11, 0x6F: .f12,
-    ]
 }
 
 public enum EventType: Int32, Sendable {
@@ -400,8 +203,8 @@ public struct Event: Sendable, Equatable {
         scrollSource == .finger || scrollSource == .continuous
     }
 
-    // Keyboard
-    public var keyCode: KeyCode
+    /// The physical position of the key, independent of composed text.
+    public var keyCode: PhysicalKey
     /// Composed text for this key event, or nil. Produced by the platform's
     /// input method — never derived from `keyCode`, which cannot account for
     /// layout, dead keys, or composition.
@@ -422,6 +225,7 @@ public struct Event: Sendable, Equatable {
     /// input and for motion that arrived alone.
     public var coalescedEvents: [Event] = []
 
+    /// Creates an event with independent physical key and text payloads.
     public init(
         type: EventType,
         modifierFlags: EventModifierFlags = [],
@@ -444,7 +248,7 @@ public struct Event: Sendable, Equatable {
         deliversScrollMomentum: Bool = false,
         magnification: Double = 0,
         rotation: Double = 0,
-        keyCode: KeyCode = .unknown,
+        keyCode: PhysicalKey = .unknown,
         characters: String? = nil,
         isARepeat: Bool = false
     ) {

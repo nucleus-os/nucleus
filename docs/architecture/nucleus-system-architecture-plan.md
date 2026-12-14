@@ -3,6 +3,8 @@
 Status: active. Phases 1 and 2 are complete. Phase 3 is in progress.
 The [Foundation consumer baseline](system-architecture-qualification.md#dependency-enforcement-baseline)
 and [ownership inventory](#foundation-ownership) are complete.
+[Physical key isolation](system-architecture-qualification.md#physical-key-isolation)
+passed on Linux and macOS.
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -182,12 +184,11 @@ definition with its consumers and remove the Foundation re-export.
 Keep the [desktop consumer](../../integration-tests/public-source-contracts/Sources/DesktopClient/DesktopClient.swift)
 able to supply a render wake sink through its supported product.
 
-Give input one physical key vocabulary. Replace the parallel translations
-in [host values](../../foundation/Sources/NucleusTypes/HostContracts.swift)
-and [UI events](../../core/swift/Sources/NucleusUI/Event.swift) with one evdev
-map in the Linux input adapter and one virtual key map in the macOS
-adapter. Migrate all callers together. Verify that unmapped keys resolve
-to `.unknown` and leave composed text intact.
+Input uses [NucleusInput.PhysicalKey](../../foundation/Sources/NucleusInput/PhysicalKey.swift)
+from host values through [UI events](../../core/swift/Sources/NucleusUI/Event.swift).
+The [native adapters](nucleus-runtime-architecture.md#package-graph)
+own translation. Preserve this boundary when moving the remaining input
+vocabulary out of the mixed types module.
 
 Gate on a headless Foundation consumer on both roles, deterministic clock
 and resource disposal tests, and a closure free of app hosts, UI, graphics

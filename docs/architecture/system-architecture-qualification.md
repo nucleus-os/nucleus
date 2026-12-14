@@ -325,7 +325,6 @@ Track the remaining shared state through its owning contract.
 | Evidence inside the current boundary | Owner and system phase | Behavior to retain |
 | --- | --- | --- |
 | NucleusDiagnostics via Foundation, and client host through the server umbrella | Catalog and consumers, 2. Separate remaining compositor policy imports in 7 | A missing direct edge fails on its active target. Client dispatch edits preserve server builds |
-| PhysicalKey in HostContracts.swift and KeyCode in Event.swift both map evdev. UI also knows Mac virtual codes | Input adapters, 3. Migrate UI callers in 5 | Test unknown codes, physical positions, layout-dependent text and modifiers on both hosts |
 | RuntimeEffectRegistrar carries SkSL. RenderGPU requires Graphite, scanout and upload operations. Metal returns nil or success for unused paths. ClientUpload carries DRM formats and descriptors | Graphics and presentation owners, 4 | Verify shader failure, color, staging refusal, exact offscreen output, completion and last-reader release with and without a native target |
 | NucleusWindowClientInput reaches the Graphite bridge directly. Host text installation selects a native provider | UI and text owners, 4–5 | Preserve shaping, fallback, composition and clipboard behavior without making input an owner of the drawing backend |
 | VkRequirements.platformDefault switches on Android. VulkanRenderGPU exposes sampled, target and copy modifier tables. NucleusVulkanDmaBuf compiles for Android | Vulkan capability owner and platform integrations, 6 | Keep headless selection, Android surface replacement, Linux format rejection and a shared feature failure. Preserve facade selection at assembly |
@@ -542,3 +541,24 @@ outputs and validation against these selections. Investigate any
 unexpected execution, byte growth or cost outside the ranges. Separate
 the initial recipe or path change from a subsequent edit to the moved
 implementation. Two pairs cannot establish a tail or a throughput win.
+
+### Physical key isolation
+
+Compile the [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
+with only `import Nucleus` and a public signature naming `PhysicalKey`.
+A UI type alias alone required the defining module in the client's
+imports. Swift rejected a scoped re-export in the printed interface.
+NucleusUI therefore re-exports the small NucleusInput vocabulary.
+Keep native numbers out of that module. Exercise evdev and Mac virtual
+keys through their adapters, including unknown codes, composed text,
+modifiers and the digit row in a text field.
+
+Both release selections passed with the NucleusInput and NucleusUI
+interface checks and the Linux portable client. Adding a precondition
+that the evdev table count fits below `Int.max` inside the translator
+executed 20 of 210 Linux tasks. Only the Wayland client framework
+recompiled, along with four fixture and test object builds. Both Linux
+input lanes and the source SDK consumer reran. Portable input and UI
+stayed cached. All 80 Mac keys matched. Removing the probe reused every
+task on both hosts. Keep the [two adapter edits](../../collider/internal/catalog/independence_test.go)
+in the catalog regression checks.

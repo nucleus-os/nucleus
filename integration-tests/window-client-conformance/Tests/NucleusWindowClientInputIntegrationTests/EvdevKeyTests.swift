@@ -1,17 +1,11 @@
+import NucleusUI
 import NucleusUITestSupport
+import NucleusWindowClientWayland
 import Testing
 
-@testable import NucleusUI
-
-/// Key codes, and the platform mapping that produces them.
-///
-/// The framework's key vocabulary must be a *closed* space. It used to be open —
-/// unmapped platform codes were passed through as raw values — and because the
-/// named constants were numbered from 1, ordinary evdev codes landed on them:
-/// the "1" key (evdev 2) *was* `.return`, "q" (evdev 16) *was* `.pageUp`. Any
-/// view switching on `keyCode` before inserting text, which is every text view,
-/// acted on a keystroke the user never made.
-@Suite(.uiContext) struct KeyCodeTests {
+/// Native numbers can coincide with unrelated framework constants.
+/// For example, evdev 2 names the digit 1 but raw value 2 means Return.
+@Suite(.uiContext) struct EvdevKeyTests {
     // MARK: - The vocabulary is closed
 
     /// The defect, stated directly: no key on a keyboard may arrive as a
@@ -19,14 +13,14 @@ import Testing
     @Test func noEvdevCodeCollidesWithAnUnrelatedNamedKey() {
         // Every evdev code a PC keyboard produces, mapped, must either be the
         // key it actually is or `.unknown` — never something else.
-        let expectations: [(UInt32, KeyCode)] = [
+        let expectations: [(UInt32, PhysicalKey)] = [
             (2, .digit1), (3, .digit2), (4, .digit3), (10, .digit9), (11, .digit0),
             (16, .letterQ), (17, .letterW), (30, .letterA), (44, .letterZ),
             (12, .minus), (13, .equal),
         ]
         for (code, expected) in expectations {
             #expect(
-                KeyCode(linuxEvdevCode: code) == expected,
+                PhysicalKey(linuxEvdevCode: code) == expected,
                 "evdev \(code) must not resolve to anything else")
         }
     }
@@ -34,59 +28,46 @@ import Testing
     /// The specific historical failures, kept as named cases because each one
     /// was a key a user could not type.
     @Test func digitsAreNotControlKeys() {
-        #expect(KeyCode(linuxEvdevCode: 2) != .return, "the 1 key is not Return")
-        #expect(KeyCode(linuxEvdevCode: 3) != .tab, "the 2 key is not Tab")
-        #expect(KeyCode(linuxEvdevCode: 4) != .space, "the 3 key is not Space")
-        #expect(KeyCode(linuxEvdevCode: 10) != .leftArrow, "the 9 key is not Left")
-        #expect(KeyCode(linuxEvdevCode: 11) != .rightArrow, "the 0 key is not Right")
+        #expect(PhysicalKey(linuxEvdevCode: 2) != .return, "the 1 key is not Return")
+        #expect(PhysicalKey(linuxEvdevCode: 3) != .tab, "the 2 key is not Tab")
+        #expect(PhysicalKey(linuxEvdevCode: 4) != .space, "the 3 key is not Space")
+        #expect(PhysicalKey(linuxEvdevCode: 10) != .leftArrow, "the 9 key is not Left")
+        #expect(PhysicalKey(linuxEvdevCode: 11) != .rightArrow, "the 0 key is not Right")
     }
 
     @Test func lettersAreNotNavigationKeys() {
-        #expect(KeyCode(linuxEvdevCode: 16) != .pageUp, "q is not Page Up")
-        #expect(KeyCode(linuxEvdevCode: 17) != .pageDown, "w is not Page Down")
+        #expect(PhysicalKey(linuxEvdevCode: 16) != .pageUp, "q is not Page Up")
+        #expect(PhysicalKey(linuxEvdevCode: 17) != .pageDown, "w is not Page Down")
     }
 
     /// An unmapped code resolves to nothing rather than to whatever constant
     /// happens to share its number. `characters` still carries the text.
     @Test func anUnmappedCodeIsUnknown() {
-        #expect(KeyCode(linuxEvdevCode: 60000) == .unknown)
-    }
-
-    @Test func namedConstantsAreDistinct() {
-        let named: [KeyCode] = [
-            .escape, .return, .tab, .space, .delete, .forwardDelete, .insert,
-            .leftArrow, .rightArrow, .upArrow, .downArrow,
-            .home, .end, .pageUp, .pageDown,
-            .letterA, .letterQ, .letterW, .letterZ,
-            .digit0, .digit1, .digit9,
-            .f1, .f12, .minus, .equal,
-        ]
-        #expect(Set(named).count == named.count, "two names must never share a value")
-        #expect(!named.contains(.unknown))
+        #expect(PhysicalKey(linuxEvdevCode: 60000) == .unknown)
     }
 
     // MARK: - Control keys still map
 
     @Test func controlKeysMapAsBefore() {
-        #expect(KeyCode(linuxEvdevCode: 1) == .escape)
-        #expect(KeyCode(linuxEvdevCode: 14) == .delete, "backspace is delete")
-        #expect(KeyCode(linuxEvdevCode: 15) == .tab)
-        #expect(KeyCode(linuxEvdevCode: 28) == .return)
-        #expect(KeyCode(linuxEvdevCode: 96) == .return, "keypad enter")
-        #expect(KeyCode(linuxEvdevCode: 57) == .space)
-        #expect(KeyCode(linuxEvdevCode: 111) == .forwardDelete)
+        #expect(PhysicalKey(linuxEvdevCode: 1) == .escape)
+        #expect(PhysicalKey(linuxEvdevCode: 14) == .delete, "backspace is delete")
+        #expect(PhysicalKey(linuxEvdevCode: 15) == .tab)
+        #expect(PhysicalKey(linuxEvdevCode: 28) == .return)
+        #expect(PhysicalKey(linuxEvdevCode: 96) == .return, "keypad enter")
+        #expect(PhysicalKey(linuxEvdevCode: 57) == .space)
+        #expect(PhysicalKey(linuxEvdevCode: 111) == .forwardDelete)
     }
 
     @Test func navigationKeysMap() {
-        #expect(KeyCode(linuxEvdevCode: 102) == .home)
-        #expect(KeyCode(linuxEvdevCode: 103) == .upArrow)
-        #expect(KeyCode(linuxEvdevCode: 104) == .pageUp)
-        #expect(KeyCode(linuxEvdevCode: 105) == .leftArrow)
-        #expect(KeyCode(linuxEvdevCode: 106) == .rightArrow)
-        #expect(KeyCode(linuxEvdevCode: 107) == .end)
-        #expect(KeyCode(linuxEvdevCode: 108) == .downArrow)
-        #expect(KeyCode(linuxEvdevCode: 109) == .pageDown)
-        #expect(KeyCode(linuxEvdevCode: 110) == .insert)
+        #expect(PhysicalKey(linuxEvdevCode: 102) == .home)
+        #expect(PhysicalKey(linuxEvdevCode: 103) == .upArrow)
+        #expect(PhysicalKey(linuxEvdevCode: 104) == .pageUp)
+        #expect(PhysicalKey(linuxEvdevCode: 105) == .leftArrow)
+        #expect(PhysicalKey(linuxEvdevCode: 106) == .rightArrow)
+        #expect(PhysicalKey(linuxEvdevCode: 107) == .end)
+        #expect(PhysicalKey(linuxEvdevCode: 108) == .downArrow)
+        #expect(PhysicalKey(linuxEvdevCode: 109) == .pageDown)
+        #expect(PhysicalKey(linuxEvdevCode: 110) == .insert)
     }
 
     // MARK: - Letters, digits, function keys
@@ -94,36 +75,29 @@ import Testing
     @Test func everyLetterMaps() {
         // evdev letter rows are not alphabetical, which is why the mapping is a
         // table rather than arithmetic.
-        let rows: [(UInt32, KeyCode)] = [
+        let rows: [(UInt32, PhysicalKey)] = [
             (16, .letterQ), (18, .letterE), (25, .letterP),
             (30, .letterA), (38, .letterL),
             (44, .letterZ), (50, .letterM),
         ]
         for (code, key) in rows {
-            #expect(KeyCode(linuxEvdevCode: code) == key)
+            #expect(PhysicalKey(linuxEvdevCode: code) == key)
         }
     }
 
     @Test func everyDigitMaps() {
         for (index, code) in (UInt32(2)...UInt32(10)).enumerated() {
-            #expect(KeyCode(linuxEvdevCode: code) == KeyCode.digit(index + 1))
+            #expect(PhysicalKey(linuxEvdevCode: code) == PhysicalKey.digit(index + 1))
         }
-        #expect(KeyCode(linuxEvdevCode: 11) == .digit0, "0 sits after 9 on the row")
+        #expect(PhysicalKey(linuxEvdevCode: 11) == .digit0, "0 sits after 9 on the row")
     }
 
     @Test func functionKeysMap() {
-        #expect(KeyCode(linuxEvdevCode: 59) == .f1)
-        #expect(KeyCode(linuxEvdevCode: 68) == .f10)
+        #expect(PhysicalKey(linuxEvdevCode: 59) == .f1)
+        #expect(PhysicalKey(linuxEvdevCode: 68) == .f10)
         // F11 and F12 are not contiguous with F1–F10 in evdev.
-        #expect(KeyCode(linuxEvdevCode: 87) == .f11)
-        #expect(KeyCode(linuxEvdevCode: 88) == .f12)
-    }
-
-    @Test func digitHelperRejectsOutOfRange() {
-        #expect(KeyCode.digit(0) == .digit0)
-        #expect(KeyCode.digit(9) == .digit9)
-        #expect(KeyCode.digit(10) == .unknown)
-        #expect(KeyCode.digit(-1) == .unknown)
+        #expect(PhysicalKey(linuxEvdevCode: 87) == .f11)
+        #expect(PhysicalKey(linuxEvdevCode: 88) == .f12)
     }
 }
 
@@ -139,7 +113,7 @@ import Testing
 
     private func type(_ field: TextField, evdev: UInt32, characters: String) {
         var event = Event(type: .keyDown, location: .zero, timestampNanoseconds: 0)
-        event.keyCode = KeyCode(linuxEvdevCode: evdev)
+        event.keyCode = PhysicalKey(linuxEvdevCode: evdev)
         event.characters = characters
         _ = field.handleEvent(event)
     }
@@ -160,6 +134,13 @@ import Testing
 
         #expect(field.stringValue == "1234567890")
         #expect(!submitted, "no digit is Return")
+    }
+
+    @Test func composedTextSurvivesUnknownAndRemappedKeys() {
+        let field = makeField()
+        type(field, evdev: 60000, characters: "é")
+        type(field, evdev: 16, characters: "a")
+        #expect(field.stringValue == "éa")
     }
 
     @Test func lettersAreTypedRatherThanActedOn() {

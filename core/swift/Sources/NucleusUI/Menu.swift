@@ -26,12 +26,14 @@ public enum MenuItemActivationBehavior: Sendable, Equatable {
 
 /// A physical shortcut displayed by a menu item and matched while the menu is open.
 public struct MenuKeyEquivalent: Sendable, Equatable {
-    public var keyCode: KeyCode
+    /// The physical position that triggers the shortcut.
+    public var keyCode: PhysicalKey
     public var modifiers: EventModifierFlags
     public var displayText: String
 
+    /// Associates a physical shortcut with its displayed label.
     public init(
-        keyCode: KeyCode,
+        keyCode: PhysicalKey,
         modifiers: EventModifierFlags = [],
         displayText: String
     ) {

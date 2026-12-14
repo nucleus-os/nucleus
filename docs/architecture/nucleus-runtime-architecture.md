@@ -126,6 +126,15 @@ describes the target hierarchy.
 Collider links no Nucleus module. It reaches product code through process
 contracts such as the session launcher's options and supervisor status file.
 
+Host events, UI controls and shortcuts share [NucleusInput.PhysicalKey](../../foundation/Sources/NucleusInput/PhysicalKey.swift).
+NucleusUI re-exports NucleusInput so an application importing only
+Nucleus can use the key in its own public declarations.
+The [Wayland client](../../window-client/Sources/NucleusWindowClientWayland/EvdevKey.swift)
+translates evdev positions. The [Mac host](../../core/platform-macos/Sources/NucleusMacHost/MacVirtualKey.swift)
+translates virtual keys. Both use `.unknown` for unmapped positions.
+Text consumers insert the composed characters supplied by the input
+method independently of the physical key.
+
 There is one opinionated build: every integration compiles, with no profiles or feature flags.
 
 A module boundary remains only when it owns behavior, visibility, a language or toolchain seam, focused tests, a supported product, or a process entry point. Thin executables depend directly on substantive testable runtimes; pass-through modules that only reshape arguments, translate an exit status, or re-export an unsupported product do not exist. `NucleusCompositor` therefore calls `NucleusRenderServerRuntime` directly, while the runtime and its focused tests stay separate from the executable's process-policy entry point.

@@ -176,7 +176,7 @@ package enum MacInputTranslation {
             return Event(
                 type: type, modifierFlags: modifiers, location: location,
                 timestampNanoseconds: timestamp,
-                keyCode: KeyCode(macVirtualKeyCode: record.keyCode),
+                keyCode: physicalKey(record.keyCode),
                 characters: record.kind == .flagsChanged
                     ? nil : typedCharacters(record.characters),
                 isARepeat: record.kind == .keyDown && record.isARepeat)

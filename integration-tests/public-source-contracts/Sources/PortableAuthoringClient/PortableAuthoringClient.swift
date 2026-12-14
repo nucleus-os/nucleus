@@ -13,3 +13,8 @@ public func makePortableViewHierarchy() -> View {
 public func runPortableApplicationBody() throws(UIError) {
     try Application.run {}
 }
+
+/// Matches a shortcut by position even when the layout changes the text.
+public func matchesShortcut(_ event: Event, key: PhysicalKey) -> Bool {
+    event.keyCode == key
+}

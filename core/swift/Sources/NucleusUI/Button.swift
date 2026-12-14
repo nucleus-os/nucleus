@@ -57,7 +57,8 @@ open class Button: Control, ~Sendable {
         didSet { if isDefaultButton != oldValue { setNeedsDisplay() } }
     }
 
-    public override var keyboardActivationKeys: Set<KeyCode> {
+    /// The physical keys that activate this button.
+    public override var keyboardActivationKeys: Set<PhysicalKey> {
         [.space, .return]
     }
 

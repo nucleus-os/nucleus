@@ -74,7 +74,7 @@ private final class MenuItemView: Control {
         synchronize()
     }
 
-    override var keyboardActivationKeys: Set<KeyCode> {
+    override var keyboardActivationKeys: Set<PhysicalKey> {
         [.space, .return]
     }
 

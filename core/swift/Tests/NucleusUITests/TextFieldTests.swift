@@ -91,7 +91,7 @@ import Testing
     }
 
     private func key(
-        _ code: KeyCode, _ modifiers: EventModifierFlags = [], characters: String? = nil
+        _ code: PhysicalKey, _ modifiers: EventModifierFlags = [], characters: String? = nil
     ) -> Event {
         Event(type: .keyDown, modifierFlags: modifiers, keyCode: code, characters: characters)
     }

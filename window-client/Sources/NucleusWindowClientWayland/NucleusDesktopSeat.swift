@@ -11,6 +11,7 @@
 // evdev/Wayland values here and emits the process-neutral NucleusTypes record.
 
 #if os(Linux)
+import NucleusInput
 package import NucleusTypes
 import NucleusWindowClientRuntime
 import NucleusWindowClientXkbC

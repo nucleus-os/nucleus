@@ -224,7 +224,7 @@ import Testing
         return roving
     }
 
-    private func key(_ code: KeyCode) -> Event {
+    private func key(_ code: PhysicalKey) -> Event {
         Event(type: .keyDown, location: .zero, keyCode: code)
     }
 

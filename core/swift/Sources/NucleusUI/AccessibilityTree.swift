@@ -540,7 +540,7 @@ public final class AccessibilityTree: ~Sendable {
                 return control.performPrimaryAction(
                     event: Event(type: .action)) != .notHandled
             case .increment, .decrement:
-                let key: KeyCode =
+                let key: PhysicalKey =
                     request.action == .increment
                     ? .rightArrow
                     : .leftArrow

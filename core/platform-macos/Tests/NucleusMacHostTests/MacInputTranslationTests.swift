@@ -186,7 +186,7 @@ import Testing
     // MARK: Keyboard
 
     @Test func virtualKeyCodesNameKeysIndependentOfLayout() throws {
-        let cases: [(UInt16, KeyCode)] = [
+        let cases: [(UInt16, PhysicalKey)] = [
             (0x00, .letterA), (0x0B, .letterB), (0x0C, .letterQ), (0x06, .letterZ),
             (0x12, .digit1), (0x1D, .digit0), (0x17, .digit5), (0x16, .digit6),
             (0x24, .return), (0x4C, .return), (0x30, .tab), (0x31, .space),
@@ -201,8 +201,10 @@ import Testing
             #expect(event.keyCode == key, "virtual key \(code)")
         }
         // Modifier keys and unassigned codes are not named keys.
-        #expect(KeyCode(macVirtualKeyCode: 0x37) == .unknown)
-        #expect(KeyCode(macVirtualKeyCode: 0xFF) == .unknown)
+        #expect(try translate(MacInputRecord(kind: .keyDown, keyCode: 0x37)).keyCode == .unknown)
+        let unknown = try translate(MacInputRecord(kind: .keyDown, keyCode: 0xFF, characters: "é"))
+        #expect(unknown.keyCode == .unknown)
+        #expect(unknown.characters == "é")
     }
 
     @Test func keyEventsCarryTypedTextAndRepeat() throws {

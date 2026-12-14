@@ -215,7 +215,7 @@ struct SeatInputPathTests {
         }
         harness.pump()
         let key = try #require(view.received.first { $0.type == .keyDown })
-        #expect(key.keyCode == KeyCode(rawValue: PhysicalKey(linuxEvdevCode: 30).rawValue))
+        #expect(key.keyCode == .letterA)
         #expect(key.characters == "a")
         #expect(view.types().contains(.keyUp))
     }

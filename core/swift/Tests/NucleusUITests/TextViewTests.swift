@@ -69,7 +69,7 @@ struct NucleusTextEditorStressTests {
     }
 
     private func key(
-        _ code: KeyCode,
+        _ code: PhysicalKey,
         _ modifiers: EventModifierFlags = [],
         characters: String? = nil
     ) -> Event {
