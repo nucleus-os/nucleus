@@ -66,7 +66,15 @@ and identical records. Disable incremental LLVM code generation on clean
 builds to remove the path-dependent hash. A control link without section
 garbage collection produced 7,578,140 bytes and the check rejected
 `clock_res_get` before execution. Repeat this comparison when changing
-link policy. These measurements cover one checkout and local Linux tools.
+link policy.
+
+[Hosted CI](https://github.com/nucleus-os/nucleus/actions/runs/49215831589)
+passed the comparison with the declared Linux toolchain. After publication,
+`collider build wasm.input --reproduce` on a separate Linux checkout
+matched the hosted binary byte for byte. The native libraries on that
+machine differed from the declared packages, so the local native
+comparison used its own key. Repeat binary reproduction independently
+of native toolchain matching.
 
 Use a clean store, then a warm repeat. Compare actual keys, interfaces,
 linked payloads, imports, executed actions and pass records. Exercise an
