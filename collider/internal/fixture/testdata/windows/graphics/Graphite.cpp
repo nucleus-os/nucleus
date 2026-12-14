@@ -35,8 +35,12 @@ wgpu::SharedTextureMemory importTarget(const wgpu::Device &device,
 // Only submit while the caller holds write access to the imported texture.
 bool submitOverlay(Context &context, const wgpu::Texture &texture,
                    OverlayTiming *timing, std::optional<PanelDraw> panel) {
-  auto recordingOwner = std::make_shared<nucleus::skia::Recorder::Impl>();
-  recordingOwner->recorder = context.makeRecorder();
+  // The persistent output surface records on the same recorder until the
+  // generation drains. Controls outside the panel own a single recording.
+  auto recordingOwner = panel ? panel->recorder
+                              : std::make_shared<nucleus::skia::Recorder::Impl>();
+  if (!panel)
+    recordingOwner->recorder = context.makeRecorder();
   auto *recorder = recordingOwner->recorder.get();
   if (!recorder)
     return false;

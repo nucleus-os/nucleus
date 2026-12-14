@@ -221,6 +221,7 @@ struct QueueTrace {
 struct PanelBatch {
   const graphics::PaintPanel &paint;
   const graphics::RetirePanel &retire;
+  std::shared_ptr<nucleus::skia::Recorder::Impl> recorder;
   unsigned submitted = 0, verified = 0;
 };
 
@@ -296,7 +297,7 @@ struct GraphiteOverlay {
     std::optional<trial::PanelDraw> panel;
     if (showPanel) {
       panelIndex = panels.submitted++;
-      panel.emplace(trial::PanelDraw{panels.paint, panelIndex});
+      panel.emplace(trial::PanelDraw{panels.paint, panelIndex, panels.recorder});
     }
     bool submitted = trial::submitOverlay(context, texture,
                                           measure ? &sample : nullptr, panel);
@@ -376,6 +377,18 @@ struct GraphiteOverlay {
       }
     };
     rect(80, 12, 368, 212, 16, 0xff182234);
+    // The two halves of the badge change independently. Source replacement
+    // and local paint damage coincide only at frame four.
+    for (int y = 32; y < 40; ++y) {
+      for (int x = 288; x < 304; ++x) {
+        bool bright = ((x < 296) == (y < 36)) != (index == 4 || index == 5);
+        *bitmap.getAddr32(x, y) = bright ? 0xff00ffffu : 0xffff00ffu;
+      }
+    }
+    const bool active = index == 1 || index == 2 || (index >= 4 && index <= 6);
+    for (int y = 32; y < 40; ++y)
+      for (int x = 312; x < 328; ++x)
+        *bitmap.getAddr32(x, y) = active ? 0xff00ff00u : 0xff0000ffu;
     int top = (index & 1) ? 100 : 60;
     rect(96, top, 352, top + 38, 8, 0xff2e405a);
     const SkColor track = (index & 2) ? 0xff38bda6 : 0xff53647b;
@@ -809,7 +822,10 @@ bool probe(const graphics::PaintPanel &paintPanel,
       auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
       REQUIRE(owner);
       ReturnFence returned;
-      PanelBatch panels{paintPanel, retirePanel};
+      PanelBatch panels{paintPanel, retirePanel,
+                        std::make_shared<nucleus::skia::Recorder::Impl>()};
+      panels.recorder->recorder = context->makeRecorder();
+      REQUIRE(panels.recorder->recorder);
       int status = nucleus::skia::interopOr(-1, [&] {
         return verifyFrame(
             owner.Get(),

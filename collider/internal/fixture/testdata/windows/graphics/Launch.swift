@@ -10,8 +10,45 @@ import NucleusTextBackend
 import NucleusUI
 
 @MainActor
-private final class Panel {
+private final class Badge: View {
+    var image = ImageHandle()
+    private let indicator = Rect(x: 24, y: 0, width: 16, height: 8)
+    var active = false {
+        didSet {
+            if active != oldValue { setNeedsDisplay(indicator) }
+        }
+    }
+
+    override func draw(in context: GraphicsContext) {
+        context.draw(image, in: Rect(x: 0, y: 0, width: 16, height: 8))
+        context.fill(indicator, with: .color(active ? Color(0, 1, 0, 1) : Color(1, 0, 0, 1)))
+    }
+
+    static func source(reversed: Bool) -> ImageSource {
+        var bytes: [UInt8] = []
+        for y in 0..<8 {
+            for x in 0..<16 {
+                let yellow = ((x / 8 + y / 4) % 2 == 0) != reversed
+                bytes += yellow ? [0, 255, 255, 255] : [255, 0, 255, 255]
+            }
+            bytes += [1, 2, 3, 4]
+        }
+        return ImageSource(
+            content: .raw(
+                RawPixelBuffer(width: 16, height: 8, rowStride: 68, order: .bgra, pixels: bytes)))
+    }
+}
+
+@MainActor
+private final class Panel: FrameResourceResolver {
     private let root = View()
+    private let badge = Badge()
+    private var ledger = ImageResidencyLedger()
+    private var outputs = OutputPresentationLedger()
+    private var accumulator: OutputAccumulator?
+    private var previous: [LayerAppearance: LayerFrameSnapshot]?
+    private var upload: nucleus.skia.Image?
+    private var imageLookups = 0
     private let selection = View()
     private let toggle = Toggle()
     private let progress = ProgressIndicator()
@@ -33,6 +70,8 @@ private final class Panel {
         let revision: UInt64
         let paints: [PaintContentHandle: PaintContentStore.Content]
         let images: [PlanTextureReference: nucleus.skia.Image]
+        let source: nucleus.skia.Image
+        let overlay: nucleus.skia.Image
     }
     private var pending: [Submission] = []
     private var layerIDs: Set<UInt64> = []
@@ -61,6 +100,10 @@ private final class Panel {
         card.backgroundColor = rgb(0x182234)
         card.cornerRadius = 16
         root.addSubview(card)
+        badge.frame = Rect(x: 208, y: 20, width: 40, height: 8)
+        badge.image = ImageHandle(
+            id: store.resourceHost.images.register(Badge.source(reversed: false)))
+        card.addSubview(badge)
         selection.backgroundColor = rgb(0x2E405A)
         selection.cornerRadius = 8
         card.addSubview(selection)
@@ -79,6 +122,58 @@ private final class Panel {
         }
     }
 
+    func hasPendingAcquire(forClientSurfaceID surfaceID: UInt64) -> Bool { false }
+
+    func texture(for reference: PlanTextureReference) -> nucleus.skia.Image? { nil }
+
+    func paintContent(for handle: PaintContentHandle) -> PaintContentStore.Content? {
+        store.resourceHost.paintContents.content(handle)
+    }
+
+    func paintImage(for handle: UInt64, outputID: UInt64) -> nucleus.skia.Image? {
+        guard handle == badge.image.id, outputID == target.outputId,
+            case .ready = ledger.phase(for: handle)
+        else { return nil }
+        imageLookups += 1
+        ledger.consume(handle: handle, outputID: outputID)
+        return upload
+    }
+
+    // The fixture supplies decoded pixels synchronously. The image handle
+    // stays stable across replacements and the ledger versions its contents.
+    private func prepareImage(_ index: Int, recorder: nucleus.skia.Recorder) -> Bool {
+        let images = store.resourceHost.images
+        let id = badge.image.id
+        if index == 0 {
+            guard let source = images.source(id), ledger.registerNew(handle: id, source: source)
+            else { return false }
+        } else if index == 4 || index == 6 {
+            let source = Badge.source(reversed: index == 4)
+            guard images.replace(id, with: source),
+                images.takeMutations() == [.replace(handle: id, source: source)],
+                let generation = ledger.replace(id, with: source),
+                ledger.finishReady(handle: id, generation: generation - 1).isEmpty
+            else { return false }
+        } else {
+            return upload != nil
+        }
+        guard case .registered(let generation) = ledger.phase(for: id),
+            ledger.beginDecoding(handle: id, generation: generation),
+            case .raw(let buffer) = ledger.source(for: id)?.content,
+            let bytes = buffer.normalizedRGBA()
+        else { return false }
+        let raster = nucleus.skia.makeRasterImageRGBA(
+            Int32(buffer.width), Int32(buffer.height), bytes.span)
+        let image = recorder.makeTextureImage(raster)
+        guard image.isValid(), image.width() == 16, image.height() == 8,
+            ledger.finishReady(handle: id, generation: generation)
+                == (index == 0 ? [] : [target.outputId])
+        else { return false }
+        upload = image
+        print("Badge upload", index, "generation", generation)
+        return true
+    }
+
     func record(_ index: Int, recorder: nucleus.skia.Recorder, on surface: nucleus.skia.Surface)
         throws -> Bool
     {
@@ -92,6 +187,8 @@ private final class Panel {
         selection.frame = Rect(x: 16, y: index.isMultiple(of: 2) ? 48 : 88, width: 256, height: 38)
         toggle.isOn = index % 4 >= 2
         progress.progress = widths[index] / 240
+        badge.active = [false, true, true, false, true, true, true, false][index]
+        guard prepareImage(index, recorder: recorder), let upload else { return false }
         let before = store.revision
         let published = try publisher.publish(roots: [root])
         let metrics = publisher.lastMetrics
@@ -108,20 +205,31 @@ private final class Panel {
             return false
         }
 
-        let damage = store.takeFrameDamage()
+        if index == 0 {
+            outputs.attach(target.outputId)
+            accumulator = OutputAccumulator.create(
+                recorder: recorder, outputId: target.outputId, width: Int32(target.pixelSize.width),
+                height: Int32(target.pixelSize.height), range: .standard)
+        }
+        guard let accumulator else { return false }
+        outputs.publish(from: store)
+        let revision = ledger.outputRevision(target.outputId)
+        let invalidation = outputs.invalidation(
+            outputID: target.outputId, treeRevision: store.revision,
+            lockGeneration: 0, resourceGeneration: revision)
         let plan = PresentationWalk.buildFramePlan(
-            tree: store.tree, damage: damage, target: target,
+            tree: store.tree, damage: outputs.entries[target.outputId]?.damage, target: target,
             frame: FrameInfo(
                 outputId: target.outputId, width: target.pixelSize.width,
                 height: target.pixelSize.height,
-                frameSerial: store.revision, fullDamage: true),
+                frameSerial: store.revision, fullDamage: invalidation.forceFullDamage),
             rootContexts: [context], rootLayerIDs: [content.rootLayerID])
         let requests = plan.resourceSummary.paintRequests
         print(
             "Panel plan", store.revision, "ops", plan.ops.count, "paints", requests.count,
             "new", metrics.registrationsCreated, "pending", pending.count)
-        guard requests.count == (index == 0 ? 7 : 8), plan.ops.count == requests.count,
-            store.resourceHost.paintContents.count == 8
+        guard requests.count == (index == 0 ? 8 : 9), plan.ops.count == requests.count,
+            store.resourceHost.paintContents.count == 9
         else { return false }
         var paints: [PaintContentHandle: PaintContentStore.Content] = [:]
         for request in requests {
@@ -139,10 +247,10 @@ private final class Panel {
                 if case .paint(let handle) = layer.presentedContent() { return handle }
                 return nil
             })
-        guard current.count == 8, handles.count == 3, handles.allSatisfy({ graphics.hasLayout($0) })
+        guard current.count == 9, handles.count == 3, handles.allSatisfy({ graphics.hasLayout($0) })
         else { return false }
         if before == 0 {
-            guard metrics.layersCreated == 10, metrics.registrationsCreated == 8 else {
+            guard metrics.layersCreated == 11, metrics.registrationsCreated == 9 else {
                 return false
             }
             layerIDs = ids
@@ -151,7 +259,7 @@ private final class Panel {
             let changed = current.subtracting(registrations).count
             guard ids == layerIDs, handles == textHandles, metrics.layersCreated == 0,
                 metrics.propertyUpdates == 2,
-                changed == (index.isMultiple(of: 2) ? 1 : 0),
+                changed == [1, 1, 1, 1, 2, 0, 1, 1][index],
                 metrics.registrationsCreated == UInt64(changed)
             else { return false }
             if let previous = pending.first {
@@ -163,54 +271,93 @@ private final class Panel {
         }
         registrations = current
         producer.retainOnly(liveLayerIds: ids)
-        var images: [PlanTextureReference: nucleus.skia.Image] = [:]
+        imageLookups = 0
+        let (images, shadows) = FrameTexturePass(recorder: recorder, producer: producer).resolve(
+            summary: plan.resourceSummary, target: target, resolver: self,
+            dependencies: { self.ledger.dependencies(for: $0) },
+            paintRange: { $0.needsExtendedRange ? .extended : .standard },
+            resolvePaintEffect: { _ in nil })
+        guard imageLookups == 1, shadows.isEmpty, images.count == requests.count else {
+            return false
+        }
         var replacements = 0
         for request in requests {
             let ref = request.reference
-            guard ref.role == .paint, let paint = paints[PaintContentHandle(raw: ref.handle.raw)],
-                paint.imageDependencies.isEmpty, !paint.needsExtendedRange,
-                let width = Int32(exactly: paint.width.rounded(.up)),
-                let height = Int32(exactly: paint.height.rounded(.up)),
-                let handle = producer.producePaintCommands(
-                    recorder: recorder, layerId: request.layerID, revision: ref.handle.raw,
-                    commands: paint.commands, payload: paint.payload,
-                    authoredWidth: paint.width, authoredHeight: paint.height,
-                    contentWidth: width, contentHeight: height, range: .standard,
-                    localDamage: request.localDamage, resolveImage: { _ in nil },
-                    resolveEffect: { _ in nil }),
-                let image = registry.resolve(.renderer(handle)), image.isValid()
-            else {
-                print("Failed panel texture", request.layerID)
-                return false
-            }
+            guard let paint = paints[PaintContentHandle(raw: ref.handle.raw)],
+                let image = images[ref], image.isValid(),
+                let handle = producer.handle(
+                    for: ProducerCacheKey(
+                        layerId: request.layerID, revision: ref.handle.raw,
+                        imageDependencies: ledger.dependencies(for: paint.imageDependencies),
+                        width: image.width(), height: image.height(), kind: .paint))
+            else { return false }
             if let prior = textures.updateValue(handle, forKey: request.layerID), prior != handle {
                 guard registry.resolve(.renderer(prior)) == nil else { return false }
                 replacements += 1
             }
-            images[ref] = image
         }
         let stats = producer.drainStats()
-        let (drawn, backdrops) = FramePlanRenderer.composite(
-            ops: plan.ops, onto: canvas, snapshot: { surface.snapshotImage() },
-            resolveTexture: { images[$0] }, resolveShadow: { _ in nil })
+        let damage = FrameDamage.plan(
+            plan: plan, previous: previous,
+            forceFull: plan.frame.fullDamage || accumulator.needsFullRedraw,
+            width: target.pixelSize.width, height: target.pixelSize.height)
+        var transparent = nucleus.skia.Color()
+        transparent.a = 0
+        let (drawn, backdrops) = accumulator.composite(
+            plan: plan, damage: damage, background: transparent, textures: images, shadows: shadows)
+        let overlay = accumulator.snapshotImage()
+        guard overlay.isValid() else { return false }
+        canvas.drawImage(
+            overlay,
+            .init(
+                x: 0, y: 0, width: Float(target.pixelSize.width),
+                height: Float(target.pixelSize.height)), 1)
+        guard let bounds = damage.bounds, damage.full == [0, 4, 6].contains(index),
+            invalidation.resourceGenerationChanged == [4, 6].contains(index),
+            damage.full
+                || (bounds.width < target.pixelSize.width
+                    && bounds.height < target.pixelSize.height)
+        else { return false }
+        print(
+            "Panel repair", index, "full", damage.full, "width", bounds.width, "height",
+            bounds.height)
         print(
             "Panel cache", index, "drawn", drawn, "repaint", stats.paintRepaint,
-            "registered", registry.count)
-        // Seven cold layers, the first visible fill, then only switch changes.
-        let expected: [UInt64] = [7, 1, 1, 0, 1, 0, 1, 0]
+            "registered", registry.count, "partial", stats.paintPartialRepaint)
+        let expected: [UInt64] = [8, 2, 1, 1, 2, 0, 2, 1]
         guard drawn == plan.ops.count, backdrops == 0, registry.count == requests.count,
             textures.count == registry.count,
-            replacements == (index >= 2 && index.isMultiple(of: 2) ? 1 : 0),
-            stats.paintRepaint == expected[index]
+            replacements == [0, 1, 1, 1, 2, 0, 2, 1][index],
+            stats.paintRepaint == expected[index],
+            stats.paintPartialRepaint == ([1, 3, 7].contains(index) ? 1 : 0)
         else { return false }
-        pending.append(Submission(revision: store.revision, paints: paints, images: images))
+        if index == 4 {
+            guard
+                let badgeRequest = requests.first(where: {
+                    paints[PaintContentHandle(raw: $0.reference.handle.raw)]?.imageDependencies == [
+                        badge.image.id
+                    ]
+                }), badgeRequest.localDamage == RenderRect(x: 24, y: 0, w: 16, h: 8)
+            else { return false }
+        }
+        // The next recording may use this state only after the host accepts
+        // submission. A failure aborts this batch before the next callback.
+        previous = plan.layerSnapshots
+        outputs.acknowledge(
+            target.outputId, treeRevision: store.revision,
+            lockGeneration: 0, resourceGeneration: revision)
+        pending.append(
+            Submission(
+                revision: store.revision, paints: paints, images: images,
+                source: upload, overlay: overlay))
         return true
     }
 
     func retire(_ index: Int) -> Bool {
         guard index == retired % widths.count, let first = pending.first,
             first.revision == UInt64(retired + 1), store.presentDirty,
-            first.paints.count == (index == 0 ? 7 : 8), first.images.count == first.paints.count,
+            first.paints.count == (index == 0 ? 8 : 9), first.images.count == first.paints.count,
+            first.source.isValid(), first.overlay.isValid(),
             pending.count == (index == widths.count - 1 ? 1 : 2)
         else { return false }
         pending.removeFirst()
@@ -222,11 +369,28 @@ private final class Panel {
     func releaseGeneration() -> Bool {
         let complete = pending.isEmpty && retired == (generations + 1) * widths.count
         pending.removeAll()
+        accumulator = nil
+        previous = nil
+        outputs.detach(target.outputId)
+        upload = nil
+        let consumers = ledger.evict(badge.image.id)
+        // Eviction invalidates the old output. Drop its revision as well
+        // before the replacement device attaches the same output ID.
+        ledger.removeAll()
         producer.retainOnly(liveLayerIds: [])
         textures.removeAll()
         generations += 1
         print("Panel generation", generations, "remaining textures", registry.count)
-        return complete && registry.count == 0
+        return complete && registry.count == 0 && producer.cachedTextureCount == 0
+            && consumers == [target.outputId] && ledger.entries.isEmpty
+            && ledger.outputRevisions.isEmpty && outputs.entries.isEmpty
+    }
+
+    func releaseSource() -> Bool {
+        let images = store.resourceHost.images
+        let id = badge.image.id
+        images.release(id)
+        return images.source(id) == nil && images.takeMutations() == [.evict(handle: id)]
     }
 }
 
@@ -269,7 +433,7 @@ struct Launch {
             }
             handles = panel.textHandles
             try publisher.invalidate()
-            guard store.tree.layers.isEmpty else { return false }
+            guard store.tree.layers.isEmpty, panel.releaseSource() else { return false }
         } catch {
             print("Publication failed", error)
             return false

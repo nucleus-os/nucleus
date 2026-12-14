@@ -447,19 +447,27 @@ bundled Roboto file through DirectWrite, with
 `icudtl.dat` beside the executable. The desktop Swift modules import
 Foundation and WinSDK. Keep the separate games partition checks.
 
-Publish a retained NucleusUI tree with three labels, a toggle and a
-progress indicator. Use the application host bundle, render commit sink
+Publish a retained NucleusUI tree with three labels, a toggle, a
+progress indicator and an image badge. Use the application host bundle, render commit sink
 and retained store. Update the views inside each Dawn write interval.
 Run [PresentationWalk](../../../../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
 with the publisher's context and view root. Resolve the plan's paint
 requests and retain their values and images through the corresponding slot fence.
-Require 7, 1, 1, 0, 1, 0, 1 and 0 repaints per generation. The first
-visible fill adds one texture. Each subsequent switch change replaces
-one registry handle. Check that the old handle no longer resolves.
+Keep one panel recorder and transparent output accumulator per device.
+Repair the accumulator with the frame driver's damage plan and blend its
+snapshot over the producer texture. Require 8, 2, 1, 1, 2, 0, 2 and 1
+paint rasterizations per device. Check that displaced handles stop resolving.
 Require stable layer identities and three live text handles.
 Repeat each publication unchanged and check that it skips the subtree
-without committing or registering paint. When the selection moves and
-the fill clip changes, only a toggle state change needs new paint.
+without committing or registering paint.
+
+Upload a 16 by 8 BGRA image with four padding bytes per row. Replace
+its pixels under one handle on zero-based frames 4 and 6. Change only
+the indicator's local drawing on frames 1, 3, 4 and 7. Require partial
+badge paint on frames 1, 3 and 7. On frame 4 check that the small local
+damage survives publication and that the image change forces a full
+badge repaint. Frame 6 must refresh the image without a new badge
+recording. Require full output repair only on frames 0, 4 and 6.
 
 After the small triangle batches and any optional copy diagnostic, resize
 to 384 by 224. Draw the panel in the same Graphite recording as the blend
@@ -476,8 +484,10 @@ handles survive teardown. Check that an older retirement keeps the next
 revision dirty and only the latest retirement clears it. Drain and evict
 the cache before destroying the device, including on verification failure.
 Check for an empty registry and a cold start on the replacement device.
-The fixture uses unit-scale SDR paint. Image and effect resolution remain
-outside this trial.
+Retire the old upload and accumulator snapshot with the slot. Clear
+image residency and output revisions before reusing the output ID.
+The fixture uses unit-scale SDR paint and synchronous raw image upload.
+Asynchronous decode and effect resolution remain outside this trial.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at

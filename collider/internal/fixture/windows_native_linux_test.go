@@ -307,7 +307,8 @@ func TestWindowsNative(t *testing.T) {
 		files := []string{fixture + "/Launch.swift"}
 		for _, name := range []string{
 			"PaintRasterizer", "PaintImageDependencies", "ContentRange", "TextureRegistry",
-			"TextureProducer", "Renderer", "Backdrop",
+			"TextureProducer", "Renderer", "Backdrop", "FrameTexturePass", "ImageResidencyLedger",
+			"FrameDamage", "OutputAccumulator", "OutputPresentationLedger",
 		} {
 			files = append(files, render+"/"+name+".swift")
 		}

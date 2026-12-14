@@ -32,6 +32,7 @@ struct OverlayTiming {
 struct PanelDraw {
   const graphics::PaintPanel &paint;
   unsigned index;
+  std::shared_ptr<nucleus::skia::Recorder::Impl> recorder;
 };
 bool submitOverlay(Context &, const wgpu::Texture &, OverlayTiming * = nullptr,
                    std::optional<PanelDraw> = std::nullopt);
