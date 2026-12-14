@@ -399,6 +399,16 @@ still reaches drawing through NucleusCompositorServer. Inspect
 Phase 7 edge. The Linux SDK no longer includes the theme asset reader's
 collections dependency.
 
+At `98df5852` both roles reproduced the six corrected counts and the
+same catalog SHA-256,
+`4d9981a3d121fa410263c8820f5259ea8fec5d91086989f33837227cda5d7738`.
+The [link-only fixture](../../collider/internal/framework/public_test.go)
+gives a facade a linked adapter with an indirect public provider.
+The editor, compiler and public interface check must exclude that path.
+Keep the base module reached independently by an import and retain the
+adapter's full link closure. Run this control on both target graphs
+before moving a contract out of a facade.
+
 The Linux runtime, public interfaces, external SDK consumers, Wayland
 release and address sanitizer lanes, renderer, UI and Linux host tests
 passed. The GPU checks covered first responder delivery, pixel readback
@@ -482,3 +492,35 @@ and 494 outputs, and 65 Mac tasks and 148 outputs, for subsequent
 comparisons of these selections. The respective median critical paths
 were 150.2 and 59.2 seconds. Keep the new debug selections separate.
 Verify editor navigation from the consumer checkout on both hosts.
+
+### Dependency enforcement baseline
+
+At `98df5852` repeat the [indexed selections](../collider/collider-build-qualification.md#phase-5-scheduling-trials)
+on the [same two hosts](#build-comparison) with the same seeds and desktop
+load. Use two independent compiler and product caches at the same path
+on each host. Keep the checkout's extracted trees. This measures a fresh
+compile against those inputs. Measure a fresh checkout and remote transfer
+separately. Each time below is a median in seconds with the observed
+range. Store counts bytes written by executed tasks per cold run.
+
+| Selection | Tasks / outputs | Cold critical path | Summed compile | Warm critical path | Store MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux release and AddressSanitizer | 232 / 494 | 152.1 (149.6–154.7) | 558.0 (543.0–573.1) | 1.5 (1.5–1.5) | 753.7 |
+| Mac host and Apple GPU | 65 / 148 | 59.3 (59.3–59.4) | 127.3 (122.5–132.1) | 1.3 (1.2–1.3) | 96.6 |
+| Linux Wayland server debug | 21 / 45 | 30.3 (30.3–30.3) | 30.2 (30.2–30.2) | 0.6 (0.6–0.6) | 76.3 |
+| Mac host debug | 46 / 107 | 33.2 (33.0–33.4) | 51.7 (51.4–52.1) | 1.2 (1.2–1.3) | 92.3 |
+
+Both Linux release and sanitizer plans identified 48 misses and 179
+tasks awaiting inputs. The builds executed those 227, reused two seeds
+and fetched three package results. Both Mac plans identified ten misses
+and 54 waiting tasks. Both builds executed 64 and reused Skia. Debug
+executed 21 Linux and 45 Mac tasks. All four pairs reproduced every
+key and output. All eight warm runs executed nothing. Against the
+indexed release selections, recipe changes reached 230 Linux and 64 Mac
+keys. Every output digest stayed fixed.
+
+For each move predict the changed tasks, then compare actual keys,
+outputs and validation against these selections. Investigate any
+unexpected execution, byte growth or cost outside the ranges. Separate
+the initial recipe or path change from a subsequent edit to the moved
+implementation. Two pairs cannot establish a tail or a throughput win.

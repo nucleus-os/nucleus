@@ -21,8 +21,8 @@ newest failed or interrupted one.
 
 Each run record holds:
 
-- `plan.json` and `logs/`: the actions the run executed and each one's
-  output.
+- `plan.json` maps executed tasks to their `task-*.log` files in the
+  same directory.
 - `trace.jsonl`: the run's events, one JSON object per line, appended as
   they happen.
 - `results.jsonl.gz`: each task's result as it settled, with its key and
@@ -103,6 +103,23 @@ product before its producer's clock says it existed bounds the two clocks'
 disagreement, which the report states instead of a negative delay. A key
 two jobs both executed is duplicate work. Runner time is the sum of the
 jobs' wall times.
+
+For a [registry scheduling comparison](collider-build-qualification.md#hosted-publication-burst)
+use the complete set of handoffs, including those off the critical path.
+Within one workflow attempt join each consumer's verified `hit` and
+completed `await` to its unique successful producer's `publish` by full
+key. Place both ends on the timeline above. Measure from the end of
+publication to the end of the wait. Count waits starting after publication,
+ambiguous producers, missing spans and clock inversions separately.
+Never infer a zero delay for missing evidence.
+
+Across attempts compare both the full populations and their common
+producer task and consuming job pairs. Keep the request budget fixed.
+Report the population size and median. For at least twenty observations
+also report the sample at zero-based index `floor(0.95 × (n − 1))` in
+ascending order for continuity with the hosted series. Keep summed
+publication, slot waits, retries and runner occupancy separate from
+elapsed time. Signing can overlap publication.
 
 `collider explain` compares two resolutions: this checkout's last accepted
 identities under `.nucleus/identity`, a plan, a run record, or a

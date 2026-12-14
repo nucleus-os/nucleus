@@ -731,6 +731,22 @@ above with `-race -count=3` passed on both hosts, including owner
 exit during extraction, simultaneous consumers and checkout lease
 recovery. Only Linux has the socket filter tests.
 
+On the `98df5852` schedule repeat those packages plus `internal/cijobs`
+and `internal/cirun` with `-race -count=3`. All nine passed on both hosts,
+as did the full Go suite, its uncached race run and whole-tree hygiene
+on Linux. The [Linux child probes](../../collider/internal/process/socketfilter_linux_test.go)
+run eight parallel starts. A separate child holds a thread with its
+own filter. Require the install to report that thread and the launcher
+to exit before executing the probe. A generic setup error fails the test.
+
+After the [paired builds](../architecture/system-architecture-qualification.md#dependency-enforcement-baseline)
+and the release and debug image checks, the checkout and account used
+34,354,872,320 and 34,256,031,744 bytes on Linux. The Mac used
+2,425,970,688 and 6,417,350,656 bytes. Both limits apply independently.
+Pruning the dedicated trial caches removed all accounted entries.
+Both row strides passed again in 16 ms together in release and 75 ms
+in debug on Linux. Compare the full-size benchmark separately.
+
 ## Open
 
 - **External inputs and other hosts.** The pinned libwayland fixture's
