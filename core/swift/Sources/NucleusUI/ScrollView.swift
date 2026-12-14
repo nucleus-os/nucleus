@@ -50,10 +50,12 @@ open class ScrollView: View {
 
     /// The scrolled content. Assigning replaces whatever was there.
     public var documentView: View? {
-        didSet {
-            guard documentView !== oldValue else { return }
-            oldValue?.removeFromSuperview()
-            if let documentView { clipView.addSubview(documentView) }
+        get { clipView.childViews.first { $0.childSlot == .document } }
+        set {
+            guard newValue !== documentView else { return }
+            if let newValue, !clipView.canAdopt(newValue) { return }
+            documentView?.removeFromSuperview()
+            if let newValue { clipView.appendChild(newValue, in: .document) }
             setNeedsLayout()
             clampScrollPosition()
         }

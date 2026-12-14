@@ -45,40 +45,27 @@ open class GridView: View, ~Sendable {
         }
     }
 
-    private var arranged: [View] = []
-
     public init(columns: [GridTrack] = [.flexible()]) {
         self.columns = columns.isEmpty ? [.flexible()] : columns
         super.init()
     }
 
-    public var arrangedSubviews: [View] { arranged }
+    /// Layout members in native child order.
+    public var arrangedSubviews: [View] { children(in: .arranged) }
 
+    /// Adopt a layout member once, keeping existing membership stable.
     public func addArrangedSubview(_ view: View) {
-        guard !arranged.contains(where: { $0 === view }) else { return }
-        addSubview(view)
-        arranged.append(view)
-        setNeedsLayout()
+        appendChild(view, in: .arranged)
     }
 
+    /// Remove the view only if it still belongs to this layout.
     public func removeArrangedSubview(_ view: View) {
-        guard let index = arranged.firstIndex(where: { $0 === view }) else { return }
-        arranged.remove(at: index)
-        view.removeFromSuperview()
-        setNeedsLayout()
+        removeChild(view, from: .arranged)
     }
 
+    /// Replace layout members without detaching retained views or private siblings.
     public func replaceArrangedSubviews(with views: [View]) {
-        let incoming = Set(views.map(ObjectIdentifier.init))
-        let existing = Set(arranged.map(ObjectIdentifier.init))
-        for view in arranged where !incoming.contains(ObjectIdentifier(view)) {
-            view.removeFromSuperview()
-        }
-        for view in views where !existing.contains(ObjectIdentifier(view)) {
-            addSubview(view)
-        }
-        arranged = views
-        setNeedsLayout()
+        replaceChildren(views, in: .arranged)
     }
 
     open override func measure(_ constraints: LayoutConstraints) -> Size {
@@ -120,7 +107,7 @@ open class GridView: View, ~Sendable {
     private func resolve(
         availableWidth: Double?, availableHeight: Double?
     ) -> Resolution {
-        let views = arranged.filter { !$0.isHidden }
+        let views = arrangedSubviews.filter { !$0.isHidden }
         let columnCount = max(1, columns.count)
         let rowCount =
             views.isEmpty

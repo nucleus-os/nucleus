@@ -60,31 +60,7 @@ extension View {
     /// and re-added, so re-running a body does not disturb their identity, their
     /// first-responder status, or their cached drawing.
     public func setBody(@ViewBuilder _ body: () -> [View]) {
-        let desired = body()
-        for existing in childViews where !desired.contains(where: { $0 === existing }) {
-            existing.removeFromSuperview()
-        }
-        for view in desired {
-            // `addSubview` moves a view that already has a different parent, and
-            // re-appends one that is already here — which would reorder it.
-            if view.parentView !== self {
-                addSubview(view)
-            }
-        }
-        reorderSubviews(toMatch: desired)
-    }
-
-    /// Put `childViews` into `desired`'s order without detaching retained views.
-    private func reorderSubviews(toMatch desired: [View]) {
-        guard childViews.count == desired.count else { return }
-        guard zip(childViews, desired).contains(where: { $0 !== $1 }) else {
-            return
-        }
-        childViews = desired
-        reindexChildren(startingAt: childViews.startIndex)
-        recordMutation(.structure)
-        markSubtreeNeedsLayout()
-        markSubtreeNeedsDisplay()
+        replaceChildren(body())
     }
 }
 

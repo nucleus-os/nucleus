@@ -145,6 +145,14 @@ canonicalizes minimums, maximums, and invalid proposals. Baseline alignment is
 explicit. `StackView`, `FlexView`, and `GridView` use the same measure/arrange
 contract rather than owning independent geometry pipelines.
 
+A view owns one ordered set of native children. Layout membership is a
+slot on that attachment. Stack, flex and grid layout read the arranged
+slot in native order. Reordering that slot preserves unrelated siblings
+and the identity and focus of retained members. A replacement with a
+duplicate, an ancestor or a child from another context leaves the tree
+unchanged. A scroll document belongs to its clip view. Moving a child
+clears its previous membership, including document and window roots.
+
 `frame` positions a view in its parent; `bounds.origin` scrolls the view's
 contents without rewriting child frames. Scroll views clip to bounds and keep
 logical offsets independent of backing scale. List and virtual-grid snapshots

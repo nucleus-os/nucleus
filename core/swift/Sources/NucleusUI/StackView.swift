@@ -127,6 +127,7 @@ open class StackView: View, ~Sendable {
     }
     private struct QueuedRemoval: ~Sendable {
         var view: View
+        var attachment: UInt64
         var transition: ArrangedSubviewRemovalTransition
         var reflow: ArrangedSubviewReflowTransition
         var didRemove: (() -> Void)?
@@ -144,7 +145,6 @@ open class StackView: View, ~Sendable {
         var handle: AnimationHandle?
     }
 
-    private var arranged: [View]
     private var queuedRemovals: [QueuedRemoval]
     private var activeRemoval: ActiveRemoval?
 
@@ -160,42 +160,27 @@ open class StackView: View, ~Sendable {
         self.storedDistribution = distribution
         self.storedLayoutMargins = .zero
         self.storedHidesHiddenArrangedSubviews = true
-        self.arranged = []
         self.queuedRemovals = []
         self.activeRemoval = nil
         super.init()
     }
 
-    public var arrangedSubviews: [View] {
-        arranged
-    }
+    /// Layout members in native child order.
+    public var arrangedSubviews: [View] { children(in: .arranged) }
 
+    /// Adopt a layout member once, keeping existing membership stable.
     public func addArrangedSubview(_ view: View) {
-        addSubview(view)
-        arranged.append(view)
-        setNeedsLayout()
+        appendChild(view, in: .arranged)
     }
 
-    /// Replace the arranged set, keeping views that appear in both. Order comes
-    /// from `views`, so a reordered body reorders the stack without detaching
-    /// and re-adding the views that merely moved.
-    package func replaceArrangedSubviews(with views: [View]) {
-        let incomingIDs = Set(views.map(ObjectIdentifier.init))
-        let existingIDs = Set(arranged.map(ObjectIdentifier.init))
-        for existing in arranged where !incomingIDs.contains(ObjectIdentifier(existing)) {
-            existing.removeFromSuperview()
-        }
-        for view in views where !existingIDs.contains(ObjectIdentifier(view)) {
-            addSubview(view)
-        }
-        arranged = views
-        setNeedsLayout()
-    }
-
+    /// Remove the view only if it still belongs to this layout.
     public func removeArrangedSubview(_ view: View) {
-        arranged.removeAll { $0 === view }
-        view.removeFromSuperview()
-        setNeedsLayout()
+        removeChild(view, from: .arranged)
+    }
+
+    /// Replace layout members without detaching retained views or private siblings.
+    package func replaceArrangedSubviews(with views: [View]) {
+        replaceChildren(views, in: .arranged)
     }
 
     @discardableResult
@@ -206,7 +191,7 @@ open class StackView: View, ~Sendable {
         didRemove: (() -> Void)? = nil,
         completion: (() -> Void)? = nil
     ) -> Bool {
-        guard arranged.contains(where: { $0 === view }) else {
+        guard arrangedSubviews.contains(where: { $0 === view }) else {
             return false
         }
         guard !isArrangedSubviewRemovalQueued(view) else {
@@ -215,6 +200,7 @@ open class StackView: View, ~Sendable {
         queuedRemovals.append(
             .init(
                 view: view,
+                attachment: view.attachmentGeneration,
                 transition: transition,
                 reflow: reflow,
                 didRemove: didRemove,
@@ -365,7 +351,7 @@ open class StackView: View, ~Sendable {
     }
 
     private var visibleArrangedSubviews: [View] {
-        arranged.filter { !(hidesHiddenArrangedSubviews && $0.isHidden) }
+        arrangedSubviews.filter { !(hidesHiddenArrangedSubviews && $0.isHidden) }
     }
 
     /// Children are measured with the cross axis bounded (so text wraps to the
@@ -430,7 +416,9 @@ open class StackView: View, ~Sendable {
             to: 1,
             options: ValueAnimationOptions(timing: queued.transition.timing)
         ) { [weak self, weak view = queued.view] progress in
-            guard let self, let view else { return }
+            guard let self, let view, view.parentView === self,
+                view.attachmentGeneration == queued.attachment
+            else { return }
             switch queued.transition.kind {
             case .slideTrailingFade:
                 view.frame = Rect(
@@ -454,7 +442,10 @@ open class StackView: View, ~Sendable {
         guard let active = activeRemoval, active.phase == .exiting else {
             return
         }
-        guard outcome == .completed || outcome == .skippedReducedMotion else {
+        guard active.queued.view.parentView === self,
+            active.queued.view.attachmentGeneration == active.queued.attachment,
+            outcome == .completed || outcome == .skippedReducedMotion
+        else {
             activeRemoval = nil
             startNextArrangedSubviewRemovalIfNeeded()
             return
@@ -462,7 +453,7 @@ open class StackView: View, ~Sendable {
 
         let oldFrames = Dictionary(
             uniqueKeysWithValues:
-                arranged
+                arrangedSubviews
                 .filter { $0 !== active.queued.view }
                 .map { ($0.id, $0.frame) }
         )
@@ -471,9 +462,9 @@ open class StackView: View, ~Sendable {
         setNeedsLayout()
         layoutIfNeeded()
         let finalFrames = Dictionary(
-            uniqueKeysWithValues: arranged.map { ($0.id, $0.frame) }
+            uniqueKeysWithValues: arrangedSubviews.map { ($0.id, $0.frame) }
         )
-        for view in arranged {
+        for view in arrangedSubviews {
             if let old = oldFrames[view.id] {
                 view.frame = old
             }
@@ -495,7 +486,7 @@ open class StackView: View, ~Sendable {
             options: ValueAnimationOptions(timing: active.queued.reflow.timing)
         ) { [weak self] progress in
             guard let self else { return }
-            for view in arranged {
+            for view in arrangedSubviews {
                 guard let final = finalFrames[view.id] else { continue }
                 let initial = oldFrames[view.id] ?? final
                 view.frame = Rect.interpolate(

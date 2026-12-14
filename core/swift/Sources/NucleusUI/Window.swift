@@ -145,11 +145,21 @@ open class Window: Responder, ~Sendable {
         self.title = title
     }
 
+    func releaseRoot(_ view: View) {
+        guard rootView === view else { return }
+        rootView = nil
+        if let controller = contentViewController, controller.rootView === view {
+            if controller.parentWindow === self { controller.parentWindow = nil }
+            contentViewController = nil
+        }
+    }
+
     package func setRootView(_ view: View) {
         precondition(
             view.uiContext === uiContext,
             "a window cannot adopt content from another UIContext")
         let preservesContentViewController = contentViewController?.rootView === view
+        guard rootView !== view else { return }
         if !preservesContentViewController {
             contentViewController?.parentWindow = nil
             contentViewController = nil

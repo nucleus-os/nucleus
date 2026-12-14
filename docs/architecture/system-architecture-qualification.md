@@ -358,6 +358,37 @@ rose above the dependency enforcement baseline but stayed below both
 compiler work left the cold critical path below all three comparisons.
 Recheck these costs at the UI split.
 
+## Application lifetime and native layout
+
+Run `NucleusAppTests`, `NucleusUmbrellaTests`, `NucleusUITests` and
+`NucleusUIEmbedderTests` on both native roles and `NucleusMacHostTests`
+on macOS. Preserve the existing [public authoring client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift).
+Inspect `collider graph NucleusApp --platform linux`. At the start of
+Phase 5 its 16 modules included UI, layers, diagnostics, secure storage
+and Tracy. The umbrella selected the default host. Application launch
+had no owner for the app after the host returned.
+
+Keep a weak reference to each of two independently launched apps.
+Verify that a repeated start leaves the first app intact, a failure
+constructing the second scene releases the first scene and disconnect
+callbacks see the application until teardown ends. Exercise reentrant
+detach, stale and nested frame delivery, loss of key status during
+composition and a retained text client after detach. Reattach a button
+and require a fresh accessibility publication before accepting actions.
+Check that the next diff reports the removed nodes once.
+
+Compare native subview order, layout membership and the hit target
+before and after a reorder. Move a child across stack, grid and flex
+layouts and remove it through the base view. Keep unrelated children
+in place. Reject duplicate and cyclic edits before mutating either
+tree. Move a document through two window roots and check the old
+owners, responder chain, resize and detach.
+
+These checks cover native ownership. The [browser host trials](../platforms/web/web-platform-qualification.md#host-and-services)
+also require a real returning Swift instance, injected host events
+and progress on one executor. Drawing into a browser texture alone
+does not exercise the application or responder chain.
+
 ## Build comparison
 
 Follow the [isolated trial procedure](../collider/collider-build-qualification.md#measuring-a-build).

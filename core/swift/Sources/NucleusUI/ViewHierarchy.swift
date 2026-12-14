@@ -1,4 +1,63 @@
 extension View {
+    func canAdopt(_ child: View) -> Bool {
+        child.uiContext === uiContext && child !== self
+            && (child.childViews.isEmpty || !isDescendant(of: child))
+    }
+
+    /// The native order is also the layout order. A slot owns membership,
+    /// never a second array of children that can survive reparenting.
+    func children(in slot: ChildSlot) -> [View] {
+        childViews.filter { $0.childSlot == slot }
+    }
+
+    func appendChild(_ child: View, in slot: ChildSlot) {
+        guard canAdopt(child) else { return }
+        if child.parentView === self && child.childSlot == slot { return }
+        addSubview(child)
+        child.childSlot = slot
+        setNeedsLayout()
+    }
+
+    func removeChild(_ child: View, from slot: ChildSlot) {
+        guard child.parentView === self, child.childSlot == slot else { return }
+        child.removeFromSuperview()
+    }
+
+    /// Validate the whole edit before removing anything. Reorder only the
+    /// specified slot, preserving private siblings and retained identities.
+    func replaceChildren(_ desired: [View], in slot: ChildSlot? = nil) {
+        var ids = Set<ViewID>()
+        for child in desired {
+            guard canAdopt(child), ids.insert(child.id).inserted else { return }
+            if let slot, child.parentView === self, child.childSlot != slot { return }
+        }
+        let removed = childViews.filter { child in
+            (slot == nil || slot == child.childSlot) && !ids.contains(child.id)
+        }
+        if !removed.isEmpty { removeSubviews(removed) }
+        for child in desired where child.parentView !== self {
+            if let slot { appendChild(child, in: slot) } else { addSubview(child) }
+        }
+        // Detach callbacks may have changed membership during the edit.
+        guard childViews.count(where: { slot == nil || $0.childSlot == slot }) == desired.count,
+            desired.allSatisfy({ $0.parentView === self && (slot == nil || $0.childSlot == slot) })
+        else { return }
+        var next = 0
+        var firstChange: Int?
+        for index in childViews.indices where slot == nil || childViews[index].childSlot == slot {
+            defer { next += 1 }
+            if childViews[index] === desired[next] { continue }
+            childViews[index] = desired[next]
+            if firstChange == nil { firstChange = index }
+        }
+        if let firstChange {
+            reindexChildren(startingAt: firstChange)
+            recordMutation(.structure)
+            setNeedsLayout()
+            markSubtreeNeedsDisplay()
+        }
+    }
+
     package func detachFromSwiftTree(
         clearOwningViewController: Bool = true
     ) {
@@ -14,13 +73,13 @@ extension View {
             parentView.childViewsByID[id] = nil
             parentView.childViewIndices[id] = nil
             parentView.reindexChildren(startingAt: index)
+            if childSlot != .ordinary { parentView.setNeedsLayout() }
+            childSlot = .ordinary
             parentView.recordMutation(.structure)
             parentView.markSubtreeNeedsLayout()
             parentView.markSubtreeNeedsDisplay()
         }
-        if let parentWindow, parentWindow.rootView === self {
-            parentWindow.rootView = nil
-        }
+        parentWindow?.releaseRoot(self)
         if clearOwningViewController,
             let owningViewController,
             owningViewController.rootView === self

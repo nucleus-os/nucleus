@@ -9,6 +9,79 @@ import Testing
         installTestTextBackend()
     }
 
+    @Test func arrangedMembershipFollowsNativeOrderAndMovesOnce() {
+        let stack = StackView()
+        let first = View()
+        let second = View()
+        let privateChild = View()
+        stack.addArrangedSubview(first)
+        stack.addSubview(privateChild)
+        stack.addArrangedSubview(second)
+        stack.addArrangedSubview(second)
+        stack.setArrangedBody {
+            second
+            first
+        }
+        #expect(stack.subviews.map(\.id) == [second.id, privateChild.id, first.id])
+        #expect(stack.arrangedSubviews.map(\.id) == [second.id, first.id])
+        let bounds = Rect(x: 0, y: 0, width: 50, height: 50)
+        stack.frame = bounds
+        first.frame = bounds
+        second.frame = bounds
+        #expect(stack.hitTest(Point(x: 10, y: 10)) === first)
+
+        let grid = GridView()
+        grid.addArrangedSubview(first)
+        stack.removeArrangedSubview(first)
+        #expect(stack.arrangedSubviews.map(\.id) == [second.id])
+        #expect(grid.arrangedSubviews.map(\.id) == [first.id])
+        let flex = FlexView()
+        flex.replaceArrangedSubviews(with: [first, second])
+        #expect(grid.arrangedSubviews.isEmpty)
+        #expect(stack.subviews.map(\.id) == [privateChild.id])
+        flex.insertSubview(second, at: 0)
+        #expect(flex.arrangedSubviews.map(\.id) == [second.id, first.id])
+        flex.removeSubviews([first, second])
+        #expect(flex.arrangedSubviews.isEmpty)
+    }
+
+    @Test func invalidSlotEditsLeaveTheTreeIntact() {
+        let root = View()
+        let stack = StackView()
+        root.addSubview(stack)
+        let child = View()
+        stack.addArrangedSubview(child)
+        stack.setArrangedBody { root }
+        child.addSubview(root)
+        #expect(root.superview == nil)
+        let duplicate = View()
+        stack.setArrangedBody { [duplicate, duplicate] }
+        #expect(duplicate.superview == nil)
+        #expect(stack.arrangedSubviews.map(\.id) == [child.id])
+    }
+
+    @Test func movingDocumentAndWindowRootsEndsTheirOldMembership() {
+        let scroll = ScrollView()
+        let content = View()
+        scroll.documentView = content
+        let controller = ViewController(view: content)
+        let first = Window(title: "First")
+        first.setContentViewController(controller)
+        #expect(scroll.documentView == nil)
+        #expect(first.contentView === content)
+        let second = Window(title: "Second")
+        second.setContentViewController(controller)
+        #expect(first.contentView == nil)
+        #expect(first.contentViewController == nil)
+        #expect(second.contentView === content)
+        #expect(controller.nextResponder === second)
+        second.setFrame(Rect(x: 0, y: 0, width: 300, height: 200))
+        #expect(content.frame == second.frame)
+        content.removeFromSuperview()
+        #expect(second.contentViewController == nil)
+        #expect(content.window == nil)
+    }
+
     final class LayoutCountingView: View {
         var layoutCount = 0
 

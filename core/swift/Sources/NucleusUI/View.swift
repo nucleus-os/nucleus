@@ -13,6 +13,8 @@ open class View: Responder, Accessible, ~Sendable {
     package let semanticLayerKind: NucleusLayers.LayerKind
     package var semanticBackdropMaterial: BackdropMaterial
     package weak var parentView: View?
+    enum ChildSlot { case ordinary, arranged, document }
+    var childSlot: ChildSlot = .ordinary
     package weak var parentWindow: Window?
     package weak var owningViewController: ViewController?
     package var childViews: [View]
@@ -197,6 +199,7 @@ open class View: Responder, Accessible, ~Sendable {
     }
 
     public func insertSubview(_ child: View, at requestedIndex: Int) {
+        guard canAdopt(child) else { return }
         let currentIndex =
             child.parentView === self
             ? childViewIndices[child.id]
@@ -208,14 +211,11 @@ open class View: Responder, Accessible, ~Sendable {
         if currentIndex == index {
             return
         }
-        precondition(
-            child.uiContext === uiContext,
-            "a view cannot adopt a child from another UIContext")
-
         if let currentIndex {
             childViews.remove(at: currentIndex)
             childViews.insert(child, at: index)
             reindexChildren(startingAt: min(currentIndex, index))
+            if child.childSlot != .ordinary { setNeedsLayout() }
             markSubtreeNeedsLayout()
             markSubtreeNeedsDisplay()
             recordMutation(.structure)
@@ -273,6 +273,8 @@ open class View: Responder, Accessible, ~Sendable {
                 owningViewController.clearLoadedView()
             }
             child.parentView = nil
+            if child.childSlot != .ordinary { setNeedsLayout() }
+            child.childSlot = .ordinary
             child.parentWindow = nil
             child.owningViewController = nil
             childViewsByID[child.id] = nil
