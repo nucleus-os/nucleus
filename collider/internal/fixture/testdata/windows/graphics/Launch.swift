@@ -23,6 +23,32 @@ private final class WakeEvent: AsyncRenderWakeSink, @unchecked Sendable {
         WaitForSingleObject(event, 10_000) == WAIT_OBJECT_0
     }
 
+    enum Demand { case update, completion }
+
+    // The host must dispatch window messages even while the worker is busy.
+    // One deadline covers all unrelated messages and stale completions.
+    func next(until deadline: UInt64) -> Demand? {
+        var handle: HANDLE? = event
+        while true {
+            let now = GetTickCount64()
+            guard now < deadline else { return nil }
+            let result = MsgWaitForMultipleObjectsEx(
+                1, &handle, DWORD(deadline - now), DWORD(QS_ALLINPUT), DWORD(MWMO_INPUTAVAILABLE))
+            if result == WAIT_OBJECT_0 { return .completion }
+            guard result == WAIT_OBJECT_0 + 1 else { return nil }
+            var message = MSG()
+            if PeekMessageW(&message, nil, 0, 0, UINT(PM_REMOVE)) {
+                if message.message == WM_QUIT {
+                    PostQuitMessage(Int32(truncatingIfNeeded: message.wParam))
+                    return nil
+                }
+                if message.hwnd == nil && message.message == WM_APP { return .update }
+                TranslateMessage(&message)
+                DispatchMessageW(&message)
+            }
+        }
+    }
+
     deinit { CloseHandle(event) }
 }
 
@@ -110,7 +136,7 @@ private final class Panel: FrameResourceResolver {
     private lazy var producer = TextureProducer(registry: registry)
     private var textures: [UInt64: UInt64] = [:]
     private(set) var generations = 0
-    private let widths = [0.0, 3, 48, 105, 135, 192, 237, 240]
+    private let widths = [0.0, 3, 48, 105, 135, 192, 192, 240]
     private let target = RenderTargetAssembly.make(
         OutputTargetMetadata(
             outputId: 1, logicalRect: .init(width: 384, height: 224),
@@ -119,13 +145,24 @@ private final class Panel: FrameResourceResolver {
     // The presenter has two slots. A later commit can replace paint while
     // the previous slot is waiting for its D3D12 fence.
     private struct Submission {
+        let serial: UInt64
         let revision: UInt64
+        let resourceRevision: UInt64
         let paints: [PaintContentHandle: PaintContentStore.Content]
         let images: [PlanTextureReference: nucleus.skia.Image]
         let source: nucleus.skia.Image
         let overlay: nucleus.skia.Image
     }
     private var pending: [Submission] = []
+    private struct Prepared {
+        let plan: FramePlan
+        let paints: [PaintContentHandle: PaintContentStore.Content]
+        let revision: UInt64
+        let resourceRevision: UInt64
+    }
+    private var planned: Prepared?
+    private var recorded: Submission?
+
     private var layerIDs: Set<UInt64> = []
     private var registrations: Set<PaintContentHandle> = []
     private(set) var textHandles: Set<UInt64> = []
@@ -190,73 +227,116 @@ private final class Panel: FrameResourceResolver {
         return manager?.image(handle: handle, source: source, outputID: outputID)
     }
 
-    // Wait only in the fixture, before the shared texture access interval.
-    func prepareImage(_ index: Int, recorder: nucleus.skia.Recorder) -> Bool {
+    private func needsFrame(_ invalidation: OutputPresentationInvalidation) -> Bool {
+        OutputPresentationLedger.shouldRenderOutput(
+            hasPendingDamage: invalidation.treeRevisionChanged,
+            forced: invalidation.forceFullDamage, wantsPresent: false,
+            needsInitialFrame: accumulator == nil)
+    }
+
+    // The fixture posts one scripted input per available slot. No texture
+    // is acquired until both the tree and its required image are ready.
+    func prepare(_ index: Int, recorder: nucleus.skia.Recorder) throws -> Bool {
         let images = store.resourceHost.images
         let id = badge.image.id
         let output = target.outputId
+        guard planned == nil, recorded == nil, pending.count == (index == 0 ? 0 : 1),
+            index == (retired + pending.count) % widths.count
+        else { return false }
         if index == 0 {
             guard manager == nil else { return false }
+            outputs.attach(output)
             manager = ImageResourceManager(
                 recorder: recorder,
                 decodeQueue: ImageDecodeQueue(
                     wakeSink: wake, decodeOperation: ImageDecodeQueue.decodeRaw))
         }
-        guard let manager else { return false }
-        if index == 4 || index == 6 {
-            if index == 4 {
-                // Leave a successful decode undrained across replacement.
-                guard let old = images.source(id), manager.retry(handle: id),
-                    manager.image(handle: id, source: old, outputID: output) == nil,
-                    wake.wait()
-                else { return false }
-            }
-            let source = Badge.source(reversed: index == 4)
-            guard images.replace(id, with: source) else { return false }
-            manager.apply(images.takeMutations())
-            guard manager.drainCompletions().isEmpty, case .registered = manager.phase(for: id)
-            else { return false }
-        } else if index != 0 {
-            return upload != nil
-        }
-        guard let source = images.source(id),
-            manager.image(handle: id, source: source, outputID: output) == nil,
-            manager.residency(for: id) == .pending, wake.wait(),
-            manager.drainCompletions() == [output],
-            case .ready(let generation) = manager.phase(for: id),
-            manager.residency(for: id) == .resident, !manager.isExtendedRange(handle: id),
-            let image = manager.image(handle: id, source: source, outputID: output),
-            image.isValid(), image.width() == 16, image.height() == 8
+        guard let manager, PostThreadMessageW(GetCurrentThreadId(), UINT(WM_APP), 0, 0)
         else { return false }
-        upload = image
-        print("Badge upload", index, "generation", generation)
-        return true
+        let deadline = GetTickCount64() + 10_000
+        var updated = false
+        var retrying = false
+        var ignoredIdleWake = false
+        while let demand = wake.next(until: deadline) {
+            switch demand {
+            case .update:
+                guard !updated, ignoredIdleWake == (index == 1) else { return false }
+                updated = true
+                if index == 4 {
+                    // Replace a completed retry before allowing its upload.
+                    guard manager.retry(handle: id) else { return false }
+                    retrying = true
+                } else if index == 6 {
+                    guard images.replace(id, with: Badge.source(reversed: false)) else {
+                        return false
+                    }
+                }
+            case .completion:
+                if retrying {
+                    guard images.replace(id, with: Badge.source(reversed: true)) else {
+                        return false
+                    }
+                    retrying = false
+                }
+            }
+            manager.apply(images.takeMutations())
+            let changed = manager.drainCompletions()
+            if !updated {
+                guard changed.isEmpty,
+                    !needsFrame(
+                        outputs.invalidation(
+                            outputID: output, treeRevision: store.revision, lockGeneration: 0,
+                            resourceGeneration: manager.outputRevision(output)))
+                else { return false }
+                ignoredIdleWake = true
+                print("Ignored idle wake", index)
+                continue
+            }
+            guard let source = images.source(id) else { return false }
+            if let image = manager.image(handle: id, source: source, outputID: output) {
+                guard !retrying, case .ready(let generation) = manager.phase(for: id),
+                    image.isValid(), image.width() == 16, image.height() == 8,
+                    !manager.isExtendedRange(handle: id)
+                else { return false }
+                guard (demand == .completion) == [0, 4, 6].contains(index) else { return false }
+                if demand == .completion {
+                    guard changed == [output],
+                        outputs.needsResourceGeneration(
+                            manager.outputRevision(output), outputID: output)
+                    else { return false }
+                    print("Badge upload", index, "generation", generation)
+                } else if !changed.isEmpty {
+                    return false
+                }
+                upload = image
+                return try planFrame(index, manager: manager)
+            }
+            guard changed.isEmpty, manager.residency(for: id) == .pending else { return false }
+        }
+        print("Panel event loop stopped", index)
+        return false
     }
 
-    func record(_ index: Int, recorder: nucleus.skia.Recorder, on surface: nucleus.skia.Surface)
-        throws -> Bool
-    {
-        let canvas = surface.getCanvas()
-        guard canvas.isValid(), pending.count == (index == 0 ? 0 : 1),
-            index == (retired + pending.count) % widths.count
-        else {
-            print("Unexpected panel slot", index, retired, pending.count)
-            return false
+    private func planFrame(_ index: Int, manager: ImageResourceManager) throws -> Bool {
+        let resourceOnly = index == 6
+        if !resourceOnly {
+            selection.frame = Rect(
+                x: 16, y: index.isMultiple(of: 2) ? 48 : 88, width: 256, height: 38)
+            toggle.isOn = index % 4 >= 2
+            progress.progress = widths[index] / 240
+            badge.active = [false, true, true, false, true, true, true, false][index]
         }
-        selection.frame = Rect(x: 16, y: index.isMultiple(of: 2) ? 48 : 88, width: 256, height: 38)
-        toggle.isOn = index % 4 >= 2
-        progress.progress = widths[index] / 240
-        badge.active = [false, true, true, false, true, true, true, false][index]
-        guard let manager, let upload else { return false }
         let before = store.revision
+        let expectedRevision = resourceOnly ? before : before + 1
         let published = try publisher.publish(roots: [root])
         let metrics = publisher.lastMetrics
+        if resourceOnly && metrics.commits != 0 { return false }
         let context = NucleusRenderModel.ContextID(raw: publisher.context.id.rawValue)
-        guard let content = published.first, content.visible, store.revision == before + 1,
+        guard let content = published.first, content.visible, store.revision == expectedRevision,
             store.presentDirty, store.tree.contains(content.rootLayerID, in: context)
         else { return false }
         _ = try publisher.publish(roots: [root])
-        guard store.revision == before + 1, publisher.lastMetrics.commits == 0,
+        guard store.revision == expectedRevision, publisher.lastMetrics.commits == 0,
             publisher.lastMetrics.registrationsCreated == 0,
             publisher.lastMetrics.cleanSubtreesSkipped == 1
         else {
@@ -264,24 +344,22 @@ private final class Panel: FrameResourceResolver {
             return false
         }
 
-        if index == 0 {
-            outputs.attach(target.outputId)
-            accumulator = OutputAccumulator.create(
-                recorder: recorder, outputId: target.outputId, width: Int32(target.pixelSize.width),
-                height: Int32(target.pixelSize.height), range: .standard)
-        }
-        guard let accumulator else { return false }
         outputs.publish(from: store)
-        let revision = manager.outputRevision(target.outputId)
+        let stagedResourceRevision = manager.outputRevision(target.outputId)
         let invalidation = outputs.invalidation(
             outputID: target.outputId, treeRevision: store.revision,
-            lockGeneration: 0, resourceGeneration: revision)
+            lockGeneration: 0, resourceGeneration: stagedResourceRevision)
+        guard needsFrame(invalidation),
+            invalidation.treeRevisionChanged == !resourceOnly,
+            invalidation.resourceGenerationChanged == [0, 4, 6].contains(index)
+        else { return false }
         let plan = PresentationWalk.buildFramePlan(
             tree: store.tree, damage: outputs.entries[target.outputId]?.damage, target: target,
             frame: FrameInfo(
                 outputId: target.outputId, width: target.pixelSize.width,
                 height: target.pixelSize.height,
-                frameSerial: store.revision, fullDamage: invalidation.forceFullDamage),
+                frameSerial: UInt64(retired + pending.count + 1),
+                fullDamage: invalidation.forceFullDamage),
             rootContexts: [context], rootLayerIDs: [content.rootLayerID])
         let requests = plan.resourceSummary.paintRequests
         print(
@@ -317,8 +395,8 @@ private final class Panel: FrameResourceResolver {
         } else {
             let changed = current.subtracting(registrations).count
             guard ids == layerIDs, handles == textHandles, metrics.layersCreated == 0,
-                metrics.propertyUpdates == 2,
-                changed == [1, 1, 1, 1, 2, 0, 1, 1][index],
+                metrics.propertyUpdates == [2, 2, 2, 2, 2, 2, 0, 1][index],
+                changed == [1, 1, 1, 1, 2, 0, 0, 2][index],
                 metrics.registrationsCreated == UInt64(changed)
             else { return false }
             if let previous = pending.first {
@@ -329,6 +407,29 @@ private final class Panel: FrameResourceResolver {
             }
         }
         registrations = current
+        planned = Prepared(
+            plan: plan, paints: paints, revision: store.revision,
+            resourceRevision: stagedResourceRevision)
+        return true
+    }
+
+    func record(_ index: Int, recorder: nucleus.skia.Recorder, on surface: nucleus.skia.Surface)
+        -> Bool
+    {
+        let canvas = surface.getCanvas()
+        guard canvas.isValid(), let planned, let manager, let upload,
+            planned.revision == store.revision, recorded == nil
+        else { return false }
+        let plan = planned.plan
+        let paints = planned.paints
+        if index == 0 {
+            accumulator = OutputAccumulator.create(
+                recorder: recorder, outputId: target.outputId, width: Int32(target.pixelSize.width),
+                height: Int32(target.pixelSize.height), range: .standard)
+        }
+        guard let accumulator else { return false }
+        let requests = plan.resourceSummary.paintRequests
+        let ids = Set(store.tree.layers.keys)
         producer.retainOnly(liveLayerIds: ids)
         imageLookups = 0
         let (images, shadows) = FrameTexturePass(recorder: recorder, producer: producer).resolve(
@@ -372,7 +473,6 @@ private final class Panel: FrameResourceResolver {
                 x: 0, y: 0, width: Float(target.pixelSize.width),
                 height: Float(target.pixelSize.height)), 1)
         guard let bounds = damage.bounds, damage.full == [0, 4, 6].contains(index),
-            invalidation.resourceGenerationChanged == [0, 4, 6].contains(index),
             damage.full
                 || (bounds.width < target.pixelSize.width
                     && bounds.height < target.pixelSize.height)
@@ -383,10 +483,10 @@ private final class Panel: FrameResourceResolver {
         print(
             "Panel cache", index, "drawn", drawn, "repaint", stats.paintRepaint,
             "registered", registry.count, "partial", stats.paintPartialRepaint)
-        let expected: [UInt64] = [8, 2, 1, 1, 2, 0, 2, 1]
+        let expected: [UInt64] = [8, 2, 1, 1, 2, 0, 1, 2]
         guard drawn == plan.ops.count, backdrops == 0, registry.count == requests.count,
             textures.count == registry.count,
-            replacements == [0, 1, 1, 1, 2, 0, 2, 1][index],
+            replacements == [0, 1, 1, 1, 2, 0, 1, 2][index],
             stats.paintRepaint == expected[index],
             stats.paintPartialRepaint == ([1, 3, 7].contains(index) ? 1 : 0)
         else { return false }
@@ -399,34 +499,52 @@ private final class Panel: FrameResourceResolver {
                 }), badgeRequest.localDamage == RenderRect(x: 24, y: 0, w: 16, h: 8)
             else { return false }
         }
-        // The next recording may use this state only after the host accepts
-        // submission. A failure aborts this batch before the next callback.
-        previous = plan.layerSnapshots
+        recorded = Submission(
+            serial: plan.frame.frameSerial,
+            revision: planned.revision, resourceRevision: planned.resourceRevision,
+            paints: paints, images: images,
+            source: upload, overlay: overlay)
+        return true
+    }
+
+    func accept(_ index: Int) -> Bool {
+        guard let planned, let recorded, index == (retired + pending.count) % widths.count
+        else { return false }
+        previous = planned.plan.layerSnapshots
         outputs.acknowledge(
-            target.outputId, treeRevision: store.revision,
-            lockGeneration: 0, resourceGeneration: revision)
-        pending.append(
-            Submission(
-                revision: store.revision, paints: paints, images: images,
-                source: upload, overlay: overlay))
+            target.outputId, treeRevision: planned.revision,
+            lockGeneration: 0, resourceGeneration: planned.resourceRevision)
+        pending.append(recorded)
+        self.planned = nil
+        self.recorded = nil
+        // Inject a redundant notification with the next update outstanding.
+        if index == 0 { wake.signalRenderWork() }
         return true
     }
 
     func retire(_ index: Int) -> Bool {
         guard index == retired % widths.count, let first = pending.first,
-            first.revision == UInt64(retired + 1), store.presentDirty,
+            first.serial == UInt64(retired + 1), store.presentDirty,
             first.paints.count == (index == 0 ? 8 : 9), first.images.count == first.paints.count,
             first.source.isValid(), first.overlay.isValid(),
             pending.count == (index == widths.count - 1 ? 1 : 2)
         else { return false }
         pending.removeFirst()
         retired += 1
-        if first.revision == store.revision { store.markPresented() }
+        // Two frames can share a tree revision across an image replacement.
+        let current = manager?.outputRevision(target.outputId) == first.resourceRevision
+        let finished = current && outputs.finishPresentedRevision(first.revision, in: store)
+        guard finished == pending.isEmpty
+        else { return false }
         return store.presentDirty == !pending.isEmpty
     }
 
     func releaseGeneration() -> Bool {
-        let complete = pending.isEmpty && retired == (generations + 1) * widths.count
+        let complete =
+            planned == nil && recorded == nil && pending.isEmpty
+            && retired == (generations + 1) * widths.count
+        planned = nil
+        recorded = nil
         pending.removeAll()
         accumulator = nil
         previous = nil
@@ -480,19 +598,24 @@ struct Launch {
             // The native host invokes each callback synchronously on this actor.
             let ok = ui.construct {
                 graphics.drawD3D12(
-                    .init { recorder, index in panel.prepareImage(Int(index), recorder: recorder) },
-                    .init { recorder, surface, index in
+                    .init { recorder, index in
                         do {
-                            return try panel.record(Int(index), recorder: recorder, on: surface)
+                            return try panel.prepare(Int(index), recorder: recorder)
                         } catch {
                             print("Publication failed", error)
                             return false
                         }
                     },
+                    .init { recorder, surface, index in
+                        panel.record(Int(index), recorder: recorder, on: surface)
+                    },
+                    .init { index in panel.accept(Int(index)) },
                     .init { index in panel.retire(Int(index)) },
                     .init { panel.releaseGeneration() })
             }
-            guard ok, panel.generations == 2, panel.retired == 16, !store.presentDirty else {
+            guard ok, panel.generations == 2, panel.retired == 16, store.revision == 14,
+                !store.presentDirty
+            else {
                 return false
             }
             handles = panel.textHandles
@@ -506,7 +629,7 @@ struct Launch {
         for handle in handles {
             guard !graphics.hasLayout(handle) else { return false }
         }
-        print("Retired 16 revisions and released the tree, paint content and text layouts")
+        print("Retired 16 frames and released the tree, paint content and text layouts")
         return true
     }
 

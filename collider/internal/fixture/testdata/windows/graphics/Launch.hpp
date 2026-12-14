@@ -14,10 +14,12 @@ using PreparePanel = std::function<bool(const nucleus::skia::Recorder &, unsigne
 // surface. Offscreen images may retain their recorder until ReleasePanel.
 using PaintPanel = std::function<bool(const nucleus::skia::Recorder &,
                                       const nucleus::skia::Surface &, unsigned)>;
-// Invoked on the same thread after the slot fence and pixel checks.
-using RetirePanel = std::function<bool(unsigned)>;
+// Acceptance follows Present and fence signaling. Retirement follows
+// completion and pixel checks on the same thread.
+using PanelCallback = std::function<bool(unsigned)>;
 // Runs before the context is destroyed, including on verification failure.
 using ReleasePanel = std::function<bool()>;
-bool drawD3D12(const PreparePanel &prepare, const PaintPanel &paint, const RetirePanel &retire,
+bool drawD3D12(const PreparePanel &prepare, const PaintPanel &paint,
+               const PanelCallback &accept, const PanelCallback &retire,
                const ReleasePanel &release) noexcept;
 } // namespace graphics

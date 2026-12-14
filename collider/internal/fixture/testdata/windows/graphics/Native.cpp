@@ -221,7 +221,8 @@ struct QueueTrace {
 struct PanelBatch {
   const graphics::PreparePanel &prepare;
   const graphics::PaintPanel &paint;
-  const graphics::RetirePanel &retire;
+  const graphics::PanelCallback &accept;
+  const graphics::PanelCallback &retire;
   std::shared_ptr<nucleus::skia::Recorder::Impl> recorder;
   unsigned submitted = 0, verified = 0;
 };
@@ -243,6 +244,10 @@ struct GraphiteOverlay {
   wgpu::SharedTextureMemoryEndAccessState end;
   ComPtr<ID3D12Fence> finished;
   trial::OverlayTiming sample;
+
+  bool acceptPanel(unsigned index) {
+    return panelIndex == index && panels.accept(index);
+  }
 
   bool preparePanel(unsigned index) {
     return panels.submitted == index &&
@@ -354,7 +359,7 @@ struct GraphiteOverlay {
     // list.
     const unsigned index = panels.verified;
     REQUIRE(index < 8);
-    constexpr int progress[] = {0, 3, 48, 105, 135, 192, 237, 240};
+    constexpr int progress[] = {0, 3, 48, 105, 135, 192, 192, 240};
     SkBitmap bitmap;
     bitmap.allocPixels(SkImageInfo::Make(
         panelWidth, panelHeight, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
@@ -395,11 +400,13 @@ struct GraphiteOverlay {
     for (int y = 32; y < 40; ++y)
       for (int x = 312; x < 328; ++x)
         *bitmap.getAddr32(x, y) = active ? 0xff00ff00u : 0xff0000ffu;
-    int top = (index & 1) ? 100 : 60;
+    // Frame six changes only the image resource, keeping frame five's UI.
+    int top = (index & 1) || index == 6 ? 100 : 60;
     rect(96, top, 352, top + 38, 8, 0xff2e405a);
-    const SkColor track = (index & 2) ? 0xff38bda6 : 0xff53647b;
+    const bool on = index == 2 || index == 3 || index == 7;
+    const SkColor track = on ? 0xff38bda6 : 0xff53647b;
     rect(302, 68, 340, 90, 11, track);
-    int thumb = (index & 2) ? 321 : 305;
+    int thumb = on ? 321 : 305;
     rect(thumb, 71, thumb + 16, 87, 8, SK_ColorWHITE);
     rect(104, 176, 344, 188, 6, 0xff53647b);
     rect(104, 176, 344, 188, 6, 0xff38bda6, 104 + progress[index]);
@@ -481,7 +488,7 @@ struct GraphiteOverlay {
                         : 11.5f - std::hypot(cx - std::clamp(cx, 313.f, 329.f),
                                              cy - 79);
             const SkColor under = onThumb       ? track
-                                  : (index & 1) ? 0xff182234
+                                  : top == 100  ? 0xff182234
                                                 : 0xff2e405a;
             const SkColor over = onThumb ? SK_ColorWHITE : track;
             bool matched = false;
@@ -732,7 +739,8 @@ bool vulkan() {
 
 bool probe(const graphics::PreparePanel &preparePanel,
            const graphics::PaintPanel &paintPanel,
-           const graphics::RetirePanel &retirePanel,
+           const graphics::PanelCallback &acceptPanel,
+           const graphics::PanelCallback &retirePanel,
            const graphics::ReleasePanel &releasePanel) {
   wgpu::InstanceDescriptor desc{};
   // Dawn guards raw D3D12 resource imports. Only pass our own device's
@@ -829,7 +837,7 @@ bool probe(const graphics::PreparePanel &preparePanel,
       auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
       REQUIRE(owner);
       ReturnFence returned;
-      PanelBatch panels{preparePanel, paintPanel, retirePanel,
+      PanelBatch panels{preparePanel, paintPanel, acceptPanel, retirePanel,
                         std::make_shared<nucleus::skia::Recorder::Impl>()};
       panels.recorder->recorder = context->makeRecorder();
       REQUIRE(panels.recorder->recorder);
@@ -958,13 +966,14 @@ bool graphics::drawVulkan() noexcept {
 
 bool graphics::drawD3D12(const PreparePanel &prepare,
                          const PaintPanel &paint,
-                         const RetirePanel &retire,
+                         const PanelCallback &accept,
+                         const PanelCallback &retire,
                          const ReleasePanel &release) noexcept {
-  if (!prepare || !paint || !retire || !release)
+  if (!prepare || !paint || !accept || !retire || !release)
     return false;
   dawnProcSetProcs(&dawn::native::GetProcs());
   bool ok = nucleus::skia::interopOr(
-      false, [&] { return probe(prepare, paint, retire, release); });
+      false, [&] { return probe(prepare, paint, accept, retire, release); });
   dawnProcSetProcs(nullptr);
   return ok && !failed;
 }

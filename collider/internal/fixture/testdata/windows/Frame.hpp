@@ -421,6 +421,9 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
       if (int status = slot.submit(queue.Get(), current.Get(), red + serial + i,
                                    green, blue))
         return status;
+      if constexpr (requires { slot.overlay.acceptPanel(i); })
+        if (panel && !slot.overlay.acceptPanel(i))
+          return __LINE__;
     }
     for (unsigned i = 6; i < 8; ++i)
       if (int status =
