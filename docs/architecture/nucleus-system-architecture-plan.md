@@ -1,7 +1,8 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 and 2 are complete. Phase 3 starts with
-the [Foundation consumer baseline](system-architecture-qualification.md#dependency-enforcement-baseline).
+Status: active. Phases 1 and 2 are complete. Phase 3 is in progress.
+The [Foundation consumer baseline](system-architecture-qualification.md#dependency-enforcement-baseline)
+and [ownership inventory](#foundation-ownership) are complete.
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -175,12 +176,10 @@ handle conversions in system adapters. Give each native resource one
 closing owner and explicit borrowing rules. Test acquisition failure and
 teardown after a borrow without requiring a window or graphics device.
 
-Dismantle the mixed `NucleusAppHostProtocols` umbrella. Move pixel format,
-image and effect registration to graphics, output timing to presentation,
-event and window sinks to application and windowing, pasteboard to transfer
-contracts and client surface binding to graphics. Move each
+Dismantle the mixed `NucleusAppHostProtocols` umbrella. Move each
 definition with its consumers and remove the Foundation re-export.
-Classify every remaining `NucleusTypes` declaration by its semantic owner.
+Keep the [desktop consumer](../../integration-tests/public-source-contracts/Sources/DesktopClient/DesktopClient.swift)
+able to supply a render wake sink through its supported product.
 
 Give input one physical key vocabulary. Replace the parallel translations
 in [host values](../../foundation/Sources/NucleusTypes/HostContracts.swift)
@@ -192,6 +191,40 @@ to `.unknown` and leave composed text intact.
 Gate on a headless Foundation consumer on both roles, deterministic clock
 and resource disposal tests, and a closure free of app hosts, UI, graphics
 backends and desktop protocols.
+
+### Foundation ownership
+
+At `ee793eb9` [NucleusTypes](../../foundation/Sources/NucleusTypes)
+contains 46 public structs, 31 enums and two constants. Use these
+owners for the moves. Helpers and extensions follow the values they
+implement. A row assigns responsibility without requiring a module.
+Check external use before moving or removing any public declaration.
+
+| Owner | Current values and responsibilities |
+| --- | --- |
+| Foundation | Point, size, rectangle and transform in `Geometry.swift`. Keep their arithmetic independent of surfaces and displays. |
+| Graphics | `Color.swift`, `ColorSpace.swift`, `Handles.swift`, `PaintCommands.swift` and `PaintPayload.swift`. Include color primaries, transfer functions, color descriptions, buffer pixel geometry and buffer identity. |
+| Animation | Animation, Bézier and spring curves in `AnimationValues.swift`. |
+| Composition | Layer key paths and implicit actions in `AnimationValues.swift`, layer and backdrop values, and context identity. Keep the choice to use the shell overlay in desktop assembly. |
+| Windowing | Surface identity, surface and global logical geometry, window lifecycle events and updates. Input targets may name a surface without acquiring its host. |
+| Input | Seat, device and input sequence identity, event kinds, modifiers, pointer buttons and tools, physical keys, scroll source and phase, and `ApplicationInputEvent`. Composed text travels separately from the physical key. |
+| Presentation | Output identity, transform, scale, refresh rate, descriptor, output pixel geometry, global-to-output conversion and output damage. |
+| Rendering | Upload kinds and records, synchronization tokens and the obligations to signal work and release uploaded data. |
+
+Split [host protocols](../../foundation/Sources/NucleusAppHostProtocols)
+with the same owners. Graphics takes pixel format, image, paint,
+effect, snapshot and client surface registration and lifetimes.
+Composition takes context allocation and implicit action registration.
+Move each error with the operation that reports it. Presentation owns
+frame targets, presentation clocks, topology and input latency records.
+Application and windowing own their respective event sinks. Transfer
+owns pasteboard access. Rendering defines upload and wake requirements.
+Hosts supply the event-loop wake operation at assembly.
+
+Use the [evdev edit](../collider/collider-build-qualification.md#independence-fixtures)
+to distinguish the initial vocabulary move from a later translator edit.
+The latter must leave portable input, UI and macOS compilation reusable.
+Exercise the key through the native adapter and a text consumer.
 
 ## Phase 4 — Separate graphics, composition and presentation
 
