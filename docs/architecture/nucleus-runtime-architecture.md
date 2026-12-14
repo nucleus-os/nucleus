@@ -136,6 +136,15 @@ Host events, rendering and the Wayland seat can use the geometry directly
 without importing UI. Coordinate spaces tied to surfaces, outputs and
 buffers remain separate.
 
+[PaintPayload](../../foundation/Sources/NucleusTypes/PaintPayload.swift)
+stores one draw's variable-length data in a shared byte array. The
+command's offset and length each fit UInt32. Its byte range must also
+fit the target's Int indices. Size calculation includes the header and
+four-byte verb padding. Encoding rejects unrepresentable slices and
+inconsistent verb and point counts before mutating the recording.
+Decoding checks the range and exact region sizes before reserving
+storage. A malformed slice drops that draw and leaves other slices usable.
+
 [NucleusTime](../../foundation/Sources/NucleusTime/Nanoseconds.swift)
 converts elapsed durations and finite second readings into bounded
 nanoseconds. It has no clock source or epoch. [UIClock](../../core/swift/Sources/NucleusUI/UIClock.swift)

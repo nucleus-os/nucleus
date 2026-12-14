@@ -6,6 +6,8 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif canImport(WASILibc)
+import WASILibc
 #endif
 
 /// The meaning of a color's components: the primaries and white point they

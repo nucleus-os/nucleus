@@ -117,8 +117,10 @@ private enum PaintFixtureResources {
         color: Color = Color(r: 1, g: 1, b: 1, a: 1),
         transform: PaintTransform? = nil
     ) -> PaintCommand {
-        let slice = PaintPayload.append(
-            to: &payload, verbs: verbs, points: points, scalars: scalars, colors: colors)
+        guard
+            let slice = PaintPayload.append(
+                to: &payload, verbs: verbs, points: points, scalars: scalars, colors: colors)
+        else { preconditionFailure("Invalid paint fixture") }
         return PaintCommand(
             kind: .path, shading: shading,
             x: 0, y: 0, w: 0, h: 0,
@@ -398,11 +400,12 @@ private enum PaintFixtureResources {
 
     // MARK: - Clip and state
 
-    @Test func clipPathConstrainsLaterCommands() {
+    @Test func clipPathConstrainsLaterCommands() throws {
         var payload: [UInt8] = []
         let (clipVerbs, clipPoints) = rectPath(0, 0, 20, 40)
-        let clipSlice = PaintPayload.append(
-            to: &payload, verbs: clipVerbs, points: clipPoints)
+        let clipSlice = try #require(
+            PaintPayload.append(
+                to: &payload, verbs: clipVerbs, points: clipPoints))
         let clip = PaintCommand(
             kind: .clipPath, x: 0, y: 0, w: 0, h: 0,
             payloadOffset: clipSlice.offset, payloadLength: clipSlice.length,
@@ -418,11 +421,12 @@ private enum PaintFixtureResources {
         #expect(pixel(pixels, 30, 20, width: 40).0 == 0, "outside the clip does not")
     }
 
-    @Test func aTransformedClipPersistsForLaterCommands() {
+    @Test func aTransformedClipPersistsForLaterCommands() throws {
         var payload: [UInt8] = []
         let (clipVerbs, clipPoints) = rectPath(0, 0, 10, 40)
-        let clipSlice = PaintPayload.append(
-            to: &payload, verbs: clipVerbs, points: clipPoints)
+        let clipSlice = try #require(
+            PaintPayload.append(
+                to: &payload, verbs: clipVerbs, points: clipPoints))
         let clip = PaintCommand(
             kind: .clipPath, x: 0, y: 0, w: 0, h: 0,
             payloadOffset: clipSlice.offset, payloadLength: clipSlice.length,
@@ -439,9 +443,10 @@ private enum PaintFixtureResources {
         #expect(pixel(pixels, 25, 20, width: 40).0 == 0)
     }
 
-    @Test func anEmptyPathProducesAnEmptyClip() {
+    @Test func anEmptyPathProducesAnEmptyClip() throws {
         var payload: [UInt8] = []
-        let clipSlice = PaintPayload.append(to: &payload)
+        let clipSlice = try #require(
+            PaintPayload.append(to: &payload))
         let clip = PaintCommand(
             kind: .clipPath, x: 0, y: 0, w: 0, h: 0,
             payloadOffset: clipSlice.offset, payloadLength: clipSlice.length,
@@ -458,13 +463,14 @@ private enum PaintFixtureResources {
 
     /// `save`/`restore` scope a clip. Without the restore the second fill would
     /// still be clipped — which is what an unbalanced stack looks like.
-    @Test func restoreUndoesAClip() {
+    @Test func restoreUndoesAClip() throws {
         var payload: [UInt8] = []
         let save = PaintCommand(kind: .save, x: 0, y: 0, w: 0, h: 0)
 
         let (clipVerbs, clipPoints) = rectPath(0, 0, 20, 40)
-        let clipSlice = PaintPayload.append(
-            to: &payload, verbs: clipVerbs, points: clipPoints)
+        let clipSlice = try #require(
+            PaintPayload.append(
+                to: &payload, verbs: clipVerbs, points: clipPoints))
         let clip = PaintCommand(
             kind: .clipPath, x: 0, y: 0, w: 0, h: 0,
             payloadOffset: clipSlice.offset, payloadLength: clipSlice.length,
@@ -506,8 +512,9 @@ private enum PaintFixtureResources {
 
     @Test func aCommandWhoseVerbsOverConsumePointsIsDropped() {
         var payload: [UInt8] = []
-        // Two verbs need four floats; supply two.
-        let command = pathCommand(verbs: [.move, .line], points: [0, 0], into: &payload)
+        let command = pathCommand(verbs: [.move, .close], points: [0, 0], into: &payload)
+        // Corrupt the second verb so it consumes two more floats than supplied.
+        payload[PaintPayload.headerByteCount + 1] = PaintPathVerb.line.rawValue
 
         let pixels = render(width: 20, height: 20, commands: [command], payload: payload)
         #expect(!pixels.isEmpty)
@@ -539,9 +546,11 @@ private enum PaintFixtureResources {
         cap: PaintStrokeCap = .butt,
         join: PaintStrokeJoin = .miter
     ) -> PaintCommand {
-        let slice = PaintPayload.append(
-            to: &payload, verbs: [.move, .line], points: [10, 20, 30, 20],
-            scalars: [], colors: [])
+        guard
+            let slice = PaintPayload.append(
+                to: &payload, verbs: [.move, .line], points: [10, 20, 30, 20],
+                scalars: [], colors: [])
+        else { preconditionFailure("Invalid paint fixture") }
         return PaintCommand(
             kind: .path, x: 0, y: 0, w: 0, h: 0,
             strokeWidth: 8, color: Color(r: 1, g: 1, b: 1, a: 1),
@@ -583,9 +592,11 @@ private enum PaintFixtureResources {
     @Test func joinsDifferAtACorner() {
         func corner(_ join: PaintStrokeJoin) -> [UInt8] {
             var payload: [UInt8] = []
-            let slice = PaintPayload.append(
-                to: &payload, verbs: [.move, .line, .line],
-                points: [10, 30, 20, 10, 30, 30], scalars: [], colors: [])
+            guard
+                let slice = PaintPayload.append(
+                    to: &payload, verbs: [.move, .line, .line],
+                    points: [10, 30, 20, 10, 30, 30], scalars: [], colors: [])
+            else { preconditionFailure("Invalid paint fixture") }
             let command = PaintCommand(
                 kind: .path, x: 0, y: 0, w: 0, h: 0,
                 strokeWidth: 8, color: Color(r: 1, g: 1, b: 1, a: 1),

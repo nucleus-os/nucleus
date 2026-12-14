@@ -7,7 +7,7 @@ fork of the compiler, SwiftPM, or SwiftBuild.
   archive `collider setup --install` installs in the account cache, swift.org's Android
   and Wasm Swift SDKs, and the Android NDK major the Linux role links against. macOS
   uses the selected Xcode's toolchain of the same release.
-- `collider build wasm.input wasm.geometry wasm.time` verifies the Wasm SDK archive and extracts it
+- `collider build wasm.input wasm.geometry wasm.time wasm.paint` verifies the Wasm SDK archive and extracts it
   into the task directory. The standalone [execution check](../docs/platforms/web/web-platform-qualification.md#swift-and-collider)
   uses the Swift release's WasmKit. Neither requires a global SDK installation.
 - `pkgconfig/` holds the pkg-config files for the first-party native

@@ -7,10 +7,17 @@ separately. A dependency path alone cannot establish runtime behavior.
 
 ## Wasm portability
 
-The [input, geometry and time comparisons](../platforms/web/web-platform-qualification.md#swift-and-collider)
+The [input, geometry, time and paint comparisons](../platforms/web/web-platform-qualification.md#swift-and-collider)
 passed on Linux and standalone wasm32. Keep them as controls for changes
 to host adapters. Add each independent Foundation owner to the comparison
 as its platform dependencies move out.
+
+The [paint comparison](../platforms/web/web-platform-qualification.md#paint-payload-comparison)
+checks target index width and command length independently. Compile the
+[Foundation client](../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)
+with the failable size and append operations. Exercise malformed slices
+by corrupting a valid recording after encoding. Verify rejection in
+both the codec and rasterizer, including a valid sibling command.
 
 The [portable client](../../integration-tests/public-source-contracts/Sources/PortableAuthoringClient/PortableAuthoringClient.swift)
 exposes Point, Size, Rect and Transform in one public signature. The UI

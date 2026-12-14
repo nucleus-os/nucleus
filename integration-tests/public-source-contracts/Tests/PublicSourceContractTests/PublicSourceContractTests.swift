@@ -12,6 +12,7 @@ func foundationFacadeConstructsCanonicalValues() {
     let (frame, transform) = portableGeometry(origin: rect.origin, size: rect.size, angle: 0)
     #expect(frame == rect)
     #expect(transform == .identity)
+    #expect(makePointPayload()?.count == 28)
 }
 
 @Test

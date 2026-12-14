@@ -264,10 +264,12 @@ public final class GraphicsContext {
         guard applyCurrentTransform(to: &command),
             let points = narrow(path.points)
         else { return }
-        let slice = PaintPayload.append(
-            to: &storedRecording.payload,
-            verbs: path.verbs,
-            points: points)
+        guard
+            let slice = PaintPayload.append(
+                to: &storedRecording.payload,
+                verbs: path.verbs,
+                points: points)
+        else { return }
         command.payloadOffset = slice.offset
         command.payloadLength = slice.length
         append(command)
@@ -470,12 +472,14 @@ public final class GraphicsContext {
         }
 
         guard let points = narrow(path.points) else { return false }
-        let slice = PaintPayload.append(
-            to: &storedRecording.payload,
-            verbs: path.verbs,
-            points: points,
-            scalars: scalars,
-            colors: colors)
+        guard
+            let slice = PaintPayload.append(
+                to: &storedRecording.payload,
+                verbs: path.verbs,
+                points: points,
+                scalars: scalars,
+                colors: colors)
+        else { return false }
         command.payloadOffset = slice.offset
         command.payloadLength = slice.length
         return true

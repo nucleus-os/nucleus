@@ -38,21 +38,49 @@ func readPins(root string) (pins, error) {
 	return p, nil
 }
 
-// Command builds a single dependency-free Swift module and its consumer.
-// Only first-party fixtures share a package with their module.
-func Command(id, framework, path, source, packageName string) task.Task {
-	name := "wasm." + id
+// Library compiles a Swift module once for all standalone consumers.
+func Library(module, path, packageName string, imports []string) task.Task {
+	return build("wasm.module."+module, module, path, packageName, imports)
+}
+
+// Command links a standalone client with its complete static import closure.
+func Command(id, source, packageName string, imports []string) task.Task {
+	return build("wasm."+id, "", source, packageName, imports)
+}
+
+func build(name, module, path, packageName string, imports []string) task.Task {
+	outputs := []string{"module", "object"}
+	reads := []string{"module"}
+	if module == "" {
+		outputs = []string{"wasm"}
+		reads = append(reads, "object")
+	}
+	var needs []string
+	for _, dep := range imports {
+		needs = append(needs, "wasm.module."+dep)
+	}
 	return task.Task{
 		Name: name, Role: role.Linux, Group: "tests", Target: Target, Configuration: "release",
-		Tools: []string{"swift"}, Outputs: []string{"wasm"},
+		Tools: []string{"swift"}, Needs: needs, Outputs: outputs,
 		Recipe: identity.Module + "/internal/wasm",
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			p, err := readPins(env.Workspace)
 			if err != nil {
 				return identity.Inputs{}, err
 			}
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{path, source})
-			return identity.Inputs{Sources: sources, Arguments: []string{Target, framework, packageName, p.Snapshot, p.WasmSDK.SHA256}}, err
+			consumed := map[string]string{}
+			for _, dep := range needs {
+				for _, slot := range reads {
+					digest, err := env.Digest(dep, slot)
+					if err != nil {
+						return identity.Inputs{}, err
+					}
+					consumed[dep+":"+slot] = digest
+				}
+			}
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{path})
+			args := append([]string{Target, module, packageName, p.Snapshot, p.WasmSDK.SHA256}, imports...)
+			return identity.Inputs{Sources: sources, Arguments: args, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			p, err := readPins(env.Workspace)
@@ -60,10 +88,6 @@ func Command(id, framework, path, source, packageName string) task.Task {
 				return nil, err
 			}
 			chain, err := role.FindLinuxToolchain(ctx)
-			if err != nil {
-				return nil, err
-			}
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{path})
 			if err != nil {
 				return nil, err
 			}
@@ -90,24 +114,50 @@ func Command(id, framework, path, source, packageName string) task.Task {
 				return process.Command{Path: filepath.Join(chain.Bin, "swiftc"), Args: append(flags, args...),
 					Dir: env.Workspace, Env: []string{"PATH=" + chain.Bin + ":/usr/bin:/bin", "HOME=" + dir}, Isolated: true}
 			}
-			object := filepath.Join(dir, framework+".o")
-			module := []string{"-parse-as-library", "-module-name", framework, "-whole-module-optimization",
-				"-emit-module", "-emit-module-path", filepath.Join(dir, framework+".swiftmodule"), "-emit-object", "-o", object}
-			for _, s := range sources {
-				if strings.HasSuffix(s.Path, ".swift") {
-					module = append(module, s.Path)
+			var objects []string
+			for i, dep := range needs {
+				for _, slot := range reads {
+					file, err := env.Fetch(ctx, dep, slot)
+					if err != nil {
+						return nil, err
+					}
+					dest := filepath.Join(dir, imports[i]+".swiftmodule")
+					if slot == "object" {
+						dest = filepath.Join(dir, imports[i]+".o")
+						objects = append(objects, dest)
+					}
+					if err := os.Symlink(file, dest); err != nil {
+						return nil, err
+					}
 				}
 			}
-			binary := filepath.Join(dir, id+".wasm")
-			err = env.Execute(ctx, []task.Action{
-				{Name: name + ".sdk", Class: task.Acquire, Command: process.Command{
-					Path: "/usr/bin/tar", Args: []string{"-xzf", archive.Path}, Dir: dir, Isolated: true}},
-				{Name: name + ".module", Class: task.Compile, After: []string{name + ".sdk"}, Command: swift(module...)},
-				{Name: name + ".link", Class: task.Link, After: []string{name + ".module"},
-					Command: swift("-I", dir, source, object, "-o", binary,
-						"-Xlinker", "--gc-sections", "-Xclang-linker", "-resource-dir="+filepath.Join(root, "swift.xctoolchain/usr/lib/clang"))},
-			})
-			return map[string]string{"wasm": binary}, err
+			execute := func(class string, args []string) error {
+				return env.Execute(ctx, []task.Action{
+					{Name: name + ".sdk", Class: task.Acquire, Command: process.Command{
+						Path: "/usr/bin/tar", Args: []string{"-xzf", archive.Path}, Dir: dir, Isolated: true}},
+					{Name: name + "." + class, Class: class, After: []string{name + ".sdk"}, Command: swift(args...)},
+				})
+			}
+			if module == "" {
+				binary := filepath.Join(dir, strings.TrimPrefix(name, "wasm.")+".wasm")
+				args := []string{"-I", dir, path, "-o", binary, "-Xlinker", "--gc-sections",
+					"-Xclang-linker", "-resource-dir=" + filepath.Join(root, "swift.xctoolchain/usr/lib/clang")}
+				return map[string]string{"wasm": binary}, execute(task.Link, append(args, objects...))
+			}
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{path})
+			if err != nil {
+				return nil, err
+			}
+			object := filepath.Join(dir, module+".o")
+			binary := filepath.Join(dir, module+".swiftmodule")
+			args := []string{"-I", dir, "-parse-as-library", "-module-name", module, "-whole-module-optimization",
+				"-emit-module", "-emit-module-path", binary, "-emit-object", "-o", object}
+			for _, s := range sources {
+				if strings.HasSuffix(s.Path, ".swift") {
+					args = append(args, s.Path)
+				}
+			}
+			return map[string]string{"module": binary, "object": object}, execute(task.Compile, args)
 		},
 	}
 }

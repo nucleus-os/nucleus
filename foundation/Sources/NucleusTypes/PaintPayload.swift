@@ -80,15 +80,29 @@ public struct PaintPayloadHeader: Swift.Equatable, Swift.Sendable {
 public enum PaintPayload {
     public static let headerByteCount = 16
 
-    static func alignUp4(_ n: Swift.Int) -> Swift.Int { (n + 3) & ~3 }
+    private static func paddedVerbs(_ count: UInt32) -> UInt64 {
+        (UInt64(count) + 3) & ~3
+    }
 
-    /// Byte length of a slice with these region sizes.
-    public static func byteCount(for header: PaintPayloadHeader) -> Swift.Int {
-        headerByteCount
-            + alignUp4(Swift.Int(header.verbCount))
-            + Swift.Int(header.pointCount) * 4
-            + Swift.Int(header.scalarCount) * 4
-            + Swift.Int(header.colorCount) * 16
+    /// Byte length including padding, or nil if the command's UInt32 length
+    /// or this target's array indices cannot represent it.
+    public static func byteCount(for header: PaintPayloadHeader) -> Int? {
+        // Four UInt32 counts at strides of at most 16 fit in UInt64 even
+        // with the header and padding. Narrow only the complete length.
+        let bytes =
+            UInt64(headerByteCount) + paddedVerbs(header.verbCount)
+            + UInt64(header.pointCount) * 4
+            + UInt64(header.scalarCount) * 4
+            + UInt64(header.colorCount) * 16
+        guard bytes <= UInt32.max else { return nil }
+        return Int(exactly: bytes)
+    }
+
+    static func range(offset: UInt32, length: UInt32, count: Int) -> Range<Int>? {
+        guard let start = Int(exactly: offset), let size = Int(exactly: length),
+            start <= count, size <= count - start
+        else { return nil }
+        return start..<(start + size)
     }
 
     // MARK: - Encoding
@@ -96,21 +110,32 @@ public enum PaintPayload {
     /// Append one command's variable-length data to `blob` and return the slice
     /// to record on the command. Appending is the only mutation, so offsets of
     /// already-written commands never move — which is what makes the command
-    /// array's `==` a sound re-registration gate.
-    @discardableResult
+    /// array's `==` a sound re-registration gate. Returns nil without changing
+    /// the blob if the slice cannot be represented or the path is inconsistent.
     public static func append(
         to blob: inout [Swift.UInt8],
         verbs: [PaintPathVerb] = [],
         points: [Swift.Float] = [],
         scalars: [Swift.Float] = [],
         colors: [Color] = []
-    ) -> (offset: Swift.UInt32, length: Swift.UInt32) {
+    ) -> (offset: UInt32, length: UInt32)? {
         let start = blob.count
+        guard let offset = UInt32(exactly: start),
+            let verbCount = UInt32(exactly: verbs.count),
+            let pointCount = UInt32(exactly: points.count),
+            let scalarCount = UInt32(exactly: scalars.count),
+            let colorCount = UInt32(exactly: colors.count)
+        else { return nil }
         let header = PaintPayloadHeader(
-            verbCount: Swift.UInt32(verbs.count),
-            pointCount: Swift.UInt32(points.count),
-            scalarCount: Swift.UInt32(scalars.count),
-            colorCount: Swift.UInt32(colors.count))
+            verbCount: verbCount, pointCount: pointCount,
+            scalarCount: scalarCount, colorCount: colorCount)
+        guard let length = byteCount(for: header), length <= Int.max - start else { return nil }
+        var remaining = points.count
+        for verb in verbs {
+            guard verb.floatCount <= remaining else { return nil }
+            remaining -= verb.floatCount
+        }
+        guard remaining == 0 else { return nil }
 
         appendUInt32(&blob, header.verbCount)
         appendUInt32(&blob, header.pointCount)
@@ -128,7 +153,7 @@ public enum PaintPayload {
             appendFloat(&blob, color.b)
             appendFloat(&blob, color.a)
         }
-        return (Swift.UInt32(start), Swift.UInt32(blob.count - start))
+        return (offset, UInt32(length))
     }
 
     static func appendUInt32(_ blob: inout [Swift.UInt8], _ value: Swift.UInt32) {
@@ -165,32 +190,39 @@ public enum PaintPayload {
     /// Decode the slice `offset ..< offset + length` of `blob`.
     ///
     /// Returns nil when the slice is out of bounds, when the declared regions do
-    /// not add up to the declared length, or when a verb is unknown or consumes
-    /// more points than were supplied. A malformed payload is a producer bug, and
+    /// not add up to the declared length, or when the verbs are unknown or fail
+    /// to consume exactly the supplied points. A malformed payload is a producer bug, and
     /// failing here surfaces it as a missing draw rather than as arbitrary
     /// geometry built from misread bytes.
     public static func decode(
         _ blob: [Swift.UInt8], offset: Swift.UInt32, length: Swift.UInt32
     ) -> Regions? {
-        let start = Swift.Int(offset)
-        let end = start + Swift.Int(length)
-        guard length >= headerByteCount, start >= 0, end <= blob.count else { return nil }
+        guard let slice = range(offset: offset, length: length, count: blob.count),
+            slice.count >= headerByteCount
+        else { return nil }
+        let start = slice.lowerBound
 
         let header = PaintPayloadHeader(
             verbCount: readUInt32(blob, start),
             pointCount: readUInt32(blob, start + 4),
             scalarCount: readUInt32(blob, start + 8),
             colorCount: readUInt32(blob, start + 12))
-        guard byteCount(for: header) == Swift.Int(length) else { return nil }
+        guard byteCount(for: header) == slice.count else { return nil }
 
+        // The checked total bounds each count, stride and cursor below.
         var cursor = start + headerByteCount
+        var remaining = Int(header.pointCount)
         var verbs: [PaintPathVerb] = []
         verbs.reserveCapacity(Swift.Int(header.verbCount))
         for i in 0..<Swift.Int(header.verbCount) {
-            guard let verb = PaintPathVerb(rawValue: blob[cursor + i]) else { return nil }
+            guard let verb = PaintPathVerb(rawValue: blob[cursor + i]),
+                verb.floatCount <= remaining
+            else { return nil }
+            remaining -= verb.floatCount
             verbs.append(verb)
         }
-        cursor += alignUp4(Swift.Int(header.verbCount))
+        guard remaining == 0 else { return nil }
+        cursor += Int(paddedVerbs(header.verbCount))
 
         var points: [Swift.Float] = []
         points.reserveCapacity(Swift.Int(header.pointCount))
@@ -198,10 +230,6 @@ public enum PaintPayload {
             points.append(readFloat(blob, cursor + i * 4))
         }
         cursor += Swift.Int(header.pointCount) * 4
-
-        // The verbs must exactly consume the point region. A mismatch means the
-        // producer and this format disagree.
-        guard verbs.reduce(0, { $0 + $1.floatCount }) == points.count else { return nil }
 
         var scalars: [Swift.Float] = []
         scalars.reserveCapacity(Swift.Int(header.scalarCount))

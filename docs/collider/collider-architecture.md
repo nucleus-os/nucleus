@@ -63,20 +63,25 @@ installed package; a newer one is the host's own.
 ### Standalone Wasm
 
 The Linux role owns the [standalone commands](../../collider/internal/wasm/command.go)
-`wasm.input`, `wasm.geometry` and `wasm.time`. Each compiles one
-dependency-free Swift module from its declared source directory and
-statically links its own consumer for `wasm32-unknown-wasip1`. Input and
-geometry use external clients. The time fixture shares the `Nucleus`
-package identity with its internal library on both targets. Package
-identity enters both task keys. Only the cross-builds
-read the Wasm SDK pin. The Swift release supplies
+`wasm.input`, `wasm.geometry`, `wasm.time` and `wasm.paint`. The catalog
+follows unconditional Swift imports in dependency order. A
+`wasm.module.<name>` task compiles each framework once and supplies
+separate module and object outputs. Compilation reads dependency modules.
+The command reads the modules and objects of its full closure and
+statically links the consumer for `wasm32-unknown-wasip1`. A consumer
+change leaves all framework compiles reusable.
+
+Input, geometry and paint use external clients. The time fixture shares
+the `Nucleus` package identity with its internal library on both targets.
+Package identity enters the keys. Only the cross-builds read the Wasm
+SDK pin. The Swift release supplies
 the compiler, linker and WasmKit. Acquisition verifies the archive before
 isolated extraction, compilation and linking.
 
 The separate [execution check](../../collider/internal/wasm/check/check.go)
-consumes the Wasm bytes, Linux module and library, and consumer source.
+consumes the Wasm bytes, Linux modules and libraries, and consumer source.
 It checks host requirements before running WasmKit and compares output
-with the native consumer. Each pair belongs to the Linux tests job.
+with the native consumer. All standalone tasks belong to the Linux tests job.
 Changing the runner policy leaves the cross-build reusable. See the
 [qualification record](../platforms/web/web-platform-qualification.md#swift-and-collider).
 

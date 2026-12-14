@@ -128,8 +128,10 @@ import VulkanC
 
             // A path command's geometry rides the payload blob.
             var linePayload: [UInt8] = []
-            PaintPayload.append(
-                to: &linePayload, verbs: [.move, .line], points: [0, 17, 24, 17])
+            let lineSlice = try requireValue(
+                PaintPayload.append(
+                    to: &linePayload, verbs: [.move, .line], points: [0, 17, 24, 17]),
+                "line payload encoding failed")
 
             let paintCommands = [
                 PaintCommand(
@@ -140,7 +142,7 @@ import VulkanC
                 PaintCommand(
                     kind: .path, x: 0, y: 17, w: 24, h: 0, strokeWidth: 2,
                     color: Color(r: 0, g: 0, b: 1, a: 1),
-                    payloadOffset: 0, payloadLength: UInt32(linePayload.count), stroke: true),
+                    payloadOffset: lineSlice.offset, payloadLength: lineSlice.length, stroke: true),
                 PaintCommand(kind: .image, x: 2, y: 2, w: 8, h: 8, imageHandle: 77),
                 PaintCommand(
                     kind: .textLayout, x: 1, y: 1, w: 20, h: 10,

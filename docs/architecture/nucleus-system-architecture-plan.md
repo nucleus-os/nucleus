@@ -5,10 +5,10 @@ The [Foundation consumer baseline](system-architecture-qualification.md#dependen
 and [ownership inventory](#foundation-ownership) are complete.
 [Physical key isolation](system-architecture-qualification.md#physical-key-isolation)
 passed on Linux and macOS.
-NucleusInput, NucleusGeometry and the package-only NucleusTime passed
+Input, geometry, time arithmetic and paint payloads passed
 [standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
-Next, check byte counts and ranges on 32-bit targets, starting with
-[paint payloads](../../foundation/Sources/NucleusTypes/PaintPayload.swift).
+Next, separate portable diagnostics from descriptor writes and define
+ownership during sink replacement and cancellation.
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 

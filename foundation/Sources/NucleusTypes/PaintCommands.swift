@@ -277,12 +277,9 @@ public struct PaintCommand: Swift.Equatable, Swift.Sendable {
             && !flags.isSuperset(of: [.joinRound, .joinBevel])
     }
 
+    /// Whether the payload slice fits in a blob of `count` bytes on this target.
     public func hasValidPayloadRange(count: Swift.Int) -> Swift.Bool {
-        guard let offset = Swift.Int(exactly: payloadOffset),
-            let length = Swift.Int(exactly: payloadLength)
-        else { return false }
-        let end = offset.addingReportingOverflow(length)
-        return !end.overflow && offset <= count && end.partialValue <= count
+        PaintPayload.range(offset: payloadOffset, length: payloadLength, count: count) != nil
     }
 }
 

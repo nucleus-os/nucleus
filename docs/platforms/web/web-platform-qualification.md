@@ -3,7 +3,7 @@
 Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
 observations separate from acceptance. The standalone NucleusInput,
-NucleusGeometry and NucleusTime comparisons passed. Browser frames and native WebGPU
+NucleusGeometry, NucleusTime and NucleusTypes paint comparisons passed. Browser frames and native WebGPU
 remain unqualified.
 
 ## Swift and Collider
@@ -86,6 +86,23 @@ had the same import, export, feature and memory record as geometry. It
 does not request a host clock. The input and geometry binaries retained
 their recorded digests.
 
+### Paint payload comparison
+
+Run `collider test wasm-paint.linux-x86_64`. The [paint consumer](../../../integration-tests/wasm-paint/main.swift)
+(Git blob `7d63d6e26ed5b33f51e9d6465e16aabd02e37105`) imports NucleusTypes
+with its real NucleusGeometry and NucleusInput dependencies. WASILibc
+supplies the power function used by color conversion. Linux and WasmKit
+decoded an extended-range color, path and scalar at a nonzero offset.
+They rejected truncated ranges, impossible counts, unknown verbs and
+paths consuming too many or too few points. A failed append left the
+existing bytes intact.
+
+Use synthetic headers to check sizes without allocating large buffers.
+Both accepted 2,147,483,644 bytes. Only Linux accepted 2,147,483,648
+and 4,294,967,292. Both rejected a length of 4,294,967,296. The
+7,434,675-byte command (SHA-256 `bc72d3f11703629ab4e0d9d6b934395205263c6a3b90a7f823b58ac6e522d5b9`)
+started at 21 pages with the same imports, exports and features as input.
+
 ### Foundation witnesses
 
 | Witness | Required trial |
@@ -99,6 +116,11 @@ their recorded digests.
 | [Application launch](../../../core/swift/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |
 
 ## Build and reuse
+
+With separate Wasm module and object products, two local stores agreed
+on keys and output digests for all twenty tasks in the four comparisons.
+The warm repeat reused all twenty. Change the paint client alone to
+exercise linking and execution while preserving the framework products.
 
 After [hosted execution](https://github.com/nucleus-os/nucleus/actions/runs/49218347941)
 at `f009eb3e`, `collider build wasm.input wasm.geometry wasm.time --reproduce`

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -21,17 +22,27 @@ import (
 
 // Comparison runs a single consumer against a native framework and in WasmKit.
 type Comparison struct {
-	Name, Framework, Source        string
-	Binary, Module, Library        string
+	Name, Binary, Source           string
+	Native                         []Product
 	Target, Configuration, Package string
 }
 
+// Product supplies the native module and library for one framework.
+type Product struct {
+	Name, Module, Library string
+}
+
 func (c Comparison) Task() task.Task {
-	name, binary, module, library := c.Name, c.Binary, c.Module, c.Library
-	slots := map[string]string{binary: "wasm", module: "module", library: "tree"}
+	name, binary := c.Name, c.Binary
+	slots := map[string]string{binary: "wasm"}
+	needs := []string{binary}
+	for _, p := range c.Native {
+		slots[p.Module], slots[p.Library] = "module", "tree"
+		needs = append(needs, p.Module, p.Library)
+	}
 	return task.Task{
 		Name: name, Role: role.Linux, Group: "tests", Target: c.Target, Configuration: c.Configuration,
-		Needs: []string{binary, module, library}, Tools: []string{"swift", "libc6-dev"},
+		Needs: needs, Tools: []string{"swift", "libc6-dev"},
 		Recipe: identity.Module + "/internal/wasm/check", Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			if len(env.Test.Filters)+len(env.Test.Skips) > 0 || env.Test.Repetitions > 1 || env.Test.Trace != "" {
@@ -46,7 +57,11 @@ func (c Comparison) Task() task.Task {
 				consumed[producer] = digest
 			}
 			sources, err := identity.GitSources(ctx, env.Workspace, []string{c.Source})
-			return identity.Inputs{Sources: sources, Arguments: []string{c.Target, c.Configuration, c.Framework, c.Package, "wasmkit"}, Consumed: consumed}, err
+			args := []string{c.Target, c.Configuration, c.Package, "wasmkit"}
+			for _, p := range c.Native {
+				args = append(args, p.Name)
+			}
+			return identity.Inputs{Sources: sources, Arguments: args, Consumed: consumed}, err
 		},
 		Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
 			chain, err := role.FindLinuxToolchain(ctx)
@@ -65,26 +80,31 @@ func (c Comparison) Task() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			path, err := env.Fetch(ctx, module, "module")
-			if err != nil {
-				return nil, err
+			var libs []string
+			args := []string{"-swift-version", "6", "-O"}
+			for _, p := range c.Native {
+				path, err := env.Fetch(ctx, p.Module, "module")
+				if err != nil {
+					return nil, err
+				}
+				modules := filepath.Join(dir, p.Name)
+				if err := archive.Extract(path, modules); err != nil {
+					return nil, err
+				}
+				tree, err := env.Tree(ctx, p.Library)
+				if err != nil {
+					return nil, err
+				}
+				lib := filepath.Join(tree, "lib")
+				libs = append(libs, lib)
+				args = append(args, "-I", modules, "-L", lib, "-l"+p.Name)
 			}
-			modules := filepath.Join(dir, "modules")
-			if err := archive.Extract(path, modules); err != nil {
-				return nil, err
-			}
-			tree, err := env.Tree(ctx, library)
-			if err != nil {
-				return nil, err
-			}
-			lib := filepath.Join(tree, "lib")
 			native := filepath.Join(dir, "native")
 			command := func(path string, args ...string) process.Command {
 				return process.Command{Path: path, Args: args, Dir: env.Workspace, Isolated: true,
-					Env: []string{"HOME=" + dir, "PATH=" + chain.Bin + ":/usr/bin:/bin", "LD_LIBRARY_PATH=" + lib}}
+					Env: []string{"HOME=" + dir, "PATH=" + chain.Bin + ":/usr/bin:/bin", "LD_LIBRARY_PATH=" + strings.Join(libs, ":")}}
 			}
-			compile := command(filepath.Join(chain.Bin, "swiftc"),
-				"-swift-version", "6", "-O", "-I", modules, "-L", lib, "-l"+c.Framework, c.Source, "-o", native)
+			compile := command(filepath.Join(chain.Bin, "swiftc"), append(args, c.Source, "-o", native)...)
 			if c.Package != "" {
 				compile.Args = append(compile.Args, "-package-name", c.Package)
 			}
@@ -98,7 +118,7 @@ func (c Comparison) Task() task.Task {
 				return nil, err
 			}
 			if reference.Len() == 0 || !bytes.Equal(reference.Bytes(), actual.Bytes()) {
-				return nil, fmt.Errorf("%s consumer mismatch: native %q, WasmKit %q", c.Framework, reference.String(), actual.String())
+				return nil, fmt.Errorf("%s consumer mismatch: native %q, WasmKit %q", name, reference.String(), actual.String())
 			}
 			record, err := json.MarshalIndent(struct {
 				Target, Runtime, Swift, Output string

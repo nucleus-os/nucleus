@@ -27,15 +27,16 @@ private typealias PaintColor = NucleusTypes.Color
 @Suite(.uiContext) struct PaintPayloadTests {
     @Test func regionsRoundTrip() throws {
         var blob: [UInt8] = []
-        let slice = PaintPayload.append(
-            to: &blob,
-            verbs: [.move, .line, .close],
-            points: [1, 2, 3, 4],
-            scalars: [0.25, 0.75],
-            colors: [
-                PaintColor(r: 1, g: 0, b: 0, a: 1),
-                PaintColor(r: 0, g: 0, b: 1, a: 0.5),
-            ])
+        let slice = try #require(
+            PaintPayload.append(
+                to: &blob,
+                verbs: [.move, .line, .close],
+                points: [1, 2, 3, 4],
+                scalars: [0.25, 0.75],
+                colors: [
+                    PaintColor(r: 1, g: 0, b: 0, a: 1),
+                    PaintColor(r: 0, g: 0, b: 1, a: 0.5),
+                ]))
 
         let regions = try #require(
             PaintPayload.decode(blob, offset: slice.offset, length: slice.length))
@@ -54,10 +55,10 @@ private typealias PaintColor = NucleusTypes.Color
     /// offset when more commands are appended. The publisher's `==` gate
     /// depends on this: shifting offsets would make identical drawings compare
     /// unequal and re-register every publish.
-    @Test func appendingDoesNotMoveEarlierSlices() {
+    @Test func appendingDoesNotMoveEarlierSlices() throws {
         var blob: [UInt8] = []
-        let first = PaintPayload.append(to: &blob, verbs: [.move], points: [1, 2])
-        let second = PaintPayload.append(to: &blob, verbs: [.move], points: [3, 4])
+        let first = try #require(PaintPayload.append(to: &blob, verbs: [.move], points: [1, 2]))
+        let second = try #require(PaintPayload.append(to: &blob, verbs: [.move], points: [3, 4]))
 
         #expect(first.offset == 0)
         #expect(second.offset == first.length)
@@ -68,7 +69,7 @@ private typealias PaintColor = NucleusTypes.Color
 
     @Test func anEmptySliceRoundTripsAsEmptyRegions() throws {
         var blob: [UInt8] = []
-        let slice = PaintPayload.append(to: &blob)
+        let slice = try #require(PaintPayload.append(to: &blob))
         let regions = try #require(
             PaintPayload.decode(blob, offset: slice.offset, length: slice.length))
         #expect(regions.verbs.isEmpty)
@@ -77,16 +78,28 @@ private typealias PaintColor = NucleusTypes.Color
 
     /// Verbs consume a fixed number of floats. A point array that does not
     /// match must be rejected rather than silently building a shorter path.
-    @Test func verbsThatOverConsumePointsAreRejected() {
+    @Test func verbsThatOverConsumePointsAreRejected() throws {
         var blob: [UInt8] = []
-        // Two verbs need four floats; supply two.
-        let slice = PaintPayload.append(to: &blob, verbs: [.move, .line], points: [1, 2])
+        let slice = try #require(
+            PaintPayload.append(to: &blob, verbs: [.move, .close], points: [1, 2]))
+        blob[PaintPayload.headerByteCount + 1] = PaintPathVerb.line.rawValue
         #expect(PaintPayload.decode(blob, offset: slice.offset, length: slice.length) == nil)
     }
 
-    @Test func aSliceRunningPastTheBlobIsRejected() {
+    @Test func failedAppendPreservesEarlierCommands() throws {
         var blob: [UInt8] = []
-        let slice = PaintPayload.append(to: &blob, verbs: [.move], points: [1, 2])
+        let previous = try #require(PaintPayload.append(to: &blob, scalars: [1]))
+        let before = blob
+        #expect(PaintPayload.append(to: &blob, verbs: [.line], points: [1]) == nil)
+        #expect(PaintPayload.append(to: &blob, verbs: [.close], points: [1]) == nil)
+        #expect(blob == before)
+        let next = try #require(PaintPayload.append(to: &blob))
+        #expect(next.offset == previous.length)
+    }
+
+    @Test func aSliceRunningPastTheBlobIsRejected() throws {
+        var blob: [UInt8] = []
+        let slice = try #require(PaintPayload.append(to: &blob, verbs: [.move], points: [1, 2]))
         #expect(PaintPayload.decode(blob, offset: slice.offset, length: slice.length + 4) == nil)
         #expect(PaintPayload.decode(blob, offset: 4, length: slice.length) == nil)
     }
@@ -97,9 +110,9 @@ private typealias PaintColor = NucleusTypes.Color
     }
 
     /// An unknown verb byte means the producer and this format disagree.
-    @Test func anUnknownVerbIsRejected() {
+    @Test func anUnknownVerbIsRejected() throws {
         var blob: [UInt8] = []
-        let slice = PaintPayload.append(to: &blob, verbs: [.move], points: [1, 2])
+        let slice = try #require(PaintPayload.append(to: &blob, verbs: [.move], points: [1, 2]))
         var corrupted = blob
         corrupted[PaintPayload.headerByteCount] = 99
         #expect(PaintPayload.decode(corrupted, offset: slice.offset, length: slice.length) == nil)
@@ -109,10 +122,11 @@ private typealias PaintColor = NucleusTypes.Color
     /// regions stay aligned. Exercise a verb count that is not a multiple of 4.
     @Test func verbPaddingKeepsFloatRegionsAligned() throws {
         var blob: [UInt8] = []
-        let slice = PaintPayload.append(
-            to: &blob,
-            verbs: [.move, .line, .line, .line, .close],  // 5 verbs → padded to 8
-            points: [1, 2, 3, 4, 5, 6, 7, 8])
+        let slice = try #require(
+            PaintPayload.append(
+                to: &blob,
+                verbs: [.move, .line, .line, .line, .close],  // 5 verbs → padded to 8
+                points: [1, 2, 3, 4, 5, 6, 7, 8]))
         let regions = try #require(
             PaintPayload.decode(blob, offset: slice.offset, length: slice.length))
         #expect(regions.points == [1, 2, 3, 4, 5, 6, 7, 8])
@@ -120,8 +134,9 @@ private typealias PaintColor = NucleusTypes.Color
 
     @Test func arcVerbsConsumeSixFloats() throws {
         var blob: [UInt8] = []
-        let slice = PaintPayload.append(
-            to: &blob, verbs: [.move, .arc], points: [0, 0, 10, 10, 20, 20, 0, 270])
+        let slice = try #require(
+            PaintPayload.append(
+                to: &blob, verbs: [.move, .arc], points: [0, 0, 10, 10, 20, 20, 0, 270]))
         let regions = try #require(
             PaintPayload.decode(blob, offset: slice.offset, length: slice.length))
         #expect(regions.verbs == [.move, .arc])

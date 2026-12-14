@@ -21,7 +21,7 @@ import Testing
 
     private let displayP3Red = Color(r: 1, g: 0, b: 0, a: 1, in: .displayP3)
 
-    @Test func paintContentRecordsAColorBeyondSRGB() {
+    @Test func paintContentRecordsAColorBeyondSRGB() throws {
         let srgb = PaintContentStore.Content(
             commands: [
                 PaintCommand(kind: .rect, w: 10, h: 10, color: Color(r: 1, g: 0, b: 0, a: 1))
@@ -35,9 +35,10 @@ import Testing
         #expect(wide.needsExtendedRange)
 
         var payload: [UInt8] = []
-        let stops = PaintPayload.append(
-            to: &payload, scalars: [0, 0, 10, 0],
-            colors: [Color(r: 0, g: 0, b: 1, a: 1), displayP3Red])
+        let stops = try #require(
+            PaintPayload.append(
+                to: &payload, scalars: [0, 0, 10, 0],
+                colors: [Color(r: 0, g: 0, b: 1, a: 1), displayP3Red]))
         let gradient = PaintContentStore.Content(
             commands: [
                 PaintCommand(

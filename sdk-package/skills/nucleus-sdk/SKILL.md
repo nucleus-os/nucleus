@@ -14,7 +14,10 @@ The `nucleus-sdk` package publishes three products:
   and `EngineProfile`.
 - `NucleusFoundation` provides shared low-level utilities. Both `import Nucleus`
   and `import NucleusFoundation` expose `Point`, `Size`, `Rect` and `Transform`
-  for use in public signatures.
+  for use in public signatures. For low-level paint encoding through
+  `NucleusFoundation`, unwrap `PaintPayload.byteCount(for:)` and
+  `PaintPayload.append`. A failed append leaves the blob unchanged.
+  Record the command only after receiving its offset and length.
 
 The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
 version. Complete apps are in <https://github.com/nucleus-os/samples>: `ui-basics` for NucleusUI

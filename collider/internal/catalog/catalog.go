@@ -111,24 +111,42 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	tasks = append(tasks, slices.DeleteFunc(laneTasks, func(t task.Task) bool { return !isLane(t) })...)
 	tasks = append(tasks, tracy.Task())
 	native := framework.Build{Configuration: test, Role: role.Linux}
-	for _, fixture := range []struct{ id, module, packageName string }{
-		{"input", "NucleusInput", ""},
-		{"geometry", "NucleusGeometry", ""},
-		{"time", "NucleusTime", "Nucleus"},
+	compiled := map[string]bool{}
+	for _, fixture := range []struct{ id, module string }{
+		{"input", "NucleusInput"},
+		{"geometry", "NucleusGeometry"},
+		{"time", "NucleusTime"},
+		{"paint", "NucleusTypes"},
 	} {
-		m := graph.Module(fixture.module)
-		// The standalone recipe compiles the entire Swift source directory.
-		// Reject a changed closure or build settings it cannot honor.
-		leaf := framework.Module{Name: fixture.module, Path: m.Path, Kind: framework.Library, Public: fixture.packageName == ""}
-		if !reflect.DeepEqual(m, leaf) {
-			panic("update the standalone Wasm build for the new " + fixture.module + " declaration")
+		// Standalone builds accept only unconditional Swift imports. Keep
+		// the builder's OS out of target selection.
+		closure := graph.Closure([]string{fixture.module}, "")
+		var products []check.Product
+		for _, name := range closure {
+			m := graph.Module(name)
+			products = append(products, check.Product{
+				Name: name, Module: native.CompileTask(name), Library: native.LinkTask(name),
+			})
+			if compiled[name] {
+				continue
+			}
+			plain := framework.Module{Name: name, Path: m.Path, Kind: framework.Library, Public: m.Public}
+			for _, dep := range m.Imports {
+				plain.Imports = append(plain.Imports, framework.Import{Name: dep.Name})
+			}
+			if !reflect.DeepEqual(m, plain) {
+				panic("update the standalone Wasm build for the new " + name + " declaration")
+			}
+			deps := graph.Closure([]string{name}, "")
+			tasks = append(tasks, wasm.Library(name, m.Path, wasmPackage(m), deps[:len(deps)-1]))
+			compiled[name] = true
 		}
 		source := "integration-tests/wasm-" + fixture.id + "/main.swift"
-		binary := wasm.Command(fixture.id, m.Name, m.Path, source, fixture.packageName)
+		packageName := wasmPackage(graph.Module(fixture.module))
+		binary := wasm.Command(fixture.id, source, packageName, closure)
 		comparison := check.Comparison{
-			Name: "test.wasm-" + fixture.id + "." + role.Linux, Framework: m.Name, Source: source,
-			Binary: binary.Name, Module: native.CompileTask(m.Name), Library: native.LinkTask(m.Name),
-			Target: binary.Target, Configuration: test.Name, Package: fixture.packageName,
+			Name: "test.wasm-" + fixture.id + "." + role.Linux, Source: source,
+			Binary: binary.Name, Native: products, Target: binary.Target, Configuration: test.Name, Package: packageName,
 		}
 		tasks = append(tasks, binary, comparison.Task())
 	}
@@ -138,6 +156,14 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		}
 	}
 	return tasks
+}
+
+// Only internal comparisons get first-party package access.
+func wasmPackage(m framework.Module) string {
+	if m.Public {
+		return ""
+	}
+	return "Nucleus"
 }
 
 // Group the standalone toolchains and the Wayland fixtures. Runtime
