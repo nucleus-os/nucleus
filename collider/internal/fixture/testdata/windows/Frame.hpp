@@ -44,6 +44,10 @@ template <class Overlay> struct Frame {
   ComPtr<ID3D12Fence> fence;
   UINT64 size = 0, lastSignal = 0;
   unsigned pitch = 0;
+  UINT64 retired = 0;
+  ComPtr<ID3D12QueryHeap> timestamps;
+  UINT64 frequency = 0;
+  D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
   Overlay overlay;
 
   ~Frame() {
@@ -52,9 +56,15 @@ template <class Overlay> struct Frame {
       fence->SetEventOnCompletion(lastSignal, nullptr);
   }
 
-  int submit(ID3D12Device *device, ID3D12CommandQueue *queue,
-             IDXGISwapChain3 *chain, unsigned width, unsigned height,
-             unsigned char red, unsigned char green, unsigned char blue) {
+  int prepare(ID3D12Device *device, unsigned width, unsigned height,
+              UINT64 clock) {
+    frequency = clock;
+    if (frequency) {
+      D3D12_QUERY_HEAP_DESC queries{};
+      queries.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+      queries.Count = 4;
+      CHECK(device->CreateQueryHeap(&queries, IID_PPV_ARGS(&timestamps)));
+    }
     D3D12_COMMAND_QUEUE_DESC q{};
 
     CHECK(device->CreateCommandAllocator(q.Type, IID_PPV_ARGS(&allocator)));
@@ -77,15 +87,16 @@ template <class Overlay> struct Frame {
     heap.CreationNodeMask = heap.VisibleNodeMask = 1;
 
     CHECK(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-                                          D3D12_RESOURCE_STATE_RENDER_TARGET,
-                                          nullptr, IID_PPV_ARGS(&target)));
-    D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
+                                          D3D12_RESOURCE_STATE_COMMON, nullptr,
+                                          IID_PPV_ARGS(&target)));
     dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
 
     device->GetCopyableFootprints(&desc, 0, 1, 0, &dst.PlacedFootprint, nullptr,
                                   nullptr, &size);
     desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-    desc.Width = size;
+    // Place timestamp results past the padded readback footprint.
+    size = (size + 7) & ~UINT64(7);
+    desc.Width = size + (frequency ? 4 * sizeof(UINT64) : 0);
     desc.Height = 1;
     desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     desc.Format = DXGI_FORMAT_UNKNOWN;
@@ -102,8 +113,6 @@ template <class Overlay> struct Frame {
     CHECK(device->CreateDescriptorHeap(&views, IID_PPV_ARGS(&rtv)));
     auto handle = rtv->GetCPUDescriptorHandleForHeapStart();
     device->CreateRenderTargetView(target.Get(), nullptr, handle);
-    const float color[] = {red / 255.f, green / 255.f, blue / 255.f, 1.f};
-    list->ClearRenderTargetView(handle, color, 0, nullptr);
     D3D12_ROOT_SIGNATURE_DESC rootDesc{};
 
     CHECK(D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1,
@@ -128,6 +137,33 @@ template <class Overlay> struct Frame {
     pipeline.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
 
     CHECK(device->CreateGraphicsPipelineState(&pipeline, IID_PPV_ARGS(&state)));
+    CHECK(device->CreateCommandAllocator(q.Type, IID_PPV_ARGS(&copyAllocator)));
+    CHECK(device->CreateCommandList(0, q.Type, copyAllocator.Get(), nullptr,
+                                    IID_PPV_ARGS(&copy)));
+
+    CHECK(
+        device->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&fence)));
+    return overlay.prepare(device, target.Get(), fence.Get(), handle);
+  }
+
+  int submit(ID3D12CommandQueue *queue, IDXGISwapChain3 *chain,
+             unsigned char red, unsigned char green, unsigned char blue) {
+    if (lastSignal || fence->GetCompletedValue() != retired)
+      return __LINE__;
+    if (retired) {
+      CHECK(allocator->Reset());
+      CHECK(list->Reset(allocator.Get(), nullptr));
+      CHECK(copyAllocator->Reset());
+      CHECK(copy->Reset(copyAllocator.Get(), nullptr));
+    }
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Transition.pResource = target.Get();
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    list->ResourceBarrier(1, &barrier);
+    auto handle = rtv->GetCPUDescriptorHandleForHeapStart();
+    const float color[] = {red / 255.f, green / 255.f, blue / 255.f, 1.f};
+    list->ClearRenderTargetView(handle, color, 0, nullptr);
     const D3D12_VIEWPORT viewport{0, 0, 73, 41, 0, 1};
     const D3D12_RECT scissor{0, 0, 73, 41};
     list->SetGraphicsRootSignature(root.Get());
@@ -137,16 +173,17 @@ template <class Overlay> struct Frame {
     list->RSSetScissorRects(1, &scissor);
     list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     list->DrawInstanced(3, 1, 0, 0);
-    D3D12_RESOURCE_BARRIER barrier{};
-    barrier.Transition.pResource = target.Get();
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
     list->ResourceBarrier(1, &barrier);
+    if (timestamps) {
+      // Both endpoints use the producer's clock. The gap includes host
+      // submission and queue scheduling as well as overlay work.
+      list->EndQuery(timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0);
+      copy->EndQuery(timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 1);
+    }
     CHECK(list->Close());
 
-    CHECK(device->CreateCommandAllocator(q.Type, IID_PPV_ARGS(&copyAllocator)));
-    CHECK(device->CreateCommandList(0, q.Type, copyAllocator.Get(), nullptr,
-                                    IID_PPV_ARGS(&copy)));
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COMMON;
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
     copy->ResourceBarrier(1, &barrier);
@@ -154,6 +191,8 @@ template <class Overlay> struct Frame {
     src.pResource = target.Get();
     src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     copy->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
+    if (timestamps)
+      copy->EndQuery(timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 2);
 
     pitch = dst.PlacedFootprint.Footprint.RowPitch;
     CHECK(chain->GetBuffer(chain->GetCurrentBackBufferIndex(),
@@ -166,23 +205,30 @@ template <class Overlay> struct Frame {
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
     copy->ResourceBarrier(1, &barrier);
+    barrier.Transition.pResource = target.Get();
+    barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
+    copy->ResourceBarrier(1, &barrier);
 
+    if (timestamps) {
+      copy->EndQuery(timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 3);
+      copy->ResolveQueryData(timestamps.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 4,
+                             readback.Get(), size);
+    }
     CHECK(copy->Close());
-    CHECK(
-        device->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&fence)));
+
     ID3D12CommandList *commands[] = {list.Get()};
     queue->ExecuteCommandLists(1, commands);
-    CHECK(queue->Signal(fence.Get(), 1));
-    lastSignal = 1;
-    if (int status =
-            overlay.submit(device, queue, target.Get(), fence.Get(), handle))
+    CHECK(queue->Signal(fence.Get(), retired + 1));
+    lastSignal = retired + 1;
+    if (int status = overlay.submit(queue, lastSignal))
       return status;
     ID3D12CommandList *copies[] = {copy.Get()};
     queue->ExecuteCommandLists(1, copies);
 
     HRESULT presented = chain->Present(1, 0);
-    CHECK(queue->Signal(fence.Get(), 3));
-    lastSignal = 3;
+    CHECK(queue->Signal(fence.Get(), retired + 3));
+    lastSignal = retired + 3;
     if (presented != S_OK) {
       std::fprintf(stderr, "Present status 0x%08lx\n",
                    (unsigned long)presented);
@@ -193,15 +239,32 @@ template <class Overlay> struct Frame {
 
   int retire(ID3D12Device *device, unsigned width, unsigned height,
              unsigned char red, unsigned char green, unsigned char blue) {
-    CHECK(fence->SetEventOnCompletion(3, nullptr));
+    CHECK(fence->SetEventOnCompletion(lastSignal, nullptr));
     CHECK(device->GetDeviceRemovedReason());
-    if (fence->GetCompletedValue() != 3)
+    if (lastSignal != retired + 3 || fence->GetCompletedValue() != lastSignal)
       return __LINE__;
+    retired = lastSignal;
     lastSignal = 0;
+    back.Reset();
     void *bytes = nullptr;
-    D3D12_RANGE range{0, size};
+    D3D12_RANGE range{0, readback->GetDesc().Width};
     CHECK(readback->Map(0, &range, &bytes));
     int status = 0;
+    if (timestamps) {
+      auto ticks = reinterpret_cast<const UINT64 *>(
+          static_cast<const unsigned char *>(bytes) + size);
+      for (int i = 1; i < 4; ++i)
+        if (ticks[i] < ticks[i - 1])
+          status = __LINE__;
+      if (!ticks[0] || ticks[3] == ticks[0])
+        status = __LINE__;
+      if (!status) {
+        const double us = 1000000.0 / frequency;
+        std::printf("Producer intervals us %u %.3f %.3f %.3f\n",
+                    unsigned(retired / 3), (ticks[1] - ticks[0]) * us,
+                    (ticks[2] - ticks[1]) * us, (ticks[3] - ticks[2]) * us);
+      }
+    }
 
     for (unsigned y = 0; y < height; ++y) {
       auto pixel = static_cast<const unsigned char *>(bytes) + y * pitch;
@@ -266,7 +329,13 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
   CHECK(chain.As(&current));
 
   unsigned serial = 0;
-  auto render = [&](unsigned w, unsigned h) {
+  UINT64 frequency = 0;
+  if (GetEnvironmentVariableW(L"NUCLEUS_WINDOWS_COPY_TIMING", nullptr, 0)) {
+    CHECK(queue->GetTimestampFrequency(&frequency));
+    if (!frequency)
+      return __LINE__;
+  }
+  auto render = [&](unsigned w, unsigned h, UINT64 clock = 0) {
     if (!w || !h)
       return 0;
     if (w != width || h != height) {
@@ -277,29 +346,45 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
     }
     using Slot = Frame<decltype(makeOverlay())>;
     Slot frames[] = {{.overlay = makeOverlay()}, {.overlay = makeOverlay()}};
-    for (unsigned i = 0; i < 2; ++i)
-      if (int status = frames[i].submit(device, queue.Get(), current.Get(), w,
-                                        h, red + serial + i, green, blue))
+    for (auto &slot : frames)
+      if (int status = slot.prepare(device, w, h, clock))
         return status;
-    for (unsigned i = 0; i < 2; ++i)
+    // Retire the oldest slot before recycling its allocator and access
+    // interval.
+    for (unsigned i = 0; i < 8; ++i) {
+      auto &slot = frames[i % 2];
+      if (i >= 2)
+        if (int status =
+                slot.retire(device, w, h, red + serial + i - 2, green, blue))
+          return status;
+      if (int status = slot.submit(queue.Get(), current.Get(), red + serial + i,
+                                   green, blue))
+        return status;
+    }
+    for (unsigned i = 6; i < 8; ++i)
       if (int status =
-              frames[i].retire(device, w, h, red + serial + i, green, blue))
+              frames[i % 2].retire(device, w, h, red + serial + i, green, blue))
         return status;
-    serial += 2;
+    for (auto &slot : frames)
+      if (slot.retired != 12)
+        return __LINE__;
+    serial += 8;
     return 0;
   };
   if (int status = render(73, 41))
     return status;
   if (int status = render(0, 0))
     return status;
-  if (serial != 2)
+  if (serial != 8)
     return __LINE__;
   if (int status = render(131, 53))
     return status;
   if (int status = render(73, 41))
     return status;
-  if (serial != 6)
+  if (serial != 24)
     return __LINE__;
-  std::puts("DXGI Present returned S_OK for six frames across two resizes");
+  std::puts("DXGI Present returned S_OK for 24 frames across two resizes");
+  if (frequency)
+    return render(1920, 1080, frequency);
   return 0;
 }

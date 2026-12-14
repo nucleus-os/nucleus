@@ -119,18 +119,32 @@ func TestWindowsNative(t *testing.T) {
 	}
 	swiftc := strings.TrimSpace(string(path))
 	toolchain := filepath.Dir(filepath.Dir(swiftc))
-	run := func(t *testing.T, args ...string) {
+	runSandbox := func(t *testing.T, dependencies bool, args ...string) {
 		if err := os.MkdirAll(build, 0700); err != nil {
 			t.Fatal(err)
 		}
+		mount, output, cwd := root, build, source
+		if dependencies {
+			// Dawn embeds paths to generated files. Give independent Ninja
+			// directories the same paths inside their private namespaces.
+			mount, output = dependencyRoot, dependencyOutput
+			cwd = mount + "/" + filepath.Base(source)
+		}
+		kit := mount + "/ms/Windows Kits/10"
 		sandbox := []string{"--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
 			"--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-			"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", root, root,
-			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/ucrt",
-			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", sdk + "/Lib/10.0.26100/ucrt",
-			"--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture), "--bind", build, build, "--chdir", source}
+			"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", root, mount,
+			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", kit + "/Include/10.0.26100/ucrt",
+			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", kit + "/Lib/10.0.26100/ucrt",
+			"--bind", build, output, "--chdir", cwd}
+		if !dependencies {
+			sandbox = append(sandbox, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture))
+		}
 		cmd := exec.CommandContext(t.Context(), "bwrap", append(sandbox, args...)...)
-		cmd.Env = []string{"PATH=" + tools + ":/usr/bin:/bin", "HOME=/tmp", "CMAKE_BUILD_PARALLEL_LEVEL=12", "PYTHONDONTWRITEBYTECODE=1"}
+		cmd.Env = []string{"PATH=" + mount + "/native-tools:/usr/bin:/bin", "HOME=/tmp", "CMAKE_BUILD_PARALLEL_LEVEL=12", "PYTHONDONTWRITEBYTECODE=1"}
+		if dependencies {
+			cmd.Env = append(cmd.Env, dependencyCompilerEnv)
+		}
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
@@ -147,11 +161,11 @@ func TestWindowsNative(t *testing.T) {
 				t.Fatalf("restage graphics dependencies with Acquire before building: %v\n%s", err, out)
 			}
 		}
-		run(t, tools+"/gn", "gen", build, "--fail-on-unused-args", "--args="+flags)
+		runSandbox(t, true, "gn", "gen", dependencyOutput, "--fail-on-unused-args", "--args="+flags)
 		// GN declares the combined library as the action output. Finish the
 		// generated header copies before Ninja checks Skia's include timestamps.
 		for _, target := range []string{"dawn_combined.lib", "skia"} {
-			run(t, tools+"/ninja", "-d", "explain", "-C", build, "-j12", target)
+			runSandbox(t, true, "ninja", "-d", "explain", "-C", dependencyOutput, "-j12", target)
 		}
 		version, err := os.ReadFile(build + "/gen/third_party/dawn/include/dawn/dawn_version.h")
 		if err != nil {
@@ -165,12 +179,15 @@ func TestWindowsNative(t *testing.T) {
 			t.Fatal("generated Dawn version does not match the pinned source")
 		}
 		for _, name := range []string{"skia.lib", "skcms.lib", "dawn_combined.lib"} {
-			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--coff-directives", build+"/"+name).Output()
+			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--file-headers", "--coff-directives", build+"/"+name).Output()
 			if err != nil {
 				t.Fatal(err)
 			}
 			directives := strings.ToLower(string(out))
 			count := strings.Count(directives, "file: ")
+			if strings.Count(directives, "timedatestamp: 1970-01-01 00:00:00 (0x0)") != count {
+				t.Fatalf("%s contains wall-clock COFF timestamps", name)
+			}
 			if count == 0 || strings.Count(directives, "format: coff-x86-64") != count ||
 				strings.Count(directives, "defaultlib:msvcrt.lib") != count ||
 				strings.Contains(directives, "libcmt") || strings.Contains(directives, "libcpmt") {
@@ -179,6 +196,7 @@ func TestWindowsNative(t *testing.T) {
 			t.Logf("%s: %d x64 /MD objects", name, count)
 		}
 	})
+	run := func(t *testing.T, args ...string) { runSandbox(t, false, args...) }
 	vc := root + "/ms/VC/Tools/MSVC/14.44.17.14"
 	dawn := source + "/third_party/externals/dawn"
 	if t.Failed() {

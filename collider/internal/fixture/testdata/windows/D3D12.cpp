@@ -4,16 +4,14 @@
 namespace {
 struct DirectOverlay {
   static constexpr bool blended = false;
-  ComPtr<ID3D12CommandQueue> overlayQueue;
+  ID3D12CommandQueue *overlayQueue;
   ComPtr<ID3D12CommandAllocator> overlayAllocator;
   ComPtr<ID3D12GraphicsCommandList> overlay;
   ComPtr<ID3D12Fence> imported;
 
-  int submit(ID3D12Device *device, ID3D12CommandQueue *queue,
-             ID3D12Resource *target, ID3D12Fence *fence,
-             D3D12_CPU_DESCRIPTOR_HANDLE handle) {
+  int prepare(ID3D12Device *device, ID3D12Resource *target, ID3D12Fence *fence,
+              D3D12_CPU_DESCRIPTOR_HANDLE handle) {
     D3D12_COMMAND_QUEUE_DESC q{};
-    CHECK(device->CreateCommandQueue(&q, IID_PPV_ARGS(&overlayQueue)));
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Transition.pResource = target;
     CHECK(device->CreateCommandAllocator(q.Type,
@@ -38,11 +36,15 @@ struct DirectOverlay {
         device->OpenSharedHandle(shared, IID_PPV_ARGS(&imported));
     CloseHandle(shared);
     CHECK(opened);
-    CHECK(overlayQueue->Wait(imported.Get(), 1));
+    return 0;
+  }
+
+  int submit(ID3D12CommandQueue *queue, UINT64 value) {
+    CHECK(overlayQueue->Wait(imported.Get(), value));
     ID3D12CommandList *overlayCommands[] = {overlay.Get()};
     overlayQueue->ExecuteCommandLists(1, overlayCommands);
-    CHECK(overlayQueue->Signal(imported.Get(), 2));
-    CHECK(queue->Wait(fence, 2));
+    CHECK(overlayQueue->Signal(imported.Get(), value + 1));
+    CHECK(queue->Wait(imported.Get(), value + 1));
     return 0;
   }
 };
@@ -53,6 +55,10 @@ int graphics::verifyTriangle(unsigned char red, unsigned char green,
   ComPtr<ID3D12Device> device;
   CHECK(D3D12CreateDevice(nullptr, D3D_FEATURE_LEVEL_12_0,
                           IID_PPV_ARGS(&device)));
+  D3D12_COMMAND_QUEUE_DESC q{};
+  ComPtr<ID3D12CommandQueue> overlayQueue;
+  CHECK(device->CreateCommandQueue(&q, IID_PPV_ARGS(&overlayQueue)));
   return verifyFrame(
-      device.Get(), [] { return DirectOverlay{}; }, red, green, blue);
+      device.Get(), [&] { return DirectOverlay{overlayQueue.Get()}; }, red,
+      green, blue);
 }

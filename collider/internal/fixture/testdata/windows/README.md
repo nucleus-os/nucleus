@@ -276,11 +276,21 @@ The producer signals a shared fence at 1. A second direct queue waits
 on the reopened handle, overlays an 8 by 8 rectangle and signals 2.
 The first queue waits on 2, copies to readback and the current
 flip-discard back buffer, restores the present state, presents and
-signals 3. Submit pairs before waiting on either frame. Retain both
-queues' resources until retirement. Vary the clear color per frame.
+signals 3. Cycle two slots four times at each size. Each reuse advances
+the three fence values by 3. Wait for the previous copy before resetting
+the allocator or reusing the target. Vary the clear color per frame.
 Skip a zero-sized request, resize to 131 by 53, then restore 73 by 41.
-The viewport stays fixed to match the shader. Require six successful
-presents and check 25,858 pixels, including 768-byte padded rows.
+The viewport stays fixed to match the shader. Require 24 successful
+presents and check 103,432 pixels, including 768-byte padded rows.
+
+For a focused copy diagnostic with no concurrent builds, set
+`NUCLEUS_WINDOWS_COPY_TIMING=1` and run the direct test or the native
+`Execute/D3D12` case below. The additional eight 1920 by 1080 frames
+retain the small fixed triangle. The producer queue records timestamps
+after drawing, after the overlay wait, after readback copy and after the
+back buffer copy and transitions. The first interval includes submission
+and scheduling delays. Present, CPU validation and timestamp resolution
+fall outside these intervals. The first two frames initialize both slots.
 
 The Linux CMake control builds the adapter with LLVM 21 as an MSVC ABI
 archive and whole-links it into a C++ executable. Check both its imports
@@ -360,6 +370,15 @@ libraries. They do not publish artifacts to the shared product store.
 Recheck `Build` alone without acquisition. Both Ninja invocations must
 report no work. Compare the x64 CRT audit, generated version header,
 archive members and PE imports after input changes.
+
+After building both variants compare the independently compiled Dawn
+archives and generated headers. The dependency sandbox mounts inputs
+under `/windows` and the selected output directory at `/out`. It sets
+`CL=/Brepro` for clang-cl so COFF members omit compilation times.
+
+```sh
+NUCLEUS_WINDOWS_NATIVE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsDawnReproducibility$'
+```
 
 [Launch.swift](graphics/Launch.swift) uses fixture-only arguments.
 Test explicit selection, an unknown name, missing DXC, automatic

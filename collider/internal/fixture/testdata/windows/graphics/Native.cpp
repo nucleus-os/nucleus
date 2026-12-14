@@ -202,9 +202,8 @@ struct GraphiteOverlay {
   wgpu::SharedTextureMemoryEndAccessState end;
   ComPtr<ID3D12Fence> finished;
 
-  int submit(ID3D12Device *owner, ID3D12CommandQueue *queue,
-             ID3D12Resource *target, ID3D12Fence *producer,
-             D3D12_CPU_DESCRIPTOR_HANDLE) {
+  int prepare(ID3D12Device *owner, ID3D12Resource *target,
+              ID3D12Fence *producer, D3D12_CPU_DESCRIPTOR_HANDLE) {
     memory = trial::importTarget(device, target);
     wgpu::SharedTextureMemoryProperties props{};
     if (!memory || memory.GetProperties(&props) != wgpu::Status::Success ||
@@ -219,7 +218,15 @@ struct GraphiteOverlay {
     desc.nextInChain = &handle;
     ready = device.ImportSharedFence(&desc);
     CloseHandle(handle.handle);
-    const uint64_t value = 1;
+    return ready && texture ? 0 : __LINE__;
+  }
+
+  int submit(ID3D12CommandQueue *queue, uint64_t value) {
+    // The slot's preceding copy retired before its borrowed handle is released.
+    finished.Reset();
+    end = {};
+    ComPtr<ID3D12Device> owner;
+    CHECK(queue->GetDevice(IID_PPV_ARGS(&owner)));
     wgpu::SharedTextureMemoryBeginAccessDescriptor begin{};
     begin.initialized = true;
     begin.fenceCount = begin.signaledValueCount = 1;
@@ -440,22 +447,6 @@ bool probe() {
   wgpu::Instance instance(native.Get());
   wgpu::RequestAdapterOptions options{};
   options.backendType = wgpu::BackendType::D3D12;
-  auto adapters = native.EnumerateAdapters(&options);
-  REQUIRE(!adapters.empty());
-  wgpu::Adapter adapter(adapters.front().Get());
-  wgpu::AdapterInfo props{};
-  REQUIRE(adapter.GetInfo(&props) == wgpu::Status::Success);
-  std::printf("Adapter %.*s\n", int(props.device.length), props.device.data);
-  REQUIRE(props.backendType == wgpu::BackendType::D3D12 &&
-          props.vendorID == 0x10de);
-  wgpu::DeviceDescriptor request{};
-  const wgpu::FeatureName features[] = {
-      wgpu::FeatureName::SharedTextureMemoryD3D12Resource,
-      wgpu::FeatureName::SharedFenceDXGISharedHandle};
-  for (auto feature : features)
-    REQUIRE(adapter.HasFeature(feature));
-  request.requiredFeatures = features;
-  request.requiredFeatureCount = std::size(features);
   // WaitAnyOnly callbacks run on the thread draining this generation.
   struct Lifetime {
     unsigned generation = 1;
@@ -463,74 +454,114 @@ bool probe() {
     unsigned published = 0;
   };
   auto lifetime = std::make_shared<Lifetime>();
-  request.SetDeviceLostCallback(
-      wgpu::CallbackMode::WaitAnyOnly,
-      [lifetime](const wgpu::Device &, wgpu::DeviceLostReason reason,
-                 wgpu::StringView msg) {
-        std::printf("Device loss %u: %.*s\n", unsigned(reason), int(msg.length),
-                    msg.data);
-        if (reason == wgpu::DeviceLostReason::Unknown)
-          ++lifetime->generation;
-      });
-  request.SetUncapturedErrorCallback(
-      [](const wgpu::Device &, wgpu::ErrorType, wgpu::StringView msg) {
-        failed = true;
-        std::fprintf(stderr, "WebGPU error: %.*s\n", int(msg.length), msg.data);
-      });
-  auto device = wgpu::Device::Acquire(adapters.front().CreateDevice(&request));
-  REQUIRE(device);
-  bool dxc = false;
-  for (auto toggle : dawn::native::GetTogglesUsed(device.Get()))
-    if (!std::strcmp(toggle, "use_dxc"))
-      dxc = true;
-  REQUIRE(dxc && GetModuleHandleW(L"dxcompiler.dll"));
-  std::puts("Dawn DXC active");
-  auto context = trial::create(instance, device);
-  REQUIRE(context);
-  REQUIRE(draw(*context, instance, device));
-  auto controlAdapters = native.EnumerateAdapters(&options);
-  REQUIRE(!controlAdapters.empty());
-  REQUIRE(rejectUnsupported(instance, device, controlAdapters.front()));
-  {
-    auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
-    REQUIRE(owner);
-    int status = verifyFrame(
-        owner.Get(), [&] { return GraphiteOverlay{*context, device}; }, 37, 113,
-        201);
-    REQUIRE(context->submit(SyncToCpu::kYes));
-    if (status)
-      std::fprintf(stderr, "frame failed at %d\n", status);
-    REQUIRE(!status && !context->hasUnfinishedGpuWork());
+  wgpu::Future stale{};
+  for (unsigned generation = 1; generation <= 2; ++generation) {
+    REQUIRE(lifetime->generation == generation);
+    auto adapters = native.EnumerateAdapters(&options);
+    REQUIRE(!adapters.empty());
+    wgpu::Adapter adapter(adapters.front().Get());
+    wgpu::AdapterInfo props{};
+    REQUIRE(adapter.GetInfo(&props) == wgpu::Status::Success);
+    std::printf("Adapter %.*s\n", int(props.device.length), props.device.data);
+    REQUIRE(props.backendType == wgpu::BackendType::D3D12 &&
+            props.vendorID == 0x10de);
+    wgpu::DeviceDescriptor request{};
+    const wgpu::FeatureName features[] = {
+        wgpu::FeatureName::SharedTextureMemoryD3D12Resource,
+        wgpu::FeatureName::SharedFenceDXGISharedHandle};
+    for (auto feature : features)
+      REQUIRE(adapter.HasFeature(feature));
+    request.requiredFeatures = features;
+    request.requiredFeatureCount = std::size(features);
+    request.SetDeviceLostCallback(
+        wgpu::CallbackMode::WaitAnyOnly,
+        [lifetime, generation](const wgpu::Device &,
+                               wgpu::DeviceLostReason reason,
+                               wgpu::StringView msg) {
+          std::printf("Device loss %u: %.*s\n", unsigned(reason),
+                      int(msg.length), msg.data);
+          if (reason == wgpu::DeviceLostReason::Unknown &&
+              lifetime->generation == generation)
+            ++lifetime->generation;
+        });
+    request.SetUncapturedErrorCallback([](const wgpu::Device &, wgpu::ErrorType,
+                                          wgpu::StringView msg) {
+      failed = true;
+      std::fprintf(stderr, "WebGPU error: %.*s\n", int(msg.length), msg.data);
+    });
+    auto device =
+        wgpu::Device::Acquire(adapters.front().CreateDevice(&request));
+    REQUIRE(device);
+    bool dxc = false;
+    for (auto toggle : dawn::native::GetTogglesUsed(device.Get()))
+      if (!std::strcmp(toggle, "use_dxc"))
+        dxc = true;
+    REQUIRE(dxc && GetModuleHandleW(L"dxcompiler.dll"));
+    std::puts("Dawn DXC active");
+    auto context = trial::create(instance, device);
+    REQUIRE(context);
+    REQUIRE(draw(*context, instance, device));
+    if (generation == 1) {
+      auto controlAdapters = native.EnumerateAdapters(&options);
+      REQUIRE(!controlAdapters.empty());
+      REQUIRE(rejectUnsupported(instance, device, controlAdapters.front()));
+    }
+    {
+      auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
+      REQUIRE(owner);
+      int status = verifyFrame(
+          owner.Get(), [&] { return GraphiteOverlay{*context, device}; },
+          generation == 1 ? 37 : 67, 113, 201);
+      REQUIRE(context->submit(SyncToCpu::kYes));
+      if (status)
+        std::fprintf(stderr, "frame failed at %d\n", status);
+      REQUIRE(!status && !context->hasUnfinishedGpuWork());
+    }
+    // Force a logical loss after queueing work, before polling its completion.
+    wgpu::TextureDescriptor target{};
+    target.format = wgpu::TextureFormat::RGBA8Unorm;
+    target.size = {16, 16, 1};
+    target.usage = wgpu::TextureUsage::RenderAttachment |
+                   wgpu::TextureUsage::TextureBinding;
+    auto pending = device.CreateTexture(&target);
+    REQUIRE(trial::submitOverlay(*context, pending));
+    auto complete = device.GetQueue().OnSubmittedWorkDone(
+        wgpu::CallbackMode::WaitAnyOnly,
+        [lifetime, generation = lifetime->generation,
+         held = pending](wgpu::QueueWorkDoneStatus status, wgpu::StringView) {
+          if (held)
+            ++lifetime->retired;
+          if (lifetime->generation == generation &&
+              status == wgpu::QueueWorkDoneStatus::Success)
+            ++lifetime->published;
+        });
+    pending = nullptr;
+    auto loss = device.GetLostFuture();
+    if (generation == 1) {
+      device.ForceLoss(wgpu::DeviceLostReason::Unknown, "fixture loss");
+      REQUIRE(instance.WaitAny(loss, UINT64_MAX) == wgpu::WaitStatus::Success &&
+              lifetime->generation == 2);
+      stale = complete;
+      std::puts("Received forced device loss");
+    } else {
+      // The old future still owns its texture. Drain it only after the
+      // replacement drew.
+      REQUIRE(!lifetime->retired && !lifetime->published);
+      REQUIRE(instance.WaitAny(stale, UINT64_MAX) == wgpu::WaitStatus::Success);
+      REQUIRE(lifetime->retired == 1 && !lifetime->published);
+      REQUIRE(instance.WaitAny(complete, UINT64_MAX) ==
+              wgpu::WaitStatus::Success);
+      REQUIRE(lifetime->retired == 2 && lifetime->published == 1);
+      std::puts("Replacement device rendered and retired both generations");
+    }
+    context.reset();
+    device.Destroy();
+    if (generation == 2) {
+      REQUIRE(instance.WaitAny(loss, UINT64_MAX) == wgpu::WaitStatus::Success);
+      REQUIRE(lifetime->generation == 2);
+    }
+    instance.ProcessEvents();
   }
-  // Force a logical loss after queueing work, before polling its completion.
-  wgpu::TextureDescriptor target{};
-  target.format = wgpu::TextureFormat::RGBA8Unorm;
-  target.size = {16, 16, 1};
-  target.usage =
-      wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
-  auto pending = device.CreateTexture(&target);
-  REQUIRE(trial::submitOverlay(*context, pending));
-  auto complete = device.GetQueue().OnSubmittedWorkDone(
-      wgpu::CallbackMode::WaitAnyOnly,
-      [lifetime, generation = lifetime->generation,
-       held = pending](wgpu::QueueWorkDoneStatus status, wgpu::StringView) {
-        if (held)
-          ++lifetime->retired;
-        if (lifetime->generation == generation &&
-            status == wgpu::QueueWorkDoneStatus::Success)
-          ++lifetime->published;
-      });
-  pending = nullptr;
-  auto loss = device.GetLostFuture();
-  device.ForceLoss(wgpu::DeviceLostReason::Unknown, "fixture loss");
-  REQUIRE(instance.WaitAny(loss, UINT64_MAX) == wgpu::WaitStatus::Success &&
-          lifetime->generation == 2);
-  REQUIRE(instance.WaitAny(complete, UINT64_MAX) == wgpu::WaitStatus::Success);
-  REQUIRE(lifetime->retired == 1 && !lifetime->published);
-  std::puts("Received forced device loss");
-  context.reset();
-  device.Destroy();
-  instance.ProcessEvents();
   return !failed;
 }
 } // namespace
