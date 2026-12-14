@@ -486,8 +486,14 @@ the cache before destroying the device, including on verification failure.
 Check for an empty registry and a cold start on the replacement device.
 Retire the old upload and accumulator snapshot with the slot. Clear
 image residency and output revisions before reusing the output ID.
-The fixture uses unit-scale SDR paint and synchronous raw image upload.
-Asynchronous decode and effect resolution remain outside this trial.
+Use the production decode queue with the raw decoder and a Win32 wake
+event. Hold one worker inside a decode, cancel it and a pending job, then
+verify both terminal results and rejection after shutdown. For the panel,
+wait for each decode before shared access. Drain the prior retry after
+replacement on frame 4 and require no invalidation from that stale result.
+Check upload generations 1, 3 and 4 per device. Join the worker before
+dropping the recorder. The fixture uses unit-scale SDR paint. Encoded
+images, event-driven frame scheduling and effects remain outside this trial.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at

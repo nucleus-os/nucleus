@@ -407,6 +407,15 @@ host at `7a5c53d9bac6`. The next plan reused both test results, the
 Android host and both Skia prebuilts. Both Windows configurations reused
 Dawn and reported no Ninja work.
 
+The raw decode trial added the Windows worker, blocking synchronization
+and the renderer's image manager to both launch consumers. Both reused
+Dawn and Skia. Relinking reproduced the two executable digests. Linux
+resolved the blocking library at `8b922a8c68d3`, the Graphite bridge at
+`6a049e41e822` and the renderer at `a8da914b107a`. All 92 renderer tests
+(`c40d44dfdad6`) and 187 compositor renderer tests (`3d2870eb93ec`)
+passed. Android rebuilt the host at `380519c8ef6a`. The next plan reused
+both test results, the Android host and Linux Skia `8858db7a16d5`.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)

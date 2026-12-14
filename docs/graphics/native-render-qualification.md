@@ -153,8 +153,8 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,246,528 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,640,256 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,293,632 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,686,848 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite,
@@ -164,7 +164,7 @@ DLLs, the font and the 10,876,560-byte ICU data file. The
 records the additional text archives and ICU symbol isolation.
 The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`c774b792e09b8b03788a2a4afb1853daf6483651e7e200af1a1520245914abab`.
+`143b541e66b472114c1063a2400d44181c7b3bc144dc8998a3ee62967cd220ee`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -266,8 +266,28 @@ Each device drew 71 paint quads with 17 rasterizations and 54 cache hits.
 The badge uses a padded BGRA source with yellow and magenta quadrants
 and an independently painted red or green indicator. Its 16 by 8 image
 changes under the same handle on zero-based frames 4 and 6. Check the
-quadrants and indicator exactly from retirement order. A stale completion
-for the prior generation must leave the new upload pending.
+quadrants and indicator exactly from retirement order.
+
+Run the [decode queue](../../core/swift/Sources/NucleusRenderer/render/ImageDecodeQueue.swift)
+with one Windows worker per device. Normalize the padded rows and make
+immutable raster pixels on the worker. Before shared texture access, the
+fixture waits up to ten seconds for a Win32 event. The render owner
+drains the [image manager](../../core/swift/Sources/NucleusRenderer/render/ImageResourceManager.swift)
+and uploads with the device's panel recorder. Each upload must invalidate
+only the consuming output. On frame 4, finish a retry before replacing
+the source. Drain that stale success after replacement and require no
+output change. Only generations 1, 3 and 4 became resident on each device.
+
+In a separate queue, hold one job inside its decode operation and queue
+a second. Cancel both. Require one cancellation per handle, pending
+first, then running after release. Join the worker, check for no extra
+completions and reject another submission. This exercises native worker
+threads independently of the Swift actor scheduling probe.
+
+Both configurations passed seven launch cases each. Three D3D12 panel
+runs in that matrix and one extra run with Graphite copy timing checked
+64 panel frames with zero pixel errors under the limits below. Each of
+the eight device generations started with a fresh image manager.
 
 The first combined image and indicator update preserved all 128 stale
 image pixels outside the indicator's 16 by 8 damage. Require identical
@@ -345,10 +365,10 @@ The earlier aliased C++ control had 942 white pixels per frame. Its
 glyph counts do not apply to shaped antialiased text.
 
 The launcher compiles selected renderer sources directly. Its
-`FrameResourceResolver` supplies unit-scale SDR paint and synchronous raw
-uploads. The Windows fixture owns submission. Full RenderCore assembly,
-the asynchronous image queue, effects, system font fallback, desktop
-input and native Windows remain open.
+`FrameResourceResolver` supplies unit-scale SDR paint. The Windows fixture
+owns submission and waits for worker notifications at fixed frame indices.
+Full RenderCore assembly, event-driven frame scheduling, encoded images,
+effects, system font fallback, desktop input and native Windows remain open.
 
 ### Windows producer fence teardown
 
