@@ -1,11 +1,9 @@
 # Nucleus Web platform plan
 
-Status: active. Phase 1 is in progress in [system architecture Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
-The [execution order](../../README.md#web-applications) places the later
-gates. Input, geometry, time, paint payloads, synchronization and
-diagnostics and resource disposal passed on standalone Wasm and Linux.
-The headless Foundation comparison also passed on macOS. Browser,
-renderer and SDK gates remain ahead.
+Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
+Phase 2 begins with system Phase 4. The [headless Foundation client](web-platform-qualification.md#headless-foundation)
+runs on standalone Wasm, Linux and macOS. Browser, renderer and SDK
+qualification follow the [execution order](../../README.md#web-applications).
 
 ## Invariant
 
@@ -44,7 +42,7 @@ wasm32. The [headless client](../../../integration-tests/public-source-contracts
 imports NucleusFoundation without package access.
 Collider links each consumer and runs it in
 WasmKit. Keep the single-owner, log receiver and disposal checks as
-controls when assembling the headless Foundation client.
+controls as frame preparation joins the standalone lane.
 Use a normal native build of the same fixture as the reference. Check
 the actual import section and fail on any unexpected host requirement.
 A compilation of copied sample types cannot close this gate.
@@ -66,10 +64,9 @@ runtime glue in the tasks that consume them. Separate packaging from
 execution and key browser tests by the actual environment. Follow the
 [build checks](web-platform-qualification.md#build-and-reuse).
 
-Gate in system Phase 3 on a running single-threaded Wasm consumer, checked
-32-bit behavior, deterministic cancellation and resource disposal and a
-clean native comparison. Add each new portable owner to this lane on the
-change that establishes its boundary.
+The single-threaded Wasm consumer passed alongside the native controls
+for 32-bit bounds, deterministic cancellation and resource disposal.
+Add each new portable owner to this lane as its boundary lands.
 
 ## Phase 2 — Prove portable frame preparation
 

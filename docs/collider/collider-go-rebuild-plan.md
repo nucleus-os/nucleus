@@ -29,8 +29,8 @@ Publication consumes the exact products that passed verification.
 
 ## Web cross-compilation
 
-The Go planner builds and tests the [first Wasm product](../platforms/web/web-platform-qualification.md#swift-and-collider)
-in system Phase 3. As the portable closure grows, keep execution role,
+The Go planner builds and tests the [standalone Wasm consumers](../platforms/web/web-platform-qualification.md#swift-and-collider)
+through headless Foundation. As the portable closure grows, keep execution role,
 target ABI, product assembly and runner requirements separate. Declare
 the standalone and browser closures independently. Derive editor imports,
 public checks and packaging from the same evaluated declarations. A host

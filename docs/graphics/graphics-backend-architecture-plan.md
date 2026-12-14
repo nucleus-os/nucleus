@@ -1,7 +1,7 @@
 # Graphics backend architecture plan
 
 Status: deferred until [system Phase 4](../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation).
-Preserve Foundation and standalone Wasm checks in Phase 3.
+Preserve the Foundation and standalone Wasm checks from system Phase 3.
 
 ## Invariant
 
