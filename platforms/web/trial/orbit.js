@@ -1,3 +1,5 @@
+import { hardwareDevice, startGraphite, configure, complete } from "./gpu.js"
+
 const canvas = document.querySelector("canvas")
 const status = document.querySelector("aside")
 let stopped = false
@@ -8,15 +10,8 @@ function fail(reason) {
     status.querySelector("p").textContent = String(reason)
 }
 async function start() {
-    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" })
-    if (!adapter || adapter.info.isFallbackAdapter) throw Error("Hardware WebGPU unavailable")
-    console.log("adapter", adapter.info.vendor, adapter.info.architecture)
-    const device = await adapter.requestDevice()
-    device.onuncapturederror = (event) => fail(event.error.message)
-    device.lost.then((info) => fail("Device lost. " + info.message))
-    const { default: create } = await import("./orbit.mjs")
-    const app = await create({ preinitializedWebGPUDevice: device, onAbort: fail })
-    if (!app._startDrawing(0, 1, 0, 0, 0)) throw Error("Graphite initialization failed")
+    const device = await hardwareDevice(location.hash.slice(1), fail)
+    const app = await startGraphite("./orbit.mjs", device, fail)
     const context = canvas.getContext("webgpu")
     let width, height
     const input = []
@@ -40,16 +35,7 @@ async function start() {
             )
             canvas.width = Math.round(width * scale)
             canvas.height = Math.round(height * scale)
-            context.configure({
-                device,
-                format: "rgba8unorm",
-                alphaMode: "opaque",
-                usage:
-                    GPUTextureUsage.RENDER_ATTACHMENT |
-                    GPUTextureUsage.TEXTURE_BINDING |
-                    GPUTextureUsage.COPY_SRC |
-                    GPUTextureUsage.COPY_DST,
-            })
+            configure(context, device)
         }
         const [action, x, y] = input.shift() ?? [0, 0, 0]
         app.target = context.getCurrentTexture()
@@ -60,9 +46,7 @@ async function start() {
             app.target = null
         }
         if (selection < 0) throw Error("Frame failed " + selection)
-        await device.queue.onSubmittedWorkDone()
-        while (!stopped && !app._pollDrawing(0))
-            await new Promise((resolve) => setTimeout(resolve, 0))
+        await complete(device, app, () => stopped)
         if (stopped) return
         canvas.dataset.selection = selection
         document.body.dataset.completed = "orbit"

@@ -38,7 +38,11 @@ func TestBrowser(t *testing.T) {
 	src := root + "/platforms/web/trial"
 	must := check(t)
 	must(os.MkdirAll(d, 0755))
-	if stage == "prepare" {
+	switch stage {
+	case "build", "qualify", "qualify-wayland":
+		suite(t, root, d, src, stage)
+		return
+	case "prepare":
 		for _, part := range strings.Fields("setup snapshot sdk sources skia ui-paragraph configure stdlib plugin macros") {
 			t.Log("Preparing", part)
 			runStage(t, root, d, src, part)

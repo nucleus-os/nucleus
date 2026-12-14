@@ -4,9 +4,21 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
+	"strconv"
 	"testing"
 )
+
+// Embed the same shader bytes the independent immediate-mode reference
+// loads. Neither application needs a filesystem API to author a view.
+func landscapeSources(t *testing.T, src, out string) []string {
+	files, err := filepath.Glob(src + "/landscape/*.swift")
+	check(t)(err)
+	source, err := os.ReadFile(src + "/landscape/Terrain.sksl")
+	check(t)(err)
+	generated := out + "/TerrainSource.swift"
+	check(t)(os.WriteFile(generated, []byte("let terrainSource = "+strconv.Quote(string(source))+"\n"), 0644))
+	return append(files, generated)
+}
 
 func textNative(t *testing.T, root, d, include string, run func(string, string, ...string)) {
 	out := d + "/browser"
@@ -27,13 +39,13 @@ func trialFont(t *testing.T, text, out, font string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry := strings.Replace(string(source), "#include <fontconfig/fontconfig.h>", "#include <include/core/SkData.h>", 1)
-	registry = strings.Replace(registry, "SkFontMgr_fontconfig.h", "SkFontMgr_data.h", 1)
-	registry = strings.Replace(registry, `"Inter", "Cantarell"`, `"Roboto", "Cantarell"`, 1)
-	registry = strings.Replace(registry, `return SkFontMgr_New_FontConfig(
+	registry := replaceOnce(t, string(source), "#include <fontconfig/fontconfig.h>", "#include <include/core/SkData.h>")
+	registry = replaceOnce(t, registry, "SkFontMgr_fontconfig.h", "SkFontMgr_data.h")
+	registry = replaceOnce(t, registry, `"Inter", "Cantarell"`, `"Roboto", "Cantarell"`)
+	registry = replaceOnce(t, registry, `return SkFontMgr_New_FontConfig(
       FcConfigReference(FcConfigGetCurrent()),
       SkFontScanner_Make_FreeType());`, `auto data = SkData::MakeFromFileName("`+font+`");
-  return SkFontMgr_New_Custom_Data({&data, 1});`, 1)
+  return SkFontMgr_New_Custom_Data({&data, 1});`)
 	if err := os.WriteFile(out+"/TextRegistry.cpp", []byte(registry), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +105,10 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 		}
 		data, err := os.ReadFile(file)
 		must(err)
+		if !omit.Match(data) {
+			inputs = append(inputs, file)
+			continue
+		}
 		source := omit.ReplaceAllString(string(data), "")
 		path := dir + "/" + name
 		must(os.WriteFile(path, []byte(source), 0644))

@@ -3,26 +3,19 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { readFileSync, writeFileSync } from "node:fs"
 import { setTimeout as wait } from "node:timers/promises"
-const files = process.argv[2].endsWith("-land")
-    ? {
-          "/": ["/trial/land.html", "text/html"],
-          "/host.js": ["/trial/host.js", "text/javascript"],
-          "/land.mjs": ["/land.mjs", "text/javascript"],
-          "/land.wasm": ["/land.wasm", "application/wasm"],
-      }
+const app = process.argv[2].endsWith("-land")
+    ? "land"
     : process.argv[2].endsWith("-orbit")
-      ? {
-            "/": ["/trial/orbit.html", "text/html"],
-            "/orbit.js": ["/trial/orbit.js", "text/javascript"],
-            "/orbit.mjs": ["/orbit.mjs", "text/javascript"],
-            "/orbit.wasm": ["/orbit.wasm", "application/wasm"],
-        }
-      : {
-            "/": ["/trial/showcase.html", "text/html"],
-            "/host.js": ["/trial/host.js", "text/javascript"],
-            "/showcase.mjs": ["/showcase.mjs", "text/javascript"],
-            "/showcase.wasm": ["/showcase.wasm", "application/wasm"],
-        }
+      ? "orbit"
+      : "showcase"
+const script = app === "orbit" ? "orbit" : "host"
+const files = {
+    "/": ["/trial/" + app + ".html", "text/html"],
+    "/gpu.js": ["/trial/gpu.js", "text/javascript"],
+    ["/" + script + ".js"]: ["/trial/" + script + ".js", "text/javascript"],
+    ["/" + app + ".mjs"]: ["/" + app + ".mjs", "text/javascript"],
+    ["/" + app + ".wasm"]: ["/" + app + ".wasm", "application/wasm"],
+}
 const server = createServer((req, res) => {
     const f = files[req.url]
     if (!f) {
@@ -279,6 +272,13 @@ async function landscape() {
         await key("f")
         await wait(500)
         if (await isFull()) throw Error("fullscreen shortcut")
+        // Exercise the same terminal disconnect used on document removal.
+        // A subsequent frame in this isolated probe must create a fresh root.
+        await send("Runtime.evaluate", {
+            expression: "window.dispatchEvent(new PageTransitionEvent('pagehide'))",
+        })
+        await pointer("mouseMoved", 260, 60, 0)
+        await verify("recreated", 1)
     }
 }
 async function exerciseOrbit(initial) {

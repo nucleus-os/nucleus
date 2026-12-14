@@ -94,8 +94,11 @@ module NucleusTextBackendNative { requires cplusplus header "`+text+`/include/nu
 	}
 	run("clang++-21", append(append(cpp, pkg("--cflags")...), src+"/Linux.cpp")...)
 	args := append(flags, "-I", src, "-D", "LANDSCAPE", "-emit-object", "-module-name", "TrialRenderer", "-o", "Land.o", native+"NucleusRenderer/render/PaintRasterizer.swift", src+"/UIHost.swift")
-	run(swift, append(args, glob(src+"/landscape/*.swift")...)...)
-	args = append([]string{"-o", "landscape"}, glob(out+"/*.o")...)
+	run(swift, append(args, landscapeSources(t, src, out)...)...)
+	args = []string{"-o", "landscape"}
+	for _, name := range slices.Concat(graph.frame, graph.ui, strings.Fields("NucleusUI NucleusTextBackend NucleusSecureMemoryC Tracy TraceBridge SystemTraceMarkers TextRegistry TextRenderingBridge skia_text_backend Land Linux Drawing")) {
+		args = append(args, name+".o")
+	}
 	args = append(args, "-Xlinker", "--start-group")
 	args = append(args, glob(d+"/lib/*.a")...)
 	args = append(args, "-Xlinker", "--end-group", "-lstdc++", "-lfontconfig", "-ldl")

@@ -216,7 +216,11 @@ int main(int argc, char **argv) {
         check("clear.png", 6, {13});
         check("reset.png", 1, {14});
         check("mobile.png", 1, {}, 390, 1110);
-        return 0;
+        check(nullptr, 5, {12}, 390, 1110);
+        if (!closeUI())
+            return 1;
+        check(nullptr, 1, {});
+        return closeUI() ? 0 : 1;
     }
     g_setenv("GSK_RENDERER", "cairo", true);
     if (argc == 2 && !strcmp(argv[1], "--window-check")) {
@@ -227,5 +231,7 @@ int main(int argc, char **argv) {
     g_signal_connect(app, "activate", G_CALLBACK(activate), &host);
     int result = g_application_run(G_APPLICATION(app), argc, argv);
     g_object_unref(app);
+    if (!closeUI())
+        return 1;
     return host.checkStep == -1 || host.checkStep == 3 ? result : 1;
 }

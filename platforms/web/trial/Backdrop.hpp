@@ -6,6 +6,7 @@
 
 extern "C" int paintUI(const void *, void *, double, double, double, int, double, double);
 extern "C" void reportUI(double, double, double, double);
+extern "C" int closeUI();
 
 // The canvas belongs to this draw call. No references survive the restore.
 extern "C" void trialBlur(void *raw, float x, float y, float w, float h, float radius,

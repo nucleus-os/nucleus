@@ -1,6 +1,7 @@
 package webtrial
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"image"
 	"image/color"
@@ -89,27 +90,54 @@ func liveShowcase(src, d string) http.Handler {
 	return serveApp(src, d, "showcase", "host")
 }
 
+// Freeze each preview at launch. Incremental relinks cannot mix an old
+// JavaScript loader with a new Wasm module in an open browser.
+func asset(path string) http.HandlerFunc {
+	data, err := os.ReadFile(path)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(data))
+	}
+}
+
 func serveApp(src, d, app, script string) http.Handler {
 	mux := http.NewServeMux()
 	for route, path := range map[string]string{
 		"/{$}":               src + "/" + app + ".html",
+		"/gpu.js":            src + "/gpu.js",
 		"/" + script + ".js": src + "/" + script + ".js",
 		"/" + app + ".mjs":   d + "/" + app + ".mjs",
 		"/" + app + ".wasm":  d + "/" + app + ".wasm",
 	} {
+		send := asset(path)
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-			http.ServeFile(w, r, path)
+			send(w, r)
 		})
 	}
 	return mux
 }
 
+func TestAssetSnapshot(t *testing.T) {
+	path := t.TempDir() + "/demo.js"
+	check(t)(os.WriteFile(path, []byte("first"), 0644))
+	send := asset(path)
+	check(t)(os.WriteFile(path, []byte("second"), 0644))
+	response := httptest.NewRecorder()
+	send(response, httptest.NewRequest("GET", "/demo.js", nil))
+	if response.Body.String() != "first" {
+		t.Fatal("running preview changed during rebuild")
+	}
+}
+
 func TestLiveShowcase(t *testing.T) {
 	handler := liveShowcase("../../../platforms/web/trial", t.TempDir())
-	for path, expected := range map[string]int{"/": 200, "/host.js": 200, "/preview.html": 404, "/Showcase.swift": 404} {
+	for path, expected := range map[string]int{"/": 200, "/host.js": 200, "/gpu.js": 200, "/preview.html": 404, "/Showcase.swift": 404} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
 		if response.Code != expected {
@@ -127,11 +155,12 @@ func preview(src, d string) http.Handler {
 		"/tide.png":      d + "/capture/tide.png",
 		"/mobile.png":    d + "/capture/mobile.png",
 	} {
+		send := asset(path)
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
-			http.ServeFile(w, r, path)
+			send(w, r)
 		})
 	}
 	return mux

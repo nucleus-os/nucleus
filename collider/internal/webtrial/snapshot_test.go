@@ -137,7 +137,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 					t.Fatal(e)
 				}
 				files[i] = out + "/SwiftifyImportMacro.swift"
-				if e := os.WriteFile(files[i], []byte(strings.Replace(string(data), `"std.__1.",`, `"std.__1.", "std.__2.",`, 1)), 0644); e != nil {
+				if e := os.WriteFile(files[i], []byte(replaceOnce(t, string(data), `"std.__1.",`, `"std.__1.", "std.__2.",`)), 0644); e != nil {
 					t.Fatal(e)
 				}
 			}
@@ -192,8 +192,8 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	if stage == "ui-text" || stage == "ui-paint" {
 		// The textual libc++ view needs a single owner for std::string.
 		module = "/include/UI.modulemap"
-		mapping = []byte(strings.Replace(string(mapping), "    export *", `    header "../TextLayoutBuilder.hpp"
-    export *`, 1))
+		mapping = []byte(replaceOnce(t, string(mapping), "    export *", `    header "../TextLayoutBuilder.hpp"
+    export *`))
 	}
 	if e := os.WriteFile(bridge+module, mapping, 0644); e != nil {
 		t.Fatal(e)
@@ -224,13 +224,22 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 			if e != nil {
 				t.Fatal(e)
 			}
-			source := strings.Replace(string(backend), "internal import NucleusTextBackendNative", "package import NucleusSkiaGraphiteBridge", 1)
-			source = strings.Replace(source, "color: Trace.Color.green) {", "color: Trace.Color.green) { () -> TextBackendLayout? in", 1)
+			source := replaceOnce(t, string(backend), "internal import NucleusTextBackendNative", "package import NucleusSkiaGraphiteBridge")
+			source = replaceOnce(t, source, "color: Trace.Color.green) {", "color: Trace.Color.green) { () -> TextBackendLayout? in")
 			for _, field := range []struct{ name, kind string }{{"created", "CreatedLayout"}, {"position", "TextPosition"}, {"caret", "TextCaret"}} {
 				header = append(header, []byte("\nnamespace nucleus::text { inline bool unpack"+field.kind+"(const std::optional<"+field.kind+">& value, "+field.kind+"& out) noexcept { if (!value) return false; out = *value; return true; } }\n")...)
-				source = strings.Replace(source, "guard\n                let "+field.name+" = ", "var "+field.name+" = nucleus.text."+field.kind+"()\n            guard nucleus.text.unpack"+field.kind+"(", 1)
-				source = strings.Replace(source, "guard\n            let "+field.name+" = ", "var "+field.name+" = nucleus.text."+field.kind+"()\n        guard nucleus.text.unpack"+field.kind+"(", 1)
-				source = strings.Replace(source, ").value\n", "), &"+field.name+")\n", 1)
+				indent := "        "
+				if field.name == "created" {
+					indent += "    "
+				}
+				call := "guard nucleus.text.unpack" + field.kind + "("
+				source = replaceOnce(t, source, "guard\n"+indent+"    let "+field.name+" = ", "var "+field.name+" = nucleus.text."+field.kind+"()\n"+indent+call)
+				before, tail, _ := strings.Cut(source, call)
+				expr, after, ok := strings.Cut(tail, ").value\n")
+				if !ok {
+					t.Fatal("missing optional result", field.name)
+				}
+				source = before + call + expr + "), &" + field.name + ")\n" + after
 			}
 			if e := os.WriteFile(out+"/SkiaTextLayoutBackend.swift", []byte(source), 0644); e != nil {
 				t.Fatal(e)
@@ -250,10 +259,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 		flags = append(flags, "-I", src, src+"/UIHost.swift")
 		object = "UI.o"
 		if land {
-			files, err := filepath.Glob(src + "/landscape/*.swift")
-			if err != nil {
-				t.Fatal(err)
-			}
+			files := landscapeSources(t, src, out)
 			flags = append(append(flags, "-D", "LANDSCAPE"), files...)
 			object = "Land.o"
 		} else {
@@ -270,4 +276,12 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	run(out, bin+"/swiftc", append(flags, "-module-name", "TrialRenderer", "-cxx-interoperability-mode=default",
 		"-Xcc", "-std=c++20", "-Xcc", "-I"+include, "-Xcc", "-fmodule-map-file="+bridge+module,
 		root+"/core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift", "-o", object)...)
+}
+
+func replaceOnce(t *testing.T, source, old, replacement string) string {
+	t.Helper()
+	if strings.Count(source, old) != 1 {
+		t.Fatalf("expected one trial adaptation site for %q", old)
+	}
+	return strings.Replace(source, old, replacement, 1)
 }

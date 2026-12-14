@@ -199,6 +199,21 @@ private final class TrialScene {
 
 @MainActor private var host: TrialScene?
 
+// Disconnect the retained tree before releasing the host. A future frame
+// constructs a new scene, even if the renderer and device are reused.
+@MainActor
+@c(closeUI)
+public func closeUI() -> Int32 {
+    do {
+        try host?.scene.disconnect()
+        host = nil
+        return 1
+    } catch {
+        print("Scene teardown failed", error)
+        return 0
+    }
+}
+
 // Both single-threaded hosts call on the main thread. The two canvas pointers
 // belong to the current Skia surface and never escape this synchronous call.
 @MainActor

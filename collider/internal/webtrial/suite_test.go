@@ -1,0 +1,130 @@
+package webtrial
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Diagnostic stages remain individually selectable. Only these ordered suites
+// can issue or validate the manifest for a clean qualification run.
+const buildStages = `native drawing modules paint browser draw
+ swift runtime rasterizer renderer
+ showpaint showcase ui-deps ui-module ui-native ui-text ui-paint ui-link land-paint land-link
+ linux-deps linux-text linux-land`
+const checks = `linux-check direct graphite split single upstream control canvas hybrid
+ canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
+ probe-orbit probe-reference probe-land land-compare`
+
+func sourceTree(t *testing.T, root string) string {
+	t.Helper()
+	git := func(args ...string) string {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = root
+		data, err := cmd.Output()
+		check(t)(err)
+		return strings.TrimSpace(string(data))
+	}
+	if status := git("status", "--porcelain", "--untracked-files=all"); status != "" {
+		t.Fatalf("qualification needs a clean checkout: %s", status)
+	}
+	return git("rev-parse", "HEAD^{tree}")
+}
+
+// Include all artifacts consumed by the browser and Linux probes. A direct
+// diagnostic relink or truncated artifact must invalidate qualification.
+func manifest(t *testing.T, d, tree string) string {
+	t.Helper()
+	var result strings.Builder
+	fmt.Fprintln(&result, tree)
+	files := strings.Fields("linux/landscape swift.wasm one.rgba two.rgba hd.rgba uhd.rgba hd-motion.rgba uhd-motion.rgba skia/resources/fonts/Roboto-Regular.ttf chrome-headless-shell-linux64/chrome-headless-shell")
+	for _, name := range strings.Fields("draw single browser showcase land orbit") {
+		files = append(files, name+".mjs", name+".wasm")
+	}
+	for _, name := range files {
+		f, err := os.Open(filepath.Join(d, name))
+		check(t)(err)
+		h := sha256.New()
+		n, err := io.Copy(h, f)
+		check(t)(f.Close())
+		check(t)(err)
+		if n == 0 {
+			t.Fatalf("empty %s", name)
+		}
+		fmt.Fprintf(&result, "%x  %s\n", h.Sum(nil), name)
+	}
+	return result.String()
+}
+
+func suite(t *testing.T, root, d, src, mode string) {
+	must := check(t)
+	tree := sourceTree(t, root)
+	record := d + "/build.sha256"
+	stages := checks
+	switch mode {
+	case "build":
+		stages = buildStages
+		if err := os.Remove(record); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	case "qualify-wayland":
+		stages = "probe-wayland-orbit probe-wayland-land"
+	}
+	verify := func() {
+		data, err := os.ReadFile(record)
+		must(err)
+		if string(data) != manifest(t, d, tree) {
+			t.Fatal("checkout or trial outputs changed since build")
+		}
+	}
+	if mode != "build" {
+		verify()
+	}
+	for _, stage := range strings.Fields(stages) {
+		t.Log("Running", stage)
+		if mode != "build" && stage != "linux-check" && stage != "land-compare" {
+			guardedProbe(t, func() { runStage(t, root, d, src, stage) })
+		} else {
+			runStage(t, root, d, src, stage)
+		}
+	}
+	if sourceTree(t, root) != tree {
+		t.Fatal("source tree changed during " + mode)
+	}
+	if mode == "build" {
+		must(os.WriteFile(record, []byte(manifest(t, d, tree)), 0644))
+	} else {
+		verify()
+	}
+}
+
+// Grouped Linux/NVIDIA checks stop at the first new GPU fault. Keep individual
+// recovery probes available for explicit diagnosis.
+func guardedProbe(t *testing.T, run func()) {
+	journal := func() string {
+		data, err := exec.CommandContext(t.Context(), "journalctl", "-k", "-b", "--no-pager", "-o", "short-monotonic").Output()
+		check(t)(err)
+		var faults []string
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.Contains(line, "NVRM: Xid") {
+				faults = append(faults, line)
+			}
+		}
+		return strings.Join(faults, "\n")
+	}
+	before := journal()
+	defer func() {
+		time.Sleep(time.Second)
+		if after := journal(); after != before {
+			t.Errorf("kernel GPU fault log changed: %s", after)
+			t.FailNow()
+		}
+	}()
+	run()
+}

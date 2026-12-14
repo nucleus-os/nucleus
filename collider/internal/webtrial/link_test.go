@@ -34,7 +34,7 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 		if stage == "showcase" {
 			output = "showcase.mjs"
 			paint = "browser/ShowPaint.o"
-			flags = append(flags, "-DSHOWCASE")
+			flags = append(flags, "-DSHOWCASE", "--embed-file", src+"/landscape/Terrain.sksl@/Terrain.sksl")
 		}
 		if ui {
 			output = "orbit.mjs"
@@ -42,7 +42,9 @@ func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []stri
 			if stage == "land-link" {
 				output = "land.mjs"
 				paint = "browser/Land.o"
-				flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI")
+				flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI,_closeUI")
+			} else {
+				flags = append(flags, "-sEXPORTED_FUNCTIONS=_closeUI")
 			}
 			flags = append(flags, "-DUI_TRIAL", sk+"/out/libskparagraph.a", "-lswift_RegexParser")
 			for _, name := range graph.ui {

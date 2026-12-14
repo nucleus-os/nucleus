@@ -1,3 +1,5 @@
+import { hardwareDevice, startGraphite, configure, complete } from "./gpu.js"
+
 const probe = location.hash.slice(1)
 const ui = !!document.querySelector("script[data-ui]")
 const single = probe && !["motion", "land", "reference"].includes(probe)
@@ -14,28 +16,11 @@ function fail(reason) {
     console.error("Studio failed", String(reason))
 }
 async function start() {
-    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" })
-    if (!adapter || adapter.info.isFallbackAdapter)
-        throw Error("Hardware WebGPU is unavailable in this browser.")
-    if (probe) {
-        console.log(
-            "adapter",
-            probe,
-            adapter.info.vendor,
-            adapter.info.architecture,
-            adapter.info.description,
-            navigator.gpu.getPreferredCanvasFormat(),
-        )
-        if (adapter.info.vendor !== "nvidia") throw Error("Unexpected adapter")
-    }
-    const device = await adapter.requestDevice()
-    if (probe) console.log("device ready", probe)
+    const device = await hardwareDevice(probe, fail)
     if (probe === "adapter") {
         status.hidden = true
         return
     }
-    device.lost.then((info) => fail("GPU device lost. Reload to rebuild. " + info.message))
-    device.onuncapturederror = (e) => fail(e.error.message)
     const context = canvas.getContext("webgpu")
     let w, h
     if (probe === "clear" || probe === "copy") {
@@ -79,9 +64,7 @@ async function start() {
     }
     const level = single ? stages.indexOf(probe) : stages.indexOf("glass")
     if (level < 0) throw Error("Unknown stage")
-    const { default: createStudio } = await import(ui ? "./land.mjs" : "./showcase.mjs")
-    const studio = await createStudio({ preinitializedWebGPUDevice: device, onAbort: fail })
-    if (!studio._startDrawing(0, 1, 0, 0, 0)) throw Error("Graphite initialization failed")
+    const studio = await startGraphite(ui ? "./land.mjs" : "./showcase.mjs", device, fail)
     studio._contextBytes(128 * 1024 * 1024)
     studio._recorderBytes(64 * 1024 * 1024)
     const data = ui ? 0 : studio._malloc(40)
@@ -117,16 +100,7 @@ async function start() {
         )
         canvas.width = Math.round(w * scale)
         canvas.height = Math.round(h * scale)
-        context.configure({
-            device,
-            format: "rgba8unorm",
-            alphaMode: "opaque",
-            usage:
-                GPUTextureUsage.RENDER_ATTACHMENT |
-                GPUTextureUsage.TEXTURE_BINDING |
-                GPUTextureUsage.COPY_SRC |
-                GPUTextureUsage.COPY_DST,
-        })
+        configure(context, device)
     }
     function schedule() {
         if (busy || scheduled || stopped || document.hidden) return
@@ -175,9 +149,7 @@ async function start() {
         const sent = performance.now()
         if (ui && flags & 4) fullscreen().catch(console.warn)
         canvas.style.cursor = flags & 1 ? "pointer" : "default"
-        await device.queue.onSubmittedWorkDone()
-        const done = performance.now()
-        while (!stopped && !studio._pollDrawing(0)) await new Promise((r) => setTimeout(r, 0))
+        const done = await complete(device, studio, () => stopped)
         if (stopped) return
         if (!statsTime || t - statsTime > 1500) {
             statsTime = t
