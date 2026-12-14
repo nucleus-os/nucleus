@@ -613,4 +613,7 @@ engine facade and shader modules.
 Gate on the [frameworks Phase 6 evidence](../frameworks/nucleus-frameworks-plan.md#phase-6--set-the-abi-and-performance-policy).
 Move permanent graph rules into Collider architecture, ownership into
 runtime architecture and the public contract into SDK documentation.
-Frameworks Phase 7 owns publication.
+Hand the final owner map, target graphs and approved API and ABI baselines
+to the [internal module naming plan](internal-module-naming-plan.md).
+It runs after Phase 11 and verifies the renamed implementation before
+frameworks Phase 7 publishes it.

@@ -2,8 +2,9 @@
 
 Status: active. Phases 1 through 5 are complete on both roles. Phase 6
 requires the [system architecture](../architecture/nucleus-system-architecture-plan.md)
-Phase 10 review and completes its Phase 11. Phase 7 resumes publication
-before the NitroUI track.
+Phase 10 review and completes its Phase 11. After the
+[internal module naming plan](../architecture/internal-module-naming-plan.md),
+Phase 7 resumes publication before the NitroUI track.
 
 ## Invariant
 
@@ -250,6 +251,9 @@ body-only edit to a framework rebuilds that framework alone, while an
 interface edit rebuilds the frameworks that import it.
 
 ## Phase 7 — Ship the SDK's frameworks as binaries and publish it
+
+Enter with the [internal module naming plan](../architecture/internal-module-naming-plan.md)
+complete and the staged implementation verified against Phase 6.
 
 Ship the resolved dependencies of each qualified target. Verify a
 single-backend consumer without the other drivers, headers or shader

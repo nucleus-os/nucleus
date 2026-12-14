@@ -180,9 +180,12 @@ owning contracts change. Keep the native desktop sequence above.
 
 ### Frameworks and SDK publication
 
-1. Complete [frameworks](frameworks/nucleus-frameworks-plan.md) Phases 6 and 7.
+1. Complete [frameworks](frameworks/nucleus-frameworks-plan.md) Phase 6.
    Establish ABI baselines for the reviewed public surface with
    [system architecture](architecture/nucleus-system-architecture-plan.md) Phase 11.
+2. Complete the [internal module naming plan](architecture/internal-module-naming-plan.md)
+   against that baseline. Verify the renamed implementation in the staged SDK.
+3. Complete [frameworks](frameworks/nucleus-frameworks-plan.md) Phase 7.
    Publish the macOS binary and Linux source SDK slices. Qualify the
    staged Linux payload before publication. Complete the published-tag
    checks in the [SDK distribution plan](distribution/swift-sdk-distribution-plan.md)
