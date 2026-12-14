@@ -1,0 +1,13 @@
+--- a/third_party/dawn/BUILD.gn
++++ b/third_party/dawn/BUILD.gn
+@@ -143,1 +143,1 @@
+-      "$target_gen_dir/include",
++      "/dawn/gen/third_party/dawn/include",
+@@ -150,1 +150,1 @@
+-    ldflags = [ "/WHOLEARCHIVE:dawn_combined.lib" ]
++    ldflags = [ "/WHOLEARCHIVE:/dawn/dawn_combined.lib" ]
+@@ -166,1 +166,1 @@
+-  libs += [ "$root_out_dir/$_dawn_lib_name" ]
++  libs += [ "/dawn/$_dawn_lib_name" ]
+@@ -333,1 +333,0 @@
+-  public_deps = [ ":dawn_cmake" ]

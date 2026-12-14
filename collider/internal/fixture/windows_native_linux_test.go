@@ -119,32 +119,18 @@ func TestWindowsNative(t *testing.T) {
 	}
 	swiftc := strings.TrimSpace(string(path))
 	toolchain := filepath.Dir(filepath.Dir(swiftc))
-	runSandbox := func(t *testing.T, dependencies bool, args ...string) {
+	run := func(t *testing.T, args ...string) {
 		if err := os.MkdirAll(build, 0700); err != nil {
 			t.Fatal(err)
 		}
-		mount, output, cwd := root, build, source
-		if dependencies {
-			// Dawn embeds paths to generated files. Give independent Ninja
-			// directories the same paths inside their private namespaces.
-			mount, output = dependencyRoot, dependencyOutput
-			cwd = mount + "/" + filepath.Base(source)
-		}
-		kit := mount + "/ms/Windows Kits/10"
 		sandbox := []string{"--unshare-all", "--die-with-parent", "--ro-bind", "/usr", "/usr",
 			"--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-			"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", root, mount,
-			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", kit + "/Include/10.0.26100/ucrt",
-			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", kit + "/Lib/10.0.26100/ucrt",
-			"--bind", build, output, "--chdir", cwd}
-		if !dependencies {
-			sandbox = append(sandbox, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture))
-		}
+			"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", root, root,
+			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/ucrt",
+			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", sdk + "/Lib/10.0.26100/ucrt",
+			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture)}
 		cmd := exec.CommandContext(t.Context(), "bwrap", append(sandbox, args...)...)
-		cmd.Env = []string{"PATH=" + mount + "/native-tools:/usr/bin:/bin", "HOME=/tmp", "CMAKE_BUILD_PARALLEL_LEVEL=12", "PYTHONDONTWRITEBYTECODE=1"}
-		if dependencies {
-			cmd.Env = append(cmd.Env, dependencyCompilerEnv)
-		}
+		cmd.Env = []string{"PATH=" + tools + ":/usr/bin:/bin", "HOME=/tmp", "CMAKE_BUILD_PARALLEL_LEVEL=12", "PYTHONDONTWRITEBYTECODE=1"}
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			t.Fatal(err)
@@ -154,20 +140,25 @@ func TestWindowsNative(t *testing.T) {
 		return
 	}
 	t.Run("Build", func(t *testing.T) {
-		for _, patch := range windowsGraphicsPatches {
-			cmd := exec.CommandContext(t.Context(), "patch", "--dry-run", "--force", "-R", "-p1", "-i", fixture+"/"+patch)
-			cmd.Dir = source
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("restage graphics dependencies with Acquire before building: %v\n%s", err, out)
+		product := dawnProduct(t, root, fixture)
+		if err := os.MkdirAll(build, 0700); err != nil {
+			t.Fatal(err)
+		}
+		// Overlay only the consumer GN file. The Dawn producer keeps Skia's
+		// original action and the source export remains read-only.
+		cmd := exec.CommandContext(t.Context(), "patch", "--batch", "-o", build+"/consumer.gn", source+"/third_party/dawn/BUILD.gn", fixture+"/skia-dawn-product.patch")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		for _, args := range [][]string{{"gn", "gen", dependencyOutput, "--fail-on-unused-args", "--args=" + flags}, {"ninja", "-C", dependencyOutput, "-j12", "skia"}} {
+			if err := windowsDependencyCommand(t.Context(), root, build, product, args...); err != nil {
+				t.Fatal(err)
 			}
 		}
-		runSandbox(t, true, "gn", "gen", dependencyOutput, "--fail-on-unused-args", "--args="+flags)
-		// GN declares the combined library as the action output. Finish the
-		// generated header copies before Ninja checks Skia's include timestamps.
-		for _, target := range []string{"dawn_combined.lib", "skia"} {
-			runSandbox(t, true, "ninja", "-d", "explain", "-C", dependencyOutput, "-j12", target)
+		if _, err := os.Stat(build + "/cmake_dawn"); !os.IsNotExist(err) {
+			t.Fatal("Skia rebuilt Dawn")
 		}
-		version, err := os.ReadFile(build + "/gen/third_party/dawn/include/dawn/dawn_version.h")
+		version, err := os.ReadFile(product + "/gen/third_party/dawn/include/dawn/dawn_version.h")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,8 +169,8 @@ func TestWindowsNative(t *testing.T) {
 		if !strings.Contains(string(version), "kDawnVersion = { "+strings.Join(bytes, ", ")+" }") {
 			t.Fatal("generated Dawn version does not match the pinned source")
 		}
-		for _, name := range []string{"skia.lib", "skcms.lib", "dawn_combined.lib"} {
-			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--file-headers", "--coff-directives", build+"/"+name).Output()
+		for _, name := range []string{build + "/skia.lib", build + "/skcms.lib", product + "/dawn_combined.lib"} {
+			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--file-headers", "--coff-directives", name).Output()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,17 +184,16 @@ func TestWindowsNative(t *testing.T) {
 				strings.Contains(directives, "libcmt") || strings.Contains(directives, "libcpmt") {
 				t.Fatalf("%s must contain only Windows x64 DLL CRT objects", name)
 			}
-			t.Logf("%s: %d x64 /MD objects", name, count)
+			t.Logf("%s: %d x64 /MD objects", filepath.Base(name), count)
 		}
 	})
-	run := func(t *testing.T, args ...string) { runSandbox(t, false, args...) }
 	vc := root + "/ms/VC/Tools/MSVC/14.44.17.14"
 	dawn := source + "/third_party/externals/dawn"
 	if t.Failed() {
 		return
 	}
 	t.Run("Compile", func(t *testing.T) {
-		args := []string{"/usr/lib/llvm-21/bin/clang-cl", "--target=x86_64-unknown-windows-msvc", "/c", "/std:c++20", "/MD", "/GR-", "/EHs-c-", "/O2", "/DNDEBUG", "/D_HAS_EXCEPTIONS=0", "/DNOMINMAX", "/DSK_GRAPHITE", "/DSK_DAWN", "/DSK_DAWN_HAS_D3D12", "/DSK_ENABLE_PRECOMPILE", "/DSK_DISABLE_TRACING", "/DSK_ENABLE_YUVA_PACKED_422", "/DSK_GAMMA_APPLY_TO_A8", "/DSK_ENABLE_AVX512_OPTS", "/I" + source, "/I" + dawn + "/include", "/I" + build + "/gen/third_party/dawn/include", "-imsvc", vc + "/include"}
+		args := []string{"/usr/lib/llvm-21/bin/clang-cl", "--target=x86_64-unknown-windows-msvc", "/c", "/std:c++20", "/MD", "/GR-", "/EHs-c-", "/O2", "/DNDEBUG", "/D_HAS_EXCEPTIONS=0", "/DNOMINMAX", "/DSK_GRAPHITE", "/DSK_DAWN", "/DSK_DAWN_HAS_D3D12", "/DSK_ENABLE_PRECOMPILE", "/DSK_DISABLE_TRACING", "/DSK_ENABLE_YUVA_PACKED_422", "/DSK_GAMMA_APPLY_TO_A8", "/DSK_ENABLE_AVX512_OPTS", "/I" + source, "/I" + dawn + "/include", "/I" + dawnProduct(t, root, fixture) + "/" + dawnHeaders, "-imsvc", vc + "/include"}
 		if combined {
 			args = append(args, "/DSK_VULKAN", "/DSK_USE_INTERNAL_VULKAN_HEADERS")
 		}
@@ -235,7 +225,7 @@ func TestWindowsNative(t *testing.T) {
 		run(t, "lld-link-21", "/Brepro", "/noimplib", "/delayload:d3d12.dll", "/delayload:dxgi.dll", "/out:"+exe, "/subsystem:console", "/opt:ref", "/libpath:"+vc+"/lib/x64", "/libpath:"+sdk+"/Lib/10.0.26100/um/x64", "/libpath:"+sdk+"/Lib/10.0.26100/ucrt/x64", build+"/launch.obj", root+"/sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", root+"/swift-games/Core/swiftCore.lib", root+"/swift-games/Concurrency/swift_Concurrency.lib",
 			root+"/dispatch-games/src/dispatch.lib", root+"/dispatch-games/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib",
 			"/nodefaultlib:libswiftCore.lib", "/nodefaultlib:libswift_Concurrency.lib", "/nodefaultlib:libswiftCRT.lib", "/nodefaultlib:libswiftCxx.lib", "/nodefaultlib:libswiftCxxStdlib.lib",
-			build+"/native.obj", build+"/graphite.obj", build+"/skia.lib", build+"/skcms.lib", build+"/dawn_combined.lib", "kernel32.lib", "user32.lib", "gdi32.lib", "dwrite.lib", "ole32.lib", "advapi32.lib", "onecore.lib", "dxgi.lib", "d3d12.lib", "dxguid.lib", "delayimp.lib")
+			build+"/native.obj", build+"/graphite.obj", build+"/skia.lib", build+"/skcms.lib", dawnProduct(t, root, fixture)+"/dawn_combined.lib", "kernel32.lib", "user32.lib", "gdi32.lib", "dwrite.lib", "ole32.lib", "advapi32.lib", "onecore.lib", "dxgi.lib", "d3d12.lib", "dxguid.lib", "delayimp.lib")
 	})
 	if t.Failed() {
 		return

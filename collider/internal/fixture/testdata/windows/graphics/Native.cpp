@@ -192,15 +192,25 @@ bool draw(Context &context, const wgpu::Instance &instance,
   });
 }
 
+// Owned by one Dawn device generation. Retain the WebGPU object so a
+// recycled DXGI handle cannot masquerade as the same fence.
+struct ReturnFence {
+  wgpu::SharedFence identity;
+  ComPtr<ID3D12Fence> native;
+  unsigned opens = 0;
+};
+
 struct GraphiteOverlay {
   static constexpr bool blended = true;
   Context &context;
   const wgpu::Device &device;
+  ReturnFence &returned;
   wgpu::SharedTextureMemory memory;
   wgpu::Texture texture;
   wgpu::SharedFence ready;
   wgpu::SharedTextureMemoryEndAccessState end;
   ComPtr<ID3D12Fence> finished;
+  trial::OverlayTiming sample;
 
   int prepare(ID3D12Device *owner, ID3D12Resource *target,
               ID3D12Fence *producer, D3D12_CPU_DESCRIPTOR_HANDLE) {
@@ -221,12 +231,16 @@ struct GraphiteOverlay {
     return ready && texture ? 0 : __LINE__;
   }
 
-  int submit(ID3D12CommandQueue *queue, uint64_t value) {
-    // The slot's preceding copy retired before its borrowed handle is released.
+  int submit(ID3D12CommandQueue *queue, uint64_t value, bool measure) {
+    using Clock = trial::OverlayTiming::Clock;
+    if (measure)
+      sample.start = Clock::now();
+    // Keep this slot's references through retirement even if the other
+    // slot receives a different fence.
     finished.Reset();
     end = {};
-    ComPtr<ID3D12Device> owner;
-    CHECK(queue->GetDevice(IID_PPV_ARGS(&owner)));
+    if (measure)
+      sample.released = Clock::now();
     wgpu::SharedTextureMemoryBeginAccessDescriptor begin{};
     begin.initialized = true;
     begin.fenceCount = begin.signaledValueCount = 1;
@@ -234,23 +248,66 @@ struct GraphiteOverlay {
     begin.signaledValues = &value;
     if (memory.BeginAccess(texture, &begin) != wgpu::Status::Success)
       return __LINE__;
-    bool submitted = trial::submitOverlay(context, texture);
+    if (measure)
+      sample.access = Clock::now();
+    bool submitted =
+        trial::submitOverlay(context, texture, measure ? &sample : nullptr);
+    if (measure)
+      sample.submit = Clock::now();
     if (memory.EndAccess(texture, &end) != wgpu::Status::Success ||
         !submitted || !end.initialized || end.fenceCount != 1 ||
         end.signaledValueCount != 1 || !end.signaledValues[0])
       return __LINE__;
-    wgpu::SharedFenceDXGISharedHandleExportInfo result{};
-    wgpu::SharedFenceExportInfo exported{};
-    exported.nextInChain = &result;
-    end.fences[0].ExportInfo(&exported);
-    if (exported.type != wgpu::SharedFenceType::DXGISharedHandle ||
-        !result.handle)
+    if (measure)
+      sample.end = Clock::now();
+    if (!end.fences[0])
       return __LINE__;
-    // The exported handle is borrowed from end.fences[0].
-    CHECK(owner->OpenSharedHandle(result.handle, IID_PPV_ARGS(&finished)));
+    if (returned.identity.Get() != end.fences[0].Get()) {
+      ComPtr<ID3D12Device> owner;
+      CHECK(queue->GetDevice(IID_PPV_ARGS(&owner)));
+      wgpu::SharedFenceDXGISharedHandleExportInfo result{};
+      wgpu::SharedFenceExportInfo exported{};
+      exported.nextInChain = &result;
+      end.fences[0].ExportInfo(&exported);
+      if (exported.type != wgpu::SharedFenceType::DXGISharedHandle ||
+          !result.handle)
+        return __LINE__;
+      // The exported handle is borrowed from end.fences[0].
+      if (measure)
+        sample.exported = Clock::now();
+      CHECK(owner->OpenSharedHandle(result.handle, IID_PPV_ARGS(&finished)));
+      returned.identity = end.fences[0];
+      returned.native = finished;
+      ++returned.opens;
+    } else {
+      if (measure)
+        sample.exported = Clock::now();
+      finished = returned.native;
+    }
+    if (measure)
+      sample.opened = Clock::now();
     CHECK(queue->Wait(finished.Get(), end.signaledValues[0]));
-    std::printf("Graphite returned DXGI fence %llu\n", end.signaledValues[0]);
+    if (measure)
+      sample.wait = Clock::now();
     return 0;
+  }
+
+  void report() const {
+    using Micros = std::chrono::duration<double, std::micro>;
+    std::printf("Fence CPU us %.3f %.3f %.3f %.3f\n",
+                Micros(sample.released - sample.start).count(),
+                Micros(sample.exported - sample.end).count(),
+                Micros(sample.opened - sample.exported).count(),
+                Micros(sample.wait - sample.opened).count());
+    auto us = [](auto delta) {
+      return std::chrono::duration<double, std::micro>(delta).count();
+    };
+    std::printf(
+        "Overlay CPU us %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n",
+        us(sample.access - sample.start), us(sample.record - sample.access),
+        us(sample.insert - sample.record), us(sample.submit - sample.insert),
+        us(sample.end - sample.submit), us(sample.wait - sample.end),
+        us(sample.wait - sample.start));
   }
 };
 
@@ -509,13 +566,18 @@ bool probe() {
     {
       auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
       REQUIRE(owner);
+      ReturnFence returned;
       int status = verifyFrame(
-          owner.Get(), [&] { return GraphiteOverlay{*context, device}; },
+          owner.Get(),
+          [&] { return GraphiteOverlay{*context, device, returned}; },
           generation == 1 ? 37 : 67, 113, 201);
       REQUIRE(context->submit(SyncToCpu::kYes));
       if (status)
         std::fprintf(stderr, "frame failed at %d\n", status);
       REQUIRE(!status && !context->hasUnfinishedGpuWork());
+      std::printf("Generation %u opened %u return fences\n", generation,
+                  returned.opens);
+      REQUIRE(returned.opens == 1);
     }
     // Force a logical loss after queueing work, before polling its completion.
     wgpu::TextureDescriptor target{};

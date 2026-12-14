@@ -1,6 +1,7 @@
 #pragma once
 #include "pixel.h"
 #include "vertex.h"
+#include <chrono>
 #include <cstdio>
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -47,6 +48,8 @@ template <class Overlay> struct Frame {
   UINT64 retired = 0;
   ComPtr<ID3D12QueryHeap> timestamps;
   UINT64 frequency = 0;
+  using HostClock = std::chrono::steady_clock;
+  HostClock::time_point drawStart, signal, wait, copied;
   D3D12_TEXTURE_COPY_LOCATION dst{}, src{};
   Overlay overlay;
 
@@ -218,13 +221,21 @@ template <class Overlay> struct Frame {
     CHECK(copy->Close());
 
     ID3D12CommandList *commands[] = {list.Get()};
+    if (timestamps)
+      drawStart = HostClock::now();
     queue->ExecuteCommandLists(1, commands);
     CHECK(queue->Signal(fence.Get(), retired + 1));
+    if (timestamps)
+      signal = HostClock::now();
     lastSignal = retired + 1;
-    if (int status = overlay.submit(queue, lastSignal))
+    if (int status = overlay.submit(queue, lastSignal, frequency != 0))
       return status;
     ID3D12CommandList *copies[] = {copy.Get()};
+    if (timestamps)
+      wait = HostClock::now();
     queue->ExecuteCommandLists(1, copies);
+    if (timestamps)
+      copied = HostClock::now();
 
     HRESULT presented = chain->Present(1, 0);
     CHECK(queue->Signal(fence.Get(), retired + 3));
@@ -260,6 +271,15 @@ template <class Overlay> struct Frame {
         status = __LINE__;
       if (!status) {
         const double us = 1000000.0 / frequency;
+        // Emit only after retirement. Logging between the two submissions
+        // would extend the measured handoff.
+        using Micros = std::chrono::duration<double, std::micro>;
+        std::printf("Host submission us %.3f %.3f %.3f\n",
+                    Micros(signal - drawStart).count(),
+                    Micros(wait - signal).count(),
+                    Micros(copied - wait).count());
+        if constexpr (requires { overlay.report(); })
+          overlay.report();
         std::printf("Producer intervals us %u %.3f %.3f %.3f\n",
                     unsigned(retired / 3), (ticks[1] - ticks[0]) * us,
                     (ticks[2] - ticks[1]) * us, (ticks[3] - ticks[2]) * us);

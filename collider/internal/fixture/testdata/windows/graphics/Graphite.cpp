@@ -32,7 +32,8 @@ wgpu::SharedTextureMemory importTarget(const wgpu::Device &device,
 }
 
 // Only submit while the caller holds write access to the imported texture.
-bool submitOverlay(Context &context, const wgpu::Texture &texture) {
+bool submitOverlay(Context &context, const wgpu::Texture &texture,
+                   OverlayTiming *timing) {
   auto recorder = context.makeRecorder();
   if (!recorder)
     return false;
@@ -55,6 +56,12 @@ bool submitOverlay(Context &context, const wgpu::Texture &texture) {
     return false;
   InsertRecordingInfo info{};
   info.fRecording = recording.get();
-  return context.insertRecording(info) && context.submit();
+  if (timing)
+    timing->record = OverlayTiming::Clock::now();
+  if (!context.insertRecording(info))
+    return false;
+  if (timing)
+    timing->insert = OverlayTiming::Clock::now();
+  return context.submit();
 }
 } // namespace trial

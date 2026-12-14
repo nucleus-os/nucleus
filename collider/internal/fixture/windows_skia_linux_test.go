@@ -1,14 +1,10 @@
 package fixture
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -28,20 +24,33 @@ var windowsGraphicsPatches = []string{"skia-windows-llvm.patch", "skia-ninja.pat
 
 // Each GN directory is an incremental local build for exactly one dependency
 // configuration. Launch policy, application code and packaged DLLs are downstream.
-func windowsSkiaInputs(combined bool) identity.Inputs {
+func windowsGraphicsInputs(vulkan bool) identity.Inputs {
 	flags := fmt.Sprintf(`target_os="win" target_cpu="x64" is_debug=false is_official_build=true clang_win="/usr/lib/llvm-21" clang_win_version="21" win_sdk="%s" win_sdk_version="10.0.26100" win_vc="%s/ms/VC" win_toolchain_version="14.44.17.14"
 extra_cflags=["/MD","--target=x86_64-unknown-windows-msvc"]
 dawn_enable_d3d12=true dawn_enable_vulkan=false dawn_msvc_runtime_library="MultiThreadedDLL"
 skia_enable_graphite=true skia_use_dawn=true skia_enable_ganesh=false skia_use_vulkan=%t skia_use_partition_alloc=false
 skia_use_icu=false skia_use_harfbuzz=false skia_use_expat=false skia_enable_pdf=false skia_use_xps=false skia_use_zlib=false skia_use_wuffs=false
-skia_use_libjpeg_turbo_decode=false skia_use_libjpeg_turbo_encode=false skia_use_libpng_decode=false skia_use_libpng_encode=false skia_use_libwebp_decode=false skia_use_libwebp_encode=false`, dependencyRoot+"/ms/Windows Kits/10", dependencyRoot, combined)
+skia_use_libjpeg_turbo_decode=false skia_use_libjpeg_turbo_encode=false skia_use_libpng_decode=false skia_use_libpng_encode=false skia_use_libwebp_decode=false skia_use_libwebp_encode=false`, dependencyRoot+"/ms/Windows Kits/10", dependencyRoot, vulkan)
 	return identity.Inputs{
-		Task: "fixture.windows.skia", Role: "linux-x86_64",
+		Task: "fixture.windows.dawn", Role: "linux-x86_64",
 		Arguments: []string{flags, dependencyOutput, dependencyCompilerEnv},
-		Outputs:   []string{"skia.lib", "skcms.lib", "dawn_combined.lib", "gen/third_party/dawn/include"},
+		Outputs:   []string{"dawn_combined.lib", "gen/third_party/dawn/include"},
 		Consumed:  map[string]string{"skia": windowsSkiaPin, "dawn": windowsDawnPin},
 		Tools:     map[string]string{},
 	}
+}
+
+func windowsDawnInputs() identity.Inputs {
+	return windowsGraphicsInputs(false)
+}
+
+func windowsSkiaInputs(combined bool, dawnKey, patch string) identity.Inputs {
+	inputs := windowsGraphicsInputs(combined)
+	inputs.Task = "fixture.windows.skia"
+	inputs.Outputs = []string{"skia.lib", "skcms.lib"}
+	inputs.Consumed["dawn"] = dawnKey
+	inputs.Consumed["consumer"] = patch
+	return inputs
 }
 
 func windowsGraphicsKey(t *testing.T, inputs identity.Inputs) string {
@@ -67,9 +76,9 @@ func windowsFileDigest(t *testing.T, path string) string {
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
 
-func windowsBuild(t *testing.T, root, fixture string, combined bool) (string, string) {
+func windowsDependencyInputs(t *testing.T, root, fixture string) identity.Inputs {
 	t.Helper()
-	inputs := windowsSkiaInputs(combined)
+	inputs := windowsDawnInputs()
 	for _, name := range windowsGraphicsPatches {
 		inputs.Consumed[name] = windowsFileDigest(t, fixture+"/"+name)
 	}
@@ -80,62 +89,20 @@ func windowsBuild(t *testing.T, root, fixture string, combined bool) (string, st
 		}
 		inputs.Tools[tool] = windowsFileDigest(t, path)
 	}
+	return inputs
+}
+
+func windowsBuild(t *testing.T, root, fixture string, combined bool) (string, string) {
+	inputs := windowsSkiaInputs(combined, windowsGraphicsKey(t, windowsDependencyInputs(t, root, fixture)), windowsFileDigest(t, fixture+"/skia-dawn-product.patch"))
 	key := windowsGraphicsKey(t, inputs)
 	t.Logf("Windows Skia dependency key %s", key)
 	return root + "/skia-build-" + key, inputs.Arguments[0]
 }
 
-func TestWindowsDawnReproducibility(t *testing.T) {
-	if os.Getenv("NUCLEUS_WINDOWS_NATIVE") != "1" {
-		t.Skip("requires both local Windows builds")
-	}
-	fixture, err := filepath.Abs("testdata/windows/graphics")
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := windowsRoot(t)
-	single, _ := windowsBuild(t, root, fixture, false)
-	combined, _ := windowsBuild(t, root, fixture, true)
-	if single == combined {
-		t.Fatal("expected independent output directories")
-	}
-	headers := func(build string) []string {
-		t.Helper()
-		var files []string
-		err := fs.WalkDir(os.DirFS(build), "gen/third_party/dawn/include", func(name string, entry fs.DirEntry, err error) error {
-			if err == nil && !entry.IsDir() {
-				files = append(files, name)
-			}
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return files
-	}
-	files := headers(single)
-	if len(files) == 0 || !slices.Equal(files, headers(combined)) {
-		t.Fatal("expected identical generated Dawn header inventories")
-	}
-	for _, name := range append(files, "dawn_combined.lib") {
-		a, err := os.ReadFile(filepath.Join(single, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := os.ReadFile(filepath.Join(combined, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(a) == 0 || !bytes.Equal(a, b) || bytes.Contains(a, []byte(root)) {
-			t.Fatalf("%s differs or contains a host path: %x %x", name, sha256.Sum256(a), sha256.Sum256(b))
-		}
-		t.Logf("%s %x", name, sha256.Sum256(a))
-	}
-}
-
 func TestWindowsSkiaKeys(t *testing.T) {
-	base := windowsGraphicsKey(t, windowsSkiaInputs(false))
-	combined := windowsGraphicsKey(t, windowsSkiaInputs(true))
+	dawn := windowsGraphicsKey(t, windowsDawnInputs())
+	base := windowsGraphicsKey(t, windowsSkiaInputs(false, dawn, "patch"))
+	combined := windowsGraphicsKey(t, windowsSkiaInputs(true, dawn, "patch"))
 	if base == combined {
 		t.Fatal("Vulkan reused the D3D12-only archive")
 	}
@@ -145,13 +112,14 @@ func TestWindowsSkiaKeys(t *testing.T) {
 		func(i *identity.Inputs) { i.Consumed["dawn"] = "changed" },
 		func(i *identity.Inputs) { i.Tools["native-tools/gn"] = "changed" },
 	} {
-		inputs := windowsSkiaInputs(false)
+		inputs := windowsDawnInputs()
 		mutate(&inputs)
-		if windowsGraphicsKey(t, inputs) == base {
+		changed := windowsGraphicsKey(t, inputs)
+		if changed == dawn || windowsGraphicsKey(t, windowsSkiaInputs(false, changed, "patch")) == base {
 			t.Fatal("dependency change reused the original build")
 		}
 	}
-	if windowsGraphicsKey(t, windowsSkiaInputs(false)) != base {
+	if windowsGraphicsKey(t, windowsSkiaInputs(false, dawn, "patch")) != base {
 		t.Fatal("switching back lost the original build")
 	}
 }

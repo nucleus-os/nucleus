@@ -291,6 +291,12 @@ after drawing, after the overlay wait, after readback copy and after the
 back buffer copy and transitions. The first interval includes submission
 and scheduling delays. Present, CPU validation and timestamp resolution
 fall outside these intervals. The first two frames initialize both slots.
+The host clock separately covers draw submission and signal, overlay
+handoff and copy submission. Graphite splits the middle interval into
+access setup, recording, insertion, submission, end access and return
+fence exchange. The fence detail reports previous slot release, export
+or identity check, opening or retaining, and enqueueing the wait.
+The detail intervals overlap the host totals. Print them after retirement.
 
 The Linux CMake control builds the adapter with LLVM 21 as an MSVC ABI
 archive and whole-links it into a C++ executable. Check both its imports
@@ -361,23 +367,34 @@ supplies the version and enables the dynamic DXC loader in this isolated
 cross-build. Keep the patches local to the staged dependencies.
 
 Offline builds use `skia-build-<key>` directories under the local root.
+The [Dawn producer](../../windows_dawn_linux_test.go) leases
+`dawn-products/<key>` through Collider's local cache. On a miss, run
+the pinned Skia Dawn action in private scratch and retain only its
+archive, generated include tree and digest. Check the digest on reuse.
+The [consumer patch](graphics/skia-dawn-product.patch) mounts that
+product read-only at `/dawn` for the Skia builds and removes their
+dependency on the nested CMake action. The GN overlay applies only in
+the consumer sandbox. Compile and link the application against the
+same leased product.
 Collider identity includes the Linux role, GN arguments, Skia and Dawn
 pins, patches, manifest and tool digests. The combined configuration
 adds Vulkan to the same Skia archive. Dawn targets D3D12 in both.
 Application sources and packaged DXC DLLs remain downstream. These are
 incremental worktree builds and assume unchanged staged sources and host
 libraries. They do not publish artifacts to the shared product store.
-Recheck `Build` alone without acquisition. Both Ninja invocations must
-report no work. Compare the x64 CRT audit, generated version header,
+Recheck `Build` alone without acquisition. Require the same Dawn key
+and `built=false` for both configurations, distinct Skia keys, no
+private `cmake_dawn` directory and no Ninja work on repeat. Compare
+the x64 CRT audit, generated version header,
 archive members and PE imports after input changes.
 
-After building both variants compare the independently compiled Dawn
-archives and generated headers. The dependency sandbox mounts inputs
+Compare the cached archive and generated headers with an independent
+scratch build using the following test. The dependency sandbox mounts inputs
 under `/windows` and the selected output directory at `/out`. It sets
 `CL=/Brepro` for clang-cl so COFF members omit compilation times.
 
 ```sh
-NUCLEUS_WINDOWS_NATIVE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsDawnReproducibility$'
+NUCLEUS_WINDOWS_NATIVE=1 collider --go-tool test -timeout 2h -count=1 -v ./internal/fixture -run '^TestWindowsDawnReproducibility$'
 ```
 
 [Launch.swift](graphics/Launch.swift) uses fixture-only arguments.
@@ -390,6 +407,9 @@ The caller passes no graphics handles across the language boundary.
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at
 this pin. Revisit the failure assertion if Dawn changes its validation.
-The shared frame uses the current D3D12 device, checks import eligibility
-and waits for the value Dawn returns. The direct control still uses
+The shared frame checks import eligibility and waits for the value
+Dawn returns. Keep the opened native fence with its WebGPU owner for one
+device generation. Reopen when the returned object changes. Require one
+open per generation at this pin, including the replacement after forced
+loss. Keep each slot's references through retirement. The direct control uses
 two D3D12 queues without Graphite. Leave the actor timeout independent.

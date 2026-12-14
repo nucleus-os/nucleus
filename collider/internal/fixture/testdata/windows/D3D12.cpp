@@ -39,7 +39,7 @@ struct DirectOverlay {
     return 0;
   }
 
-  int submit(ID3D12CommandQueue *queue, UINT64 value) {
+  int submit(ID3D12CommandQueue *queue, UINT64 value, bool) {
     CHECK(overlayQueue->Wait(imported.Get(), value));
     ID3D12CommandList *overlayCommands[] = {overlay.Get()};
     overlayQueue->ExecuteCommandLists(1, overlayCommands);
