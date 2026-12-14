@@ -84,7 +84,10 @@ complete affected footprint.
 Appearance, increased contrast, reduced motion, reduced transparency, and text
 scale are scene-local `UIEnvironment` values owned by `UIContext`. Platform
 hosts update them. Views inherit explicit appearance and palette overrides
-through ancestors before resolving against that environment.
+through ancestors before resolving against that environment. When insertion
+or direct reparenting changes the effective palette or appearance, refresh
+the adopting subtree so controls that resolved colors during construction
+paint with their new environment.
 
 Backdrop materials are semantic requests. `VisualEffectView` never promises
 Apple's private blur, vibrancy, saturation, or noise recipes. Reduced

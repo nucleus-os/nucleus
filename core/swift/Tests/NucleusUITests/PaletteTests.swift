@@ -106,6 +106,20 @@ import Testing
         return scene
     }
 
+    @Test func aProgressTrackAdoptsItsNewParentsPalette() {
+        let dark = View()
+        dark.palette = .dark
+        let light = View()
+        light.palette = .light
+        let group = View()
+        let bar = ProgressIndicator()
+        group.addSubview(bar)
+        light.addSubview(group)
+        #expect(bar.backgroundColor == Palette.light.surfaceVariant)
+        dark.addSubview(group)
+        #expect(bar.backgroundColor == Palette.dark.surfaceVariant)
+    }
+
     @Test func aViewInheritsThePaletteFromItsAncestors() {
         let root = View()
         let child = View()

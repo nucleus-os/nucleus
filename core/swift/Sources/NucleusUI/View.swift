@@ -220,6 +220,8 @@ open class View: Responder, Accessible, ~Sendable {
             return
         }
 
+        let oldAppearance = child.effectiveAppearance
+        let oldPalette = child.effectivePalette
         child.detachFromSwiftTree()
         if index == childViews.endIndex {
             childViews.append(child)
@@ -229,6 +231,10 @@ open class View: Responder, Accessible, ~Sendable {
         childViewsByID[child.id] = child
         reindexChildren(startingAt: index)
         child.parentView = self
+        // Controls can resolve their colors before entering the hierarchy.
+        if oldAppearance != child.effectiveAppearance || oldPalette != child.effectivePalette {
+            child.notifyEffectiveAppearanceChanged()
+        }
         // The new child carries its own dirty state; the ancestors that will run
         // the next pass have to learn there is now work under them.
         markSubtreeNeedsLayout()
