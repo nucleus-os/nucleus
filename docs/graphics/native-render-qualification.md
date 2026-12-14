@@ -153,15 +153,18 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,238,592 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,631,808 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 67,616,768 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,010,496 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
-Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
-and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
-DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
+Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite,
+ICU and HarfBuzz and omitted optional codecs. The sizes exclude runtime
+DLLs, the font and the 10,876,560-byte ICU data file. The
+[build trial](../collider/collider-build-qualification.md#windows-skia-development-evidence)
+records the additional text archives and ICU symbol isolation.
+The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`b597ce856838712eb298515f4599c429d2e9c296ce8fbc948273e438a55d5e68`.
+`4c9d3d94ff2925da4b9c039adc4b5c22ac60cf64100ca79369b439eab15a2181`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -221,13 +224,22 @@ does not advance the [production phases](d3d12-backend-plan.md).
 ### Windows Swift transfer panel
 
 The [panel fixture](../../collider/internal/fixture/testdata/windows/README.md#swift-transfer-panel)
-uses Swift 6.4.3 and the complete NucleusGraphics module. It converts
-sRGB gray 0.5 to linear 0.21404114 within 0.000001, then creates six
-solid rounded paint commands per frame. During Dawn write access the
-fixture wraps the imported surface in the production Skia canvas bridge.
+uses Swift 6.4.3 with the desktop Windows headers. It converts sRGB
+gray 0.5 to linear 0.21404114 within 0.000001. A NucleusUI context
+with in-memory host services installs the Skia text backend. Three
+`Label` views use the bundled Roboto at 16 points. DirectWrite loads
+the face. SkParagraph shapes with HarfBuzz and ICU. Omit `icudtl.dat`
+in a separate launch and require initialization to fail.
+
+Record the labels and six solid rounded fills through `GraphicsContext`.
+`PaintRegistration` resolves the recording's local text indices to
+registry handles. The fixture registrar copies the commands and payload
+and keeps the registrations alive across both devices. During Dawn write
+access the fixture wraps the imported surface in the production Skia
+canvas bridge.
 A synchronous Swift callback replays the commands with the renderer's
 [PaintRasterizer](../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift).
-Save the canvas, apply a five-verb path clip from the paint payload,
+Save the canvas, apply a rectangular path clip from the paint payload,
 draw the progress fill and restore. The panel follows the 38 by 22
 [toggle](../../core/swift/Sources/NucleusUI/Toggle.swift) with a three-point
 thumb inset and the full-width clipped [progress fill](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
@@ -238,9 +250,16 @@ rectangle visible beside the panel.
 
 Derive expected geometry and color from retirement order independently of
 the submitted values. Use pixel-center distance to each rounded boundary
-with a one-pixel linear coverage ramp. Compare text with aliased CPU
-Roboto from the same font. Require exact alpha everywhere and exact RGB
-for flat areas, glyphs and the original triangle and blend check.
+with a one-pixel linear coverage ramp. Build CPU paragraphs separately
+from literal strings and baseline positions, without reading Swift
+commands or layout metrics. Require one line and no unresolved glyphs.
+The reference shares the font and shaping engine, so this checks replay
+and rasterization without independently validating shaping. Require exact
+alpha everywhere and exact RGB for flat areas, white glyph interiors
+and the original triangle and blend check. The initial exact comparison
+found 861 differences on the first frame, all one RGB level on partially
+covered glyphs. Allow one level only where CPU text changed the background
+to a nonwhite color. The two selection states had 851 and 861 such pixels.
 Graphite softened straight portions of rounded shapes and the last
 included column of a clipped fill. After inspecting the initial
 differences, limit per-channel deviations to 32 within one pixel of a
@@ -250,17 +269,19 @@ Keep the rest of the rail unchanged. A temporary shift of the 48-column
 fill to 49 failed all 12 pixels at x = 152 with RGB delta 76.
 
 Both devices presented eight 384 by 224 frames each, covering 1,376,256
-readback pixels in total. Each frame had 942 white text pixels. The
+readback pixels in total. Each frame had 155 fully white text pixels. The
 largest contour and clip deviations were 29 and 13. Both slots retired
 at 48 per device, or 60 with the extra timestamp batch. Swift checked
 callback order and count across both generations and verified release
-of the captured state through a weak reference. The ordinary run matched
-all 16 comparison rows saved before replacing the C++ shape drawing.
-With the extra timestamp batch, contour counts varied by up to two
-pixels per frame against that baseline. Both peaks stayed within limits.
-The fixture compiles the rasterizer directly. The full renderer, NucleusUI
-hierarchy, image and effect resolution, text layout and desktop input
-remain open. C++ still draws the three labels.
+of the captured state through a weak reference. All 24 text references
+resolved before drawing and none resolved after registration teardown.
+The earlier aliased C++ control had 942 white pixels per frame. Its
+glyph counts do not apply to shaped antialiased text.
+
+The fixture invokes label drawing directly, draws the switch and bar
+geometry itself and compiles the rasterizer into the launcher. Retained
+view publication, full renderer assembly, image and effect resolution,
+system font fallback, desktop input and native Windows remain open.
 
 ### Windows producer fence teardown
 

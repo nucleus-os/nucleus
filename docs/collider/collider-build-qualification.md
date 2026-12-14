@@ -330,6 +330,28 @@ Use the Swift toolchain's Clang and bridging headers together for the
 application units, with `/MD`, `/EHsc` and function-level linking. The
 separate 15-file Dawn backend control still disables exceptions.
 
+The text trial added DEPS-pinned ICU and HarfBuzz to the offline Skia
+consumer. D3D12 alone (`8191be0e2dff`) and the combined configuration
+(`396ec75e555a`) reused Dawn `efdddee41292`. The x64 DLL CRT audit
+counted 15 SkParagraph members, 77 in SkShaper, two in SkUnicode core
+and 451 in SkUnicode ICU. GN already includes the 72 HarfBuzz members
+in SkShaper and the 447 ICU members in SkUnicode ICU. Link each once.
+
+Linking Swift Foundation exposed duplicate `uprv_getDefaultCodepage`
+definitions. The two ICU archives also shared `uprv_detectWindowsTimeZone`
+and `uprv_getWindowsTimeZoneInfo`. Prefix these private Skia ICU names
+in the Windows consumer flags. Check the symbol tables again when
+either pin changes. Package Skia's own `icudtl.dat` beside the image.
+
+The fixture builds the full NucleusUI and NucleusTextBackend Swift
+modules for desktop Windows, with the source-built Core and concurrency
+libraries and the SDK's static Foundation and CRT. The launcher checks
+registry lifetime through the C++ fixture. Importing the native layout
+service to inspect an optional text position in that consumer triggered
+a Swift 6.4.3 deserialization failure for the MSVC optional operator.
+Recheck that importer case on a toolchain change. The games partition
+and the asynchronous scheduling probes remain separate.
+
 SDK header discovery reads both drawing and device translation units
 and their private header. The catalog edit tests change the drawing
 source and header independently. Each reaches the Linux renderer tests,
@@ -339,6 +361,14 @@ at `4563da82a70b`. The Android host build and import checks passed at
 The next plan found all three results in cache. The three platform
 prebuilt keys above stayed reusable.
 The macOS framework change was checked through the plan only.
+
+Adding the DirectWrite font manager changed the Linux SDK bundle to
+`8e4db20dcb0a`. The Windows CRT math imports changed the Wasm geometry
+module from `407bae0025ed` to `f1ed7b312167`. The native comparison
+passed at `5086209eaf61`. Linux ran 791 UI tests (`f9ebf773a1da`) and
+90 renderer tests (`f329f987909d`) successfully. The Android host build
+and import checks passed at `e6152c6b8037`. The next plan reused all
+five results and the prebuilt keys above remained unchanged.
 
 ## Phase 5 scheduling trials
 
