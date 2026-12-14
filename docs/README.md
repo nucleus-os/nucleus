@@ -180,6 +180,13 @@ owning contracts change. Keep the native desktop sequence above.
    audit require their applicable portability controls and existing native
    evidence. Neither waits for full browser delivery.
 
+### Text interaction
+
+The [text interaction plan](frameworks/text-interaction-architecture-plan.md)
+is deferred until its Chromium Find experiment starts. Run that experiment
+independently of Web Phase 4. Carry its results into Web Phase 5 and
+qualify shared selection, transfer and search in the plan's order.
+
 ### Frameworks and SDK publication
 
 1. Complete [frameworks](frameworks/nucleus-frameworks-plan.md) Phase 6.

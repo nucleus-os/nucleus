@@ -285,6 +285,11 @@ Redact secure content before bridging. Test with real assistive technology.
 The canvas carries pixels. DOM elements serve browser interaction and
 accessibility. NucleusUI remains the layout and behavior authority.
 
+Use the [text interaction experiment](../../frameworks/text-interaction-architecture-plan.md#phase-1--prove-browser-find-and-define-logical-ranges)
+to check browser Find against the canvas application. Record discovery,
+reveal and highlighting separately. Preserve the browser shortcut and
+test application search independently, including virtualized content.
+
 Model clipboard, files, persistence, network, font loading and permissions
 as operations with explicit ownership, result, cancellation and failure.
 Start activation-sensitive work inside the originating user event.
