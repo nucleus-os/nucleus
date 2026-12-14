@@ -72,12 +72,14 @@ the render model.
 invalidation. Save/restore, transforms, clips, paths, gradients, text, images,
 and runtime effects are recording operations. Localized damage is an
 optimization and does not change this semantic contract. Publication retains
-equal recordings by content rather than view identity. When the backing size
-is stable and every command is localizable, the renderer copies the prior
-backing, clears only the outward-rounded pixel damage, and replays the complete
-recording under that clip. First paint, size changes, runtime effects, invalid
-damage, and composite-property changes conservatively repaint and damage the
-complete affected footprint.
+equal recordings by content. When the backing size, color range and image
+dependencies are stable and every command is localizable, the renderer
+copies the prior backing, clears only the outward-rounded pixel damage,
+and replays the complete recording under that clip. A replaced image can
+change pixels outside the view's local damage, so its new generation
+requires a full backing repaint. First paint, size changes, runtime
+effects, invalid damage, and composite-property changes conservatively
+repaint and damage the complete affected footprint.
 
 The view fills its rectangular backing. The layer applies the presented
 corner radii once when compositing that backing. Changing only the corner

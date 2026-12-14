@@ -5,6 +5,24 @@ import Testing
 @testable import NucleusRenderer
 
 @Suite struct PaintDamageTests {
+    @Test func localPaintDamageCannotPreservePixelsFromAReplacedImage() {
+        let previous = ProducerCacheKey(
+            layerId: 7, revision: 3,
+            imageDependencies: PaintImageDependencies(versions: [
+                ImageDependencyVersion(handle: 1, version: 2, phase: .ready(generation: 1))
+            ]),
+            width: 40, height: 8, kind: .paint)
+        var next = previous
+        next.revision += 1
+        #expect(next.canPreservePixels(from: previous))
+        next.imageDependencies.versions[0] = ImageDependencyVersion(
+            handle: 1, version: 4, phase: .ready(generation: 2))
+        #expect(!next.canPreservePixels(from: previous))
+        next.imageDependencies = previous.imageDependencies
+        next.imageDependencies.headroom = 2
+        #expect(!next.canPreservePixels(from: previous))
+    }
+
     @Test func revealingPaintPreservesBackingCoordinatesAndCornerMask() throws {
         var tree = LayerTree()
         var transaction = Transaction(contextId: compositorContextId)

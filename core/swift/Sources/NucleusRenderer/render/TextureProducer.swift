@@ -51,6 +51,14 @@ struct ProducerCacheKey: Hashable {
     var height: Int32
     var kind: ProducerKind
     var range: ContentRange = .standard
+
+    /// Local damage describes changes to the drawing. A replacement image
+    /// can change pixels anywhere the old recording sampled that handle.
+    func canPreservePixels(from previous: ProducerCacheKey) -> Bool {
+        layerId == previous.layerId && kind == previous.kind && revision != previous.revision
+            && imageDependencies == previous.imageDependencies
+            && width == previous.width && height == previous.height && range == previous.range
+    }
 }
 
 /// A drop-shadow decoration to rasterize: a blurred rounded rect.
@@ -150,14 +158,7 @@ final class TextureProducer {
         let canvas = unsafe surface.getCanvas()
         let previousImage: nucleus.skia.Image? = {
             guard damage != nil else { return nil }
-            let oldKey = keysByLayer[layerId]?.first {
-                $0.kind == kind
-                    && ($0.revision != revision
-                        || $0.imageDependencies != imageDependencies)
-                    && $0.width == width
-                    && $0.height == height
-                    && $0.range == range
-            }
+            let oldKey = keysByLayer[layerId]?.first(where: key.canPreservePixels)
             guard let oldKey,
                 let oldHandle = handlesByKey[oldKey]
             else {
