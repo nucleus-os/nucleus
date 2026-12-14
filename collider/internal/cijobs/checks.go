@@ -45,9 +45,23 @@ func CheckScope(coverage cirun.Coverage) []Check {
 	}
 	for _, path := range coverage.Changed {
 		require("docs", "links or inventory may change")
+		// The hygiene pathspecs span the entire checkout, including
+		// files under Collider and the generated skill.
+		shell := strings.HasSuffix(path, ".sh") || strings.HasPrefix(path, "tools/git-hooks/")
+		swift := strings.HasSuffix(path, ".swift")
+		if shell {
+			require("shell", "shell inputs changed")
+		}
+		if swift {
+			require("swift", "Swift source membership or content changed")
+		}
+		if strings.HasSuffix(path, ".go") {
+			require("go", "Go source membership or content changed")
+		}
 		switch {
 		case strings.HasPrefix(path, ".github/"), strings.HasPrefix(path, "collider/internal/cijobs/"), strings.HasPrefix(path, "collider/internal/cirun/"),
-			path == "collider/roles.json", strings.HasPrefix(path, "swift-sdk/"), path == "tools/collider", path == "tools/check-hygiene.sh", path == "tools/check-docs.py":
+			path == "collider/roles.json", strings.HasPrefix(path, "swift-sdk/"), path == "tools/collider", strings.HasPrefix(path, "tools/install-"),
+			path == "tools/check-hygiene.sh", path == "tools/check-docs.py":
 			require("", "workflow, role or check policy changed")
 		case strings.HasPrefix(path, "collider/"):
 			for _, name := range []string{race, catalog, launcher, "go", "skills"} {
@@ -58,11 +72,7 @@ func CheckScope(coverage cirun.Coverage) []Check {
 			require(race, "skill test reads the generated files")
 		case path == ".swift-format":
 			require("swift", "formatter configuration changed")
-		case strings.HasSuffix(path, ".swift"):
-			require("swift", "Swift source membership or content changed")
-			require(catalog, "catalog reads the checkout")
-		case strings.HasSuffix(path, ".sh"), strings.HasPrefix(path, "tools/git-hooks/"):
-			require("shell", "shell inputs changed")
+		case swift, shell:
 			require(catalog, "catalog reads the checkout")
 		case strings.HasSuffix(path, ".md"), strings.HasPrefix(path, "docs/") && strings.HasSuffix(path, ".txt"):
 			require(catalog, "catalog may package documentation")

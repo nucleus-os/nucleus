@@ -46,7 +46,7 @@ func TestJobsDivideTheGraphAndRunOnlyWhatHasWork(t *testing.T) {
 	want := map[string]Job{
 		"linux-x86_64":       {Name: "linux-x86_64", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "skia.linux slice.linux consumer.linux"},
 		"linux-x86_64-tests": {Name: "linux-x86_64-tests", Role: role.Linux, Runner: "ubuntu-26.04", Tasks: "tests.linux"},
-		"macos-arm64":        {Name: "macos-arm64", Role: role.MacOS, Runner: "xcode-27", Tasks: "skia.macos docs.macos release"},
+		"macos-arm64":        {Name: "macos-arm64", Role: role.MacOS, Runner: "xcode-27", Tasks: "release"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", jobs)
@@ -61,6 +61,13 @@ func TestJobsDivideTheGraphAndRunOnlyWhatHasWork(t *testing.T) {
 	}
 	if jobs, err := Divide(graph, results); err != nil || len(jobs) != 0 {
 		t.Fatalf("an unchanged graph ran %+v, %v", jobs, err)
+	}
+	// Even when other tasks in its group have been verified, a leaf
+	// miss needs a runner. Only the leaf's own closure is read again.
+	results[3].State = plan.StatePending
+	jobs, err = Divide(graph, results)
+	if err != nil || len(jobs) != 1 || jobs[0].Tasks != "consumer.linux" {
+		t.Fatalf("one leaf ran %+v, %v", jobs, err)
 	}
 }
 
