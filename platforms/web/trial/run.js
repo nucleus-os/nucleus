@@ -4,6 +4,10 @@ const check = (ok, reason) => {
 }
 const log = (data) => console.log(JSON.stringify(data))
 
+const compare = /Bound|Analytic|Tiles|Compact/.test(mode)
+const motion = mode.endsWith("Motion")
+const baseline = new Map()
+const hashes = new Map()
 async function run(generation) {
     const start = now()
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" })
@@ -34,8 +38,13 @@ async function run(generation) {
             return original.apply(this, args)
         }
     }
+    const textures = new Map()
+    observe(GPUDevice, "createTexture", ({ size, format, sampleCount = 1, usage, label }) => {
+        const [w, h] = Array.isArray(size) ? size : [size.width, size.height]
+        const key = [w, h, format, sampleCount, usage, label].join("/")
+        textures.set(key, (textures.get(key) || 0) + 1)
+    })
     for (const method of [
-        "createTexture",
         "createShaderModule",
         "createRenderPipeline",
         "createRenderPipelineAsync",
@@ -60,17 +69,24 @@ async function run(generation) {
         ),
     )
     let queries = 0
-    const querySet = timestamps && device.createQuerySet({ type: "timestamp", count: 64 })
+    const capacity = compare ? 256 : 64
+    const querySet = timestamps && device.createQuerySet({ type: "timestamp", count: capacity })
     const resolve =
         timestamps &&
-        device.createBuffer({ size: 512, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC })
+        device.createBuffer({
+            size: capacity * 8,
+            usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC,
+        })
     const times =
         timestamps &&
-        device.createBuffer({ size: 512, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+        device.createBuffer({
+            size: capacity * 8,
+            usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST,
+        })
     if (timestamps)
         for (const method of ["beginRenderPass", "beginComputePass"])
             observe(GPUCommandEncoder, method, (d) => {
-                check(queries < 64 && !d.timestampWrites, "query capacity")
+                check(queries < capacity && !d.timestampWrites, "query capacity")
                 d.timestampWrites = {
                     querySet,
                     beginningOfPassWriteIndex: queries++,
@@ -108,7 +124,24 @@ async function run(generation) {
                 return {}
             },
         })
-        check(draw._startDrawing(), "Dawn context or shaping")
+        const selected = (name) => Number(generation !== 0 && mode.includes(name))
+        const compact = selected("Compact")
+        const width = compact ? 1024 : selected("Tiles") ? 2048 : 0
+        const step = motion ? [16, 1, 0][generation] : 0
+        check(
+            draw._startDrawing(
+                compact || selected("Bound"),
+                selected("Analytic"),
+                width,
+                step,
+                selected("Text"),
+            ),
+            "Dawn context or shaping",
+        )
+        if (compact || (motion && generation !== 0)) {
+            draw._contextBytes(128 * 1024 * 1024)
+            draw._recorderBytes(64 * 1024 * 1024)
+        }
         if (mode.endsWith("512")) draw._recorderBytes(512 * 1024 * 1024)
         if (mode.endsWith("Context")) draw._contextBytes(512 * 1024 * 1024)
         if (mode.endsWith("768")) draw._contextBytes(768 * 1024 * 1024)
@@ -181,7 +214,8 @@ async function run(generation) {
         size: 256,
         usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
     })
-    for (const scale of [1, 2]) {
+    for (const scale of motion && generation === 1 ? [1, 2, 1] : [1, 2]) {
+        textures.clear()
         const canvas = document.createElement("canvas")
         document.body.replaceChildren(canvas)
         const batch = api ? api.batch(scale) : 0x80800000 + scale * 0x608
@@ -221,22 +255,17 @@ async function run(generation) {
             size: bytes,
             usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
         })
-        const reference =
-            draw &&
-            new Uint8Array(
-                await (
-                    await fetch(
-                        large
-                            ? scale === 1
-                                ? "/hd.rgba"
-                                : "/uhd.rgba"
-                            : scale === 1
-                              ? "/one.rgba"
-                              : "/two.rgba",
-                    )
-                ).arrayBuffer(),
+        const name = (large ? ["hd", "uhd"] : ["one", "two"])[scale - 1]
+        const readReference = async (suffix) => {
+            const pixels = new Uint8Array(
+                await (await fetch("/" + name + suffix + ".rgba")).arrayBuffer(),
             )
-        const frames = generation === 1 ? 32 : 1
+            check(pixels.length === bytes, "reference extent")
+            return pixels
+        }
+        const reference = draw && (await readReference(""))
+        const moved = motion && (await readReference("-motion"))
+        const frames = generation === 1 ? 32 : generation === 0 && motion ? 2 : 1
         for (let i = 0; i < frames; i++) {
             crossings = 0
             queries = 0
@@ -276,7 +305,7 @@ async function run(generation) {
                 pass.draw(3)
                 pass.end()
             }
-            const sample = i === 0 || i === 31
+            const sample = generation === 0 || i === 0 || i === 31 || (motion && i === 16)
             if (sample)
                 encoder.copyTextureToBuffer({ texture: target }, { buffer, bytesPerRow: 256 }, [1, 1])
             if (sample && draw)
@@ -313,13 +342,44 @@ async function run(generation) {
                     const pixels = new Uint8Array(marker.getMappedRange())
                     const offset = (canvas.height * 0.75 * canvas.width + (canvas.width * 104) / 128) * 4
                     const green = [...pixels.slice(offset, offset + 4)]
-                    check(reference.length === pixels.length, "reference extent")
+                    const moving = motion && (generation === 0 ? i === 1 : i === 16)
+                    const key = scale + (moving ? "-moving" : "-static")
+                    if (generation === 0) baseline.set(key, pixels.slice())
+                    const targetPixels = moving ? moved : reference
+                    if (compare && generation !== 0) {
+                        const original = baseline.get(key)
+                        let changed = 0,
+                            overOne = 0,
+                            worst = 0,
+                            peak = 0,
+                            seam = 0
+                        for (let j = 0; j < bytes; j++) {
+                            const delta = Math.abs(original[j] - pixels[j])
+                            if (!delta) continue
+                            changed++
+                            const px = (j >> 2) % canvas.width,
+                                py = Math.floor((j >> 2) / canvas.width)
+                            if (
+                                scale === 2 &&
+                                mode.includes("Compact") &&
+                                ((px > 0 && (px % 1024 === 0 || px % 1024 === 1023)) ||
+                                    (py > 0 && (py % 1024 === 0 || py % 1024 === 1023)))
+                            )
+                                seam++
+                            if (delta > 1) overOne++
+                            if (delta > worst) {
+                                worst = delta
+                                peak = j
+                            }
+                        }
+                        log({ scale, moving, changed, overOne, worst, peak, seam })
+                    }
                     let peak = 0,
                         sum = 0,
                         max = 0,
                         different = 0
                     for (let j = 0; j < pixels.length; j++) {
-                        const diff = Math.abs(reference[j] - pixels[j])
+                        const diff = Math.abs(targetPixels[j] - pixels[j])
                         sum += diff
                         if (diff > max) {
                             max = diff
@@ -333,7 +393,13 @@ async function run(generation) {
                     const stats = { mae: sum / bytes, max, different, bytes, x, y, channel: peak % 4 }
                     check(sum / bytes < 5, "raster divergence")
                     marker.unmap()
-                    log({ ...stats, sha256: new Uint8Array(await digest).toHex() })
+                    const sha256 = new Uint8Array(await digest).toHex()
+                    log({ ...stats, moving, sha256 })
+                    if (generation && mode.includes("Text")) {
+                        if (moving) check(hashes.get(scale + "-static") !== sha256, "missing motion")
+                        if (hashes.has(key)) check(hashes.get(key) === sha256, "unstable pixels " + key)
+                        hashes.set(key, sha256)
+                    }
                     check(green.join() === "0,255,0,255", "effect mismatch " + green)
                 }
                 log({
@@ -361,10 +427,14 @@ async function run(generation) {
                 height: canvas.height,
                 cpu: mean(0),
                 queueInclusive: mean(1),
-                queueMedian: (sorted[14] + sorted[15]) / 2,
-                queueP95: sorted[28],
+                queueMedian:
+                    (sorted[Math.floor((sorted.length - 1) / 2)] +
+                        sorted[Math.floor(sorted.length / 2)]) /
+                    2,
+                queueP95: sorted[Math.ceil(sorted.length * 0.95) - 1],
                 recorderBytes: draw?._recorderBytes?.(0),
                 contextBytes: draw?._contextBytes?.(0),
+                textures: Object.fromEntries(textures),
                 gpuPasses: timestamps ? mean(2) : null,
                 queries,
                 metrics,
@@ -446,7 +516,9 @@ async function run(generation) {
     log({ pendingMap: await settlement })
     pending.destroy()
 }
-run(1)
+Promise.resolve()
+    .then(() => compare && run(0))
+    .then(() => run(1))
     .then(() => run(2))
     .then(() => console.log("TRIAL PASS"))
     .catch((e) => console.error("TRIAL FAIL", String(e), e.stack))

@@ -13,11 +13,12 @@
 #include "modules/skshaper/include/SkShaper_harfbuzz.h"
 #include "modules/skunicode/include/SkUnicode_icu.h"
 
-static sk_sp<SkTextBlob> text;
+static sk_sp<SkTextBlob> text, largeText;
+static bool separateText;
 static sk_sp<SkShader> effect;
 static sk_sp<SkImage> tile;
 static int prepare(sk_sp<SkFontMgr>, sk_sp<SkData>);
-static void paint(SkSurface *, unsigned);
+static bool paint(SkSurface *, unsigned, int frame);
 
 #ifdef __EMSCRIPTEN__
 #include "draw.h"
@@ -77,7 +78,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned contextBytes(unsigned limit) {
 
 EM_JS(WGPUTexture, acquireTexture, (), { return WebGPU.importJsTexture(Module['target']); });
 
-extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing() {
+static bool boundLayer;
+static int tileWidth, frame, frameStep;
+extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int bounded, int analytic, int width, int step,
+                                                 int separate) {
+    tileWidth = width;
+    frameStep = step;
+    separateText = separate;
+    boundLayer = bounded;
 #ifdef TRIAL_RENDERER
 #ifndef BROWSER_RUNTIME
     static char *argv[] = {nullptr};
@@ -90,7 +98,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing() {
     DawnBackendContext backend;
     backend.fDevice = wgpu::Device::Acquire(emscripten_webgpu_get_device());
     backend.fQueue = backend.fDevice.GetQueue();
-    context = ContextFactory::MakeDawn(backend, {});
+    ContextOptions options;
+    options.fAvoidDepthMode = analytic;
+    context = ContextFactory::MakeDawn(backend, options);
     if (!context)
         return 0;
     auto data = SkData::MakeFromFileName("/font.ttf");
@@ -102,6 +112,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing() {
     return tile != nullptr;
 }
 
+static bool insert() {
+    auto recording = recorder->snap();
+    if (!recording)
+        return false;
+    InsertRecordingInfo info;
+    info.fRecording = recording.get();
+    return context->insertRecording(info) == InsertStatus::kSuccess;
+}
+
 extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
     auto texture = wgpu::Texture::Acquire(acquireTexture());
     auto target = BackendTextures::MakeDawn(texture.Get());
@@ -110,13 +129,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
     if (!surface || !((surface->width() == x * 16 && surface->height() == y * 16) ||
                       (surface->width() == x * 240 && surface->height() == y * 180)))
         return 0;
-    paint(surface.get(), batch);
-    auto recording = recorder->snap();
-    if (!recording)
+    if (!paint(surface.get(), batch, frame))
         return 0;
-    InsertRecordingInfo info;
-    info.fRecording = recording.get();
-    return context->insertRecording(info) == InsertStatus::kSuccess && context->submit();
+    frame = (frame + frameStep) % 32;
+    return insert() && context->submit();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
@@ -125,6 +141,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
         return 0;
     if (close) {
         text.reset();
+        largeText.reset();
         effect.reset();
         tile.reset();
         recorder.reset();
@@ -139,19 +156,24 @@ int main() {
     auto mgr = SkFontMgr_New_FontConfig(nullptr, SkFontScanner_Make_FreeType());
     if (!prepare(mgr, SkData::MakeFromFileName("skia/resources/fonts/Roboto-Regular.ttf")))
         return 1;
-    for (int scale : {1, 2, 15, 30}) {
+    struct Reference {
+        int scale;
+        int frame;
+        const char *path;
+    };
+    const Reference references[] = {{1, 0, "one.rgba"},         {2, 0, "two.rgba"},
+                                    {15, 0, "hd.rgba"},         {30, 0, "uhd.rgba"},
+                                    {15, 16, "hd-motion.rgba"}, {30, 16, "uhd-motion.rgba"}};
+    for (const auto &[scale, index, path] : references) {
         auto surface =
             SkSurfaces::Raster(SkImageInfo::Make(128 * scale, (scale > 2 ? 72 : 96) * scale,
                                                  kRGBA_8888_SkColorType, kPremul_SkAlphaType));
-        paint(surface.get(), 0x80800608);
+        if (!surface || !paint(surface.get(), 0x80800608, index))
+            return 2;
         SkPixmap pixels;
         if (!surface->peekPixels(&pixels))
             return 2;
-        auto file = fopen(scale == 1    ? "one.rgba"
-                          : scale == 2  ? "two.rgba"
-                          : scale == 15 ? "hd.rgba"
-                                        : "uhd.rgba",
-                          "wb");
+        auto file = fopen(path, "wb");
         if (!file || fwrite(pixels.addr(), pixels.computeByteSize(), 1, file) != 1 || fclose(file))
             return 3;
     }
@@ -164,9 +186,17 @@ static int prepare(sk_sp<SkFontMgr> mgr, sk_sp<SkData> data) {
     if (!shaper || !font.getTypeface())
         return 0;
     const char sample[] = "Wi office";
-    SkTextBlobBuilderRunHandler handler(sample, {8, 65});
-    shaper->shape(sample, sizeof(sample) - 1, font, true, 118, &handler);
-    text = handler.makeBlob();
+    auto shape = [&] {
+        SkTextBlobBuilderRunHandler handler(sample, {8, 65});
+        shaper->shape(sample, sizeof(sample) - 1, font, true, 118, &handler);
+        return handler.makeBlob();
+    };
+    text = shape();
+    if (separateText) {
+        largeText = shape();
+        if (!largeText)
+            return 0;
+    }
     if (!text)
         return 0;
 #ifndef TRIAL_RENDERER
@@ -184,7 +214,34 @@ static int prepare(sk_sp<SkFontMgr> mgr, sk_sp<SkData> data) {
     return tile != nullptr;
 }
 
-static void paint(SkSurface *surface, unsigned batch) {
+// Only split pointwise draws. Backdrop filtering must see the complete source.
+template <class F> static bool regions(SkSurface *surface, F drawGroup) {
+#ifdef __EMSCRIPTEN__
+    if (tileWidth && surface->width() > 2048) {
+        auto c = surface->getCanvas();
+        auto matrix = c->getLocalToDevice();
+        if (!insert())
+            return false;
+        for (int y = 0; y < surface->height(); y += 1024) {
+            for (int x = 0; x < surface->width(); x += tileWidth) {
+                c->save();
+                c->resetMatrix();
+                c->clipIRect(SkIRect::MakeXYWH(x, y, tileWidth, 1024));
+                c->setMatrix(matrix);
+                drawGroup();
+                c->restore();
+                if (!insert())
+                    return false;
+            }
+        }
+        return true;
+    }
+#endif
+    drawGroup();
+    return true;
+}
+
+static bool paint(SkSurface *surface, unsigned batch, int frame) {
     auto c = surface->getCanvas();
     c->clear(SkColorSetARGB(batch >> 24, 255, 0, 0));
     c->scale(surface->width() / 128.f, surface->height() / 96.f);
@@ -194,12 +251,16 @@ static void paint(SkSurface *surface, unsigned batch) {
     p.setAntiAlias(true);
     SkPoint points[] = {{8, 8}, {96, 48}};
     SkColor4f colors[] = {SkColors::kWhite, SkColors::kBlue};
+    c->save();
+    if (frame > 0 && frame < 31)
+        c->scale(1.f + frame / 4096.f, 1.f);
 #ifdef TRIAL_RENDERER
     auto impl = std::make_shared<nucleus::skia::Surface::Impl>();
     impl->surface = sk_ref_sp(surface);
     auto canvas = nucleus::skia::Surface(impl).getCanvas();
     auto image = nucleus::skia::wrapImage(tile, impl);
-    paintGroup(&canvas, &image, 0);
+    if (!regions(surface, [&] { paintGroup(&canvas, &image, 0); }))
+        return false;
 #else
     p.setShader(SkShaders::LinearGradient(points, {{colors, {}, SkTileMode::kClamp}, {}}));
     c->drawPath(
@@ -209,6 +270,7 @@ static void paint(SkSurface *surface, unsigned batch) {
     p.setBlendMode(SkBlendMode::kMultiply);
     c->drawCircle(36, 38, 22, p);
 #endif
+    c->restore();
     c->save();
     c->clipRect(SkRect::MakeLTRB(12, 24, 52, 48));
     auto blur = SkImageFilters::Blur(2, 2, nullptr);
@@ -217,8 +279,15 @@ static void paint(SkSurface *surface, unsigned batch) {
     c->restore();
     p.setBlendMode(SkBlendMode::kSrcOver);
     p.setColor(SK_ColorWHITE);
-    c->drawTextBlob(text, 0, 0, p);
+    const auto &blob = separateText && surface->width() == 3840 ? largeText : text;
+    if (!regions(surface, [&] { c->drawTextBlob(blob, 0, 0, p); }))
+        return false;
+#ifdef __EMSCRIPTEN__
+    const SkRect imageBounds = SkRect::MakeXYWH(70, 6, 40, 28);
+    c->saveLayerAlpha(boundLayer ? &imageBounds : nullptr, 192);
+#else
     c->saveLayerAlpha(nullptr, 192);
+#endif
     c->translate(70, 6);
 #ifdef TRIAL_RENDERER
     paintGroup(&canvas, &image, 1);
@@ -238,4 +307,5 @@ static void paint(SkSurface *surface, unsigned batch) {
     c->drawRect(SkRect::MakeXYWH(96, 64, 20, 20), p);
 #endif
     c->restore();
+    return true;
 }

@@ -175,7 +175,11 @@ func TestBrowser(t *testing.T) {
 		}
 		run(d, em+"/em++", append(flags, "-o", output)...)
 	case "direct", "graphite", "single", "split", "canvas", "hybrid", "control", "upstream",
-		"canvas512", "hybrid512", "canvasContext", "hybridContext", "canvas768", "hybrid768":
+		"canvas512", "hybrid512", "canvasContext", "hybridContext", "canvas768", "hybrid768",
+		"canvasBound", "hybridBound", "canvasAnalytic", "canvasBoundAnalytic", "hybridBoundAnalytic",
+		"canvasTiles", "hybridTiles", "canvasCompact", "hybridCompact",
+		"canvasCompactMotion", "hybridCompactMotion", "canvasBoundAnalyticMotion", "hybridBoundAnalyticMotion",
+		"canvasCompactTextMotion", "hybridCompactTextMotion", "canvasBoundAnalyticTextMotion", "hybridBoundAnalyticTextMotion":
 		render := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")
 		if !regexp.MustCompile("^/dev/dri/renderD[0-9]+$").MatchString(render) {
 			t.Fatal("select the qualified render node")
@@ -217,7 +221,8 @@ func TestBrowser(t *testing.T) {
 			args = append(args, "--dev-bind", dev, dev)
 		}
 		for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs",
-			"single.wasm", "browser.mjs", "browser.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba"} {
+			"single.wasm", "browser.mjs", "browser.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba",
+			"hd-motion.rgba", "uhd-motion.rgba"} {
 			args = append(args, "--ro-bind-try", d+"/"+file, "/"+file)
 		}
 		args = append(args, "--", "/browser/chrome-headless-shell", "--no-sandbox", "--enable-logging=stderr",

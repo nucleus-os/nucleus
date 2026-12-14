@@ -24,6 +24,10 @@ collider plan wasm.frame skia.prebuilt.linux-x86_64
 cd collider
 for stage in setup skia native drawing snapshot configure stdlib plugin modules paint browser upstream canvas hybrid \
     canvas512 hybrid512 canvasContext hybridContext canvas768 hybrid768 \
+    canvasBound canvasTiles canvasCompact canvasBoundAnalytic \
+    canvasCompactMotion canvasBoundAnalyticMotion \
+    canvasCompactTextMotion hybridCompactTextMotion \
+    canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion \
     sdk swift direct control draw graphite split sources macros runtime rasterizer renderer single
 do
     WEB_TRIAL="$stage" collider --go-tool test -count=1 -timeout 45m -v ./internal/webtrial || exit 1
@@ -34,8 +38,8 @@ Run setup once. It verifies downloads, exports the pinned source and
 dependencies, then applies the [experimental delta](../../../platforms/web/trial/emdawn.patch)
 to that private export. All compilation runs offline. Keep generated
 files under `.nucleus/web-trial`. Replay from fresh inputs after changing
-the port, source, GN options or patch. The first two lines through hybrid768
-require no Swift WASI SDK. The last adds the release SDK controls.
+the port, source, GN options or patch. Only the last line of stages
+requires the Swift WASI SDK.
 The [snapshot recipe](../../../collider/internal/webtrial/snapshot_test.go)
 pins compiler, Swift source and string processing separately. It accepts
 the same SHA-256 verified archive at `.nucleus/snapshot.tar.gz` for
@@ -284,15 +288,15 @@ Both still pay Emdawn's device API crossings.
 | Component | Raw bytes | gzip -9n bytes |
 | --- | ---: | ---: |
 | Swift reactor | 8,314,262 | 2,201,271 |
-| Graphite Wasm | 5,804,917 | 2,287,562 |
+| Graphite Wasm | 5,806,307 | 2,287,847 |
 | Graphite ES module | 107,379 | 26,606 |
-| Release combined Wasm | 9,711,926 | 3,673,505 |
+| Release combined Wasm | 9,713,674 | 3,673,685 |
 | Release combined ES module | 107,640 | 26,688 |
-| Emscripten Swift combined Wasm | 9,046,769 | 3,382,222 |
+| Emscripten Swift combined Wasm | 9,048,480 | 3,382,629 |
 | Emscripten Swift combined ES module | 111,157 | 27,453 |
 | Roboto source | 35,408 | 20,066 |
 | Reduced ICU source data | 864,880 | 460,830 |
-| Instrumented runner | 18,806 | 5,559 |
+| Instrumented runner | 22,461 | 6,429 |
 | Generated upstream test page | 2,109 | 870 |
 
 Font and reduced Flutter ICU data are embedded. Do not add them again.
@@ -355,6 +359,111 @@ and last samples and reconstruction. Prefixes were `07f1a08f` and
 4K the values were 0.072, 122 at (1090, 1790) and 34,517. Both maxima
 were green near the text baseline. Isolate glyph coverage and hinting
 before accepting local differences.
+
+### Reducing attachment pressure
+
+Inspect WebGPU texture descriptors per extent. The default 4K run
+requested four-sample RGBA8 and depth24plus-stencil8 pairs at
+4096×3072 and 4096×2048. The color attachments alone account for
+192 and 128 MiB of nominal sample storage. Depth storage depends on
+the implementation. Graphite rounds attachment sizes and uses the
+target extent on clear in the pinned
+[render pass task](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/src/gpu/graphite/task/RenderPassTask.cpp).
+The exported source declares fInternalMSAATileSize but the pinned
+Graphite implementation has no reader for it.
+
+Run each variant against the unmodified drawing strategy on a separate
+device first. Keep sampled reference pixels only for qualification.
+The keys in the textures log give width, height, format, sample count,
+usage and label. Each extent resets this histogram. The metrics counters
+remain cumulative. These tests use the same headless workstation with
+the desktop and Chrome active. Nearby GPU use reached 41 percent with
+1,421 MiB used. Measure only serialized completion here.
+
+- **Bound** supplies the known translated 40×28 image extent as the
+  opacity layer hint. The mask only removes coverage. Keep the full
+  clip for effects that can contribute outside the source.
+- **Tiles** clips path and text draws to disjoint 2048×1024 device
+  regions at 4K. Snap and insert before the group and after each region.
+  Restore the original transform inside the clip. Submit once from
+  Graphite. Apply the backdrop blur once after its full source exists.
+  The fixture repeats Swift paint preparation for each path region.
+- **Compact** combines the layer hint with 1024×1024 regions at 4K.
+  Set context and recorder budgets to 128 and 64 MiB respectively.
+  The application output, browser resources and instrumentation have
+  separate costs. These settings do not cap physical memory.
+- **Analytic** sets Graphite's fAvoidDepthMode. This replaces multisampled
+  path rendering with analytic coverage and changes depth handling.
+- **Motion** uses the same smaller budgets, scales the first paint
+  group horizontally by 1 + frame / 4096 for frames 1 through 30 and
+  returns to identity for frame 31. Render 1080p, 4K and 1080p again.
+  Sample frames 0, 16 and 31, using matching native raster references
+  and baseline Graphite output. Average the other 29 frames.
+- **Text** retains a separate shaped blob for each of the two scales.
+  Assert identical hashes on return to an extent and on reconstruction,
+  and require a different hash during motion.
+
+Results for static direct canvas at 4K follow. Bytes are end-of-extent
+Graphite budget counters, excluding the output. Texture counts cover
+all 32 frames at this size. The changed column counts RGBA channel
+values differing from the default GPU output out of 33,177,600.
+
+| Strategy | Context bytes | Recorder bytes | Textures | Mean queue ms | Changed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Default | 709,036,460 | 63,929,344 | 356 | 24.91 | 0 |
+| Bound | 692,259,244 | 30,374,912 | 324 | 24.34 | 5 |
+| Tiles | 264,704,428 | 67,533,824 | 22 | 4.47 | 25 |
+| Compact | 96,932,268 | 22,772,736 | 19 | 4.19 | 16 |
+| BoundAnalytic | 76,204 | 46,084,777 | 5 | 3.96 | 69,581 |
+
+The smaller regions reduced the nominal working set enough to reuse
+attachments without increasing the budget. The layer hint alone
+reduced recorder usage but left both large multisample pairs. Removing
+depth had the lowest context usage. Its coverage changes were more
+extensive than those of the tiled cases.
+
+| 4K motion with separate text blobs | CPU ms | Passes ms | Mean queue ms | Queue p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Compact canvas | 1.083 | 0.249 | 4.44 | 6.0 |
+| Compact hybrid | 1.141 | 0.316 | 4.36 | 6.1 |
+| BoundAnalytic canvas | 2.203 | 0.084 | 6.02 | 8.7 |
+| BoundAnalytic hybrid | 1.766 | 0.117 | 3.73 | 6.7 |
+
+The analytic case uploaded 150,377,794 R8 texels during the 32 moving
+4K frames, versus zero additional R8 texels for Compact after the
+initial 1080p uploads. Its mask sizes varied with the transform.
+Compact instead recorded 37 passes per canvas frame versus 11 and
+made 843 JS imports on frame 16 versus 253. Both hybrid cases added
+one pass without an extra texture copy. Remeasure under changing
+content before extrapolating from cached masks.
+
+Without separate blobs, Compact returned to 1080p with 26,958 changed
+channel values, 72 new textures over 32 frames and 173,361,580 context
+bytes. With separate blobs it returned to identical pixels, eight new
+textures and 123,029,932 bytes. The two scales straddle the pinned
+[glyph path threshold](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/include/gpu/graphite/ContextOptions.h).
+The identity experiment implicates cached text representation. Isolate
+the subrun selection with a text-only upstream reproducer before
+changing shared shaping or cache policy.
+
+All sampled hashes matched between canvas and hybrid for each TextMotion
+strategy. Compact matched default Graphite at 1080p. At 4K, 16 static
+and 19 moving channel values changed. None lay on either side of a tile
+boundary. Four changed by more than one level, peaking at 64 in green
+at (1145, 1664), also the worst change with just the layer hint.
+BoundAnalytic changed 65,802 channels on moving frame 16 with a maximum
+of 122. Against the moving native raster reference at 4K, mean absolute
+error was 0.0722 for Compact and 0.0477 for BoundAnalytic. Matching the
+existing GPU path and matching raster coverage are distinct criteria.
+
+Prioritize bounded multisample attachments for the next parity trial.
+Investigate splitting inside Graphite's render pass implementation so
+the client can prepare a group once. Preserve the full source for
+destination reads and filter neighborhoods. Reopen analytic coverage
+for groups with measured mask reuse and accepted coverage differences.
+Neither the clip replay nor a fixed tile size is a product decision.
+Qualify concurrent surfaces, eviction, sustained motion and pending
+loss with real application traces before adopting a memory policy.
 
 ## Correctness and decision
 

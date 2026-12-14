@@ -403,6 +403,10 @@ adapter. The full Swift Emscripten build exercised a suspended task,
 memory growth, the shared paint rasterizer and matched 1080p and 4K
 canvas and composition runs. Keep the zero-WASI gate open until the
 generated glue and the entire portable suite pass the import audit.
+Repeat the [attachment pressure trials](browser-graphite-trial.md#reducing-attachment-pressure)
+on resize in both directions. Compare moving and static samples with
+native raster and the original GPU strategy. Inspect tile edges, glyph
+coverage, mask uploads and resource reuse independently of queue time.
 Repeat the [procedure](browser-graphite-trial.md#replay-on-linux)
 on toolchain changes. Require the full frame stream, native offscreen
 control, local pixel difference analysis and recovery during pending
