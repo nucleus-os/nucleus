@@ -56,6 +56,15 @@ bool submitOverlay(Context &context, const wgpu::Texture &texture,
     return false;
   InsertRecordingInfo info{};
   info.fRecording = recording.get();
+  if (timing && timing->elapsedNS) {
+    info.fGpuStatsFlags = skgpu::GpuStatsFlags::kElapsedTime;
+    info.fFinishedContext = timing->elapsedNS;
+    info.fFinishedWithStatsProc = [](void *data, skgpu::CallbackResult result,
+                                     const skgpu::GpuStats &stats) {
+      if (result == skgpu::CallbackResult::kSuccess)
+        *static_cast<uint64_t *>(data) = stats.elapsedTime;
+    };
+  }
   if (timing)
     timing->record = OverlayTiming::Clock::now();
   if (!context.insertRecording(info))

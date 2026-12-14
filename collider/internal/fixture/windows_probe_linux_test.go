@@ -619,8 +619,8 @@ func runProtonArgs(t *testing.T, exe, runtime string, expected int, marker strin
 			"STEAM_COMPAT_CLIENT_INSTALL_PATH=/tmp/steam", "STEAM_COMPAT_DATA_PATH=/tmp/data"}
 		if filepath.Base(exe) == "d3d12.exe" {
 			cmd.Env = append(cmd.Env, "VKD3D_DEBUG=info", "WINEDLLOVERRIDES=d3d12,d3d12core,dxgi=n")
-			if os.Getenv("NUCLEUS_WINDOWS_COPY_TIMING") == "1" {
-				cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_COPY_TIMING=1")
+			if mode := os.Getenv("NUCLEUS_WINDOWS_COPY_TIMING"); mode == "1" || mode == "graphite" {
+				cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_COPY_TIMING="+mode)
 			}
 		}
 		cmd.WaitDelay = 3 * time.Second

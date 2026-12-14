@@ -298,6 +298,22 @@ fence exchange. The fence detail reports previous slot release, export
 or identity check, opening or retaining, and enqueueing the wait.
 The detail intervals overlap the host totals. Print them after retirement.
 
+For paired Graphite timestamps, run the native fixture from `collider/`
+after building the selected configuration.
+
+```sh
+NUCLEUS_WINDOWS_NATIVE=1 NUCLEUS_WINDOWS_COPY_TIMING=graphite nice -n 15 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsNative$/^(Compile|Link|Execute)$/^D3D12$'
+```
+
+Only this diagnostic requests Dawn timestamp queries with quantization
+disabled. Require eight `Graphite trace us` rows per generation. Each row
+gives the generation, one-based frame, host handoff, Graphite elapsed GPU
+time and producer handoff. The last three fields are microseconds. Keep
+callback storage alive through context teardown and collect the results
+at the existing drain. Exclude frames 1 and 2. Query resolution adds work
+outside the Graphite timestamps. Keep these observations separate from
+the original copy diagnostic.
+
 The Linux CMake control builds the adapter with LLVM 21 as an MSVC ABI
 archive and whole-links it into a C++ executable. Check both its imports
 and the Swift executable that links the same archive. Only the Swift

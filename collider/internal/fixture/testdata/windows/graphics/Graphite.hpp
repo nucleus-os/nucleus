@@ -21,6 +21,8 @@ std::unique_ptr<Context> create(const wgpu::Instance &, const wgpu::Device &);
 wgpu::SharedTextureMemory importTarget(const wgpu::Device &, ID3D12Resource *);
 struct OverlayTiming {
   using Clock = std::chrono::steady_clock;
+  // Borrowed until Graphite completion, independent of slot reuse.
+  uint64_t *elapsedNS = nullptr;
   Clock::time_point start, released, access, record, insert, submit, end,
       exported, opened, wait;
 };

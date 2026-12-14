@@ -200,11 +200,22 @@ struct ReturnFence {
   unsigned opens = 0;
 };
 
+struct QueueTrace {
+  struct FrameTiming {
+    uint64_t elapsedNS = 0;
+    double hostUS = 0, producerUS = 0;
+  };
+  std::array<FrameTiming, 8> frames{};
+  unsigned count = 0;
+};
+
 struct GraphiteOverlay {
   static constexpr bool blended = true;
   Context &context;
   const wgpu::Device &device;
   ReturnFence &returned;
+  QueueTrace *trace;
+  QueueTrace::FrameTiming *frame = nullptr;
   wgpu::SharedTextureMemory memory;
   wgpu::Texture texture;
   wgpu::SharedFence ready;
@@ -233,6 +244,12 @@ struct GraphiteOverlay {
 
   int submit(ID3D12CommandQueue *queue, uint64_t value, bool measure) {
     using Clock = trial::OverlayTiming::Clock;
+    if (measure && trace) {
+      if (trace->count >= trace->frames.size())
+        return __LINE__;
+      frame = &trace->frames[trace->count++];
+      sample.elapsedNS = &frame->elapsedNS;
+    }
     if (measure)
       sample.start = Clock::now();
     // Keep this slot's references through retirement even if the other
@@ -292,7 +309,11 @@ struct GraphiteOverlay {
     return 0;
   }
 
-  void report() const {
+  void report(double hostUS, double producerUS) const {
+    if (frame) {
+      frame->hostUS = hostUS;
+      frame->producerUS = producerUS;
+    }
     using Micros = std::chrono::duration<double, std::micro>;
     std::printf("Fence CPU us %.3f %.3f %.3f %.3f\n",
                 Micros(sample.released - sample.start).count(),
@@ -512,6 +533,12 @@ bool probe() {
   };
   auto lifetime = std::make_shared<Lifetime>();
   wgpu::Future stale{};
+  constexpr char graphite[] = "graphite";
+  char mode[sizeof(graphite)]{};
+  const auto length = GetEnvironmentVariableA("NUCLEUS_WINDOWS_COPY_TIMING",
+                                              mode, sizeof(mode));
+  const bool traceGPU =
+      length == sizeof(graphite) - 1 && std::strcmp(mode, graphite) == 0;
   for (unsigned generation = 1; generation <= 2; ++generation) {
     REQUIRE(lifetime->generation == generation);
     auto adapters = native.EnumerateAdapters(&options);
@@ -525,11 +552,19 @@ bool probe() {
     wgpu::DeviceDescriptor request{};
     const wgpu::FeatureName features[] = {
         wgpu::FeatureName::SharedTextureMemoryD3D12Resource,
-        wgpu::FeatureName::SharedFenceDXGISharedHandle};
-    for (auto feature : features)
-      REQUIRE(adapter.HasFeature(feature));
+        wgpu::FeatureName::SharedFenceDXGISharedHandle,
+        wgpu::FeatureName::TimestampQuery};
     request.requiredFeatures = features;
-    request.requiredFeatureCount = std::size(features);
+    request.requiredFeatureCount = std::size(features) - (traceGPU ? 0 : 1);
+    for (size_t i = 0; i < request.requiredFeatureCount; ++i)
+      REQUIRE(adapter.HasFeature(features[i]));
+    wgpu::DawnTogglesDescriptor precision{};
+    const char *disabled[] = {"timestamp_quantization"};
+    if (traceGPU) {
+      precision.disabledToggles = disabled;
+      precision.disabledToggleCount = 1;
+      request.nextInChain = &precision;
+    }
     request.SetDeviceLostCallback(
         wgpu::CallbackMode::WaitAnyOnly,
         [lifetime, generation](const wgpu::Device &,
@@ -555,6 +590,9 @@ bool probe() {
         dxc = true;
     REQUIRE(dxc && GetModuleHandleW(L"dxcompiler.dll"));
     std::puts("Dawn DXC active");
+    // Completion can outlive a frame slot. Keep storage through context
+    // teardown.
+    QueueTrace trace;
     auto context = trial::create(instance, device);
     REQUIRE(context);
     REQUIRE(draw(*context, instance, device));
@@ -569,12 +607,25 @@ bool probe() {
       ReturnFence returned;
       int status = verifyFrame(
           owner.Get(),
-          [&] { return GraphiteOverlay{*context, device, returned}; },
+          [&] {
+            return GraphiteOverlay{*context, device, returned,
+                                   traceGPU ? &trace : nullptr};
+          },
           generation == 1 ? 37 : 67, 113, 201);
       REQUIRE(context->submit(SyncToCpu::kYes));
       if (status)
         std::fprintf(stderr, "frame failed at %d\n", status);
       REQUIRE(!status && !context->hasUnfinishedGpuWork());
+      if (traceGPU) {
+        REQUIRE(trace.count == trace.frames.size());
+        for (unsigned i = 0; i < trace.count; ++i) {
+          const auto &frame = trace.frames[i];
+          REQUIRE(frame.elapsedNS && frame.producerUS > 0 && frame.hostUS > 0);
+          std::printf("Graphite trace us %u %u %.3f %.3f %.3f\n", generation,
+                      i + 1, frame.hostUS, frame.elapsedNS / 1000.0,
+                      frame.producerUS);
+        }
+      }
       std::printf("Generation %u opened %u return fences\n", generation,
                   returned.opens);
       REQUIRE(returned.opens == 1);

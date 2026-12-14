@@ -278,11 +278,12 @@ template <class Overlay> struct Frame {
                     Micros(signal - drawStart).count(),
                     Micros(wait - signal).count(),
                     Micros(copied - wait).count());
-        if constexpr (requires { overlay.report(); })
-          overlay.report();
+        const double handoff = (ticks[1] - ticks[0]) * us;
+        if constexpr (requires { overlay.report(handoff, handoff); })
+          overlay.report(Micros(wait - signal).count(), handoff);
         std::printf("Producer intervals us %u %.3f %.3f %.3f\n",
-                    unsigned(retired / 3), (ticks[1] - ticks[0]) * us,
-                    (ticks[2] - ticks[1]) * us, (ticks[3] - ticks[2]) * us);
+                    unsigned(retired / 3), handoff, (ticks[2] - ticks[1]) * us,
+                    (ticks[3] - ticks[2]) * us);
       }
     }
 
