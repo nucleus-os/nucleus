@@ -153,7 +153,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	flags := []string{"-target", "wasm32-unknown-emscripten", "-resource-dir", resources, "-sdk",
 		d + "/install/emscripten/cache/sysroot", "-Xfrontend", "-internalize-at-link", "-swift-version", "6",
 		"-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out,
-		"-module-alias", "WASILibc=EmscriptenLibc", "-emit-object"}
+		"-module-alias", "WasmLibc=EmscriptenLibc", "-emit-object"}
 	if stage == "ui-deps" || stage == "ui-module" {
 		buildUI(t, root, d, out, bin, stage, flags, run)
 		return

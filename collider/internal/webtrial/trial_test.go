@@ -198,10 +198,6 @@ func TestBrowser(t *testing.T) {
 			chain, e := role.FindLinuxToolchain(ctx)
 			must(e)
 			for _, obj := range objects {
-				if ui && filepath.Base(obj) == "NucleusRenderModel.o" {
-					flags = append(flags, "browser/UIModel.o")
-					continue
-				}
 				flags = append(flags, "browser/"+filepath.Base(obj))
 			}
 			if !ui {

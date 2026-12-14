@@ -49,7 +49,7 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 	text := root + "/core/render-cxx/skia"
 	native := root + "/core/swift/Sources/"
 	tb := native + "NucleusTextRenderingBridge"
-	secure := native + "NucleusSecureMemoryC"
+	secure := root + "/frameworks/typography/Sources/NucleusSecureMemoryC"
 	tracy := root + "/swift-tracy/Sources/TracyBridge"
 	sk := d + "/include/skia"
 	flags := []string{"-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out}

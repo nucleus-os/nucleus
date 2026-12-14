@@ -9,6 +9,7 @@ import (
 )
 
 var uiDeps = []string{
+	"frameworks/typography/TextEditing",
 	"foundation/Input", "foundation/Time", "frameworks/animation/Animation",
 	"frameworks/typography/Typography", "core/swift/Layers", "core/swift/RenderHost",
 	"core/swift/AppHostBundle",
@@ -56,7 +57,7 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 			t.Fatal(err)
 		}
 	}
-	secure := root + "/core/swift/Sources/NucleusSecureMemoryC"
+	secure := root + "/frameworks/typography/Sources/NucleusSecureMemoryC"
 	tracy := root + "/swift-tracy/Sources/TracyBridge"
 	flags = append(flags, uiImports(root, out)...)
 	build := func(name string, files []string) {
@@ -78,19 +79,6 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 			run(out, em+"em++", "-std=c++20", "-O2", "-I"+tracy+"/include", "-c", tracy+"/"+name+".cpp", "-o", name+".o")
 		}
 		build("Tracy", []string{root + "/swift-tracy/Sources/Tracy/Trace.swift"})
-		// The insert-at-end sentinel is UInt32.max, outside wasm32's Int.
-		// Both attach paths clamp the index to the collection's count.
-		model, err := filepath.Glob(root + "/core/swift/Sources/NucleusRenderModel/*.swift")
-		must(err)
-		for i, file := range model {
-			if filepath.Base(file) == "RenderTransactionApply.swift" {
-				data, err := os.ReadFile(file)
-				must(err)
-				model[i] = out + "/RenderTransactionApply.swift"
-				must(os.WriteFile(model[i], []byte(strings.Replace(string(data), "Int(ins.index)", "Int(clamping: ins.index)", 1)), 0644))
-			}
-		}
-		run(out, bin+"/swiftc", append(append(flags, "-module-name", "NucleusRenderModel", "-o", "UIModel.o"), model...)...)
 		for _, path := range uiDeps {
 			name := "Nucleus" + filepath.Base(path)
 			files, err := filepath.Glob(root + "/" + filepath.Dir(path) + "/Sources/" + name + "/*.swift")
@@ -119,19 +107,6 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 		data, err := os.ReadFile(file)
 		must(err)
 		source := omit.ReplaceAllString(string(data), "")
-		source = regexp.MustCompile(`(?m)^.*import Foundation\n`).ReplaceAllString(source, "")
-		source = strings.ReplaceAll(source, "#if canImport(Glibc)", "#if arch(wasm32)\nimport WASILibc\n#elseif canImport(Glibc)")
-		if name == "ImageRequestPipeline.swift" {
-			start := strings.Index(source, "        guard let handle = FileHandle(")
-			end := strings.Index(source, "\n    }\n\n    private nonisolated static func classify(")
-			if start < 0 || end < start {
-				t.Fatal("review file image resolution")
-			}
-			source = source[:start] + "        return .failure(.unresolved)" + source[end:]
-		}
-		if name == "DragDrop.swift" || name == "CollectionReordering.swift" {
-			source = regexp.MustCompile(`\bData\b`).ReplaceAllString(source, "[UInt8]")
-		}
 		path := dir + "/" + name
 		must(os.WriteFile(path, []byte(source), 0644))
 		inputs = append(inputs, path)
