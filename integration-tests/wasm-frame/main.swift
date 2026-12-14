@@ -117,7 +117,7 @@ func scene() -> LayerTree {
                 nodeId: id, kind: .container, position: Point2D(x: Float(index * 10), y: 0),
                 anchorPoint: Point2D(x: 0, y: 0), transform: .translate(1, 2, 0),
                 bounds: Bounds(w: 8, h: 6), initialContent: visual))
-        transaction.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: UInt32(index)))
+        transaction.inserted.append(LayerInserted(nodeId: id, parentId: 0, index: .max))
     }
     guard case .success = TransactionApplier.apply(transaction, to: &tree) else {
         preconditionFailure("failed scene transaction")

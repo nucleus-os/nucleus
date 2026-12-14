@@ -60,7 +60,10 @@ again when selecting a drawing backend.
 - Reject invalid spans, strides, alignments and overflowing offsets.
   Normalize BGRA with alpha and verify the default output encoding and
   sRGB transfer. Evaluate opacity halfway through a linear animation.
-- Apply a transaction and project at scale two. Layers 1 and 3 sample
+- Append each root with the production `UInt32.max` sentinel. Direct
+  conversion to `Int` trapped in Chromium and passed on 64-bit Linux.
+  Clamp to the target integer range before bounding by collection size.
+  Project at scale two. Layers 1 and 3 sample
   surface 7 with visible widths 16 and 8. Layer 2 uses paint 7 between
   them. Exclude the offscreen surface. Redraw all 50 by 20 pixels on
   the next identical revision when the target preserves nothing.

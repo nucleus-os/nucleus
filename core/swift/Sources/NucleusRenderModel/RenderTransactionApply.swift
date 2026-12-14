@@ -402,7 +402,9 @@ package enum TransactionApplier: Sendable {
         // Pass 3: connect parent/child relationships. Only parent zero denotes a root;
         // missing parents and cycles reject the whole transaction.
         for ins in txn.inserted {
-            let idx = Int(ins.index)
+            // UInt32.max appends. Both attachment paths bound the index by
+            // the destination count, even when Int is only 32 bits wide.
+            let idx = Int(clamping: ins.index)
             if ins.parentId == 0 {
                 tree.attachRootValidated(
                     ins.nodeId,
