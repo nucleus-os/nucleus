@@ -153,8 +153,8 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 67,616,768 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,010,496 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 67,997,696 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,390,912 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite,
@@ -164,7 +164,7 @@ DLLs, the font and the 10,876,560-byte ICU data file. The
 records the additional text archives and ICU symbol isolation.
 The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`4c9d3d94ff2925da4b9c039adc4b5c22ac60cf64100ca79369b439eab15a2181`.
+`548b959f97851432a0eabce428a4d2b509e36c3b5cf13177a883eabc55714068`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -231,22 +231,35 @@ with in-memory host services installs the Skia text backend. Three
 the face. SkParagraph shapes with HarfBuzz and ICU. Omit `icudtl.dat`
 in a separate launch and require initialization to fail.
 
-Record the labels and six solid rounded fills through `GraphicsContext`.
-`PaintRegistration` resolves the recording's local text indices to
-registry handles. The fixture registrar copies the commands and payload
-and keeps the registrations alive across both devices. During Dawn write
-access the fixture wraps the imported surface in the production Skia
-canvas bridge.
-A synchronous Swift callback replays the commands with the renderer's
-[PaintRasterizer](../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift).
-Save the canvas, apply a rectangular path clip from the paint payload,
-draw the progress fill and restore. The panel follows the 38 by 22
-[toggle](../../core/swift/Sources/NucleusUI/Toggle.swift) with a three-point
-thumb inset and the full-width clipped [progress fill](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
+Publish one retained view hierarchy through
+[`ViewLayerPublisher`](../../core/swift/Sources/NucleusUI/ViewLayerPublisher.swift).
+The application host bundle supplies the paint store and resource
+lifetimes. [`RenderCommitSink`](../../core/swift/Sources/NucleusRenderHost/RenderCommitSink.swift)
+lowers layer transactions into `RetainedTreeStore`. Capture the tree and
+its paint values at each revision before later commits replace them.
+During Dawn write access, traverse each snapshot in child order with
+local translations and rectangular subtree clips. A synchronous Swift
+callback uses the imported surface's canvas and the renderer's
+[`PaintRasterizer`](../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift).
+
+Use the 38 by 22 [toggle](../../core/swift/Sources/NucleusUI/Toggle.swift)
+and the [progress indicator](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
 Selection alternates every frame. The switch changes every two frames.
 Reveal 0, 3, 48, 105, 135, 192, 237 and 240 columns. Restore the clip
 before drawing three labels. Keep the direct triangle and blended
 rectangle visible beside the panel.
+
+The first publication created ten view layers and eight paint entries.
+Seven updates retained the layer identities. Each changed two properties
+through the publisher's diff. Only the three toggle changes required new
+paint, one entry each. A second publication of each unchanged state
+skipped the root subtree with no new commit or registration.
+
+The first zero-progress run exposed two errors. The fill remained
+visible because a zero-width clip lowered to a clear. Preserve an empty
+clip until explicitly cleared. The bar also kept the default palette
+after attachment to a themed parent. Refresh inherited colors on
+insertion. Both corrections removed 2,856 mismatches in that frame.
 
 Derive expected geometry and color from retirement order independently of
 the submitted values. Use pixel-center distance to each rounded boundary
@@ -260,27 +273,38 @@ and the original triangle and blend check. The initial exact comparison
 found 861 differences on the first frame, all one RGB level on partially
 covered glyphs. Allow one level only where CPU text changed the background
 to a nonwhite color. The two selection states had 851 and 861 such pixels.
-Graphite softened straight portions of rounded shapes and the last
+For the toggle's two paths, check partially covered pixels against the
+known foreground and background at quarter coverage steps within 0.25
+of the analytic ramp. Require each channel within one level of the same
+blend. The maximum difference from the continuous ramp was 38 with
+the switch off and 45 with it on. Keep solid interiors exact.
+
+Graphite softened straight portions of rounded rectangles and the last
 included column of a clipped fill. After inspecting the initial
 differences, limit per-channel deviations to 32 within one pixel of a
 rounded boundary inside its bounds and 16 on the last included column
 away from those contours. These are fixture-specific diagnostic limits.
-Keep the rest of the rail unchanged. A temporary shift of the 48-column
-fill to 49 failed all 12 pixels at x = 152 with RGB delta 76.
+Keep the rest of the rail unchanged. Nested clips produced a one-level
+RGB difference just outside the upper right fill corner at y = 175
+for widths 48, 105, 135 and 192. Allow one level only at that exterior
+corner for partial fills. A temporary shift from 48 columns to 49
+failed all 12 pixels at x = 152 with RGB delta 76 and moved the exterior
+corner difference to x = 153, giving 13 failures.
 
 Both devices presented eight 384 by 224 frames each, covering 1,376,256
 readback pixels in total. Each frame had 155 fully white text pixels. The
 largest contour and clip deviations were 29 and 13. Both slots retired
 at 48 per device, or 60 with the extra timestamp batch. Swift checked
 callback order and count across both generations and verified release
-of the captured state through a weak reference. All 24 text references
-resolved before drawing and none resolved after registration teardown.
+of the captured state through a weak reference. Three text handles
+survived all eight revisions and both devices. Publisher invalidation
+emptied the retained tree. No live paint entries or text handles remained.
 The earlier aliased C++ control had 942 white pixels per frame. Its
 glyph counts do not apply to shaped antialiased text.
 
-The fixture invokes label drawing directly, draws the switch and bar
-geometry itself and compiles the rasterizer into the launcher. Retained
-view publication, full renderer assembly, image and effect resolution,
+The launcher compiles the rasterizer directly and uses a fixture walk
+of prepublished snapshots. Production frame planning, live publication
+during presentation, full renderer assembly, image and effect resolution,
 system font fallback, desktop input and native Windows remain open.
 
 ### Windows producer fence teardown

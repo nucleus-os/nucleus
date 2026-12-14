@@ -370,6 +370,16 @@ passed at `5086209eaf61`. Linux ran 791 UI tests (`f9ebf773a1da`) and
 and import checks passed at `e6152c6b8037`. The next plan reused all
 five results and the prebuilt keys above remained unchanged.
 
+The [retained panel trial](../graphics/native-render-qualification.md#windows-swift-transfer-panel)
+added NucleusRenderModel, NucleusRenderHost and NucleusAppHostBundle to
+the Windows application step. The render model uses CRT math on Windows.
+Both Skia configurations reused the existing Dawn product and reported
+no Ninja work. The Android host rebuilt at `01f4ba84c73e`. Linux ran
+the render model (`129dc5fe202d`), render host (`c840c381e714`), runtime
+graph (`f38a8ad47302`), renderer (`538ffe599daf`) and UI (`6b62b990b572`)
+tests. All 968 passed. The next plan reused the five test results, the
+Android host and both Linux and Android Skia prebuilts.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
