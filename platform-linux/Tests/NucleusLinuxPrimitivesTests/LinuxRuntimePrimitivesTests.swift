@@ -4,6 +4,26 @@ import NucleusLinuxPrimitivesC
 import Testing
 
 @Suite struct LinuxRuntimePrimitivesTests {
+    @Test func transferAfterBorrowKeepsTheDescriptorOpen() throws {
+        var pipeEnds = [Int32](repeating: -1, count: 2)
+        try #require(unsafe pipe(&pipeEnds) == 0)
+        let peer = pipeEnds[0]
+        defer { close(peer) }
+        let source = LinuxOwnedFileDescriptor(adopting: pipeEnds[1])
+        source.withBorrowedDescriptor { borrowed in
+            #expect(borrowed.rawValue == pipeEnds[1])
+        }
+        do {
+            let destination = LinuxOwnedFileDescriptor(adopting: source.take())
+            destination.withBorrowedDescriptor { borrowed in
+                #expect(fcntl(borrowed.rawValue, F_GETFD) >= 0)
+            }
+        }
+        try #require(fcntl(peer, F_SETFL, O_NONBLOCK) == 0)
+        var byte: UInt8 = 0
+        #expect(unsafe read(peer, &byte, 1) == 0)
+    }
+
     @Test func ownedDescriptorClosesAtEndOfLifetime() {
         var descriptors = [Int32](repeating: -1, count: 2)
         let socketResult = descriptors.withUnsafeMutableBufferPointer {

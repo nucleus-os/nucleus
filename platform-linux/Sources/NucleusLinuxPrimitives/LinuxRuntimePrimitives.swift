@@ -1,6 +1,7 @@
 #if os(Linux)
 import Glibc
 import NucleusLinuxPrimitivesC
+import NucleusResources
 
 /// The process-wide Linux monotonic clock, expressed as saturating nanoseconds.
 package enum LinuxMonotonicClock {
@@ -38,16 +39,17 @@ package enum LinuxMonotonicClock {
 /// `duplicate()` when the kernel object needs a second independently owned
 /// descriptor, or `withBorrowedDescriptor` for a scoped syscall borrow.
 @safe package struct LinuxOwnedFileDescriptor: ~Copyable, Sendable {
-    private var descriptor: Int32
+    private enum Descriptor: HandleKind {
+        static func release(_ handle: Int32) {
+            _ = close(handle)
+        }
+    }
+
+    private let descriptor: OwnedHandle<Descriptor>
 
     package init(adopting descriptor: Int32) {
         precondition(descriptor >= 0, "cannot own an invalid file descriptor")
-        self.descriptor = descriptor
-    }
-
-    private borrowing func validDescriptor() -> Int32 {
-        precondition(descriptor >= 0, "file descriptor ownership was transferred")
-        return descriptor
+        self.descriptor = OwnedHandle(adopting: descriptor)
     }
 
     package borrowing func withBorrowedDescriptor<
@@ -55,25 +57,19 @@ package enum LinuxMonotonicClock {
     >(
         _ body: (borrowing LinuxBorrowedFileDescriptor) throws(Failure) -> Result
     ) throws(Failure) -> Result {
-        try body(LinuxBorrowedFileDescriptor(validDescriptor()))
+        try descriptor.withHandle { raw throws(Failure) in
+            try body(LinuxBorrowedFileDescriptor(raw))
+        }
     }
 
     package borrowing func duplicate() -> LinuxOwnedFileDescriptor? {
-        let copy = dup(validDescriptor())
+        let copy = descriptor.withHandle { dup($0) }
         guard copy >= 0 else { return nil }
         return LinuxOwnedFileDescriptor(adopting: copy)
     }
 
     package consuming func take() -> Int32 {
-        let result = validDescriptor()
-        descriptor = -1
-        return result
-    }
-
-    deinit {
-        if descriptor >= 0 {
-            _ = close(descriptor)
-        }
+        descriptor.take()
     }
 }
 

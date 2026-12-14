@@ -4,7 +4,7 @@ import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var linuxModules = []Module{
 	{Name: "NucleusLinuxPrimitivesC", Kind: CLibrary, Path: "platform-linux/Sources/NucleusLinuxPrimitivesC"},
-	{Name: "NucleusLinuxPrimitives", Kind: Library, Path: "platform-linux/Sources/NucleusLinuxPrimitives", Imports: Imports("NucleusLinuxPrimitivesC"), Experimental: []string{"Lifetimes"}},
+	{Name: "NucleusLinuxPrimitives", Kind: Library, Path: "platform-linux/Sources/NucleusLinuxPrimitives", Imports: Imports("NucleusLinuxPrimitivesC", "NucleusResources"), Experimental: []string{"Lifetimes"}},
 	{Name: "NucleusLinuxReactorC", Kind: CLibrary, Path: "platform-linux/Sources/NucleusLinuxReactorC", Link: []Setting{When([]Platform{Linux}, "-ldispatch")}},
 	{Name: "NucleusLinuxReactor", Kind: Library, Path: "platform-linux/Sources/NucleusLinuxReactor", Imports: Imports("NucleusSynchronization", "NucleusLinuxPrimitives", "NucleusLinuxReactorC", "SystemPackage"), Experimental: []string{"Lifetimes"}},
 	{Name: "NucleusDrmC", Kind: SystemLibrary, Path: "platform-linux/Sources/NucleusDrmC", PkgConfig: "libdrm"},

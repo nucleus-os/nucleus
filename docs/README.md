@@ -159,7 +159,7 @@ shares its first gates with system architecture. Run each check as the
 owning contracts change. Keep the native desktop sequence above.
 
 1. Continue Web Phase 1 in system Phase 3. Extend the passing standalone
-   input, geometry, time, paint, synchronization and diagnostics comparisons
+   input, geometry, time, paint, synchronization, diagnostics and resource comparisons
    through a headless Foundation consumer.
 2. Complete Web Phase 2 in system Phase 4 with portable frame preparation.
 3. Start Web Phase 3 with the returning application host in system Phase 5.

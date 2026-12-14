@@ -12,6 +12,14 @@ passed on Linux and standalone wasm32. Keep them as controls for changes
 to host adapters. Add each independent Foundation owner to the comparison
 as its platform dependencies move out.
 
+On Linux and macOS, `NucleusDiagnosticsTests` checked nested access,
+receiver replacement and return to a borrowed descriptor. Both native
+Foundation selections passed, including the staged SDK, UI and host tests.
+`NucleusResourcesTests` observed the borrow end before release on failed
+preparation and one release after transfer and disposal. On Linux,
+`NucleusLinuxPrimitivesTests` observed an open pipe after transfer and
+EOF after destruction of its final writer.
+
 The [paint comparison](../platforms/web/web-platform-qualification.md#paint-payload-comparison)
 checks target index width and command length independently. Compile the
 [Foundation client](../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)

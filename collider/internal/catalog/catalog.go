@@ -119,6 +119,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		{"paint", "NucleusTypes"},
 		{"synchronization", "NucleusSynchronization"},
 		{"diagnostics", "NucleusDiagnostics"},
+		{"resources", "NucleusResources"},
 	} {
 		// Standalone builds accept only unconditional Swift imports. Keep
 		// the builder's OS out of target selection.

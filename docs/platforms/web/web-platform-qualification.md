@@ -3,7 +3,7 @@
 Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
 observations separate from acceptance. Standalone input, geometry, time,
-paint, synchronization and diagnostics passed. Browser frames and native WebGPU
+paint, synchronization, diagnostics and resource disposal passed. Browser frames and native WebGPU
 remain unqualified.
 
 ## Swift and Collider
@@ -115,10 +115,19 @@ before the next call. Cancelling a stale registration preserved the new
 one. A final call without a Wasm receiver produced no output. Keep native
 descriptor redirection and contention tests alongside these comparisons.
 
+### Resource disposal
+
+Run `collider test wasm-resources.linux-x86_64`. The [resource client](../../../integration-tests/wasm-resources/main.swift)
+used a counted handle with no descriptor, thread or external runtime.
+Linux and WasmKit observed no owner after failed acquisition, zero
+releases after transfer, one after explicit disposal and a second when
+a later borrow threw. Check the counts before process exit.
+
 ### Foundation witnesses
 
 | Witness | Required trial |
 | --- | --- |
+| [OwnedHandle](../../../foundation/Sources/NucleusResources/OwnedHandle.swift) | Check failed acquisition, transfer, cancellation and exactly-once disposal before the runtime exits. |
 | [PhysicalKey](../../../foundation/Sources/NucleusInput/PhysicalKey.swift) | Use the same source and data on native and Wasm. Check digit positions, unknown keys and text payloads without any native key table. |
 | [Geometry](../../../foundation/Sources/NucleusGeometry/Geometry.swift) | Check WASILibc rotation against native math, finite values, signed offsets, large extents, overflow and tolerances. |
 | [Time](../../../foundation/Sources/NucleusTime/Nanoseconds.swift) | Compare elapsed durations and finite second readings with explicit rounding. Keep origin selection and time acquisition in the caller. |

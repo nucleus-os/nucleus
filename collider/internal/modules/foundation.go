@@ -3,6 +3,8 @@ package modules
 import . "github.com/nucleus-os/nucleus/collider/internal/framework"
 
 var foundationModules = []Module{
+	{Name: "NucleusResources", Kind: Library, Path: "foundation/Sources/NucleusResources"},
+	{Name: "NucleusResourcesTests", Kind: TestSuite, Path: "foundation/Tests/NucleusResourcesTests", Imports: Imports("NucleusResources")},
 	{Name: "NucleusGeometry", Kind: Library, Public: true, Path: "foundation/Sources/NucleusGeometry"},
 	{Name: "NucleusInput", Kind: Library, Public: true, Path: "foundation/Sources/NucleusInput"},
 	{Name: "NucleusTypes", Kind: Library, Public: true, Path: "foundation/Sources/NucleusTypes", Imports: Imports("NucleusGeometry", "NucleusInput")},

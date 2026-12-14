@@ -64,7 +64,7 @@ installed package; a newer one is the host's own.
 
 The Linux role owns the [standalone commands](../../collider/internal/wasm/command.go)
 `wasm.input`, `wasm.geometry`, `wasm.time`, `wasm.paint`,
-`wasm.synchronization` and `wasm.diagnostics`. The catalog
+`wasm.synchronization`, `wasm.diagnostics` and `wasm.resources`. The catalog
 follows unconditional Swift imports in dependency order. A
 `wasm.module.<name>` task compiles each framework once and supplies
 separate module and object outputs. Compilation reads dependency modules.
@@ -74,7 +74,7 @@ change leaves all framework compiles reusable.
 
 All first-party modules compile with the `Nucleus` package identity.
 Public libraries such as diagnostics need this to use package-only
-dependencies. Only the internal time and synchronization fixtures share
+dependencies. Only the internal time, synchronization and resource fixtures share
 that identity. Public fixtures compile as external clients on both targets.
 Package identity enters the keys. Only the cross-builds read the Wasm
 SDK pin. The Swift release supplies

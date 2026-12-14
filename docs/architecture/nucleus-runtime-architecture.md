@@ -196,6 +196,13 @@ resource retains that parent, so no order of releases destroys a parent
 before its children, and releasing the root of a graph releases it correctly
 from any state it can reach, including a failed bring-up and a thrown error.
 
+For independent handles, [OwnedHandle](../../foundation/Sources/NucleusResources/OwnedHandle.swift)
+holds the closing obligation. A consuming transfer hands the raw handle
+and obligation to the recipient. Explicit disposal or destruction runs
+the adapter's release operation once. The [Linux adapter](../../platform-linux/Sources/NucleusLinuxPrimitives/LinuxRuntimePrimitives.swift)
+validates descriptors before adoption, scopes each syscall borrow and
+owns duplication and close. A failed duplication creates no owner.
+
 - **Parents are lifetime objects.** A child retains its parent's lifetime type
   and releases itself in its own deinit:
   - every Vulkan device child and Graphite object retains
