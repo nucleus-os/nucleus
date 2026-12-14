@@ -958,6 +958,28 @@ warmup, validation and reporting. These two executables differ. Neither
 the original phase timings nor the cause of the variation can be
 reconstructed from those trial files.
 
+The [instrumented run](https://github.com/nucleus-os/nucleus/actions/runs/49373861173)
+restored the exact prepared role. Hygiene spent 64s restoring and
+activating it. The benchmark job hit 91 products and executed only
+Wayland objects, the executable and the measurement. Its four actions
+ran serially. Linking started at 55.94s before objects publication
+finished at 60.16s. Measurement started at 56.47s before executable
+publication finished at 65.58s. The single publisher recorded 118 tag
+requests, 643 proof reads, 172 transfer requests, 18 upload requests
+and 51 publication requests without retries. The three dependent
+products signed separately. This selection exercises local consumption
+but cannot measure savings from batching or returned capacity.
+
+For key `cad5824d0767`, verified retrieval reproduced all 1,413,120
+exchanges. The 478.89s action contained 478.84s of series time.
+Round trips accounted for 282.39s, validation 131.39s, warmup 46.50s,
+JSON encoding 2.07s, writes 0.93s, distributions 0.17s and other work
+15.40s. The two 4K series accounted for 121.20s of validation.
+The local run (`48c2e2338f65`) also reconciled every trial and took
+378.23s across the series, including 85.02s of validation and 37.11s
+of warmup. Keep the original workload and validation coverage when
+comparing hosts.
+
 ### Android chain
 
 In the direct import rebuild the Android host spent 0.18s preparing
