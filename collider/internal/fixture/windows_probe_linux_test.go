@@ -173,11 +173,68 @@ func TestWindowsProbe(t *testing.T) {
 			}
 		})
 	})
+	const define = "WINAPI_FAMILY=WINAPI_FAMILY_GAMES"
+	compileDispatch := func(t *testing.T, desktop bool) (string, string) {
+		dispatch, build := windowsDispatch(t)
+		flags, shared := "/D"+define, "OFF"
+		ld := "/manifest:no"
+		for _, path := range paths[:3] {
+			ld += " \"" + path + "\""
+		}
+		if desktop {
+			build += "-desktop"
+			flags, shared = "", "ON"
+			// CMake asks for mixed-case names with a lower-case suffix.
+			// Keep the Linux spelling fixes local to the DLL build.
+			if err := os.MkdirAll(build, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"AdvAPI32.lib", "ShLwApi.lib", "WinMM.lib"} {
+				library := strings.TrimPrefix(paths[2], "/libpath:") + "/" + strings.ToLower(name)
+				alias := filepath.Join(build, name)
+				if existing, err := os.Readlink(alias); err == nil && existing == library {
+					continue
+				}
+				if err := os.Symlink(library, alias); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ld += " \"/libpath:" + build + "\""
+		}
+		for _, inc := range includes {
+			flags += " -imsvc \"" + root + "/" + inc + "\""
+		}
+		run(t, root, "cmake", "-G", "Ninja", "-S", dispatch, "-B", build,
+			"-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
+			"-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_SYSTEM_PROCESSOR=AMD64", "-DCMAKE_EXE_LINKER_FLAGS="+ld, "-DCMAKE_SHARED_LINKER_FLAGS="+ld,
+			"-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl", "-DCMAKE_C_COMPILER_TARGET="+target, "-DCMAKE_CXX_COMPILER_TARGET="+target,
+			"-DCMAKE_AR=/usr/bin/llvm-lib-21", "-DCMAKE_RC_COMPILER=/usr/bin/llvm-rc-21", "-DCMAKE_MT=/usr/bin/llvm-mt-21",
+			"-DCMAKE_C_FLAGS="+flags, "-DCMAKE_CXX_FLAGS="+flags, "-DCMAKE_BUILD_TYPE=Release",
+			"-DBUILD_SHARED_LIBS="+shared, "-DBUILD_TESTING=OFF", "-DENABLE_SWIFT=OFF")
+		run(t, root, "cmake", "--build", build, "--target", "dispatch", "BlocksRuntime", "--parallel", "2", "--", "-k", "0")
+		return dispatch, build
+	}
+	desktopDispatch := func(t *testing.T) string {
+		_, build := compileDispatch(t, true)
+		dll := build + "/dispatch.dll"
+		exports := func(file string) []string {
+			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--coff-exports", file).CombinedOutput()
+			if err != nil {
+				t.Fatalf("inspect Dispatch exports: %v\n%s", err, out)
+			}
+			return regexp.MustCompile(`Ordinal: [0-9]+\s+Name: \S+`).FindAllString(string(out), -1)
+		}
+		want, got := exports(root+"/runtime/dispatch.dll"), exports(dll)
+		if len(want) == 0 || !slices.Equal(want, got) {
+			t.Fatalf("Dispatch export names or ordinals differ from SDK (%d vs %d)", len(got), len(want))
+		}
+		t.Logf("Desktop dispatch.dll %s matches %d SDK exports", windowsFileDigest(t, dll), len(got))
+		return dll
+	}
 	t.Run("Games", func(t *testing.T) {
 		if os.Getenv("NUCLEUS_GAMES_PROBE") != "1" {
 			t.Skip("opt in to games-partition qualification")
 		}
-		const define = "WINAPI_FAMILY=WINAPI_FAMILY_GAMES"
 		cc := append(clang, "/D"+define)
 		buildSwift := func(t *testing.T) {
 			dispatch, dispatchBuild := windowsDispatch(t)
@@ -229,23 +286,7 @@ func TestWindowsProbe(t *testing.T) {
 			}
 		}
 		buildDispatch := func(t *testing.T) (string, string) {
-			dispatch, build := windowsDispatch(t)
-			ld := "/manifest:no"
-			for _, path := range paths[:3] {
-				ld += " \"" + path + "\""
-			}
-			flags := "/D" + define
-			for _, inc := range includes {
-				flags += " -imsvc \"" + root + "/" + inc + "\""
-			}
-			run(t, root, "cmake", "-G", "Ninja", "-S", dispatch, "-B", build,
-				"-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
-				"-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_SYSTEM_PROCESSOR=AMD64", "-DCMAKE_EXE_LINKER_FLAGS="+ld,
-				"-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl", "-DCMAKE_C_COMPILER_TARGET="+target, "-DCMAKE_CXX_COMPILER_TARGET="+target,
-				"-DCMAKE_AR=/usr/bin/llvm-lib-21", "-DCMAKE_RC_COMPILER=/usr/bin/llvm-rc-21", "-DCMAKE_MT=/usr/bin/llvm-mt-21",
-				"-DCMAKE_C_FLAGS="+flags, "-DCMAKE_CXX_FLAGS="+flags, "-DCMAKE_BUILD_TYPE=Release",
-				"-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTING=OFF", "-DENABLE_SWIFT=OFF")
-			run(t, root, "cmake", "--build", build, "--target", "dispatch", "BlocksRuntime", "--parallel", "2", "--", "-k", "0")
+			dispatch, build := compileDispatch(t, false)
 			auditArchives(t, build, "/src/dispatch.lib", "/src/BlocksRuntime/BlocksRuntime.lib")
 			return dispatch, build
 		}
@@ -523,7 +564,11 @@ func TestWindowsProbe(t *testing.T) {
 			}
 			run(t, dir, "lld-link", append(paths, "/dll", "/out:NucleusInput.dll", "input.obj")...)
 			run(t, dir, "lld-link", append(paths, "/subsystem:console", "/out:input.exe", "NucleusInput.lib", "main.obj")...)
-			runProton(t, dir+"/input.exe", root+"/runtime", 0, marker, dir+"/NucleusInput.dll")
+			files := []string{dir + "/NucleusInput.dll"}
+			if source == "AsyncControl.swift" || source == "AsyncInput.swift" {
+				files = append(files, desktopDispatch(t))
+			}
+			runProton(t, dir+"/input.exe", root+"/runtime", 0, marker, files...)
 			return
 		}
 		run(t, dir, "swiftc", append(args, "-I", ".", src+"/"+source, "input.obj", "-o", "input.exe")...)
