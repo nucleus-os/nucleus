@@ -145,7 +145,9 @@ func TestWindowsNative(t *testing.T) {
 	for _, module := range modules.Nucleus {
 		paths[module.Name] = filepath.Join(workspace, module.Path)
 	}
-	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "NucleusTime", "NucleusSynchronization", "NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusUI", "NucleusTextBackend"}
+	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "NucleusTime", "NucleusSynchronization",
+		"NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusUI", "NucleusTextBackend",
+		"NucleusRenderModel", "NucleusRenderHost", "NucleusAppHostBundle"}
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 	if err != nil {
@@ -257,6 +259,9 @@ func TestWindowsNative(t *testing.T) {
 					t.Fatal(name, err)
 				}
 				module := append(swift, "-module-name", name, "-emit-module", "-emit-module-path", build+"/"+name+".swiftmodule", "-emit-object", "-o", build+"/"+name+".obj")
+				if name == "NucleusAppHostBundle" {
+					module = append(module, "-enable-upcoming-feature", "InternalImportsByDefault")
+				}
 				if name == "NucleusTextBackend" {
 					module = append(module, "-I", text+"/include", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+toolchain+"/include")
 				}

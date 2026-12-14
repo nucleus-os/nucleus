@@ -439,11 +439,18 @@ the Windows CRT power function. Compile the production
 with the Swift launch consumer and import the existing Skia bridge.
 Link [Drawing.cpp](../../../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Drawing.cpp)
 with the fixture's Dawn device and recorder. Inside each texture access
-interval, lend the canvas to Swift for synchronous replay. Draw six
-rounded fills and scope the progress clip with save, path payload and
-restore. Use the bundled Roboto file through DirectWrite, with
+interval, lend the canvas to Swift for synchronous replay. Use the
+bundled Roboto file through DirectWrite, with
 `icudtl.dat` beside the executable. The desktop Swift modules import
 Foundation and WinSDK. Keep the separate games partition checks.
+
+Publish a retained NucleusUI tree with three labels, a toggle and a
+progress indicator. Use the application host bundle, render commit sink
+and retained store. Capture the eight revisions before acquiring the
+texture. Require stable layer identities and three live text handles.
+Repeat each publication unchanged and check that it skips the subtree
+without committing or registering paint. When the selection moves and
+the fill clip changes, only a toggle state change needs new paint.
 
 After the small triangle batches and any optional copy diagnostic, resize
 to 384 by 224. Draw the panel in the same Graphite recording as the blend
@@ -454,12 +461,11 @@ Require two ordered sequences of eight callbacks, release of the Swift
 capture on return, eight panel rows with zero errors per generation, fence values
 of 48 (60 with copy timing), both timeline releases and device recovery.
 Keep edge deviations visible. The [qualification record](../../../../../docs/graphics/native-render-qualification.md#windows-swift-transfer-panel)
-defines the local comparison limits. Three NucleusUI labels use the
-production text service and paint registration. Check all 24 layout
-references before replay and after releasing the registrations. The
-fixture calls label drawing directly and bypasses retained layer
-publication, image resolution and effect resolution. The switch and
-bar are fixture geometry.
+defines the local comparison limits. Invalidate the publisher after
+retirement. Check that no retained layers, paint registrations or text
+handles survive teardown. The fixture walks translated layers and
+rectangular clips directly. Full frame planning, image and effect
+resolution remain outside this trial.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at

@@ -374,7 +374,8 @@ struct GraphiteOverlay {
     rect(80, 12, 368, 212, 16, 0xff182234);
     int top = (index & 1) ? 100 : 60;
     rect(96, top, 352, top + 38, 8, 0xff2e405a);
-    rect(302, 68, 340, 90, 11, (index & 2) ? 0xff38bda6 : 0xff53647b);
+    const SkColor track = (index & 2) ? 0xff38bda6 : 0xff53647b;
+    rect(302, 68, 340, 90, 11, track);
     int thumb = (index & 2) ? 321 : 305;
     rect(thumb, 71, thumb + 16, 87, 8, SK_ColorWHITE);
     rect(104, 176, 344, 188, 6, 0xff53647b);
@@ -410,7 +411,7 @@ struct GraphiteOverlay {
     REQUIRE(label("Automatic sync", 108, 85));
     REQUIRE(label("Downloads", 108, 125));
     unsigned mismatches = 0, ink = 0, peak = 0, deviations = 0, clipPeak = 0;
-    unsigned glyphPeak = 0, glyphDifferences = 0;
+    unsigned glyphPeak = 0, glyphDifferences = 0, togglePeak = 0;
     for (unsigned y = 0; y < panelHeight; ++y) {
       auto row = static_cast<const unsigned char *>(bytes) + stride * y;
       for (unsigned x = panelLeft; x < panelWidth; ++x) {
@@ -444,19 +445,66 @@ struct GraphiteOverlay {
             clipPeak = std::max(clipPeak, delta);
             continue;
           }
-          if (edges[y * panelWidth + x] && delta <= 32 && pixel[3] == 255) {
+          // Toggle draws two paths. Test their partially covered pixels
+          // against the known foreground/background colors at quarter
+          // coverage steps. Keep all fully covered pixels exact.
+          if (x >= 302 && x < 340 && y >= 68 && y < 90 && pixel[3] == 255) {
+            const float cx = float(x) + 0.5f, cy = float(y) + 0.5f;
+            const float thumbCoverage =
+                8.5f - std::hypot(cx - thumb - 8, cy - 79);
+            const bool onThumb = thumbCoverage > 0;
+            const float coverage =
+                onThumb ? thumbCoverage
+                        : 11.5f - std::hypot(cx - std::clamp(cx, 313.f, 329.f),
+                                             cy - 79);
+            const SkColor under = onThumb       ? track
+                                  : (index & 1) ? 0xff182234
+                                                : 0xff2e405a;
+            const SkColor over = onThumb ? SK_ColorWHITE : track;
+            bool matched = false;
+            for (int step = 0; coverage > 0 && coverage < 1 && step <= 4;
+                 ++step) {
+              float a = step * 0.25f;
+              if (std::abs(a - coverage) > 0.25f)
+                continue;
+              matched = true;
+              for (int i = 0; i < 3; ++i) {
+                int shift = 16 - i * 8;
+                float bg = (under >> shift) & 255, fg = (over >> shift) & 255;
+                matched &=
+                    std::abs(pixel[i] - std::lround(bg + (fg - bg) * a)) <= 1;
+              }
+              if (matched)
+                break;
+            }
+            if (matched) {
+              togglePeak = std::max(togglePeak, delta);
+              continue;
+            }
+          } else if (edges[y * panelWidth + x] && delta <= 32 &&
+                     pixel[3] == 255) {
             peak = std::max(peak, delta);
             ++deviations;
             continue;
           }
+          // Nested clips on the full-width fill can round one level at
+          // the outside top-right corner. No rail pixel is exempted here.
+          if (progress[index] > 0 && progress[index] < 240 && delta == 1 &&
+              pixel[3] == 255 && y == 175 && x == 104u + progress[index]) {
+            std::printf("Outside clip corner %u,%u delta %u\n", x, y, delta);
+            continue;
+          }
           if (mismatches++ < 4)
             std::fprintf(stderr,
-                         "Panel %u mismatch %u,%u RGB delta %u alpha %u\n",
-                         index, x, y, delta, pixel[3]);
+                         "Panel %u mismatch %u,%u RGB delta %u alpha %u actual "
+                         "%u %u %u expected %u %u %u\n",
+                         index, x, y, delta, pixel[3], pixel[0], pixel[1],
+                         pixel[2], expected[0], expected[1], expected[2]);
         }
       }
     }
-    std::printf("Text: %u differences, peak %u\n", glyphDifferences, glyphPeak);
+    std::printf("Text: %u differences, peak %u, toggle peak %u\n",
+                glyphDifferences, glyphPeak, togglePeak);
     std::printf("Panel %u: %u errors, %u text pixels, %u contour differences, "
                 "peak %u, clip peak %u\n",
                 index, mismatches, ink, deviations, peak, clipPeak);
