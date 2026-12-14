@@ -427,6 +427,36 @@ must run Vulkan without loading D3D12. The choice is final once drawing
 starts. Run each case in its own prefix with the same executable digest.
 The callback borrows a canvas only during the recording interval.
 
+### Headless Nucleus presentation
+
+After building both packages, run from `collider/` with the same Proton
+directory and designated render node as above. The
+[KMS harness](../../../../../docs/architecture/nucleus-runtime-architecture.md#the-harness)
+requires the installed test seat. It never activates the physical seat.
+
+```sh
+for combined in 0 1; do
+  export NUCLEUS_WINDOWS_COMBINED=$combined
+  NUCLEUS_WINDOWS_NATIVE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsNative$/^Execute$/^D3D12$' || break
+  NUCLEUS_WINDOWS_SESSION=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsSession$' || break
+done
+```
+
+Compare the two PE hashes per package. The [local runner](../../windows_session_linux_test.go)
+selects only the KMS lane and gives the session a fresh exchange directory.
+The [session test](../../../../../integration-tests/session/Tests/NucleusSessionTests/WindowsPanelTests.swift)
+gets DISPLAY from a session client. The isolated Proton process receives
+only that X11 socket. Keep its network namespace private and its GPU
+bindings identical to the Xvfb control.
+
+Require sixteen panel reports with zero errors and a successful Proton
+exit. The last verified frame on each device writes tightly packed RGBA
+rows and waits for capture acknowledgement before closing its window.
+Run without copy timing so the producer's final red value is its starting
+value plus 31. Check both captures against the
+[presentation limits](../../../../../docs/graphics/native-render-qualification.md#windows-presentation-through-nucleus-xwayland).
+Ordinary session runs skip the optional probe.
+
 ### Swift transfer panel
 
 Build the UI modules before the launch consumer. A third test filter

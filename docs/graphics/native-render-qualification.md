@@ -153,8 +153,8 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,297,728 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,690,944 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,299,264 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,692,480 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite,
@@ -164,7 +164,7 @@ DLLs, the font and the 10,876,560-byte ICU data file. The
 records the additional text archives and ICU symbol isolation.
 The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`6f11b891f9694ec5c4923a5d699a9d5f860f311518509e4a91042c72e1c5195c`.
+`b84b0bfc172a792125424f1473d4ee5b4e5f87e13a736d1be748ac01adf1a4be`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -380,6 +380,44 @@ The launcher compiles selected renderer sources directly. Its
 owns submission and supplies scripted inputs to the Win32 message loop.
 Full RenderCore assembly, continuous window scheduling, encoded images,
 effects, system font fallback, desktop input and native Windows remain open.
+
+### Windows presentation through Nucleus Xwayland
+
+Keep private Xvfb as the application readback control. Verify presentation
+in the [KMS session harness](../architecture/nucleus-runtime-architecture.md#the-harness)
+with [the same executable](../../collider/internal/fixture/testdata/windows/README.md#headless-nucleus-presentation).
+The D3D12-only image had SHA-256
+`2b8f2aadabb60c468da2ce366ba3ef92b5932d2b2a2321356cda99a597d6a65a`.
+Both it and the combined image above ran their D3D12 path on the RTX 4090
+with NVIDIA 620.73.04 and Proton Experimental 11.0 (20261209). Each
+session used its own Xwayland display, disposable Proton prefix and
+1024 by 768 vkms output at scale one.
+
+The first Xwayland capture showed why a successful Present and matching
+readback alone cannot qualify visible output. The desktop bar covered
+the triangle at the origin and its shadow darkened the badge. Create
+the popup at (96, 96) and size its client area to 384 by 224 before the
+panel batch. Locate it by its reported frame after motion settles.
+
+All sixteen application readbacks passed per session. Hold the last
+frame on each device after retirement. Compare its checked RGBA copy
+with both BGRA captures, ignoring alpha and the four 10 by 10 squares
+where the [window scene](../../compositor/compositor-core/Sources/NucleusCompositorWindowScene/WindowSceneAuthor.swift)
+rounds the corners. The [session test](../../integration-tests/session/Tests/NucleusSessionTests/WindowsPanelTests.swift)
+checked 85,616 RGB pixels per capture. Both packages produced the same
+counts.
+
+| Device | Composited pixels differing | vkms writeback pixels differing | Peak writeback channel difference |
+| --- | ---: | ---: | ---: |
+| Initial | 0 | 10,966 | 1 |
+| Replacement | 0 | 10,984 | 1 |
+
+Require exact composition. The [final display pass](../../core/swift/Sources/NucleusRenderer/render/FinalPass.swift)
+dithers output. Allow one level per channel only for writeback and report
+the differing count. Both sessions exited successfully and the harness
+removed the virtual devices. This comparison covers the two held frames.
+It leaves presentation timing, intermediate displayed frames, physical
+scanout, Wine's direct Wayland path and native Windows unqualified.
 
 ### Windows producer fence teardown
 

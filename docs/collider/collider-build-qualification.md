@@ -422,6 +422,15 @@ renderer at `76d6495b41c9`. All 92 renderer tests (`e1ecbb71b0d1`) and
 rebuilt at `cbba344adfa0`. A second plan reused both results and the
 host. Linux and Android Skia remained at `8858db7a16d5` and `b63a51359187`.
 
+The [Xwayland comparison](../graphics/native-render-qualification.md#windows-presentation-through-nucleus-xwayland)
+reused runtime `809db68023cf` and linked the changed session tests at
+`abb2c407987c`. The local fixture adds the executable digest and a
+fresh exchange path to the KMS lane inputs. The two package runs
+executed at `887fbd985f96` and `0b6d276314f4`. The ordinary filtered
+lane at `eb728b50cb62` passed the xterm control and skipped Proton.
+Both Windows configurations reused Dawn and Skia. Changing the display
+server required no relink.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
