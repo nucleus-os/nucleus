@@ -4,6 +4,7 @@ import Testing
 import Vulkan
 import VulkanC
 
+import NucleusGraphics
 @testable import NucleusRenderer
 @testable import NucleusRendererVulkan
 
@@ -50,7 +51,8 @@ import VulkanC
     /// in those rows alone.
     @MainActor
     private static func upload(
-        device: VulkanDeviceLifetime, width: Int, height: Int, stride: Int, format: UInt32,
+        device: VulkanDeviceLifetime, width: Int, height: Int, stride: Int,
+        format: ClientPixelFormat,
         rows: [Range<Int>]?, lease: AnyObject? = nil, pixel: (_ x: Int, _ y: Int) -> Pixel
     ) throws -> ClientUpload {
         let staging = try staging(
@@ -59,7 +61,7 @@ import VulkanC
         return try requireValue(
             ClientUpload(
                 staging: staging, width: width, height: height, stride: stride,
-                drmFormat: format, rows: rows, lease: lease, receipt: ClientUploadReceipt()),
+                format: format, rows: rows, lease: lease, receipt: ClientUploadReceipt()),
             "could not describe the upload")
     }
 
@@ -140,7 +142,7 @@ import VulkanC
             do {
                 let rowsOnly = try Self.upload(
                     device: device, width: width, height: height, stride: stride,
-                    format: DrmFourcc.argb8888, rows: changed, pixel: second)
+                    format: .premultipliedBGRA, rows: changed, pixel: second)
                 let refused = unsafe transfers.stage(
                     rowsOnly, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0)
                 #expect(unsafe refused == nil)
@@ -153,7 +155,7 @@ import VulkanC
                 firstLease = lease
                 let complete = try Self.upload(
                     device: device, width: width, height: height, stride: stride,
-                    format: DrmFourcc.argb8888, rows: nil, lease: lease, pixel: first)
+                    format: .premultipliedBGRA, rows: nil, lease: lease, pixel: first)
                 let image = try unsafe requireValue(
                     unsafe transfers.stage(
                         complete, forClientSurface: 1, recorder: recorder,
@@ -174,7 +176,7 @@ import VulkanC
             do {
                 let rows = try Self.upload(
                     device: device, width: width, height: height, stride: stride,
-                    format: DrmFourcc.argb8888, rows: changed, pixel: second)
+                    format: .premultipliedBGRA, rows: changed, pixel: second)
                 let image = try unsafe requireValue(
                     unsafe transfers.stage(
                         rows, forClientSurface: 1, recorder: recorder, retiringPreviousAt: 0),
@@ -194,7 +196,7 @@ import VulkanC
                 let small = 8
                 let mismatched = try Self.upload(
                     device: device, width: small, height: small, stride: small * 4,
-                    format: DrmFourcc.argb8888, rows: [0..<1], pixel: second)
+                    format: .premultipliedBGRA, rows: [0..<1], pixel: second)
                 let refused = unsafe transfers.stage(
                     mismatched, forClientSurface: 1, recorder: recorder, retiringPreviousAt: serial)
                 #expect(unsafe refused == nil)
@@ -204,7 +206,7 @@ import VulkanC
                 }
                 let resized = try Self.upload(
                     device: device, width: small, height: small, stride: small * 4,
-                    format: DrmFourcc.xrgb8888, rows: nil, pixel: undefinedAlpha)
+                    format: .opaqueBGRX, rows: nil, pixel: undefinedAlpha)
                 let image = try unsafe requireValue(
                     unsafe transfers.stage(
                         resized, forClientSurface: 1, recorder: recorder,

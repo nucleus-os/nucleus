@@ -9,8 +9,8 @@ fork of the compiler, SwiftPM, or SwiftBuild.
   uses the selected Xcode's toolchain of the same release.
 - `collider build wasm.input wasm.geometry wasm.time wasm.paint wasm.synchronization wasm.diagnostics wasm.resources wasm.foundation`
   verifies the Wasm SDK archive and extracts it
-  into the task directory. The standalone [execution check](../docs/platforms/web/web-platform-qualification.md#swift-and-collider)
-  uses the Swift release's WasmKit. Neither requires a global SDK installation.
+  into the task directory. The [execution check](../docs/platforms/web/web-platform-qualification.md#browser-runtime)
+  uses pinned headless Chromium. Neither requires a global SDK installation.
 - `pkgconfig/` holds the pkg-config files for the first-party native
   libraries the Linux frameworks link, found through `PKG_CONFIG_PATH`.
 

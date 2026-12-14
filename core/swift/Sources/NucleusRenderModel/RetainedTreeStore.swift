@@ -110,8 +110,8 @@ package final class RetainedTreeStore {
         animationEvents.append(contentsOf: lifecycleEvents)
         processAnimationLifecycle(lifecycleEvents)
         if txn.completionToken != 0,
-            !txn.animationsAdded.contains(where: {
-                $0.completionToken.raw == txn.completionToken
+            !txn.animationsAdded.contains(where: { @Sendable [token = txn.completionToken] in
+                $0.completionToken.raw == token
             })
         {
             mergeTerminalOutcome(.completed, for: txn.completionToken)
@@ -272,13 +272,11 @@ package final class RetainedTreeStore {
     package func markPresented() {
         presentDirty = false
         _ = takeFrameDamage()
-        let completions: [PresentationCompletionEvent] =
-            terminalCompletionsAwaitingPresentation.keys.sorted().compactMap { token in
-                guard let outcome = terminalCompletionsAwaitingPresentation[token] else {
-                    return nil
-                }
-                return PresentationCompletionEvent(token: token, outcome: outcome)
-            }
+        var completions: [PresentationCompletionEvent] = []
+        for token in terminalCompletionsAwaitingPresentation.keys.sorted() {
+            guard let outcome = terminalCompletionsAwaitingPresentation[token] else { continue }
+            completions.append(PresentationCompletionEvent(token: token, outcome: outcome))
+        }
         terminalCompletionsAwaitingPresentation.removeAll(keepingCapacity: true)
         for event in completions {
             for observer in completionObservers.values {
@@ -371,8 +369,8 @@ package final class RetainedTreeStore {
             if update.usesDefaultFrameAction,
                 let target = update.frame,
                 let parameters = table.frameFor(layer.role),
-                !transaction.animationsAdded.contains(where: {
-                    $0.layerId == update.nodeId && $0.slotKey == .frame
+                !transaction.animationsAdded.contains(where: { @Sendable [id = update.nodeId] in
+                    $0.layerId == id && $0.slotKey == .frame
                 })
             {
                 let position = layer.effectivePosition()
@@ -409,8 +407,8 @@ package final class RetainedTreeStore {
             if update.usesDefaultOpacityAction,
                 let target = update.opacity,
                 let parameters = table.opacityFor(layer.role),
-                !transaction.animationsAdded.contains(where: {
-                    $0.layerId == update.nodeId && $0.slotKey == .opacity
+                !transaction.animationsAdded.contains(where: { @Sendable [id = update.nodeId] in
+                    $0.layerId == id && $0.slotKey == .opacity
                 })
             {
                 let from = layer.effectiveOpacity()

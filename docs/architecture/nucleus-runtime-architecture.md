@@ -228,9 +228,11 @@ owns duplication and close. A failed duplication creates no owner.
   - a `RenderSnapshot` retains the render service that releases it.
   - a [client upload](../../core/swift/Sources/NucleusRenderer/render/ClientUpload.swift)
     retains its lease, the Swift server's charged snapshot, until the
-    transfer that reads its staging completes. The renderer's own
-    submission transfers native BGRA rows into the texture Graphite samples,
-    which forces opaque sampling for XRGB.
+    transfer that reads its staging completes. Wayland translates the
+    wire format to premultiplied BGRA or opaque BGRX. Uploads and raw
+    images share [checked storage bounds](../../frameworks/graphics/Sources/NucleusGraphics/PixelFormat.swift).
+    Transfers require aligned rows and a full final stride. Raw images
+    can omit the last row's padding.
 
   A Swift owner declares the members a C++ or Skia object depends on first,
   so they are destroyed last.
@@ -273,6 +275,15 @@ owns duplication and close. A failed duplication creates no owner.
   and undefined-behavior sanitizers and the Vulkan validation layer.
 
 ## Rendering and presentation
+
+The [render core](../../core/swift/Sources/NucleusRenderer/render/RenderCore.swift)
+uses one device for queue retirement, Graphite drawing and image exchange.
+The [presenter](../../core/swift/Sources/NucleusRenderer/render/PresentationBackend.swift)
+agrees with drawing on the borrowed target type. DRM also supplies a
+direct scanout decision paired with the device's ability to pin the
+accepted image for copies. Both paths share the same output ledger.
+Only a device with a client upload queue accepts CPU staging. Metal
+composes imported textures without either optional operation.
 
 The retained render model and renderer are platform-neutral. Platform
 presenters supply window, buffer or DRM targets and explicit synchronization.
@@ -765,7 +776,7 @@ and `os_unfair_lock` on Apple platforms, both of which the sanitizer
 intercepts, so a race it reports under a `Lock` is real. Its `withLock` has
 `Mutex`'s shape. `Atomic` and the rest of `Synchronization` remain in use.
 
-Standalone WASI uses a single owner. Collider checks for unshared
+Browser Wasm uses a single owner. Collider checks for unshared
 wasm32 memory before execution. The lock rejects recursive access before
 projecting the value. `withLockIfAvailable` returns nil on a busy owner.
 Both forms restore access on normal return and throw.
@@ -776,7 +787,7 @@ releases displaced captures outside the lock. Replacing or cancelling a
 registration lets an existing delivery finish. Cancellation only removes
 the matching registration. The [native adapter](../../foundation/Sources/NucleusDiagnostics/DescriptorLogging.swift)
 serializes fallback writes and descriptor replacement. The lender can
-close the previous descriptor after redirect or reset returns. Standalone
+close the previous descriptor after redirect or reset returns. Browser
 Wasm drops records when no receiver is installed.
 
 ### Linux ABI contract

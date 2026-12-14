@@ -63,7 +63,8 @@ extension RenderCore {
     /// Storage of `byteCount` bytes for a client image, which a writer
     /// outside the renderer fills before `registerClientUpload` takes it, or
     /// nil when the GPU owner stages none.
-    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? {
+    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)?
+    where GPU: ClientUploadQueue {
         gpu.makeClientStaging(byteCount: byteCount)
     }
 
@@ -72,7 +73,8 @@ extension RenderCore {
     /// upload for the surface replaces one still waiting. The upload's
     /// receipt says what became of it.
     @discardableResult
-    package func registerClientUpload(clientSurfaceID: UInt64, upload: ClientUpload) -> Bool {
+    package func registerClientUpload(clientSurfaceID: UInt64, upload: ClientUpload) -> Bool
+    where GPU: ClientUploadQueue {
         let commitInstant = telemetryClock.now
         guard clientSurfaceID != 0, frameDriver != nil else {
             upload.receipt.resolve(.refused)
@@ -98,6 +100,10 @@ extension RenderCore {
     /// the surfaces show their new content from here on.
     func submitPendingClientUploads(only clientSurfaceID: UInt64? = nil) {
         guard !pendingClientUploads.isEmpty, let driver = frameDriver else { return }
+        // Only registerClientUpload can populate this queue.
+        guard let transfers = gpu as? any ClientUploadQueue else {
+            preconditionFailure("Pending uploads require a transfer queue")
+        }
         var uploads: [(id: UInt64, pending: PendingClientUpload)] = []
         if let clientSurfaceID {
             guard let pending = pendingClientUploads.removeValue(forKey: clientSurfaceID) else {
@@ -116,7 +122,7 @@ extension RenderCore {
         for (id, pending) in uploads {
             clientUploadStats.pendingBytes &-= pending.upload.transferBytes
             guard
-                let image = unsafe gpu.stageClientUpload(
+                let image = unsafe transfers.stageClientUpload(
                     pending.upload, forClientSurface: id, recorder: driver.recorder,
                     retiringPreviousAt: retirement.submissionSerial)
             else {
@@ -128,7 +134,7 @@ extension RenderCore {
                 StagedClientUpload(clientSurfaceID: id, pending: pending, image: image))
         }
         guard !staged.isEmpty else { return }
-        guard gpu.submitClientUploads() else {
+        guard transfers.submitClientUploads() else {
             // Nothing reached the queue. The uploads wait for the next frame.
             for entry in staged {
                 pendingClientUploads[entry.clientSurfaceID] = entry.pending

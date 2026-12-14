@@ -16,7 +16,6 @@ import QuartzCore
 
 @MainActor
 final class MetalLayerPresenter: PresentationBackend {
-    typealias GPU = MetalRenderGPU
 
     /// One frame records while the previous one may still execute.
     private static let maximumFramesInFlight = 2

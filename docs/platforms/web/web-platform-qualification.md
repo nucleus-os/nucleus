@@ -6,7 +6,47 @@ observations separate from acceptance. Standalone input, geometry, time,
 paint, synchronization, diagnostics and resource disposal passed. Browser frames and native WebGPU
 remain unqualified.
 
+## Browser runtime
+
+Compare each full Swift consumer in pinned headless Chromium with its
+native executable. Record the SDK, compiler, browser, loader, actual
+imports and exports, memory and output. Run offline with a fresh profile,
+unshared memory and GPU access disabled. Fail on a trap, an unexpected
+import, an incomplete run or any output difference. Rebuild the comparison
+alone when the browser or loader changes. Keep the runtime adapter separate
+from application bindings. Exercise application launch and callback
+lifetime separately in Web Phase 3.
+
+`collider test 'wasm-*'` executed all nine comparisons with Swift 6.4.3
+and Chrome Headless Shell 159.0.8154.59. The eight Phase 1 consumers
+and the [frame consumer](../../../integration-tests/wasm-frame/main.swift)
+matched Linux output. The initial frame check covers BGRA conversion
+and storage bounds. The linked render model used the same 14 runtime
+imports as Foundation. Capturing actor state in animation predicates
+had pulled in executor checks and additional clock and polling imports.
+Value captures and ordered completion collection removed those imports.
+
+The [runner](../../../collider/internal/wasm/check/browser.go) uses a
+private Bubblewrap sandbox because nested Chromium namespaces failed on
+the Linux role. It mounts the pinned browser, system libraries, fonts
+and generated page read-only and writes the profile to temporary memory.
+Only the [comparison loader](../../../platforms/web/qualification/consumer.js)
+implements the SDK calls for this workload. It exposes no filesystem
+or environment and forwards random bytes from the browser.
+
+On Swift SDK or linker changes, inspect the linked import section again.
+Trial removal of runtime dependencies with the same full Swift consumers.
+Accept removal when every module instantiates with zero WASI imports and
+no substitute WASI implementation, preserves diagnostics, hash seeding,
+cancellation, ownership and task progress, and matches native results in
+Chromium. Compare compressed size, startup, memory and frame costs before
+adopting a different runtime. Keep the toolchain investigation independent
+of the WebGPU drawing trials.
+
 ## Swift and Collider
+
+The Phase 1 standalone measurements below are historical controls.
+Use the browser runtime above for current portability evidence.
 
 The [Swift 6.4.3 SDK instructions](https://www.swift.org/documentation/articles/wasm-getting-started.html)
 identify `swift-6.4.3-RELEASE_wasm`. Streaming the [published archive](https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz)
@@ -15,8 +55,7 @@ The full SDK includes `wasm32-unknown-wasip1`, Swift, Foundation,
 Synchronization and a static concurrency runtime. The compiler reports
 32-bit pointers. Module presence does not establish API completeness,
 threading, executor progress, C++ compatibility or browser startup.
-Use the matching full language toolchain for parity. Evaluate Embedded
-Swift only for a component that can use its language subset.
+Use the matching full language toolchain for parity.
 
 Run `collider build wasm.input` for the cross-build alone. Run
 `collider test wasm-input.linux-x86_64` for the comparison. Capture the

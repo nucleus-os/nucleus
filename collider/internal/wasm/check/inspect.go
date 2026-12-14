@@ -8,7 +8,7 @@ import (
 	"math"
 )
 
-// WasmKit validates the executable. Inspect just the sections that describe
+// Chromium validates the executable. Inspect just the sections that describe
 // its host requirements, before allowing the command to run.
 type contract struct {
 	Imports      []string

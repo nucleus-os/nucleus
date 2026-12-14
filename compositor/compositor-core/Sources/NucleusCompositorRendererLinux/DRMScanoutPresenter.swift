@@ -3,7 +3,7 @@
 // double-buffered ring of GBM scanout buffers (each imported as a Vulkan image +
 // a KMS framebuffer), connected-output self-enumeration, the DRM event pump, VT
 // session pause/resume, direct scanout of client buffers, and the cursor plane.
-// It conforms to `PresentationBackend`: `RenderCore.renderReady(backend:)` asks
+// It conforms to `PresentationBackend`: `RenderCore.renderWithScanout(backend:)` asks
 // it to reserve a writable slot's image, records the retained tree into it,
 // and asks it to flip.
 //
@@ -18,7 +18,7 @@ import Glibc
 import NucleusCompositorDrmC
 internal import NucleusRenderModel
 package import NucleusRenderer
-package import NucleusRendererVulkan
+internal import NucleusRendererVulkan
 internal import Vulkan
 internal import VulkanC
 
@@ -27,8 +27,7 @@ internal import VulkanC
 /// drives `renderOutput`. `@MainActor`: the render path runs on the main-loop
 /// executor alongside Wayland and DRM ownership.
 @MainActor
-@safe package final class DRMScanoutPresenter: PresentationBackend {
-    package typealias GPU = VulkanRenderGPU
+@safe package final class DRMScanoutPresenter: DirectScanoutPresenter {
 
     package var defersGpuResourceRetirement: Bool { true }
     /// The render device whose frames this presenter scans out.

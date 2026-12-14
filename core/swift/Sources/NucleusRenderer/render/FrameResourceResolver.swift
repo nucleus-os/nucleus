@@ -6,7 +6,9 @@ import NucleusSkiaGraphiteBridge
 /// It borrows the core so the core remains the lifetime root. Every lookup runs
 /// on the render actor before `FrameDriver` begins recording.
 @MainActor
-final class RenderCoreFrameResourceResolver<GPU: RenderGPU>: FrameResourceResolver {
+final class RenderCoreFrameResourceResolver<
+    GPU: RenderDevice & GraphiteDrawing & GraphiteImageExchange
+>: FrameResourceResolver {
     unowned let owner: RenderCore<GPU>
 
     init(owner: RenderCore<GPU>) {

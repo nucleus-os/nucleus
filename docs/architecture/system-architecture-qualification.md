@@ -8,7 +8,7 @@ separately. A dependency path alone cannot establish runtime behavior.
 ## Wasm portability
 
 The [standalone comparisons](../platforms/web/web-platform-qualification.md#swift-and-collider)
-passed on Linux and standalone wasm32. Keep them as controls for changes
+passed on Linux and standalone wasm32. Replay them in [Chromium](../platforms/web/web-platform-qualification.md#browser-runtime) as controls for changes
 to host adapters. Add each independent Foundation owner to the comparison
 as its platform dependencies move out.
 
@@ -89,9 +89,9 @@ a working browser host and a qualified GPU. Report missing evidence.
 | System phase | Evidence required before closing |
 | --- | --- |
 | 3 | Execute NucleusInput first and end with a headless Foundation consumer on standalone Wasm. Exercise 32-bit bounds, clocks, cancellation, nested access and disposal without DOM, JS, GPU or native threads. |
-| 4 | Compare frame plans and retirement under loss, delayed release and non-preserved contents. Inspect dependencies for any drawing backend or native window. |
+| 4 | Compare full Swift on native and Chromium across Phase 3 controls, frame plans and retirement under loss, delayed release and non-preserved contents. Inspect dependencies for any drawing backend or native window. |
 | 5 | Run scene, responder, editing and semantic state with a returning host and injected events. Verify progress on one executor and teardown before delayed service completion. |
-| 6 | Run a browser recording target with GPU disabled. Replace the root with callbacks outstanding. Re-run standalone Wasm without browser bindings. Preserve Android and native host gates. |
+| 6 | Run a browser recording target with GPU disabled. Replace the root with callbacks outstanding. Repeat Chromium comparisons without application bindings. Preserve Android and native host gates. |
 | 7–8 | Edit desktop policy and services separately. Retain the portable build and browser checks unchanged unless a shared contract actually changes. |
 | 9 | Verify restricted device and asynchronous loss cases alongside a native specialist operation. Keep the renderer independent of the GPU facade. |
 | 10–11 | Check public source consumption, availability and declared imports by target. Repeat the execution witnesses with release settings. Retain separate native ABI and Web asset evidence. |

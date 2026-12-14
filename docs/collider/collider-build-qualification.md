@@ -73,7 +73,7 @@ Android still reads the Linux DMA-BUF file through the Vulkan module.
 | Wayland client dispatch | Client dispatch and affected application and shell links and tests | Compositor policy and server builds | 2 |
 | Linux evdev translation | Linux translator and affected input paths | Portable input and UI compiles, macOS translator | 3 |
 | Wasm SDK, target options or runtime | [Wasm build or execution consumers](../platforms/web/web-platform-qualification.md#build-and-reuse) that read the change | Native framework and host-tool keys | 3 |
-| Browser binding or canvas implementation | Browser fixture and dependent packaging | Standalone Wasm without browser imports, native offscreen rendering | 6 onward |
+| Browser binding or canvas implementation | Browser fixture and dependent packaging | Portable Wasm without application bindings, native offscreen rendering | 6 onward |
 | Skia drawing implementation | Drawing backend and its rendering workloads | Scene planning and application semantics compiles and device-free tests | 4 |
 | Android surface lifecycle | Android host and affected lifecycle checks | Linux products and their tests | 6 |
 | Linux DMA-BUF import | Linux integration and affected client and compositor checks | Android host and its shared Vulkan compilation | 6 |

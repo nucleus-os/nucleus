@@ -32,3 +32,31 @@ public enum PixelChannelOrder: UInt8, Sendable, Equatable, CaseIterable {
         }
     }
 }
+
+/// Byte layout of an image borrowed from a storage lease. The last row
+/// may omit trailing padding unless a transfer reads the entire stride.
+package struct PixelStorageLayout: Equatable, Sendable {
+    package let bytes: Range<Int>
+
+    package init?(
+        width: Int, height: Int, stride: Int, order: PixelChannelOrder,
+        offset: Int = 0, alignment: Int = 1, capacity: Int, paddedLastRow: Bool = false
+    ) {
+        guard width > 0, height > 0, offset >= 0, offset <= capacity,
+            alignment > 0, alignment.nonzeroBitCount == 1,
+            offset.isMultiple(of: alignment), stride.isMultiple(of: alignment)
+        else { return nil }
+        let (packed, overflow) = width.multipliedReportingOverflow(by: order.sourceBytesPerPixel)
+        guard !overflow, stride >= packed else { return nil }
+        let last = paddedLastRow ? stride : packed
+        let available = capacity - offset
+        guard last <= available, height - 1 <= (available - last) / stride else { return nil }
+        bytes = offset..<(offset + (height - 1) * stride + last)
+    }
+}
+
+/// Channel and alpha interpretation of a four-byte client transfer.
+package enum ClientPixelFormat: Sendable {
+    case premultipliedBGRA
+    case opaqueBGRX
+}

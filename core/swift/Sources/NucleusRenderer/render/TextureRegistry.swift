@@ -8,7 +8,7 @@
 //
 // The allocator, atlas, and registry bookkeeping are pure and tested
 // hardware-independently (raster images need no GPU). Wrapping GPU-API images
-// belongs to the `RenderGPU` backend; the registry only holds the result.
+// belongs to the rendering backend; the registry only holds the result.
 
 import NucleusSkiaGraphiteBridge
 

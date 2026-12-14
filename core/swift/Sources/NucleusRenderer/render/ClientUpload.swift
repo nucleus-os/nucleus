@@ -2,6 +2,8 @@
 // outside the renderer fills backend storage; the backend transfers the rows
 // that changed into the surface's texture ahead of the frame that samples it.
 
+package import NucleusGraphics
+
 /// Backend storage a client image is staged in. A writer maps `descriptor`
 /// and fills rows; the backend reads them in a transfer.
 @MainActor
@@ -52,25 +54,30 @@ package struct ClientUpload {
     package let receipt: ClientUploadReceipt
 
     package init?(
-        staging: any ClientStaging, width: Int, height: Int, stride: Int, drmFormat: UInt32,
+        staging: any ClientStaging, width: Int, height: Int, stride: Int, format: ClientPixelFormat,
         rows: [Range<Int>]?, lease: AnyObject?, receipt: ClientUploadReceipt
     ) {
         guard let w = Int32(exactly: width), let h = Int32(exactly: height),
-            w > 0, h > 0, stride >= width * 4, stride % 4 == 0,
-            drmFormat == DrmFourcc.xrgb8888 || drmFormat == DrmFourcc.argb8888
+            UInt32(exactly: stride / 4) != nil,
+            PixelStorageLayout(
+                width: width, height: height, stride: stride, order: .bgra,
+                alignment: 4, capacity: staging.byteCount, paddedLastRow: true) != nil
         else { return nil }
-        let (size, overflow) = stride.multipliedReportingOverflow(by: height)
-        guard !overflow, size <= staging.byteCount else { return nil }
         if let rows {
-            guard !rows.isEmpty,
-                rows.allSatisfy({ $0.lowerBound >= 0 && !$0.isEmpty && $0.upperBound <= height })
-            else { return nil }
+            guard !rows.isEmpty else { return nil }
+            var end = 0
+            for row in rows {
+                guard row.lowerBound >= end, !row.isEmpty, row.upperBound <= height else {
+                    return nil
+                }
+                end = row.upperBound
+            }
         }
         self.staging = staging
         self.width = w
         self.height = h
         self.stride = stride
-        self.opaque = drmFormat == DrmFourcc.xrgb8888
+        self.opaque = format == .opaqueBGRX
         self.rows = rows
         self.lease = lease
         self.receipt = receipt

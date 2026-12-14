@@ -60,12 +60,12 @@ what is missing: the collider command and, on Linux, the declared packages
 that are not installed. It installs no Swift toolchain and replaces no
 installed package; a newer one is the host's own.
 
-### Standalone Wasm
+### Browser Wasm
 
-The Linux role owns the [standalone commands](../../collider/internal/wasm/command.go)
+The Linux role owns the [portable consumers](../../collider/internal/wasm/command.go)
 `wasm.input`, `wasm.geometry`, `wasm.time`, `wasm.paint`,
 `wasm.synchronization`, `wasm.diagnostics`, `wasm.resources` and
-`wasm.foundation`. The catalog
+`wasm.foundation`, plus `wasm.frame`. The catalog
 follows unconditional Swift imports in dependency order. A
 `wasm.module.<name>` task compiles each framework once and supplies
 separate module and object outputs. Compilation reads dependency modules.
@@ -75,18 +75,19 @@ change leaves all framework compiles reusable.
 
 All first-party modules compile with the `Nucleus` package identity.
 Public libraries such as diagnostics need this to use package-only
-dependencies. Only the internal time, synchronization and resource fixtures share
+dependencies. Only the internal time, synchronization, frame and resource fixtures share
 that identity. Public fixtures and the shared `FoundationClient` library
 compile as external clients on both targets.
 Package identity enters the keys. Only the cross-builds read the Wasm
 SDK pin. The Swift release supplies
-the compiler, linker and WasmKit. Acquisition verifies the archive before
+the compiler and linker. Acquisition verifies the archive before
 isolated extraction, compilation and linking.
 
 The separate [execution check](../../collider/internal/wasm/check/check.go)
 consumes the Wasm bytes, Linux modules and libraries, and consumer source.
-It checks host requirements before running WasmKit and compares output
-with the native consumer. All standalone tasks belong to the Linux tests job.
+It checks runtime imports and memory before running pinned headless Chromium
+and compares output with the native consumer. The loader and browser
+digest enter only the comparison key. These tasks belong to the Linux tests job.
 Changing the runner policy leaves the cross-build reusable. See the
 [qualification record](../platforms/web/web-platform-qualification.md#swift-and-collider).
 

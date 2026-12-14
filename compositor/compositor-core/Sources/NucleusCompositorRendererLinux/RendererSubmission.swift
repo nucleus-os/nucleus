@@ -44,7 +44,7 @@ extension DRMScanoutPresenter {
         binding.promotionRejected = false
         defer { binding.cursorPlan = .hidden }
         var outcome = OutputRenderOutcome.failed(.unavailable)
-        core.renderReady(backend: self, outputs: [id]) { _, result in outcome = result }
+        core.renderWithScanout(backend: self, outputs: [id]) { _, result in outcome = result }
         if outcome == .failed(.acquisition), binding.waitingForSlot { outcome = .blocked }
         return (binding.generation, outcome, binding.promotionRejected)
     }

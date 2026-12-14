@@ -32,6 +32,6 @@ first.cancel()
 logger.error("final")
 last.cancel()
 last.cancel()
-#if os(WASI)
+#if arch(wasm32)
 logger.debug("no receiver")
 #endif

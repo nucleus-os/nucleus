@@ -6,7 +6,7 @@
 
 #if canImport(Metal)
 package import Metal
-package import NucleusRenderer
+internal import NucleusRenderer
 import NucleusSkiaGraphiteBridge
 package import QuartzCore
 
@@ -69,7 +69,10 @@ package struct MetalClientImage {
 /// texture tables. Graphite's context retains the device and queue, so they
 /// outlive it.
 @MainActor
-@safe package final class MetalRenderGPU: RenderGPU {
+@safe
+package final class MetalRenderGPU:
+    RenderDevice, GraphiteDrawing, GraphiteImageExchange
+{
     package typealias FrameTarget = MetalFrameTarget
     package typealias ClientImage = MetalClientImage
 
@@ -211,24 +214,6 @@ package struct MetalClientImage {
         guard let image = clientImages[clientSurfaceID] else { return false }
         return image.event.signaledValue < image.readyValue
     }
-
-    /// Metal hosts present composed frames only.
-    package func scanoutSource(forClientSurface _: UInt64) -> ScanoutSource? {
-        nil
-    }
-
-    /// Metal clients render textures on the renderer's device. Nothing stages
-    /// pixels for upload.
-    package func makeClientStaging(byteCount: Int) -> (any ClientStaging)? { nil }
-
-    package func stageClientUpload(
-        _ upload: ClientUpload,
-        forClientSurface clientSurfaceID: UInt64,
-        recorder: nucleus.skia.Recorder,
-        retiringPreviousAt previousRetirementSerial: UInt64
-    ) -> nucleus.skia.Image? { nil }
-
-    package func submitClientUploads() -> Bool { true }
 
     package func importClientImage(
         _ image: MetalClientImage,

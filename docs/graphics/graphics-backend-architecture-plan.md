@@ -1,7 +1,7 @@
 # Graphics backend architecture plan
 
-Status: deferred until [system Phase 4](../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation).
-Preserve the Foundation and standalone Wasm checks from system Phase 3.
+Status: active. Phase 1 is in progress with [system Phase 4](../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation).
+Replay the Foundation and Wasm checks from system Phase 3 in Chromium.
 
 ## Invariant
 
@@ -20,7 +20,7 @@ outputs and prove the [reuse cases](../collider/collider-build-qualification.md#
 Keep the host responsible for native windows and events, the integration
 responsible for surface generations and the backend responsible for
 device capabilities, submission, completion and retirement. Test scene
-preparation without graphics imports, including on standalone Wasm.
+preparation without graphics imports, including in Chromium.
 
 Gate on the existing native combinations and unchanged application
 semantics. Use concrete assembly for one backend. System Phases 5 and 6

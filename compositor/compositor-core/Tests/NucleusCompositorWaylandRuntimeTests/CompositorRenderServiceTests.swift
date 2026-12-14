@@ -349,7 +349,7 @@ final class RenderServiceSpy: CompositorRenderService {
     let shmID = spy.importShm(
         previousClientSurfaceID: 37,
         upload: ClientUpload(
-            staging: staging, width: 2, height: 1, stride: 8, drmFormat: DrmFourcc.argb8888,
+            staging: staging, width: 2, height: 1, stride: 8, format: .premultipliedBGRA,
             rows: nil, lease: nil, receipt: ClientUploadReceipt())!)
     #expect(shmID == 41)
     #expect(

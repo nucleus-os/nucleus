@@ -30,7 +30,6 @@ import WaylandProtocolTypes
 /// explicit synchronization.
 @MainActor
 @safe final class WaylandBufferPresenter: PresentationBackend {
-    typealias GPU = VulkanRenderGPU
 
     /// The buffers a surface keeps: one the compositor shows, one queued, one
     /// rendering.

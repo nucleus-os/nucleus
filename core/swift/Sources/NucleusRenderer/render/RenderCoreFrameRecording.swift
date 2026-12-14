@@ -280,7 +280,28 @@ extension RenderCore {
     package func renderReady<Backend: PresentationBackend>(
         backend: Backend, outputs: [UInt64]? = nil,
         report: (UInt64, OutputRenderOutcome) -> Void = { _, _ in }
-    ) -> Bool where Backend.GPU == GPU {
+    ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
+        renderOutputs(backend: backend, outputs: outputs, scanout: { _ in nil }, report: report)
+    }
+
+    @discardableResult
+    package func renderWithScanout<Backend: DirectScanoutPresenter>(
+        backend: Backend, outputs: [UInt64]? = nil,
+        report: (UInt64, OutputRenderOutcome) -> Void = { _, _ in }
+    ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget, GPU: ScanoutImageExchange {
+        renderOutputs(
+            backend: backend, outputs: outputs,
+            scanout: { output in
+                guard let id = backend.tryDirectScanout(output) else { return nil }
+                return (id, gpu.scanoutSource(forClientSurface: id))
+            }, report: report)
+    }
+
+    private func renderOutputs<Backend: PresentationBackend>(
+        backend: Backend, outputs: [UInt64]?,
+        scanout: (UInt64) -> (UInt64, ScanoutSource?)?,
+        report: (UInt64, OutputRenderOutcome) -> Void
+    ) -> Bool where Backend.DrawingTarget == GPU.FrameTarget {
         let outputIDs = outputs ?? backend.presentableOutputIDs()
         guard frameDriver != nil else {
             for id in outputIDs { report(id, .failed(.unavailable)) }
@@ -336,12 +357,11 @@ extension RenderCore {
             // Direct scanout: if a fullscreen client buffer can go straight onto the
             // primary plane, present it with no composition and skip the record pass.
             // Any miss falls through to compositing this output normally.
-            if let scannedOut = backend.tryDirectScanout(outputID) {
+            if let (scannedOut, source) = scanout(outputID) {
                 // Direct frames bypass composition. Its old snapshot
                 // cannot prove the next replacement unchanged.
                 frameDriver?.discardSubmittedSnapshot(output: outputID)
                 let image = unsafe frameDriver?.registry.resolve(.clientSurface(scannedOut))
-                let source = gpu.scanoutSource(forClientSurface: scannedOut)
                 directFrames[outputID] = unsafe DirectFrame(image: image, source: source)
                 let frame = (shownFrameCounts[outputID] ?? 0) &+ 1
                 shownFrameCounts[outputID] = frame

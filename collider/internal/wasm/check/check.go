@@ -1,4 +1,4 @@
-// Package check compares a standalone Wasm command with its Linux build.
+// Package check compares a full Swift browser consumer with its Linux build.
 package check
 
 import (
@@ -20,7 +20,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
-// Comparison runs a single consumer against a native framework and in WasmKit.
+// Comparison runs a single consumer against native frameworks and in Chromium.
 type Comparison struct {
 	Name, Binary, Source           string
 	Native                         []Product
@@ -46,7 +46,7 @@ func (c Comparison) Task() task.Task {
 		Recipe: identity.Module + "/internal/wasm/check", Outputs: []string{"record"},
 		Inputs: func(ctx context.Context, env *task.Env) (identity.Inputs, error) {
 			if len(env.Test.Filters)+len(env.Test.Skips) > 0 || env.Test.Repetitions > 1 || env.Test.Trace != "" {
-				return identity.Inputs{}, fmt.Errorf("%s runs one complete standalone consumer comparison", name)
+				return identity.Inputs{}, fmt.Errorf("%s runs one complete browser consumer comparison", name)
 			}
 			consumed := map[string]string{}
 			for producer, slot := range slots {
@@ -56,8 +56,8 @@ func (c Comparison) Task() task.Task {
 				}
 				consumed[producer] = digest
 			}
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{c.Source})
-			args := []string{c.Target, c.Configuration, c.Package, "wasmkit"}
+			sources, err := identity.GitSources(ctx, env.Workspace, []string{c.Source, loader})
+			args := []string{c.Target, c.Configuration, c.Package, chromium, browserDigest}
 			for _, p := range c.Native {
 				args = append(args, p.Name)
 			}
@@ -77,6 +77,10 @@ func (c Comparison) Task() task.Task {
 				return nil, err
 			}
 			abi, err := inspect(data)
+			if err != nil {
+				return nil, err
+			}
+			browser, err := prepareBrowser(ctx, env.Workspace, dir, data)
 			if err != nil {
 				return nil, err
 			}
@@ -112,18 +116,22 @@ func (c Comparison) Task() task.Task {
 			err = env.Execute(ctx, []task.Action{
 				{Name: name + ".link", Class: task.Link, Command: compile},
 				{Name: name + ".native", Class: task.Test, After: []string{name + ".link"}, Func: capture(command(native), &reference)},
-				{Name: name + ".wasm", Class: task.Test, Func: capture(command(filepath.Join(chain.Bin, "wasmkit"), "run", wasm), &actual)},
+				{Name: name + ".browser", Class: task.Test, Func: capture(browser, &actual)},
 			})
 			if err != nil {
 				return nil, err
 			}
-			if reference.Len() == 0 || !bytes.Equal(reference.Bytes(), actual.Bytes()) {
-				return nil, fmt.Errorf("%s consumer mismatch: native %q, WasmKit %q", name, reference.String(), actual.String())
+			outputBytes, err := browserResult(actual.Bytes())
+			if err != nil {
+				return nil, err
+			}
+			if reference.Len() == 0 || !bytes.Equal(reference.Bytes(), outputBytes) {
+				return nil, fmt.Errorf("%s consumer mismatch: native %q, Chromium %q", name, reference.String(), outputBytes)
 			}
 			record, err := json.MarshalIndent(struct {
 				Target, Runtime, Swift, Output string
 				contract
-			}{c.Target, "wasmkit", chain.Release, actual.String(), abi}, "", "  ")
+			}{c.Target, "Chromium " + chromium, chain.Release, string(outputBytes), abi}, "", "  ")
 			if err != nil {
 				return nil, err
 			}

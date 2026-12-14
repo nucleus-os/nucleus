@@ -20,6 +20,8 @@ import Android
 import Darwin
 #elseif os(Windows)
 import CRT
+#elseif canImport(WASILibc)
+import WASILibc
 #endif
 
 // MARK: - Key paths + values

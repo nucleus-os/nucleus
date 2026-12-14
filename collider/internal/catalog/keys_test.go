@@ -102,12 +102,12 @@ func TestCatalogKeys(t *testing.T) {
 // Linux frameworks as they were; an import on every platform changes the
 // module everywhere, and with it the package Android builds.
 func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Declarations, before explain.Set) {
-	// The render model builds on both desktops and Android. Pick
-	// independent providers by identity, not declaration order.
-	name, wayland := "NucleusRenderModel", "WaylandWire"
+	// Both desktops and Android consume rendering contracts. The portable
+	// render model rejects conditional imports before key resolution.
+	name, wayland := "NucleusRendering", "WaylandWire"
 	subject := slices.IndexFunc(declared.Modules, func(m framework.Module) bool { return m.Name == name })
 	if subject < 0 {
-		t.Fatal("missing shared render model")
+		t.Fatal("missing shared rendering contracts")
 	}
 	compiled := func(module, owner string) string { return "framework." + module + ".release." + owner }
 
@@ -116,7 +116,7 @@ func checkDeclarations(t *testing.T, ctx context.Context, declared framework.Dec
 		t.Errorf("a Linux import by %s left its Linux compile's key unchanged; changed: %v", name, isolated)
 	}
 	for _, task := range isolated {
-		if strings.HasSuffix(task, role.MacOS) || strings.HasPrefix(task, "android.") || task == "sdk.slice.macos" {
+		if strings.HasSuffix(task, role.MacOS) || strings.HasPrefix(task, "android.") || task == "sdk.slice.macos" || strings.HasPrefix(task, "wasm.") {
 			t.Errorf("a Linux import by %s changed %s", name, task)
 		}
 	}

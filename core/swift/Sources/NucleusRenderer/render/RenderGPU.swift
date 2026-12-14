@@ -1,12 +1,3 @@
-// The GPU backend boundary of the render core. `RenderCore` records every frame
-// through Skia Graphite and never names a GPU API; a conforming backend owns the
-// device, the queue, the Graphite context built over them, and every resource
-// whose type belongs to that API. Vulkan (`NucleusRendererVulkan`) and Metal
-// (`NucleusRendererMetal`) implement it.
-//
-// Completion is backend-neutral: the core polls Graphite's submission serial
-// and hands the completed serial to `releaseResources(completedThrough:)`.
-
 import NucleusSkiaGraphiteBridge
 
 /// Graphite borrows the GPU allocation. All views of this attachment
@@ -22,25 +13,28 @@ import NucleusSkiaGraphiteBridge
     }
 }
 
-/// One GPU device, its presentation queue, and the Graphite context over them.
-///
-/// The core holds the backend by reference for its whole lifetime: the backend
-/// owns device state and per-client resources that outlive any one frame, and
-/// the presentation backends built on the same device share it.
-///
-/// LIFETIME CONTRACT: every object built on the device, the Graphite context
-/// and each of its recorders, surfaces, and images included, keeps the device
-/// alive, so objects release in any order. Releasing the backend waits for its
-/// queue before the resources it owns release.
+/// One queue owns retirement for all drawing and external image uses.
 @MainActor
-package protocol RenderGPU: AnyObject {
+package protocol RenderDevice: AnyObject {
+    /// Release every retired resource whose last use is no newer than
+    /// `completedSerial`. Returns the client surfaces whose retired imports were
+    /// released, in ascending retirement order.
+    func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64]
+
+    /// Release every per-client resource immediately: the core is discarding the
+    /// Graphite context that sampled them. Returns the client surfaces whose
+    /// retired imports were released.
+    func releaseAllClientResources() -> [UInt64]
+
+    /// Block until every submitted command on the queue has completed.
+    func waitForIdle()
+}
+
+@MainActor
+package protocol GraphiteDrawing: AnyObject {
     /// The image one frame records into. The presentation backend owns it and
     /// lends it to the core for exactly one recorded frame.
     associatedtype FrameTarget
-
-    /// An externally produced image that a client surface displays. The backend
-    /// imports it and owns the import until the core retires it.
-    associatedtype ClientImage
 
     /// The Graphite context over this device. It changes only through
     /// `recreateGraphiteContext()`.
@@ -78,13 +72,17 @@ package protocol RenderGPU: AnyObject {
         waitingOnClientSurfaces clientSurfaceIDs: [UInt64],
         submissionSerial: UInt64
     ) -> nucleus.skia.SubmissionResult
+}
+
+@MainActor
+package protocol GraphiteImageExchange: AnyObject {
+    /// An externally produced image that a client surface displays. The backend
+    /// imports it and owns the import until the core retires it.
+    associatedtype ClientImage
 
     /// Whether the next submission sampling `clientSurfaceID` must wait for the
     /// client's producer to finish writing it.
     func hasPendingAcquire(forClientSurface clientSurfaceID: UInt64) -> Bool
-
-    /// Pin the accepted direct image. Display and GPU reads wait independently.
-    func scanoutSource(forClientSurface clientSurfaceID: UInt64) -> ScanoutSource?
 
     /// Import `image` as the content of `clientSurfaceID` and wrap it as a
     /// sampleable Graphite image. On success the backend owns the import, the
@@ -97,6 +95,20 @@ package protocol RenderGPU: AnyObject {
         retiringPreviousAt previousRetirementSerial: UInt64
     ) -> nucleus.skia.Image?
 
+    /// The client surface no longer displays its import: retire it at
+    /// `submissionSerial`, the last submission that may sample it.
+    func retireClientImage(
+        forClientSurface clientSurfaceID: UInt64,
+        at submissionSerial: UInt64)
+
+    /// The client surface is gone: drop its unsubmitted acquire and retire its
+    /// import at `submissionSerial`.
+    func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64)
+}
+
+/// Only integrations accepting CPU-written client buffers need transfers.
+@MainActor
+package protocol ClientUploadQueue: AnyObject {
     /// Storage of `byteCount` bytes that a writer outside the renderer fills
     /// with a client image, or nil when the backend stages none.
     func makeClientStaging(byteCount: Int) -> (any ClientStaging)?
@@ -121,27 +133,10 @@ package protocol RenderGPU: AnyObject {
     /// submitted; the staged uploads are then dropped and every client
     /// surface displays what it did.
     func submitClientUploads() -> Bool
+}
 
-    /// The client surface no longer displays its import: retire it at
-    /// `submissionSerial`, the last submission that may sample it.
-    func retireClientImage(
-        forClientSurface clientSurfaceID: UInt64,
-        at submissionSerial: UInt64)
-
-    /// The client surface is gone: drop its unsubmitted acquire and retire its
-    /// import at `submissionSerial`.
-    func releaseClientSurface(_ clientSurfaceID: UInt64, at submissionSerial: UInt64)
-
-    /// Release every retired resource whose last use is no newer than
-    /// `completedSerial`. Returns the client surfaces whose retired imports were
-    /// released, in ascending retirement order.
-    func releaseResources(completedThrough completedSerial: UInt64) -> [UInt64]
-
-    /// Release every per-client resource immediately: the core is discarding the
-    /// Graphite context that sampled them. Returns the client surfaces whose
-    /// retired imports were released.
-    func releaseAllClientResources() -> [UInt64]
-
-    /// Block until every submitted command on the queue has completed.
-    func waitForIdle()
+@MainActor
+package protocol ScanoutImageExchange: AnyObject {
+    /// Pin the accepted direct image. Display and GPU reads wait independently.
+    func scanoutSource(forClientSurface clientSurfaceID: UInt64) -> ScanoutSource?
 }

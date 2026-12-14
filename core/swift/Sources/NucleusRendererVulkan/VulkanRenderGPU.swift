@@ -38,7 +38,10 @@ import Android
 /// resource it owns retains the device, and Graphite's context retains it too,
 /// so releasing them in any order never reaches a destroyed device.
 @MainActor
-@safe package final class VulkanRenderGPU: RenderGPU {
+@safe
+package final class VulkanRenderGPU:
+    RenderDevice, GraphiteDrawing, GraphiteImageExchange, ClientUploadQueue, ScanoutImageExchange
+{
     package typealias FrameTarget = VulkanFrameTarget
     package typealias ClientImage = VulkanClientImage
 

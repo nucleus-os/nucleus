@@ -8,7 +8,7 @@ import Tracy
 // authoritative `RetainedTreeStore`, client surface/texture registration, and
 // per-output frame recording into a borrowed GPU image. It owns nothing
 // platform-specific — no GPU API, no DRM/KMS, no swapchain. The device, queue,
-// Graphite context, and every GPU-API resource belong to its `RenderGPU`.
+// Graphite context, and every GPU-API resource belong to its backend.
 // Presentation is a `PresentationBackend` over the same GPU;
 // `renderReady(backend:)` drives the loop by asking the backend to acquire the
 // image to record into and to present what was recorded.
@@ -28,7 +28,7 @@ import Tracy
 /// are already main-actor-isolated).
 @MainActor
 /// Main-actor isolation serializes every C++ RAII value.
-@safe package final class RenderCore<GPU: RenderGPU> {
+@safe package final class RenderCore<GPU: RenderDevice & GraphiteDrawing & GraphiteImageExchange> {
     /// The authoritative retained tree; the commit sink folds transactions in.
     package let store: RetainedTreeStore
     package let resourceHost: SwiftResourceHost

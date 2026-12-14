@@ -160,9 +160,11 @@ owning contracts change. Keep the native desktop sequence above.
 
 1. Web Phase 1 passed in system Phase 3. Preserve the [headless Foundation
    client](platforms/web/web-platform-qualification.md#headless-foundation)
-   and standalone comparisons for input, geometry, time, paint,
+   and comparisons for input, geometry, time, paint,
    synchronization, diagnostics and resource disposal.
-2. Complete Web Phase 2 in system Phase 4 with portable frame preparation.
+2. Complete Web Phase 2 in system Phase 4. Run full Swift in Chromium
+   for the existing controls and portable frame preparation. Keep runtime
+   imports in [Web assembly](platforms/web/web-platform-qualification.md#browser-runtime).
 3. Start Web Phase 3 with the returning application host in system Phase 5.
    Complete it with the browser binding and recording target in system
    Phase 6. Keep these checks through Phases 7–11.

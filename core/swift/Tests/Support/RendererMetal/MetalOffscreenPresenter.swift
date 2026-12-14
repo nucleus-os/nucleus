@@ -12,7 +12,6 @@ import NucleusRendererMetal
 
 @MainActor
 package final class MetalOffscreenPresenter: PresentationBackend {
-    package typealias GPU = MetalRenderGPU
 
     private final class Slot {
         let texture: any MTLTexture

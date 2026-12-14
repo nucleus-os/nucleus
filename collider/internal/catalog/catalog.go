@@ -130,12 +130,13 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		{"geometry", "NucleusGeometry"},
 		{"time", "NucleusTime"},
 		{"paint", "NucleusGraphics"},
+		{"frame", "NucleusRenderModel"},
 		{"foundation", "FoundationClient"},
 		{"synchronization", "NucleusSynchronization"},
 		{"diagnostics", "NucleusDiagnostics"},
 		{"resources", "NucleusResources"},
 	} {
-		// Standalone builds accept only unconditional Swift imports. Keep
+		// Portable builds accept only unconditional Swift imports. Keep
 		// the builder's OS out of target selection.
 		closure := graph.Closure([]string{fixture.module}, "")
 		var products []check.Product
@@ -152,7 +153,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 				plain.Imports = append(plain.Imports, framework.Import{Name: dep.Name})
 			}
 			if !reflect.DeepEqual(m, plain) {
-				panic("update the standalone Wasm build for the new " + name + " declaration")
+				panic("update the portable Wasm build for the new " + name + " declaration")
 			}
 			deps := graph.Closure([]string{name}, "")
 			pkg := "Nucleus"

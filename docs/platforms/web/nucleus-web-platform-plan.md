@@ -1,8 +1,8 @@
 # Nucleus Web platform plan
 
 Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
-Phase 2 begins with system Phase 4. The [headless Foundation client](web-platform-qualification.md#headless-foundation)
-runs on standalone Wasm, Linux and macOS. Browser, renderer and SDK
+Phase 2 is in progress with system Phase 4. The [headless Foundation client](web-platform-qualification.md#headless-foundation)
+passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
 
 ## Invariant
@@ -13,16 +13,24 @@ controls, responder behavior, editing, animation and accessibility semantics.
 A browser deployment adds a loader and host integration. It requires no
 JavaScript rewrite, parallel widget hierarchy or application render loop.
 
+Use full Swift. Chromium is the primary qualification environment for
+Nucleus Web. Run portable consumers there against native references,
+starting with the Phase 1 controls in Phase 2. Keep browser scheduling,
+storage, networking, permissions, input, text composition and accessibility
+in the Web host. Use JavaScriptKit for application interop and WebGPU for
+drawing. Batch work across the Swift and JS boundary and measure crossings.
+
 | Decision | Owner | Independence proof |
 | --- | --- | --- |
-| Execution target | Swift toolchain, Wasm ABI, runtime imports, memory and linking | Run portable Swift under a standalone Wasm runtime with no browser, JS or GPU |
+| Execution target | Swift toolchain, Wasm ABI, runtime imports, memory and linking | Run portable Swift in Chromium without application bindings or GPU access |
 | Application host | Browser events, scheduling, document lifecycle, user activation and services | Exercise the browser host against a recording target with WebGPU disabled |
 | Rendering backend | WebGPU device, pipelines, queue, resources and completion | Draw and recover offscreen on a native WebGPU implementation with no DOM or Wasm |
 | Presentation integration | Canvas configuration and the current texture for one device and canvas generation | Replace or resize the canvas without changing scene semantics or the offscreen backend |
 | Product assembly | Select host, runtime, renderer, typography and presentation | Build one client source unchanged across the qualified combinations |
 
-A Wasm module can run outside WASI. A WASI target identifies an ABI,
-not the owner of application events. Browser WebGPU is reached through
+Keep the Swift SDK's current WASI ABI private to target assembly. Only
+the loader supplies the audited runtime imports. A standalone runtime
+has no product or qualification role. Browser WebGPU is reached through
 the browser's API. Native WebGPU uses a native provider. Share algorithms,
 test vectors and validated descriptions where behavior agrees. Keep
 bindings, adapters and presentation separate. Require a working combination
@@ -41,8 +49,8 @@ compiles NucleusGraphics independently of input and checks byte sizes on
 wasm32. The [headless client](../../../integration-tests/public-source-contracts/Sources/FoundationClient/FoundationClient.swift)
 imports NucleusFoundation without package access.
 Collider links each consumer and runs it in
-WasmKit. Keep the single-owner, log receiver and disposal checks as
-controls as frame preparation joins the standalone lane.
+WasmKit for the original baseline. Keep the single-owner, log receiver
+and disposal checks as frame preparation joins the Chromium lane.
 Use a normal native build of the same fixture as the reference. Check
 the actual import section and fail on any unexpected host requirement.
 A compilation of copied sample types cannot close this gate.
@@ -66,12 +74,13 @@ execution and key browser tests by the actual environment. Follow the
 
 The single-threaded Wasm consumer passed alongside the native controls
 for 32-bit bounds, deterministic cancellation and resource disposal.
-Add each new portable owner to this lane as its boundary lands.
+Retain the consumer sources as the browser comparisons replace that runner.
 
 ## Phase 2 — Prove portable frame preparation
 
-During system Phase 4 run the same scene, damage, paint, glyph positions,
-sampling and retirement fixtures on native and standalone Wasm. Use
+During system Phase 4 qualify the [full Swift runtime](web-platform-qualification.md#browser-runtime)
+and run the same scene, damage, paint, glyph positions,
+sampling and retirement fixtures on native and Chromium. Use
 recorded shaping results to isolate frame preparation. Keep font discovery,
 GPU device access, native pointers and framework-specific recorders out
 of that closure. Validate row strides, offsets, alignment, pixel layout,
@@ -95,7 +104,7 @@ drawing workload required of the rendering trials.
 
 During system Phase 5 exercise real UI state with a host that returns from
 launch. Run the portable scene, layout, focus, editing and semantic snapshot
-fixture under the standalone runtime. Inject frame opportunities, a clock
+fixture in Chromium. Inject frame opportunities, a clock
 and late service replies. During system Phase 6 connect a minimal browser
 fixture with the same lifecycle and a recording target. Validate the
 Swift runtime startup mode, continued module lifetime after startup, job
@@ -134,7 +143,7 @@ progress. Prefer [WebAPIKit](https://github.com/swiftwasm/WebAPIKit)
 for typed DOM operations that pass the [binding checks](web-platform-qualification.md#browser-bindings).
 It builds on JavaScriptKit. Resolve one compatible pair and one matching
 JS runtime. Keep both packages in browser bindings and host assembly.
-Standalone Wasm, portable Swift frameworks and native WebGPU have no
+Portable Swift frameworks and native WebGPU have no
 edge to either package. Keep JS types out of public re-exports.
 
 Use a narrow checked JavaScriptKit call for a missing API or a binding
@@ -163,7 +172,7 @@ Never require a Windows backend selector, DXGI, native Dawn handles or
 DXIL for browser execution. A [Windows Dawn trial](../../graphics/d3d12-backend-plan.md)
 can inform a comparison. It cannot qualify canvas presentation, browser
 scheduling, Wasm C++ interoperability or Web SDK size. Keep native WebGPU
-and standalone Wasm checks independent.
+and browser portability checks independent.
 
 Run the [rendering trials](web-platform-qualification.md#rendering-decision)
 before choosing the implementation. First draw and read back a small

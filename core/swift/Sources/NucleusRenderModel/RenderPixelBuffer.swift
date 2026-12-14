@@ -44,18 +44,9 @@ package struct RawPixelBuffer: Equatable, Sendable {
     /// The last row needs only its pixels, not a full stride — senders routinely
     /// omit the final padding, and rejecting those would reject valid buffers.
     package var isWellFormed: Bool {
-        guard width > 0, height > 0 else { return false }
-        let minimum = width.multipliedReportingOverflow(
-            by: order.sourceBytesPerPixel)
-        guard !minimum.overflow else { return false }
-        let minimumStride = minimum.partialValue
-        guard rowStride >= minimumStride else { return false }
-        let precedingRows = (height - 1).multipliedReportingOverflow(
-            by: rowStride)
-        guard !precedingRows.overflow else { return false }
-        let required = precedingRows.partialValue.addingReportingOverflow(
-            minimumStride)
-        return !required.overflow && pixels.count >= required.partialValue
+        PixelStorageLayout(
+            width: width, height: height, stride: rowStride, order: order, capacity: pixels.count)
+            != nil
     }
 
     /// Convert to tightly-packed premultiplied RGBA8888, which is what the

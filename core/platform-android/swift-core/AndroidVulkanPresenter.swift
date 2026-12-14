@@ -14,7 +14,6 @@ internal import VulkanC
 // build-verified (compiles, links, WSI + render-core symbols resolve).
 @MainActor
 final class AndroidVulkanPresenter: PresentationBackend {
-    typealias GPU = VulkanRenderGPU
 
     // The single Android output id (one ANativeWindow surface).
     static let outputID: UInt64 = 1

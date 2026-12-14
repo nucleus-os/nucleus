@@ -22,7 +22,6 @@ package enum SwapchainStatus: Sendable {
 /// Main-actor isolation serializes every handle access. The presenter owns all
 /// synchronization objects and generations until their completion fences signal.
 @safe package final class SwapchainPresenter: PresentationBackend {
-    package typealias GPU = VulkanRenderGPU
 
     package let outputID: UInt64
 

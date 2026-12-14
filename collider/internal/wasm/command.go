@@ -1,4 +1,4 @@
-// Package wasm cross-compiles standalone Swift consumers on Linux.
+// Package wasm cross-compiles portable Swift consumers on Linux.
 package wasm
 
 import (
@@ -38,12 +38,12 @@ func readPins(root string) (pins, error) {
 	return p, nil
 }
 
-// Library compiles a Swift module once for all standalone consumers.
+// Library compiles a Swift module once for all portable consumers.
 func Library(module, path, packageName string, imports []string) task.Task {
 	return build("wasm.module."+module, module, path, packageName, imports)
 }
 
-// Command links a standalone client with its complete static import closure.
+// Command links a portable client with its complete static import closure.
 func Command(id, source, packageName string, imports []string) task.Task {
 	return build("wasm."+id, "", source, packageName, imports)
 }

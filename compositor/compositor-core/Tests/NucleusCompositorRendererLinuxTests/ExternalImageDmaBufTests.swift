@@ -332,7 +332,9 @@ private final class ReleaseLog {
         }
         func render(_ id: UInt64, expecting outcome: OutputRenderOutcome = .submitted) {
             var result: OutputRenderOutcome?
-            core.renderReady(backend: presenter, outputs: [id]) { _, actual in result = actual }
+            core.renderWithScanout(backend: presenter, outputs: [id]) { _, actual in
+                result = actual
+            }
             core.waitForGpuIdle()
             #expect(result == outcome)
         }
@@ -432,7 +434,7 @@ private final class ReleaseLog {
             )
         }
         try attach("shown", red: true)
-        try requireTrue(core.renderReady(backend: presenter), "direct frame was refused")
+        try requireTrue(core.renderWithScanout(backend: presenter), "direct frame was refused")
         #expect(core.gpu.hasPendingAcquire(forClientSurface: surface))
         try attach("successor", red: false)
         core.releaseRetiredGpuResources()
@@ -552,7 +554,7 @@ private final class ReleaseLog {
         }
         func pass() throws -> Duration {
             let started = ContinuousClock.now
-            try requireTrue(core.renderReady(backend: presenter), "the frame did not present")
+            try requireTrue(core.renderWithScanout(backend: presenter), "the frame did not present")
             let elapsed = ContinuousClock.now - started
             core.waitForGpuIdle()
             return elapsed
@@ -633,7 +635,7 @@ private final class ReleaseLog {
                 if case .copied(let pixels) = event { unchangedPixels = pixels?.bytes() }
             },
             "could not ask for a frame copy")
-        #expect(!core.renderReady(backend: presenter), "an unchanged frame presents nothing")
+        #expect(!core.renderWithScanout(backend: presenter), "an unchanged frame presents nothing")
         try waitForCopy(core: core) { unchangedPixels != nil || unchangedEvents.last == "failed" }
         #expect(unchangedEvents == ["unchanged", "copied"])
 
@@ -657,7 +659,7 @@ private final class ReleaseLog {
                 }
             },
             "could not ask for a waiting frame copy")
-        #expect(!core.renderReady(backend: presenter), "a waiting copy asks for no frame")
+        #expect(!core.renderWithScanout(backend: presenter), "a waiting copy asks for no frame")
         #expect(waitingEvents.isEmpty, "a frame that drew nothing new took the waiting copy")
         var recolor = LayerPropertyUpdate(nodeId: 2)
         recolor.visualStyle = .set(VisualStyle(backgroundColor: Color(1, 0, 0, 1)))
@@ -736,7 +738,7 @@ private final class ReleaseLog {
                 if case .copied(let pixels) = event { scanoutPixels = pixels?.bytes() }
             },
             "could not ask for a frame copy")
-        _ = core.renderReady(backend: presenter)
+        _ = core.renderWithScanout(backend: presenter)
         try waitForCopy(core: core) { scanoutPixels != nil || scanoutEvents.last == "failed" }
         #expect(scanoutEvents == ["presented(direct)", "copied"])
         let pixels = try requireValue(scanoutPixels, "the scanned-out copy has no pixels")
@@ -983,7 +985,7 @@ private final class ReleaseLog {
             },
             "could not ask for a frame copy")
         try requireTrue(
-            core.renderReady(backend: DmaBufTestPresenter(target: target)),
+            core.renderWithScanout(backend: DmaBufTestPresenter(target: target)),
             "external image composition did not submit")
         let deadline = ContinuousClock.now.advanced(by: .seconds(10))
         while !completed && ContinuousClock.now < deadline {
@@ -1026,8 +1028,7 @@ extension DmaBufImageFrame {
 }
 
 @MainActor
-private final class DmaBufTestPresenter: PresentationBackend {
-    typealias GPU = VulkanRenderGPU
+private final class DmaBufTestPresenter: DirectScanoutPresenter {
 
     private let target: VulkanFrameTarget?
     /// The client surface the output scans out directly; nil composites.

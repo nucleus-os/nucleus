@@ -1,6 +1,6 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 3 are complete. Phase 4 is next.
+Status: active. Phases 1 through 3 are complete. Phase 4 is in progress.
 The [Foundation split](system-architecture-qualification.md#foundation-split)
 and [standalone comparisons](system-architecture-qualification.md#wasm-portability)
 passed. Separate graphics, composition and presentation with graphics
@@ -59,7 +59,7 @@ APIs and their structural ownership rules.
 | Windows D3D12 trial | D3D12 | Bind DXGI to the same Win32 host and retire back buffers on replacement |
 | Planned browser application | WebGPU | Bind browser GPU objects to a canvas generation and submit within its presentation opportunity |
 | Native offscreen qualification | WebGPU | Supply native bindings and a texture without a canvas, JS or Wasm |
-| Standalone Wasm qualification | None | Run the portable closure with explicit runtime imports and no browser |
+| Chromium portability checks | None | Run full Swift with explicit runtime imports and no application bindings |
 
 Graphite draws on Metal and Vulkan today. Its [WebGPU path](../platforms/web/web-platform-qualification.md#rendering-decision)
 requires a separate compatibility and cost trial. Keep the code that knows
@@ -102,7 +102,7 @@ sanitizer harnesses with their owner.
 | `frameworks/ipc`, `configuration` | Reusable transport mechanisms and configuration vocabulary from `ipc/` and `config/` |
 | `frameworks/gpu` | General GPU contracts, math and profiling from `engine/` at the [engine separation](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform) |
 | `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. Add qualified WebGPU device and drawing code here. The general GPU implementation joins them at the engine separation |
-| `platforms/web/` | Browser lifecycle, document, services, semantic projection and canvas integration. Keep standalone Wasm runtime support outside this host |
+| `platforms/web/` | Browser lifecycle, document, services, semantic projection and canvas integration. Isolate Swift runtime imports in the loader |
 | `platforms/{linux,macos,android}/` | Native hosts, system, input, display, accessibility and service adapters from `platform-linux/`, `window-client/` and core. Keep integrations with the platform that needs them, separate from host lifecycle |
 | `desktop/{compositor,shell,session,services,contracts}/` | Linux desktop policy, products, supervisors, service implementations and their messages from compositor, shell, session, config, IPC and Linux trees |
 | `bindings/` | Foreign API bindings and generators for Wayland, Vulkan, Tracy and CEF. Separate browser JS and DOM bindings from native WebGPU bindings. Keep vendor checkouts under their pinned submodule ownership |
@@ -140,7 +140,7 @@ regress the measured budgets while preserving ownership rules.
 For each change to portable code, include the [Wasm control](system-architecture-qualification.md#wasm-portability)
 for that owner. Retain the native control with its full capabilities.
 Record target-specific edges and qualified combinations. A desktop-only
-change in Phases 7 and 8 must leave standalone Wasm and browser consumers
+change in Phases 7 and 8 must leave Wasm builds and Chromium comparisons
 reusable. Test any shared change on both paths.
 
 Identify hot paths that gain or lose a Swift module boundary.
@@ -232,7 +232,7 @@ Keep a headless Foundation consumer on both roles, deterministic clock
 and resource disposal tests, and a closure free of app hosts, UI, graphics
 backends and desktop protocols. Keep driver discovery and launch
 preferences out of Foundation. Verify [graphics independence](system-architecture-qualification.md#graphics-independence)
-on native and standalone Wasm targets.
+on native and browser targets.
 
 ### Foundation ownership
 
@@ -270,7 +270,7 @@ passed the text consumer checks.
 Complete [graphics Phase 1](../graphics/graphics-backend-architecture-plan.md#phase-1--separate-build-inputs-and-rendering-ownership)
 with the existing native targets. Prove distinct Skia configuration
 inputs and reuse before adding alternative drawing implementations.
-Preserve the Phase 3 standalone Wasm checks. Defer multi-backend
+Run the Phase 3 Wasm consumers in Chromium with full Swift. Defer multi-backend
 selection until two complete paths have passed on the same host.
 
 Complete [Web Phase 2](../platforms/web/nucleus-web-platform-plan.md#phase-2--prove-portable-frame-preparation).
@@ -398,7 +398,7 @@ Compare public source examples with Phase 1. Explain every changed symbol.
 
 Finish Web Phase 3 with an actual browser callback and a recording target.
 Verify lifecycle, memory growth, JS reference disposal and resumption
-without WebGPU. Keep browser imports out of standalone Wasm, host tool
+without WebGPU. Keep browser bindings out of portable Swift, host tool
 code out of target artifacts and canvas policy out of the backend. Run
 the [drawing trials](../platforms/web/web-platform-qualification.md#rendering-decision)
 in Web Phase 4 after this gate. No production WebGPU implementation

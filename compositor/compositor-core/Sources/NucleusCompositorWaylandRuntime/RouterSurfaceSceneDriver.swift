@@ -18,16 +18,17 @@ import Glibc
 internal import NucleusCompositorServer
 internal import NucleusCompositorWindowManager
 import NucleusDiagnostics
+internal import NucleusGraphics
 internal import NucleusLayers
 import NucleusRenderModel
 import NucleusRenderer
 import WaylandServer
 
 private extension WaylandShmMetadata {
-    var renderFormat: UInt32? {
+    var renderFormat: ClientPixelFormat? {
         switch format {
-        case 0, DrmFourcc.argb8888: DrmFourcc.argb8888
-        case 1, DrmFourcc.xrgb8888: DrmFourcc.xrgb8888
+        case 0, DrmFourcc.argb8888: .premultipliedBGRA
+        case 1, DrmFourcc.xrgb8888: .opaqueBGRX
         default: nil
         }
     }
@@ -64,7 +65,7 @@ extension WaylandShmSnapshot {
         guard !metadata.stride.isMultiple(of: 4) else {
             return ClientUpload(
                 staging: storage.staging, width: metadata.width, height: metadata.height,
-                stride: metadata.stride, drmFormat: format, rows: rows(since: base), lease: self,
+                stride: metadata.stride, format: format, rows: rows(since: base), lease: self,
                 receipt: receipt)
         }
         let rowBytes = metadata.width * 4
@@ -85,7 +86,7 @@ extension WaylandShmSnapshot {
         }
         return ClientUpload(
             staging: packed, width: metadata.width, height: metadata.height, stride: rowBytes,
-            drmFormat: format, rows: nil, lease: nil, receipt: receipt)
+            format: format, rows: nil, lease: nil, receipt: receipt)
     }
 }
 
