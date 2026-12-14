@@ -166,10 +166,9 @@ A Swift framework compiles with library evolution and
 `-package-name Nucleus`. First-party compiles also write the normalized
 `imports` evidence. Its clients' compiles key on its
 `interface`, which library evolution makes a complete description of what
-they may depend on, and load its binary `module`. Where its declarations
-sit in its sources is the separate `locations` output, which only an editor
-reads: it changes with any edit above a declaration, and no client's
-objects depend on it. An executable or a test suite builds in two tasks.
+they may depend on, and load its binary `module`. The compiler omits
+`.swiftsourceinfo` from shared products because it records absolute
+source paths and timestamps. An executable or a test suite builds in two tasks.
 Its `objects` task compiles its sources, each into its own object, against
 the binary modules of what it imports, which a `@testable` import needs, and
 keys on those. Its link reads the objects, the libraries, and the
@@ -202,7 +201,9 @@ the Build Server Protocol, started through the checkout's
 `.bsp/collider.json`. Each module is a target; preparing one resolves its
 dependencies as `build` does, and each source's compiler arguments are the
 ones its compile passes, against the dependencies' extracted binary modules
-under `.nucleus/bsp`.
+under `.nucleus/bsp`. SourceKit-LSP indexes the active checkout using
+one output path per source. Cross-module navigation uses that local
+index even when the binary module came from another checkout.
 `collider lsp` runs the host role's SourceKit-LSP for a client that grants
 workspace trust itself, such as Claude Code, whose repository plugin
 `.agents/skills/nucleus-lsp` starts it, beside gopls for Collider's own Go

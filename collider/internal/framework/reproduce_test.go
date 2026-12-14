@@ -89,10 +89,7 @@ func TestReproduceFrameworkObjects(t *testing.T) {
 		for _, result := range session.Results() {
 			outputs[result.Task] = result.Key
 			for slot, digest := range result.Outputs {
-				// Editor source locations are checkout-specific.
-				if slot != "locations" {
-					outputs[result.Task+"/"+slot] = digest
-				}
+				outputs[result.Task+"/"+slot] = digest
 			}
 		}
 		return outputs

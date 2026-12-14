@@ -224,9 +224,9 @@ verify the same correctness checks on both builds.
 
 Complete. An executable, benchmark or test suite compiles into objects
 in one task and links in another, and
-a lane keys on the libraries its runs load. A framework's source locations
-are an output of their own, so a private edit leaves its binary module and
-every client's key as they were. The combined action and its class are
+a lane keys on the libraries its runs load. Separating source locations
+left binary modules and client keys stable across private edits. Phase 5
+moved navigation to the checkout index. The combined action and its class are
 gone. The split adds eight tasks to the 333 of the frozen selection.
 
 Gate evidence: on the frozen sources a private edit to a `WaylandWire`

@@ -534,9 +534,8 @@ func (c compilation) compileProgramSwift(ctx context.Context, env *task.Env, cha
 		return err
 	}
 	// Only the program's objects and debugger module reach the link.
-	// Source locations are editor data and carry the producer's paths.
 	args = append(args, "-output-file-map", filepath.Join(work, "outputs.json"), "-emit-module-path", filepath.Join(work, "objects", name+".swiftmodule"),
-		"-emit-module-source-info-path", filepath.Join(work, name+".swiftsourceinfo"),
+		"-avoid-emit-module-source-info",
 		"-Xfrontend", "-no-serialize-debugging-options")
 	if err := c.swiftActions(ctx, env, command, args, files, work); err != nil {
 		return err

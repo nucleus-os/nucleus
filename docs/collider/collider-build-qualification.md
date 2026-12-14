@@ -134,9 +134,8 @@ runs on the host. It never touches the account's cache.
 
 Use the same checkout for timing trials. For reproducibility, compare
 each task's key and each output digest across independent cold builds.
-Vary the checkout root, work slot and account cache separately. Compare
-the editor's `locations` output separately from what compilers and linkers
-consume.
+Vary the checkout root, work slot and account cache separately. Exercise
+navigation from the consumer checkout with its own index.
 
 ### Linux compiler reproduction
 
@@ -147,8 +146,7 @@ program in release and AddressSanitizer configurations. It keeps one
 plan open to force the next resolution into another work slot, then
 repeats in another checkout. Each resolution uses an empty account
 cache and an empty product registry. Both programs must report the
-checkout-relative source path. Every key and every output digest except
-editor locations must agree.
+checkout-relative source path. Every key and every output digest must agree.
 
 For a mismatch, compare the object archives before following changed
 link keys. Inspect ELF sections and DWARF compilation units. In the
@@ -204,8 +202,8 @@ asked. Each is gone, with the change that removed it.
 - **Source locations inside the binary module.** A framework's module
   output carried its `.swiftsourceinfo`, which changes with every edit, so
   a private edit changed the module's digest and recompiled every client
-  for bytes no client's object depends on. Locations are an output of
-  their own, which only the editor reads.
+  for bytes no client's object depends on. Phase 4 separated that output.
+  Phase 5 removed it from the shared product.
 - **The wrapped module object.** On Linux the compiler wraps a module in
   an object beside it, which the module output stored and nothing linked.
   The compile removes it.
@@ -270,6 +268,16 @@ Fresh compiler and product caches at one checkout produced 65 equal
 keys and 170 equal output digests, including the shader editor locations.
 The two cold critical paths were 59.4s and 59.6s. Warm repeats ran no
 actions and took 1.2s and 1.3s. Keep source relocation separate.
+
+The Linux compiler fixture reproduced a different `locations` digest
+in the second checkout in release and AddressSanitizer builds. Swift's
+file prefix map left the difference intact. Omitting module source info
+made every shared output agree. Run the [navigation test](../../collider/internal/bsp/navigation_test.go)
+with `collider --go-tool test -race ./internal/bsp -run TestCheckoutNavigation -count=3`
+from `collider/`. It compiles a provider elsewhere, keeps the original
+source accessible, synchronizes the client's SourceKit-LSP index and
+asks for the definition of a call through Collider BSP. All three
+trials on each host returned the consumer checkout's provider file.
 
 On the current server, run
 `collider test WaylandServerTests.linux-x86_64 --filter alternatingSnapshotsMatchEveryByteOfAFullImage`
@@ -576,10 +584,6 @@ after the last active reader leaves.
 
 ## Open
 
-- **Editor locations.** Swift records absolute paths in the separate
-  framework `.swiftsourceinfo` files. An editor loading another checkout's
-  cached locations can navigate to its sources. Qualify navigation across
-  checkouts independently of object and link reuse in Phase 5.
 - **External inputs and other hosts.** The pinned libwayland fixture's
   cursor library carries its installation prefix for icon lookup. The
   framework comparison holds that prebuilt input fixed. Qualify its

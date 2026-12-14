@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/nucleus-os/nucleus/collider/internal/archive"
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 )
 
@@ -59,28 +58,6 @@ func (build Build) EditorArguments(ctx context.Context, env *task.Env, module Mo
 	paths, err := search(ctx, env, c.loaded(), directory)
 	if err != nil {
 		return nil, nil, err
-	}
-	// An editor also shows where a dependency declares what the cursor is
-	// on, which its binary module finds beside itself.
-	for _, dependency := range c.Dependencies {
-		if dependency.Kind != Library {
-			continue
-		}
-		producer := c.compileTask(dependency.Module)
-		locations, err := env.Fetch(ctx, producer, "locations")
-		if err != nil {
-			return nil, nil, err
-		}
-		extracted := filepath.Join(directory, "locations", producer)
-		if err := os.MkdirAll(filepath.Dir(extracted), 0755); err != nil {
-			return nil, nil, err
-		}
-		if err := archive.Extract(locations, extracted); err != nil {
-			return nil, nil, err
-		}
-		if err := os.CopyFS(filepath.Join(directory, "imports", producer), os.DirFS(extracted)); err != nil {
-			return nil, nil, err
-		}
 	}
 	files, err := c.sourceFiles(root, ".swift")
 	if err != nil {

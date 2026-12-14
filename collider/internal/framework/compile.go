@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/archive"
@@ -197,13 +196,12 @@ func (build Build) compileInputs(ctx context.Context, env *task.Env, module Modu
 // compile builds a module against its dependencies. A Swift framework
 // writes its interfaces ("interface"), which its clients key on, its binary
 // module ("module"), which tests and executables compile against, its
-// objects, and where its declarations are in its sources ("locations"),
-// which an editor reads; a C module its headers and module map
+// objects; a C module its headers and module map
 // ("interface") and objects; a system module its module map.
 func (build Build) compile(module Module) task.Task {
 	c := build.compilation(module)
 	outputs := map[Kind][]string{
-		Library: {"interface", "module", "objects", "locations"}, CLibrary: {"interface", "objects"}, SystemLibrary: {"interface"},
+		Library: {"interface", "module", "objects"}, CLibrary: {"interface", "objects"}, SystemLibrary: {"interface"},
 	}[module.Kind]
 	return build.checked(module, c, task.Task{
 		Name: c.task(), Role: build.Role, Group: build.Configuration.Group, Configuration: build.Configuration.Name,
@@ -441,8 +439,7 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	objects := filepath.Join(directory, "objects")
 	interfaces := filepath.Join(directory, "interface")
 	modules := filepath.Join(directory, "module")
-	locations := filepath.Join(directory, "locations")
-	for _, path := range []string{objects, interfaces, modules, locations} {
+	for _, path := range []string{objects, interfaces, modules} {
 		if err := os.Mkdir(path, 0755); err != nil {
 			return nil, err
 		}
@@ -472,11 +469,9 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 	args := []string{
 		"-c", "-wmo", "-parse-as-library", "-module-name", c.Module,
 		"-emit-module-path", binary,
-		// Where each declaration is in the sources changes with any edit
-		// above it, and no compile of a client reads it, so it is an output
-		// of its own: a private edit leaves the binary module, and with it
-		// every client's key, as it was.
-		"-emit-module-source-info-path", filepath.Join(work, "locations", c.Module+".swiftsourceinfo"),
+		// SourceKit indexes the editor's checkout. A producer's source
+		// info embeds absolute paths and timestamps that do not travel.
+		"-avoid-emit-module-source-info",
 		"-module-cache-path", shared,
 		"-o", object,
 	}
@@ -532,9 +527,8 @@ func (c compilation) compileSwift(ctx context.Context, env *task.Env, chain tool
 		"interface": filepath.Join(directory, "interface.tar"),
 		"module":    filepath.Join(directory, "module.tar"),
 		"objects":   filepath.Join(directory, "objects.tar"),
-		"locations": filepath.Join(directory, "locations.tar"),
 	}
-	for slot, tree := range map[string]string{"interface": interfaces, "module": modules, "objects": objects, "locations": locations} {
+	for slot, tree := range map[string]string{"interface": interfaces, "module": modules, "objects": objects} {
 		if err := archive.Write(tree, result[slot]); err != nil {
 			return nil, err
 		}
@@ -734,10 +728,7 @@ func (c compilation) resources(ctx context.Context, env *task.Env, chain toolcha
 	if err := os.WriteFile(accessor, fmt.Appendf(nil, resourceAccessor, c.Module), 0644); err != nil {
 		return "", err
 	}
-	// Swift records each source's timestamp in the editor locations.
-	// This source is generated afresh even when its contents are identical.
-	epoch := time.Unix(0, 0)
-	return accessor, os.Chtimes(accessor, epoch, epoch)
+	return accessor, nil
 }
 
 // resourceAccessor finds a module's resources beside the library that
