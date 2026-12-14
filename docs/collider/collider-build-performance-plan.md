@@ -274,9 +274,11 @@ Keep the cross-host reproduction check when compiler settings change.
 The [hosted publication burst](collider-build-qualification.md#hosted-publication-burst)
 with downstream priority at both CPU admission and request dispatch
 cut median handoff but increased p95, especially for runtime assembly.
-Reserving every other registry start for the oldest request halved
-verification time in the saturated queue fixture. Repeat on a broad
-hosted workload at the same 1,800 requests per minute. Include common
+Reserving alternate registry starts halved verification time in the
+saturated queue fixture, but [runtime assembly](collider-build-qualification.md#runtime-assembly)
+still fetched all 93 trees from the tests job. Assemble beside those
+trees. Repeat on a broad hosted workload at the same 1,800 requests
+per minute. Include common
 producer and consumer pairs and report the full population separately.
 Compare product-ready to consumer-start delay, build slot contention,
 publication time, retries and terminal failures at the same aggregate

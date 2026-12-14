@@ -115,14 +115,13 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	return tasks
 }
 
-// groups place the tasks that build their own trees beside the lanes that
-// build the same: the Android host's toolchain, the test lanes, and the
-// development runtime's products.
+// Group the standalone toolchains and the Wayland fixtures. Runtime
+// assembly follows its framework configuration, including in debug.
 var groups = map[string]string{
 	"skia.prebuilt.android-arm64": "android", "android.host": "android", "android.project": "android",
 	"test.wayland-generator.linux-x86_64": "tests", "wayland.libwayland-baseline": "tests",
-	"wayland.libwayland-1.25": "tests",
-	"runtime.linux-x86_64":    "runtime", "tracy.receivers.linux-x86_64": "runtime",
+	"wayland.libwayland-1.25":      "tests",
+	"tracy.receivers.linux-x86_64": "tracy",
 }
 
 // sanitized are the workloads each sanitizer runs on Linux: a suite of a

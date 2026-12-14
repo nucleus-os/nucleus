@@ -41,11 +41,11 @@ var (
 var Sanitized = []Configuration{Address, Thread, Undefined}
 
 // Traced compiles the Tracy client in, so a profiler can connect.
+// Instrumentation preserves the group that builds and installs the trees.
 func (configuration Configuration) Traced() Configuration {
 	configuration.Name += "-tracy"
 	configuration.Swift = append(slices.Clone(configuration.Swift), "-Xcc", "-DTRACY_ENABLE")
 	configuration.C = append(slices.Clone(configuration.C), "-DTRACY_ENABLE")
-	configuration.Group = "runtime"
 	return configuration
 }
 

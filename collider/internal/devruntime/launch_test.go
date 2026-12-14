@@ -63,6 +63,23 @@ func TestSelectionNamesItsVariant(t *testing.T) {
 	}
 }
 
+func TestInstrumentationPreservesTheBuildGroup(t *testing.T) {
+	for _, selection := range []Selection{{}, {Debug: true}, {Sanitizer: "address"}} {
+		plain, err := selection.configuration()
+		if err != nil {
+			t.Fatal(err)
+		}
+		selection.Tracy = true
+		traced, err := selection.configuration()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if traced.Group != plain.Group || traced.Name == plain.Name {
+			t.Errorf("%+v: traced %s in %s, plain %s in %s", selection, traced.Name, traced.Group, plain.Name, plain.Group)
+		}
+	}
+}
+
 func TestSummarizeCountsZonesOverrunsAndPlotPercentiles(t *testing.T) {
 	zones := "name,src_file,src_line,ns_since_start,exec_time_ns,thread\n" +
 		"frame,a.swift,1,0,1000000,1\nframe,a.swift,1,5,5000000,1\n\"compose, damage\",b.swift,2,9,3000000,1\n"

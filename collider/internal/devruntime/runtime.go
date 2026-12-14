@@ -128,7 +128,7 @@ func Tasks(graph framework.Graph, s Selection, skia string, tools []string) ([]t
 	runtime := task.Task{
 		Name:    s.Name(),
 		Role:    role.Linux,
-		Group:   "runtime",
+		Group:   configuration.Group,
 		Needs:   needs,
 		Recipe:  recipe,
 		Outputs: []string{"runtime"},

@@ -94,6 +94,13 @@ defines the trust and recovery checks for sharing work across revisions.
   keys `plan` derived, so roles that disagree on a task's inputs fail at that
   task with both keys. A protected job publishes what it executes.
 
+Assemble the development runtime in the job building its framework
+trees. The runtime inherits the configuration's group. A runtime-only
+miss still selects just that task and resolves its prerequisites.
+Keep the separate Tracy receiver build independent of assembly and
+run benchmarks on a separate runner. The [placement checks](collider-build-qualification.md#runtime-assembly)
+cover both the cold and assembly-only cases.
+
 ### Check selection trial
 
 The planning job also compares the complete checked-out tree with a

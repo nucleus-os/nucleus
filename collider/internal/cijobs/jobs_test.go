@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/catalog"
+	"github.com/nucleus-os/nucleus/collider/internal/devruntime"
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
@@ -96,6 +97,47 @@ func TestTheCatalogDividesIntoJobs(t *testing.T) {
 		if !placed[task.Name] && task.Hardware == "" {
 			t.Fatalf("%s is in no job", task.Name)
 		}
+	}
+}
+
+func TestRuntimeAssemblesBesideItsTrees(t *testing.T) {
+	for _, config := range []framework.Configuration{framework.Release, framework.Debug} {
+		t.Run(config.Name, func(t *testing.T) {
+			tasks := catalog.Tasks(config)
+			runtime := devruntime.Selection{Debug: config.Name == framework.Debug.Name}.Name()
+			jobs, err := Divide(tasks, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := map[string]string{}
+			for _, job := range jobs {
+				for name := range strings.FieldsSeq(job.Tasks) {
+					owner[name] = job.Name
+				}
+			}
+			if owner[runtime] == "" {
+				t.Fatalf("no job assembles %s", runtime)
+			}
+			var hits []plan.Result
+			for _, task := range tasks {
+				if task.Name == runtime {
+					for _, tree := range task.Needs {
+						if owner[tree] != owner[runtime] {
+							t.Fatalf("%s in %s needs %s from %s", runtime, owner[runtime], tree, owner[tree])
+						}
+					}
+					continue
+				}
+				if strings.HasPrefix(task.Name, "benchmark.") && owner[task.Name] == owner[runtime] {
+					t.Fatalf("%s competes with assembly", task.Name)
+				}
+				hits = append(hits, plan.Result{Task: task.Name, State: plan.StateHit})
+			}
+			jobs, err = Divide(tasks, hits)
+			if err != nil || len(jobs) != 1 || jobs[0].Tasks != runtime {
+				t.Fatalf("assembly alone scheduled %+v, %v", jobs, err)
+			}
+		})
 	}
 }
 

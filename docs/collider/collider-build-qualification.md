@@ -456,7 +456,7 @@ requests each against a reader needing four consecutive round trips.
 At one start per second, permitting seven bypasses per oldest grant
 took 48s to serve the reader. Permitting one took 24s in ten trials.
 All 132 requests still took 131s. The independent producer fixture
-retained its 8s bound. Repeat the hosted comparison with this limit.
+retained its 8s bound.
 Require lower handoff delays including the tail, no starvation and
 no unexplained critical path or resource regression.
 
@@ -469,6 +469,47 @@ one. The [follow-up](https://github.com/nucleus-os/nucleus/actions/runs/49194867
 passed both race suites, hygiene, planning and the Linux test job.
 Only five tasks executed, the two fixture and test compiles, their
 links and the test. The job reused 58 verified products.
+
+The [alternate-start rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49198075247)
+passed all fourteen jobs in 36m06s, 12,235 runner seconds. Ten traces
+covered 34m12s with a 33m57s critical path. They executed 1,211 tasks,
+reused 337, published 3,485.1 MiB and recorded no retries, blocked tasks
+or clock inversions. Summed publication took 66h27m and slot wait 1h38m20s.
+Of 2,367 shared outputs with the priority run, only three benchmark
+results and the four object and program trees of the corrected session
+fixture and tests changed. The additional output was their pass record.
+
+The 159 handoffs took 716 polls, with median 116.9s and p95 314.8s.
+For 126 common pairs the median rose from 58.3s to 111.9s and p95 fell
+from 341.5s to 322.1s. The benchmark job had 80 waits at 58.9s and
+135.4s. The executable arrived 14.7s after publication. The attested
+Wayland result `664c330e757b` retained the [full-image workload](#phase-5-scheduling-trials)
+and executable digest. The lane ran for 559.0s with 276,480 exchanges
+on each path. The SDK release, both slices and release checks executed.
+Both staged consumers were verified hits.
+
+### Runtime assembly
+
+Compare the Linux tests and runtime jobs in the three paced rebuilds.
+In each, all 205 runtime prerequisites had the same keys in the tests
+job. That job executed 200 of them. Only assembly was unique to the
+runtime job. In every run it fetched the same 93 trees, 132,186,624
+bytes. The transfers took 123.8s, 123.8s and 124.4s of the 124.2s,
+124.2s and 124.6s spent executing assembly. Look for `transfer` spans
+on the producers inside the consumer's `execute` interval.
+
+Reserving alternate starts for the oldest request changed runtime's
+median and p95 handoff from 158.8s and 351.0s to 253.6s and 326.6s.
+For the 44 common pairs the medians were 229.9s and 256.0s. This
+missed the handoff target. The registry queue cannot remove the cost
+of reading an entire build on another runner.
+
+Run [the placement tests](../../collider/internal/cijobs/jobs_test.go)
+in both configurations. Check that assembly and every tree it installs
+share one job, that a lone assembly miss schedules only assembly and
+that measurements keep a separate runner. Compare the hosted runtime
+archive digest, transfer bytes and execution time. Report eliminated
+waits separately from the delays of surviving pairs.
 
 ### Android chain
 
@@ -546,6 +587,12 @@ changed the host and project keys to `fb29900dac5f` and `fc5a6b0a1654`.
 All four output digests matched the preceding build. Hosted Swift Build
 took 726.6s. Reproducing both products through the verified store took
 2.9s in warm Swift Build and 6.0s in Gradle verification.
+
+The [dependency enforcement rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49198075247/job/151349027647)
+produced keys `55eec02268e8` and `341d63b4de26` with the same four
+digests. Hosted Swift Build took 570.2s. Local reproduction against
+the attested keys repeated all four digests, with 2.9s in warm Swift
+Build and 6.0s in Gradle verification.
 
 ## Hosted job selection
 
@@ -756,10 +803,9 @@ in debug on Linux. Compare the full-size benchmark separately.
   reproducible Apple debug bundles. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
 - **Hosted scheduling.** Repeat the [publication burst](#hosted-publication-burst)
-  with the tighter registry bound. Check the slowest runtime handoffs
-  as well as the median. The virtual queue test isolates overtaking.
-  Only hosted traces can establish the effect on signing, verification
-  and publication under real load.
+  with [runtime assembly](#runtime-assembly) beside its producers.
+  Check the slowest handoffs and the median in the remaining jobs.
+  Verify the same installed tree with no redundant transfers.
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.
