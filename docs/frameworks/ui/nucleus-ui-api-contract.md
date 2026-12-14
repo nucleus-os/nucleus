@@ -196,6 +196,9 @@ On Wayland, the compositor mediates input-method-v2 against each seat's
 text-input-v3 focus and serial. It owns popup roles, keyboard grabs, and
 ordered preedit, deletion, commit, and done batches. The editor owns selection
 and marked text. Focus changes and teardown invalidate stale edits.
+Losing key status abandons provisional text while preserving the window's
+chosen responder for a later return. Removing the responder's subtree
+ends its text session even if another owner retains the view.
 
 Every context owns its `Pasteboard`. Reads, writes, and clears are asynchronous
 because native selections may transfer through another process. Replacing an
@@ -220,6 +223,12 @@ reuses clean cached subtrees, diffs insertion/update/removal, and drains
 explicit notifications. Frames are exported in scene coordinates. Virtualized
 collections can expose offscreen virtual elements without materializing their
 views.
+
+Published actions belong to one attachment of the owning view, including
+actions on its virtual children. Removal invalidates them immediately.
+Reattachment requires a fresh publication. Disconnect releases handlers
+and cached subtrees while retaining the last snapshot for the final
+removal diff.
 
 Platform bridges translate the neutral snapshot and action vocabulary. Both
 Linux UI hosts install the shared AT-SPI bridge at their composition roots;

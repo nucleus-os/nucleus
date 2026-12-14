@@ -35,6 +35,8 @@ extension View {
     }
 
     package func notifyRetainedHierarchyWillDetach() {
+        attachmentGeneration = uiContext.allocateGeneration()
+        if isFocused { window?.detachFirstResponder(self) }
         cancelOwnedObservations()
         if let owningViewController,
             owningViewController.rootView === self

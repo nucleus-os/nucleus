@@ -17,6 +17,7 @@ public final class AccessibilityTree: ~Sendable {
         @MainActor (AccessibilityActionRequest) -> Bool
 
     private struct Signature: Equatable {
+        var attachment: UInt64
         var structure: UInt64
         var geometry: UInt64
         var visibility: UInt64
@@ -60,6 +61,12 @@ public final class AccessibilityTree: ~Sendable {
 
     package init(scene: WindowScene) {
         self.scene = scene
+    }
+
+    func disconnect() {
+        cache.removeAll()
+        handlers.removeAll()
+        // Retain the last snapshot until the adapter consumes its removals.
     }
 
     /// Publish a stable flat snapshot and the smallest semantic diff from the
@@ -197,6 +204,7 @@ public final class AccessibilityTree: ~Sendable {
     @discardableResult
     public func perform(_ request: AccessibilityActionRequest) -> Bool {
         guard
+            let scene, scene.activationState != .disconnected,
             snapshot.nodes[request.target]?.actions.contains(
                 request.action) == true,
             let handler = handlers[request.target]
@@ -308,7 +316,7 @@ public final class AccessibilityTree: ~Sendable {
                 liveRegion: properties.liveRegion)
             result.nodes[node.id] = node
             result.roots = [node.id]
-            result.handlers[node.id] = actionHandler(for: view)
+            result.handlers[node.id] = attachedAction(for: view, actionHandler(for: view))
         } else {
             result.roots = childRoots
         }
@@ -371,13 +379,25 @@ public final class AccessibilityTree: ~Sendable {
         result.nodes[node.id] = node
         result.roots = [node.id]
         if let handler = virtual.actionHandler {
-            result.handlers[node.id] = handler
+            result.handlers[node.id] = attachedAction(for: owner, handler)
         }
         return result
     }
 
+    private func attachedAction(for view: View, _ action: @escaping ActionHandler) -> ActionHandler
+    {
+        let attachment = view.attachmentGeneration
+        return { [weak view, weak scene] request in
+            guard let scene, let view, view.attachmentGeneration == attachment,
+                let window = view.window, window.windowScene === scene, window.isVisible
+            else { return false }
+            return action(request)
+        }
+    }
+
     private func signature(for view: View) -> Signature {
         Signature(
+            attachment: view.attachmentGeneration,
             structure: view.dirtyGenerations.structure,
             geometry: view.dirtyGenerations.geometry,
             visibility: view.dirtyGenerations.visibility,

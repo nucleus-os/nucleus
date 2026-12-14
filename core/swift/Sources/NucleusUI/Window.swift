@@ -303,6 +303,19 @@ open class Window: Responder, ~Sendable {
 
     // MARK: - First responder
 
+    /// A removed responder cannot veto the end of its window membership.
+    func detachFirstResponder(_ view: View) {
+        guard firstResponder === view else { return }
+        firstResponder = nil
+        _ = view.resignFirstResponder()
+        if let client = view as? any TextInputClient {
+            textInputContext.deactivate(client)
+            if client.hasMarkedText { client.unmarkText() }
+        }
+        view.focusStateDidChange()
+        uiContext.postAccessibilityNotification(AccessibilityNotification(kind: .focus))
+    }
+
     /// Move keyboard focus to `responder`, honouring both sides' refusals.
     ///
     /// Returns whether focus moved. Corresponds to `NSWindow.makeFirstResponder(_:)`:
@@ -372,6 +385,9 @@ open class Window: Responder, ~Sendable {
 
     package func setKey(_ key: Bool) {
         isKeyWindow = key
+        if !key, let client = textInputContext.activeClient, client.hasMarkedText {
+            client.unmarkText()
+        }
     }
 
     package func setOrderedOut() {

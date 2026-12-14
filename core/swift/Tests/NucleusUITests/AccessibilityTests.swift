@@ -98,6 +98,29 @@ import Testing
         return (WindowScene(inMemoryWindows: [window]), window)
     }
 
+    @Test func detachedActionsRequirePublicationOfTheNewAttachment() throws {
+        let root = View()
+        let button = Button(title: "Install")
+        root.addSubview(button)
+        let (scene, _) = makeScene(root: root)
+        var presses = 0
+        button.onPress { _ in presses += 1 }
+        let tree = scene.accessibilityTree
+        let request = AccessibilityActionRequest(target: button.accessibilityID, action: .press)
+        tree.publish()
+        button.removeFromSuperview()
+        #expect(!tree.perform(request))
+        root.addSubview(button)
+        #expect(!tree.perform(request))
+        tree.publish()
+        #expect(tree.perform(request))
+        try scene.disconnect()
+        #expect(!tree.perform(request))
+        #expect(tree.publish().removed.contains(button.accessibilityID))
+        #expect(tree.publish().removed.isEmpty)
+        #expect(presses == 1)
+    }
+
     @Test func treeFramesAndActionsUseStableSemanticIdentity() throws {
         let root = View()
         let button = Button(title: "Install")

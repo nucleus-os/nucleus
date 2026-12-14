@@ -138,6 +138,27 @@ import Testing
         #expect(field.stringValue == "ab", "the preedit went with it")
     }
 
+    @Test func keyLossCancelsCompositionAndDetachmentEndsTheTextSession() throws {
+        let (field, window) = makeField("ab")
+        let scene = WindowScene(inMemoryWindows: [window])
+        scene.makeKey(window)
+        #expect(window.makeFirstResponder(field))
+        field.setMarkedText("に", selectedRange: nil)
+        scene.makeKey(window)
+        #expect(field.hasMarkedText)
+        scene.resignKey()
+        #expect(!field.hasMarkedText)
+        #expect(field.stringValue == "ab")
+        #expect(window.firstResponder === field)
+        scene.makeKey(window)
+        field.setMarkedText("ほん", selectedRange: nil)
+        try scene.disconnect()
+        #expect(!field.hasMarkedText)
+        #expect(field.stringValue == "ab")
+        #expect(window.firstResponder == nil)
+        #expect(window.textInputContext.activeClient == nil)
+    }
+
     // MARK: - Keyboard editing
 
     @Test func typedCharactersAreInserted() {

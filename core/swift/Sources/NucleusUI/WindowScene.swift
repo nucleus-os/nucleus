@@ -210,6 +210,7 @@ public final class WindowScene: ~Sendable {
         }
         windows.removeAll(keepingCapacity: false)
         activationState = .disconnected
+        accessibilityTree.disconnect()
         let activationCallback = onActivationChange
         onActivationChange = nil
         onCursorChange = nil
@@ -270,6 +271,7 @@ public final class WindowScene: ~Sendable {
 
     public func makeKey(_ window: Window) {
         addWindow(window)
+        guard keyWindow !== window else { return }
         keyWindow?.setKey(false)
         keyWindow = window
         window.setKey(true)
