@@ -1,0 +1,184 @@
+#include "include/core/SkCanvas.h"
+#include "include/core/SkFont.h"
+#include "include/core/SkFontMgr.h"
+#include "include/core/SkImage.h"
+#include "include/core/SkPixmap.h"
+#include "include/core/SkPathBuilder.h"
+#include "include/core/SkSurface.h"
+#include "include/core/SkTextBlob.h"
+#include "include/core/SkTypeface.h"
+#include "include/effects/SkGradient.h"
+#include "include/effects/SkImageFilters.h"
+#include "include/effects/SkRuntimeEffect.h"
+#include "modules/skshaper/include/SkShaper_harfbuzz.h"
+#include "modules/skunicode/include/SkUnicode_icu.h"
+
+static sk_sp<SkTextBlob> text;
+static sk_sp<SkShader> effect;
+static sk_sp<SkImage> tile;
+static int prepare(sk_sp<SkFontMgr>, sk_sp<SkData>);
+static void paint(SkSurface *, unsigned);
+
+#ifdef __EMSCRIPTEN__
+#include "draw.h"
+#include "include/gpu/graphite/Image.h"
+#include "include/gpu/graphite/BackendTexture.h"
+#include "include/gpu/graphite/Context.h"
+#include "include/gpu/graphite/ContextOptions.h"
+#include "include/gpu/graphite/Recorder.h"
+#include "include/gpu/graphite/Recording.h"
+#include "include/gpu/graphite/Surface.h"
+#include "include/gpu/graphite/dawn/DawnBackendContext.h"
+#include "include/gpu/graphite/dawn/DawnGraphiteTypes.h"
+#include "include/ports/SkFontMgr_data.h"
+#include <emscripten.h>
+#include <malloc.h>
+
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned allocatedBytes() { return mallinfo().uordblks; }
+
+// One scalar import per iteration. Keep the same dependency chain in Wasm.
+EM_JS(unsigned, incrementJS, (unsigned x), { return (x + 1) >>> 0; });
+static __attribute__((noinline)) unsigned incrementLocal(unsigned x) {
+    asm volatile("" : "+r"(x));
+    return x + 1;
+}
+extern "C" EMSCRIPTEN_KEEPALIVE unsigned crossingCost(int imported, unsigned count) {
+    unsigned value = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        value = imported ? incrementJS(value) : incrementLocal(value);
+    }
+    return value;
+}
+
+using namespace skgpu::graphite;
+static std::unique_ptr<Context> context;
+static std::unique_ptr<Recorder> recorder;
+
+EM_JS(WGPUTexture, acquireTexture, (), { return WebGPU.importJsTexture(Module['target']); });
+
+extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing() {
+    DawnBackendContext backend;
+    backend.fDevice = wgpu::Device::Acquire(emscripten_webgpu_get_device());
+    backend.fQueue = backend.fDevice.GetQueue();
+    context = ContextFactory::MakeDawn(backend, {});
+    if (!context)
+        return 0;
+    auto data = SkData::MakeFromFileName("/font.ttf");
+    auto mgr = SkFontMgr_New_Custom_Data({&data, 1});
+    recorder = context->makeRecorder();
+    if (!prepare(mgr, data))
+        return 0;
+    tile = SkImages::TextureFromImage(recorder.get(), tile);
+    return tile != nullptr;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
+    auto texture = wgpu::Texture::Acquire(acquireTexture());
+    auto target = BackendTextures::MakeDawn(texture.Get());
+    auto surface = SkSurfaces::WrapBackendTexture(recorder.get(), target, nullptr, nullptr);
+    if (!surface || surface->width() != int(batch & 255) * 16 ||
+        surface->height() != int(batch >> 8 & 255) * 16)
+        return 0;
+    paint(surface.get(), batch);
+    auto recording = recorder->snap();
+    if (!recording)
+        return 0;
+    InsertRecordingInfo info;
+    info.fRecording = recording.get();
+    return context->insertRecording(info) == InsertStatus::kSuccess && context->submit();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int pollDrawing(int close) {
+    context->checkAsyncWorkCompletion();
+    if (context->hasUnfinishedGpuWork())
+        return 0;
+    if (close) {
+        text.reset();
+        effect.reset();
+        tile.reset();
+        recorder.reset();
+        context.reset();
+    }
+    return 1;
+}
+#else
+#include "include/ports/SkFontMgr_fontconfig.h"
+#include "include/ports/SkFontScanner_FreeType.h"
+int main() {
+    auto mgr = SkFontMgr_New_FontConfig(nullptr, SkFontScanner_Make_FreeType());
+    if (!prepare(mgr, SkData::MakeFromFileName("skia/resources/fonts/Roboto-Regular.ttf")))
+        return 1;
+    for (int scale : {1, 2}) {
+        auto surface = SkSurfaces::Raster(SkImageInfo::Make(
+            128 * scale, 96 * scale, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+        paint(surface.get(), 0x80800608);
+        SkPixmap pixels;
+        if (!surface->peekPixels(&pixels))
+            return 2;
+        auto file = fopen(scale == 1 ? "one.rgba" : "two.rgba", "wb");
+        if (!file || fwrite(pixels.addr(), pixels.computeByteSize(), 1, file) != 1 || fclose(file))
+            return 3;
+    }
+}
+#endif
+
+static int prepare(sk_sp<SkFontMgr> mgr, sk_sp<SkData> data) {
+    SkFont font(mgr->makeFromData(data), 16);
+    auto shaper = SkShapers::HB::ShapeThenWrap(SkUnicodes::ICU::Make(), mgr);
+    if (!shaper || !font.getTypeface())
+        return 0;
+    const char sample[] = "Wi office";
+    SkTextBlobBuilderRunHandler handler(sample, {8, 65});
+    shaper->shape(sample, sizeof(sample) - 1, font, true, 118, &handler);
+    text = handler.makeBlob();
+    auto result = SkRuntimeEffect::MakeForShader(
+        SkString("half4 main(float2 p) { return half4(0, 1, 0, 1); }"));
+    if (!result.effect || !text)
+        return 0;
+    effect = result.effect->makeShader(nullptr, nullptr, 0);
+    uint32_t pixels[] = {0xffffffff, 0xff00ffff, 0xffff0000, 0xff00ff00};
+    tile = SkImages::RasterFromPixmapCopy(
+        SkPixmap(SkImageInfo::Make(2, 2, kRGBA_8888_SkColorType, kPremul_SkAlphaType), pixels, 8));
+    return effect && tile;
+}
+
+static void paint(SkSurface *surface, unsigned batch) {
+    auto c = surface->getCanvas();
+    c->clear(SkColorSetARGB(batch >> 24, 255, 0, 0));
+    float scale = surface->width() / 128.f;
+    c->scale(scale, scale);
+    c->save();
+    c->clipRect(SkRect::MakeLTRB(4, 4, 124, 92));
+    SkPaint p;
+    p.setAntiAlias(true);
+    SkPoint points[] = {{8, 8}, {96, 48}};
+    SkColor4f colors[] = {SkColors::kWhite, SkColors::kBlue};
+    p.setShader(SkShaders::LinearGradient(points, {{colors, {}, SkTileMode::kClamp}, {}}));
+    c->drawPath(
+        SkPathBuilder().moveTo(5, 60).quadTo(25, -30, 118, 42).lineTo(45, 60).close().detach(), p);
+    p.setShader(nullptr);
+    p.setColor(SK_ColorCYAN);
+    p.setBlendMode(SkBlendMode::kMultiply);
+    c->drawCircle(36, 38, 22, p);
+    c->save();
+    c->clipRect(SkRect::MakeLTRB(12, 24, 52, 48));
+    auto blur = SkImageFilters::Blur(2, 2, nullptr);
+    c->saveLayer(SkCanvas::SaveLayerRec(nullptr, nullptr, blur.get(), 0));
+    c->restore();
+    c->restore();
+    p.setBlendMode(SkBlendMode::kSrcOver);
+    p.setColor(SK_ColorWHITE);
+    c->drawTextBlob(text, 0, 0, p);
+    c->saveLayerAlpha(nullptr, 192);
+    c->translate(70, 6);
+    c->drawImageRect(tile, SkRect::MakeWH(40, 28), SkSamplingOptions(SkFilterMode::kLinear));
+    p.setBlendMode(SkBlendMode::kDstIn);
+    SkColor4f mask[] = {SkColors::kTransparent, SkColors::kWhite};
+    p.setShader(SkShaders::LinearGradient(points, {{mask, {}, SkTileMode::kClamp}, {}}));
+    c->drawPaint(p);
+    c->restore();
+    p.setBlendMode(SkBlendMode::kSrcOver);
+    p.setShader(effect);
+    c->drawRect(SkRect::MakeXYWH(96, 64, 20, 20), p);
+    c->restore();
+}

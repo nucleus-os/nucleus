@@ -169,8 +169,9 @@ owning contracts change. Keep the native desktop sequence above.
    Complete it with the browser binding and recording target in system
    Phase 6. Keep these checks through Phases 7–11.
 4. After system Phase 6, proceed through Web Phases 4 and 5 in order.
-   Prove WebGPU and Graphite feasibility before selecting the drawing
-   implementation, then qualify an application. This track can proceed
+   Extend the [browser Graphite trial](platforms/web/browser-graphite-trial.md)
+   to the full workload before selecting the drawing implementation,
+   then qualify an application. This track can proceed
    alongside the remaining system work. It has no dependency on the
    native platform reach, NitroUI, engine or desktop scheduling milestones.
 5. Web Phase 6 requires Web Phase 5 and frameworks Phase 7. Qualify and
@@ -479,6 +480,7 @@ current behavior before using one to change a requirement or claim support.
 - [Collider build qualification](collider/collider-build-qualification.md)
 - [System architecture qualification](architecture/system-architecture-qualification.md)
 - [Web platform qualification](platforms/web/web-platform-qualification.md)
+- [Browser Graphite trial](platforms/web/browser-graphite-trial.md)
 - [Native render qualification](graphics/native-render-qualification.md)
 - [Swift Vulkan qualification](graphics/swift-vulkan-qualification.md)
 - [Noctalia parity inventory](desktop/shell/noctalia-parity-inventory.md)

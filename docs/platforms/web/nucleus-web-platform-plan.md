@@ -172,6 +172,14 @@ drawing and full browser services follow independently of desktop scheduling.
 
 ## Phase 4 — Select and qualify WebGPU drawing
 
+The early [Graphite experiment](browser-graphite-trial.md) ran full
+Swift and Graphite together in Chromium. Keep the production gate after
+system Phase 6. Start with one device and queue, Graphite drawing and
+Nucleus-owned composition. Compare direct canvas drawing with a shared
+texture for the full workload. Resolve the runtime ABI and upstream
+Skia changes before selecting a link model. Preserve the split-module
+result as a comparison with bounded value transfer.
+
 Use the [resolved graphics build inputs](../../collider/collider-architecture.md#skia-build-configurations)
 for any Skia trial. Separate browser Wasm and native Dawn artifacts.
 Browser WebGPU leaves the underlying device API to the browser.

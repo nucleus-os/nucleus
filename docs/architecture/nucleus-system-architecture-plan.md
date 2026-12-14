@@ -60,8 +60,10 @@ APIs and their structural ownership rules.
 | Native offscreen qualification | WebGPU | Supply native bindings and a texture without a canvas, JS or Wasm |
 | Chromium portability checks | None | Run full Swift with explicit runtime imports and no application bindings |
 
-Graphite draws on Metal and Vulkan today. Its [WebGPU path](../platforms/web/web-platform-qualification.md#rendering-decision)
-requires a separate compatibility and cost trial. Keep the code that knows
+Graphite draws on Metal and Vulkan today. The [browser trial](../platforms/web/browser-graphite-trial.md)
+demonstrated shared WebGPU textures with full Swift. Keep production
+selection in [Web Phase 4](../platforms/web/web-platform-qualification.md#rendering-decision).
+Keep the code that knows
 both Graphite and a device API with the backends. Keep code that also needs
 a native window with its platform. Apply the same rule to a shaping
 backend and its native font provider. Neither participant depends on the

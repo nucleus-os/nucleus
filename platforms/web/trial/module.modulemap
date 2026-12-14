@@ -1,0 +1,4 @@
+module TrialDraw {
+    header "draw.h"
+    export *
+}

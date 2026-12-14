@@ -397,6 +397,13 @@ Bound the work per turn and verify an unrelated input still progresses.
 
 ## Rendering decision
 
+The [browser trial](browser-graphite-trial.md) passed separate direct
+and Graphite controls and both integrated link models on one hardware
+adapter. Repeat the [procedure](browser-graphite-trial.md#replay-on-linux)
+on toolchain changes. Require the full frame stream, native offscreen
+control, local pixel difference analysis and recovery during pending
+work before closing this gate.
+
 At [Skia 8545bf8a](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/)
 the [CanvasKit build](https://skia.googlesource.com/skia/+/8545bf8ac90e133321053bad6cce3f8c33788984/modules/canvaskit/compile.sh)
 selects Graphite and Dawn for WebGPU and disables Ganesh.

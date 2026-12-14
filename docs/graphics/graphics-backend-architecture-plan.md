@@ -34,6 +34,13 @@ carry these boundaries through lifecycle and bindings. Neither they nor
 [Web Phase 4](../platforms/web/nucleus-web-platform-plan.md#phase-4--select-and-qualify-webgpu-drawing)
 wait for a second Windows renderer.
 
+The [browser trial](../platforms/web/browser-graphite-trial.md) exercised
+Graphite on both the current canvas texture and a texture sampled by a
+separate WebGPU pass. Preserve that choice per ordered group. Keep the
+browser device and queue under one owner. Share paint and retirement
+contracts with native paths while resolving Emdawn separately from
+Windows Dawn and its native dependencies.
+
 ## Phase 2 — Qualify two complete paths on one host
 
 After [Windows Phase 4](../platforms/windows/windows-vulkan-app-host-plan.md#phase-4--complete-the-win32-platform-host),
