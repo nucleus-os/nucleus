@@ -962,19 +962,21 @@ private func processIsGone(_ processID: pid_t) -> Bool {
         // A relaunched shell subscribes to the edited generation.
         let shellPID = try fixture.processID("shell")
         try FileManager.default.removeItem(at: fixture.path("shell-live-configuration"))
-        _ = kill(shellPID, SIGKILL)
-        #expect(fixture.waitForText("shell-live-configuration") == edited)
-        #expect(try fixture.processID("shell") != shellPID)
+        try #require(kill(shellPID, SIGKILL) == 0)
+        try #require(fixture.waitForText("shell-live-configuration") == edited)
+        let replacementShellPID = try fixture.processID("shell")
+        try #require(replacementShellPID != shellPID)
 
         // A relaunched compositor, and the shell relaunched with it, do too.
         let compositorPID = try fixture.processID("compositor")
         for role in ["compositor", "shell"] {
             try FileManager.default.removeItem(at: fixture.path("\(role)-live-configuration"))
         }
-        _ = kill(compositorPID, SIGKILL)
+        try #require(kill(compositorPID, SIGKILL) == 0)
         #expect(fixture.waitForText("compositor-live-configuration") == edited)
         #expect(fixture.waitForText("shell-live-configuration") == edited)
         #expect(try fixture.processID("compositor") != compositorPID)
+        #expect(try fixture.processID("shell") != replacementShellPID)
         #expect(process.isRunning, "\(fixture.sessionLog)")
     }
 

@@ -139,13 +139,15 @@ private func run() throws -> Int32 {
     try writeText(
         String(describing: configuration),
         to: directory + "/\(roleName)-configuration")
+    // Relaunch checks read the PID as soon as the new live generation
+    // appears. Publish the child's identity before that marker.
+    try writeText(
+        String(getpid()),
+        to: directory + "/\(roleName)-pid")
     try writeText(
         "\(publication.epoch.high):\(publication.epoch.low):"
             + "\(publication.generation.rawValue)",
         to: directory + "/\(roleName)-live-configuration")
-    try writeText(
-        String(getpid()),
-        to: directory + "/\(roleName)-pid")
 
     if mode == "wait-before-ready" {
         waitForFile(directory + "/release-\(roleName)")
