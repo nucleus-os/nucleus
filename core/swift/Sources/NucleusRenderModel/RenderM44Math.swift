@@ -13,6 +13,8 @@ import Glibc
 import Android
 #elseif canImport(Darwin)
 import Darwin
+#elseif os(Windows)
+import CRT
 #endif
 
 /// Result of mapping a 2D rect: bounding box of the projected corners.
