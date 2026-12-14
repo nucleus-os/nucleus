@@ -1,0 +1,9 @@
+module NucleusSecureMemoryC {
+  header "../../../../../../core/swift/Sources/NucleusSecureMemoryC/include/NucleusSecureMemoryC.h"
+  export *
+}
+module NucleusTextRenderingBridge {
+  requires cplusplus
+  header "../../../../../../core/swift/Sources/NucleusTextRenderingBridge/include/NucleusTextRenderingBridge/TextRenderingBridge.hpp"
+  export *
+}

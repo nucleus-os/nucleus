@@ -307,7 +307,7 @@ For paired Graphite timestamps, run the native fixture from `collider/`
 after building the selected configuration.
 
 ```sh
-NUCLEUS_WINDOWS_NATIVE=1 NUCLEUS_WINDOWS_COPY_TIMING=graphite nice -n 15 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsNative$/^(Compile|Link|Execute)$/^D3D12$'
+NUCLEUS_WINDOWS_NATIVE=1 NUCLEUS_WINDOWS_COPY_TIMING=graphite nice -n 15 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsNative$/^Execute$/^D3D12$'
 ```
 
 Only this diagnostic requests Dawn timestamp queries with quantization
@@ -371,15 +371,17 @@ checks to run. No native Windows machine or public SDK product is involved.
 
 ```sh
 export NUCLEUS_WINDOWS_NATIVE=1
-collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsNative$/^(Tools|Acquire|DXC)$'
+collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsNative$/^(Tools|Acquire|AcquireText|DXC)$'
 for combined in 0 1; do
-  NUCLEUS_WINDOWS_COMBINED=$combined nice -n 15 collider --go-tool test -timeout 2h -count=1 -v ./internal/fixture -run '^TestWindowsNative$/^(Build|Compile|Link|Execute)$' || break
+  NUCLEUS_WINDOWS_COMBINED=$combined nice -n 15 collider --go-tool test -timeout 2h -count=1 -v ./internal/fixture -run '^TestWindowsNative$/^(Build|UI|Compile|Swift|Link|Execute)$' || break
 done
 ```
 
 Host acquisition uses Collider's GN and Ninja packages, Skia git export
 and DEPS pins and the verified x64 Windows DXC release. Reacquire after changing pins
-or patches. Avoid restaging while either build reads that tree.
+or patches. For an existing export without ICU and HarfBuzz, run only
+`AcquireText` to add them from the pinned DEPS. Avoid restaging while
+either build reads that tree.
 The [tool patch](graphics/skia-windows-llvm.patch) selects Linux LLVM
 and the DLL CRT. The [Ninja patch](graphics/skia-ninja.patch) disables
 unsupported module scanning, honors CMake parallelism and escapes SDK
@@ -423,11 +425,13 @@ Test explicit selection, an unknown name, missing DXC, automatic
 fallback and Vulkan preference on each image. The combined executable
 must run Vulkan without loading D3D12. The choice is final once drawing
 starts. Run each case in its own prefix with the same executable digest.
-The caller passes no graphics handles across the language boundary.
+The callback borrows a canvas only during the recording interval.
 
 ### Swift transfer panel
 
-Run the native `Compile`, `Link` and `Execute/D3D12` steps above. Compile
+Build the UI modules before the launch consumer. A third test filter
+such as `^D3D12$` also filters out the nested UI module builds, so use
+that filter for execution alone. Compile
 the complete [NucleusGraphics](../../../../../frameworks/graphics/Sources/NucleusGraphics)
 Swift module for Windows with `-static`. Its linear gray check exercises
 the Windows CRT power function. Compile the production
@@ -437,7 +441,9 @@ Link [Drawing.cpp](../../../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Dra
 with the fixture's Dawn device and recorder. Inside each texture access
 interval, lend the canvas to Swift for synchronous replay. Draw six
 rounded fills and scope the progress clip with save, path payload and
-restore. The labels and font belong to the C++ fixture.
+restore. Use the bundled Roboto file through DirectWrite, with
+`icudtl.dat` beside the executable. The desktop Swift modules import
+Foundation and WinSDK. Keep the separate games partition checks.
 
 After the small triangle batches and any optional copy diagnostic, resize
 to 384 by 224. Draw the panel in the same Graphite recording as the blend
@@ -448,8 +454,12 @@ Require two ordered sequences of eight callbacks, release of the Swift
 capture on return, eight panel rows with zero errors per generation, fence values
 of 48 (60 with copy timing), both timeline releases and device recovery.
 Keep edge deviations visible. The [qualification record](../../../../../docs/graphics/native-render-qualification.md#windows-swift-transfer-panel)
-defines the local comparison limits. This fixture bypasses the view
-hierarchy, layer publisher, image and effect resolution and text layout service.
+defines the local comparison limits. Three NucleusUI labels use the
+production text service and paint registration. Check all 24 layout
+references before replay and after releasing the registrations. The
+fixture calls label drawing directly and bypasses retained layer
+publication, image resolution and effect resolution. The switch and
+bar are fixture geometry.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at

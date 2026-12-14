@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
+	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
 )
 
@@ -73,6 +74,28 @@ func TestWindowsNative(t *testing.T) {
 	if t.Failed() {
 		return
 	}
+	t.Run("AcquireText", func(t *testing.T) {
+		data, err := os.ReadFile(source + "/DEPS")
+		if err != nil {
+			t.Fatal(err)
+		}
+		deps, err := skia.ParseDEPS(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, dep := range deps {
+			if dep.Path == "third_party/externals/icu" || dep.Path == "third_party/externals/harfbuzz" {
+				if err := acquire.ExportCommit(t.Context(), dep.Remote, dep.Commit, source+"/"+dep.Path); err != nil {
+					t.Fatal(err)
+				}
+				count++
+			}
+		}
+		if count != 2 {
+			t.Fatal("missing pinned text dependencies")
+		}
+	})
 	t.Run("DXC", func(t *testing.T) {
 		lease, err := acquire.Fetch(t.Context(), "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip", "c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113")
 		if err != nil {
@@ -112,10 +135,17 @@ func TestWindowsNative(t *testing.T) {
 		}
 	})
 	build, flags := windowsBuild(t, root, fixture, combined)
-	graphics := filepath.Join(root, "../../frameworks/graphics/Sources/NucleusGraphics")
 	core := filepath.Join(root, "../../core/swift/Sources")
 	bridge := core + "/NucleusSkiaGraphite/cxx"
 	paint := core + "/NucleusRenderer/render/PaintRasterizer.swift"
+	text := filepath.Join(core, "../../render-cxx/skia")
+	rendering := core + "/NucleusTextRenderingBridge"
+	workspace := filepath.Join(root, "../..")
+	paths := map[string]string{}
+	for _, module := range modules.Nucleus {
+		paths[module.Name] = filepath.Join(workspace, module.Path)
+	}
+	ui := []string{"NucleusGraphics", "NucleusGeometry", "NucleusInput", "NucleusTime", "NucleusSynchronization", "NucleusAnimation", "NucleusComposition", "Tracy", "NucleusLayers", "NucleusUI", "NucleusTextBackend"}
 	sdk := root + "/ms/Windows Kits/10"
 	path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
 	if err != nil {
@@ -133,7 +163,12 @@ func TestWindowsNative(t *testing.T) {
 			"--ro-bind", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/ucrt",
 			"--ro-bind", root + "/crt/Lib/10.0.26100.0/ucrt", sdk + "/Lib/10.0.26100/ucrt",
 			"--bind", build, build, "--chdir", source, "--ro-bind", toolchain, toolchain, "--ro-bind", filepath.Dir(fixture), filepath.Dir(fixture),
-			"--ro-bind", graphics, graphics, "--ro-bind", bridge, bridge, "--ro-bind", paint, paint}
+			"--ro-bind", bridge, bridge, "--ro-bind", paint, paint,
+			"--ro-bind", text, text, "--ro-bind", rendering, rendering}
+		for _, name := range append(ui, "TracyBridge", "NucleusSecureMemoryC") {
+			dir := paths[name]
+			sandbox = append(sandbox, "--ro-bind", dir, dir)
+		}
 		cmd := exec.CommandContext(t.Context(), "bwrap", append(sandbox, args...)...)
 		cmd.Env = []string{"PATH=" + tools + ":/usr/bin:/bin", "HOME=/tmp", "CMAKE_BUILD_PARALLEL_LEVEL=12", "PYTHONDONTWRITEBYTECODE=1"}
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -155,7 +190,7 @@ func TestWindowsNative(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
-		for _, args := range [][]string{{"gn", "gen", dependencyOutput, "--fail-on-unused-args", "--args=" + flags}, {"ninja", "-C", dependencyOutput, "-j12", "skia"}} {
+		for _, args := range [][]string{{"gn", "gen", dependencyOutput, "--fail-on-unused-args", "--args=" + flags}, {"ninja", "-C", dependencyOutput, "-j12", "skia", "skparagraph", "skshaper", "skunicode"}} {
 			if err := windowsDependencyCommand(t.Context(), root, build, product, args...); err != nil {
 				t.Fatal(err)
 			}
@@ -174,7 +209,13 @@ func TestWindowsNative(t *testing.T) {
 		if !strings.Contains(string(version), "kDawnVersion = { "+strings.Join(bytes, ", ")+" }") {
 			t.Fatal("generated Dawn version does not match the pinned source")
 		}
-		for _, name := range []string{build + "/skia.lib", build + "/skcms.lib", product + "/dawn_combined.lib"} {
+		archives := []string{product + "/dawn_combined.lib"}
+		for _, output := range windowsSkiaInputs(combined, "", "").Outputs {
+			if strings.HasSuffix(output, ".lib") {
+				archives = append(archives, build+"/"+output)
+			}
+		}
+		for _, name := range archives {
 			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--file-headers", "--coff-directives", name).Output()
 			if err != nil {
 				t.Fatal(err)
@@ -197,6 +238,35 @@ func TestWindowsNative(t *testing.T) {
 	if t.Failed() {
 		return
 	}
+	// The complete view hierarchy imports Foundation and WinSDK. Check it
+	// against desktop headers separately from the games partition probe.
+	swift := []string{swiftc, "-target", "x86_64-unknown-windows-msvc", "-sdk", root + "/sdk", "-resource-dir", root + "/sdk/usr/lib/swift",
+		"-module-cache-path", build + "/ui-cache", "-O", "-static-stdlib", "-parse-as-library",
+		"-I", root + "/swift-games/Core", "-I", root + "/swift-games/Concurrency",
+		"-I", root + "/sdk/usr/lib/swift_static/windows", "-I", build, "-static", "-swift-version", "6", "-package-name", "Nucleus", "-whole-module-optimization",
+		"-I", paths["TracyBridge"] + "/include", "-Xcc", "-fmodule-map-file=" + paths["TracyBridge"] + "/include/TracyBridge.modulemap",
+		"-Xcc", "-fmodule-map-file=" + fixture + "/UI.modulemap", "-I", paths["NucleusSecureMemoryC"] + "/include", "-I", rendering + "/include"}
+	for _, dir := range []string{vc + "/include", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/shared", sdk + "/Include/10.0.26100/um", sdk + "/Include/10.0.26100/winrt"} {
+		swift = append(swift, "-Xcc", "-isystem", "-Xcc", dir)
+	}
+	t.Run("UI", func(t *testing.T) {
+		for _, name := range ui {
+			t.Run(name, func(t *testing.T) {
+				files, err := filepath.Glob(paths[name] + "/*.swift")
+				if err != nil || len(files) == 0 {
+					t.Fatal(name, err)
+				}
+				module := append(swift, "-module-name", name, "-emit-module", "-emit-module-path", build+"/"+name+".swiftmodule", "-emit-object", "-o", build+"/"+name+".obj")
+				if name == "NucleusTextBackend" {
+					module = append(module, "-I", text+"/include", "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20", "-Xcc", "-I"+toolchain+"/include")
+				}
+				run(t, append(module, files...)...)
+			})
+			if t.Failed() {
+				return
+			}
+		}
+	})
 	t.Run("Compile", func(t *testing.T) {
 		args := []string{toolchain + "/bin/clang-cl", "--target=x86_64-unknown-windows-msvc", "/c", "/std:c++20", "/MD", "/GR-", "/EHsc", "/O2", "/DNDEBUG", "/DNOMINMAX", "/DSK_GRAPHITE", "/DSK_DAWN", "/DSK_DAWN_HAS_D3D12", "/DSK_ENABLE_PRECOMPILE", "/DSK_DISABLE_TRACING", "/DSK_ENABLE_YUVA_PACKED_422", "/DSK_GAMMA_APPLY_TO_A8", "/DSK_ENABLE_AVX512_OPTS", "/I" + source, "/I" + dawn + "/include", "/I" + dawnProduct(t, root, fixture) + "/" + dawnHeaders, "-imsvc", vc + "/include"}
 		if combined {
@@ -212,37 +282,42 @@ func TestWindowsNative(t *testing.T) {
 			run(t, tools+"dxv", out+".dxil")
 		}
 		args = append(args, "/I"+bridge+"/include", "/I"+bridge, "/I"+toolchain+"/include", "/Gy")
+		args = append(args, "/I"+text+"/include", "/I"+rendering+"/include", "/I"+source+"/third_party/externals/icu/source/common", "/DU_STATIC_IMPLEMENTATION", "/DU_NOEXCEPT=")
+		run(t, append(args, "/Fo"+build+"/registry.obj", text+"/TextRegistry.cpp")...)
+		run(t, append(args, "/Fo"+build+"/text.obj", text+"/skia_text_backend.cpp")...)
+		run(t, append(args, "/Fo"+build+"/rendering.obj", rendering+"/TextRenderingBridge.cpp")...)
 		run(t, append(args, "/Fo"+build+"/drawing.obj", bridge+"/Drawing.cpp")...)
 		run(t, append(args, "/I"+build, "/Fo"+build+"/native.obj", fixture+"/Native.cpp")...)
 		run(t, append(args, "/Fo"+build+"/graphite.obj", fixture+"/Graphite.cpp")...)
-		swift := []string{swiftc, "-target", "x86_64-unknown-windows-msvc", "-sdk", root + "/sdk", "-resource-dir", root + "/sdk/usr/lib/swift",
-			"-module-cache-path", build + "/cache", "-O", "-static-stdlib", "-parse-as-library", "-Xcc", "-DWINAPI_FAMILY=WINAPI_FAMILY_GAMES",
-			"-I", root + "/swift-games/Core", "-I", root + "/swift-games/Concurrency", "-Xfrontend", "-disable-implicit-string-processing-module-import",
-			"-I", root + "/sdk/usr/lib/swift_static/windows"}
-		for _, dir := range []string{vc + "/include", root + "/crt/Include/10.0.26100.0/ucrt", sdk + "/Include/10.0.26100/shared", sdk + "/Include/10.0.26100/um", sdk + "/Include/10.0.26100/winrt"} {
-			swift = append(swift, "-Xcc", "-isystem", "-Xcc", dir)
+		tracy := paths["TracyBridge"]
+		for _, unit := range []string{"TraceBridge", "SystemTraceMarkers"} {
+			run(t, append(args, "/I"+tracy+"/include", "/Fo"+build+"/"+unit+".obj", tracy+"/"+unit+".cpp")...)
 		}
-		files, err := filepath.Glob(graphics + "/*.swift")
-		if err != nil || len(files) == 0 {
-			t.Fatal("missing NucleusGraphics sources", err)
-		}
-		module := append(swift, "-static", "-swift-version", "6", "-module-name", "NucleusGraphics", "-package-name", "Nucleus", "-whole-module-optimization",
-			"-emit-module", "-emit-module-path", build+"/NucleusGraphics.swiftmodule", "-emit-object", "-o", build+"/graphics.obj")
-		run(t, append(module, files...)...)
-		run(t, append(swift, "-I", fixture, "-I", build, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20",
+		secure := paths["NucleusSecureMemoryC"]
+		run(t, toolchain+"/bin/clang-cl", "--target=x86_64-unknown-windows-msvc", "/c", "/O2", "/MD",
+			"/I"+secure+"/include", "/Fo"+build+"/secure.obj", secure+"/NucleusSecureMemoryC.c")
+	})
+	t.Run("Swift", func(t *testing.T) {
+		run(t, append(swift, "-I", fixture, "-cxx-interoperability-mode=default", "-Xcc", "-std=c++20",
 			"-Xcc", "-I"+toolchain+"/include", "-Xcc", "-I"+bridge+"/include", "-Xcc", "-fmodule-map-file="+bridge+"/include/NucleusSkiaGraphiteBridge.modulemap",
-			"-swift-version", "6", "-enable-upcoming-feature", "InternalImportsByDefault",
-			"-whole-module-optimization", "-emit-object", fixture+"/Launch.swift", paint, "-o", build+"/launch.obj")...)
+			"-I", text+"/include", "-enable-upcoming-feature", "InternalImportsByDefault",
+			"-emit-object", fixture+"/Launch.swift", paint, "-o", build+"/launch.obj")...)
 	})
 	exe := build + "/d3d12.exe"
 	if t.Failed() {
 		return
 	}
 	t.Run("Link", func(t *testing.T) {
-		run(t, "lld-link-21", "/Brepro", "/map:"+build+"/d3d12.map", "/noimplib", "/delayload:d3d12.dll", "/delayload:dxgi.dll", "/out:"+exe, "/subsystem:console", "/opt:ref", "/libpath:"+vc+"/lib/x64", "/libpath:"+sdk+"/Lib/10.0.26100/um/x64", "/libpath:"+sdk+"/Lib/10.0.26100/ucrt/x64", build+"/launch.obj", root+"/sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", root+"/swift-games/Core/swiftCore.lib", root+"/swift-games/Concurrency/swift_Concurrency.lib",
-			root+"/dispatch-games/src/dispatch.lib", root+"/dispatch-games/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib",
-			"/nodefaultlib:libswiftCore.lib", "/nodefaultlib:libswift_Concurrency.lib", "/nodefaultlib:libswiftCRT.lib", "/nodefaultlib:libswiftCxx.lib", "/nodefaultlib:libswiftCxxStdlib.lib",
-			build+"/graphics.obj", build+"/drawing.obj", build+"/native.obj", build+"/graphite.obj", build+"/skia.lib", build+"/skcms.lib", dawnProduct(t, root, fixture)+"/dawn_combined.lib", "kernel32.lib", "user32.lib", "gdi32.lib", "dwrite.lib", "ole32.lib", "advapi32.lib", "onecore.lib", "dxgi.lib", "d3d12.lib", "dxguid.lib", "delayimp.lib")
+		objects := []string{"/libpath:" + root + "/sdk/usr/lib/swift_static/windows/x86_64", build + "/TraceBridge.obj", build + "/SystemTraceMarkers.obj", build + "/secure.obj"}
+		for _, name := range ui {
+			objects = append(objects, build+"/"+name+".obj")
+		}
+		link := []string{"lld-link-21", "/Brepro", "/map:" + build + "/d3d12.map", "/noimplib", "/delayload:d3d12.dll", "/delayload:dxgi.dll", "/out:" + exe, "/subsystem:console", "/opt:ref", "/libpath:" + vc + "/lib/x64", "/libpath:" + sdk + "/Lib/10.0.26100/um/x64", "/libpath:" + sdk + "/Lib/10.0.26100/ucrt/x64", build + "/launch.obj", root + "/sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", root + "/swift-games/Core/swiftCore.lib", root + "/swift-games/Concurrency/swift_Concurrency.lib",
+			root + "/dispatch-games/src/dispatch.lib", root + "/dispatch-games/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib",
+			"/nodefaultlib:libswiftCore.lib", "/nodefaultlib:libswift_Concurrency.lib", "/nodefaultlib:libswiftCxx.lib", "/nodefaultlib:libswiftCxxStdlib.lib",
+			build + "/registry.obj", build + "/text.obj", build + "/rendering.obj", build + "/skparagraph.lib", build + "/skshaper.lib", build + "/skunicode_core.lib", build + "/skunicode_icu.lib",
+			build + "/drawing.obj", build + "/native.obj", build + "/graphite.obj", build + "/skia.lib", build + "/skcms.lib", dawnProduct(t, root, fixture) + "/dawn_combined.lib", "kernel32.lib", "user32.lib", "gdi32.lib", "dwrite.lib", "ole32.lib", "advapi32.lib", "onecore.lib", "dxgi.lib", "d3d12.lib", "dxguid.lib", "delayimp.lib"}
+		run(t, append(link, objects...)...)
 	})
 	if t.Failed() {
 		return
@@ -257,9 +332,12 @@ func TestWindowsNative(t *testing.T) {
 		}
 		t.Logf("PE SHA-256 %x", sha256.Sum256(image))
 		font := source + "/resources/fonts/Roboto-Regular.ttf"
-		files := []string{font, root + "/target-dxc/dxil.dll", root + "/target-dxc/dxcompiler.dll"}
+		files := []string{font, build + "/icudtl.dat", root + "/target-dxc/dxil.dll", root + "/target-dxc/dxcompiler.dll"}
 		t.Run("D3D12", func(t *testing.T) {
 			runProtonArgs(t, exe, root+"/runtime", 0, "Graphite D3D12 complete", []string{"d3d12"}, files...)
+		})
+		t.Run("MissingICU", func(t *testing.T) {
+			runProtonArgs(t, exe, root+"/runtime", 1, "SkIcuLoader: datafile missing", []string{"d3d12"}, font, files[2], files[3])
 		})
 		t.Run("Unknown", func(t *testing.T) {
 			runProtonArgs(t, exe, root+"/runtime", 2, "Unknown graphics request", []string{"unknown"}, files...)

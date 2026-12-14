@@ -32,7 +32,6 @@ struct OverlayTiming {
 struct PanelDraw {
   const graphics::PaintPanel &paint;
   unsigned index;
-  const SkFont &font;
 };
 bool submitOverlay(Context &, const wgpu::Texture &, OverlayTiming * = nullptr,
                    std::optional<PanelDraw> = std::nullopt);

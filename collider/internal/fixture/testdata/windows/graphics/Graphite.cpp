@@ -32,15 +32,6 @@ wgpu::SharedTextureMemory importTarget(const wgpu::Device &device,
   return device.ImportSharedTextureMemory(&desc);
 }
 
-static void drawLabels(SkCanvas *canvas, const SkFont &font) {
-  SkPaint paint;
-  paint.setAntiAlias(true);
-  paint.setColor(SK_ColorWHITE);
-  canvas->drawString("Transfers", 104, 44, font, paint);
-  canvas->drawString("Automatic sync", 108, 85, font, paint);
-  canvas->drawString("Downloads", 108, 125, font, paint);
-}
-
 // Only submit while the caller holds write access to the imported texture.
 bool submitOverlay(Context &context, const wgpu::Texture &texture,
                    OverlayTiming *timing, std::optional<PanelDraw> panel) {
@@ -70,7 +61,6 @@ bool submitOverlay(Context &context, const wgpu::Texture &texture,
     });
     if (!painted)
       return false;
-    drawLabels(canvas, panel->font);
   }
   auto recording = recorder->snap();
   if (!recording)

@@ -9,6 +9,11 @@
 #include "include/core/SkTypeface.h"
 #include "include/gpu/graphite/Image.h"
 #include "include/ports/SkTypeface_win.h"
+#include "modules/skparagraph/include/FontCollection.h"
+#include "modules/skparagraph/include/Paragraph.h"
+#include "modules/skparagraph/include/ParagraphBuilder.h"
+#include "modules/skparagraph/include/TypefaceFontProvider.h"
+#include "modules/skunicode/include/SkUnicode.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -17,6 +22,7 @@
 #include <cstring>
 #include <dawn/dawn_proc.h>
 #include <dawn/native/DawnNative.h>
+#include <nucleus/text/TextRegistry.hpp>
 #include <string_view>
 #ifdef SK_VULKAN
 #include "include/gpu/graphite/vk/VulkanGraphiteContext.h"
@@ -214,7 +220,6 @@ struct QueueTrace {
 
 struct PanelBatch {
   const graphics::PaintPanel &paint;
-  SkFont font;
   unsigned submitted = 0, verified = 0;
 };
 
@@ -288,8 +293,7 @@ struct GraphiteOverlay {
       sample.access = Clock::now();
     std::optional<trial::PanelDraw> panel;
     if (showPanel)
-      panel.emplace(
-          trial::PanelDraw{panels.paint, panels.submitted++, panels.font});
+      panel.emplace(trial::PanelDraw{panels.paint, panels.submitted++});
     bool submitted = trial::submitOverlay(context, texture,
                                           measure ? &sample : nullptr, panel);
     if (measure)
@@ -375,12 +379,38 @@ struct GraphiteOverlay {
     rect(thumb, 71, thumb + 16, 87, 8, SK_ColorWHITE);
     rect(104, 176, 344, 188, 6, 0xff53647b);
     rect(104, 176, 344, 188, 6, 0xff38bda6, 104 + progress[index]);
-    SkPaint paint;
-    paint.setColor(SK_ColorWHITE);
-    cpu.drawString("Transfers", 104, 44, panels.font, paint);
-    cpu.drawString("Automatic sync", 108, 85, panels.font, paint);
-    cpu.drawString("Downloads", 108, 125, panels.font, paint);
+    std::vector<unsigned char> background(bitmap.computeByteSize());
+    std::memcpy(background.data(), bitmap.getPixels(), background.size());
+    // Shape separate CPU paragraphs without reading Swift commands, metrics
+    // or handles. Both paths use the same bundled typeface and shaping engine.
+    auto label = [&](const char *value, float x, float baseline) {
+      using namespace skia::textlayout;
+      TextStyle style;
+      style.setFontFamilies({SkString("Panel Roboto")});
+      style.setFontSize(16);
+      style.setColor(SK_ColorWHITE);
+      style.setLocale(SkString("en"));
+      style.setFontHinting(SkFontHinting::kNone);
+      ParagraphStyle paragraph;
+      paragraph.turnHintingOff();
+      paragraph.setTextStyle(style);
+      auto builder = ParagraphBuilder::make(
+          paragraph, nucleus::text::sharedFontCollection(),
+          nucleus::text::sharedUnicode());
+      REQUIRE(builder);
+      builder->addText(value);
+      auto reference = builder->Build();
+      REQUIRE(reference);
+      reference->layout(180);
+      REQUIRE(reference->lineNumber() == 1 && !reference->unresolvedGlyphs());
+      reference->paint(&cpu, x, baseline - reference->getAlphabeticBaseline());
+      return true;
+    };
+    REQUIRE(label("Transfers", 104, 44));
+    REQUIRE(label("Automatic sync", 108, 85));
+    REQUIRE(label("Downloads", 108, 125));
     unsigned mismatches = 0, ink = 0, peak = 0, deviations = 0, clipPeak = 0;
+    unsigned glyphPeak = 0, glyphDifferences = 0;
     for (unsigned y = 0; y < panelHeight; ++y) {
       auto row = static_cast<const unsigned char *>(bytes) + stride * y;
       for (unsigned x = panelLeft; x < panelWidth; ++x) {
@@ -394,6 +424,18 @@ struct GraphiteOverlay {
           for (unsigned i = 0; i < 3; ++i)
             delta = std::max(delta,
                              unsigned(std::abs(int(pixel[i]) - expected[i])));
+          if (std::memcmp(expected,
+                          background.data() + y * bitmap.rowBytes() + 4 * x,
+                          4)) {
+            glyphPeak = std::max(glyphPeak, delta);
+            ++glyphDifferences;
+            // Grayscale glyph blends round differently on the CPU and GPU.
+            // Keep solid interiors and all alpha channels exact.
+            if (delta == 1 && pixel[3] == 255 &&
+                (expected[0] != 255 || expected[1] != 255 ||
+                 expected[2] != 255))
+              continue;
+          }
           // A rounded draw clipped by Graphite can soften the last included
           // column. The first excluded column must still match the rail.
           if (progress[index] > 0 && progress[index] < 240 &&
@@ -414,6 +456,7 @@ struct GraphiteOverlay {
         }
       }
     }
+    std::printf("Text: %u differences, peak %u\n", glyphDifferences, glyphPeak);
     std::printf("Panel %u: %u errors, %u text pixels, %u contour differences, "
                 "peak %u, clip peak %u\n",
                 index, mismatches, ink, deviations, peak, clipPeak);
@@ -718,12 +761,7 @@ bool probe(const graphics::PaintPanel &paintPanel) {
       auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
       REQUIRE(owner);
       ReturnFence returned;
-      auto fonts = SkFontMgr_New_DirectWrite();
-      REQUIRE(fonts);
-      auto face = fonts->makeFromFile("Z:\\tmp\\app\\Roboto-Regular.ttf");
-      REQUIRE(face);
-      PanelBatch panels{paintPanel, SkFont(face, 16)};
-      panels.font.setEdging(SkFont::Edging::kAlias);
+      PanelBatch panels{paintPanel};
       int status = verifyFrame(
           owner.Get(),
           [&] {
@@ -804,6 +842,24 @@ bool graphics::hasCompiler() noexcept {
              INVALID_FILE_ATTRIBUTES &&
          GetFileAttributesW(L"Z:\\tmp\\app\\dxil.dll") !=
              INVALID_FILE_ATTRIBUTES;
+}
+
+bool graphics::hasLayout(uint64_t handle) noexcept {
+  return bool(nucleus::text::lookupParagraph(handle));
+}
+
+bool graphics::prepareText() noexcept {
+  return nucleus::skia::interopOr(false, [] {
+    auto manager = nucleus::text::sharedFontMgr();
+    auto collection = nucleus::text::sharedFontCollection();
+    REQUIRE(manager && collection && nucleus::text::sharedUnicode());
+    auto face = manager->makeFromFile("Z:\\tmp\\app\\Roboto-Regular.ttf");
+    REQUIRE(face);
+    auto assets = sk_make_sp<skia::textlayout::TypefaceFontProvider>();
+    assets->registerTypeface(face, SkString("Panel Roboto"));
+    collection->setAssetFontManager(assets);
+    return true;
+  });
 }
 
 bool graphics::hasVulkan() noexcept {
