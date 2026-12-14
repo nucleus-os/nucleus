@@ -1,3 +1,7 @@
+module NucleusBlockingSynchronizationC {
+  header "../../../../../../core/swift/Sources/NucleusBlockingSynchronizationC/include/NucleusBlockingSynchronizationC.h"
+  export *
+}
 module NucleusSecureMemoryC {
   header "../../../../../../core/swift/Sources/NucleusSecureMemoryC/include/NucleusSecureMemoryC.h"
   export *

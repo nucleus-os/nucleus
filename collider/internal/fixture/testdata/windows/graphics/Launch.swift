@@ -8,6 +8,57 @@ import NucleusRenderModel
 import NucleusSkiaGraphiteBridge
 import NucleusTextBackend
 import NucleusUI
+import NucleusRendering
+import WinSDK
+
+// The worker and host share only the kernel event. Both retain this owner.
+private final class WakeEvent: AsyncRenderWakeSink, @unchecked Sendable {
+    private let event = CreateEventW(nil, false, false, nil)!
+
+    func signalRenderWork() {
+        precondition(SetEvent(event))
+    }
+
+    func wait() -> Bool {
+        WaitForSingleObject(event, 10_000) == WAIT_OBJECT_0
+    }
+
+    deinit { CloseHandle(event) }
+}
+
+private func verifyCancellation(_ source: ImageSource) -> Bool {
+    let entered = WakeEvent()
+    let resume = WakeEvent()
+    let wake = WakeEvent()
+    let queue = ImageDecodeQueue(wakeSink: wake) { source in
+        entered.signalRenderWork()
+        guard resume.wait() else { return .failure(.decodeFailure) }
+        return ImageDecodeQueue.decodeRaw(source)
+    }
+    defer {
+        resume.signalRenderWork()
+        queue.shutdown()
+    }
+    guard queue.submit(handle: 1, generation: 1, source: source), entered.wait(),
+        queue.submit(handle: 2, generation: 1, source: source)
+    else { return false }
+    queue.cancel(handle: 1)
+    queue.cancel(handle: 2)
+    guard wake.wait(), cancelled(queue.drain(), handle: 2) else { return false }
+    resume.signalRenderWork()
+    guard wake.wait(), cancelled(queue.drain(), handle: 1), queue.shutdown().isEmpty,
+        !queue.hasWorkers, !queue.submit(handle: 1, generation: 2, source: source)
+    else { return false }
+    print("Cancelled pending and running decodes and joined worker")
+    return true
+}
+
+private func cancelled(_ results: [ImageDecodeCompletion], handle: UInt64) -> Bool {
+    guard results.count == 1, results[0].handle == handle, results[0].generation == 1,
+        case .failure(.cancellation) = results[0].result
+    else { return false }
+    return true
+}
 
 @MainActor
 private final class Badge: View {
@@ -43,7 +94,8 @@ private final class Badge: View {
 private final class Panel: FrameResourceResolver {
     private let root = View()
     private let badge = Badge()
-    private var ledger = ImageResidencyLedger()
+    private var manager: ImageResourceManager?
+    private let wake = WakeEvent()
     private var outputs = OutputPresentationLedger()
     private var accumulator: OutputAccumulator?
     private var previous: [LayerAppearance: LayerFrameSnapshot]?
@@ -132,42 +184,49 @@ private final class Panel: FrameResourceResolver {
 
     func paintImage(for handle: UInt64, outputID: UInt64) -> nucleus.skia.Image? {
         guard handle == badge.image.id, outputID == target.outputId,
-            case .ready = ledger.phase(for: handle)
+            let source = store.resourceHost.images.source(handle)
         else { return nil }
         imageLookups += 1
-        ledger.consume(handle: handle, outputID: outputID)
-        return upload
+        return manager?.image(handle: handle, source: source, outputID: outputID)
     }
 
-    // The fixture supplies decoded pixels synchronously. The image handle
-    // stays stable across replacements and the ledger versions its contents.
-    private func prepareImage(_ index: Int, recorder: nucleus.skia.Recorder) -> Bool {
+    // Wait only in the fixture, before the shared texture access interval.
+    func prepareImage(_ index: Int, recorder: nucleus.skia.Recorder) -> Bool {
         let images = store.resourceHost.images
         let id = badge.image.id
+        let output = target.outputId
         if index == 0 {
-            guard let source = images.source(id), ledger.registerNew(handle: id, source: source)
-            else { return false }
-        } else if index == 4 || index == 6 {
+            guard manager == nil else { return false }
+            manager = ImageResourceManager(
+                recorder: recorder,
+                decodeQueue: ImageDecodeQueue(
+                    wakeSink: wake, decodeOperation: ImageDecodeQueue.decodeRaw))
+        }
+        guard let manager else { return false }
+        if index == 4 || index == 6 {
+            if index == 4 {
+                // Leave a successful decode undrained across replacement.
+                guard let old = images.source(id), manager.retry(handle: id),
+                    manager.image(handle: id, source: old, outputID: output) == nil,
+                    wake.wait()
+                else { return false }
+            }
             let source = Badge.source(reversed: index == 4)
-            guard images.replace(id, with: source),
-                images.takeMutations() == [.replace(handle: id, source: source)],
-                let generation = ledger.replace(id, with: source),
-                ledger.finishReady(handle: id, generation: generation - 1).isEmpty
+            guard images.replace(id, with: source) else { return false }
+            manager.apply(images.takeMutations())
+            guard manager.drainCompletions().isEmpty, case .registered = manager.phase(for: id)
             else { return false }
-        } else {
+        } else if index != 0 {
             return upload != nil
         }
-        guard case .registered(let generation) = ledger.phase(for: id),
-            ledger.beginDecoding(handle: id, generation: generation),
-            case .raw(let buffer) = ledger.source(for: id)?.content,
-            let bytes = buffer.normalizedRGBA()
-        else { return false }
-        let raster = nucleus.skia.makeRasterImageRGBA(
-            Int32(buffer.width), Int32(buffer.height), bytes.span)
-        let image = recorder.makeTextureImage(raster)
-        guard image.isValid(), image.width() == 16, image.height() == 8,
-            ledger.finishReady(handle: id, generation: generation)
-                == (index == 0 ? [] : [target.outputId])
+        guard let source = images.source(id),
+            manager.image(handle: id, source: source, outputID: output) == nil,
+            manager.residency(for: id) == .pending, wake.wait(),
+            manager.drainCompletions() == [output],
+            case .ready(let generation) = manager.phase(for: id),
+            manager.residency(for: id) == .resident, !manager.isExtendedRange(handle: id),
+            let image = manager.image(handle: id, source: source, outputID: output),
+            image.isValid(), image.width() == 16, image.height() == 8
         else { return false }
         upload = image
         print("Badge upload", index, "generation", generation)
@@ -188,7 +247,7 @@ private final class Panel: FrameResourceResolver {
         toggle.isOn = index % 4 >= 2
         progress.progress = widths[index] / 240
         badge.active = [false, true, true, false, true, true, true, false][index]
-        guard prepareImage(index, recorder: recorder), let upload else { return false }
+        guard let manager, let upload else { return false }
         let before = store.revision
         let published = try publisher.publish(roots: [root])
         let metrics = publisher.lastMetrics
@@ -213,7 +272,7 @@ private final class Panel: FrameResourceResolver {
         }
         guard let accumulator else { return false }
         outputs.publish(from: store)
-        let revision = ledger.outputRevision(target.outputId)
+        let revision = manager.outputRevision(target.outputId)
         let invalidation = outputs.invalidation(
             outputID: target.outputId, treeRevision: store.revision,
             lockGeneration: 0, resourceGeneration: revision)
@@ -274,7 +333,7 @@ private final class Panel: FrameResourceResolver {
         imageLookups = 0
         let (images, shadows) = FrameTexturePass(recorder: recorder, producer: producer).resolve(
             summary: plan.resourceSummary, target: target, resolver: self,
-            dependencies: { self.ledger.dependencies(for: $0) },
+            dependencies: { manager.dependencies(for: $0) },
             paintRange: { $0.needsExtendedRange ? .extended : .standard },
             resolvePaintEffect: { _ in nil })
         guard imageLookups == 1, shadows.isEmpty, images.count == requests.count else {
@@ -288,7 +347,7 @@ private final class Panel: FrameResourceResolver {
                 let handle = producer.handle(
                     for: ProducerCacheKey(
                         layerId: request.layerID, revision: ref.handle.raw,
-                        imageDependencies: ledger.dependencies(for: paint.imageDependencies),
+                        imageDependencies: manager.dependencies(for: paint.imageDependencies),
                         width: image.width(), height: image.height(), kind: .paint))
             else { return false }
             if let prior = textures.updateValue(handle, forKey: request.layerID), prior != handle {
@@ -313,7 +372,7 @@ private final class Panel: FrameResourceResolver {
                 x: 0, y: 0, width: Float(target.pixelSize.width),
                 height: Float(target.pixelSize.height)), 1)
         guard let bounds = damage.bounds, damage.full == [0, 4, 6].contains(index),
-            invalidation.resourceGenerationChanged == [4, 6].contains(index),
+            invalidation.resourceGenerationChanged == [0, 4, 6].contains(index),
             damage.full
                 || (bounds.width < target.pixelSize.width
                     && bounds.height < target.pixelSize.height)
@@ -373,17 +432,20 @@ private final class Panel: FrameResourceResolver {
         previous = nil
         outputs.detach(target.outputId)
         upload = nil
-        let consumers = ledger.evict(badge.image.id)
-        // Eviction invalidates the old output. Drop its revision as well
-        // before the replacement device attaches the same output ID.
-        ledger.removeAll()
+        let old = manager
+        let revision = old?.outputRevision(target.outputId) ?? 0
+        old?.evict(badge.image.id)
+        let invalidated = (old?.outputRevision(target.outputId) ?? 0) > revision
+        old?.shutdown()
+        manager = nil
         producer.retainOnly(liveLayerIds: [])
         textures.removeAll()
         generations += 1
         print("Panel generation", generations, "remaining textures", registry.count)
         return complete && registry.count == 0 && producer.cachedTextureCount == 0
-            && consumers == [target.outputId] && ledger.entries.isEmpty
-            && ledger.outputRevisions.isEmpty && outputs.entries.isEmpty
+            && invalidated && old?.residency(for: badge.image.id) == .unknown
+            && old?.totalFailureCount == 0 && old?.outputRevision(target.outputId) == 0
+            && outputs.entries.isEmpty
     }
 
     func releaseSource() -> Bool {
@@ -398,6 +460,7 @@ private final class Panel: FrameResourceResolver {
 struct Launch {
     @MainActor
     private static func drawPanel() -> Bool {
+        guard verifyCancellation(Badge.source(reversed: false)) else { return false }
         let gray = Color(0.5, 0.5, 0.5, 1).components(in: .extendedLinearSRGB)
         guard abs(gray.r - 0.21404114) < 0.000001, graphics.prepareText() else { return false }
         weak var witness: Panel?
@@ -414,9 +477,10 @@ struct Launch {
             let ui = UIContext(services: services, runtimeHost: runtime)
             let panel = ui.construct { Panel(publisher: publisher, store: store) }
             witness = panel
-            // Both callbacks run synchronously on the calling main actor.
+            // The native host invokes each callback synchronously on this actor.
             let ok = ui.construct {
                 graphics.drawD3D12(
+                    .init { recorder, index in panel.prepareImage(Int(index), recorder: recorder) },
                     .init { recorder, surface, index in
                         do {
                             return try panel.record(Int(index), recorder: recorder, on: surface)

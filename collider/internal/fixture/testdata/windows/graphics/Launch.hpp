@@ -8,6 +8,8 @@ bool hasCompiler() noexcept;
 bool prepareText() noexcept;
 bool hasLayout(uint64_t handle) noexcept;
 bool drawVulkan() noexcept;
+// Service worker completions before acquiring the shared texture.
+using PreparePanel = std::function<bool(const nucleus::skia::Recorder &, unsigned)>;
 // Called synchronously during write access. Never retain the imported
 // surface. Offscreen images may retain their recorder until ReleasePanel.
 using PaintPanel = std::function<bool(const nucleus::skia::Recorder &,
@@ -16,6 +18,6 @@ using PaintPanel = std::function<bool(const nucleus::skia::Recorder &,
 using RetirePanel = std::function<bool(unsigned)>;
 // Runs before the context is destroyed, including on verification failure.
 using ReleasePanel = std::function<bool()>;
-bool drawD3D12(const PaintPanel &paint, const RetirePanel &retire,
+bool drawD3D12(const PreparePanel &prepare, const PaintPanel &paint, const RetirePanel &retire,
                const ReleasePanel &release) noexcept;
 } // namespace graphics

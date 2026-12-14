@@ -219,6 +219,7 @@ struct QueueTrace {
 };
 
 struct PanelBatch {
+  const graphics::PreparePanel &prepare;
   const graphics::PaintPanel &paint;
   const graphics::RetirePanel &retire;
   std::shared_ptr<nucleus::skia::Recorder::Impl> recorder;
@@ -242,6 +243,11 @@ struct GraphiteOverlay {
   wgpu::SharedTextureMemoryEndAccessState end;
   ComPtr<ID3D12Fence> finished;
   trial::OverlayTiming sample;
+
+  bool preparePanel(unsigned index) {
+    return panels.submitted == index &&
+           panels.prepare(nucleus::skia::Recorder(panels.recorder), index);
+  }
 
   int importFence(ID3D12Device *, HANDLE shared, ImportedFence &imported) {
     wgpu::SharedFenceDXGISharedHandleDescriptor handle{};
@@ -724,7 +730,8 @@ bool vulkan() {
 }
 #endif
 
-bool probe(const graphics::PaintPanel &paintPanel,
+bool probe(const graphics::PreparePanel &preparePanel,
+           const graphics::PaintPanel &paintPanel,
            const graphics::RetirePanel &retirePanel,
            const graphics::ReleasePanel &releasePanel) {
   wgpu::InstanceDescriptor desc{};
@@ -822,7 +829,7 @@ bool probe(const graphics::PaintPanel &paintPanel,
       auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
       REQUIRE(owner);
       ReturnFence returned;
-      PanelBatch panels{paintPanel, retirePanel,
+      PanelBatch panels{preparePanel, paintPanel, retirePanel,
                         std::make_shared<nucleus::skia::Recorder::Impl>()};
       panels.recorder->recorder = context->makeRecorder();
       REQUIRE(panels.recorder->recorder);
@@ -949,14 +956,15 @@ bool graphics::drawVulkan() noexcept {
 #endif
 }
 
-bool graphics::drawD3D12(const PaintPanel &paint,
+bool graphics::drawD3D12(const PreparePanel &prepare,
+                         const PaintPanel &paint,
                          const RetirePanel &retire,
                          const ReleasePanel &release) noexcept {
-  if (!paint || !retire || !release)
+  if (!prepare || !paint || !retire || !release)
     return false;
   dawnProcSetProcs(&dawn::native::GetProcs());
   bool ok = nucleus::skia::interopOr(
-      false, [&] { return probe(paint, retire, release); });
+      false, [&] { return probe(prepare, paint, retire, release); });
   dawnProcSetProcs(nullptr);
   return ok && !failed;
 }
