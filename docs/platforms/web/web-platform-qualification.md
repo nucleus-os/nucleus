@@ -2,9 +2,8 @@
 
 Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
-observations separate from acceptance. At the physical input cut, only
-the SDK archive and source paths below were inspected. No Nucleus Wasm
-binary, browser frame or native WebGPU workload has passed.
+observations separate from acceptance. The standalone NucleusInput
+comparison passed. Browser frames and native WebGPU remain unqualified.
 
 ## Swift and Collider
 
@@ -18,16 +17,35 @@ threading, executor progress, C++ compatibility or browser startup.
 Use the matching full language toolchain for parity. Evaluate Embedded
 Swift only for a component that can use its language subset.
 
-[Collider platforms](../../../collider/internal/framework/module.go)
-currently name operating systems and assume shared libraries. The
-[toolchain pins](../../../swift-sdk/toolchain-inputs.json) do not supply
-a Wasm SDK. The first integration must build, link, inspect and run the
-real portable closure through Collider. Capture compiler and SDK IDs,
-target info, linker, optimization, imported modules and functions,
-exports, memory limits and features. Record which WASI functions the
-standalone engine and browser loader implement. Fail an unresolved
-import at instantiation with a useful diagnostic. A JS adapter cannot
-depend on general host filesystem or socket access.
+Run `collider build wasm.input` for the cross-build alone. Run
+`collider test wasm-input.linux-x86_64` for the comparison. Capture the
+binary, execution record and canonical inputs together with
+
+```sh
+collider build test.wasm-input.linux-x86_64 --results inputs.json \
+  --output wasm.input:wasm=input.wasm \
+  --output test.wasm-input.linux-x86_64:record=record.json
+```
+
+The Linux builder used [Swift 6.4.3 and its SDK](../../../swift-sdk/toolchain-inputs.json),
+Swift 6 mode, `-O`, static Swift libraries and wasm-ld with section
+garbage collection. The SDK supplies the target Clang builtins as well
+as Swift resources. The [consumer](../../../integration-tests/wasm-input/main.swift)
+(Git blob `52af8ec3603e2c85fbee20dfbd44975e6679ed4c`) imported the separately
+compiled NucleusInput module. Linux x86_64 and WasmKit printed identical
+digit positions, unknown keys and UTF-8 payloads. The consumer checked
+out-of-range digits at both integer extremes and rejected converting
+`UInt32.max` to a signed 32-bit Int on Wasm.
+
+The command exports `_start` and `memory`. One unshared 32-bit memory
+starts at 20 pages with no declared maximum. The record lists target
+features and all 14 `wasi_snapshot_preview1` function imports. The
+[import check](../../../collider/internal/wasm/check/inspect.go) rejects
+additional functions, foreign modules and imported memory. WasmKit ran
+without directory grants even though the Swift runtime imports `path_open`.
+Recheck each requirement before admitting another import. Qualify the
+browser loader independently, including unresolved import diagnostics
+and operation without general filesystem or socket access.
 
 | Witness | Required trial |
 | --- | --- |
@@ -38,6 +56,17 @@ depend on general host filesystem or socket access.
 | [Application launch](../../../core/swift/Sources/NucleusApp/PlatformAppHost.swift) | Return from startup, drive callbacks, cancel pending work and detach. Check scene lifetime after `host.run()` returns and distinguish explicit teardown from process exit. |
 
 ## Build and reuse
+
+The initial plan preserved all 1,247 existing keys and added two Linux
+tests job tasks. A fresh isolated store executed the Linux framework
+compile and link, cross-build and comparison. A warm repeat reused all
+four. Independent stores produced identical 7,192,238-byte commands
+(SHA-256 `e98abeafbb5abc59775bdc371c55a0e62c6ab3cadbf11a44742acc99b1ed6708`)
+and identical records. Disable incremental LLVM code generation on clean
+builds to remove the path-dependent hash. A control link without section
+garbage collection produced 7,578,140 bytes and the check rejected
+`clock_res_get` before execution. Repeat this comparison when changing
+link policy. These measurements cover one checkout and local Linux tools.
 
 Use a clean store, then a warm repeat. Compare actual keys, interfaces,
 linked payloads, imports, executed actions and pass records. Exercise an

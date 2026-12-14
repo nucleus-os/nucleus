@@ -1,9 +1,9 @@
 # Nucleus Web platform plan
 
-Status: active. Start Phase 1 in [system architecture Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
+Status: active. Phase 1 is in progress in [system architecture Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
 The [execution order](../../README.md#web-applications) places the later
-gates. Toolchain and Skia source inspection is complete. No Web runtime,
-renderer or SDK slice has qualified.
+gates. NucleusInput passed on standalone Wasm and Linux. The headless
+Foundation comparison is open. Browser, renderer and SDK gates remain ahead.
 
 ## Invariant
 
@@ -31,10 +31,10 @@ universal GPU interface or browser branch inside portable UI.
 
 ## Phase 1 — Run portable Swift outside the browser
 
-Start with the [toolchain evidence](web-platform-qualification.md#swift-and-collider)
-and the dependency-free [physical key](../../../foundation/Sources/NucleusInput/PhysicalKey.swift).
-Use full Swift and the matching Wasm SDK. Build a tiny executable from real
-framework sources and run it in a pinned standalone runtime. Add geometry,
+The [first comparison](web-platform-qualification.md#swift-and-collider)
+uses full Swift and the matching Wasm SDK to compile the dependency-free
+[physical key](../../../foundation/Sources/NucleusInput/PhysicalKey.swift).
+Collider links the consumer and runs it in WasmKit. Add geometry,
 clock arithmetic, diagnostics and disposal as their owners become portable.
 Use a normal native build of the same fixture as the reference. Check
 the actual import section and fail on any unexpected host requirement.
@@ -48,8 +48,8 @@ that executes it. A Wasm build requires no browser and earns no browser pass.
 Start on the Linux builder. Allow another builder only after comparing
 artifacts and teaching the planner which job owns them.
 
-Keep independently compiled Swift modules. Prove static linking and
-dead stripping for this artifact. Check public source and interface
+Keep independently compiled Swift modules. Repeat the static linking and
+dead stripping checks as dependencies grow. Check public source and interface
 consumption with the selected compiler. Keep the existing native framework
 policy. Acquire and verify tools and packages on the host before offline
 actions. Track tool digests, flags, module reads, generated bindings and

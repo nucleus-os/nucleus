@@ -5,8 +5,8 @@ The [Foundation consumer baseline](system-architecture-qualification.md#dependen
 and [ownership inventory](#foundation-ownership) are complete.
 [Physical key isolation](system-architecture-qualification.md#physical-key-isolation)
 passed on Linux and macOS.
-The next gate is [standalone Wasm execution](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
-as part of Foundation.
+NucleusInput also passed [standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
+Next, isolate geometry and compare its arithmetic on native and Wasm.
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
@@ -196,9 +196,9 @@ after allowing local work to overlap it.
 
 ## Phase 3 — Establish the foundation
 
-Start [Web Phase 1](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
-with NucleusInput. Use the running Wasm fixture to drive each Foundation
-move. Define clock domains, checked byte sizes and explicit disposal
+Continue [Web Phase 1](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
+with each Foundation move. Start with geometry's math imports and
+checked conversions. Define clock domains, checked byte sizes and explicit disposal
 without assuming 64-bit pointers, file descriptors, threads, process exit
 or a blocking wait. Test single-owner reentry and cancellation beside
 native synchronization and sanitizer checks. Close Phase 3 only after

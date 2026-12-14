@@ -4,6 +4,7 @@ package catalog
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/nucleus-os/nucleus/collider/internal/android"
@@ -23,6 +24,8 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/task"
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
+	"github.com/nucleus-os/nucleus/collider/internal/wasm"
+	"github.com/nucleus-os/nucleus/collider/internal/wasm/check"
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
 )
 
@@ -107,6 +110,16 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 	tasks = Merge(tasks, runtime)
 	tasks = append(tasks, slices.DeleteFunc(laneTasks, func(t task.Task) bool { return !isLane(t) })...)
 	tasks = append(tasks, tracy.Task())
+	input := graph.Module("NucleusInput")
+	// The standalone recipe compiles the entire Swift source directory.
+	// Reject a changed closure or build settings it cannot honor.
+	if !reflect.DeepEqual(input, framework.Module{Name: "NucleusInput", Path: input.Path, Kind: framework.Library, Public: true}) {
+		panic("update the standalone Wasm build for the new NucleusInput declaration")
+	}
+	native := framework.Build{Configuration: test, Role: role.Linux}
+	binary := wasm.Input(input.Path)
+	tasks = append(tasks, binary, check.Input(binary.Name, native.CompileTask(input.Name),
+		native.LinkTask(input.Name), wasm.Consumer, binary.Target, test.Name))
 	for index := range tasks {
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group

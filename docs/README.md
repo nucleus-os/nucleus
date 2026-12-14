@@ -155,8 +155,8 @@ The [Web platform plan](platforms/web/nucleus-web-platform-plan.md)
 shares its first gates with system architecture. Run each check as the
 owning contracts change. Keep the native desktop sequence above.
 
-1. Start Web Phase 1 now in system Phase 3. Bring up the Collider
-   cross-build and standalone Wasm execution before closing Foundation.
+1. Continue Web Phase 1 in system Phase 3. Extend the passing standalone
+   NucleusInput comparison through a headless Foundation consumer.
 2. Complete Web Phase 2 in system Phase 4 with portable frame preparation.
 3. Start Web Phase 3 with the returning application host in system Phase 5.
    Complete it with the browser binding and recording target in system

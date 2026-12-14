@@ -7,6 +7,11 @@ separately. A dependency path alone cannot establish runtime behavior.
 
 ## Wasm portability
 
+The [NucleusInput comparison](../platforms/web/web-platform-qualification.md#swift-and-collider)
+passed on Linux and standalone wasm32. Keep it as the control for changes
+to host adapters. Add each independent Foundation owner to the comparison
+as its platform dependencies move out.
+
 Begin with the [Web build controls](../platforms/web/web-platform-qualification.md#build-and-reuse).
 For every portable cut record the same fixture's source digest, native
 and Wasm target graphs, artifact imports, runtime, results and the keys

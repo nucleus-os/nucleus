@@ -5,8 +5,11 @@ fork of the compiler, SwiftPM, or SwiftBuild.
 
 - `toolchain-inputs.json` pins that release: the swift.org Linux toolchain
   archive `collider setup --install` installs in the account cache, swift.org's Android
-  Swift SDK, and the Android NDK major the Linux role links against. macOS
+  and Wasm Swift SDKs, and the Android NDK major the Linux role links against. macOS
   uses the selected Xcode's toolchain of the same release.
+- `collider build wasm.input` verifies the Wasm SDK archive and extracts it
+  into the task directory. The standalone [execution check](../docs/platforms/web/web-platform-qualification.md#swift-and-collider)
+  uses the Swift release's WasmKit. Neither requires a global SDK installation.
 - `pkgconfig/` holds the pkg-config files for the first-party native
   libraries the Linux frameworks link, found through `PKG_CONFIG_PATH`.
 
