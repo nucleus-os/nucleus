@@ -17,9 +17,10 @@ const (
 	chromium      = "159.0.8154.59"
 	browserDigest = "175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693"
 	loader        = "platforms/web/qualification/consumer.js"
+	appLoader     = "platforms/web/qualification/application.js"
 )
 
-func prepareBrowser(ctx context.Context, root, dir string, wasm []byte) (process.Command, error) {
+func prepareBrowser(ctx context.Context, root, dir string, wasm, bindings []byte) (process.Command, error) {
 	const source = "https://storage.googleapis.com/chrome-for-testing-public/" + chromium + "/linux64/chrome-headless-shell-linux64.zip"
 	download, err := acquire.Fetch(ctx, source, browserDigest)
 	if err != nil {
@@ -38,11 +39,25 @@ func prepareBrowser(ctx context.Context, root, dir string, wasm []byte) (process
 	if err != nil {
 		return process.Command{}, err
 	}
+	if len(bindings) != 0 {
+		host, err := os.ReadFile(filepath.Join(root, appLoader))
+		if err != nil {
+			return process.Command{}, err
+		}
+		js = append(append(host, '\n'), js...)
+	}
 	// A self-contained page needs neither a server nor file access from JS.
 	page := filepath.Join(dir, "consumer.html")
-	document := "<!doctype html><body><script>const binary='" + base64.StdEncoding.EncodeToString(wasm) + "';\n" + string(js) + "</script>"
+	document := "<!doctype html><meta charset=utf-8><body><script>const binary='" + base64.StdEncoding.EncodeToString(wasm) +
+		"', bindings='" + base64.StdEncoding.EncodeToString(bindings) + "';\n" + string(js) + "</script>"
 	if err := os.WriteFile(page, []byte(document), 0600); err != nil {
 		return process.Command{}, err
+	}
+	budget := "60000"
+	if len(bindings) != 0 {
+		// Leave room for off-thread compilation and the first compositor
+		// callback. Once the fixture settles, virtual time skips to the end.
+		budget = "300000"
 	}
 	// Chromium cannot create nested user namespaces on the Linux role.
 	// Run only the pinned shell and generated page inside a fresh offline
@@ -54,7 +69,7 @@ func prepareBrowser(ctx context.Context, root, dir string, wasm []byte) (process
 			"--ro-bind", "/etc/fonts", "/etc/fonts", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
 			"--ro-bind", filepath.Join(dir, "chrome-headless-shell-linux64"), "/browser",
 			"--ro-bind", page, "/consumer.html", "--chdir", "/tmp", "--",
-			"/browser/chrome-headless-shell", "--no-sandbox", "--dump-dom", "--virtual-time-budget=60000", "--disable-gpu",
+			"/browser/chrome-headless-shell", "--no-sandbox", "--dump-dom", "--virtual-time-budget=" + budget, "--disable-gpu",
 			"--user-data-dir=/tmp/profile", "file:///consumer.html"},
 		Env: []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}, Dir: dir,
 	}, nil

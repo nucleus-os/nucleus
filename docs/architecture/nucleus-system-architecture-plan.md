@@ -1,6 +1,6 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 through 5 are complete. Phase 6 is next.
+Status: active. Phases 1 through 5 are complete. Phase 6 is in progress.
 Preserve the [Foundation split](system-architecture-qualification.md#foundation-split)
 and [portable frame checks](system-architecture-qualification.md#portable-frame-and-native-execution).
 Complete Phases 6 through 10 before
@@ -376,14 +376,17 @@ and [native motion](../graphics/render-concurrency-and-presentation-pipeline-pla
 [Web Phase 3](../platforms/web/nucleus-web-platform-plan.md#phase-3--return-control-to-the-host)
 started with a full Swift application returning to Chromium. Five timer
 turns exercised input, composition, service denial, cancellation and
-a late reply after reuse. Explicit executor jobs progressed. Ordinary
-main-actor resumption remains open.
+a late reply after reuse. Explicit executor jobs progressed. The
+ordinary main-actor paste needed a browser executor in Phase 6.
 
 ## Phase 6 — Consolidate platforms and bindings
 
-Finish Web Phase 3 with an actual browser callback and a recording target.
-Verify lifecycle, memory growth, JS reference disposal and resumption
-without WebGPU. Keep browser bindings out of portable Swift, host tool
+The [returning application](../platforms/web/web-platform-qualification.md#returning-application)
+now runs Swift `@main`, records two scene publications from browser
+animation callbacks and resumes a main-actor paste after memory growth.
+It releases a pending callback before scene reuse. Finish Web Phase 3
+with the remaining binding and document lifecycle checks without
+WebGPU. Keep browser bindings out of portable Swift, host tool
 code out of target artifacts and canvas policy out of the backend.
 Carry forward the independent Orbit Studio results for retained controls
 and SkParagraph. Repeat the [landscape comparison](../platforms/web/browser-graphite-trial.md#landscape-in-nucleusui)

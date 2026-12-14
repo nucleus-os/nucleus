@@ -25,6 +25,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 	"github.com/nucleus-os/nucleus/collider/internal/vulkan"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm"
+	"github.com/nucleus-os/nucleus/collider/internal/wasm/bindings"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm/check"
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
 	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
@@ -185,6 +186,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		source := "integration-tests/wasm-" + fixture.id + "/main.swift"
 		packageName := comparisonPackage(graph.Module(fixture.module))
 		if fixture.id == "app" {
+			tasks = append(tasks, bindings.Task())
 			// The host installs package-scoped services, just like native assembly.
 			packageName = "Nucleus"
 		}

@@ -2,8 +2,9 @@
 
 Status: active. Phase 1 passed with [system Phase 3](../../architecture/nucleus-system-architecture-plan.md#phase-3--establish-the-foundation).
 Phase 2 passed with [portable frame preparation](web-platform-qualification.md#portable-frame-preparation).
-Phase 3 passed the [returning application](web-platform-qualification.md#returning-application)
-checks in system Phase 5. Browser bindings remain open in system Phase 6.
+Phase 3 is active. The [returning application](web-platform-qualification.md#returning-application)
+passed the browser executor and frame checks in system Phase 6.
+Binding qualification and document lifecycle remain open.
 The [headless Foundation client](web-platform-qualification.md#headless-foundation)
 passed the original portability checks. Browser, renderer and SDK
 qualification follow the [execution order](../../README.md#web-applications).
@@ -118,14 +119,13 @@ gates below, including normal application startup.
 The full Swift host returned from launch in Chromium. The portable
 fixture exercised a live scene, layout, focus, editing, semantic actions,
 injected time, cancellation and reuse across timer turns. It serviced
-explicit executor jobs. A suspended main-actor paste did not resume.
+explicit executor jobs. Installing JavaScriptEventLoop at Swift entry
+resumed an ordinary main-actor paste. Two animation callbacks published
+the initial and replacement scenes with WebGPU disabled.
 
-During system Phase 6 connect a minimal browser fixture with the same
-lifecycle and a recording target. Require ordinary main-actor resumption.
-Validate the
-Swift runtime startup mode, continued module lifetime after startup, job
-progress, callbacks from JavaScript and shutdown. Preserve native launch
-and embedded host behavior.
+During system Phase 6 complete the browser binding comparison. Verify
+the document lifecycle, bounded job progress under load and shutdown
+with independent roots. Preserve native launch and embedded host behavior.
 
 Preserve the application's Swift `@main` source. Prove a host-driven
 entry that initializes once, materializes scenes, returns to JS and can

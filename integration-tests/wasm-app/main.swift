@@ -1,7 +1,12 @@
 import NucleusApp
 import NucleusSynchronization
 import NucleusUI
+#if arch(wasm32)
+import JavaScriptEventLoop
+import JavaScriptKit
+#endif
 
+@main
 @MainActor
 private final class Fixture: App {
     static weak var current: Fixture?
@@ -65,7 +70,56 @@ private final class Transport: TaskExecutor {
 }
 
 @MainActor
+private final class Clipboard: PasteboardAdapter {
+    var reply: CheckedContinuation<String?, Never>?
+
+    func readString() async throws(PasteboardFailure) -> String? {
+        await withCheckedContinuation { continuation in
+            precondition(reply == nil)
+            reply = continuation
+            #if arch(wasm32)
+            let callback = JSOneshotClosure { [weak self] args in
+                self?.deliver(args.first?.string)
+                return .undefined
+            }
+            self.callback = callback
+            _ = JSObject.global.fixtureHost.object!.beginRead!(callback)
+            #endif
+        }
+    }
+
+    func writeString(_ string: String) async throws(PasteboardFailure) { throw .unavailable }
+    func clear() async throws(PasteboardFailure) { throw .unavailable }
+    #if arch(wasm32)
+    private var callback: JSOneshotClosure?
+    #endif
+
+    func shutdown() {
+        #if arch(wasm32)
+        if let callback {
+            _ = JSObject.global.fixtureHost.object!.cancelRead!(callback)
+            callback.release()
+        }
+        #endif
+        deliver(nil)
+    }
+
+    func deliver(_ text: String?) {
+        #if arch(wasm32)
+        callback = nil
+        #endif
+        let pending = reply
+        reply = nil
+        pending?.resume(returning: text)
+    }
+}
+
+@MainActor
 private final class Session {
+    let clipboard = Clipboard()
+    var pasted: Bool?
+    var pasteTask: Task<Void, Never>?
+    private var timestamp: UInt64?
     let host: InMemoryAppHost
     let scene: WindowScene
     let field: TextField
@@ -74,12 +128,12 @@ private final class Session {
     var requests = 0
     var frames = 0
 
-    init() throws {
+    init<A: App>(_ app: A.Type) throws {
         host = InMemoryAppHost(
             clock: UIClock(
                 now: { .init(rawValue: 42) },
                 sleepUntil: { _ in throw CancellationError() }))
-        try NucleusAppRuntime.start(Fixture.self, on: host)
+        try NucleusAppRuntime.start(app, on: host)
         scene = host.presentedScenes[0].scene
         let window = scene.windows[0]
         field = window.contentView as! TextField
@@ -88,9 +142,15 @@ private final class Session {
         scene.transition(to: .active)
         scene.makeKey(window)
         precondition(window.makeFirstResponder(field))
-        scene.setFrameRequestHandler { [weak self] in self?.requests += 1 }
+        scene.setFrameRequestHandler { [weak self] in
+            guard let self else { return }
+            requests += 1
+            #if arch(wasm32)
+            _ = JSObject.global.fixtureHost.object!.requestFrame!()
+            #endif
+        }
         field.requestFrames { [weak self] time in
-            precondition(time.targetPresentationNanoseconds == 900)
+            precondition(time.targetPresentationNanoseconds == self?.timestamp)
             self?.frames += 1
         }
         field.setNeedsLayout()
@@ -98,13 +158,29 @@ private final class Session {
         precondition(requests == 1 && frames == 0)
     }
 
-    func advance() throws {
+    func beginPaste() {
+        scene.uiContext.services.pasteboard.replaceAdapter(clipboard)
+        pasteTask = Task.immediate { pasted = await field.paste() }
+        precondition(clipboard.reply != nil && pasted == nil)
+    }
+
+    func recordFrame(_ milliseconds: Double) throws {
+        guard milliseconds.isFinite, milliseconds >= 0,
+            let time = UInt64(exactly: (milliseconds * 1_000_000).rounded(.down))
+        else { preconditionFailure("invalid animation timestamp") }
+        timestamp = time
+        let frame = try scene.runFrame(FrameTime(targetPresentationNanoseconds: time))
+        precondition(frame.published.visualContent.count == 1)
+        precondition(frame.published.visualContent[0].visible)
+        precondition(frames == 1 && requests == 2)
+    }
+
+    func advance(_ milliseconds: Double) throws {
         precondition(Fixture.current != nil && scene.uiContext.clock.now.rawValue == 42)
         scene.receiveInput(Event(type: .keyDown, keyCode: .unknown, characters: "é"))
         precondition(field.stringValue == "é")
-        _ = try scene.runFrame(FrameTime(targetPresentationNanoseconds: 900))
-        precondition(frames == 1 && requests == 2)
-        precondition(field.frame.size.width == 180)
+        try recordFrame(milliseconds)
+        precondition(field.frame.size.width == 224)
         let tree = scene.accessibilityTree
         tree.publish()
         let id = field.accessibilityID
@@ -125,6 +201,7 @@ private final class Session {
         }
         transport.step()
         field.setSelectedRange(1..<1)
+        beginPaste()
         field.setMarkedText("に", selectedRange: nil)
         precondition(field.hasMarkedText)
         print("focused", field.isFocused, "frames", frames, "requests", requests)
@@ -144,31 +221,56 @@ private final class Session {
 
 @MainActor private var session: Session?
 @MainActor private var retired: Transport?
+@MainActor private weak var previous: Session?
 
 #if arch(wasm32)
 @_expose(wasm, "applicationTurn")
 @c(applicationTurn)
 #endif
 @MainActor
-public func applicationTurn(_ turn: Int32) {
+public func applicationTurn(_ turn: Int32, _ milliseconds: Double) {
     do {
         switch turn {
-        case 0: session = try Session()
-        case 1: try session!.advance()
+        case 0:
+            session!.scene.transition(to: .background)
+            precondition(session!.scene.keyWindow == nil && session!.frames == 0)
+        case 1:
+            let current = session!
+            precondition(current.frames == 0 && current.requests == 1)
+            current.scene.transition(to: .active)
+            let window = current.scene.windows[0]
+            window.setFrame(Rect(x: 0, y: 0, width: 224, height: 32))
+            current.scene.makeKey(window)
+            precondition(window.makeFirstResponder(current.field))
+            try current.advance(milliseconds)
         case 2:
             let oldID = session!.host.presentedScenes[0].request.id
             retired = session!.transport
+            previous = session
             session!.close()
-            session = try Session()
+            session = try Session(Fixture.self)
             precondition(session!.host.presentedScenes[0].request.id == oldID)
         case 3:
+            precondition(previous == nil)
             retired!.deliver()
             session!.scene.receiveInput(Event(type: .keyDown, keyCode: .unknown, characters: "new"))
+            session!.beginPaste()
         case 4:
             retired!.step()
             precondition(retired!.cancelled.withLock { $0 })
             retired = nil
             precondition(session!.field.stringValue == "new" && session!.field.isFocused)
+            #if !arch(wasm32)
+            session!.clipboard.deliver("é")
+            #endif
+        case 5:
+            precondition(session!.pasted == true, "main actor did not resume paste")
+            precondition(session!.field.stringValue == "newé")
+            try session!.recordFrame(milliseconds)
+            let tree = session!.scene.accessibilityTree
+            tree.publish()
+            precondition(tree.snapshot.nodes[session!.field.accessibilityID]?.value == "newé")
+            print("resumed", session!.field.stringValue)
             session!.host.detach()
             print("denied cut and cancelled late fetch")
             session = nil
@@ -179,11 +281,24 @@ public func applicationTurn(_ turn: Int32) {
     }
 }
 
-#if !arch(wasm32)
-@main
-enum NativeApplication {
-    @MainActor static func main() {
-        for turn: Int32 in 0...4 { applicationTurn(turn) }
+// Supply the entry from this fixture's assembly, keeping the App declaration
+// independent of the platform and its event loop.
+extension App {
+    #if arch(wasm32)
+    static func main() throws {
+        JavaScriptEventLoop.installGlobalExecutor()
+        JavaScriptEventLoop.shared.yieldInterval = .milliseconds(4)
+        session = try Session(Self.self)
     }
+    #else
+    static func main() async throws {
+        session = try Session(Self.self)
+        for turn: Int32 in 0...2 { applicationTurn(turn, 16) }
+        await previous?.pasteTask?.value
+        applicationTurn(3, 0)
+        applicationTurn(4, 0)
+        await session!.pasteTask?.value
+        applicationTurn(5, 32)
+    }
+    #endif
 }
-#endif

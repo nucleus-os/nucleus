@@ -50,6 +50,15 @@ func (c Comparison) Task() task.Task {
 				return identity.Inputs{}, fmt.Errorf("%s runs one complete browser consumer comparison", name)
 			}
 			consumed := map[string]string{}
+			paths := []string{c.Source, loader}
+			if binary == "wasm.app" {
+				paths = append(paths, appLoader)
+				digest, err := env.Digest(binary, "runtime")
+				if err != nil {
+					return identity.Inputs{}, err
+				}
+				consumed[binary+":runtime"] = digest
+			}
 			for producer, slot := range slots {
 				digest, err := env.Digest(producer, slot)
 				if err != nil {
@@ -57,7 +66,7 @@ func (c Comparison) Task() task.Task {
 				}
 				consumed[producer] = digest
 			}
-			sources, err := identity.GitSources(ctx, env.Workspace, []string{c.Source, loader})
+			sources, err := identity.GitSources(ctx, env.Workspace, paths)
 			args := []string{c.Target, c.Configuration, c.Package, chromium, browserDigest}
 			for _, p := range c.Native {
 				args = append(args, p.Name)
@@ -81,7 +90,18 @@ func (c Comparison) Task() task.Task {
 			if err != nil {
 				return nil, err
 			}
-			browser, err := prepareBrowser(ctx, env.Workspace, dir, data)
+			var runtime []byte
+			if binary == "wasm.app" {
+				path, err := env.Fetch(ctx, binary, "runtime")
+				if err != nil {
+					return nil, err
+				}
+				runtime, err = os.ReadFile(path)
+				if err != nil {
+					return nil, err
+				}
+			}
+			browser, err := prepareBrowser(ctx, env.Workspace, dir, data, runtime)
 			if err != nil {
 				return nil, err
 			}

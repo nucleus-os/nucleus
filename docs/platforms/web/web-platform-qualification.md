@@ -320,7 +320,7 @@ selection. Its [WebGPU bindings](https://github.com/swiftwasm/WebAPIKit/blob/0.2
 include adapter requests, async pipeline creation and current textures.
 The WebGPU target also pulls in DOM, WebAudio, WebAnimations and WebGL1.
 This establishes build dependencies. Measure the linked cost after dead
-stripping. Neither tag is a qualified Nucleus pin.
+stripping. The app fixture pins JavaScriptKit for qualification only.
 
 1. Resolve both releases with the pinned Swift compiler. Check the actual
    dependency graph, SwiftSyntax and macro host build, strict concurrency
@@ -340,32 +340,67 @@ stripping. Neither tag is a qualified Nucleus pin.
 ## Returning application
 
 Run `collider test wasm-app.linux-x86_64`. The [app comparison](../../../integration-tests/wasm-app/main.swift)
-keeps one Swift instance across five timer turns. Launch returns with
-a live scene. An unknown key carries composed text to the focused field.
-One frame consumes coalesced requests using injected time. A semantic
-action runs before detach interrupts composition. Verify the removal diff
-and rejection of a stale action. A denied cut preserves the text. Suspend a
-remote image fetch on a checked continuation, cancel it on disconnect and
-reuse the same scene number. Resume the fetch with bytes while the new
-field receives input. Service one queued job per step without holding the
-queue lock. Require cancellation and unchanged focus in the replacement.
-Chrome Headless Shell 159.0.8154.59 and Linux produced the same output
-with Swift 6.4.3.
+builds the same `@main` App declaration for Linux and Chromium. The
+fixture provides the App entry and an InMemoryAppHost in each assembly.
+It imports NucleusApp and NucleusUI directly. Public Nucleus umbrella
+launch and a deployable host remain separate work.
 
-Chromium rejected synchronous compilation of the initial 13,469,904-byte module
-on the main thread. Compile asynchronously and keep the virtual clock
-stepping until the result arrives. The app alone adds `clock_res_get`,
-`clock_time_get` and `poll_oneoff` to the 14 diagnostic runtime imports.
-Any blocking poll fails the comparison. This exercises the explicit
-`TaskExecutor` scheduling used in the separate full Swift WebGPU trial
-without needing a GPU or selecting a production runtime.
+The [browser driver](../../../platforms/web/qualification/application.js)
+compiles the reactor asynchronously through the shared loader, connects
+SwiftRuntime, calls `_initialize` once and invokes the compiler's
+`__main_argc_argv` through `bridge.main()`. Swift installs
+[JavaScriptEventLoop](https://github.com/swiftwasm/JavaScriptKit/blob/0.64.0/Sources/JavaScriptEventLoop/JavaScriptEventLoop.swift)
+with a four-millisecond yield interval before starting the scene.
+Application startup returns to JS. Neither host drains a nested queue.
 
-An ordinary main-actor paste suspended successfully in the reactor.
-Resuming its continuation from JS left the command unfinished at the next
-timer turn. An explicit task executor preference did not receive the
-main-actor job. Keep main-actor progress as a separate gate when installing
-the browser event loop in system Phase 6. Do not block the host to drain
-the queue.
+The original reactor reached the next timer turn with an unfinished
+paste. With the executor installed, a suspended ordinary main-actor
+paste resumed and produced `newé` on both targets. An explicit task
+executor still exercises independent cancellation of a late image fetch.
+Keep these checks distinct.
+
+1. Require coalesced demand at launch. Cancel the animation ticket,
+   background the scene and yield through a timer. Resume with a new
+   ticket, restore key status and resize from 180 to 224 points. Check
+   focused input, frame timestamp, visible publication, semantic focus
+   and denial of a cut without data loss.
+2. Start a paste and marked text, then disconnect during the read.
+   Remove the JS callback by identity, release its one-shot Swift
+   closure and resume the continuation once. Verify the old session
+   retires, composition ends and stale semantic actions fail.
+3. Reuse the scene number and start a new read. Deliver the cancelled
+   image and old read after reuse. Grow unshared Wasm memory by one page
+   with the new read pending. Check the previous buffer is detached,
+   deliver UTF-8 text through a promise and reject a duplicate reply.
+   Record a second animation frame and verify the updated accessibility
+   value. Require an empty callback table at shutdown.
+
+On 2026-12-14 full Swift 6.4.3 and Chrome Headless Shell 159.0.8154.59
+matched native Linux with GPU access disabled. Sixteen fresh profiles
+passed with the same app bytes. A 60-second virtual clock budget
+occasionally expired before the first animation callback. The app gets
+300 seconds of virtual time within the unchanged real process deadline.
+Declare UTF-8 before the inline script. Without it Chrome decoded the
+non-ASCII reply as two characters.
+
+The [binding task](../../../collider/internal/wasm/bindings/kit.go)
+builds the dynamic API and event loop from JavaScriptKit 0.64.0 with
+their C modules and matching 45,006-byte runtime. The linked Wasm measured
+14,067,759 bytes. It imports 17 SDK functions, 26 JavaScriptKit functions
+and 35 BridgeJS intrinsics. As in [upstream assembly](https://github.com/swiftwasm/JavaScriptKit/blob/0.64.0/Plugins/PackageToJS/Templates/instantiate.js),
+any use of the latter traps in this configuration. No macro plugin or
+SwiftSyntax build runs. Any blocking poll fails the comparison.
+
+An isolated cache executed all ten comparisons. Removing absolute
+source-info sidecars changed the binding tree from `e79eb59ea0ec`
+to `e3053ede8090`. Only the bindings and application rebuilt.
+NucleusUI retained `cbc7577e0194`, the frame retained `110126b846d8`
+and identical application outputs reused comparison `7b1d243c390a`.
+
+The driver injects suspension and provider replies. Real navigation,
+back-forward cache, permissions, multiple roots, timer fairness under
+sustained work and the typed DOM comparison remain open. The recording
+captures publication order and visibility without rendering pixels.
 
 Run the [browser replay](browser-graphite-trial.md#replay-on-linux)
 after changes to the portable framework closure, NucleusSecureMemoryC,

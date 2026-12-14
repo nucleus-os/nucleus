@@ -65,7 +65,7 @@ installed package; a newer one is the host's own.
 The Linux role owns the [portable consumers](../../collider/internal/wasm/command.go)
 `wasm.input`, `wasm.geometry`, `wasm.time`, `wasm.paint`,
 `wasm.synchronization`, `wasm.diagnostics`, `wasm.resources` and
-`wasm.foundation`, plus `wasm.frame`. The catalog
+`wasm.foundation`, plus `wasm.frame` and `wasm.app`. The catalog
 follows unconditional Swift imports in dependency order. A
 `wasm.module.<name>` task compiles each framework once and supplies
 separate module and object outputs. Compilation reads dependency modules.
@@ -77,11 +77,16 @@ The frame consumer links a reactor. Chromium initializes it once, calls
 Swift to submit work and returns through the microtask queue to complete
 it. Its roots are frame planning, rendering contracts and text metrics.
 There is no font service, drawing backend or host event loop in the link.
-The other eight consumers run to exit.
+The application reactor alone consumes [wasm.javascriptkit](../../collider/internal/wasm/bindings/kit.go).
+That task supplies Swift modules, C headers, objects and the matching
+JavaScript runtime from one verified archive. The app exposes the Swift
+entry and packages the runtime alongside its Wasm output. The comparison
+reads both digests and the app-only driver. Editing the driver reruns
+just the app comparison. The other eight consumers run to exit.
 
 All first-party modules compile with the `Nucleus` package identity.
 Public libraries such as diagnostics need this to use package-only
-dependencies. Only the internal time, synchronization, frame and resource fixtures share
+dependencies. Only the internal time, synchronization, frame, app and resource fixtures share
 that identity. Public fixtures and the shared `FoundationClient` library
 compile as external clients on both targets.
 Package identity enters the keys. Only the cross-builds read the Wasm

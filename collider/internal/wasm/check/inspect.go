@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"strings"
 )
 
 // Chromium validates the executable. Inspect just the sections that describe
@@ -78,8 +79,17 @@ func inspect(data []byte, application bool) (contract, error) {
 		case 2:
 			for n := s.u32(); n > 0 && s.err == nil; n-- {
 				module, name := string(s.block()), string(s.block())
-				if module != "wasi_snapshot_preview1" || s.octet() != 0 {
-					return c, fmt.Errorf("unexpected Wasm import %q.%q; require a WASI preview 1 function", module, name)
+				if s.octet() != 0 {
+					return c, fmt.Errorf("expected a function import for %q.%q", module, name)
+				}
+				s.u32() // function type
+				if application && (module == "javascript_kit" && strings.HasPrefix(name, "swjs_") ||
+					module == "bjs" && (strings.HasPrefix(name, "swift_js_") || name == "bjs_core_register_type_handles")) {
+					c.Imports = append(c.Imports, module+"."+name)
+					continue
+				}
+				if module != "wasi_snapshot_preview1" {
+					return c, fmt.Errorf("unexpected Wasm import %q.%q", module, name)
 				}
 				switch name {
 				case "clock_res_get", "clock_time_get", "poll_oneoff":
@@ -94,7 +104,6 @@ func inspect(data []byte, application bool) (contract, error) {
 				default:
 					return c, fmt.Errorf("unexpected WASI function %q", name)
 				}
-				s.u32() // function type
 			}
 		case 5:
 			if memory || s.u32() != 1 {

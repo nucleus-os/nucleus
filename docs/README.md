@@ -166,8 +166,9 @@ owning contracts change. Keep the native desktop sequence above.
    [frame comparison](platforms/web/web-platform-qualification.md#portable-frame-preparation) in Chromium. Keep runtime
    imports in [Web assembly](platforms/web/web-platform-qualification.md#browser-runtime).
 3. Web Phase 3 began with the [returning application](platforms/web/web-platform-qualification.md#returning-application) in system Phase 5.
-   Complete it with the browser binding and recording target in system
-   Phase 6. Keep these checks through Phases 7–11.
+   System Phase 6 exercised browser executor progress and recorded
+   scene frames. Finish the binding and lifecycle checks in this phase.
+   Keep these checks through Phases 7–11.
 4. After system Phase 6, proceed through Web Phases 4 and 5 in order.
    Extend the [browser Graphite trial](platforms/web/browser-graphite-trial.md)
    to the full workload before selecting the drawing implementation,

@@ -65,25 +65,22 @@ const runtime = {
 async function run() {
     document.body.replaceChildren()
     const module = await WebAssembly.compile(Uint8Array.fromBase64(binary))
-    instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: runtime })
-    const api = instance.exports
-    if (api.applicationTurn) {
-        api._initialize()
-        for (let turn = 0; turn <= 4; ++turn) {
-            await new Promise(resolve => setTimeout(resolve, 0))
-            try { api.applicationTurn(turn) }
-            catch (error) { throw Error(`turn ${turn}: ${error.message} ${error.stack}`) }
-        }
-    } else if (api._initialize) {
-        api._initialize()
-        const serial = api.submitFrame()
-        if (!serial) throw Error("missing frame submission")
-        // Return to the browser between submission and completion.
-        await Promise.resolve()
-        api.completeFrame(serial)
+    if (bindings) {
+        await runApplication(module)
     } else {
-        try { api._start() }
-        catch (error) { if (error !== exit) throw error }
+        instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: runtime })
+        const api = instance.exports
+        if (api._initialize) {
+            api._initialize()
+            const serial = api.submitFrame()
+            if (!serial) throw Error("missing frame submission")
+            // Return to the browser between submission and completion.
+            await Promise.resolve()
+            api.completeFrame(serial)
+        } else {
+            try { api._start() }
+            catch (error) { if (error !== exit) throw error }
+        }
     }
     document.body.textContent = "passed:" + Uint8Array.from(stdout).toBase64()
 }

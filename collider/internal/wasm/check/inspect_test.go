@@ -14,6 +14,20 @@ func TestCommandContract(t *testing.T) {
 		return "\x02" + string(byte(len(body))) + body
 	}
 	const wasi = "wasi_snapshot_preview1"
+	for _, pair := range [][2]string{{"javascript_kit", "swjs_get_prop"}, {"bjs", "swift_js_throw"}} {
+		data := []byte(header + function(pair[0], pair[1]) + memory)
+		if _, err := inspect(data, false); err == nil {
+			t.Errorf("portable consumer accepted %s", pair[0])
+		}
+		if _, err := inspect(data, true); err != nil {
+			t.Errorf("application rejected %s: %v", pair[0], err)
+		}
+	}
+	for _, module := range []string{"javascript_kit", "bjs", "env"} {
+		if _, err := inspect([]byte(header+function(module, "path_open")+memory), true); err == nil {
+			t.Errorf("accepted unexpected %s.path_open", module)
+		}
+	}
 	input := header + function(wasi, "fd_write") + memory
 	got, err := inspect([]byte(input), false)
 	if err != nil || got.InitialPages != 20 || got.MaximumPages == nil || *got.MaximumPages != 64 ||
