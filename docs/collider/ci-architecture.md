@@ -124,13 +124,19 @@ Assemble the development runtime in the job building its framework
 trees. The runtime inherits the configuration's group. A runtime-only
 miss still selects just that task and resolves its prerequisites.
 Keep the separate Tracy receiver build independent of assembly and
-run benchmarks on a separate runner. The [placement checks](collider-build-qualification.md#runtime-assembly)
-cover both the cold and assembly-only cases.
+run benchmarks on a separate runner. Place the measured programs'
+objects and links with their measurements. Their shared libraries
+remain in the configuration job. This allows a ready local executable
+to start while its proof travels. Hold one heavy slot for all actions
+in the benchmark job so no compiler, linker or second measurement runs
+during a trial. Publication and staging can overlap. The
+[placement checks](collider-build-qualification.md#runtime-assembly)
+cover cold, assembly-only and measurement-only selections.
 
 ### Check selection trial
 
 The planning job also compares the complete checked-out tree with a
-successful protected push. Only its planning step receives the job token
+successful protected push. The planning step receives its job token
 for read-only Actions and contents queries to this repository. Require
 completed, successful hygiene and role jobs at the protected revision.
 Check the full verification step in each job. A successful job with a
@@ -158,8 +164,22 @@ a task. Other jobs still require a verified product. A job succeeds only
 after every required publication succeeds.
 
 The planner divides 1,800 registry requests per minute among active
-publisher jobs, half evenly and half by the number of assigned tasks.
-This leaves headroom under the observed 2,000 per minute. Each publisher
+publisher jobs. Reserve 30 per job for polling and retries. Weight the
+rest by 23 starts per assigned task and seven per other distinct task in
+its dependency closure. These estimates include tag resolution, proofs,
+metadata, layers and publication. Recalibrate from the
+[trace](ci-diagnostic-artifacts-contract.md#reports) on broad runs.
+
+Protected publishers read the job list of their own run and attempt once
+per minute. After a successful job has been complete for a full registry
+window, redistribute its share in proportion to the remaining original
+allocations. Preserve the previous grant interval and never accumulate
+credit. A slower observer computes a smaller share until it observes
+the same completions. Missing, ambiguous or incomplete observations
+release no new capacity. Failed and cancelled jobs retain their shares.
+Keep the read credential scoped to this repository's GitHub API.
+
+The budget leaves headroom under the observed 2,000 per minute. Each publisher
 paces attempts below the retry transport, including transfers, lookups
 and proof requests. There is no burst credit after idle time. Apply the
 [ready work priority](collider-architecture.md#execution) to queued starts

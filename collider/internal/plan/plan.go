@@ -1323,10 +1323,13 @@ type recipeRead struct {
 
 // execute runs actions as the work of the task owner.
 func (p *planner) execute(ctx context.Context, owner string, actions []task.Action) error {
+	// On the measurement runner compiles, links and benchmark programs
+	// share the single heavy slot. Proof delivery stays asynchronous.
+	benchmark := p.tasks[owner].Group == "benchmark"
 	converted := make([]execution.Action, 0, len(actions))
 	for _, action := range actions {
 		converted = append(converted, execution.Action{
-			Task:     graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive},
+			Task:     graph.Task{Name: action.Name, Dependencies: action.After, Exclusive: action.Exclusive || benchmark},
 			Priority: p.priority[owner],
 			Class:    action.Class,
 			Command:  action.Command,
@@ -1394,15 +1397,19 @@ func (p *planner) find(ctx context.Context, t task.Task, key string, timing *Tim
 	recorder := p.trace()
 	began := recorder.Now()
 	resolving := p.begin(t.Name, trace.SpanRemoteLookup, trace.Event{})
-	counted, retries := product.MeasureRequests(ctx)
+	counted, tag, proof := product.MeasureLookup(ctx)
 	verified, err := p.lookup(counted, key)
+	costs := requestCosts(tag)
 	if verified.Verified == 0 {
-		timing.LookupSeconds += resolving.end(ctx, nil, trace.Event{Outcome: lookupOutcome(err), Retries: retries.Counts()})
+		costs.Outcome = lookupOutcome(err)
+		timing.LookupSeconds += resolving.end(ctx, nil, costs)
 		return verified, err
 	}
 	resolved := began + int64(verified.Resolved)
-	resolving.span.EndAt(resolved, trace.Event{Retries: retries.Counts()})
-	recorder.Complete(t.Name, trace.SpanVerify, resolved, resolved+int64(verified.Verified), trace.Event{Outcome: lookupOutcome(err)})
+	resolving.span.EndAt(resolved, costs)
+	costs = requestCosts(proof)
+	costs.Outcome = lookupOutcome(err)
+	recorder.Complete(t.Name, trace.SpanVerify, resolved, resolved+int64(verified.Verified), costs)
 	timing.LookupSeconds += verified.Resolved.Seconds()
 	timing.VerifySeconds += verified.Verified.Seconds()
 	return verified, err
@@ -1473,13 +1480,19 @@ func (p *planner) resolve(ctx context.Context, t task.Task) (*Result, error) {
 				awaiting := p.begin(t.Name, trace.SpanAwait, trace.Event{})
 				p.activity.change(0, 1)
 				var polls int
-				verified, polls, err = p.await(ctx, t, key, limit, watch)
+				counted, requests := product.MeasureRequests(ctx)
+				verified, polls, err = p.await(counted, t, key, limit, watch)
 				p.activity.change(0, -1)
 				var failure error
 				if _, handed := p.handoffResult(key); err != nil && !handed {
 					failure = err
 				}
-				result.Timing.AwaitSeconds = awaiting.end(ctx, failure, trace.Event{Retries: map[string]int{"polls": polls}})
+				costs := requestCosts(requests)
+				if costs.Retries == nil {
+					costs.Retries = map[string]int{}
+				}
+				costs.Retries["polls"] = polls
+				result.Timing.AwaitSeconds = awaiting.end(ctx, failure, costs)
 			}
 		}
 	}
@@ -1789,7 +1802,9 @@ func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (st
 		transferring := p.begin(task, trace.SpanTransfer, trace.Event{For: consumer})
 		counted, retries := product.MeasureRequests(ctx)
 		err := materialize(counted)
-		transferring.end(ctx, err, trace.Event{Bytes: descriptor.Size, Retries: retries.Counts()})
+		costs := requestCosts(retries)
+		costs.Bytes = descriptor.Size
+		transferring.end(ctx, err, costs)
 		if err != nil {
 			return "", err
 		}

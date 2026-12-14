@@ -39,7 +39,7 @@ func jobsCommand() *cobra.Command {
 			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 			options.Log = cmd.ErrOrStderr()
 			var err error
-			if options.Repository, err = productRepository("ghcr.io/nucleus-os/products", false); err != nil {
+			if options.Repository, err = productRepository("ghcr.io/nucleus-os/products"); err != nil {
 				return err
 			}
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
@@ -56,7 +56,7 @@ func jobsCommand() *cobra.Command {
 				}
 				results := make(chan observation, 1)
 				go func() {
-					coverage, err := cirun.CheckCoverage(ctx, cirun.CoverageClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), options.Workspace)
+					coverage, err := cirun.CheckCoverage(ctx, cirun.ReadClient(os.Getenv("COLLIDER_COVERAGE_TOKEN")), options.Workspace)
 					results <- observation{coverage, err}
 				}()
 				defer func() {
@@ -96,7 +96,7 @@ func jobsCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := cijobs.Budget(jobs); err != nil {
+			if err := cijobs.Budget(jobs, tasks); err != nil {
 				return err
 			}
 			keys := make(map[string]string)
@@ -133,6 +133,14 @@ func writeOutputs(output io.Writer, jobs []cijobs.Job, keys map[string]string) e
 	var text strings.Builder
 	text.WriteString("jobs=")
 	if err := json.NewEncoder(&text).Encode(jobs); err != nil {
+		return err
+	}
+	shares := map[string]int{}
+	for _, job := range jobs {
+		shares[job.Name] = job.RequestsPerMinute
+	}
+	text.WriteString("shares=")
+	if err := json.NewEncoder(&text).Encode(shares); err != nil {
 		return err
 	}
 	text.WriteString("keys=")

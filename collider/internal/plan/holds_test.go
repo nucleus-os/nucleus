@@ -20,6 +20,49 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/trace"
 )
 
+// Compilation of another benchmark and measuring a ready executable
+// may become runnable together even when all their libraries are hits.
+func TestBenchmarkActionsRunAlone(t *testing.T) {
+	root, baseline := planWorkspace(t)
+	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	var active, completed atomic.Int32
+	var catalog []task.Task
+	for _, name := range []string{"compile", "link", "measurement-a", "measurement-b"} {
+		catalog = append(catalog, task.Task{
+			Name: name, Group: "benchmark", Role: role.Linux, Recipe: identity.Module + "/internal/recipe",
+			Outputs: []string{"out"},
+			Inputs:  func(context.Context, *task.Env) (identity.Inputs, error) { return identity.Inputs{}, nil },
+			Run: func(ctx context.Context, env *task.Env, dir string) (map[string]string, error) {
+				err := env.Execute(ctx, []task.Action{{Name: name, Func: func(context.Context, io.Writer) error {
+					if active.Add(1) != 1 {
+						t.Error("measurement overlapped another action")
+					}
+					time.Sleep(10 * time.Millisecond)
+					active.Add(-1)
+					completed.Add(1)
+					return nil
+				}}})
+				if err != nil {
+					return nil, err
+				}
+				path := filepath.Join(dir, "out")
+				return map[string]string{"out": path}, os.WriteFile(path, []byte(name), 0644)
+			},
+		})
+	}
+	selected, err := p.selectTasks(catalog, []string{"*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if err := p.conclude(ctx, catalog, selected, p.resolveAll(ctx, catalog, selected)); err != nil {
+		t.Fatal(err)
+	}
+	if completed.Load() != 4 {
+		t.Fatalf("completed %d actions", completed.Load())
+	}
+}
+
 // Runs that hold one machine resource take turns, and a run that holds
 // nothing runs beside them.
 func TestRunsHoldingOneResourceTakeTurns(t *testing.T) {

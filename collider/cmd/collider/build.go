@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -80,7 +81,14 @@ func resolveCommand(mode mode) *cobra.Command {
 			requested[slot] = path
 		}
 		var err error
-		if options.Repository, err = productRepository(repositoryName, options.Publish); err != nil {
+		if options.Publish {
+			ctx, cancel := context.WithCancel(cmd.Context())
+			defer cancel()
+			options.Repository, err = publisherRepository(ctx, repositoryName)
+		} else {
+			options.Repository, err = productRepository(repositoryName)
+		}
+		if err != nil {
 			return err
 		}
 		if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {

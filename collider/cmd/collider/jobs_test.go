@@ -21,7 +21,7 @@ func TestHostedKeysFitOneEnvironmentVariable(t *testing.T) {
 	if err := writeOutputs(&output, nil, keys); err != nil {
 		t.Fatal(err)
 	}
-	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nkeys=")
+	line, ok := strings.CutPrefix(output.String(), "jobs=[]\nshares={}\nkeys=")
 	if !ok || strings.Count(line, "\n") != 1 || len("KEYS=")+len(line) > 128*1024 {
 		t.Fatalf("invalid job output or oversized environment entry (%d bytes)", output.Len())
 	}

@@ -299,6 +299,19 @@ valid proof, left by an earlier publisher or a revoked identity, names no
 product, and the next publication replaces it. A proven tag naming a
 different manifest is a divergence and fails the publication.
 
+Preserve one deterministic OCI manifest per task. A combined manifest
+would change a product's digest when an unrelated task finished beside
+it and could turn a valid repeat into a divergence. Instead the
+[signing queue](../../collider/internal/product/batch.go) combines ready
+manifest digests in one in-toto statement within a job and repository.
+The first signs immediately. While a bundle is in flight, collect the
+next group until its predecessor finishes, 16 subjects arrive or two
+seconds elapse. Nothing waits for a future dependent. Check the signed
+bundle against every digest before staging the shared proof blobs.
+Each product attaches its own referrer and verifies visibility before
+tagging. A failed signature fails that batch. Subsequent referrer and
+tag failures belong to their individual products.
+
 GHCR has no referrers API, so proofs are found through the referrers tag
 fallback. Every reader verifies the proof against the public-good Sigstore
 trust root and the protected workflow's identity before using a product.
@@ -374,7 +387,9 @@ work with the longest remaining chain and break ties in arrival order.
 Admit the oldest eligible CPU request at least every eighth grant and
 the oldest registry request at least every other start. A transfer or
 verification may return to the registry queue several times. Keep one
-heavy action active at a time. Cancelling a queued
+heavy action active at a time. The hosted benchmark group uses this
+slot for every compiler, linker and measurement action on its runner.
+Cancelling a queued
 request or racing a grant releases any reservation. These decisions leave
 keys and prerequisites unchanged.
 

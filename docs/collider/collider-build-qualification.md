@@ -903,6 +903,61 @@ WaylandWire, WaylandServer and WaylandTestSupport were hits and the
 executable digest changed. The elapsed difference from the 36m25s job
 cannot isolate the scheduling change.
 
+### Linux environment and publication comparison
+
+Compare the [Foundation run](https://github.com/nucleus-os/nucleus/actions/runs/49231934170)
+and the [graphics run](https://github.com/nucleus-os/nucleus/actions/runs/49359702360).
+Both finished with the Wayland benchmark. The elapsed time rose from
+27m57s to 38m35s. On the Linux tests runner the same 177 MB of Ubuntu
+archives took 7s and 511s to acquire. From the first Collider event on
+that runner to starting the measured program took 1,108s and 1,067s.
+The program itself took 385s and 569s. The jobs ran concurrently.
+Do not add the benchmark runner's prerequisite wait to the time spent
+producing those prerequisites.
+
+In the graphics run the Linux tests job executed 290 tasks and hit
+167 products. It dispatched 1,616 upload requests and 4,930 publication
+requests. Every publication used 17 starts. At 491 starts per minute,
+the writes alone required over 13 minutes of dispatch capacity.
+The objects upload, objects publication and executable publication
+on the critical path took 310.6s. Their 40 requests spent 287.6s queued
+and 21.3s reaching headers. Handoff then took 8.8s.
+
+Repeat with the [prepared environment](ci-architecture.md#build-roles).
+Check a cold preparation, an exact restore, the archive set and offline
+activation. Change the image or role to require a fresh preparation.
+Compare plan, jobs and run records. Changing placement or pacing leaves
+all task keys intact. A measurement source edit reaches its objects,
+program and measurement, keeping the libraries reusable. With a cold
+program verify that the benchmark job reads its own objects and executable
+locally, executes no shared framework build and runs each action alone.
+Verify proof failure and cancellation before relying on any timing result.
+Compare request counts by operation, returned shares, publication retries
+and the final critical path on equal selections. A single publisher
+cannot qualify redistribution across runners.
+
+Holding the original job assignments fixed, count each executed task
+as a write and each hit as a prerequisite read. Applying the initial
+allocation to the graphics run raises Linux tests from 491 to 624
+starts per minute and leaves the benchmark with 101 of its original
+104. The same replay on the Foundation run gives Linux tests 653
+instead of 501. These counts exclude redistribution and say nothing
+about elapsed time.
+
+The [cold preparation](https://github.com/nucleus-os/nucleus/actions/runs/49370616109/job/151942197777)
+on image `20261129.15.1` acquired 177 MB in 4s and saved the
+1,189,452,898-byte role. [Hygiene](https://github.com/nucleus-os/nucleus/actions/runs/49370616109/job/151943215477)
+restored it and activated the packages offline in 74s including 38s
+for restore. Disposable hosts still register packages and run triggers.
+
+Compare [timing reports](../graphics/render-benchmarking.md) with the
+trial files, excluding the distributions. Keys `e6a92e38cd8c` and
+`5991f8449bc1` retained 1,413,120 exchanges. Raw round trips summed to
+246.4s and 328.7s. The remaining 138.7s and 240.5s include setup,
+warmup, validation and reporting. These two executables differ. Neither
+the original phase timings nor the cause of the variation can be
+reconstructed from those trial files.
+
 ### Android chain
 
 In the direct import rebuild the Android host spent 0.18s preparing

@@ -146,7 +146,7 @@ func TestBroadPublicationBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Budget(jobs); err != nil {
+	if err := Budget(jobs, catalog.Tasks(framework.Release)); err != nil {
 		t.Fatal(err)
 	}
 	total := 0
@@ -160,4 +160,79 @@ func TestBroadPublicationBudget(t *testing.T) {
 		t.Fatalf("allocated %d requests/min", total)
 	}
 	t.Logf("%d publishers, %d requests/min", len(jobs), total)
+}
+
+func TestBenchmarkProgramsStayWithMeasurements(t *testing.T) {
+	for _, config := range []framework.Configuration{framework.Release, framework.Debug} {
+		tasks := catalog.Tasks(config)
+		jobs, err := Divide(tasks, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := byName(jobs)["linux-x86_64-benchmark"]
+		want := map[string]bool{}
+		for lane, program := range map[string]string{"core": "NucleusHeadlessBenchmarks", "linux": "NucleusLinuxBenchmarks", "wayland": "NucleusWaylandBenchmarks"} {
+			want["benchmark."+lane+".linux-x86_64"] = true
+			want["framework."+program+".objects.release.linux-x86_64"] = true
+			want["framework."+program+".release.linux-x86_64"] = true
+		}
+		for name := range strings.FieldsSeq(job.Tasks) {
+			if !want[name] {
+				t.Fatalf("unexpected work on isolated runner: %s", name)
+			}
+			delete(want, name)
+		}
+		if len(want) != 0 {
+			t.Fatalf("remote benchmark work: %v", want)
+		}
+		const leaf = "benchmark.wayland.linux-x86_64"
+		var hits []plan.Result
+		for _, item := range tasks {
+			if item.Name != leaf {
+				hits = append(hits, plan.Result{Task: item.Name, State: plan.StateHit})
+			}
+		}
+		jobs, err = Divide(tasks, hits)
+		if err != nil || len(jobs) != 1 || jobs[0].Tasks != leaf || jobs[0].Name != job.Name {
+			t.Fatalf("measurement alone scheduled %v: %v", jobs, err)
+		}
+	}
+}
+
+func TestReadsAndReturnedCapacity(t *testing.T) {
+	catalog := []task.Task{
+		{Name: "base"}, {Name: "left", Needs: []string{"base"}},
+		{Name: "right", Needs: []string{"base"}},
+		{Name: "reader", Needs: []string{"left", "right"}},
+		{Name: "writer"},
+	}
+	jobs := []Job{{Name: "read", Tasks: "reader"}, {Name: "write", Tasks: "writer"}}
+	if err := Budget(jobs, catalog); err != nil {
+		t.Fatal(err)
+	}
+	// The shared base contributes only one lookup.
+	if jobs[0].RequestsPerMinute != 30+1740*(23+3*7)/(46+3*7) || jobs[1].RequestsPerMinute != 30+1740*23/(46+3*7) {
+		t.Fatalf("unexpected allocation %+v", jobs)
+	}
+	shares := map[string]int{"a": 300, "b": 400, "c": 500, "d": 600}
+	// The two active runners learn about different completions first.
+	for mask := 0; mask < 16; mask++ {
+		total := 0
+		for i, name := range []string{"a", "b"} {
+			done := map[string]bool{"c": mask&(1<<(2*i)) != 0, "d": mask&(2<<(2*i)) != 0}
+			rate, err := Rate(shares, name, done)
+			if err != nil || rate < shares[name] {
+				t.Fatalf("%s got %d: %v", name, rate, err)
+			}
+			total += rate
+		}
+		if total > RegistryLimit || mask == 15 && total < RegistryLimit-1 {
+			t.Fatalf("mask %d allocated %d", mask, total)
+		}
+	}
+	for _, invalid := range []map[string]int{{"b": 1}, {"a": 0}, {"a": 900, "b": 901}} {
+		if _, err := Rate(invalid, "a", nil); err == nil {
+			t.Fatalf("accepted %v", invalid)
+		}
+	}
 }

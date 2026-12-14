@@ -75,7 +75,7 @@ func runCommand() *cobra.Command {
 
 			options.Workspace = os.Getenv("NUCLEUS_WORKSPACE_ROOT")
 			options.Log = cmd.ErrOrStderr()
-			if options.Repository, err = productRepository(repositoryName, false); err != nil {
+			if options.Repository, err = productRepository(repositoryName); err != nil {
 				return err
 			}
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {

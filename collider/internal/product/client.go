@@ -30,7 +30,7 @@ import (
 // the registry API, so deleting the replaced index would fail the publish;
 // the untagged index is unreachable and the registry's retention collects
 // it.
-func OpenRepository(name string, credential auth.CredentialFunc, perMinute int) (*remote.Repository, error) {
+func OpenRepository(name string, credential auth.CredentialFunc, perMinute func() int) (*remote.Repository, error) {
 	repository, err := remote.NewRepository(name)
 	if err != nil {
 		return nil, err
@@ -42,10 +42,10 @@ func OpenRepository(name string, credential auth.CredentialFunc, perMinute int) 
 
 // Client paces individual attempts beneath retry.Transport. This includes
 // proof discovery, manifest lookups, blob writes and transfer restarts.
-func Client(credential auth.CredentialFunc, perMinute int) *auth.Client {
+func Client(credential auth.CredentialFunc, perMinute func() int) *auth.Client {
 	base := http.DefaultTransport
-	if perMinute > 0 {
-		base = newPaced(base, time.Minute/time.Duration(perMinute)+time.Nanosecond)
+	if perMinute != nil {
+		base = pace(base, func() time.Duration { return time.Minute/time.Duration(perMinute()) + time.Nanosecond })
 	}
 	return &auth.Client{
 		Client:     &http.Client{Transport: &retry.Transport{Base: base, Policy: func() retry.Policy { return registryPolicy }}},
@@ -69,14 +69,13 @@ func WithPriority(ctx context.Context, depth int) context.Context {
 type paced struct {
 	base     http.RoundTripper
 	turn     *admission.Queue
-	interval time.Duration
+	interval func() time.Duration
 	next     time.Time
 }
 
-func newPaced(base http.RoundTripper, interval time.Duration) *paced {
-	// A single proof or transfer takes several turns in this queue.
-	// Give at least every other start to the oldest request so that
-	// repeated overtaking does not compound at each round trip.
+// Every other turn goes to the oldest request so a chain of proof
+// requests cannot be overtaken indefinitely.
+func pace(base http.RoundTripper, interval func() time.Duration) *paced {
 	return &paced{base: base, turn: admission.New(1, 1), interval: interval}
 }
 
@@ -93,7 +92,7 @@ func (p *paced) RoundTrip(req *http.Request) (*http.Response, error) {
 			}
 		}
 		if err = ctx.Err(); err == nil {
-			p.next = time.Now().Add(p.interval)
+			p.next = time.Now().Add(p.interval())
 		}
 		release()
 	}
@@ -164,6 +163,16 @@ type Requests struct {
 }
 
 type requestsKey struct{}
+
+type verificationKey struct{}
+
+// MeasureLookup splits the tag and proof requests of a single lookup.
+// Polling uses one enclosing counter for the entire wait.
+func MeasureLookup(ctx context.Context) (context.Context, *Requests, *Requests) {
+	ctx, tag := MeasureRequests(ctx)
+	proof := &Requests{counts: map[string]int{}}
+	return context.WithValue(ctx, verificationKey{}, proof), tag, proof
+}
 
 // MeasureRequests scopes the counters to one operation, including retries.
 func MeasureRequests(ctx context.Context) (context.Context, *Requests) {

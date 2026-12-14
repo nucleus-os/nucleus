@@ -60,7 +60,7 @@ func explainCommand() *cobra.Command {
 					return errors.New("name the tasks to plan, or both --from and --to")
 				}
 				options := plan.Options{Workspace: workspace, Log: cmd.ErrOrStderr(), DryRun: true}
-				if options.Repository, err = productRepository("ghcr.io/nucleus-os/products", false); err != nil {
+				if options.Repository, err = productRepository("ghcr.io/nucleus-os/products"); err != nil {
 					return err
 				}
 				if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {

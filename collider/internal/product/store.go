@@ -212,6 +212,9 @@ func (verifier *Verifier) Lookup(ctx context.Context, repository *remote.Reposit
 		return found, err
 	}
 	started = time.Now()
+	if proof, ok := ctx.Value(verificationKey{}).(*Requests); ok {
+		ctx = context.WithValue(ctx, requestsKey{}, proof)
+	}
 	err = verifier.prove(ctx, repository, subject)
 	var metadata Metadata
 	if err == nil {

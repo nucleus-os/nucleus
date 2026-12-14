@@ -37,7 +37,7 @@ func bspCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			repository, err := productRepository("ghcr.io/nucleus-os/products", false)
+			repository, err := productRepository("ghcr.io/nucleus-os/products")
 			if err != nil {
 				return err
 			}

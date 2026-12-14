@@ -61,7 +61,7 @@ func generateCommand() *cobra.Command {
 			}
 			options.Log = cmd.ErrOrStderr()
 			var err error
-			if options.Repository, err = productRepository(repositoryName, false); err != nil {
+			if options.Repository, err = productRepository(repositoryName); err != nil {
 				return err
 			}
 			if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {

@@ -80,7 +80,7 @@ func windowsDispatch(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, err := product.OpenRepository("ghcr.io/nucleus-os/products", nil, 0)
+	repo, err := product.OpenRepository("ghcr.io/nucleus-os/products", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

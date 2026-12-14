@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/registry"
-	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
@@ -35,7 +34,7 @@ func TestProofsAttachWhereTheRegistryRefusesDeletion(t *testing.T) {
 	}))
 	defer server.Close()
 
-	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, 0)
+	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,24 +55,44 @@ func TestProofsAttachWhereTheRegistryRefusesDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	productManifest.Annotations = map[string]string{"task": "peer"}
+	manifest, err = json.Marshal(productManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := pushBytes(ctx, repository, oci.MediaTypeImageManifest, manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, statement := range []string{"first", "second"} {
 		bundle := `{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json","statement":"` + statement + `"}`
-		if err := AttachProof(ctx, repository, []byte(bundle), []digest.Digest{product.Digest}, time.Second, time.Millisecond); err != nil {
+		proof, err := stageProof(ctx, repository, []byte(bundle))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := proof.attach(ctx, repository, product.Digest, time.Second, time.Millisecond); err != nil {
 			t.Fatalf("attaching the %s proof: %v", statement, err)
+		}
+		if statement == "first" {
+			if err := proof.attach(ctx, repository, peer.Digest, time.Second, time.Millisecond); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if deletions != 0 {
 		t.Fatalf("publishing asked the registry to delete %d manifests", deletions)
 	}
-	referrers := 0
-	if err := repository.Referrers(ctx, product, "", func(found []oci.Descriptor) error {
-		referrers += len(found)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if referrers != 2 {
-		t.Fatalf("the product lists %d proofs, want 2", referrers)
+	for i, subject := range []oci.Descriptor{peer, product} {
+		referrers := 0
+		if err := repository.Referrers(ctx, subject, "", func(found []oci.Descriptor) error {
+			referrers += len(found)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if referrers != i+1 {
+			t.Fatalf("%s lists %d proofs, want %d", subject.Digest, referrers, i+1)
+		}
 	}
 }
 
@@ -94,7 +113,7 @@ func TestProofAttachesToASubjectTheRegistryShowsLate(t *testing.T) {
 		registryHandler.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, 0)
+	repository, err := OpenRepository(strings.TrimPrefix(server.URL, "http://")+"/products", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +135,11 @@ func TestProofAttachesToASubjectTheRegistryShowsLate(t *testing.T) {
 	subjectPath.Store("/v2/products/manifests/" + product.Digest.String())
 
 	bundle := `{"mediaType":"application/vnd.dev.sigstore.bundle.v0.3+json"}`
-	if err := AttachProof(ctx, repository, []byte(bundle), []digest.Digest{product.Digest}, time.Second, time.Millisecond); err != nil {
+	proof, err := stageProof(ctx, repository, []byte(bundle))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := proof.attach(ctx, repository, product.Digest, time.Second, time.Millisecond); err != nil {
 		t.Fatalf("attaching the proof: %v", err)
 	}
 	if hidden.Load() >= 0 {

@@ -29,10 +29,9 @@ type protected struct {
 
 type entry struct{ Path, Mode, Type, SHA string }
 
-// CoverageClient keeps the planning job's read-only credential separate
-// from product requests and anonymous developer lookups. Check the
-// destination on every request, including redirects.
-func CoverageClient(token string) *http.Client {
+// ReadClient restricts authenticated status reads to this repository,
+// including redirects. Only the planner and protected publishers use it.
+func ReadClient(token string) *http.Client {
 	return &http.Client{Transport: coverageTransport{token, http.DefaultTransport}}
 }
 

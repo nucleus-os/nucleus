@@ -222,6 +222,20 @@ Shared snapshot pages can appear in both. Start persistent workers and
 populate reusable slots before sampling descriptor counts. Each pair
 must return open descriptor and surface counts to baseline.
 
+Each series writes `timing.json` beside its distribution, using the
+same filename prefix. Sum the five reports. Check that `exchangesNS`
+equals the sum of the raw samples' `roundTripNS`. Warmup includes the
+initial copier trial and checks during warmup. Validation measures
+post-exchange response checks, pixel and transfer checks and the paired
+resource checks. The validation clock read follows the latency endpoint
+and adds work to the enclosing CPU sample. Distribution includes
+observation construction, percentiles and the final summary. Separate
+JSON encoding from file writes. The remainder includes endpoint setup,
+pixel seeding, connection management, sampling overhead and cleanup.
+All intervals are disjoint. The series total excludes writing the
+timing report itself. Keep this accounting separate from dispatch
+occupancy, copier CPU and the outer Collider action interval.
+
 | Batch | Work per exchange |
 | --- | --- |
 | Sync | Callback completion and ID release |

@@ -32,6 +32,7 @@ import (
 // it from Rekor v1 to v2, whose entries carry no time of their own and rely
 // on the authority's timestamp.
 type Signer struct {
+	proofs     proofQueue
 	fulcio     root.Service
 	rekor      []root.Service
 	timestamps []root.Service
@@ -101,21 +102,32 @@ const (
 	signingTimeout = 5 * time.Minute
 )
 
-// Prove signs the provenance of the product manifest subject, published in
-// repository under name, attaches it as the manifest's referrer, and
-// verifies the result.
+// Prove only sees manifests whose own prerequisites have settled. Batch
+// their signatures without making tag visibility depend on another
+// product's referrer or changing any deterministic manifest digest.
 func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, name string, subject digest.Digest) error {
-	statement, err := signer.statement(name, subject)
+	proof, err := signer.proofs.stage(ctx, repository, proofSubject{name, subject}, signer.sign)
 	if err != nil {
 		return err
+	}
+	if err := proof.attach(ctx, repository, subject, signer.propagation, signer.poll); err != nil {
+		return err
+	}
+	return signer.visible(ctx, repository, name, subject)
+}
+
+func (signer *Signer) sign(ctx context.Context, repository *remote.Repository, subjects []proofSubject) (stagedProof, error) {
+	statement, err := signer.statement(subjects)
+	if err != nil {
+		return stagedProof{}, err
 	}
 	token, err := signer.idToken(ctx)
 	if err != nil {
-		return err
+		return stagedProof{}, err
 	}
 	keypair, err := sign.NewEphemeralKeypair(nil)
 	if err != nil {
-		return err
+		return stagedProof{}, err
 	}
 	options := sign.BundleOptions{
 		Context:                    ctx,
@@ -135,24 +147,23 @@ func (signer *Signer) Prove(ctx context.Context, repository *remote.Repository, 
 	}
 	signed, err := sign.Bundle(&sign.DSSEData{Data: statement, PayloadType: "application/vnd.in-toto+json"}, keypair, options)
 	if err != nil {
-		return fmt.Errorf("sign the provenance of %s: %w", name, err)
+		return stagedProof{}, fmt.Errorf("sign provenance: %w", err)
 	}
-	encoded, err := hex.DecodeString(subject.Encoded())
-	if err != nil {
-		return err
-	}
-	// The bundle must be one every consumer accepts before anyone can see it.
-	if err := signer.verify.accepts(&bundle.Bundle{Bundle: signed}, encoded); err != nil {
-		return fmt.Errorf("verify the proof of %s: %w", name, err)
+	for _, subject := range subjects {
+		encoded, err := hex.DecodeString(subject.digest.Encoded())
+		if err != nil {
+			return stagedProof{}, err
+		}
+		// The bundle must be one every consumer accepts before anyone can see it.
+		if err := signer.verify.accepts(&bundle.Bundle{Bundle: signed}, encoded); err != nil {
+			return stagedProof{}, fmt.Errorf("verify the proof of %s: %w", subject.name, err)
+		}
 	}
 	data, err := protojson.Marshal(signed)
 	if err != nil {
-		return err
+		return stagedProof{}, err
 	}
-	if err := AttachProof(ctx, repository, data, []digest.Digest{subject}, signer.propagation, signer.poll); err != nil {
-		return err
-	}
-	return signer.visible(ctx, repository, name, subject)
+	return stageProof(ctx, repository, data)
 }
 
 // Proven reports whether subject carries a proof every consumer accepts.
@@ -203,16 +214,20 @@ func waitVisible(ctx context.Context, limit, poll time.Duration, resolve func() 
 	}
 }
 
-// statement is the in-toto statement of one product's build provenance, in
+// statement is the in-toto statement of the manifests' build provenance, in
 // the shape GitHub's own attestations give a workflow build.
-func (signer *Signer) statement(name string, subject digest.Digest) ([]byte, error) {
+func (signer *Signer) statement(subjects []proofSubject) ([]byte, error) {
+	named := make([]map[string]any, len(subjects))
+	for i, subject := range subjects {
+		named[i] = map[string]any{"name": subject.name, "digest": map[string]string{"sha256": subject.digest.Encoded()}}
+	}
 	current := signer.job
 	repositoryURL := current.server + "/" + current.repository
 	_, workflow, _ := strings.Cut(current.workflowRef, current.repository+"/")
 	workflow, _, _ = strings.Cut(workflow, "@")
 	return json.Marshal(map[string]any{
 		"_type":         "https://in-toto.io/Statement/v1",
-		"subject":       []map[string]any{{"name": name, "digest": map[string]string{"sha256": subject.Encoded()}}},
+		"subject":       named,
 		"predicateType": "https://slsa.dev/provenance/v1",
 		"predicate": map[string]any{
 			"buildDefinition": map[string]any{

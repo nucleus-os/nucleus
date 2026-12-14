@@ -176,9 +176,28 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		}
 		tasks = append(tasks, binary, comparison.Task())
 	}
+	byName := make(map[string]*task.Task, len(tasks))
 	for index := range tasks {
+		byName[tasks[index].Name] = &tasks[index]
 		if group, ok := groups[tasks[index].Name]; ok {
 			tasks[index].Group = group
+		}
+	}
+	// Only the measured programs and their own objects move. Libraries
+	// also consumed by tests remain in their configuration's job.
+	for _, lane := range lanes {
+		if !lane.Measure || lane.Hardware != "" {
+			continue
+		}
+		for _, root := range lane.Executables {
+			program := byName[lane.Build.ProductTask(root)]
+			program.Group = byName[lane.Name].Group
+			for _, need := range program.Needs {
+				input := byName[need]
+				if slices.Contains(input.Outputs, "objects") {
+					input.Group = program.Group
+				}
+			}
 		}
 	}
 	return tasks

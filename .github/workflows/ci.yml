@@ -100,6 +100,7 @@ jobs:
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
       keys: ${{ steps.plan.outputs.keys }}
+      shares: ${{ steps.plan.outputs.shares }}
     steps:
       - name: Check out the revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -148,12 +149,13 @@ jobs:
     # requests; only protected main's mode publishes.
     permissions:
       contents: read
+      actions: read
       packages: write
       id-token: write
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 150
     env:
-      COLLIDER_REGISTRY_REQUESTS_PER_MINUTE: ${{ matrix.requestsPerMinute }}
+      COLLIDER_REGISTRY_SHARES: ${{ needs.plan.outputs.shares }}
       PROTECTED: ${{ github.event_name == 'push' && github.repository == 'nucleus-os/nucleus' && github.ref == 'refs/heads/main' && github.workflow_ref == 'nucleus-os/nucleus/.github/workflows/ci.yml@refs/heads/main' }}
     steps:
       - name: Check out the revision

@@ -12,6 +12,27 @@ func now(_ clock: clockid_t = CLOCK_MONOTONIC) -> UInt64 {
     return UInt64(time.tv_sec) * 1_000_000_000 + UInt64(time.tv_nsec)
 }
 
+// Disjoint wall-clock intervals for one series. Keep collection outside
+// the exchange timestamps and the trial JSON used by existing comparisons.
+struct SeriesTiming: Encodable {
+    var warmupNS: UInt64 = 0
+    var exchangesNS: UInt64 = 0
+    var validationNS: UInt64 = 0
+    var distributionNS: UInt64 = 0
+    var serializationNS: UInt64 = 0
+    var writeNS: UInt64 = 0
+    var otherNS: UInt64 = 0
+    var totalNS: UInt64 = 0
+    var samples = 0
+
+    mutating func finish(since start: UInt64) {
+        totalNS = now() - start
+        otherNS =
+            totalNS - warmupNS - exchangesNS - validationNS - distributionNS - serializationNS
+            - writeNS
+    }
+}
+
 struct Sample: Codable {
     let roundTripNS: UInt64
     let dispatchAndFlushNS: UInt64
@@ -56,7 +77,7 @@ extension Server {
 
     private func step(
         _ workload: Workload, request: WireBuilder, connection: WaylandTestClient?,
-        focus: WlSurface?, tick: UInt32
+        focus: WlSurface?, tick: UInt32, validation: inout UInt64
     ) throws -> Sample {
         // Registries have no destructor. Use a fresh connection for each burst.
         let peer = try connection ?? connect()
@@ -138,17 +159,20 @@ extension Server {
             throw BenchmarkFailure.semantic(
                 "unexpected \(workload) events \(events.map { [$0.objectId, UInt32($0.opcode)] })")
         }
+        validation += now() - end
         return Sample(
             roundTripNS: end - start, dispatchAndFlushNS: service,
             replyBytes: events.reduce(0) { $0 + 8 + $1.body.count })
     }
 
-    func run(_ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int) throws -> Trial
-    {
+    func run(
+        _ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int,
+        timing: inout SeriesTiming
+    ) throws -> Trial {
         let connection = workload == .registries ? nil : try connect()
         let trial = try measure(
             workload, connection: connection, pair: pair, second: second, warmup: warmup,
-            count: count)
+            count: count, timing: &timing)
         // Retiring a 4K surface may exhaust a turn before its pool and
         // buffer IDs. Finish the scheduled retirement before counting FDs.
         _ = try drainScheduledWork()
@@ -157,7 +181,7 @@ extension Server {
 
     private func measure(
         _ workload: Workload, connection: WaylandTestClient?, pair: Int, second: Bool,
-        warmup: Int, count: Int
+        warmup: Int, count: Int, timing: inout SeriesTiming
     ) throws -> Trial {
         defer { connection?.destroy() }
         let focus = try connection.map { try prepare($0, for: workload) }
@@ -166,25 +190,31 @@ extension Server {
         samples.reserveCapacity(count)
         try preparePixels(for: workload)
         let before = (transfer.imports, transfer.captures)
+        var warmupChecks: UInt64 = 0
+        let warming = now()
         for i in 0..<warmup {
             _ = try step(
-                workload, request: request, connection: connection, focus: focus, tick: UInt32(i))
+                workload, request: request, connection: connection, focus: focus, tick: UInt32(i),
+                validation: &warmupChecks)
         }
+        timing.warmupNS += now() - warming
         let helperStart = try CopierUsage(workload)
         let start = now(CLOCK_PROCESS_CPUTIME_ID)
         for i in 0..<count {
             samples.append(
                 try step(
                     workload, request: request, connection: connection,
-                    focus: focus, tick: UInt32(warmup + i)))
+                    focus: focus, tick: UInt32(warmup + i), validation: &timing.validationNS))
         }
         let cpu = now(CLOCK_PROCESS_CPUTIME_ID) - start
         let helper = try CopierUsage(workload)
         let helperCPU = try helper.elapsed(since: helperStart)
+        let checking = now()
         guard transfer.imports - before.0 == (workload == .shmImport ? warmup + count : 0),
             transfer.captures - before.1 == (workload == .screencopy ? warmup + count : 0)
         else { throw BenchmarkFailure.semantic("pixel transfer count") }
         try verifyPixels(for: workload)
+        timing.validationNS += now() - checking
         return Trial(
             workload: workload, pair: pair, second: second,
             requestBytes: request.bytes.count + (workload == .screencopy ? 8 : 0),
@@ -199,7 +229,10 @@ protocol MeasurementEndpoint: AnyObject {
     static var label: String { get }
     init(width: Int, height: Int) throws
     var drained: Bool { get }
-    func run(_ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int) throws -> Trial
+    func run(
+        _ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int,
+        timing: inout SeriesTiming
+    ) throws -> Trial
 }
 
 extension Server: MeasurementEndpoint {
@@ -249,6 +282,8 @@ struct WaylandBenchmarks {
         directory: URL, cpu: Int32, iterations count: Int,
         width: Int, height: Int, workloads: [Workload], prefix: String, warmup: Int, samples: Int
     ) throws {
+        let started = now()
+        var timing = SeriesTiming()
         let pairCount = 10
         var observations: [Workload: [[Distribution.Observation]]] = [:]
         for workload in workloads {
@@ -260,17 +295,25 @@ struct WaylandBenchmarks {
             // Include the persistent copier and reusable slots in both
             // descriptor samples. Per-trial warmup still runs as usual.
             if workloads.contains(.shmImport) {
-                _ = try server.run(.shmImport, pair: 0, second: false, warmup: 1, count: 2)
+                let warming = now()
+                var prime = SeriesTiming()
+                _ = try server.run(
+                    .shmImport, pair: 0, second: false, warmup: 1, count: 2, timing: &prime)
+                timing.warmupNS += now() - warming
             }
             for pair in 0..<pairCount {
                 for workload in workloads {
+                    let sampling = now()
                     let before = try BenchmarkResourceSnapshot.capture()
+                    timing.validationNS += now() - sampling
                     for second in [false, true] {
                         trials.append(
                             try server.run(
-                                workload, pair: pair, second: second, warmup: warmup, count: samples
+                                workload, pair: pair, second: second, warmup: warmup,
+                                count: samples, timing: &timing
                             ))
                     }
+                    let checking = now()
                     let after = try BenchmarkResourceSnapshot.capture()
                     guard before.openFileDescriptors == after.openFileDescriptors,
                         server.drained
@@ -279,19 +322,40 @@ struct WaylandBenchmarks {
                             "resources after \(workload) \(width)x\(height) iteration \(iteration) pair \(pair), drained=\(server.drained), fds=\(before.openFileDescriptors)->\(after.openFileDescriptors)"
                         )
                     }
+                    timing.validationNS += now() - checking
                 }
             }
             for trial in trials {
+                timing.samples += trial.samples.count
+                timing.exchangesNS += trial.samples.reduce(0) { $0 + $1.roundTripNS }
+            }
+            let computing = now()
+            for trial in trials {
                 observations[trial.workload]?[trial.pair].append(Distribution.Observation(trial))
             }
+            timing.distributionNS += now() - computing
+            let encoding = now()
             let data = try JSONEncoder().encode(trials)
+            timing.serializationNS += now() - encoding
+            let writing = now()
             try data.write(
                 to: directory.appendingPathComponent(prefix + "wayland-\(iteration).json"))
+            timing.writeNS += now() - writing
         }
+        let computing = now()
         let summary = Distribution(cpu: cpu, iterations: count, observations: observations)
+        timing.distributionNS += now() - computing
+        let encoding = now()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(summary).write(
-            to: directory.appendingPathComponent(prefix + "distribution.json"))
+        let data = try encoder.encode(summary)
+        timing.serializationNS += now() - encoding
+        let writing = now()
+        try data.write(to: directory.appendingPathComponent(prefix + "distribution.json"))
+        timing.writeNS += now() - writing
+        timing.finish(since: started)
+        let report = try JSONEncoder().encode(timing)
+        try report.write(to: directory.appendingPathComponent(prefix + "timing.json"))
+        print(prefix + "timing", String(decoding: report, as: UTF8.self))
     }
 }

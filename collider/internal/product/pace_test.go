@@ -11,6 +11,32 @@ import (
 	"time"
 )
 
+func newPaced(base http.RoundTripper, interval time.Duration) *paced {
+	return pace(base, func() time.Duration { return interval })
+}
+
+func TestFasterPacingRespectsPreviousGrant(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		interval := time.Second
+		start := time.Now()
+		p := pace(dispatch(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+		}), func() time.Duration { return interval })
+		for _, want := range []time.Duration{0, time.Second, 1500 * time.Millisecond} {
+			req, _ := http.NewRequestWithContext(t.Context(), "GET", "https://registry.invalid/", nil)
+			resp, err := p.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if time.Since(start) != want {
+				t.Fatalf("dispatched at %s, want %s", time.Since(start), want)
+			}
+			interval = time.Second / 2
+		}
+	})
+}
+
 type dispatch func(*http.Request) (*http.Response, error)
 
 func (d dispatch) RoundTrip(r *http.Request) (*http.Response, error) { return d(r) }

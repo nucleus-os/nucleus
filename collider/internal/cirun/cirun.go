@@ -53,6 +53,38 @@ func Refresh(ctx context.Context, client *http.Client, run Run) (Run, error) {
 	return run, err
 }
 
+// FinishedPublishers accepts only successful terminal jobs in this exact
+// attempt. A missing job, rerun, truncated page or stale response must
+// never count as returned capacity.
+func FinishedPublishers(ctx context.Context, client *http.Client, run int64, attempt int) (map[string]bool, error) {
+	var reply struct {
+		Total int `json:"total_count"`
+		Jobs  []struct {
+			Run                      int64 `json:"run_id"`
+			Attempt                  int   `json:"run_attempt"`
+			Name, Status, Conclusion string
+			Completed                *time.Time `json:"completed_at"`
+		}
+	}
+	address := fmt.Sprintf("%s/repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100", API, Repository, run, attempt)
+	if err := get(ctx, client, address, &reply); err != nil {
+		return nil, err
+	}
+	if reply.Total != len(reply.Jobs) {
+		return nil, fmt.Errorf("incomplete job list for %d/%d", run, attempt)
+	}
+	done := map[string]bool{}
+	for _, job := range reply.Jobs {
+		_, duplicate := done[job.Name]
+		if duplicate || job.Run != run || job.Attempt != attempt {
+			return nil, fmt.Errorf("ambiguous job %q in %d/%d", job.Name, run, attempt)
+		}
+		// Leave a complete registry window after the job finished.
+		done[job.Name] = job.Status == "completed" && job.Conclusion == "success" && job.Completed != nil && time.Since(*job.Completed) >= time.Minute
+	}
+	return done, nil
+}
+
 func get(ctx context.Context, client *http.Client, address string, reply any) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

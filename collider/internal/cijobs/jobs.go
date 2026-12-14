@@ -104,23 +104,71 @@ func Divide(catalog []task.Task, results []plan.Result) ([]Job, error) {
 	return out, nil
 }
 
-// Budget divides 90% of the observed 2,000 requests per minute among
-// active publishers. Reserve half for common costs (waiting, reading
-// proofs and shared prerequisites) and apportion the rest by tasks.
-// A fixed share needs no shared credentials or cross-run coordination.
-func Budget(jobs []Job) error {
+// Budget estimates starts from the job's distinct reads and writes. The
+// paced Linux runs used 17 requests per publication plus 4–10 for upload.
+// Reads resolve a tag, its proof and metadata, sometimes also a layer.
+func Budget(jobs []Job, catalog []task.Task) error {
 	if len(jobs) == 0 {
 		return nil
 	}
+	needs := make(map[string][]string, len(catalog))
+	for _, t := range catalog {
+		needs[t.Name] = t.Needs
+	}
 	total := 0
-	for _, j := range jobs {
-		total += len(strings.Fields(j.Tasks))
+	for i, job := range jobs {
+		seen := map[string]bool{}
+		var visit func(string)
+		visit = func(name string) {
+			if seen[name] {
+				return
+			}
+			seen[name] = true
+			for _, dep := range needs[name] {
+				visit(dep)
+			}
+		}
+		roots := strings.Fields(job.Tasks)
+		if len(roots) == 0 {
+			return fmt.Errorf("publisher %s has no tasks", job.Name)
+		}
+		for _, name := range roots {
+			visit(name)
+		}
+		cost := 23*len(roots) + 7*(len(seen)-len(roots))
+		jobs[i].RequestsPerMinute = cost
+		total += cost
 	}
-	if total == 0 || len(jobs) > 900 {
-		return fmt.Errorf("cannot apportion product budget to %d jobs with %d tasks", len(jobs), total)
+	// Preserve a baseline for polling and retries even on small jobs.
+	const reserve = 30
+	if reserve*len(jobs) > RegistryLimit {
+		return fmt.Errorf("too many publishers: %d", len(jobs))
 	}
-	for i, j := range jobs {
-		jobs[i].RequestsPerMinute = 900/len(jobs) + 900*len(strings.Fields(j.Tasks))/total
+	for i := range jobs {
+		jobs[i].RequestsPerMinute = reserve + (RegistryLimit-reserve*len(jobs))*jobs[i].RequestsPerMinute/total
 	}
 	return nil
+}
+
+// RegistryLimit leaves headroom below the observed 2,000 starts per minute.
+const RegistryLimit = 1800
+
+// Rate divides returned capacity among the remaining initial shares.
+// Different snapshots are safe: a lagging observer can only grant itself
+// less than its share with all finished jobs removed.
+func Rate(shares map[string]int, name string, finished map[string]bool) (int, error) {
+	total, active := 0, 0
+	for job, rate := range shares {
+		if rate < 1 || rate > RegistryLimit {
+			return 0, fmt.Errorf("invalid registry share for %q", job)
+		}
+		total += rate
+		if !finished[job] {
+			active += rate
+		}
+	}
+	if total > RegistryLimit || shares[name] == 0 || finished[name] {
+		return 0, fmt.Errorf("invalid registry allocation for %q", name)
+	}
+	return shares[name] * total / active, nil
 }

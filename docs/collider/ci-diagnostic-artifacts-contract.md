@@ -74,12 +74,15 @@ An action's class is `compile`, `link`, `package`, `test`, `generate`,
 transient, and restarted. An `execute` span records how many tasks were
 executing when it began.
 
-On `upload` and `publish`, `requests` counts paced registry attempts,
+On `lookup.remote`, `verify`, `await`, `transfer`, `upload` and
+`publish`, `requests` counts paced registry attempts,
 including retries. `dispatchWait` sums nanoseconds waiting for those
 starts. `transport` sums nanoseconds from dispatch to response headers
 or an error, excluding response body reads. These costs can overlap.
 The report totals them by span as `requests`, `dispatchWaitSeconds` and
-`transportSeconds`. Count product bytes once, on `publish`.
+`transportSeconds`. The first signer accounts for a batch's shared
+proof writes. Each task accounts for its own referrer and visibility
+check. Count product bytes once, on `publish`.
 
 A `ready` event releases verified inputs to local consumers in a
 publishing job. The producer can still fail before it settles.

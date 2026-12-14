@@ -42,7 +42,7 @@ final class StorageMeasurement: MeasurementEndpoint {
             stride: Int32(width * 4))
     }
 
-    func exchange(_ workload: Workload) throws -> Sample {
+    func exchange(_ workload: Workload, validation: inout UInt64) throws -> Sample {
         completed = false
         succeeded = false
         let start = now()
@@ -76,26 +76,36 @@ final class StorageMeasurement: MeasurementEndpoint {
             try scheduler.dispatch()
             service += now() - dispatch
         }
-        let latency = now() - start
+        let end = now()
+        let latency = end - start
         guard succeeded else { throw BenchmarkFailure.semantic("SHM transfer") }
+        validation += now() - end
         return Sample(roundTripNS: latency, dispatchAndFlushNS: service, replyBytes: 0)
     }
 
-    func run(_ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int) throws -> Trial
-    {
+    func run(
+        _ workload: Workload, pair: Int, second: Bool, warmup: Int, count: Int,
+        timing: inout SeriesTiming
+    ) throws -> Trial {
         image = nil
         let source = workload == .shmImport ? pattern : [UInt8](repeating: 0, count: pattern.count)
         let written = source.withUnsafeBytes { unsafe pwrite(fd, $0.baseAddress, $0.count, 0) }
         guard written == source.count else { throw BenchmarkFailure.semantic("SHM seed") }
         var samples: [Sample] = []
         samples.reserveCapacity(count)
-        for _ in 0..<warmup { _ = try exchange(workload) }
+        var warmupChecks: UInt64 = 0
+        let warming = now()
+        for _ in 0..<warmup { _ = try exchange(workload, validation: &warmupChecks) }
+        timing.warmupNS += now() - warming
         let helperStart = try CopierUsage(workload)
         let start = now(CLOCK_PROCESS_CPUTIME_ID)
-        for _ in 0..<count { samples.append(try exchange(workload)) }
+        for _ in 0..<count {
+            samples.append(try exchange(workload, validation: &timing.validationNS))
+        }
         let cpu = now(CLOCK_PROCESS_CPUTIME_ID) - start
         let helper = try CopierUsage(workload)
         let helperCPU = try helper.elapsed(since: helperStart)
+        let checking = now()
         if workload == .shmImport && helperCPU == 0 {
             throw BenchmarkFailure.semantic("missing SHM copier")
         }
@@ -118,6 +128,7 @@ final class StorageMeasurement: MeasurementEndpoint {
                 throw BenchmarkFailure.semantic("SHM capture pixels")
             }
         }
+        timing.validationNS += now() - checking
         return Trial(
             workload: workload, pair: pair, second: second, requestBytes: 0,
             cpuNS: cpu + helperCPU, helperCPUNS: helperCPU, helperPeakRSSBytes: helper.peakBytes,

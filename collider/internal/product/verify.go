@@ -132,7 +132,7 @@ func (verifier *Verifier) verifyReferrer(ctx context.Context, repository *remote
 
 // accepts verifies that proof is protected main's SLSA build provenance of
 // the manifest whose SHA-256 is digest.
-func (verifier *Verifier) accepts(proof *bundle.Bundle, digest []byte) error {
+func (verifier *Verifier) accepts(proof verify.SignedEntity, digest []byte) error {
 	result, err := verifier.sigstore.Verify(proof, verify.NewPolicy(
 		verify.WithArtifactDigest("sha256", digest),
 		verify.WithCertificateIdentity(verifier.identity),
