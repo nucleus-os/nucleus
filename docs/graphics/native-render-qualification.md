@@ -86,12 +86,15 @@ pixels. All 2,993 pixels matched and presentation returned `S_OK`.
 The fixture used GPU waits in both directions. It made no claim about
 physical queue overlap.
 
-The repeated direct control submitted two frames before waiting on either
-readback. It skipped a zero-sized request between batches, resized the
-swap chain to 131 by 53 and restored 73 by 41. Keep the triangle viewport
-fixed and vary the background per frame. Retire both frames and release
-back buffers before each resize. All 25,858 pixels matched across six
-frames with 512- and 768-byte row pitches. Each Present returned `S_OK`.
+The repeated direct control alternated two slots on one pair of queues.
+Each slot retained its texture, readback buffer, command allocators and
+shared fence for four submissions. Advance the slot's fence by three
+per use. Wait for retirement before resetting allocators or returning
+write access. Keep the triangle viewport fixed and vary the clear color
+per frame. Drain both slots and release back buffers before each resize.
+Skip a zero-size request, resize to 131 by 53 and restore 73 by 41.
+All 103,432 pixels matched across 24 frames with 512- and 768-byte row
+pitches. Each Present returned `S_OK`.
 The zero-size request tests submission policy. Native minimize and
 restore events remain open.
 
@@ -150,15 +153,15 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,133,632 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,523,776 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 16,123,392 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 16,513,536 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite
 and omitted ICU, HarfBuzz and optional codecs. The sizes exclude runtime
 DLLs and the font. The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`543a1277e5cde7c43cb47a06e7d3b7dfff96a04d2c90b01f109661a91b2a1110`.
+`b4ac8e2579940b94b5e76d3f4edde5a05169e95247df977da6cc5cd94f5d7dea`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -184,29 +187,73 @@ For mixed rendering, get the D3D12 device from Dawn and use it for
 the direct triangle. Check ownership, format, shape, render usage and
 simultaneous access before import. The [pinned implementation](https://dawn.googlesource.com/dawn/+/afdeef949122882257993ac2d154b64095949386/src/dawn/native/d3d12/SharedTextureMemoryD3D12.cpp)
 resets state to COMMON. Raw resource import requires Dawn's
-`allow_unsafe_apis` toggle. Keep validation enabled. Begin initialized
-access with the producer's DXGI fence at 1. Wrap that texture in
+`allow_unsafe_apis` toggle. Keep validation enabled. Import each slot's
+texture and producer fence once. Begin initialized access for each turn
+with the slot's DXGI fence at 1, 4, 7 and 10. Wrap that texture in
 Graphite, submit the magenta rectangle and clip a half-opaque black
 draw to its inner 4 by 4 pixels. End access and wait on the returned
 fence and value before copying. Retain both fence owners and the
-texture through retirement. The same six-frame sequence as the direct
-control matched all 25,858 pixels, including RGBA (127, 0, 127, 255)
+texture through retirement. The same 24-frame sequence as the direct
+control matched all 103,432 pixels, including RGBA (127, 0, 127, 255)
 inside the clip. Every Present returned `S_OK`. This used no application
-copy between producers. Readback and presentation each copied 103,432
+copy between producers. Readback and presentation each copied 413,728
 bytes of logical pixel data over the sequence. Measure physical traffic
 and synchronization costs separately.
 
 Importing without simultaneous access lost a disposable Dawn device
 with an internal error even though D3D12 reported `S_OK`. Keep this
-negative trial isolated. Separately force Dawn loss after submission,
-invalidate the generation and drain the delayed callback. It retired
-once without publishing stale work. Neither test establishes physical
-device removal, recovery or a GPU still executing at the instant of loss.
+negative trial isolated. Separately force Dawn loss after submission
+and invalidate the generation. Destroy the context and device, enumerate
+the adapter again on the same instance and recreate all drawing state.
+The replacement repeated the offscreen check and 24 presents with a
+different background. Only then drain the old completion. It retired
+once without publishing stale work. The replacement completion retired
+and published once. This establishes recovery from logical Dawn loss
+under Proton. Physical device removal, survival of a native window and
+GPU activity at the instant of loss remain unverified.
 
 Repeat on changes to pins, patch set, compiler, SDK or translation stack.
 Keep native Windows, driver copies and stalls, full UI semantics, surface
 replacement, SDK delivery and restricted targets open. This experiment
 does not advance the [production phases](d3d12-backend-plan.md).
+
+### Windows copy diagnostic
+
+For [system Phase 4](../architecture/nucleus-system-architecture-plan.md#phase-4--separate-graphics-composition-and-presentation),
+distinguish the producer handoff from the final copy and display release.
+The first producer queue timestamp follows the triangle. The next follows
+the wait on the overlay fence. The final two follow the readback copy
+and the back buffer copy with transitions. The handoff includes host
+submission, scheduling and overlay work. Present and CPU validation are
+outside these intervals. Neither fence completion nor a successful
+Present supplies a display timestamp.
+
+One optimized diagnostic ran on the shared RTX 4090, driver 620.73.04,
+Proton Experimental 11.0 (20261209), private Xvfb, CPUs 0–31 and nice
+15 without a concurrent build or performance lease. For each generation,
+resize the target to 1920 by 1080, keep the fixed 73 by 41 viewport
+and verify eight RGBA frames. Each copy covers 8,294,400 logical bytes.
+Exclude each slot's first use. The table gives producer timestamps as
+intervals in microseconds, in frame order. All frames completed. No
+deadline was imposed. With six samples per row nearest-rank p95 and p99
+both select the maximum. Tail estimates and performance budgets remain open.
+
+| Overlay | Interval | Six observations (µs) | Median | Maximum |
+| --- | --- | --- | ---: | ---: |
+| Graphite | Handoff | 1459.136, 1270.784, 1282.048, 2821.952, 1869.856, 1472.320 | 1465.728 | 2821.952 |
+| Graphite | Readback | 317.600, 320.864, 317.696, 370.208, 318.912, 331.840 | 319.888 | 370.208 |
+| Graphite | Back buffer | 19.328, 19.104, 19.360, 19.264, 20.000, 19.264 | 19.296 | 20.000 |
+| Replacement Graphite | Handoff | 2006.208, 1383.232, 1435.488, 1341.440, 1362.816, 2941.952 | 1409.360 | 2941.952 |
+| Replacement Graphite | Readback | 320.384, 318.848, 319.904, 325.536, 319.232, 576.160 | 320.144 | 576.160 |
+| Replacement Graphite | Back buffer | 19.488, 18.848, 19.968, 18.944, 19.712, 22.112 | 19.600 | 22.112 |
+| Direct | Handoff | 307.968, 306.176, 438.272, 362.496, 358.368, 365.152 | 360.432 | 438.272 |
+| Direct | Readback | 369.280, 371.872, 333.568, 627.360, 322.880, 320.928 | 351.424 | 627.360 |
+| Direct | Back buffer | 17.792, 19.360, 17.664, 19.808, 18.112, 19.040 | 18.576 | 19.808 |
+
+Trace CPU recording, fence exchange and queue occupancy separately
+before changing composition. The direct control replays a clear, while
+Graphite records a clipped blend and reopens a returned fence. The
+workloads differ and the observations cannot isolate a backend cost.
 
 ## Controlled comparison
 

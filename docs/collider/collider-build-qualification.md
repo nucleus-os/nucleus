@@ -278,12 +278,22 @@ Dawn units. Both unchanged builds then reported no Ninja work.
 The opt-in experiment used Collider acquisition, identity and sandboxed
 builds outside the product graph. Key the local Ninja directory on the
 host role, target and GN arguments, source pins, patch digests, Visual
-Studio manifest and host tools. The D3D12-only key began `bfb4ec7bb079`
-and adding Skia Vulkan yielded `426fad8a4f2d`. Repeating both builds
-reused the dependency outputs and reproduced both executable digests.
-The Dawn archives listed the same members but contained different
-absolute paths to generated sources. Establish path independence before
-sharing those products across configurations or worktrees.
+Studio manifest, sandbox layout, compiler environment and host tools.
+The D3D12-only key began `503798a14998` and adding Skia Vulkan yielded
+`e3d446247615`. Repeat both builds and require no Ninja work.
+
+Separate output paths reached Dawn through generated source filenames.
+Mount the dependency inputs at `/windows` and each private build at
+`/out`. After this change the two archives still differed in 502 bytes.
+The first differences were COFF object timestamps. Pass `/Brepro` to
+clang-cl during compilation as well as LLD at final link. Check each
+object's timestamp and DLL CRT directives. The two independent builds
+then produced identical generated include trees (nine files) and the
+same 55,242,284-byte Dawn archive with SHA-256
+`a735ece3ce19bf82a9bacb6ad138c16a84f721998eeb323113ab25d4a1e5a06d`.
+This supports separate reuse of Dawn when only Skia Vulkan changes.
+Both builds still compiled Dawn on this host. Validate independent
+worktrees and hosts before publishing a shared product.
 
 The corresponding Skia plan entries remained reusable on Linux
 (`8858db7a16d5`), Android (`b63a51359187`) and macOS (`307e1ec1c178`).
