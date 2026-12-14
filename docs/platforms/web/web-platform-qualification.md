@@ -154,6 +154,16 @@ started at 20 pages with no maximum. It retained the input client's
 
 ## Build and reuse
 
+At [`a52ee2a5`](https://github.com/nucleus-os/nucleus/actions/runs/49231934170)
+a separate Linux checkout reproduced all 26 published outputs byte for
+byte. Nine module tasks each produced a Swift module and object, and
+eight commands linked the consumers. Repeat after publication with
+
+```sh
+collider build 'wasm.module.*' wasm.input wasm.geometry wasm.time wasm.paint \
+  wasm.synchronization wasm.diagnostics wasm.resources wasm.foundation --reproduce
+```
+
 With separate Wasm module and object products, two local stores agreed
 on keys and output digests for all twenty tasks in the four comparisons.
 The warm repeat reused all twenty. Change the paint client alone to

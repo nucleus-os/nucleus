@@ -6,7 +6,7 @@ places mobile work after downstream gameplay and authoring qualification.
 These targets remain planned until their respective gates pass.
 
 This sequence covers native expansion. The [Web platform](web/nucleus-web-platform-plan.md)
-starts its standalone Wasm checks in system Phase 3. Browser delivery
+passed its standalone Foundation checks in system Phase 3. Browser delivery
 follows the [Web sequence](../README.md#web-applications) independently
 of Windows, mobile, engine and editor work. Check new portable host
 requirements against both returning and process-owning event loops.

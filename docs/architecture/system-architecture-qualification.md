@@ -27,9 +27,9 @@ Check `collider graph NucleusFoundation` on both platforms. The product,
 geometry, diagnostics and synchronization are its complete closure.
 Changing the client leaves the frameworks reusable. Changing a graphics,
 windowing or presentation contract must leave the headless client reusable.
-The Linux test program's ELF dependencies included the client and those
-four Nucleus libraries. The native test did not link a UI, window client,
-graphics driver or application host.
+The Linux ELF and Mac Mach-O load lists included the client and those
+four Nucleus libraries. Neither linked a UI, window client, graphics
+driver or application host.
 
 The [paint comparison](../platforms/web/web-platform-qualification.md#paint-payload-comparison)
 checks target index width and command length independently. Compile the
@@ -648,6 +648,55 @@ outputs and validation against these selections. Investigate any
 unexpected execution, byte growth or cost outside the ranges. Separate
 the initial recipe or path change from a subsequent edit to the moved
 implementation. Two pairs cannot establish a tail or a throughput win.
+
+### Foundation split
+
+At `a52ee2a5` both SDK consumers, 27 Linux and 21 Mac public interface
+checks passed. The external clients named graphics and timing through
+`Nucleus`, passed Foundation geometry into a UI signature and supplied
+desktop input and a render wake sink through `NucleusDesktop`.
+Linux also passed the headless GPU and Android host checks. All 13
+[hosted jobs](https://github.com/nucleus-os/nucleus/actions/runs/49231934170)
+passed, including all three sanitizers and the Wayland benchmark.
+Relative to `91c32108`, the full plan retained 581 task keys, changed
+663, added 143 and removed 40. The final 1,387 keys scheduled no jobs.
+
+Repeat the [build comparison](#build-comparison) at `07357b70` and
+`a52ee2a5` on both hosts. Use the same checkout path across revisions,
+seeding only acquisition inputs, Skia and the Linux libwayland fixture.
+Each cold run started with fresh compiler, result and extracted trees.
+The earlier dependency enforcement trials retained extracted trees.
+Keep ordinary desktop activity, including the browser, in the sample.
+The table gives medians in seconds across two successful pairs per row.
+
+| Host and revision | Tasks / outputs | Cold critical path | Summed compile | Summed test | Warm critical path | Store MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux before | 248 / 534 | 159.1 | 579.3 | 5.5 | 2.0 | 754.6 |
+| Linux after | 258 / 559 | 161.8 | 614.7 | 4.9 | 1.7 | 752.9 |
+| Mac before | 71 / 163 | 61.2 | 124.1 | 1.7 | 1.7 | 96.9 |
+| Mac after | 79 / 183 | 59.9 | 127.3 | 2.6 | 1.6 | 96.8 |
+
+All pairs reproduced all keys and output digests. Warm repeats executed
+zero tasks. Linux retained 174 keys, changed 60 and exchanged 14 tasks
+for 24. Mac retained 37, changed 30 and exchanged four for twelve.
+The Linux workload no longer brings in Foundation or physical keys.
+SourceKit navigation passed three race-enabled trials on each host.
+
+The changed set of compile actions accounts for 4.3 seconds of extra
+summed work on Linux and 2.5 on Mac. Linux also spent more time on
+common actions including the compositor Wayland tests, Graphite bridge
+and SystemPackage. The Linux critical path stayed below Phase 1 and
+rose 2.7 seconds over the preceding revision. The Mac critical path
+stayed near Phase 1. Recheck these costs before adding more module
+boundaries. The two samples cannot establish throughput or tail latency.
+
+Exclude the second and fourth Linux split runs from timing. Concurrent
+Windows builds raised the one-minute load above 26 in each. Both produced
+the same outputs as runs one and three. The first cold Mac attempt at
+`07357b70` repeated the [baseline](#build-comparison) Metal gate failure
+with producer value 2 before the expected release. Both fresh baseline
+repeats and both split runs passed without changing the assertion.
+Investigate queue ordering if the failure recurs on the split revision.
 
 ### Physical key isolation
 

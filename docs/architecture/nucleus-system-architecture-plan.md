@@ -1,17 +1,11 @@
 # Nucleus system architecture plan
 
-Status: active. Phases 1 and 2 are complete. Phase 3 is in progress.
-The [Foundation consumer baseline](system-architecture-qualification.md#dependency-enforcement-baseline)
-and [ownership inventory](#foundation-ownership) are complete.
-[Physical key isolation](system-architecture-qualification.md#physical-key-isolation)
-passed on Linux and macOS.
-Input, geometry, time arithmetic, paint payloads, synchronization,
-diagnostics and resource disposal passed
-[standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
-The mixed values and host protocols have moved to domain owners. The
-headless client runs on both native roles and standalone Wasm. Compare
-build costs and complete downstream qualification before Phase 4.
-Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
+Status: active. Phases 1 through 3 are complete. Phase 4 is next.
+The [Foundation split](system-architecture-qualification.md#foundation-split)
+and [standalone comparisons](system-architecture-qualification.md#wasm-portability)
+passed. Separate graphics, composition and presentation with graphics
+Phase 1 and Web Phase 2. Complete Phases 4 through 10 before
+[desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 
 ## Invariant
@@ -104,7 +98,7 @@ sanitizer harnesses with their owner.
 | --- | --- |
 | `frameworks/foundation`, `system`, `diagnostics` under `frameworks/` | Portable values, clocks, synchronization, resource ownership and observation from `foundation/` and the portable parts of `core/foundation/` |
 | `frameworks/graphics`, `typography`, `animation`, `composition`, `rendering`, `presentation` | Portable drawing, text, scene, frame planning and presentation contracts and algorithms from core |
-| `frameworks/input`, `accessibility`, `windowing`, `application`, `ui`, `desktop` | Portable interaction, application and desktop capabilities from core, window client and desktop frameworks |
+| `frameworks/input`, `accessibility`, `windowing`, `transfer`, `application`, `ui`, `desktop` | Portable interaction, application and desktop capabilities from core, window client and desktop frameworks |
 | `frameworks/ipc`, `configuration` | Reusable transport mechanisms and configuration vocabulary from `ipc/` and `config/` |
 | `frameworks/gpu` | General GPU contracts, math and profiling from `engine/` at the [engine separation](../engine/nucleus-engine-product-boundary-plan.md#phase-3--split-the-engine-from-the-platform) |
 | `backends/` | Reusable Vulkan, Metal, Skia and text implementations from `core/swift/` and `core/render-cxx/`. Add qualified WebGPU device and drawing code here. The general GPU implementation joins them at the engine separation |
@@ -208,13 +202,13 @@ after allowing local work to overlap it.
 
 ## Phase 3 — Establish the foundation
 
-Continue [Web Phase 1](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser)
-with each Foundation move. Preserve the [existing comparisons](system-architecture-qualification.md#wasm-portability)
-as controls. Keep clock domains distinct and test checked byte sizes and explicit disposal
-without assuming 64-bit pointers, file descriptors, threads, process exit
-or a blocking wait. Test single-owner reentry and cancellation beside
-native synchronization and sanitizer checks. Close Phase 3 only after
-the portable Foundation consumer also links and runs outside a browser.
+Phase 3 finished with [Web Phase 1](../platforms/web/nucleus-web-platform-plan.md#phase-1--run-portable-swift-outside-the-browser).
+The same [headless client](../platforms/web/web-platform-qualification.md#headless-foundation)
+ran on Linux, macOS and standalone wasm32. The Foundation closure has
+four modules. Both native roles passed the SDK and public interface
+checks. The [comparisons](system-architecture-qualification.md#wasm-portability)
+cover clock arithmetic, 32-bit ranges, nested access, cancellation and
+explicit disposal. Preserve them alongside native sanitizer coverage.
 
 Keep primitive values, geometry, clocks, synchronization, diagnostics and
 resource ownership usable without UI, graphics devices, application hosts
@@ -234,7 +228,7 @@ The [native adapters](nucleus-runtime-architecture.md#package-graph)
 own translation. [Application events](../../frameworks/input/Sources/NucleusApplicationEvents/ApplicationInputEvent.swift)
 combine a physical key and optional composed text with their target.
 
-Gate on a headless Foundation consumer on both roles, deterministic clock
+Keep a headless Foundation consumer on both roles, deterministic clock
 and resource disposal tests, and a closure free of app hosts, UI, graphics
 backends and desktop protocols. Keep driver discovery and launch
 preferences out of Foundation. Verify [graphics independence](system-architecture-qualification.md#graphics-independence)
@@ -251,7 +245,7 @@ Helpers and extensions follow the values they implement.
 | Foundation | [NucleusGeometry](../../foundation/Sources/NucleusGeometry/Geometry.swift) owns point, size, rectangle and transform independently of surfaces and displays. |
 | Graphics | `Color.swift`, `ColorSpace.swift`, `Handles.swift`, `PaintCommands.swift` and `PaintPayload.swift`. Include color primaries, transfer functions, color descriptions, buffer pixel geometry and buffer identity. |
 | Animation | Animation, Bézier and spring curves in `AnimationValues.swift`. |
-| Composition | Layer key paths and implicit actions in `AnimationValues.swift`, layer and backdrop values, and context identity. Keep the choice to use the shell overlay in desktop assembly. |
+| Composition | Layer key paths and implicit actions in [ImplicitAction.swift](../../frameworks/composition/Sources/NucleusComposition/ImplicitAction.swift), layer and backdrop values, and context identity. Keep the choice to use the shell overlay in desktop assembly. |
 | Windowing | Surface identity, surface and global logical geometry, window lifecycle events and updates. Input targets may name a surface without acquiring its host. |
 | Input | Seat, device and input sequence identity, event kinds, modifiers, pointer buttons and tools, physical keys, scroll source and phase, and `ApplicationInputEvent`. Composed text travels separately from the physical key. |
 | Presentation | Output identity, transform, scale, refresh rate, descriptor, output pixel geometry, global-to-output conversion and output damage. |
@@ -266,10 +260,10 @@ Application and windowing own their respective event sinks. Transfer
 owns pasteboard access. Rendering defines upload and wake requirements.
 Hosts supply the event-loop wake operation at assembly.
 
-Use the [evdev edit](../collider/collider-build-qualification.md#independence-fixtures)
-to distinguish the initial vocabulary move from a later translator edit.
-The latter must leave portable input, UI and macOS compilation reusable.
-Exercise the key through the native adapter and a text consumer.
+The [evdev edit](../collider/collider-build-qualification.md#independence-fixtures)
+isolated the translator from portable input, UI and macOS builds.
+Both [native adapters](system-architecture-qualification.md#physical-key-isolation)
+passed the text consumer checks.
 
 ## Phase 4 — Separate graphics, composition and presentation
 
