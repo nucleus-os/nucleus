@@ -30,7 +30,8 @@ struct OverlayTiming {
       exported, opened, wait;
 };
 struct PanelDraw {
-  const graphics::Panel &state;
+  const graphics::PaintPanel &paint;
+  unsigned index;
   const SkFont &font;
 };
 bool submitOverlay(Context &, const wgpu::Texture &, OverlayTiming * = nullptr,

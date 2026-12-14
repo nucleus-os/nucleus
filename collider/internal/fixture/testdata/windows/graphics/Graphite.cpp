@@ -1,4 +1,5 @@
 #include "Graphite.hpp"
+#include "DrawingPriv.hpp"
 
 namespace trial {
 std::unique_ptr<Context> create(const wgpu::Instance &instance,
@@ -31,25 +32,9 @@ wgpu::SharedTextureMemory importTarget(const wgpu::Device &device,
   return device.ImportSharedTextureMemory(&desc);
 }
 
-static void drawPanel(SkCanvas *canvas, const graphics::Panel &panel,
-                      const SkFont &font) {
+static void drawLabels(SkCanvas *canvas, const SkFont &font) {
   SkPaint paint;
   paint.setAntiAlias(true);
-  auto draw = [&](const graphics::Box &box) {
-    paint.setColor(box.argb);
-    canvas->drawRoundRect(SkRect::MakeXYWH(box.x, box.y, box.width, box.height),
-                          box.radius, box.radius, paint);
-  };
-  draw(panel.card);
-  draw(panel.selection);
-  draw(panel.track);
-  draw(panel.thumb);
-  draw(panel.rail);
-  canvas->save();
-  canvas->clipRect(SkRect::MakeXYWH(panel.fill.x, panel.fill.y, panel.revealed,
-                                    panel.fill.height));
-  draw(panel.fill);
-  canvas->restore();
   paint.setColor(SK_ColorWHITE);
   canvas->drawString("Transfers", 104, 44, font, paint);
   canvas->drawString("Automatic sync", 108, 85, font, paint);
@@ -76,8 +61,17 @@ bool submitOverlay(Context &context, const wgpu::Texture &texture,
   paint.setColor(SkColorSetARGB(128, 0, 0, 0));
   canvas->drawPaint(paint);
   canvas->restore();
-  if (panel)
-    drawPanel(canvas, panel->state, panel->font);
+  if (panel) {
+    bool painted = nucleus::skia::interopOr(false, [&] {
+      auto owner = std::make_shared<nucleus::skia::Surface::Impl>();
+      owner->surface = surface;
+      nucleus::skia::Surface target(std::move(owner));
+      return panel->paint(target.getCanvas(), panel->index);
+    });
+    if (!painted)
+      return false;
+    drawLabels(canvas, panel->font);
+  }
   auto recording = recorder->snap();
   if (!recording)
     return false;

@@ -429,22 +429,27 @@ The caller passes no graphics handles across the language boundary.
 
 Run the native `Compile`, `Link` and `Execute/D3D12` steps above. Compile
 the complete [NucleusGraphics](../../../../../frameworks/graphics/Sources/NucleusGraphics)
-Swift module for Windows with `-static`. Only the launch consumer needs
-the C++ importer. Its linear gray check exercises the Windows CRT power
-function. The Swift fixture builds eight states of solid rounded fills
-using `PaintCommand` and passes a borrowed array of panel values for one
-synchronous call. The labels and font belong to the C++ fixture.
+Swift module for Windows with `-static`. Its linear gray check exercises
+the Windows CRT power function. Compile the production
+[PaintRasterizer](../../../../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift)
+with the Swift launch consumer and import the existing Skia bridge.
+Link [Drawing.cpp](../../../../../core/swift/Sources/NucleusSkiaGraphite/cxx/Drawing.cpp)
+with the fixture's Dawn device and recorder. Inside each texture access
+interval, lend the canvas to Swift for synchronous replay. Draw six
+rounded fills and scope the progress clip with save, path payload and
+restore. The labels and font belong to the C++ fixture.
 
 After the small triangle batches and any optional copy diagnostic, resize
 to 384 by 224. Draw the panel in the same Graphite recording as the blend
 control. Retire eight frames per generation. Check the left 80 columns
 against the triangle and blend equations. Check the rest against the
 independent geometry and CPU text reference in [Native.cpp](graphics/Native.cpp).
-Require eight panel rows with zero errors per generation, fence values
+Require two ordered sequences of eight callbacks, release of the Swift
+capture on return, eight panel rows with zero errors per generation, fence values
 of 48 (60 with copy timing), both timeline releases and device recovery.
 Keep edge deviations visible. The [qualification record](../../../../../docs/graphics/native-render-qualification.md#windows-swift-transfer-panel)
 defines the local comparison limits. This fixture bypasses the view
-hierarchy, layer publisher, paint rasterizer and text layout service.
+hierarchy, layer publisher, image and effect resolution and text layout service.
 
 Compare both paths with the [pixel and lifetime checks](../../../../../docs/graphics/native-render-qualification.md#windows-graphite-execution-under-proton).
 The negative raw import deliberately loses a separate Dawn device at

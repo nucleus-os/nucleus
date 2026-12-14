@@ -102,14 +102,21 @@ func TestWindowsProbe(t *testing.T) {
 		dir := t.TempDir()
 		generateDawn(t, dir)
 		flags := append(clang, "/I"+skia, "/I"+dawn+"/include", "/I"+dir+"/include",
-			"/DSK_GRAPHITE", "/DSK_DAWN", "/GR-", "/EHs-c-", "/D_HAS_EXCEPTIONS=0")
-		run(t, dir, "clang-cl", append(flags, "/Fographite.obj", src+"/graphics/Graphite.cpp")...)
+			"/DSK_GRAPHITE", "/DSK_DAWN", "/GR-")
+		bridge := filepath.Join(root, "../../core/swift/Sources/NucleusSkiaGraphite/cxx")
+		path, err := exec.CommandContext(t.Context(), "swiftly", "run", "which", "swiftc").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		usr := filepath.Dir(filepath.Dir(strings.TrimSpace(string(path))))
+		run(t, dir, usr+"/bin/clang-cl", append(flags, "/I"+bridge, "/I"+bridge+"/include",
+			"/I"+usr+"/include", "/Fographite.obj", src+"/graphics/Graphite.cpp")...)
 		t.Run("Backend", func(t *testing.T) {
 			sources, err := filepath.Glob(skia + "/src/gpu/graphite/dawn/*.cpp")
 			if err != nil || len(sources) != 15 {
 				t.Fatalf("expected all 15 backend files at the pinned revision, found %d: %v", len(sources), err)
 			}
-			compile := append(flags, "/DNDEBUG", "/DSK_DAWN_HAS_D3D12", "/DSK_BUILD_FOR_WIN", "/DSK_ENABLE_PRECOMPILE", "/O2")
+			compile := append(flags, "/EHs-c-", "/D_HAS_EXCEPTIONS=0", "/DNDEBUG", "/DSK_DAWN_HAS_D3D12", "/DSK_BUILD_FOR_WIN", "/DSK_ENABLE_PRECOMPILE", "/O2")
 			run(t, dir, "/usr/lib/llvm-21/bin/clang-cl", append(compile, sources...)...)
 			archive := []string{"/out:graphite-dawn.lib"}
 			for _, source := range sources {

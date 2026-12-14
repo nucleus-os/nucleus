@@ -1,4 +1,5 @@
 #include "../Frame.hpp"
+#include "DrawingPriv.hpp"
 #include "Graphite.hpp"
 #include "Launch.hpp"
 #include "include/core/SkBitmap.h"
@@ -212,7 +213,7 @@ struct QueueTrace {
 };
 
 struct PanelBatch {
-  const graphics::Panel *states;
+  const graphics::PaintPanel &paint;
   SkFont font;
   unsigned submitted = 0, verified = 0;
 };
@@ -288,7 +289,7 @@ struct GraphiteOverlay {
     std::optional<trial::PanelDraw> panel;
     if (showPanel)
       panel.emplace(
-          trial::PanelDraw{panels.states[panels.submitted++], panels.font});
+          trial::PanelDraw{panels.paint, panels.submitted++, panels.font});
     bool submitted = trial::submitOverlay(context, texture,
                                           measure ? &sample : nullptr, panel);
     if (measure)
@@ -621,7 +622,7 @@ bool vulkan() {
 }
 #endif
 
-bool probe(const graphics::Panel *states) {
+bool probe(const graphics::PaintPanel &paintPanel) {
   wgpu::InstanceDescriptor desc{};
   // Dawn guards raw D3D12 resource imports. Only pass our own device's
   // resources.
@@ -721,7 +722,7 @@ bool probe(const graphics::Panel *states) {
       REQUIRE(fonts);
       auto face = fonts->makeFromFile("Z:\\tmp\\app\\Roboto-Regular.ttf");
       REQUIRE(face);
-      PanelBatch panels{states, SkFont(face, 16)};
+      PanelBatch panels{paintPanel, SkFont(face, 16)};
       panels.font.setEdging(SkFont::Edging::kAlias);
       int status = verifyFrame(
           owner.Get(),
@@ -815,17 +816,17 @@ bool graphics::hasVulkan() noexcept {
 
 bool graphics::drawVulkan() noexcept {
 #ifdef SK_VULKAN
-  return vulkan();
+  return nucleus::skia::interopOr(false, vulkan);
 #else
   return false;
 #endif
 }
 
-bool graphics::drawD3D12(const Panel *frames, unsigned count) noexcept {
-  if (!frames || count != 8)
+bool graphics::drawD3D12(const PaintPanel &paint) noexcept {
+  if (!paint)
     return false;
   dawnProcSetProcs(&dawn::native::GetProcs());
-  bool ok = probe(frames);
+  bool ok = nucleus::skia::interopOr(false, [&] { return probe(paint); });
   dawnProcSetProcs(nullptr);
   return ok && !failed;
 }
