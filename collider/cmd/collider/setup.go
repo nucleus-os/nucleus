@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,7 +17,31 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/framework"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/tracy"
 )
+
+// TracyBridge reads the checkout's Tracy headers and implementation.
+// Android also resolves its local Swift packages from the checkout.
+var buildSubmodules = append([]string{tracy.Gitlink}, android.LocalPackages...)
+
+// Initialize only missing submodules. A checked-out submodule may carry
+// local work or point to a different revision.
+func absentSubmodules(ctx context.Context, workspace string) ([]string, error) {
+	command := exec.CommandContext(ctx, "git", append([]string{"-C", workspace, "submodule", "status", "--"}, buildSubmodules...)...)
+	output, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("read build submodules: %w", err)
+	}
+	var absent []string
+	for line := range strings.Lines(string(output)) {
+		if strings.HasPrefix(line, "-") {
+			if fields := strings.Fields(line); len(fields) >= 2 {
+				absent = append(absent, fields[1])
+			}
+		}
+	}
+	return absent, nil
+}
 
 func setupCommand() *cobra.Command {
 	var install bool
@@ -26,8 +51,8 @@ func setupCommand() *cobra.Command {
 		Long: "Setup compares this host with the role collider/roles.json declares for it.\n" +
 			"A host that matches builds under the declared keys and can publish; one that\n" +
 			"differs builds under its own toolchains' keys and keeps those results local.\n" +
-			"With --install, setup checks out the Android package's local packages that\n" +
-			"were never checked out, installs the collider command in ~/.local/bin, and\n" +
+			"With --install, setup initializes missing Tracy and Swift Java submodules,\n" +
+			"installs the collider command in ~/.local/bin, and\n" +
 			"on Linux installs the declared packages that are missing through apt and,\n" +
 			"with sudo, the test seat the GPU and session test lanes run on; on macOS it\n" +
 			"downloads the selected Xcode's Metal Toolchain when it is missing. Setup\n" +
@@ -82,11 +107,11 @@ func setupCommand() *cobra.Command {
 					packages = append(packages, fact.Name)
 				}
 			}
-			absent, err := absentPackages(cmd.Context(), workspace)
+			absent, err := absentSubmodules(cmd.Context(), workspace)
 			if err != nil {
 				return err
 			}
-			for _, path := range android.LocalPackages {
+			for _, path := range buildSubmodules {
 				state := "ok"
 				if slices.Contains(absent, path) {
 					state = "not checked out"
@@ -120,7 +145,7 @@ func setupCommand() *cobra.Command {
 					}
 				}
 			} else if len(absent) > 0 || !ready {
-				fmt.Fprintln(out, "\nRun collider setup --install to check out the local packages and install the collider command.")
+				fmt.Fprintln(out, "\nRun collider setup --install to initialize missing submodules and install the collider command.")
 			}
 			if host == role.MacOS {
 				if !facts[0].Matches {
@@ -168,7 +193,7 @@ func setupCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.Flags().BoolVar(&install, "install", false, "Check out the local packages, install the collider command, and on Linux the declared packages that are missing and the test seat")
+	command.Flags().BoolVar(&install, "install", false, "Initialize missing build submodules, install the collider command, and on Linux the declared packages that are missing and the test seat")
 	return command
 }
 

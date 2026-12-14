@@ -248,8 +248,8 @@ Flags:
 Setup compares this host with the role collider/roles.json declares for it.
 A host that matches builds under the declared keys and can publish; one that
 differs builds under its own toolchains' keys and keeps those results local.
-With --install, setup checks out the Android package's local packages that
-were never checked out, installs the collider command in ~/.local/bin, and
+With --install, setup initializes missing Tracy and Swift Java submodules,
+installs the collider command in ~/.local/bin, and
 on Linux installs the declared packages that are missing through apt and,
 with sudo, the test seat the GPU and session test lanes run on; on macOS it
 downloads the selected Xcode's Metal Toolchain when it is missing. Setup
@@ -261,7 +261,7 @@ Usage: `collider setup [flags]`
 
 Flags:
 
-- `--install`: Check out the local packages, install the collider command, and on Linux the declared packages that are missing and the test seat
+- `--install`: Initialize missing build submodules, install the collider command, and on Linux the declared packages that are missing and the test seat
 
 ## `collider test`
 

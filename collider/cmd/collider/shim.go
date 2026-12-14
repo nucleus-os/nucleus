@@ -2,14 +2,9 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-
-	"github.com/nucleus-os/nucleus/collider/internal/android"
 )
 
 // shim is the `collider` command setup installs on PATH. It holds no
@@ -78,22 +73,4 @@ func installShim() error {
 		return err
 	}
 	return os.Rename(staged, path)
-}
-
-// absentPackages lists the Android package's local packages whose submodules
-// have never been checked out. Setup initializes only those: a checked-out
-// submodule is the developer's source state, never reset.
-func absentPackages(ctx context.Context, workspace string) ([]string, error) {
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", workspace, "submodule", "status", "--"}, android.LocalPackages...)...)
-	output, err := command.Output()
-	if err != nil {
-		return nil, fmt.Errorf("read the Android package's submodules: %w", err)
-	}
-	var absent []string
-	for _, line := range strings.Split(strings.TrimRight(string(output), "\n"), "\n") {
-		if fields := strings.Fields(strings.TrimPrefix(line, "-")); strings.HasPrefix(line, "-") && len(fields) >= 2 {
-			absent = append(absent, fields[1])
-		}
-	}
-	return absent, nil
 }
