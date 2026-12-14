@@ -117,13 +117,24 @@ struct FrameRenderResult {
 /// registry/producer, and per-output accumulators — and renders one frame.
 /// Render-thread-confined owner of Graphite context, recorder, surfaces, and
 /// cached C++ RAII values; `shutdown` drains work before context teardown.
+///
+/// Everything drawn or uploaded through the recorder is recorded, and reaches
+/// the GPU only when the recording that carries it is submitted. The driver
+/// alone turns what was recorded into a recording, through `submitRecording`
+/// or `discardRecording`, and tells every owner of recorded content what
+/// became of it: a texture whose recording is discarded was never filled, so
+/// its owner forgets it and fills another.
 @safe final class FrameDriver {
     let resourceHost: SwiftResourceHost
     let context: nucleus.skia.GraphiteContext
+    /// Records draws, uploads and surfaces. Only the driver snaps it.
     let recorder: nucleus.skia.Recorder
     let registry = TextureRegistry()
     let producer: TextureProducer
     private var accumulators: [UInt64: OutputAccumulator] = [:]
+    /// The outputs whose accumulators were drawn into since the last
+    /// recording was settled.
+    private var unsubmittedAccumulators: Set<UInt64> = []
     private var previousLayerSnapshots: [UInt64: [LayerAppearance: LayerFrameSnapshot]] = [:]
     private var submittedLayerSnapshots: [UInt64: [LayerAppearance: LayerFrameSnapshot]] = [:]
     /// Owns CPU decode, Graphite upload, resident images, dependency versions,
@@ -136,6 +147,8 @@ struct FrameRenderResult {
     /// Made at the first output frame with a color pipeline, and again after
     /// a discarded recording took its uploads.
     private var finalPass: FinalPass?
+    /// The pointer image composed into frames and drawn over captures.
+    private var cursorTexture: CursorTexture
     private var recording = false
     private(set) var sawCallbackWhileRecording = false
 
@@ -154,6 +167,7 @@ struct FrameRenderResult {
             recorder: recorder,
             decodeQueue: ImageDecodeQueue(wakeSink: wakeSink))
         self.producer = TextureProducer(registry: registry)
+        self.cursorTexture = unsafe CursorTexture(recorder: recorder)
     }
 
     /// Drop GPU-backed images before the context tears down (lifetime invariant).
@@ -162,18 +176,67 @@ struct FrameRenderResult {
         registry.clear()
         compiledEffects.removeAll()
         finalPass = nil
+        cursorTexture.discard()
         accumulators.removeAll()
     }
 
-    /// Discard every unsnapped command in the current scope and force persistent
-    /// targets to rebuild from accepted state on the next frame.
-    func abandonSubmissionScope() {
-        _ = unsafe recorder.snapRecording()
-        // Its tables were uploaded in the discarded recording.
-        finalPass = nil
-        for accumulator in accumulators.values {
-            accumulator.invalidate()
+    /// Draw `cursor` over a copy of `source` scaled into `surface`, in the
+    /// recording being made; see `CursorTexture.draw`.
+    func drawCursor(
+        _ cursor: OutputCursor, onto surface: nucleus.skia.Surface, source: FrameCopyRegion?,
+        sourceWidth: Int32, sourceHeight: Int32
+    ) -> Bool {
+        unsafe cursorTexture.draw(
+            cursor, onto: surface, source: source,
+            sourceWidth: sourceWidth, sourceHeight: sourceHeight)
+    }
+
+    // MARK: - Recordings
+
+    /// Make everything recorded since the last recording into one and give
+    /// it to `submit`. Returns what `submit` returned, or nil when the
+    /// recorder had no valid recording to give it. The recording counts as
+    /// submitted when that result is ok; otherwise it is discarded.
+    func submitRecording(
+        _ submit: (nucleus.skia.Recording) -> nucleus.skia.SubmissionResult
+    ) -> nucleus.skia.SubmissionResult? {
+        let recording = unsafe recorder.snapRecording()
+        guard unsafe recording.isValid() else {
+            settleRecording(submitted: false)
+            return nil
         }
+        let result = unsafe submit(recording)
+        settleRecording(submitted: result.isOk())
+        return result
+    }
+
+    /// Drop everything recorded since the last recording: it draws into a
+    /// target that will not be shown, or it could not be completed.
+    func discardRecording() {
+        _ = unsafe recorder.snapRecording()
+        settleRecording(submitted: false)
+    }
+
+    /// Tell each owner of recorded content what became of the recording
+    /// that carried it. A submitted recording fills its textures. A
+    /// discarded one fills none, so what it was to fill is forgotten and
+    /// made again: decoded images are uploaded again, paint and shadows are
+    /// rasterized again, the final pass and the pointer are rebuilt, and
+    /// the accumulators it drew into are redrawn in full.
+    private func settleRecording(submitted: Bool) {
+        if submitted {
+            imageResources.recordingSubmitted()
+            producer.recordingSubmitted()
+        } else {
+            imageResources.recordingDiscarded()
+            producer.recordingDiscarded()
+            finalPass = nil
+            cursorTexture.discard()
+            for output in unsubmittedAccumulators {
+                accumulators[output]?.invalidate()
+            }
+        }
+        unsubmittedAccumulators.removeAll(keepingCapacity: true)
     }
 
     /// The image behind a handle, if it has been decoded.
@@ -463,7 +526,9 @@ struct FrameRenderResult {
     /// without calling back into Swift ownership. `submit` receives the snapped
     /// recording and the client surfaces whose pending acquires it must wait on,
     /// and submits it under the target's contract.
-    /// Returns nil if the accumulator could not be prepared.
+    /// Returns nil if the accumulator could not be prepared. A frame that is
+    /// not submitted, for any reason, has discarded what it recorded by the
+    /// time this returns.
     @MainActor
     func renderFrame(
         _ planned: PlannedFrame,
@@ -501,8 +566,10 @@ struct FrameRenderResult {
                 height: Int32(target.pixelSize.height),
                 range: planned.compositionRange)
         else {
+            discardRecording()
             return nil
         }
+        unsubmittedAccumulators.insert(target.outputId)
         timings.accumulatorNs = elapsedNanoseconds(phaseStart, clock.now)
 
         phaseStart = clock.now
@@ -552,11 +619,13 @@ struct FrameRenderResult {
                     Int32(target.pixelSize.width), Int32(target.pixelSize.height),
                     planned.compositionRange.surfaceRange)
                 guard unsafe composite.isValid(), unsafe accumulator.present(onto: composite),
-                    unsafe image.overlay.draw(
-                        onto: composite, recorder: recorder,
-                        source: nil, sourceWidth: composite.width(),
-                        sourceHeight: composite.height())
-                else { return nil }
+                    unsafe drawCursor(
+                        image, onto: composite, source: nil,
+                        sourceWidth: composite.width(), sourceHeight: composite.height())
+                else {
+                    discardRecording()
+                    return nil
+                }
                 unsafe input = composite.snapshotImage()
             }
             if finalPass == nil { finalPass = unsafe FinalPass(recorder: recorder) }
@@ -568,10 +637,13 @@ struct FrameRenderResult {
             presented = unsafe accumulator.present(onto: scanout)
             if presented, let image = cursor.image {
                 guard
-                    unsafe image.overlay.draw(
-                        onto: scanout, recorder: recorder, source: nil,
+                    unsafe drawCursor(
+                        image, onto: scanout, source: nil,
                         sourceWidth: scanout.width(), sourceHeight: scanout.height())
-                else { return nil }
+                else {
+                    discardRecording()
+                    return nil
+                }
             }
         }
         // Copies of the composed frame draw in the same recording, knowing
@@ -589,6 +661,7 @@ struct FrameRenderResult {
         }
         timings.blitNs = elapsedNanoseconds(phaseStart, clock.now)
         guard presented else {
+            discardRecording()
             timings.totalNs = elapsedNanoseconds(totalStart, clock.now)
             return FrameRenderResult(
                 operationCount: plan.ops.count,
@@ -622,6 +695,7 @@ struct FrameRenderResult {
         timings.submitNs = elapsedNanoseconds(phaseStart, clock.now)
 
         let submitted = submissionResult.isOk()
+        settleRecording(submitted: submitted)
         if presented && submitted {
             submittedLayerSnapshots[target.outputId] = plan.layerSnapshots
         }

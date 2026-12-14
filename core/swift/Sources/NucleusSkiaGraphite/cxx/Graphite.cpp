@@ -943,6 +943,31 @@ RasterDecodeResult decodeEncodedData(
         : decodeResult(RasterDecodeStatus::decodeFailure);
 }
 
+// A caller's bytes as Skia data for one call, without a copy. Probing and
+// decoding read the data while they run and keep none of it: a decoded image
+// owns its pixels. A reference that outlived the call would read the caller's
+// memory after the caller may free it, so the process stops if one does.
+class BorrowedData {
+public:
+    explicit BorrowedData(std::span<const uint8_t> bytes)
+        : data_(SkData::MakeWithProc(bytes.data(), bytes.size(), didRelease, &released_)) {}
+    BorrowedData(const BorrowedData &) = delete;
+    BorrowedData &operator=(const BorrowedData &) = delete;
+    ~BorrowedData() {
+        const bool held = data_ != nullptr;
+        data_.reset();
+        if (held && !released_) std::abort();
+    }
+    const sk_sp<SkData> &data() const noexcept { return data_; }
+
+private:
+    static void didRelease(const void *, void *context) {
+        *static_cast<bool *>(context) = true;
+    }
+    bool released_ = false;
+    sk_sp<SkData> data_;
+};
+
 }  // namespace
 
 EncodedImageMetadata probeEncodedImageFileDescriptor(
@@ -978,7 +1003,8 @@ EncodedImageMetadata probeEncodedImageMemory(
                 .status = RasterDecodeStatus::limitExceeded,
             };
         }
-        return probeEncodedData(SkData::MakeWithCopy(bytes.data(), bytes.size()));
+        BorrowedData borrowed(bytes);
+        return probeEncodedData(borrowed.data());
     });
 }
 
@@ -1009,8 +1035,8 @@ RasterDecodeResult decodeEncodedImageMemory(
         if (bytes.size() > kMaximumEncodedBytes) {
             return decodeResult(RasterDecodeStatus::limitExceeded);
         }
-        return decodeEncodedData(
-            SkData::MakeWithCopy(bytes.data(), bytes.size()), maxWidth, maxHeight);
+        BorrowedData borrowed(bytes);
+        return decodeEncodedData(borrowed.data(), maxWidth, maxHeight);
     });
 }
 

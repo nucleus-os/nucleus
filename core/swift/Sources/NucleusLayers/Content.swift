@@ -105,26 +105,17 @@ public final class PaintContent: Sendable {
         runtimeHost: LayerRuntimeHost
     ) throws(LayerError) -> PaintContent {
         let registrar = runtimeHost.operations.paintContentRegistrar
-        var handle: UInt64 = 0
-        var error: LayerError?
-        withPaintRecording(commands, payload) { commandSpan, payloadSpan in
-            do {
-                handle = try registrar.register(
-                    resourceHostHandle: resourceHostHandle,
-                    width: width,
-                    height: height,
-                    commands: commandSpan,
-                    payload: payloadSpan
-                )
-            } catch let err as PaintContentRegistrationError {
-                error = paintContentLayerError(from: err)
-            } catch let unexpected {
-                error = .backendFailure(
-                    detail: "register paint content: unexpected error \(unexpected)")
-            }
-        }
-        if let error {
-            throw error
+        let handle: UInt64
+        do {
+            // The host retains both arrays: the recording is not copied.
+            handle = try registrar.register(
+                resourceHostHandle: resourceHostHandle,
+                width: width,
+                height: height,
+                commands: commands,
+                payload: payload)
+        } catch {
+            throw paintContentLayerError(from: error)
         }
         return PaintContent(
             handle: handle,
@@ -221,15 +212,4 @@ public final class ClientSurfaceContent: Sendable {
             }
         }
     }
-}
-
-/// Borrow a recording's command and payload arrays for the duration of the
-/// synchronous `body` call; the host registrar reads both in place. No element
-/// mapping: `PaintCommand` *is* `NucleusGraphics.PaintCommand`.
-package func withPaintRecording<T>(
-    _ commands: [PaintCommand],
-    _ payload: [UInt8],
-    _ body: (Span<NucleusGraphics.PaintCommand>, Span<UInt8>) -> T
-) -> T {
-    body(commands.span, payload.span)
 }

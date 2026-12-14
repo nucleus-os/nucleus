@@ -62,17 +62,26 @@ public protocol ImageRegistrar: AnyObject {
     ) throws(ImageRegistrationError) -> UInt64
 }
 
+/// Registers a recorded drawing with a resource host and returns the handle
+/// layer content names it by.
+///
+/// A registration takes the arrays it is given: the host retains `commands`
+/// and `payload` without copying them.
 @MainActor
 public protocol PaintContentRegistrar: AnyObject {
+    /// Register a drawing `width` by `height` points in size.
+    ///
     /// `payload` carries the variable-length data commands reference through
     /// `payloadOffset`/`payloadLength` — path verbs and points, gradient stops,
     /// effect uniforms. It is opaque here; only the rasterizer interprets it.
+    /// A command whose flags are unknown, or whose payload range lies outside
+    /// `payload`, is refused as an invalid argument.
     func register(
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: Span<NucleusGraphics.PaintCommand>,
-        payload: Span<UInt8>
+        commands: [NucleusGraphics.PaintCommand],
+        payload: [UInt8]
     ) throws(PaintContentRegistrationError) -> UInt64
 }
 

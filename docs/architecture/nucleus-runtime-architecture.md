@@ -366,6 +366,9 @@ can carry a pointer move independently. Otherwise the
 repairs both cursor bounds and blends the image before color conversion.
 The retained scene stays cursor-free. A capture that includes the
 pointer takes the latched image once and freezes it with the copy.
+Composition and capture draw the pointer from one
+[texture](../../core/swift/Sources/NucleusRenderer/render/CursorTexture.swift),
+converted and uploaded when the image changes and never per frame.
 Returning to the [plane](../desktop/compositor/direct-scanout.md#hardware-cursor-plane)
 requires a validated replacement of the primary image.
 
@@ -389,6 +392,18 @@ unions changes in layer-local coordinates until its own acknowledgement.
 An output projects these changes through every appearance of the layer.
 History that outgrows the live tree requires full repair. Detach drops
 that history. Producer completions wait for every remaining binding.
+
+A texture holds what was recorded into it only once the recording that
+carries the upload or the drawing is submitted. The
+[frame driver](../../core/swift/Sources/NucleusRenderer/render/FrameDriver.swift)
+alone turns recorded work into a recording, and tells every owner of
+recorded content whether it was submitted. An owner keeps no texture from
+a recording that was not: decoded images return to awaiting upload and
+are uploaded again within the frame's budget without another decode,
+paint and shadow textures leave the producer's cache and are rasterized
+again, the final pass and the pointer texture are rebuilt, and the
+accumulators the recording drew into take full repair. Client buffers
+upload through their own transfer queue and are unaffected.
 
 A failed recording, finalization or presentation invalidates the affected
 accumulator. A copy fails while that accumulator holds unaccepted pixels.

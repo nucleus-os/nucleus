@@ -160,7 +160,7 @@ extension CompositorRenderer: CompositorRenderService {
             FrameCopyRequest(
                 outputID: copy.outputID, source: source, width: width, height: height,
                 destination: destination,
-                overlay: copy.cursor?.overlay, waitsForChange: copy.waitsForChange)
+                cursor: copy.cursor, waitsForChange: copy.waitsForChange)
         ) { event in
             switch event {
             case .presented(let scannedOutDirectly, let frame, let damage):
@@ -226,10 +226,6 @@ extension CompositorRenderer: CompositorRenderService {
         case .pixels:
             return .pixels
         }
-    }
-
-    package func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool {
-        releaseWaitingFrameCopy(id, overlay: cursor?.overlay)
     }
 
     package func beginReadSurface(

@@ -423,26 +423,10 @@ package final class ImageDecodeQueue {
                 height: buffer.height,
                 bytesPerPixel: 4) != nil
         else { return .failure(.limitExceeded) }
-        // A buffer that cannot be converted is refused before its image's
-        // memory is allocated.
-        guard buffer.isWellFormed else { return .failure(.decodeFailure) }
         // The conversion writes the memory the image then owns: the decoded
         // pixels exist once.
-        var pixels = nucleus.skia.makeRasterPixelsRGBA(
-            Int32(buffer.width), Int32(buffer.height))
-        // The bytes are `pixels`' own memory, which this function alone holds
-        // and neither finishes nor releases until the conversion returns.
-        let memory = unsafe pixels.bytes()
-        let bytes = unsafe UnsafeMutableBufferPointer(
-            start: memory.__dataUnsafe(), count: Int(memory.size()))
-        var destination = unsafe bytes.mutableSpan
-        guard buffer.writePremultipliedRGBA(into: &destination) else {
-            return .failure(.decodeFailure)
-        }
-        let image = pixels.finish()
-        return image.isValid()
-            ? .success(DecodedImage(image: image))
-            : .failure(.decodeFailure)
+        guard let image = buffer.rasterImage() else { return .failure(.decodeFailure) }
+        return .success(DecodedImage(image: image))
     }
 
     enum Limits {

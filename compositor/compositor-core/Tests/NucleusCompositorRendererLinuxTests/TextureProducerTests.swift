@@ -85,6 +85,54 @@ import VulkanC
         #expect(shadow != current, "shadow-and-paint-have-independent-cache-namespaces")
     }
 
+    /// A texture whose rasterization was in a discarded recording holds
+    /// nothing: it leaves the cache and its content is rasterized again. One
+    /// a submitted recording carried stays.
+    @Test func gpuHeadless_aDiscardedRecordingsTexturesLeaveTheCache() throws {
+        let registry = TextureRegistry()
+        let producer = TextureProducer(registry: registry)
+        try unsafe withRequiredVulkanGraphite(
+            presentation: .headless,
+            applicationName: "TextureProducerTests discard"
+        ) { _, _, recorder in
+            var color = nucleus.skia.Color()
+            color.a = 0.6
+            let shadow = ShadowDecoration(
+                width: 64, height: 48,
+                shapeRect: PlanRect(x: 12, y: 12, w: 40, h: 24),
+                cornerRadii: (8, 7, 6, 5), blurSigma: 4, color: color)
+            func produce(layer: UInt64) throws -> UInt64 {
+                try requireValue(
+                    unsafe producer.produceShadow(
+                        recorder: recorder, layerId: layer, revision: 1, shadow: shadow),
+                    "shadow rasterization failed")
+            }
+
+            let kept = try produce(layer: 10)
+            producer.recordingSubmitted()
+            let lost = try produce(layer: 11)
+            _ = producer.drainStats()
+
+            producer.recordingDiscarded()
+            let lostIsReleased = unsafe registry.resolve(.renderer(lost)) == nil
+            #expect(lostIsReleased)
+            let keptIsHeld = unsafe registry.resolve(.renderer(kept))?.isValid() == true
+            #expect(keptIsHeld)
+
+            #expect(try produce(layer: 10) == kept)
+            #expect(producer.drainStats().shadowRepaint == 0)
+            let again = try produce(layer: 11)
+            #expect(producer.drainStats().shadowRepaint == 1)
+            let againIsHeld = unsafe registry.resolve(.renderer(again))?.isValid() == true
+            #expect(againIsHeld)
+
+            // The layer's cache follows it out as before.
+            producer.evict(layerId: 11)
+            let evicted = unsafe registry.resolve(.renderer(again)) == nil
+            #expect(evicted)
+        }
+    }
+
     @Test func gpuHeadless_decorationRasterization() throws {
         let registry = TextureRegistry()
         let producer = TextureProducer(registry: registry)

@@ -437,6 +437,200 @@ import Testing
         #expect(decodeCount.withLock { $0 } == beforeDraw)
     }
 
+    /// A manager whose decodes and uploads are counted.
+    private func countingManager(
+        decodes: Lock<Int>, uploads: Lock<Int>
+    ) -> ImageResourceManager {
+        let image = unsafe residentImage()
+        return unsafe ImageResourceManager(
+            decodeQueue: ImageDecodeQueue(
+                wakeSink: TestWakeSink(), workerCount: 1,
+                decodeOperation: { source in
+                    decodes.withLock { $0 += 1 }
+                    if case .encoded = source.content { return .failure(.unsupportedFormat) }
+                    return ImageDecodeQueue.decode(source)
+                }),
+            uploadOperation: { _ in
+                uploads.withLock { $0 += 1 }
+                return unsafe image
+            })
+    }
+
+    @Test func anUploadWhoseRecordingIsDiscardedIsMadeAgainWithoutDecoding() {
+        let decodes = Lock(0)
+        let uploads = Lock(0)
+        let manager = countingManager(decodes: decodes, uploads: uploads)
+        defer { manager.shutdown() }
+        let source = rawSource()
+
+        _ = unsafe manager.image(handle: 3, source: source, outputID: 7)
+        #expect(wait(for: .ready(generation: 1), handle: 3, manager: manager))
+        let drawn = manager.outputRevision(7)
+
+        // The upload never ran: the image is not resident, and what drew it
+        // draws again.
+        #expect(manager.recordingDiscarded() == [7])
+        #expect(manager.residency(for: 3) == .pending)
+        #expect(manager.outputRevision(7) > drawn)
+        let unfilledTextureIsWithheld =
+            unsafe manager.image(handle: 3, source: source, outputID: 7) == nil
+        #expect(unfilledTextureIsWithheld)
+
+        #expect(manager.drainCompletions() == [7])
+        #expect(manager.phase(for: 3) == .ready(generation: 1))
+        let uploadedAgain =
+            unsafe manager.image(handle: 3, source: source, outputID: 7)?.isValid() == true
+        #expect(uploadedAgain)
+        #expect(uploads.withLock { $0 } == 2)
+        #expect(decodes.withLock { $0 } == 1)
+    }
+
+    @Test func aSubmittedRecordingsUploadsOutliveALaterDiscard() {
+        let decodes = Lock(0)
+        let uploads = Lock(0)
+        let manager = countingManager(decodes: decodes, uploads: uploads)
+        defer { manager.shutdown() }
+        let source = rawSource()
+
+        _ = unsafe manager.image(handle: 3, source: source, outputID: 7)
+        #expect(wait(for: .ready(generation: 1), handle: 3, manager: manager))
+        manager.recordingSubmitted()
+
+        #expect(manager.recordingDiscarded().isEmpty)
+        #expect(manager.residency(for: 3) == .resident)
+        manager.drainCompletions()
+        #expect(uploads.withLock { $0 } == 1)
+    }
+
+    /// An image that left, or changed, after its upload was recorded owes
+    /// that upload nothing when the recording is discarded.
+    @Test func aDiscardUploadsOnlyWhatIsStillShown() {
+        let decodes = Lock(0)
+        let uploads = Lock(0)
+        let manager = countingManager(decodes: decodes, uploads: uploads)
+        defer { manager.shutdown() }
+
+        for handle: UInt64 in [1, 2, 3] {
+            _ = unsafe manager.image(
+                handle: handle, source: rawSource(byte: UInt8(handle)), outputID: 7)
+            #expect(wait(for: .ready(generation: 1), handle: handle, manager: manager))
+        }
+        manager.evict(1)
+        #expect(manager.retry(handle: 2))
+        #expect(manager.replace(handle: 3, with: rawSource(byte: 9)))
+        #expect(manager.recordingDiscarded().isEmpty)
+        #expect(manager.drainCompletions().isEmpty)
+
+        #expect(manager.phase(for: 1) == nil)
+        #expect(manager.phase(for: 2) == .registered(generation: 2))
+        #expect(manager.phase(for: 3) == .registered(generation: 2))
+        #expect(uploads.withLock { $0 } == 3)
+        #expect(decodes.withLock { $0 } == 3)
+    }
+
+    /// Uploads made again take their place in the frame's budget ahead of
+    /// newer decodes.
+    @Test func uploadsMadeAgainAreBoundedPerFrame() {
+        let decodes = Lock(0)
+        let uploads = Lock(0)
+        let manager = countingManager(decodes: decodes, uploads: uploads)
+        defer { manager.shutdown() }
+
+        let handles = Array(UInt64(1)...6)
+        for handle in handles {
+            _ = unsafe manager.image(
+                handle: handle, source: rawSource(byte: UInt8(handle)), outputID: 7)
+        }
+        for handle in handles {
+            #expect(wait(for: .ready(generation: 1), handle: handle, manager: manager))
+        }
+        #expect(uploads.withLock { $0 } == 6)
+
+        manager.recordingDiscarded()
+        manager.drainCompletions()
+        #expect(uploads.withLock { $0 } == 10)
+        #expect(handles.filter { manager.residency(for: $0) == .resident }.count == 4)
+        manager.drainCompletions()
+        #expect(uploads.withLock { $0 } == 12)
+        #expect(handles.allSatisfy { manager.residency(for: $0) == .resident })
+        #expect(decodes.withLock { $0 } == 6)
+    }
+
+    /// The upload that does not fit in a frame waits for the next one, and
+    /// so does every completion behind it.
+    @Test func anUploadOverTheFramesBudgetIsKeptWithEverythingBehindIt() {
+        let uploads = Lock(0)
+        let gate = DecodeGate()
+        let last = rawSource(byte: 0xFF)
+        let image = unsafe residentImage()
+        // One worker decodes in order and publishes each completion before
+        // it starts the next decode.
+        let manager = unsafe ImageResourceManager(
+            decodeQueue: ImageDecodeQueue(
+                wakeSink: TestWakeSink(), workerCount: 1,
+                decodeOperation: { source in
+                    if source == last {
+                        gate.entered.signal()
+                        gate.release.wait()
+                    }
+                    if case .encoded = source.content { return .failure(.unsupportedFormat) }
+                    return ImageDecodeQueue.decode(source)
+                }),
+            uploadOperation: { _ in
+                uploads.withLock { $0 += 1 }
+                return unsafe image
+            })
+        defer {
+            gate.release.signal()
+            manager.shutdown()
+        }
+
+        // Five decodes finish, then one fails, before any is drained.
+        let handles = Array(UInt64(1)...5)
+        for handle in handles {
+            _ = unsafe manager.image(
+                handle: handle, source: rawSource(byte: UInt8(handle)), outputID: 7)
+        }
+        _ = unsafe manager.image(
+            handle: 6, source: ImageSource(content: .encoded(bytes: [1, 2, 3])), outputID: 7)
+        _ = unsafe manager.image(handle: 7, source: last, outputID: 7)
+        #expect(gate.entered.wait(timeout: .now() + 5) == .success)
+
+        manager.drainCompletions()
+        #expect(uploads.withLock { $0 } == 4)
+        #expect(manager.residency(for: 6) == .pending)
+        manager.drainCompletions()
+        #expect(uploads.withLock { $0 } == 5)
+        #expect(handles.allSatisfy { manager.residency(for: $0) == .resident })
+        #expect(manager.residency(for: 6) == .failed)
+    }
+
+    @Test func returningToDecodingTargetsConsumersOfTheShownGeneration() {
+        var ledger = ImageResidencyLedger()
+        let registered = ledger.registerNew(handle: 4, source: source("wallpaper"))
+        #expect(registered)
+        ledger.consume(handle: 4, outputID: 2)
+        let began = ledger.beginDecoding(handle: 4, generation: 1)
+        #expect(began)
+        ledger.finishReady(handle: 4, generation: 1)
+        let before = ledger.outputRevision(2)
+        let dependencies = ledger.dependencies(for: [4])
+
+        let otherGeneration = ledger.returnToDecoding(handle: 4, generation: 2)
+        #expect(otherGeneration.isEmpty)
+        #expect(ledger.phase(for: 4) == .ready(generation: 1))
+        let shown = ledger.returnToDecoding(handle: 4, generation: 1)
+        #expect(shown == [2])
+        #expect(ledger.phase(for: 4) == .decoding(generation: 1))
+        #expect(ledger.outputRevision(2) > before)
+        #expect(ledger.dependencies(for: [4]) != dependencies)
+
+        // It is upload that is awaited, so the same generation is ready again.
+        let readyAgain = ledger.finishReady(handle: 4, generation: 1)
+        #expect(readyAgain == [2])
+        #expect(ledger.phase(for: 4) == .ready(generation: 1))
+    }
+
     @Test func evictionTargetsConsumersAndDropsState() {
         var ledger = ImageResidencyLedger()
         let registered = ledger.registerNew(

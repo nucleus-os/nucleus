@@ -92,6 +92,21 @@ struct ImageResidencyLedger {
         return invalidateConsumers(handle)
     }
 
+    /// The upload that made `handle` ready never ran, so the image is decoded
+    /// but not resident: it awaits its upload again, and what drew it redraws.
+    @discardableResult
+    mutating func returnToDecoding(
+        handle: UInt64,
+        generation: UInt64
+    ) -> Set<UInt64> {
+        guard
+            entries[handle]?.phase
+                == .ready(generation: generation)
+        else { return [] }
+        entries[handle]!.phase = .decoding(generation: generation)
+        return invalidateConsumers(handle)
+    }
+
     @discardableResult
     mutating func finishFailed(
         handle: UInt64,

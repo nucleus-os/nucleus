@@ -21,12 +21,6 @@ package struct OutputCursor: Equatable, Sendable {
         self.generation = generation
     }
 
-    package var overlay: CaptureOverlay {
-        var rgba = pixels
-        for i in stride(from: 0, to: rgba.count - 3, by: 4) { rgba.swapAt(i, i + 2) }
-        return CaptureOverlay(rgbaPixels: rgba, width: width, height: height, x: x, y: y)
-    }
-
     package var bounds: FrameCopyRegion {
         FrameCopyRegion(x: x, y: y, width: width, height: height)
     }

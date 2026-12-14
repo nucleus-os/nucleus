@@ -29,8 +29,8 @@ import Testing
             resourceHostHandle: boundary.host.identity.rawValue,
             width: 64,
             height: 32,
-            commands: commands.span,
-            payload: payload.span)
+            commands: commands,
+            payload: payload)
     }
 
     @Test func emptyAndPopulatedPayloadsRoundTripExactly() throws {
@@ -85,22 +85,28 @@ import Testing
         #expect(host.paintContents.count == 0)
     }
 
-    @Test func bulkCopyInitializesAContiguousSpanOnce() {
-        let maximumFixture = Array(repeating: UInt8(0xa5), count: 1 << 20)
-        var operations: [Int] = []
-        let copied = copyContiguousSpan(maximumFixture.span) {
-            operations.append($0)
-        }
-        #expect(copied == maximumFixture)
-        #expect(operations == [maximumFixture.count])
+    /// The host holds the recording it was given, not a copy of it.
+    @Test func aRegisteredRecordingIsRetainedNotCopied() throws {
+        let boundary = makeBoundary()
+        let payload = [UInt8](repeating: 0xa5, count: 1 << 20)
+        let commands = [
+            PaintCommand(kind: .path, payloadOffset: 0, payloadLength: UInt32(payload.count))
+        ]
+        let handle = try register(commands, payload: payload, at: boundary)
+        let content = try #require(
+            boundary.host.paintContents.content(PaintContentHandle(raw: handle)))
+        #expect(content.commands == commands)
+        #expect(content.payload == payload)
+        #expect(sharesStorage(content.payload, payload))
+        #expect(sharesStorage(content.commands, commands))
+    }
 
-        operations.removeAll()
-        let empty: [UInt8] = []
-        #expect(
-            copyContiguousSpan(empty.span) {
-                operations.append($0)
-            }.isEmpty)
-        #expect(operations.isEmpty, "an empty span forms no source pointer")
+    private func sharesStorage<Element>(_ lhs: [Element], _ rhs: [Element]) -> Bool {
+        lhs.withUnsafeBufferPointer { lhs in
+            rhs.withUnsafeBufferPointer { rhs in
+                unsafe lhs.baseAddress == rhs.baseAddress && lhs.count == rhs.count
+            }
+        }
     }
 
     @Test func malformedCommandsRejectWithoutRegisteringContent() {

@@ -135,7 +135,7 @@ extension RenderCore {
                 : { composed, damage in
                     copiedDamage = damage
                     recordedCopies = unsafe self.drawFrameCopies(
-                        copies, from: composed, recorder: driver.recorder)
+                        copies, from: composed, driver: driver)
                 }
         ) { recording, acquiredSurfaceIDs in
             unsafe gpu.submit(
@@ -143,8 +143,8 @@ extension RenderCore {
                 waitingOnClientSurfaces: acquiredSurfaceIDs,
                 submissionSerial: submissionSerial)
         }
+        // A frame that was not submitted has discarded what it recorded.
         guard let result else {
-            driver.abandonSubmissionScope()
             // Nothing was submitted, so nothing reads the copies' surfaces.
             if recordedCopies.isEmpty {
                 for copy in copies { copy.onEvent(.failed) }
@@ -152,7 +152,6 @@ extension RenderCore {
             for copy in recordedCopies { copy.onEvent(.failed) }
             return nil
         }
-        if !result.submitted { driver.abandonSubmissionScope() }
         lastFrameContributions = result.contributions
         lastFrameAcquiredSurfaceIDs = result.acquiredSurfaceIDs
         var telemetry = RenderFrameTelemetry()
@@ -257,11 +256,14 @@ extension RenderCore {
         black.a = 1
         unsafe surface.getCanvas().clear(black)
         frameSerial &+= 1
-        let result = unsafe gpu.submit(
-            driver.recorder.snapRecording(), into: target, surface: surface,
-            waitingOnClientSurfaces: [], submissionSerial: frameSerial)
-        guard acceptGraphiteSubmission(result) else { return false }
-        lastSubmittedSerial = frameSerial
+        let serial = frameSerial
+        let result = unsafe driver.submitRecording { recording in
+            unsafe gpu.submit(
+                recording, into: target, surface: surface,
+                waitingOnClientSurfaces: [], submissionSerial: serial)
+        }
+        guard let result, acceptGraphiteSubmission(result) else { return false }
+        lastSubmittedSerial = serial
         return true
     }
 

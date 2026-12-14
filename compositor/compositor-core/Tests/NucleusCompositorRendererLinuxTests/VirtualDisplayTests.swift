@@ -185,7 +185,7 @@ import Testing
                     FrameCopyRequest(
                         outputID: output, source: source,
                         width: 16, height: 16, destination: .pixels,
-                        overlay: draw ? image.overlay : nil)
+                        cursor: draw ? image : nil)
                 ) { event in
                     if case .copied(let readback) = event { copies[draw] = readback?.bytes() }
                 }, "the frame copy was refused")

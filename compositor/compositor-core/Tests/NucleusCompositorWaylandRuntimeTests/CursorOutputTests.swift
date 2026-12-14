@@ -30,7 +30,6 @@ import Testing
         #expect(left.x == 635 && left.y == 18)
         #expect(right.x == -6 && right.y == 28)
         #expect(left.generation == right.generation)
-        #expect(right.overlay.x == right.x && right.overlay.y == right.y)
         server.events.setCursor(x: 650, y: 20)
         #expect(server.outputCursor(on: 1) == nil)
         #expect(server.outputCursor(on: 2)?.x == 11)

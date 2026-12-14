@@ -9,7 +9,7 @@ extension RenderCore {
         // renderer. The textures earlier uploads filled go with the client
         // resources below, so a waiting upload of rows alone is refused and
         // its producer sends the complete image next.
-        frameDriver?.abandonSubmissionScope()
+        frameDriver?.discardRecording()
         pipelineWarmup = nil
         waitForGpuIdle()
         directFrames.removeAll()

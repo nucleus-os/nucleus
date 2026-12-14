@@ -643,6 +643,7 @@ RasterImage makeRasterImageRGBAHalf(
     std::span<const uint16_t> pixels [[clang::noescape]]) noexcept;
 
 /// Read intrinsic encoded-image metadata without allocating decoded pixels.
+/// Bytes in memory are read where they are and not kept.
 EncodedImageMetadata probeEncodedImageFileDescriptor(int32_t fileDescriptor) noexcept;
 EncodedImageMetadata probeEncodedImageMemory(
     std::span<const uint8_t> bytes [[clang::noescape]]) noexcept;
@@ -655,7 +656,8 @@ RasterDecodeResult decodeEncodedImageFileDescriptor(
     int32_t fileDescriptor, int32_t maxWidth, int32_t maxHeight) noexcept;
 
 /// Eagerly decode encoded image bytes already in memory under the same bounds,
-/// limits, and typed-result contract as the file entry point.
+/// limits, and typed-result contract as the file entry point. The bytes are
+/// read where they are and not kept: the image owns its decoded pixels.
 RasterDecodeResult decodeEncodedImageMemory(
     std::span<const uint8_t> bytes [[clang::noescape]],
     int32_t maxWidth, int32_t maxHeight) noexcept;

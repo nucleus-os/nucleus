@@ -118,33 +118,9 @@ final class SwiftRuntimeEffectLifecycle: RuntimeEffectLifecycle {
 
 // MARK: - Paint content
 
-/// Copy one borrowed contiguous span into owned storage. The callback exists so
-/// behavioral tests can count the single bulk initialization operation without
-/// inspecting implementation shape.
-func copyContiguousSpan<Element>(
-    _ source: Span<Element>,
-    didInitialize: (Int) -> Void = { _ in }
-) -> [Element] {
-    source.withUnsafeBufferPointer { source in
-        unsafe [Element](
-            unsafeUninitializedCapacity: source.count
-        ) { destination, initializedCount in
-            guard source.count > 0 else {
-                initializedCount = 0
-                return
-            }
-            unsafe destination.baseAddress!.initialize(
-                from: source.baseAddress!,
-                count: source.count)
-            initializedCount = source.count
-            didInitialize(source.count)
-        }
-    }
-}
-
-/// `PaintContentRegistrar` over `SwiftResourceHost.paintContents`. Validation
-/// happens before either contiguous copy, so rejected input cannot become
-/// partially registered content.
+/// `PaintContentRegistrar` over `SwiftResourceHost.paintContents`. Every
+/// command is validated before the content is registered, and the caller's
+/// arrays are retained without a copy.
 final class SwiftPaintContentRegistrar: PaintContentRegistrar {
     private let resourceHost: SwiftResourceHost
 
@@ -156,25 +132,21 @@ final class SwiftPaintContentRegistrar: PaintContentRegistrar {
         resourceHostHandle: UInt64,
         width: Float,
         height: Float,
-        commands: Span<NucleusGraphics.PaintCommand>,
-        payload: Span<UInt8>
+        commands: [NucleusGraphics.PaintCommand],
+        payload: [UInt8]
     ) throws(PaintContentRegistrationError) -> UInt64 {
         guard resourceHost.accepts(rawIdentity: resourceHostHandle) else {
             throw PaintContentRegistrationError.invalidHandle
         }
-        for i in 0..<commands.count {
-            let command = commands[i]
+        for command in commands {
             guard command.hasValidFlags,
                 command.hasValidPayloadRange(count: payload.count)
             else {
                 throw PaintContentRegistrationError.invalidArgument
             }
         }
-
-        let storedCommands = copyContiguousSpan(commands)
-        let payloadBytes = copyContiguousSpan(payload)
         return resourceHost.paintContents.register(
-            storedCommands, payload: payloadBytes,
+            commands, payload: payload,
             width: width, height: height
         ).raw
     }

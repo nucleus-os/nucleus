@@ -74,11 +74,17 @@ struct ShadowDecoration {
 
 /// Rasterizes paint/shadow content into cache textures held in a
 /// `TextureRegistry`, suppressing re-rasterization of unchanged content.
+///
+/// A rasterization is recorded, and draws its texture only when the recording
+/// that carries it is submitted. One whose recording is discarded leaves the
+/// cache, so its content is rasterized again.
 final class TextureProducer {
     let registry: TextureRegistry
     private var handlesByKey: [ProducerCacheKey: UInt64] = [:]
     private var keysByLayer: [UInt64: Set<ProducerCacheKey>] = [:]
     private var failedKeys: Set<ProducerCacheKey> = []
+    /// The rasterizations no submitted recording carries yet.
+    private var unsubmittedKeys: Set<ProducerCacheKey> = []
     private var stats = ProducerWorkStats()
 
     init(registry: TextureRegistry) {
@@ -118,6 +124,26 @@ final class TextureProducer {
     func retainOnly(liveLayerIds: Set<UInt64>) {
         let dead = keysByLayer.keys.filter { !liveLayerIds.contains($0) }
         for layerId in dead { evict(layerId: layerId) }
+    }
+
+    /// A submitted recording carried every rasterization made so far: their
+    /// textures are drawn.
+    func recordingSubmitted() {
+        unsubmittedKeys.removeAll(keepingCapacity: true)
+    }
+
+    /// The recording that carried the rasterizations made since the last
+    /// submitted one was discarded, so their textures hold nothing: release
+    /// them. The content they replaced was released when they were made, so
+    /// each is next rasterized in full.
+    func recordingDiscarded() {
+        for key in unsubmittedKeys {
+            guard let handle = handlesByKey.removeValue(forKey: key) else { continue }
+            _ = registry.release(.renderer(handle))
+            keysByLayer[key.layerId]?.remove(key)
+            if keysByLayer[key.layerId]?.isEmpty == true { keysByLayer[key.layerId] = nil }
+        }
+        unsubmittedKeys.removeAll(keepingCapacity: true)
     }
 
     /// Drain and reset the accumulated per-frame work stats.
@@ -216,6 +242,7 @@ final class TextureProducer {
             width: width, height: height, contentRevision: revision)
         handlesByKey[key] = handle
         keysByLayer[layerId, default: []].insert(key)
+        unsubmittedKeys.insert(key)
         failedKeys.remove(key)
 
         switch kind {

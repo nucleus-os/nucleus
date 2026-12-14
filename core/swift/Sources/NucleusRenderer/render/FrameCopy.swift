@@ -40,9 +40,9 @@ package struct FrameCopyRequest<Target> {
     package var width: Int32
     package var height: Int32
     package var destination: FrameCopyDestination<Target>
-    /// An image drawn over the copy at its position in output pixels, such
-    /// as a cursor.
-    package var overlay: CaptureOverlay?
+    /// The pointer image drawn over the copy, at its position in output
+    /// pixels; nil for a copy without the pointer.
+    package var cursor: OutputCursor?
     /// Whether the copy waits for a frame that changes what the output shows,
     /// rather than asking for a frame: a frame that draws nothing new leaves
     /// it waiting. `releaseWaitingFrameCopy` makes it take the next frame.
@@ -50,7 +50,7 @@ package struct FrameCopyRequest<Target> {
 
     package init(
         outputID: UInt64, source: FrameCopyRegion? = nil, width: Int32, height: Int32,
-        destination: FrameCopyDestination<Target>, overlay: CaptureOverlay? = nil,
+        destination: FrameCopyDestination<Target>, cursor: OutputCursor? = nil,
         waitsForChange: Bool = false
     ) {
         self.outputID = outputID
@@ -58,7 +58,7 @@ package struct FrameCopyRequest<Target> {
         self.width = width
         self.height = height
         self.destination = destination
-        self.overlay = overlay
+        self.cursor = cursor
         self.waitsForChange = waitsForChange
     }
 }

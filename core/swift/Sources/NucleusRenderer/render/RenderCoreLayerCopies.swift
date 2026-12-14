@@ -98,14 +98,20 @@ extension RenderCore {
             let drawn = unsafe driver.renderOffscreen(
                 plan, target: target, resolver: RenderCoreFrameResourceResolver(owner: self))
         else { return nil }
-        let recorded = unsafe drawFrameCopies([copy], from: drawn.image, recorder: driver.recorder)
-        let recording = unsafe driver.recorder.snapRecording()
-        guard !recorded.isEmpty, unsafe recording.isValid(),
-            unsafe acceptGraphiteSubmission(
-                gpu.submitOffscreen(
-                    recording, waitingOnClientSurfaces: drawn.acquiredSurfaceIDs,
-                    submissionSerial: serial))
-        else { return nil }
+        let recorded = unsafe drawFrameCopies([copy], from: drawn.image, driver: driver)
+        guard !recorded.isEmpty else {
+            // The drawing samples client surfaces under acquires only this
+            // submission would have waited on, so no later recording may
+            // carry it.
+            driver.discardRecording()
+            return nil
+        }
+        let submitted = unsafe driver.submitRecording { recording in
+            unsafe gpu.submitOffscreen(
+                recording, waitingOnClientSurfaces: drawn.acquiredSurfaceIDs,
+                submissionSerial: serial)
+        }
+        guard let submitted, acceptGraphiteSubmission(submitted) else { return nil }
         lastSubmittedSerial = serial
         submission.submitted = true
         for copy in recorded { copy.onEvent(.unchanged(frame: 0)) }

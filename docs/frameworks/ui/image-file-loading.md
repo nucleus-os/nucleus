@@ -21,6 +21,9 @@ The pipeline is whole, and this is the correction that resizes this work:
   installs it.
 - `FrameDriver.decodedImage(handle:source:)` schedules bounded worker decode through
   `ImageDecodeQueue`, while `ImageResourceManager` owns generation state and residency.
+  It keeps each decoded image until the recording that carries its upload is submitted,
+  and uploads it again when that recording is
+  [discarded](../../architecture/nucleus-runtime-architecture.md).
 - `PaintRasterizer` draws `.image` commands; `GraphicsContext.draw(_:in:cornerRadius:)`
   emits them; `ImageView` consumes them.
 - Skia is built and linked with `libpng`, `libjpeg-turbo`, `libwebp`, `wuffs` (GIF), and
@@ -203,7 +206,10 @@ when they are equal.
 
 **A registration retains the bytes it is given.** `ImageRegistrar` takes arrays, so the
 store, the pipeline's resolved-source cache and the decoder hold one allocation between
-them, not a copy each.
+them, not a copy each. The decoder and the metadata probe read encoded bytes where they
+are: Skia sees them for the length of one call, and the image it returns owns its decoded
+pixels. The façade stops the process if any reference to the bytes outlives that call,
+because the alternative is reading memory its owner may have freed.
 
 `NucleusGraphics` owns `PixelChannelOrder`. Producers describe their
 source layout without depending on a renderer.
@@ -234,7 +240,9 @@ The `raw-pixel-conversion` workloads of `benchmark.core` measure it. On x86_64 t
 optimizer vectorizes every layout: about 0.4 ns a pixel to premultiply, a 4K image in
 under 4 ms, and about 0.15 ns to copy or reorder, against roughly 3.7 ns for the
 conversion this replaced, which filled an intermediate array one bounds-checked byte at a
-time before the façade copied it. A hand-written SIMD kernel is worth reconsidering only
+time before the façade copied it. The arm64 build vectorizes the same loops with NEON,
+read from the Android build's generated code and not timed, because the benchmark runs on
+Linux x86_64 alone. A hand-written SIMD kernel is worth reconsidering only
 if conversion becomes a visible share of decode latency for an image larger than these.
 
 **ICO is *not* hand-rolled, against the plan.** The reference hand-rolls a decoder because

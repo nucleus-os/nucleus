@@ -45,15 +45,14 @@ extension RenderCore {
         var paint = nucleus.skia.Paint()
         paint.blend = nucleus.skia.BlendMode.src
         unsafe surface.getCanvas().drawImageRect(image, source, source, paint)
-        let recording = unsafe driver.recorder.snapRecording()
-        guard unsafe recording.isValid() else { return nil }
-        let serial = allocateSubmissionSerial()
-        guard
-            unsafe acceptGraphiteSubmission(
-                gpu.submitOffscreen(
-                    recording, waitingOnClientSurfaces: [clientSurfaceID],
-                    submissionSerial: serial))
-        else { return nil }
+        var serial: UInt64 = 0
+        let submission = unsafe driver.submitRecording { recording in
+            serial = allocateSubmissionSerial()
+            return unsafe gpu.submitOffscreen(
+                recording, waitingOnClientSurfaces: [clientSurfaceID],
+                submissionSerial: serial)
+        }
+        guard let submission, acceptGraphiteSubmission(submission) else { return nil }
         lastSubmittedSerial = serial
         let readback = unsafe context.beginSurfaceReadbackBGRA(surface)
         guard unsafe readback.isValid() else { return nil }

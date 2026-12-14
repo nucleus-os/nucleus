@@ -251,6 +251,57 @@ import Darwin
         #expect(status == .unreadableInput)
     }
 
+    /// The decoder reads a caller's bytes where they are, and the image it
+    /// returns holds none of them: it stays whole once they are gone.
+    @Test func aDecodedImageOutlivesTheBytesItCameFrom() {
+        var bytes = TestPNG.encode(
+            width: 4, height: 4, rgba: TestPNG.solid(width: 4, height: 4, 30, 60, 90))
+        let image = RasterFixtureImage(
+            nucleus.skia.decodeEncodedImageMemory(bytes.span, 4, 4).image)
+        for index in bytes.indices { bytes[index] = 0 }
+        bytes = []
+        let pixel = image.pixel(x: 3, y: 3)
+        #expect(pixel == (30, 60, 90, 255))
+    }
+
+    @Test func aVectorDocumentInMemoryRastersAtTheBounds() {
+        let document = Array(
+            """
+            <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+              <rect width="10" height="10" fill="#00FF00"/>
+            </svg>
+            """.utf8)
+        let image = RasterFixtureImage(
+            nucleus.skia.decodeEncodedImageMemory(document.span, 24, 24).image)
+        #expect(image.width == 24 && image.height == 24)
+        let pixel = image.pixel(x: 12, y: 12)
+        #expect(pixel == (0, 255, 0, 255))
+    }
+
+    @Test func bytesThatAreNoImageAreRefusedByFormat() {
+        let noise = [UInt8](repeating: 0x5A, count: 256)
+        let decoded = nucleus.skia.decodeEncodedImageMemory(noise.span, 16, 16)
+        let decodeStatus = decoded.status
+        #expect(decodeStatus == .unsupportedFormat)
+        let probeStatus = nucleus.skia.probeEncodedImageMemory(noise.span).status
+        #expect(probeStatus == .unsupportedFormat)
+    }
+
+    @Test func aProbeReadsBytesInMemoryWithoutDecodingThem() {
+        let png = TestPNG.encode(
+            width: 48, height: 20, rgba: TestPNG.solid(width: 48, height: 20, 1, 2, 3))
+        let raster = nucleus.skia.probeEncodedImageMemory(png.span)
+        let rasterStatus = raster.status
+        #expect(rasterStatus == .success)
+        #expect(raster.width == 48 && raster.height == 20 && !raster.isVector)
+
+        let document = Array("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)
+        let vector = nucleus.skia.probeEncodedImageMemory(document.span)
+        let vectorStatus = vector.status
+        #expect(vectorStatus == .success)
+        #expect(vector.isVector)
+    }
+
     // MARK: - ICO
 
     /// Tray icons are ICO, and they are mostly transparent.

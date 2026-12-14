@@ -14,6 +14,10 @@ package enum RenderImageResidency: Sendable, Equatable {
 /// diagnostics, dependency versions, and targeted output invalidation.
 /// Completion draining and every Graphite value access occur on the owning
 /// renderer thread; decoded RAII values cross only through the decode queue.
+///
+/// An upload is recorded, and fills its texture only when the recording that
+/// carries it is submitted. The decoded image is kept until then, so an
+/// upload whose recording is discarded is made again without another decode.
 @safe final class ImageResourceManager {
     typealias UploadOperation =
         (nucleus.skia.RasterImage) -> nucleus.skia.Image?
@@ -33,6 +37,9 @@ package enum RenderImageResidency: Sendable, Equatable {
     private let uploadOperation: UploadOperation
     private var records: [UInt64: Record] = [:]
     private var deferredCompletions: [ImageDecodeCompletion] = []
+    /// The decodes whose uploads no submitted recording carries yet, oldest
+    /// first.
+    private var unsubmittedUploads: [ImageDecodeCompletion] = []
     private var ledger = ImageResidencyLedger()
     private(set) var failureCounts: [ImageDecodeFailure: UInt64] = [:]
     private(set) var totalFailureCount: UInt64 = 0
@@ -199,7 +206,9 @@ package enum RenderImageResidency: Sendable, Equatable {
         var uploadBytes = 0
         var consumed = 0
 
-        for completion in deferredCompletions {
+        // Completions are taken in order: the first upload over the frame's
+        // budget ends the pass, and it and everything after it wait.
+        drain: for completion in deferredCompletions {
             guard
                 ledger.phase(for: completion.handle)?.generation
                     == completion.generation,
@@ -225,7 +234,7 @@ package enum RenderImageResidency: Sendable, Equatable {
                         && (uploadBytes >= Self.maximumUploadBytesPerFrame
                             || bytes > Self.maximumUploadBytesPerFrame - uploadBytes))
                 if exceedsBudget {
-                    break
+                    break drain
                 }
                 if let resident = unsafe uploadOperation(decoded.image),
                     unsafe resident.isValid()
@@ -233,6 +242,7 @@ package enum RenderImageResidency: Sendable, Equatable {
                     unsafe records[completion.handle]?.resident = resident
                     records[completion.handle]?.isExtendedRange =
                         decoded.image.isExtendedRange()
+                    unsubmittedUploads.append(completion)
                     changed.formUnion(
                         ledger.finishReady(
                             handle: completion.handle,
@@ -255,6 +265,32 @@ package enum RenderImageResidency: Sendable, Equatable {
         return changed
     }
 
+    /// A submitted recording carried every upload made so far: their
+    /// textures are filled, and the decoded images are released.
+    func recordingSubmitted() {
+        unsubmittedUploads.removeAll(keepingCapacity: true)
+    }
+
+    /// The recording that carried the uploads made since the last submitted
+    /// one was discarded, so their textures hold nothing. Each image still
+    /// showing that upload returns to awaiting it, ahead of newer decodes.
+    /// Returns the outputs that drew them.
+    @discardableResult
+    func recordingDiscarded() -> Set<UInt64> {
+        var changed: Set<UInt64> = []
+        var again: [ImageDecodeCompletion] = []
+        for upload in unsubmittedUploads
+        where ledger.phase(for: upload.handle) == .ready(generation: upload.generation) {
+            unsafe records[upload.handle]?.resident = nil
+            changed.formUnion(
+                ledger.returnToDecoding(handle: upload.handle, generation: upload.generation))
+            again.append(upload)
+        }
+        unsubmittedUploads.removeAll(keepingCapacity: true)
+        deferredCompletions.insert(contentsOf: again, at: 0)
+        return changed
+    }
+
     func dependencies(
         for handles: [UInt64]
     ) -> PaintImageDependencies {
@@ -270,6 +306,7 @@ package enum RenderImageResidency: Sendable, Equatable {
     func shutdown() {
         decodeQueue.shutdown()
         deferredCompletions.removeAll()
+        unsubmittedUploads.removeAll()
         records.removeAll()
         ledger.removeAll()
     }
@@ -277,6 +314,7 @@ package enum RenderImageResidency: Sendable, Equatable {
     private func cancelOutstanding(_ handle: UInt64) {
         decodeQueue.cancel(handle: handle)
         deferredCompletions.removeAll { $0.handle == handle }
+        unsubmittedUploads.removeAll { $0.handle == handle }
     }
 
     @discardableResult

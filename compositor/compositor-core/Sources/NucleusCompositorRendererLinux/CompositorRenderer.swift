@@ -329,8 +329,8 @@ package struct ImportedClientBuffer {
     /// Make a copy waiting for a change take its output's next frame; see
     /// `RenderCore.releaseWaitingFrameCopy`.
     @discardableResult
-    package func releaseWaitingFrameCopy(_ id: UInt64, overlay: CaptureOverlay?) -> Bool {
-        core.releaseWaitingFrameCopy(id, overlay: overlay)
+    package func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool {
+        core.releaseWaitingFrameCopy(id, cursor: cursor)
     }
 
     /// Copy what `request.outputID` shows now; see `RenderCore.copyShownFrame`.

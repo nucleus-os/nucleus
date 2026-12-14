@@ -149,13 +149,13 @@ extension RenderCore {
     }
 
     /// Make the waiting copy `id` take its output's next frame, changed or
-    /// not, drawing `overlay` over it. False when no such copy waits.
+    /// not, drawing `cursor` over it. False when no such copy waits.
     @discardableResult
-    package func releaseWaitingFrameCopy(_ id: UInt64, overlay: CaptureOverlay?) -> Bool {
+    package func releaseWaitingFrameCopy(_ id: UInt64, cursor: OutputCursor?) -> Bool {
         for (outputID, copies) in pendingFrameCopies {
             guard let index = copies.firstIndex(where: { $0.id == id }) else { continue }
             pendingFrameCopies[outputID]?[index].request.waitsForChange = false
-            pendingFrameCopies[outputID]?[index].request.overlay = overlay
+            pendingFrameCopies[outputID]?[index].request.cursor = cursor
             return true
         }
         return false
@@ -190,12 +190,14 @@ extension RenderCore {
 
     // MARK: - Recording
 
-    /// Draw each copy of `source` into its destination with `recorder`.
-    /// Copies whose destination cannot be made fail at once.
+    /// Draw each copy of `source` into its destination in the recording
+    /// `driver` is making. Copies whose destination cannot be made fail at
+    /// once.
     func drawFrameCopies(
         _ copies: [PendingFrameCopy<GPU.FrameTarget>], from source: nucleus.skia.Image,
-        recorder: nucleus.skia.Recorder
+        driver: FrameDriver
     ) -> [RecordedFrameCopy] {
+        let recorder = unsafe driver.recorder
         guard unsafe source.isValid() else {
             for copy in copies { copy.onEvent(.failed) }
             return []
@@ -239,9 +241,9 @@ extension RenderCore {
                 copy.onEvent(.failed)
                 continue
             }
-            if let overlay = request.overlay,
-                unsafe !overlay.draw(
-                    onto: surface, recorder: recorder, source: request.source,
+            if let cursor = request.cursor,
+                unsafe !driver.drawCursor(
+                    cursor, onto: surface, source: request.source,
                     sourceWidth: source.width(), sourceHeight: source.height())
             {
                 copy.onEvent(.failed)
@@ -341,22 +343,17 @@ extension RenderCore {
             for copy in copies { copy.onEvent(.failed) }
             return
         }
-        let recorded = unsafe drawFrameCopies(copies, from: source, recorder: driver.recorder)
+        let recorded = unsafe drawFrameCopies(copies, from: source, driver: driver)
         guard !recorded.isEmpty else { return }
-        let recording = unsafe driver.recorder.snapRecording()
         let serial = allocateSubmissionSerial()
-        guard unsafe recording.isValid() else {
-            for copy in recorded { copy.onEvent(.failed) }
-            return
-        }
-        let result: nucleus.skia.SubmissionResult
-        if let source = direct?.source {
-            result = unsafe source.submit(recording, serial)
-        } else {
-            result = unsafe gpu.submitOffscreen(
+        let result = unsafe driver.submitRecording { recording in
+            if let source = direct?.source {
+                return unsafe source.submit(recording, serial)
+            }
+            return unsafe gpu.submitOffscreen(
                 recording, waitingOnClientSurfaces: [], submissionSerial: serial)
         }
-        guard acceptGraphiteSubmission(result) else {
+        guard let result, acceptGraphiteSubmission(result) else {
             for copy in recorded { copy.onEvent(.failed) }
             return
         }
