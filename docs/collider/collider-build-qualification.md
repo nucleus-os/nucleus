@@ -247,6 +247,23 @@ wait 15.7s then 20.5s. The warm runs executed nothing and took 1.5s
 then 1.6s. This pair establishes output equivalence. It cannot resolve
 a throughput improvement or a reduction in slot wait.
 
+After the final recipe changes the development checkout executed 230
+tasks and reused two seeded fixtures. All 565 outputs matched the previous
+run in that checkout. The critical path took 153.7s cold and 0.6s on
+the 232-hit repeat. Compilation totalled 565.5s. Treat this as a single
+observation since the earlier trials also reused three remote results.
+
+For the frozen server, check out `d162a623` and repeat the ten
+[Linux lanes](#linux-compiler-reproduction) at the same path. Apply
+only the ready-action admission and downstream-depth changes from
+`6752498e` to that checkout. Each fresh store supplied one cached
+product, three verified remote hits and 337 executions. All 341 keys
+and 711 digests matched. The two critical paths took 171.8s and 168.1s,
+summed slot waits 72.4s and 56.9s and summed compilation 728.0s and
+703.7s. Neither warm run executed a task (1.5s and 1.8s). This pair
+isolates the code change from the server cutover. The different
+compilation costs still limit attribution.
+
 Repeat the [Mac selection](../architecture/system-architecture-qualification.md#matched-cache-trials)
 after setting a fixed timestamp on the generated resource accessor.
 Fresh compiler and product caches at one checkout produced 65 equal
@@ -260,7 +277,7 @@ and repeat with `--debug`. Both row strides passed. Swift Testing
 reported 15 ms for both cases together in release. This uses the current
 48 by 96 fixture. Keep the old full-image workload separate.
 
-[Slot tests](../../collider/internal/execution/admission_test.go) hold
+[Slot tests](../../collider/internal/admission/queue_test.go) hold
 the heavy slot while an independent queue runs. Check priority, bounded
 overtaking, cancellation and full slot recovery. The
 [planner tests](../../collider/internal/plan/resolve_test.go) include
@@ -270,7 +287,11 @@ and a nine-minute producer on a virtual clock. The first two fixtures
 need two polls each. The long producer needs at most 40. The
 [publisher test](../../collider/internal/product/pace_test.go) checks
 concurrent dispatch, cancellation, exhausted transfers and rejection
-without retry for a digest mismatch.
+without retry for a digest mismatch. Queue 100 independent requests at
+one start per second on a virtual clock. A producer joining the queue
+and making four sequential requests finished at 103s with equal priorities
+and within 8s with downstream priority. Both schedules took 103s overall.
+This comparison isolates admission from network latency and signing.
 
 ## Hosted publication burst
 
@@ -302,6 +323,12 @@ tasks were blocked across the two jobs. The other eight producers passed.
 The 1,045 polls in 262 waits are separate from the publication retries.
 The benchmark's critical path included a 14.8s handoff from the tests
 job for `NucleusWaylandBenchmarks` objects.
+For each `await` that ended in a hit, join by full key to the successful
+producer's `publish` end. Use each trace's UTC start plus its monotonic
+offset. Exclude waits beginning after publication and report clock
+inversions separately. Of 261 successful waits, 260 spanned publication.
+Their median post-publication delay was 11.98s and the 95th percentile
+was 20.22s. No interval was negative.
 Compare equal scopes under [publisher pacing](ci-architecture.md#check-selection-trial)
 before attributing a change in elapsed time or failure rate to scheduling.
 
@@ -310,6 +337,7 @@ executed 81 tasks, reused 777 and made nine polls across three jobs.
 There were no publication retries. This was a warm recovery. The Linux
 tests job alone made 495 verified hits to execute seven tasks. Its
 4m26s critical path included 120s publishing the first affected framework.
+The three completed waits had a median handoff of 44.85s.
 That queue led to [limiting job roots](ci-architecture.md#jobs) to the
 unresolved tasks in the complete plan. Verify that every selected job
 still resolves its required dependencies and rejects an incorrect key.
@@ -392,6 +420,47 @@ both Collider jobs ran. Use this and the warm Wayland edit above as
 controls for [Phase 5](collider-build-performance-plan.md#select-collider-and-hygiene-checks-by-input).
 Neither observation establishes the time a selective run would save.
 
+The [maintainer fork](https://github.com/nucleus-os/nucleus/pull/2)
+used standard hosted runners with attempt-local products. Compare the
+merge commit's tree with the protected baseline. The following times
+are seconds from creation to completion, the sum of job durations and
+the planning job's duration. Durations include setup. The projections
+are observational. All role and hygiene checks ran.
+
+| Successful control | Projected checks and product work | Elapsed | Job sum | Plan |
+| --- | --- | ---: | ---: | ---: |
+| [Initial fork](https://github.com/nucleus-os/nucleus/actions/runs/49179388862) on `fdd0640f` | All checks without a verified baseline, six product jobs | 821 | 2,536 | 39 |
+| [Protected policy change](https://github.com/nucleus-os/nucleus/actions/runs/49182045639) | All eleven checks against `4feb2a22`, no products | 200 | 360 | 48 |
+| [Fork after the base changed](https://github.com/nucleus-os/nucleus/actions/runs/49182460443) | Linguist comment only against `d73e12d5`, eleven reusable checks, no products | 103 | 265 | 33 |
+| [Fork Swift leaf](https://github.com/nucleus-os/nucleus/actions/runs/49182812479) | Both catalog suites, Swift and docs against `d73e12d5`, Linux tests and AddressSanitizer | 804 | 593 | 26 |
+
+The two Linux jobs on the leaf edit resolved 41 hits and ran eight
+tasks. They compiled, linked and tested WaylandWireTests in each
+configuration and ran the baseline and current libwayland lanes.
+The Mac runner started 609s after workflow creation and ran for 195s.
+Keep queue time separate from the cost of the checks. The planner
+and the three check jobs on the Linguist control started within 3s
+of workflow creation.
+
+The [intervening push](https://github.com/nucleus-os/nucleus/actions/runs/49180806204)
+received HTTP 403 on anonymous coverage lookup and required all checks.
+The read-only planning token resolved the next lookup. The success-filtered
+index still returned an older baseline while the push history listed
+the completed revision. Read recent pushes and select a completed success.
+Check the jobs and full trees before projecting reuse. The maintainer
+account did not exercise first-time contributor approval.
+
+Seed failures locally in an isolated checkout. On both roles, separately
+inject a failing expectation in the isolated planner and the real catalog
+tests. Run both packages with the race detector. Corrupt a role key and
+run `collider setup` from `collider/cmd`. For hygiene, introduce Swift
+spacing, unformatted Go, stale generated skill text, a shell syntax
+error and a broken documentation link. Run all five sections. Restore
+the checkout and rerun the clean checks. Both roles rejected the two
+expectations and the invalid role input. Every hygiene section reported
+its own failure. These local controls exercise detection. They do not
+measure a workflow that omits jobs.
+
 | Trial | Required outcome |
 | --- | --- |
 | Unchanged inputs or a verified Linguist-only edit | Plan products and omit redundant checks with matching evidence. A checkout-affecting attribute change invalidates every affected check. |
@@ -409,6 +478,31 @@ Compare role starts,
 queue and setup time, runner minutes, planner overhead and end-to-end
 duration on matched repetitions. Retain selection reasons, missed work
 and unnecessary work separately. Repeat the matrix in Phase 7.
+
+## Reliability controls
+
+Run the pinned Go suite with the race detector and repeat the failure
+fixtures with `-count=3` in `internal/acquire`, `internal/admission`,
+`internal/cache`, `internal/execution`, `internal/plan`, `internal/process`
+and `internal/product`. The transfer, integrity, service outage, delayed
+proof, waiting, admission, interrupted history, work owner exit and
+cache lease cases passed three times on Linux and macOS. The Linux
+process suite also checked socket isolation on parallel starts.
+
+Measure checkout work separately from account and trial stores. Linux
+`.nucleus/work` held only three empty slot lock files. Before checkout
+reclamation the same checkout had 36.25 GB of extracted trees, 2.43 GB
+of SwiftPM scratch and 25 MB of run records. Pruning the isolated trial
+stores reclaimed their accounted entries under the cache locks.
+
+Run the [tree owner test](../../collider/internal/plan/trees_test.go)
+with the race detector and `-count=3`. On both roles the first reader
+to close left all trees intact despite a zero budget. After a child
+exited with a partial extraction the last reader removed the orphan
+and the oldest tree. It retained the recent tree and unrelated data.
+The [shared extraction test](../../collider/internal/plan/resolve_test.go)
+ran eight concurrent consumers. Account for allocated regular file
+blocks separately from directories and apparent file length.
 
 ## Open
 

@@ -1,4 +1,5 @@
-package execution
+// Package admission orders ready work within a bounded resource.
+package admission
 
 import (
 	"context"
@@ -6,9 +7,9 @@ import (
 	"sync"
 )
 
-// admission owns both limits under the same lock. Work waiting for the
+// Queue owns both limits under the same lock. Work waiting for the
 // heavy slot cannot occupy a CPU slot and delay an independent compile.
-type admission struct {
+type Queue struct {
 	mu          sync.Mutex
 	available   int
 	heavy       bool
@@ -22,7 +23,18 @@ type request struct {
 	ready    chan struct{}
 }
 
-func (a *admission) acquire(ctx context.Context, heavy bool, priority int) (func(), error) {
+// New creates a queue with capacity slots. At most one heavy request
+// may hold a slot at a time.
+func New(capacity int) *Queue {
+	if capacity < 1 {
+		panic("admission requires a positive capacity")
+	}
+	return &Queue{available: capacity}
+}
+
+// Acquire returns the release function for one slot, or the cancellation
+// error without holding any capacity.
+func (a *Queue) Acquire(ctx context.Context, heavy bool, priority int) (func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -64,7 +76,7 @@ func (a *admission) acquire(ctx context.Context, heavy bool, priority int) (func
 
 // Prefer the longest downstream chain, FIFO on ties. Give at least
 // every eighth admission to the oldest eligible request under pressure.
-func (a *admission) dispatch() {
+func (a *Queue) dispatch() {
 	for a.available > 0 && len(a.waiting) > 0 {
 		first, best := -1, -1
 		for i, r := range a.waiting {

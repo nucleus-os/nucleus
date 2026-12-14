@@ -114,8 +114,11 @@ The planner divides 1,800 registry requests per minute among active
 publisher jobs, half evenly and half by the number of assigned tasks.
 This leaves headroom under the observed 2,000 per minute. Each publisher
 paces attempts below the retry transport, including transfers, lookups
-and proof requests. There is no burst credit after idle time. Anonymous
-readers and the run's own artifacts remain separate.
+and proof requests. There is no burst credit after idle time. Apply the
+[ready work priority](collider-architecture.md#execution) to queued starts
+so a producer can deliver its proof ahead of unrelated leaves. Release
+the slot before the network transfer. Anonymous readers and the run's own
+artifacts remain separate.
 
 The Reproduce workflow (`reproduce.yml`), dispatched by hand, rebuilds the
 selected products and requires their outputs to match the store's.

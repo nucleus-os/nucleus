@@ -220,6 +220,7 @@ type planner struct {
 	// fetching serializes the fetches of one task's outputs.
 	fetching map[string]*sync.Mutex
 	trees    map[string]*sync.Mutex
+	treeUse  treeLease
 	// recipes holds each recipe's sources, read once.
 	recipes map[string]*recipeRead
 	session *execution.Session
@@ -260,11 +261,16 @@ type RunStore interface {
 	Get(ctx context.Context, name, destination string) (bool, error)
 }
 
-// Close removes the session's local outputs.
+// Close removes the session's local outputs and releases its checkout trees.
 func (session Session) Close() error {
-	err := os.RemoveAll(session.planner.work)
-	if session.planner.leave != nil {
-		session.planner.leave()
+	p := session.planner
+	err := os.RemoveAll(p.work)
+	if p.leave != nil {
+		p.leave()
+	}
+	if reclaim := p.treeUse.close(cache.Budget); reclaim != nil {
+		fmt.Fprintf(p.Log, "warning: reclaim extracted trees: %v\n", reclaim)
+		err = errors.Join(err, reclaim)
 	}
 	return err
 }
@@ -793,6 +799,9 @@ func (p *planner) treeFor(ctx context.Context, consumer, producer string) (strin
 		return "", err
 	}
 	directory := filepath.Join(p.Workspace, ".nucleus", "trees", strings.TrimPrefix(digest, "sha256:"))
+	if err := p.treeUse.acquire(filepath.Dir(directory)); err != nil {
+		return "", err
+	}
 	p.mu.Lock()
 	lock, ok := p.trees[directory]
 	if !ok {
@@ -803,13 +812,12 @@ func (p *planner) treeFor(ctx context.Context, consumer, producer string) (strin
 	lock.Lock()
 	defer lock.Unlock()
 	if _, err := os.Stat(directory); err == nil {
+		now := time.Now()
+		_ = os.Chtimes(directory, now, now)
 		return directory, nil
 	}
 	tree, err := p.fetchFor(ctx, consumer, producer, "tree")
 	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(directory), 0755); err != nil {
 		return "", err
 	}
 	staging, err := os.MkdirTemp(filepath.Dir(directory), filepath.Base(directory)+".partial-*")
@@ -859,7 +867,13 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 		p.order = append(p.order, t.Name)
 		order = append(order, t)
 	}
-	p.priority = downstreamDepth(order)
+	if p.Await > 0 {
+		// A local leaf can start a long chain in another hosted job.
+		// Include the other runners' consumers when ranking producers.
+		p.priority = downstreamDepth(catalog, true)
+	} else {
+		p.priority = downstreamDepth(order, false)
+	}
 	var failures []error
 	var failuresMu sync.Mutex
 	var wait sync.WaitGroup
@@ -888,9 +902,12 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 // downstreamDepth counts remaining edges, a cost-independent estimate
 // available on a cold build. This only controls admission of ready work.
 // Neither keys nor the order in which prerequisites settle depend on it.
-func downstreamDepth(order []task.Task) map[string]int {
+func downstreamDepth(order []task.Task, hosted bool) map[string]int {
 	depth := make(map[string]int, len(order))
 	for _, t := range slices.Backward(order) {
+		if hosted && t.Hardware != "" {
+			continue
+		}
 		for _, need := range t.Needs {
 			depth[need] = max(depth[need], depth[t.Name]+1)
 		}
@@ -1033,6 +1050,7 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	if settled {
 		return nil
 	}
+	ctx = product.WithPriority(ctx, p.priority[t.Name])
 	result, err := p.resolve(ctx, t)
 	if err == nil && t.Verify != nil {
 		switch result.State {

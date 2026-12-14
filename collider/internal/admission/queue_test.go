@@ -1,4 +1,4 @@
-package execution
+package admission
 
 import (
 	"context"
@@ -9,12 +9,12 @@ import (
 
 func TestAdmission(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		a := &admission{available: 2}
-		release, err := a.acquire(t.Context(), true, 0)
+		a := New(2)
+		release, err := a.Acquire(t.Context(), true, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, err := a.acquire(t.Context(), false, 0)
+		second, err := a.Acquire(t.Context(), false, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -25,7 +25,7 @@ func TestAdmission(t *testing.T) {
 		started := make(chan grant, 20)
 		queue := func(ctx context.Context, name string, heavy bool, priority int) {
 			go func() {
-				release, err := a.acquire(ctx, heavy, priority)
+				release, err := a.Acquire(ctx, heavy, priority)
 				if err == nil {
 					started <- grant{name, release}
 				} else if !errors.Is(err, context.Canceled) {

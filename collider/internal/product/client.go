@@ -17,6 +17,8 @@ import (
 	"oras.land/oras-go/v2/registry/remote/auth"
 	"oras.land/oras-go/v2/registry/remote/errcode"
 	"oras.land/oras-go/v2/registry/remote/retry"
+
+	"github.com/nucleus-os/nucleus/collider/internal/admission"
 )
 
 // OpenRepository opens the product repository name with a shared per-job budget.
@@ -43,7 +45,7 @@ func OpenRepository(name string, credential auth.CredentialFunc, perMinute int) 
 func Client(credential auth.CredentialFunc, perMinute int) *auth.Client {
 	base := http.DefaultTransport
 	if perMinute > 0 {
-		base = &paced{base: base, turn: make(chan struct{}, 1), interval: time.Minute/time.Duration(perMinute) + time.Nanosecond}
+		base = &paced{base: base, turn: admission.New(1), interval: time.Minute/time.Duration(perMinute) + time.Nanosecond}
 	}
 	return &auth.Client{
 		Client:     &http.Client{Transport: &retry.Transport{Base: base, Policy: func() retry.Policy { return registryPolicy }}},
@@ -53,33 +55,41 @@ func Client(credential auth.CredentialFunc, perMinute int) *auth.Client {
 	}
 }
 
+type priorityKey struct{}
+
+// WithPriority carries the producer's downstream depth through registry
+// lookups, transfers, retries and proof delivery.
+func WithPriority(ctx context.Context, depth int) context.Context {
+	return context.WithValue(ctx, priorityKey{}, depth)
+}
+
 // paced grants one start at a time. Hold the turn only until dispatch,
 // never while the transport is in flight. Idle time cannot build up a
 // burst, and cancelling a queued request leaves no reservation behind.
 type paced struct {
 	base     http.RoundTripper
-	turn     chan struct{}
+	turn     *admission.Queue
 	interval time.Duration
 	next     time.Time
 }
 
 func (p *paced) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
-	select {
-	case p.turn <- struct{}{}:
+	priority, _ := ctx.Value(priorityKey{}).(int)
+	release, err := p.turn.Acquire(ctx, false, priority)
+	if err == nil {
 		if delay := time.Until(p.next); delay > 0 {
 			select {
 			case <-time.After(delay):
 			case <-ctx.Done():
 			}
 		}
-		if ctx.Err() == nil {
+		if err = ctx.Err(); err == nil {
 			p.next = time.Now().Add(p.interval)
 		}
-		<-p.turn
-	case <-ctx.Done():
+		release()
 	}
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		if req.Body != nil {
 			req.Body.Close()
 		}

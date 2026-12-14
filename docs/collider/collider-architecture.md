@@ -262,6 +262,14 @@ the task name without the slot number. This keeps imported module and
 header paths stable in debug information and object names stable in
 AddressSanitizer reports.
 
+On first use of an extracted tree, the resolution acquires a shared
+[checkout lease](../../collider/internal/plan/trees.go) through session
+close. This includes reads after the plan returns. A reader touches the
+digest directory on use. The last reader takes exclusive ownership before
+removing abandoned extraction directories and reclaiming the oldest trees
+toward a separate 32 GiB of allocated file blocks per checkout. A competing
+reader defers reclamation. A resolution that reads no tree skips the sweep.
+
 Framework compiles name sources relative to the checkout. Swift Testing
 records those names verbatim. Swift objects keep source debug information
 and omit references to local Clang module cache files whose identities
@@ -276,12 +284,15 @@ task's key decides whether it is current, and deleting them only costs time.
 
 A command resolves its selection in dependency order. The scheduler
 estimates the longest remaining chain from each selected producer by
-counting downstream edges. It uses that priority only for ready actions
-competing for a CPU slot. Equal priorities keep arrival order. Admit the
-oldest eligible request at least every eighth grant under contention.
-Keep one heavy action active at a time. Cancelling a queued request or
-racing a grant releases any reservation. These decisions leave keys and
-prerequisites unchanged.
+counting downstream edges. Builds waiting on other jobs count consumers
+across the hosted catalog and exclude hardware lanes. Local builds count
+the selected tasks. CPU slots and paced registry requests use separate
+[queues](../../collider/internal/admission/queue.go) with the same policy.
+Give priority to ready work with the longest remaining chain. Break ties
+in arrival order and admit the oldest eligible request at least every
+eighth grant. Keep one heavy action active at a time. Cancelling a queued
+request or racing a grant releases any reservation. These decisions leave
+keys and prerequisites unchanged.
 
 On macOS the [catalog](../../collider/internal/catalog/catalog.go) selects
 reproducible links for Collider libraries and programs, including the

@@ -524,6 +524,8 @@ func TestConcurrentTasksShareOneExtractedTree(t *testing.T) {
 		selected[name] = true
 	}
 	p := testPlanner(t, root, baseline, role.Linux, Options{})
+	session := Session{planner: p}
+	defer session.Close()
 	if err := p.resolveAll(context.Background(), catalog, selected); err != nil {
 		t.Fatal(err)
 	}
@@ -600,8 +602,12 @@ func TestDownstreamDepth(t *testing.T) {
 		{Name: "library", Needs: []string{"base"}}, {Name: "runtime", Needs: []string{"library"}},
 		{Name: "validation", Needs: []string{"runtime", "base"}},
 	}
-	d := downstreamDepth(order)
+	order = append(order, task.Task{Name: "display", Hardware: "seat", Needs: []string{"validation"}})
+	d := downstreamDepth(order, true)
 	if d["base"] != 3 || d["library"] != 2 || d["runtime"] != 1 || d["leaf"] != 0 {
 		t.Fatal(d)
+	}
+	if local := downstreamDepth(order, false); local["base"] != 4 || local["validation"] != 1 {
+		t.Fatal(local)
 	}
 }

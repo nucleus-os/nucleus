@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nucleus-os/nucleus/collider/internal/admission"
 	"github.com/nucleus-os/nucleus/collider/internal/graph"
 	"github.com/nucleus-os/nucleus/collider/internal/process"
 	"github.com/nucleus-os/nucleus/collider/internal/supervise"
@@ -56,7 +57,7 @@ type Session struct {
 	stop      func()
 	ctx       context.Context
 	cancel    context.CancelFunc
-	slots     admission
+	slots     *admission.Queue
 
 	// admission guards lock, the checkout's, which the first action takes.
 	admission sync.Mutex
@@ -110,7 +111,7 @@ func Open(ctx context.Context, workspace string, report *Report, header trace.He
 	if session.trace, err = trace.Create(session.dir, header, report.Redact); err != nil {
 		return fail(err)
 	}
-	session.slots.available = runtime.GOMAXPROCS(0)
+	session.slots = admission.New(runtime.GOMAXPROCS(0))
 
 	session.ctx, session.cancel = context.WithCancel(ctx)
 	session.escalate = make(chan struct{})
@@ -225,7 +226,7 @@ func (session *Session) Run(ctx context.Context, owner string, actions []Action)
 		action := byName[task.Name]
 		detail := trace.Event{Action: task.Name, Class: action.Class}
 		waiting := session.trace.Begin(owner, trace.SpanSlot, detail)
-		release, err := session.slots.acquire(ctx, task.Exclusive, action.Priority)
+		release, err := session.slots.Acquire(ctx, task.Exclusive, action.Priority)
 		waiting.Fail(err, ctx.Err() != nil)
 		if err != nil {
 			return err

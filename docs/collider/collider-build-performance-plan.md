@@ -246,21 +246,29 @@ comparison and correctness checks.
 
 ## Phase 5 — Verify dependency scope and schedule the critical path
 
-After [module enforcement](collider-architecture.md#frameworks), audit compile,
-link, installation and test closures against actual consumers. Tighten
-conservative inputs only with clean-build and mutation evidence. Compare
-the [post-cutover baseline](../architecture/system-architecture-qualification.md#build-comparison)
-after each change. Recheck equal-key Mac library trees across fresh caches.
-Replay the frozen Phase 5 fixture separately to isolate build-tool effects.
+[Module enforcement](collider-architecture.md#frameworks) and the
+[real compiler edits](../architecture/system-architecture-qualification.md#real-client-and-control-edits)
+establish the corrected closures. The [matched trials](collider-build-qualification.md#phase-5-scheduling-trials)
+reproduced the Linux selection and every Mac library tree. Continue
+comparing compile, link, installation and test inputs against the
+[post-cutover baseline](../architecture/system-architecture-qualification.md#build-comparison).
+Keep the older Wayland fixture separate from the current Swift server.
 
 ### Select Collider and hygiene checks by input
 
-Extend hosted planning to cover the [checks outside the product matrix](ci-architecture.md#jobs)
-on protected pushes and pull requests. Keep planning on every triggered
-revision. Select the Go race suite, launcher and setup checks per role,
-and Swift, Go, skill, shell and documentation hygiene per section.
-Decide before allocating runners or installing tools. Preserve independent
-job starts where waiting for the full product plan would cost more.
+The [planner](ci-architecture.md#check-selection-trial) reports an
+independent decision for each check alongside the full workflow.
+The [first fork trials](collider-build-qualification.md#hosted-check-selection)
+exercise a changed base and the full-check fallback. Retain full
+execution through the failure and timing comparisons below.
+
+Use those decisions for the [checks outside the product matrix](ci-architecture.md#jobs)
+on protected pushes and pull requests once qualified. Keep planning on
+every triggered revision. Separate the Go race suite, real catalog tests
+and launcher checks by role, and Swift, Go, skill, shell and documentation
+hygiene by section. Decide before allocating runners or installing tools.
+Preserve independent job starts where waiting for the full product plan
+would cost more.
 
 Derive each check's inputs from what it exercises. Include tests, fixtures,
 module files, recipes, launcher and setup scripts, role and toolchain pins,
@@ -287,20 +295,18 @@ workflow, CI contract and contributor gates together when this lands.
 
 ### Schedule product work
 
-Identify the Android host cost
-by separating manifest generation, Swift and native compilation, JNI
-generation, Gradle work, packaging and proof delivery. Check warm Android
-assembly for regenerated inputs, path sensitivity and missed task reuse.
+The [Android breakdown](collider-build-qualification.md#android-chain)
+identifies Swift host dependencies as the largest cold cost. Preserve
+unchanged staged inputs. Compare cold and incremental work separately
+and repeat the cross-checkout comparison on the hosted runner.
 
-Measure product-ready to consumer-start delay against current polling.
-Replay the [hosted publication burst](collider-build-qualification.md#hosted-publication-burst)
-and measure build slot contention separately from registry throttling.
-Require the publishers together to stay within the registry request
-budget under broad invalidation. Count retries and terminal failures.
-Prioritize ready producers by downstream critical path within bounded
-role capacity. Compare co-location of serial chains against independent
-publication and concurrency. Use bounded adaptive waits with jitter,
-deadlines, immediate failure propagation and a final verified lookup.
+Repeat the [hosted publication burst](collider-build-qualification.md#hosted-publication-burst)
+with downstream priority at both CPU admission and request dispatch.
+Compare product-ready to consumer-start delay, build slot contention,
+publication time, retries and terminal failures at the same aggregate
+request budget. Compare co-location of serial chains against independent
+publication and concurrency. Preserve bounded adaptive waits with jitter,
+deadlines, failure propagation and a final verified lookup.
 Adopt notifications only if measured residual wait justifies them. A
 notification can wake a reader but cannot authorize a product.
 
@@ -310,6 +316,16 @@ request budgets, no starvation, continued independent work and bounded
 failure latency. Preserve seat exclusivity and benchmark isolation.
 
 ## Phase 6 — Share expensive work across protected revisions
+
+Keep revision isolation under the [current hosting model](ci-architecture.md#events-and-trust).
+The five interrupted Android starts and 67 completed products reused
+by the next push show the cost and the limit of existing reuse.
+The concurrency group cancels the producer with its revision. Attempt
+artifacts cannot grant an independent producer authority to publish.
+There is no durable claim with renewal and fencing in this workflow.
+Require a cancellation-independent owner under the same protected
+identity and a verified claim mechanism before trying the following
+protocol. Preserve the existing signer and fork boundary.
 
 Separate supersedable revision checks from expensive production only for
 measured repeat offenders. First prove the hosting model can keep a producer
@@ -339,6 +355,10 @@ provide safe coordination, keep revision isolation and document the
 measured residual cost and technical blocker before revising this phase.
 
 ## Phase 7 — Qualify reliability and freeze regression checks
+
+Repeat the [reliability controls](collider-build-qualification.md#reliability-controls)
+on the final schedule, including the checkout lease and independent
+account budget. Keep the hardware lanes separate from hosted measurements.
 
 Exercise interrupted downloads, signing outages, delayed manifest and
 proof visibility, digest mismatches and exhausted retries against controlled
