@@ -13,6 +13,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/skia"
+	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
 func TestWindowsNative(t *testing.T) {
@@ -156,7 +157,7 @@ func TestWindowsNative(t *testing.T) {
 	}
 	swiftc := strings.TrimSpace(string(path))
 	toolchain := filepath.Dir(filepath.Dir(swiftc))
-	run := func(t *testing.T, args ...string) {
+	runWith := func(t *testing.T, product string, args ...string) {
 		if err := os.MkdirAll(build, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -172,6 +173,9 @@ func TestWindowsNative(t *testing.T) {
 			dir := paths[name]
 			sandbox = append(sandbox, "--ro-bind", dir, dir)
 		}
+		if product != "" {
+			sandbox = append(sandbox, "--ro-bind", product, product)
+		}
 		cmd := exec.CommandContext(t.Context(), "bwrap", append(sandbox, args...)...)
 		cmd.Env = []string{"PATH=" + tools + ":/usr/bin:/bin", "HOME=/tmp", "CMAKE_BUILD_PARALLEL_LEVEL=12", "PYTHONDONTWRITEBYTECODE=1"}
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -179,6 +183,7 @@ func TestWindowsNative(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	run := func(t *testing.T, args ...string) { runWith(t, "", args...) }
 	if t.Failed() {
 		return
 	}
@@ -219,21 +224,7 @@ func TestWindowsNative(t *testing.T) {
 			}
 		}
 		for _, name := range archives {
-			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--file-headers", "--coff-directives", name).Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			directives := strings.ToLower(string(out))
-			count := strings.Count(directives, "file: ")
-			if strings.Count(directives, "timedatestamp: 1970-01-01 00:00:00 (0x0)") != count {
-				t.Fatalf("%s contains wall-clock COFF timestamps", name)
-			}
-			if count == 0 || strings.Count(directives, "format: coff-x86-64") != count ||
-				strings.Count(directives, "defaultlib:msvcrt.lib") != count ||
-				strings.Contains(directives, "libcmt") || strings.Contains(directives, "libcpmt") {
-				t.Fatalf("%s must contain only Windows x64 DLL CRT objects", name)
-			}
-			t.Logf("%s: %d x64 /MD objects", filepath.Base(name), count)
+			auditWindowsArchive(t, name)
 		}
 	})
 	vc := root + "/ms/VC/Tools/MSVC/14.44.17.14"
@@ -274,6 +265,12 @@ func TestWindowsNative(t *testing.T) {
 		}
 	})
 	t.Run("Compile", func(t *testing.T) {
+		dispatch := windowsDispatch(t, windispatch.Games)
+		runWith(t, dispatch, toolchain+"/bin/clang-cl", "--target=x86_64-unknown-windows-msvc", "/c", "/O2", "/MD",
+			"-imsvc", vc+"/include", "-imsvc", sdk+"/Include/10.0.26100/ucrt",
+			"-imsvc", sdk+"/Include/10.0.26100/um", "-imsvc", sdk+"/Include/10.0.26100/shared",
+			"/Ddispatch_STATIC", "/I"+dispatch+"/include",
+			"/Fo"+build+"/main-queue.obj", fixture+"/MainQueue.c")
 		args := []string{toolchain + "/bin/clang-cl", "--target=x86_64-unknown-windows-msvc", "/c", "/std:c++20", "/MD", "/GR-", "/EHsc", "/O2", "/DNDEBUG", "/DNOMINMAX", "/DSK_GRAPHITE", "/DSK_DAWN", "/DSK_DAWN_HAS_D3D12", "/DSK_ENABLE_PRECOMPILE", "/DSK_DISABLE_TRACING", "/DSK_ENABLE_YUVA_PACKED_422", "/DSK_GAMMA_APPLY_TO_A8", "/DSK_ENABLE_AVX512_OPTS", "/I" + source, "/I" + dawn + "/include", "/I" + dawnProduct(t, root, fixture) + "/" + dawnHeaders, "-imsvc", vc + "/include"}
 		if combined {
 			args = append(args, "/DSK_VULKAN", "/DSK_USE_INTERNAL_VULKAN_HEADERS")
@@ -334,7 +331,7 @@ func TestWindowsNative(t *testing.T) {
 		return
 	}
 	t.Run("Link", func(t *testing.T) {
-		_, dispatchBuild := windowsDispatch(t)
+		dispatchBuild := windowsDispatch(t, windispatch.Games)
 		if err := os.MkdirAll(filepath.Dir(exe), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -342,12 +339,12 @@ func TestWindowsNative(t *testing.T) {
 		for _, name := range ui {
 			objects = append(objects, build+"/"+name+".obj")
 		}
-		link := []string{"lld-link-21", "/Brepro", "/map:" + build + "/app/d3d12.map", "/noimplib", "/delayload:d3d12.dll", "/delayload:dxgi.dll", "/out:" + exe, "/subsystem:console", "/opt:ref", "/libpath:" + vc + "/lib/x64", "/libpath:" + sdk + "/Lib/10.0.26100/um/x64", "/libpath:" + sdk + "/Lib/10.0.26100/ucrt/x64", build + "/launch.obj", root + "/sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", root + "/swift-games/Core/swiftCore.lib", root + "/swift-games/Concurrency/swift_Concurrency.lib",
-			dispatchBuild + "/src/dispatch.lib", dispatchBuild + "/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib",
+		link := []string{"lld-link-21", "/Brepro", "/map:" + build + "/app/d3d12.map", "/noimplib", "/delayload:d3d12.dll", "/delayload:dxgi.dll", "/out:" + exe, "/subsystem:console", "/opt:ref", "/libpath:" + vc + "/lib/x64", "/libpath:" + sdk + "/Lib/10.0.26100/um/x64", "/libpath:" + sdk + "/Lib/10.0.26100/ucrt/x64", build + "/launch.obj", build + "/main-queue.obj", root + "/sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", root + "/swift-games/Core/swiftCore.lib", root + "/swift-games/Concurrency/swift_Concurrency.lib",
+			dispatchBuild + "/lib/dispatch.lib", dispatchBuild + "/lib/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib",
 			"/nodefaultlib:libswiftCore.lib", "/nodefaultlib:libswift_Concurrency.lib", "/nodefaultlib:libswiftCxx.lib", "/nodefaultlib:libswiftCxxStdlib.lib",
 			build + "/registry.obj", build + "/text.obj", build + "/rendering.obj", build + "/skparagraph.lib", build + "/skshaper.lib", build + "/skunicode_core.lib", build + "/skunicode_icu.lib",
 			build + "/drawing.obj", build + "/native.obj", build + "/graphite.obj", build + "/skia.lib", build + "/skcms.lib", dawnProduct(t, root, fixture) + "/dawn_combined.lib", "kernel32.lib", "user32.lib", "gdi32.lib", "dwrite.lib", "ole32.lib", "advapi32.lib", "onecore.lib", "dxgi.lib", "d3d12.lib", "dxguid.lib", "delayimp.lib"}
-		run(t, append(link, objects...)...)
+		runWith(t, dispatchBuild, append(link, objects...)...)
 	})
 	if t.Failed() {
 		return
@@ -394,4 +391,23 @@ func TestWindowsNative(t *testing.T) {
 			}
 		})
 	})
+}
+
+func auditWindowsArchive(t *testing.T, name string) {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--file-headers", "--coff-directives", name).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	directives := strings.ToLower(string(out))
+	count := strings.Count(directives, "file: ")
+	if strings.Count(directives, "timedatestamp: 1970-01-01 00:00:00 (0x0)") != count {
+		t.Fatalf("%s contains wall-clock COFF timestamps", name)
+	}
+	if count == 0 || strings.Count(directives, "format: coff-x86-64") != count ||
+		strings.Count(directives, "defaultlib:msvcrt.lib") != count ||
+		strings.Contains(directives, "libcmt") || strings.Contains(directives, "libcpmt") {
+		t.Fatalf("%s must contain only Windows x64 DLL CRT objects", name)
+	}
+	t.Logf("%s: %d x64 /MD objects", filepath.Base(name), count)
 }

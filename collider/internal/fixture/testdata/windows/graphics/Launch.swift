@@ -10,10 +10,11 @@ import NucleusTextBackend
 import NucleusUI
 import NucleusRendering
 import WinSDK
+import WindowsMainQueue
 
 // The worker and host share only the kernel event. Both retain this owner.
 private final class WakeEvent: AsyncRenderWakeSink, @unchecked Sendable {
-    private let event = CreateEventW(nil, false, false, nil)!
+    fileprivate let event = CreateEventW(nil, false, false, nil)!
 
     func signalRenderWork() {
         precondition(SetEvent(event))
@@ -23,33 +24,101 @@ private final class WakeEvent: AsyncRenderWakeSink, @unchecked Sendable {
         WaitForSingleObject(event, 10_000) == WAIT_OBJECT_0
     }
 
-    enum Demand { case update, completion }
+    deinit { CloseHandle(event) }
+}
 
-    // The host must dispatch window messages even while the worker is busy.
-    // One deadline covers all unrelated messages and stale completions.
+// Only the host pumps messages. A queue drain runs one Dispatch snapshot,
+// so callbacks that enqueue more work must wake a subsequent turn.
+@MainActor
+private final class WindowLoop {
+    enum Demand: Equatable {
+        case key, completion, drained, quit(Int32)
+    }
+
+    let worker = WakeEvent()
+    let owner = GetCurrentThreadId()
+    private let mainQueue = borrowMainQueueEvent()!
+
     func next(until deadline: UInt64) -> Demand? {
-        var handle: HANDLE? = event
+        precondition(GetCurrentThreadId() == owner)
+        var handles: [HANDLE?] = [worker.event, mainQueue]
         while true {
             let now = GetTickCount64()
             guard now < deadline else { return nil }
             let result = MsgWaitForMultipleObjectsEx(
-                1, &handle, DWORD(deadline - now), DWORD(QS_ALLINPUT), DWORD(MWMO_INPUTAVAILABLE))
+                2, &handles, DWORD(deadline - now), DWORD(QS_ALLINPUT), DWORD(MWMO_INPUTAVAILABLE))
             if result == WAIT_OBJECT_0 { return .completion }
-            guard result == WAIT_OBJECT_0 + 1 else { return nil }
+            let drain = result == WAIT_OBJECT_0 + 1
+            guard drain || result == WAIT_OBJECT_0 + 2 else { return nil }
+            if drain { drainMainQueue() }
+            // Give pending input a turn even if Dispatch immediately wakes again.
             var message = MSG()
             if PeekMessageW(&message, nil, 0, 0, UINT(PM_REMOVE)) {
                 if message.message == WM_QUIT {
-                    PostQuitMessage(Int32(truncatingIfNeeded: message.wParam))
-                    return nil
+                    return .quit(Int32(truncatingIfNeeded: message.wParam))
                 }
-                if message.hwnd == nil && message.message == WM_APP { return .update }
                 TranslateMessage(&message)
                 DispatchMessageW(&message)
+                if message.message == WM_KEYDOWN && message.wParam == VK_RIGHT {
+                    var bounds = RECT()
+                    guard let window = message.hwnd,
+                        GetWindowThreadProcessId(window, nil) == owner,
+                        GetClientRect(window, &bounds), bounds.right == 384, bounds.bottom == 224
+                    else { return nil }
+                    return .key
+                }
             }
+            if drain { return .drained }
         }
     }
 
-    deinit { CloseHandle(event) }
+    func verifyShutdown() -> Bool {
+        let deadline = GetTickCount64() + 10_000
+        var cancelled = false
+        let pending = Task { @MainActor in
+            precondition(GetCurrentThreadId() == owner)
+            PostQuitMessage(37)
+            do {
+                try await Task.sleep(for: .seconds(60))
+            } catch is CancellationError {
+                cancelled = GetCurrentThreadId() == owner
+            } catch {}
+        }
+        defer { pending.cancel() }
+        var quitting = false
+        while let demand = next(until: deadline) {
+            switch demand {
+            case .quit(37) where !quitting:
+                quitting = true
+                pending.cancel()
+            case .key, .quit:
+                return false
+            case .drained, .completion:
+                if cancelled { return quitting }
+            }
+        }
+        return false
+    }
+}
+
+// No recorder, texture or panel reference crosses suspension.
+@MainActor
+private final class InputUpdate {
+    private(set) var ready = false
+
+    func schedule(owner: DWORD) -> Task<Void, Never> {
+        Task { @MainActor in
+            precondition(GetCurrentThreadId() == owner)
+            do {
+                try await Task.sleep(for: .milliseconds(1))
+                try Task.checkCancellation()
+            } catch {
+                return
+            }
+            precondition(GetCurrentThreadId() == owner)
+            ready = true
+        }
+    }
 }
 
 private func verifyCancellation(_ source: ImageSource) -> Bool {
@@ -121,7 +190,7 @@ private final class Panel: FrameResourceResolver {
     private let root = View()
     private let badge = Badge()
     private var manager: ImageResourceManager?
-    private let wake = WakeEvent()
+    let loop = WindowLoop()
     private var outputs = OutputPresentationLedger()
     private var accumulator: OutputAccumulator?
     private var previous: [LayerAppearance: LayerFrameSnapshot]?
@@ -249,18 +318,28 @@ private final class Panel: FrameResourceResolver {
             manager = ImageResourceManager(
                 recorder: recorder,
                 decodeQueue: ImageDecodeQueue(
-                    wakeSink: wake, decodeOperation: ImageDecodeQueue.decodeRaw))
+                    wakeSink: loop.worker, decodeOperation: ImageDecodeQueue.decodeRaw))
         }
-        guard let manager, PostThreadMessageW(GetCurrentThreadId(), UINT(WM_APP), 0, 0)
-        else { return false }
+        guard let manager else { return false }
+        let input = InputUpdate()
+        var task: Task<Void, Never>?
+        defer { task?.cancel() }
         let deadline = GetTickCount64() + 10_000
         var updated = false
         var retrying = false
         var ignoredIdleWake = false
-        while let demand = wake.next(until: deadline) {
+        while let demand = loop.next(until: deadline) {
             switch demand {
-            case .update:
-                guard !updated, ignoredIdleWake == (index == 1) else { return false }
+            case .quit(let code):
+                PostQuitMessage(code)
+                return false
+            case .key:
+                guard task == nil else { return false }
+                task = input.schedule(owner: loop.owner)
+                continue
+            case .drained:
+                guard input.ready, !updated else { continue }
+                guard ignoredIdleWake == (index == 1) else { return false }
                 updated = true
                 if index == 4 {
                     // Replace a completed retry before allowing its upload.
@@ -518,7 +597,7 @@ private final class Panel: FrameResourceResolver {
         self.planned = nil
         self.recorded = nil
         // Inject a redundant notification with the next update outstanding.
-        if index == 0 { wake.signalRenderWork() }
+        if index == 0 { loop.worker.signalRenderWork() }
         return true
     }
 
@@ -618,6 +697,8 @@ struct Launch {
             else {
                 return false
             }
+            guard panel.loop.verifyShutdown() else { return false }
+            print("16 main actor updates on the window thread and pending task cancelled on quit")
             handles = panel.textHandles
             try publisher.invalidate()
             guard store.tree.layers.isEmpty, panel.releaseSource() else { return false }

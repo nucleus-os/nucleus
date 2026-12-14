@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
 func windowsProbeInputs(root, target string) ([]string, []string, []string) {
@@ -174,49 +176,8 @@ func TestWindowsProbe(t *testing.T) {
 		})
 	})
 	const define = "WINAPI_FAMILY=WINAPI_FAMILY_GAMES"
-	compileDispatch := func(t *testing.T, desktop bool) (string, string) {
-		dispatch, build := windowsDispatch(t)
-		flags, shared := "/D"+define, "OFF"
-		ld := "/manifest:no"
-		for _, path := range paths[:3] {
-			ld += " \"" + path + "\""
-		}
-		if desktop {
-			build += "-desktop"
-			flags, shared = "", "ON"
-			// CMake asks for mixed-case names with a lower-case suffix.
-			// Keep the Linux spelling fixes local to the DLL build.
-			if err := os.MkdirAll(build, 0700); err != nil {
-				t.Fatal(err)
-			}
-			for _, name := range []string{"AdvAPI32.lib", "ShLwApi.lib", "WinMM.lib"} {
-				library := strings.TrimPrefix(paths[2], "/libpath:") + "/" + strings.ToLower(name)
-				alias := filepath.Join(build, name)
-				if existing, err := os.Readlink(alias); err == nil && existing == library {
-					continue
-				}
-				if err := os.Symlink(library, alias); err != nil {
-					t.Fatal(err)
-				}
-			}
-			ld += " \"/libpath:" + build + "\""
-		}
-		for _, inc := range includes {
-			flags += " -imsvc \"" + root + "/" + inc + "\""
-		}
-		run(t, root, "cmake", "-G", "Ninja", "-S", dispatch, "-B", build,
-			"-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
-			"-DCMAKE_SYSTEM_NAME=Windows", "-DCMAKE_SYSTEM_PROCESSOR=AMD64", "-DCMAKE_EXE_LINKER_FLAGS="+ld, "-DCMAKE_SHARED_LINKER_FLAGS="+ld,
-			"-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl", "-DCMAKE_C_COMPILER_TARGET="+target, "-DCMAKE_CXX_COMPILER_TARGET="+target,
-			"-DCMAKE_AR=/usr/bin/llvm-lib-21", "-DCMAKE_RC_COMPILER=/usr/bin/llvm-rc-21", "-DCMAKE_MT=/usr/bin/llvm-mt-21",
-			"-DCMAKE_C_FLAGS="+flags, "-DCMAKE_CXX_FLAGS="+flags, "-DCMAKE_BUILD_TYPE=Release",
-			"-DBUILD_SHARED_LIBS="+shared, "-DBUILD_TESTING=OFF", "-DENABLE_SWIFT=OFF")
-		run(t, root, "cmake", "--build", build, "--target", "dispatch", "BlocksRuntime", "--parallel", "2", "--", "-k", "0")
-		return dispatch, build
-	}
-	desktopDispatch := func(t *testing.T) string {
-		_, build := compileDispatch(t, true)
-		dll := build + "/dispatch.dll"
+	desktopDispatch := func(t *testing.T) []string {
+		tree := windowsDispatch(t, windispatch.Desktop)
 		exports := func(file string) []string {
 			out, err := exec.CommandContext(t.Context(), "llvm-readobj-21", "--coff-exports", file).CombinedOutput()
 			if err != nil {
@@ -224,20 +185,24 @@ func TestWindowsProbe(t *testing.T) {
 			}
 			return regexp.MustCompile(`Ordinal: [0-9]+\s+Name: \S+`).FindAllString(string(out), -1)
 		}
-		want, got := exports(root+"/runtime/dispatch.dll"), exports(dll)
-		if len(want) == 0 || !slices.Equal(want, got) {
-			t.Fatalf("Dispatch export names or ordinals differ from SDK (%d vs %d)", len(got), len(want))
+		var dlls []string
+		for _, name := range []string{"dispatch.dll", "BlocksRuntime.dll"} {
+			dll := tree + "/bin/" + name
+			want, got := exports(root+"/runtime/"+name), exports(dll)
+			if len(want) == 0 || !slices.Equal(want, got) {
+				t.Fatalf("%s export names or ordinals differ from SDK (%d vs %d)", name, len(got), len(want))
+			}
+			t.Logf("Desktop %s %s matches %d SDK exports", name, windowsFileDigest(t, dll), len(got))
+			dlls = append(dlls, dll)
 		}
-		t.Logf("Desktop dispatch.dll %s matches %d SDK exports", windowsFileDigest(t, dll), len(got))
-		return dll
+		return dlls
 	}
 	t.Run("Games", func(t *testing.T) {
 		if os.Getenv("NUCLEUS_GAMES_PROBE") != "1" {
 			t.Skip("opt in to games-partition qualification")
 		}
 		cc := append(clang, "/D"+define)
-		buildSwift := func(t *testing.T) {
-			dispatch, dispatchBuild := windowsDispatch(t)
+		buildSwift := func(t *testing.T, dispatchBuild string) {
 			swift := root + "/swift-swift-6.4.3-RELEASE"
 			run(t, swift+"/Runtimes", "cmake", "-P", "Resync.cmake")
 			build := root + "/swift-games"
@@ -261,12 +226,12 @@ func TestWindowsProbe(t *testing.T) {
 				"-DCMAKE_C_FLAGS="+flags, "-DCMAKE_CXX_FLAGS="+flags, "-DCMAKE_Swift_COMPILER=swiftc",
 				"-DCMAKE_Swift_COMPILER_TARGET="+target, "-DCMAKE_Swift_FLAGS="+swiftFlags,
 				"-DCMAKE_FIND_PACKAGE_PREFER_CONFIG=ON", "-Ddispatch_DIR="+src,
-				"-DGAMES_DISPATCH_BUILD="+dispatchBuild, "-DGAMES_DISPATCH_SOURCE="+dispatch,
+				"-DGAMES_DISPATCH="+dispatchBuild,
 				"-DBUILD_SHARED_LIBS=OFF", "-DSwiftCore_ENABLE_CONCURRENCY=ON")
 			run(t, root, "cmake", "--build", build, "--parallel", "2", "--target", "swiftThreading", "swiftLLVMSupport",
 				"swiftRuntimeCore", "swiftStdlibStubs", "--", "-k", "3")
 		}
-		t.Run("SwiftSource", buildSwift)
+		t.Run("SwiftSource", func(t *testing.T) { buildSwift(t, windowsDispatch(t, windispatch.Games)) })
 		auditArchives := func(t *testing.T, build string, libs ...string) {
 			for _, lib := range libs {
 				out, err := exec.CommandContext(t.Context(), "llvm-nm-21", "-u", build+lib).CombinedOutput()
@@ -285,15 +250,17 @@ func TestWindowsProbe(t *testing.T) {
 				}
 			}
 		}
-		buildDispatch := func(t *testing.T) (string, string) {
-			dispatch, build := compileDispatch(t, false)
-			auditArchives(t, build, "/src/dispatch.lib", "/src/BlocksRuntime/BlocksRuntime.lib")
-			return dispatch, build
+		buildDispatch := func(t *testing.T) string {
+			build := windowsDispatch(t, windispatch.Games)
+			auditWindowsArchive(t, build+"/lib/dispatch.lib")
+			auditWindowsArchive(t, build+"/lib/BlocksRuntime.lib")
+			auditArchives(t, build, "/lib/dispatch.lib", "/lib/BlocksRuntime.lib")
+			return build
 		}
 		t.Run("BuildDispatch", func(t *testing.T) { buildDispatch(t) })
 		buildFull := func(t *testing.T) string {
-			_, dispatchBuild := buildDispatch(t)
-			buildSwift(t)
+			dispatchBuild := buildDispatch(t)
+			buildSwift(t, dispatchBuild)
 			run(t, root, "cmake", "--build", root+"/swift-games", "--parallel", "1", "--target", "swift_Concurrency")
 			auditArchives(t, root+"/swift-games", "/Core/swiftCore.lib", "/Concurrency/swift_Concurrency.lib")
 			return dispatchBuild
@@ -320,9 +287,9 @@ func TestWindowsProbe(t *testing.T) {
 				args := append(cc, "/Fowork.obj")
 				link := append(paths, "/subsystem:console", "/out:work.exe", "work.obj")
 				if control != "ThreadPool" {
-					dispatch, dispatchBuild := buildDispatch(t)
-					args = append(args, "/DUSE_DISPATCH", "/Ddispatch_STATIC", "/I"+dispatch, "/I"+dispatch+"/src/BlocksRuntime")
-					link = append(link, dispatchBuild+"/src/dispatch.lib", dispatchBuild+"/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
+					dispatchBuild := buildDispatch(t)
+					args = append(args, "/DUSE_DISPATCH", "/Ddispatch_STATIC", "/I"+dispatchBuild+"/include")
+					link = append(link, dispatchBuild+"/lib/dispatch.lib", dispatchBuild+"/lib/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
 				}
 				run(t, dir, "clang-cl", append(args, src+"/"+source)...)
 				run(t, dir, "lld-link", schedulingLink(t, link)...)
@@ -451,10 +418,11 @@ func TestWindowsProbe(t *testing.T) {
 							core+"/swiftCore.lib", concurrency+"/swift_Concurrency.lib",
 							"/nodefaultlib:libswiftCore.lib", "/nodefaultlib:libswift_Concurrency.lib",
 							"/nodefaultlib:libswiftCRT.lib", // The diagnostics call UCRT fflush directly.
-							dispatchBuild+"/src/dispatch.lib", dispatchBuild+"/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
+							dispatchBuild+"/lib/dispatch.lib", dispatchBuild+"/lib/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
 					}
 					if port && !full {
-						buildSwift(t)
+						dispatchBuild = buildDispatch(t)
+						buildSwift(t, dispatchBuild)
 						archive, err := os.ReadFile(root + "/sdk/usr/lib/swift_static/windows/x86_64/libswiftCore.lib")
 						if err != nil {
 							t.Fatal(err)
@@ -474,7 +442,6 @@ func TestWindowsProbe(t *testing.T) {
 						link = append(link, "/libpath:"+dir)
 					}
 					if dispatchPort && !full {
-						_, dispatchBuild = buildDispatch(t)
 						swift := root + "/swift-swift-6.4.3-RELEASE"
 						run(t, dir, "clang-cl", append(cc, "/I"+root+"/swift-games/include", "/I"+swift+"/include", "/I"+swift+"/stdlib/public/SwiftShims",
 							"/I"+swift+"/stdlib/include", "/DSWIFT_INLINE_NAMESPACE=__runtime", "/DSWIFT_STATIC_STDLIB",
@@ -487,7 +454,7 @@ func TestWindowsProbe(t *testing.T) {
 							t.Fatal(err)
 						}
 						run(t, dir, "llvm-ar-21", "rcs", "libswift_Concurrency.lib", "Clock.cpp.obj")
-						link = append(link, "libswift_Concurrency.lib", dispatchBuild+"/src/dispatch.lib", dispatchBuild+"/src/BlocksRuntime/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
+						link = append(link, "libswift_Concurrency.lib", dispatchBuild+"/lib/dispatch.lib", dispatchBuild+"/lib/BlocksRuntime.lib", "mincore.lib", "ws2_32.lib")
 					}
 					if gpu {
 						// The scalar interop boundary must link without the Swift C++ overlays.
@@ -566,7 +533,7 @@ func TestWindowsProbe(t *testing.T) {
 			run(t, dir, "lld-link", append(paths, "/subsystem:console", "/out:input.exe", "NucleusInput.lib", "main.obj")...)
 			files := []string{dir + "/NucleusInput.dll"}
 			if source == "AsyncControl.swift" || source == "AsyncInput.swift" {
-				files = append(files, desktopDispatch(t))
+				files = append(files, desktopDispatch(t)...)
 			}
 			runProton(t, dir+"/input.exe", root+"/runtime", 0, marker, files...)
 			return

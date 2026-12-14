@@ -13,7 +13,9 @@ import (
 	"testing"
 
 	"github.com/nucleus-os/nucleus/collider/internal/acquire"
-	"github.com/nucleus-os/nucleus/collider/internal/cache"
+	"github.com/nucleus-os/nucleus/collider/internal/plan"
+	"github.com/nucleus-os/nucleus/collider/internal/product"
+	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
 func windowsRoot(t *testing.T) string {
@@ -70,49 +72,40 @@ func windowsTreeDigest(root string) (string, error) {
 	return fmt.Sprintf("%x", hash.Sum(nil)), err
 }
 
-// Apply the main queue experiment to the provisioned games sources without
-// editing them. Give each input pair a separate incremental CMake build.
-func windowsDispatch(t *testing.T) (source, build string) {
+// Resolve through the same planner as collider build. Retain the extracted
+// tree for the lifetime of its consumer, including the Swift CMake build.
+func windowsDispatch(t *testing.T, name string) string {
 	t.Helper()
-	root := windowsRoot(t)
-	base := root + "/swift-corelibs-libdispatch-swift-6.4.3-RELEASE"
-	input, err := windowsTreeDigest(base)
+	workspace, err := filepath.Abs("../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	patch, err := filepath.Abs("testdata/windows/dispatch-windows-main.patch")
+	repo, err := product.OpenRepository("ghcr.io/nucleus-os/products", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := input + "-" + windowsFileDigest(t, patch)
-	valid := func(dir string) bool {
-		expected, err := os.ReadFile(dir + "/digest")
-		if err != nil {
-			return false
-		}
-		actual, err := windowsTreeDigest(dir + "/source")
-		return err == nil && actual == string(expected)
-	}
-	lease, err := cache.At(root+"/dispatch").Use(t.Context(), key, valid, func(stage string) error {
-		if err := os.CopyFS(stage+"/source", os.DirFS(base)); err != nil {
-			return err
-		}
-		cmd := exec.CommandContext(t.Context(), "patch", "--batch", "--fuzz=0", "-p1", "-i", patch)
-		cmd.Dir = stage + "/source"
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("apply Dispatch patch: %w: %s", err, out)
-		}
-		sum, err := windowsTreeDigest(cmd.Dir)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(stage+"/digest", []byte(sum), 0600)
-	})
+	verifier, err := product.NewVerifier("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(lease.Release)
-	return lease.Path + "/source", lease.Path + "/build"
+	session, err := plan.Run(t.Context(), plan.Options{
+		Workspace: workspace, Log: os.Stderr, Repository: repo, Verifier: verifier,
+	}, windispatch.Tasks(), []string{name})
+	if session != nil {
+		t.Cleanup(func() {
+			if err := session.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := session.Env().Tree(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
 }
 
 // Provision only in this checkout. The SDK and runtime never enter a published product.
@@ -129,7 +122,7 @@ func TestWindowsProvision(t *testing.T) {
 	}
 	must(os.MkdirAll(filepath.Dir(root), 0700))
 	if _, err := os.Stat(root); err == nil {
-		for _, path := range []string{"sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", "crt/Include/10.0.26100.0/ucrt/corecrt_math.h", "ms/VC/Tools/MSVC/14.44.17.14/include/module.modulemap", "dxc-1.10.2611/bin/dxv", "swift-swift-6.4.3-RELEASE/Runtimes/Resync.cmake", "swift-corelibs-libdispatch-swift-6.4.3-RELEASE/CMakeLists.txt"} {
+		for _, path := range []string{"sdk/usr/lib/swift/windows/x86_64/swiftrtT.obj", "crt/Include/10.0.26100.0/ucrt/corecrt_math.h", "ms/VC/Tools/MSVC/14.44.17.14/include/module.modulemap", "dxc-1.10.2611/bin/dxv", "swift-swift-6.4.3-RELEASE/Runtimes/Resync.cmake"} {
 			_, err := os.Stat(filepath.Join(root, path))
 			must(err)
 		}
@@ -241,10 +234,7 @@ func TestWindowsProvision(t *testing.T) {
 		link(filepath.Join(filepath.Dir(alias), strings.ToLower(filepath.Base(alias))), alias)
 	}
 	fetch("https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/swift-6.4.3-RELEASE", "bb81b230b21c408b5dd9aae46063961a129c7fbf1b68e844fef4f1871c96a5f2", "swift.tar.gz")
-	fetch("https://codeload.github.com/swiftlang/swift-corelibs-libdispatch/tar.gz/refs/tags/swift-6.4.3-RELEASE", "87c3778dd2b3c9278a650bdaaf9ae42e5d85ef4d6c8bda70fb446a0a1c8f2b30", "dispatch.tar.gz")
-	for _, name := range []string{"swift", "dispatch"} {
-		run("tar", "xf", name+".tar.gz")
-	}
+	run("tar", "xf", "swift.tar.gz")
 	patch, err := filepath.Abs("testdata/windows/games-runtime.patch")
 	must(err)
 	run("patch", "-p1", "--batch", "-i", patch)

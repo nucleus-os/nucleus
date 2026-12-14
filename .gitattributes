@@ -1,6 +1,9 @@
 # Vendored Khronos headers
 swift-vulkan/Sources/VulkanC/vulkan/** linguist-vendored
 
+# Unified diff context prefixes a blank or tab-indented line with one space.
+collider/internal/windispatch/*.patch whitespace=-blank-at-eol,-space-before-tab
+
 # Generated bindings and test vectors owned by Collider
 swift-vulkan/Sources/Vulkan/Vulkan.swift linguist-generated
 swift-wayland/Sources/WaylandServerC/** linguist-generated

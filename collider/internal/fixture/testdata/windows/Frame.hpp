@@ -415,9 +415,12 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
         if (int status =
                 slot.retire(device, w, h, red + serial + i - 2, green, blue))
           return status;
-      if constexpr (requires { slot.overlay.preparePanel(i); })
-        if (panel && !slot.overlay.preparePanel(i))
+      if constexpr (requires { slot.overlay.preparePanel(i); }) {
+        // Script a key on the actual presentation window before each slot.
+        if (panel && (!PostMessageW(window.hwnd, WM_KEYDOWN, VK_RIGHT, 1) ||
+                      !slot.overlay.preparePanel(i)))
           return __LINE__;
+      }
       if (int status = slot.submit(queue.Get(), current.Get(), red + serial + i,
                                    green, blue))
         return status;

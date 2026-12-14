@@ -66,7 +66,7 @@ func explainCommand() *cobra.Command {
 				if options.Verifier, err = product.NewVerifier(trustedRoot); err != nil {
 					return err
 				}
-				session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(framework.Release), patterns)
+				session, runErr := plan.Run(cmd.Context(), options, catalog.Local(framework.Release, patterns), patterns)
 				if session == nil {
 					return runErr
 				}

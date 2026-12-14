@@ -13,7 +13,20 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/modules"
 	"github.com/nucleus-os/nucleus/collider/internal/plan"
 	"github.com/nucleus-os/nucleus/collider/internal/role"
+	"github.com/nucleus-os/nucleus/collider/internal/task"
+	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
+
+func TestWindowsDispatchRequiresExplicitLocalSelection(t *testing.T) {
+	hosted := Tasks(framework.Release)
+	local := Local(framework.Release, []string{"*", "dispatch.*", windispatch.Games})
+	for _, product := range windispatch.Tasks() {
+		matches := func(candidate task.Task) bool { return candidate.Name == product.Name }
+		if slices.ContainsFunc(hosted, matches) || slices.ContainsFunc(local, matches) != (product.Name == windispatch.Games) {
+			t.Errorf("unexpected selection of %s", product.Name)
+		}
+	}
+}
 
 // keys derives every key of the catalog of declared in this checkout.
 func keys(t *testing.T, ctx context.Context, declared framework.Declarations) explain.Set {

@@ -130,7 +130,12 @@ func resolveCommand(mode mode) *cobra.Command {
 		options.Confirm = func(t task.Task) (bool, error) {
 			return confirmInterruption(cmd, t, interruptDesktop)
 		}
-		session, runErr := plan.Run(cmd.Context(), options, catalog.Tasks(configuration(debug)), patterns)
+		local := patterns
+		if options.Publish || shareWithRun || options.Expect != nil {
+			local = nil
+		}
+		tasks := catalog.Local(configuration(debug), local)
+		session, runErr := plan.Run(cmd.Context(), options, tasks, patterns)
 		if session == nil {
 			return runErr
 		}

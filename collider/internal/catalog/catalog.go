@@ -27,6 +27,7 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/wasm"
 	"github.com/nucleus-os/nucleus/collider/internal/wasm/check"
 	"github.com/nucleus-os/nucleus/collider/internal/wayland"
+	"github.com/nucleus-os/nucleus/collider/internal/windispatch"
 )
 
 // Generators are the generators whose trees the checkout commits.
@@ -54,6 +55,18 @@ func Graph() framework.Graph {
 // test: Release, which CI publishes, or Debug for a developer debugging
 // locally.
 func Tasks(test framework.Configuration) []task.Task { return From(Graph(), test) }
+
+// Local includes the Windows experiments only by exact name. A wildcard
+// or a hosted plan must never require the locally licensed SDK.
+func Local(test framework.Configuration, patterns []string) []task.Task {
+	tasks := Tasks(test)
+	for _, candidate := range windispatch.Tasks() {
+		if slices.Contains(patterns, candidate.Name) {
+			tasks = append(tasks, candidate)
+		}
+	}
+	return tasks
+}
 
 // From returns the catalog of graph. The catalog is where declarations are
 // resolved: each recipe is handed the graph and describes, for each task,
