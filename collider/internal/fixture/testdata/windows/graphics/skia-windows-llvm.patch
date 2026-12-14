@@ -1,0 +1,112 @@
+--- a/third_party/dawn/args.gni
++++ b/third_party/dawn/args.gni
+@@ -11,3 +11,5 @@
+   dawn_enable_vulkan = is_linux || is_android
+   dawn_use_agility_sdk = false
++  # Match the final Windows link, independent of the OS running GN.
++  dawn_msvc_runtime_library = "MultiThreaded"
+ }
+--- a/third_party/dawn/BUILD.gn
++++ b/third_party/dawn/BUILD.gn
+@@ -17,6 +17,9 @@
+     assert(clang_win != "",
+            "clang_win must be set when is_clang is true on Windows")
+-    _cc = "$clang_win/bin/clang-cl.exe"
+-    _cxx = "$clang_win/bin/clang-cl.exe"
++    _cc = "$clang_win/bin/clang-cl"
++    if (host_os == "win") {
++      _cc += ".exe"
++    }
++    _cxx = _cc
+   } else {
+     _cc = "$win_vc/Tools/MSVC/$win_toolchain_version/bin/HostX64/$target_cpu/cl.exe"
+@@ -107,4 +110,5 @@
+       "--win_vc=" + win_vc,
+       "--win_toolchain_version=" + win_toolchain_version,
++      "--msvc_runtime_library=" + dawn_msvc_runtime_library,
+     ]
+   }
+@@ -150,6 +154,11 @@
+       "delayimp.lib",
+       "dxguid.lib",
+-      "libcpmt.lib",
+     ]
++    if (dawn_msvc_runtime_library == "MultiThreadedDLL") {
++      libs += [ "msvcprt.lib" ]
++    } else {
++      assert(dawn_msvc_runtime_library == "MultiThreaded")
++      libs += [ "libcpmt.lib" ]
++    }
+   } else {
+     libs = []
+@@ -257,4 +266,5 @@
+       "--win_vc=" + win_vc,
+       "--win_toolchain_version=" + win_toolchain_version,
++      "--msvc_runtime_library=" + dawn_msvc_runtime_library,
+     ]
+   }
+--- a/third_party/dawn/cmake_utils.py
++++ b/third_party/dawn/cmake_utils.py
+@@ -55,4 +55,6 @@
+       help="A short name for the build directory.")
+   parser.add_argument("--is_clang", action=argparse.BooleanOptionalAction)
++  parser.add_argument("--msvc_runtime_library", default="MultiThreaded",
++                      choices=["MultiThreaded", "MultiThreadedDLL"])
+   parser.add_argument(
+       "--enable_rtti", action=argparse.BooleanOptionalAction, help="Enable RTTI.")
+@@ -267,12 +269,25 @@
+   rc_exe_path = os.path.join(args.win_sdk, "bin", args.win_sdk_version,
+                              args.target_cpu, "rc.exe")
+-  win_cfgs.append(f"-DCMAKE_RC_COMPILER={rc_exe_path.replace(os.sep, '/')}")
+   mt_exe_path = os.path.join(args.win_sdk, "bin", args.win_sdk_version,
+                              args.target_cpu, "mt.exe")
+-  win_cfgs.append(f"-DCMAKE_MT={mt_exe_path.replace(os.sep, '/')}")
+ 
+   ar_exe_path = os.path.join(args.win_vc, "Tools", "MSVC",
+                              args.win_toolchain_version, "bin", "Hostx64",
+                              args.target_cpu, "lib.exe")
++  if args.is_clang and sys.platform != "win32":
++    tools = os.path.dirname(args.cc)
++    arch = {"x64": "x86_64", "arm64": "aarch64"}[args.target_cpu]
++    triple = f"{arch}-unknown-windows-msvc"
++    rc_exe_path = os.path.join(tools, "llvm-rc")
++    mt_exe_path = os.path.join(tools, "llvm-mt")
++    ar_exe_path = os.path.join(tools, "llvm-lib")
++    win_cfgs += [
++        f"-DCMAKE_LINKER={tools}/lld-link",
++        f"-DCMAKE_C_COMPILER_TARGET={triple}",
++        f"-DCMAKE_CXX_COMPILER_TARGET={triple}",
++        "-DCMAKE_TRY_COMPILE_CONFIGURATION=Release",
++    ]
++  win_cfgs.append(f"-DCMAKE_RC_COMPILER={rc_exe_path.replace(os.sep, '/')}")
++  win_cfgs.append(f"-DCMAKE_MT={mt_exe_path.replace(os.sep, '/')}")
+   win_cfgs.append(f"-DCMAKE_AR={ar_exe_path.replace(os.sep, '/')}")
+ 
+@@ -322,8 +337,7 @@
+     ]
+ 
+-  # We want to build Dawn (and its dependencies) with /MT so we can statically
+-  # link it into Skia.
+-  win_cfgs.append("-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded")
+-  win_cfgs.append("-DABSL_MSVC_STATIC_RUNTIME=ON")
++  win_cfgs.append(f"-DCMAKE_MSVC_RUNTIME_LIBRARY={args.msvc_runtime_library}")
++  static_crt = "ON" if args.msvc_runtime_library == "MultiThreaded" else "OFF"
++  win_cfgs.append(f"-DABSL_MSVC_STATIC_RUNTIME={static_crt}")
+ 
+   return win_cfgs, win_cxx, win_ld
+@@ -346,5 +360,6 @@
+     # On Windows, we use lld-link.exe for clang, and lib.exe for MSVC.
+     if args.is_clang:
+-        linker_exe = os.path.join(os.path.dirname(args.cc), "lld-link.exe")
++        linker_exe = os.path.join(os.path.dirname(args.cc),
++                                  "lld-link.exe" if sys.platform == "win32" else "lld-link")
+     else:
+         # We can't just use ar.exe because it is not shipped with MSVC.
+--- a/third_party/dawn/build_dawn.py
++++ b/third_party/dawn/build_dawn.py
+@@ -189,5 +189,4 @@
+ 
+   print(" ".join(configure_cmd))
+-  print("with environment", env)
+   subprocess.run(configure_cmd, check=True, env=env)
+ 

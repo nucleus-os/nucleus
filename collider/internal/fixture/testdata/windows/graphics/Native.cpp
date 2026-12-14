@@ -1,0 +1,537 @@
+#include "../Frame.hpp"
+#include "Graphite.hpp"
+#include "Launch.hpp"
+#include "include/core/SkBitmap.h"
+#include "include/core/SkFont.h"
+#include "include/core/SkFontMgr.h"
+#include "include/core/SkPathBuilder.h"
+#include "include/core/SkTypeface.h"
+#include "include/gpu/graphite/Image.h"
+#include "include/ports/SkTypeface_win.h"
+#include <array>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <dawn/dawn_proc.h>
+#include <dawn/native/DawnNative.h>
+#include <string_view>
+#ifdef SK_VULKAN
+#include "include/gpu/graphite/vk/VulkanGraphiteContext.h"
+#include "include/gpu/vk/VulkanBackendContext.h"
+#include "include/gpu/vk/VulkanExtensions.h"
+#include "src/gpu/GpuTypesPriv.h"
+#include "src/gpu/vk/vulkanmemoryallocator/VulkanMemoryAllocatorPriv.h"
+#endif
+
+namespace {
+using namespace skgpu::graphite;
+std::atomic<bool> failed{false};
+#define REQUIRE(expr)                                                          \
+  do {                                                                         \
+    if (!(expr)) {                                                             \
+      std::fprintf(stderr, "failed at %d: %s\n", __LINE__, #expr);             \
+      return false;                                                            \
+    }                                                                          \
+  } while (0)
+
+constexpr unsigned w = 128, h = 64, pitch = w * 4;
+using Pixels = std::array<unsigned char, pitch * h>;
+
+template <class Read>
+bool sceneTest(Context &context, Recorder *recorder, SkSurface *surface,
+               Read read) {
+  auto fonts = SkFontMgr_New_DirectWrite();
+  REQUIRE(fonts);
+  auto face = fonts->makeFromFile("Z:\\tmp\\app\\Roboto-Regular.ttf");
+  REQUIRE(face && face->unicharToGlyph('N'));
+  SkFont font(face, 24);
+  font.setEdging(SkFont::Edging::kAlias);
+  auto scene = [&](SkCanvas *canvas) {
+    canvas->clear(SK_ColorBLACK);
+    SkPaint paint;
+    paint.setColor(SK_ColorRED);
+    canvas->drawRect(SkRect::MakeXYWH(8, 8, 24, 16), paint);
+    paint.setColor(SK_ColorGREEN);
+    SkPathBuilder path;
+    path.moveTo(48, 8).lineTo(96, 8).lineTo(48, 32).close();
+    canvas->drawPath(path.detach(), paint);
+    paint.setColor(SK_ColorWHITE);
+    canvas->drawString("Nucleus", 8, 56, font, paint);
+  };
+  SkBitmap tile;
+  tile.allocN32Pixels(8, 8);
+  tile.eraseColor(SK_ColorBLUE);
+  tile.erase(SK_ColorYELLOW, SkIRect::MakeWH(4, 4));
+  tile.setImmutable();
+  auto image =
+      SkImages::TextureFromImage(recorder, SkImages::RasterFromBitmap(tile));
+  REQUIRE(image);
+  scene(surface->getCanvas());
+  surface->getCanvas()->drawImage(image, 104, 8);
+  auto recording = recorder->snap();
+  REQUIRE(recording);
+  InsertRecordingInfo info{};
+  info.fRecording = recording.get();
+  REQUIRE(context.insertRecording(info));
+  REQUIRE(context.submit(SyncToCpu::kYes));
+  REQUIRE(!context.hasUnfinishedGpuWork());
+  surface->getCanvas()->clear(SK_ColorBLUE);
+  auto cancelled = recorder->snap();
+  REQUIRE(cancelled);
+  cancelled.reset();
+
+  Pixels data{};
+  REQUIRE(read(data));
+  SkBitmap bitmap;
+  bitmap.allocPixels(
+      SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType));
+  SkCanvas cpu(bitmap);
+  scene(&cpu);
+  unsigned ink = 0, diff = 0;
+  for (unsigned y = 0; y < h; ++y) {
+    for (unsigned x = 0; x < w; ++x) {
+      auto pixel = data.data() + pitch * y + 4 * x;
+      if (y >= 32 && pixel[0])
+        ++ink;
+      // The diagonal x+2y=112 cuts the two edge pixels in each
+      // scanline into 3/4 and 1/4 coverage. Text uses CPU raster as oracle.
+      unsigned char expected[4] = {0, 0, 0, 255};
+      if (x >= 8 && x < 32 && y >= 8 && y < 24)
+        expected[0] = 255;
+      if (x >= 104 && x < 112 && y >= 8 && y < 16) {
+        if (x < 108 && y < 12)
+          expected[0] = expected[1] = 255;
+        else
+          expected[2] = 255;
+      }
+      if (x >= 48 && y >= 8 && x + 2 * y < 112)
+        expected[1] = x + 2 * y == 111 ? 64 : x + 2 * y == 110 ? 191 : 255;
+      if (y >= 32)
+        std::memcpy(expected, bitmap.getAddr32(x, y), 4);
+      if (std::memcmp(pixel, expected, 4)) {
+        if (!diff)
+          std::fprintf(stderr, "first mismatch %u,%u RGBA %u %u %u %u\n", x, y,
+                       pixel[0], pixel[1], pixel[2], pixel[3]);
+        ++diff;
+      }
+    }
+  }
+  std::printf("Offscreen: %u differing pixels, %u text pixels\n", diff, ink);
+  REQUIRE(diff == 0 && ink > 100);
+  return true;
+}
+
+bool draw(Context &context, const wgpu::Instance &instance,
+          const wgpu::Device &device) {
+  wgpu::TextureDescriptor desc{};
+  desc.size = {w, h, 1};
+  desc.format = wgpu::TextureFormat::RGBA8Unorm;
+  desc.usage = wgpu::TextureUsage::RenderAttachment |
+               wgpu::TextureUsage::CopySrc |
+               wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+  auto texture = device.CreateTexture(&desc);
+  auto recorder = context.makeRecorder();
+  REQUIRE(texture && recorder);
+  auto backend = BackendTextures::MakeDawn(texture.Get());
+  auto surface =
+      SkSurfaces::WrapBackendTexture(recorder.get(), backend, nullptr, nullptr);
+  REQUIRE(surface);
+  return sceneTest(context, recorder.get(), surface.get(), [&](Pixels &pixels) {
+    wgpu::BufferDescriptor bufferDesc{};
+    bufferDesc.size = pitch * h;
+    bufferDesc.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
+    auto buffer = device.CreateBuffer(&bufferDesc);
+    auto encoder = device.CreateCommandEncoder();
+    wgpu::TexelCopyTextureInfo src{};
+    src.texture = texture;
+    wgpu::TexelCopyBufferInfo dst{};
+    dst.buffer = buffer;
+    dst.layout.bytesPerRow = pitch;
+    encoder.CopyTextureToBuffer(&src, &dst, &desc.size);
+    auto cmd = encoder.Finish();
+    device.GetQueue().Submit(1, &cmd);
+    bool mapped = false;
+    auto future = buffer.MapAsync(
+        wgpu::MapMode::Read, 0, pitch * h, wgpu::CallbackMode::WaitAnyOnly,
+        [&mapped](wgpu::MapAsyncStatus status, wgpu::StringView) {
+          mapped = status == wgpu::MapAsyncStatus::Success;
+        });
+    REQUIRE(instance.WaitAny(future, UINT64_MAX) == wgpu::WaitStatus::Success &&
+            mapped);
+    auto data =
+        static_cast<const unsigned char *>(buffer.GetConstMappedRange());
+    REQUIRE(data);
+    std::memcpy(pixels.data(), data, pixels.size());
+    buffer.Unmap();
+    return true;
+  });
+}
+
+struct GraphiteOverlay {
+  Context &context;
+  const wgpu::Device &device;
+  wgpu::SharedTextureMemory memory;
+  wgpu::Texture texture;
+  wgpu::SharedFence ready;
+  wgpu::SharedTextureMemoryEndAccessState end;
+  ComPtr<ID3D12Fence> finished;
+
+  int submit(ID3D12Device *owner, ID3D12CommandQueue *queue,
+             ID3D12Resource *target, ID3D12Fence *producer,
+             D3D12_CPU_DESCRIPTOR_HANDLE) {
+    memory = trial::importTarget(device, target);
+    wgpu::SharedTextureMemoryProperties props{};
+    if (!memory || memory.GetProperties(&props) != wgpu::Status::Success ||
+        props.format != wgpu::TextureFormat::RGBA8Unorm ||
+        !(props.usage & wgpu::TextureUsage::RenderAttachment))
+      return __LINE__;
+    texture = memory.CreateTexture();
+    wgpu::SharedFenceDXGISharedHandleDescriptor handle{};
+    CHECK(owner->CreateSharedHandle(producer, nullptr, GENERIC_ALL, nullptr,
+                                    &handle.handle));
+    wgpu::SharedFenceDescriptor desc{};
+    desc.nextInChain = &handle;
+    ready = device.ImportSharedFence(&desc);
+    CloseHandle(handle.handle);
+    const uint64_t value = 1;
+    wgpu::SharedTextureMemoryBeginAccessDescriptor begin{};
+    begin.initialized = true;
+    begin.fenceCount = begin.signaledValueCount = 1;
+    begin.fences = &ready;
+    begin.signaledValues = &value;
+    if (memory.BeginAccess(texture, &begin) != wgpu::Status::Success)
+      return __LINE__;
+    bool submitted = trial::submitOverlay(context, texture);
+    if (memory.EndAccess(texture, &end) != wgpu::Status::Success ||
+        !submitted || !end.initialized || end.fenceCount != 1 ||
+        end.signaledValueCount != 1 || !end.signaledValues[0])
+      return __LINE__;
+    wgpu::SharedFenceDXGISharedHandleExportInfo result{};
+    wgpu::SharedFenceExportInfo exported{};
+    exported.nextInChain = &result;
+    end.fences[0].ExportInfo(&exported);
+    if (exported.type != wgpu::SharedFenceType::DXGISharedHandle ||
+        !result.handle)
+      return __LINE__;
+    // The exported handle is borrowed from end.fences[0].
+    CHECK(owner->OpenSharedHandle(result.handle, IID_PPV_ARGS(&finished)));
+    CHECK(queue->Wait(finished.Get(), end.signaledValues[0]));
+    std::printf("Graphite returned DXGI fence %llu\n", end.signaledValues[0]);
+    return 0;
+  }
+};
+
+bool rejectUnsupported(const wgpu::Instance &instance,
+                       const wgpu::Device &device,
+                       dawn::native::Adapter &adapter) {
+  auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
+  D3D12_HEAP_PROPERTIES heap{};
+  heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+  D3D12_RESOURCE_DESC desc{};
+  desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+  desc.Width = desc.Height = 16;
+  desc.DepthOrArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
+  desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+  desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+  ComPtr<ID3D12Resource> target;
+  REQUIRE(SUCCEEDED(owner->CreateCommittedResource(
+      &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr,
+      IID_PPV_ARGS(&target))));
+  REQUIRE(!trial::importTarget(device, target.Get()));
+  // Reproduce the underlying failure separately from the live frame device.
+  auto rejected = std::make_shared<bool>(false);
+  wgpu::DeviceDescriptor request{};
+  const auto feature = wgpu::FeatureName::SharedTextureMemoryD3D12Resource;
+  request.requiredFeatures = &feature;
+  request.requiredFeatureCount = 1;
+  request.SetDeviceLostCallback(
+      wgpu::CallbackMode::WaitAnyOnly,
+      [rejected](const wgpu::Device &, wgpu::DeviceLostReason reason,
+                 wgpu::StringView msg) {
+        *rejected = reason == wgpu::DeviceLostReason::Unknown &&
+                    std::string_view(msg.data, msg.length)
+                            .find("ALLOW_SIMULTANEOUS_ACCESS") !=
+                        std::string_view::npos;
+      });
+  auto disposable = wgpu::Device::Acquire(adapter.CreateDevice(&request));
+  REQUIRE(disposable);
+  auto other = dawn::native::d3d12::GetD3D12Device(disposable.Get());
+  ComPtr<ID3D12Resource> bad;
+  REQUIRE(SUCCEEDED(other->CreateCommittedResource(
+      &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr,
+      IID_PPV_ARGS(&bad))));
+  dawn::native::d3d12::SharedTextureMemoryD3D12ResourceDescriptor resource;
+  resource.resource = bad;
+  wgpu::SharedTextureMemoryDescriptor invalid{};
+  invalid.nextInChain = &resource;
+  auto loss = disposable.GetLostFuture();
+  auto unused = disposable.ImportSharedTextureMemory(&invalid);
+  REQUIRE(instance.WaitAny(loss, 5000000000ULL) == wgpu::WaitStatus::Success &&
+          *rejected);
+  REQUIRE(SUCCEEDED(other->GetDeviceRemovedReason()));
+  std::puts(
+      "Rejected non-shareable texture; raw import lost disposable Dawn device");
+  return true;
+}
+
+#ifdef SK_VULKAN
+struct VulkanSession {
+  HMODULE loader = LoadLibraryW(L"vulkan-1.dll");
+  VkInstance instance{};
+  VkDevice device{};
+  PFN_vkDestroyInstance destroyInstance{};
+  PFN_vkDestroyDevice destroyDevice{};
+  ~VulkanSession() {
+    if (device && destroyDevice)
+      destroyDevice(device, nullptr);
+    if (instance && destroyInstance)
+      destroyInstance(instance, nullptr);
+    if (loader)
+      FreeLibrary(loader);
+  }
+};
+
+bool vulkan() {
+  REQUIRE(!GetModuleHandleW(L"d3d12.dll"));
+  VulkanSession session;
+  REQUIRE(session.loader);
+  auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+      GetProcAddress(session.loader, "vkGetInstanceProcAddr"));
+  REQUIRE(get);
+  auto &instance = session.instance;
+  auto &device = session.device;
+#define PROC(fn)                                                               \
+  auto fn = reinterpret_cast<PFN_##fn>(get(instance, #fn));                    \
+  REQUIRE(fn)
+  PROC(vkCreateInstance);
+  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+  app.apiVersion = VK_API_VERSION_1_3;
+  VkInstanceCreateInfo create{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+  create.pApplicationInfo = &app;
+  REQUIRE(vkCreateInstance(&create, nullptr, &instance) == VK_SUCCESS);
+  PROC(vkDestroyInstance);
+  session.destroyInstance = vkDestroyInstance;
+  PROC(vkEnumeratePhysicalDevices);
+  PROC(vkGetPhysicalDeviceProperties);
+  PROC(vkGetPhysicalDeviceQueueFamilyProperties);
+  PROC(vkGetPhysicalDeviceFeatures2);
+  PROC(vkCreateDevice);
+  PROC(vkGetDeviceProcAddr);
+  PROC(vkDestroyDevice);
+  PROC(vkGetDeviceQueue);
+#undef PROC
+  VkPhysicalDevice gpu{};
+  uint32_t count = 1;
+  REQUIRE(vkEnumeratePhysicalDevices(instance, &count, &gpu) == VK_SUCCESS &&
+          count == 1);
+  VkPhysicalDeviceProperties properties{};
+  vkGetPhysicalDeviceProperties(gpu, &properties);
+  REQUIRE(properties.vendorID == 0x10de &&
+          properties.apiVersion >= app.apiVersion);
+  vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, nullptr);
+  std::vector<VkQueueFamilyProperties> queues(count);
+  vkGetPhysicalDeviceQueueFamilyProperties(gpu, &count, queues.data());
+  uint32_t index = 0;
+  while (index < count && !(queues[index].queueFlags & VK_QUEUE_GRAPHICS_BIT))
+    ++index;
+  REQUIRE(index < count);
+  VkPhysicalDeviceFeatures2 features{
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+  vkGetPhysicalDeviceFeatures2(gpu, &features);
+  float priority = 1;
+  VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+  q.queueFamilyIndex = index;
+  q.queueCount = 1;
+  q.pQueuePriorities = &priority;
+  VkDeviceCreateInfo dev{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features};
+  dev.queueCreateInfoCount = 1;
+  dev.pQueueCreateInfos = &q;
+  REQUIRE(vkCreateDevice(gpu, &dev, nullptr, &device) == VK_SUCCESS);
+  session.destroyDevice = vkDestroyDevice;
+  skgpu::VulkanExtensions extensions;
+  skgpu::VulkanBackendContext backend{};
+  backend.fInstance = instance;
+  backend.fPhysicalDevice = gpu;
+  backend.fDevice = device;
+  backend.fGraphicsQueueIndex = index;
+  vkGetDeviceQueue(device, index, 0, &backend.fQueue);
+  backend.fDeviceFeatures2 = &features;
+  backend.fMaxAPIVersion = app.apiVersion;
+  backend.fGetProc = [=](const char *name, VkInstance i, VkDevice d) {
+    return d ? vkGetDeviceProcAddr(d, name) : get(i, name);
+  };
+  extensions.init(backend.fGetProc, instance, gpu, 0, nullptr, 0, nullptr);
+  backend.fVkExtensions = &extensions;
+  backend.fMemoryAllocator =
+      skgpu::VulkanMemoryAllocators::Make(backend, skgpu::ThreadSafe::kNo);
+  REQUIRE(backend.fMemoryAllocator);
+  auto context = ContextFactory::MakeVulkan(backend, ContextOptions{});
+  REQUIRE(context);
+  auto recorder = context->makeRecorder();
+  REQUIRE(recorder);
+  auto info =
+      SkImageInfo::Make(w, h, kRGBA_8888_SkColorType, kPremul_SkAlphaType);
+  auto surface = SkSurfaces::RenderTarget(recorder.get(), info);
+  REQUIRE(surface);
+  std::printf("Vulkan adapter %s\n", properties.deviceName);
+  REQUIRE(
+      sceneTest(*context, recorder.get(), surface.get(), [&](Pixels &pixels) {
+        std::unique_ptr<const SkImage::AsyncReadResult> result;
+        context->asyncRescaleAndReadPixels(
+            surface.get(), info, SkIRect::MakeWH(w, h),
+            SkImage::RescaleGamma::kSrc, SkImage::RescaleMode::kNearest,
+            [](void *p, std::unique_ptr<const SkImage::AsyncReadResult> data) {
+              *static_cast<decltype(result) *>(p) = std::move(data);
+            },
+            &result);
+        REQUIRE(context->submit(SyncToCpu::kYes) && result);
+        for (unsigned y = 0; y < h; ++y)
+          std::memcpy(pixels.data() + y * pitch,
+                      static_cast<const char *>(result->data(0)) +
+                          y * result->rowBytes(0),
+                      pitch);
+        return true;
+      }));
+  return !GetModuleHandleW(L"d3d12.dll");
+}
+#endif
+
+bool probe() {
+  wgpu::InstanceDescriptor desc{};
+  // Dawn guards raw D3D12 resource imports. Only pass our own device's
+  // resources.
+  const char *enabled[] = {"allow_unsafe_apis"};
+  wgpu::DawnTogglesDescriptor toggles{};
+  toggles.enabledToggles = enabled;
+  toggles.enabledToggleCount = 1;
+  desc.nextInChain = &toggles;
+  const auto timed = wgpu::InstanceFeatureName::TimedWaitAny;
+  desc.requiredFeatures = &timed;
+  desc.requiredFeatureCount = 1;
+  dawn::native::Instance native(&desc);
+  wgpu::Instance instance(native.Get());
+  wgpu::RequestAdapterOptions options{};
+  options.backendType = wgpu::BackendType::D3D12;
+  auto adapters = native.EnumerateAdapters(&options);
+  REQUIRE(!adapters.empty());
+  wgpu::Adapter adapter(adapters.front().Get());
+  wgpu::AdapterInfo props{};
+  REQUIRE(adapter.GetInfo(&props) == wgpu::Status::Success);
+  std::printf("Adapter %.*s\n", int(props.device.length), props.device.data);
+  REQUIRE(props.backendType == wgpu::BackendType::D3D12 &&
+          props.vendorID == 0x10de);
+  wgpu::DeviceDescriptor request{};
+  const wgpu::FeatureName features[] = {
+      wgpu::FeatureName::SharedTextureMemoryD3D12Resource,
+      wgpu::FeatureName::SharedFenceDXGISharedHandle};
+  for (auto feature : features)
+    REQUIRE(adapter.HasFeature(feature));
+  request.requiredFeatures = features;
+  request.requiredFeatureCount = std::size(features);
+  // WaitAnyOnly callbacks run on the thread draining this generation.
+  struct Lifetime {
+    unsigned generation = 1;
+    unsigned retired = 0;
+    unsigned published = 0;
+  };
+  auto lifetime = std::make_shared<Lifetime>();
+  request.SetDeviceLostCallback(
+      wgpu::CallbackMode::WaitAnyOnly,
+      [lifetime](const wgpu::Device &, wgpu::DeviceLostReason reason,
+                 wgpu::StringView msg) {
+        std::printf("Device loss %u: %.*s\n", unsigned(reason), int(msg.length),
+                    msg.data);
+        if (reason == wgpu::DeviceLostReason::Unknown)
+          ++lifetime->generation;
+      });
+  request.SetUncapturedErrorCallback(
+      [](const wgpu::Device &, wgpu::ErrorType, wgpu::StringView msg) {
+        failed = true;
+        std::fprintf(stderr, "WebGPU error: %.*s\n", int(msg.length), msg.data);
+      });
+  auto device = wgpu::Device::Acquire(adapters.front().CreateDevice(&request));
+  REQUIRE(device);
+  bool dxc = false;
+  for (auto toggle : dawn::native::GetTogglesUsed(device.Get()))
+    if (!std::strcmp(toggle, "use_dxc"))
+      dxc = true;
+  REQUIRE(dxc && GetModuleHandleW(L"dxcompiler.dll"));
+  std::puts("Dawn DXC active");
+  auto context = trial::create(instance, device);
+  REQUIRE(context);
+  REQUIRE(draw(*context, instance, device));
+  auto controlAdapters = native.EnumerateAdapters(&options);
+  REQUIRE(!controlAdapters.empty());
+  REQUIRE(rejectUnsupported(instance, device, controlAdapters.front()));
+  {
+    auto owner = dawn::native::d3d12::GetD3D12Device(device.Get());
+    REQUIRE(owner);
+    GraphiteOverlay overlay{*context, device};
+    int status = verifyFrame(owner.Get(), overlay, 37, 113, 201);
+    REQUIRE(context->submit(SyncToCpu::kYes));
+    if (status)
+      std::fprintf(stderr, "frame failed at %d\n", status);
+    REQUIRE(!status && !context->hasUnfinishedGpuWork());
+  }
+  // Force a logical loss after queueing work, before polling its completion.
+  wgpu::TextureDescriptor target{};
+  target.format = wgpu::TextureFormat::RGBA8Unorm;
+  target.size = {16, 16, 1};
+  target.usage =
+      wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
+  auto pending = device.CreateTexture(&target);
+  REQUIRE(trial::submitOverlay(*context, pending));
+  auto complete = device.GetQueue().OnSubmittedWorkDone(
+      wgpu::CallbackMode::WaitAnyOnly,
+      [lifetime, generation = lifetime->generation,
+       held = pending](wgpu::QueueWorkDoneStatus status, wgpu::StringView) {
+        if (held)
+          ++lifetime->retired;
+        if (lifetime->generation == generation &&
+            status == wgpu::QueueWorkDoneStatus::Success)
+          ++lifetime->published;
+      });
+  pending = nullptr;
+  auto loss = device.GetLostFuture();
+  device.ForceLoss(wgpu::DeviceLostReason::Unknown, "fixture loss");
+  REQUIRE(instance.WaitAny(loss, UINT64_MAX) == wgpu::WaitStatus::Success &&
+          lifetime->generation == 2);
+  REQUIRE(instance.WaitAny(complete, UINT64_MAX) == wgpu::WaitStatus::Success);
+  REQUIRE(lifetime->retired == 1 && !lifetime->published);
+  std::puts("Received forced device loss");
+  context.reset();
+  device.Destroy();
+  instance.ProcessEvents();
+  return !failed;
+}
+} // namespace
+
+bool graphics::hasCompiler() noexcept {
+  return GetFileAttributesW(L"Z:\\tmp\\app\\dxcompiler.dll") !=
+             INVALID_FILE_ATTRIBUTES &&
+         GetFileAttributesW(L"Z:\\tmp\\app\\dxil.dll") !=
+             INVALID_FILE_ATTRIBUTES;
+}
+
+bool graphics::hasVulkan() noexcept {
+#ifdef SK_VULKAN
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool graphics::drawVulkan() noexcept {
+#ifdef SK_VULKAN
+  return vulkan();
+#else
+  return false;
+#endif
+}
+
+bool graphics::drawD3D12() noexcept {
+  dawnProcSetProcs(&dawn::native::GetProcs());
+  bool ok = probe();
+  dawnProcSetProcs(nullptr);
+  return ok && !failed;
+}

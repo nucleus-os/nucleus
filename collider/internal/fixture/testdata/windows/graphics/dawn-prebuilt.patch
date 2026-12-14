@@ -1,0 +1,23 @@
+--- a/third_party/externals/dawn/src/dawn/CMakeLists.txt
++++ b/third_party/externals/dawn/src/dawn/CMakeLists.txt
+@@ -38,2 +38,4 @@
+          "${Dawn_SOURCE_DIR}"
++         "--version-file"
++         "${Dawn_SOURCE_DIR}/revision"
+          "--version-json"
+--- a/third_party/externals/dawn/src/dawn/native/CMakeLists.txt
++++ b/third_party/externals/dawn/src/dawn/native/CMakeLists.txt
+@@ -998,4 +998,5 @@
+-    if (DAWN_USE_BUILT_DXC)
++    # The fixture stages a verified DXC DLL. Dawn loads DxcCreateInstance dynamically.
++    if (DAWN_USE_BUILT_DXC OR CMAKE_CROSSCOMPILING)
+         target_compile_definitions(dawn_native PRIVATE "DAWN_USE_BUILT_DXC")
+         target_compile_definitions(dawn_native_objects PRIVATE "DAWN_USE_BUILT_DXC")
+     endif()
+--- a/third_party/externals/dawn/src/dawn/platform/CMakeLists.txt
++++ b/third_party/externals/dawn/src/dawn/platform/CMakeLists.txt
+@@ -54,3 +54,3 @@
+-if (DAWN_USE_BUILT_DXC)
++if (DAWN_USE_BUILT_DXC OR (DAWN_ENABLE_D3D12 AND CMAKE_CROSSCOMPILING))
+   target_compile_definitions(dawn_platform PRIVATE "DAWN_USE_BUILT_DXC")
+ endif()

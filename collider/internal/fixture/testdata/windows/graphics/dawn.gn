@@ -1,0 +1,4 @@
+# Exercise Skia's actual Dawn action without generating unrelated Skia targets.
+buildconfig = "//gn/BUILDCONFIG.gn"
+script_executable = "python3"
+root = "//third_party/dawn:dawn"

@@ -1,0 +1,291 @@
+--- a/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/Backtrace.cpp
++++ b/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/Backtrace.cpp
+@@ -233,4 +233,6 @@
+ #ifndef _WIN32
+   return isatty(STDERR_FILENO);
++#elif WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++  return false;
+ #else
+   DWORD dwMode;
+@@ -243,4 +245,6 @@
+ #ifndef _WIN32
+   return isatty(STDOUT_FILENO);
++#elif WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++  return false;
+ #else
+   DWORD dwMode;
+@@ -253,4 +257,6 @@
+ #ifndef _WIN32
+   return isatty(STDIN_FILENO);
++#elif WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++  return false;
+ #else
+   DWORD dwMode;
+--- a/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/RuntimeErrorReporting.cpp
++++ b/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/RuntimeErrorReporting.cpp
+@@ -20,5 +20,7 @@
+ #include <windows.h>
+ 
++#if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+ #pragma comment(lib, "User32.Lib")
++#endif
+ 
+ #include <mutex>
+@@ -547,5 +549,5 @@
+ }
+ 
+-#if defined(_WIN32)
++#if defined(_WIN32) && WINAPI_FAMILY == WINAPI_FAMILY_DESKTOP_APP
+ SWIFT_ALLOWED_RUNTIME_GLOBAL_CTOR_BEGIN
+ // On Windows, exceptions may be swallowed in some cases and the
+--- a/swift-swift-6.4.3-RELEASE/stdlib/public/stubs/LibcShims.cpp
++++ b/swift-swift-6.4.3-RELEASE/stdlib/public/stubs/LibcShims.cpp
+@@ -31,5 +31,5 @@
+ #include "swift/shims/LibcShims.h"
+ 
+-#if defined(_WIN32)
++#if defined(_WIN32) && WINAPI_FAMILY == WINAPI_FAMILY_DESKTOP_APP
+ SWIFT_ALLOWED_RUNTIME_GLOBAL_CTOR_BEGIN
+ static void __attribute__((__constructor__))
+--- a/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/event/workqueue_internal.h
++++ b/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/event/workqueue_internal.h
+@@ -31,5 +31,5 @@
+ void _dispatch_workq_worker_unregister(dispatch_queue_global_t root_q);
+ 
+-#if defined(__linux__) || defined(_WIN32) || defined(__OpenBSD__) || defined(__FreeBSD__)
++#if defined(__linux__) || (defined(_WIN32) && WINAPI_FAMILY != WINAPI_FAMILY_GAMES) || defined(__OpenBSD__) || defined(__FreeBSD__)
+ #define HAVE_DISPATCH_WORKQ_MONITORING 1
+ #else
+--- a/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/shims/lock.c
++++ b/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/shims/lock.c
+@@ -246,4 +246,5 @@
+ }
+ #elif USE_WIN32_SEM
++#if WINAPI_FAMILY != WINAPI_FAMILY_GAMES
+ // rdar://problem/8428132
+ static DWORD best_resolution = 1; // 1ms
+@@ -285,4 +286,5 @@
+ 	if (ms) timeEndPeriod(ms);
+ }
++#endif
+ 
+ void _dispatch_sema4_init(_dispatch_sema4_t *sema, int policy DISPATCH_UNUSED)
+@@ -328,12 +330,15 @@
+ 	uint64_t nsec;
+ 	DWORD msec;
+-	DWORD resolution;
+ 	DWORD wait_result;
+ 
+ 	nsec = _dispatch_timeout(timeout);
+ 	msec = (DWORD)(nsec / (uint64_t)1000000);
+-	resolution = _push_timer_resolution(msec);
++#if WINAPI_FAMILY != WINAPI_FAMILY_GAMES
++	DWORD resolution = _push_timer_resolution(msec);
++#endif
+ 	wait_result = WaitForSingleObject(*sema, msec);
++#if WINAPI_FAMILY != WINAPI_FAMILY_GAMES
+ 	_pop_timer_resolution(resolution);
++#endif
+ 	return wait_result == WAIT_TIMEOUT;
+ }
+--- a/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/shims/generic_win_stubs.h
++++ b/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/shims/generic_win_stubs.h
+@@ -69,7 +69,9 @@
+ #endif
+ 
++#if WINAPI_FAMILY != WINAPI_FAMILY_GAMES
+ NTSTATUS _dispatch_NtQueryInformationFile(HANDLE FileHandle,
+ 		PIO_STATUS_BLOCK IoStatusBlock, PVOID FileInformation, ULONG Length,
+ 		FILE_INFORMATION_CLASS FileInformationClass);
++#endif
+ 
+ #endif
+--- a/swift-swift-6.4.3-RELEASE/stdlib/public/Concurrency/Clock.cpp
++++ b/swift-swift-6.4.3-RELEASE/stdlib/public/Concurrency/Clock.cpp
+@@ -19,6 +19,11 @@
+ #define NOMINMAX
+ #include <Windows.h>
++#if WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++extern "C" void _dispatch_QueryInterruptTimePrecise(PULONGLONG);
++extern "C" void _dispatch_QueryUnbiasedInterruptTimePrecise(PULONGLONG);
++#else
+ #include <realtimeapiset.h>
+ #endif
++#endif
+ 
+ #if __has_include(<chrono>)
+@@ -62,5 +67,9 @@
+       // seconds and multiply the remainder by 100 to get nanoseconds.
+       ULONGLONG interruptTime;
++#if WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++      _dispatch_QueryInterruptTimePrecise(&interruptTime);
++#else
+       (void)QueryInterruptTimePrecise(&interruptTime);
++#endif
+       continuous.tv_sec = interruptTime / 10'000'000;
+       continuous.tv_nsec = (interruptTime % 10'000'000) * 100;
+@@ -97,5 +106,9 @@
+       // seconds and multiply the remainder by 100 to get nanoseconds.
+       ULONGLONG unbiasedTime;
++#if WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++      _dispatch_QueryUnbiasedInterruptTimePrecise(&unbiasedTime);
++#else
+       (void)QueryUnbiasedInterruptTimePrecise(&unbiasedTime);
++#endif
+       suspending.tv_sec = unbiasedTime / 10'000'000;
+       suspending.tv_nsec = (unbiasedTime % 10'000'000) * 100;
+@@ -224,5 +237,10 @@
+ #if defined(_WIN32)
+   ULONGLONG now;
+-  (void)QueryInterruptTimePrecise(&now);
++#if WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++  auto readClock = _dispatch_QueryInterruptTimePrecise;
++#else
++  auto readClock = QueryInterruptTimePrecise;
++#endif
++  readClock(&now);
+   ULONGLONG delay = seconds * 10'000'000 + nanoseconds / 100;
+   ULONGLONG deadline = now + delay;
+@@ -237,5 +255,5 @@
+ 
+     (void)SleepEx(dwMsec, TRUE);
+-    (void)QueryInterruptTimePrecise(&now);
++    readClock(&now);
+     delay = deadline - now;
+   }
+--- a/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/io.c
++++ b/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/io.c
+@@ -425,5 +425,14 @@
+ 	}
+ #if defined(_WIN32)
++#if WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++	// Require drive-rooted or UNC paths. A drive-relative path depends on
++	// per-drive state that the games host does not own.
++	if (!path || !((_is_separator(path[0]) && _is_separator(path[1])) ||
++			(((path[0] >= 'A' && path[0] <= 'Z') ||
++			(path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':' &&
++			_is_separator(path[2])))) {
++#else
+ 	if (PathIsRelativeA(path)) {
++#endif
+ 		return DISPATCH_BAD_INPUT;
+ 	}
+@@ -1462,5 +1471,7 @@
+ 				int result = ioctlsocket((SOCKET)fd, (long)FIONBIO, &value);
+ 				(void)dispatch_assume_zero(result);
+-			} else {
++			}
++#if WINAPI_FAMILY != WINAPI_FAMILY_GAMES
++			else {
+ 				// Try to make writing nonblocking, although pipes not coming
+ 				// from Foundation.Pipe may not have FILE_WRITE_ATTRIBUTES.
+@@ -1482,4 +1493,5 @@
+ 			}
+ 
++#endif
+ 			_dispatch_stream_init(fd_entry,
+ 				_dispatch_get_default_queue(false));
+@@ -2543,4 +2555,9 @@
+ 				bSuccess = TRUE;
+ 			} else if (GetFileType(hFile) == FILE_TYPE_PIPE) {
++#if WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++				// The games partition cannot establish nonblocking pipe mode.
++				err = ENOTSUP;
++				goto error;
++#else
+ 				// WriteFile with more bytes than are available in the
+ 				// buffer of a NOWAIT pipe will immediately return 0,
+@@ -2580,4 +2597,5 @@
+ 					goto error;
+ 				}
++#endif
+ 			} else {
+ 				bSuccess = WriteFile(hFile, buf, (DWORD)len,
+--- a/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/event/event_windows.c
++++ b/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/event/event_windows.c
+@@ -346,4 +346,9 @@
+ _dispatch_pipe_write_availability(HANDLE hPipe)
+ {
++#if WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++	// Let dispatch_io report ENOTSUP rather than waiting on an NT query.
++	(void)hPipe;
++	return 1;
++#else
+ 	IO_STATUS_BLOCK iosb;
+ 	FILE_PIPE_LOCAL_INFORMATION fpli;
+@@ -354,4 +359,5 @@
+ 	}
+ 	return fpli.WriteQuotaAvailable;
++#endif
+ }
+ 
+--- a/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/shims/generic_win_stubs.c
++++ b/swift-corelibs-libdispatch-swift-6.4.3-RELEASE/src/shims/generic_win_stubs.c
+@@ -1,4 +1,5 @@
+ #include "internal.h"
+ 
++#if WINAPI_FAMILY != WINAPI_FAMILY_GAMES
+ typedef void (WINAPI *_precise_time_fn_t)(PULONGLONG);
+ 
+@@ -13,4 +14,5 @@
+ DISPATCH_STATIC_GLOBAL(dispatch_once_t _dispatch_ntdll_pred);
+ DISPATCH_STATIC_GLOBAL(_NtQueryInformationFile_fn_t _dispatch_NtQueryInformationFile_ptr);
++#endif
+ 
+ bool
+@@ -27,4 +29,24 @@
+ }
+ 
++#if WINAPI_FAMILY == WINAPI_FAMILY_GAMES
++// Active-session experiment. Suspend accounting needs a host lifecycle test.
++void
++_dispatch_QueryInterruptTimePrecise(PULONGLONG ticks)
++{
++	LARGE_INTEGER counter, frequency;
++	if (!QueryPerformanceFrequency(&frequency) || !QueryPerformanceCounter(&counter)) {
++		DISPATCH_INTERNAL_CRASH(0, "performance counter unavailable");
++	}
++	ULONGLONG hz = frequency.QuadPart;
++	ULONGLONG now = counter.QuadPart;
++	*ticks = (now / hz) * 10000000ull + ((now % hz) * 10000000ull) / hz;
++}
++
++void
++_dispatch_QueryUnbiasedInterruptTimePrecise(PULONGLONG ticks)
++{
++	_dispatch_QueryInterruptTimePrecise(ticks);
++}
++#else
+ static void
+ _dispatch_init_precise_time(void *context DISPATCH_UNUSED)
+@@ -83,2 +105,3 @@
+ 			FileInformation, Length, FileInformationClass);
+ }
++#endif
+--- a/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/LibPrespecialized.cpp
++++ b/swift-swift-6.4.3-RELEASE/stdlib/public/runtime/LibPrespecialized.cpp
+@@ -37,5 +37,4 @@
+ #define WIN32_LEAN_AND_MEAN
+ #define NOMINMAX
+-#include <ShlWapi.h>
+ #include <Windows.h>
+ #endif
+@@ -89,5 +88,8 @@
+   }
+ 
+-  PCWSTR pwszBaseName = PathFindFileNameW(pwszBuffer.get());
++  PCWSTR pwszBaseName = pwszBuffer.get();
++  for (DWORD i = 0; i < dwResult; ++i)
++    if (pwszBuffer[i] == L'\\' || pwszBuffer[i] == L'/')
++      pwszBaseName = pwszBuffer.get() + i + 1;
+ 
+   DWORD cchLength =
+--- a/swift-swift-6.4.3-RELEASE/stdlib/public/stubs/Random.cpp
++++ b/swift-swift-6.4.3-RELEASE/stdlib/public/stubs/Random.cpp
+@@ -22,5 +22,5 @@
+ #define NOMINMAX
+ #include <Windows.h>
+-#include <Bcrypt.h>
++#include <bcrypt.h>
+ #pragma comment(lib, "bcrypt.lib")
+ #elif !defined(__APPLE__)

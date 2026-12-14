@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.26)
+project(DawnProcControl LANGUAGES C CXX)
+if(NOT CMAKE_CROSSCOMPILING OR NOT WIN32 OR NOT MSVC)
+  message(FATAL_ERROR "Expected a Windows MSVC ABI cross-build")
+endif()
+set(CMAKE_CXX_STANDARD 20)
+include_directories("${DAWN}/include" "${DAWN}" "${GENERATED}/include")
+add_library(procs STATIC "${GENERATED}/src/dawn/dawn_proc.cpp"
+  "${DAWN}/src/utils/assert.cc" "${DAWN}/src/utils/log.cc")
+target_compile_definitions(procs PRIVATE DAWN_HAVE_UTILS_BUILD_CONFIG)
+add_executable(proc_control main.cpp)
+target_link_libraries(proc_control PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,${GENERATED}/combined.lib>")
