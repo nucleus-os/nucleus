@@ -1,16 +1,10 @@
 # Collider build performance and reuse
 
-Status: active. Phases 1–4 are complete on the frozen Wayland server
-inputs; the [build qualification](collider-build-qualification.md#open) lists
-what they left open. The compositor has since switched to the
-[Swift server](../desktop/wayland/swift-wayland-architecture.md).
-Phase 5 is qualifying the [registry schedule](collider-build-qualification.md#hosted-publication-burst).
+Status: active. Phases 1–6 are complete. Phase 7 qualifies the
+[combined job](collider-build-qualification.md#runtime-assembly) in
+[system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph).
 Keep both Collider checks and whole-tree hygiene. [Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input)
 owns any future omissions independently of this plan.
-Both roles verified [module enforcement](../architecture/system-architecture-qualification.md#phase-2-graph).
-Qualify Phases 5–7 in
-[system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
-before the first domain moves.
 
 ## Invariant
 
@@ -248,89 +242,18 @@ comparison and correctness checks.
 
 ## Phase 5 — Verify dependency scope and schedule the critical path
 
-[Module enforcement](collider-architecture.md#frameworks) and the
-[real compiler edits](../architecture/system-architecture-qualification.md#real-client-and-control-edits)
-establish the corrected closures. The [matched trials](collider-build-qualification.md#phase-5-scheduling-trials)
-reproduced the Linux selection and every Mac library tree. Continue
-comparing compile, link, installation and test inputs against the
-[post-cutover baseline](../architecture/system-architecture-qualification.md#build-comparison).
-Keep the older Wayland fixture separate from the current Swift server.
-
-The full race suites and whole-tree hygiene run independently of product
-planning. The catalog shares checkout reads among edit cases and its
-repeatability check reads a fresh snapshot. The [matched check trials](collider-build-qualification.md#matched-check-timings)
-saved runner work with inconsistent elapsed times. Preserve full execution
-as the baseline through Phases 5–7. External fork approval and selective
-dispatch belong to [contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).
-
-### Schedule product work
-
-The [Android comparison](collider-build-qualification.md#android-chain)
-identified Swift host dependencies as the largest cold cost. Stable
-staging brought forced warm Swift Build from 54.1s to 2.9s. Two local
-checkouts and the hosted runner matched all four output digests.
-Keep the cross-host reproduction check when compiler settings change.
-
-The [hosted publication burst](collider-build-qualification.md#hosted-publication-burst)
-with downstream priority at both CPU admission and request dispatch
-cut median handoff but increased p95, especially for runtime assembly.
-Reserving alternate registry starts halved verification time in the
-saturated queue fixture, but [runtime assembly](collider-build-qualification.md#runtime-assembly)
-still fetched all 93 trees from the tests job. Assemble beside those
-trees. Repeat on a broad hosted workload at the same 1,800 requests
-per minute. Include common
-producer and consumer pairs and report the full population separately.
-Compare product-ready to consumer-start delay, build slot contention,
-publication time, retries and terminal failures at the same aggregate
-request budget. Compare co-location of serial chains against independent
-publication and concurrency. Preserve bounded adaptive waits with jitter,
-deadlines, failure propagation and a final verified lookup.
-Adopt notifications only if measured residual wait justifies them. A
-notification can wake a reader but cannot authorize a product.
-
-Gate on a cross-job chain, a wide fan-out, a slow Android producer and a
-failed prerequisite. Demonstrate reduced handoff delay within service
-request budgets, no starvation, continued independent work and bounded
-failure latency. Preserve seat exclusivity and benchmark isolation.
+Complete. Assembly retained the installed digest without 93 transfers.
+For 90 common handoffs median and p95 fell from 58.9s and 134.4s to
+46.3s and 120.9s. All jobs passed with no registry retries. The
+[benchmark investigation](collider-build-qualification.md#benchmark-critical-path)
+accounts for the longer critical path.
 
 ## Phase 6 — Share expensive work across protected revisions
 
-Keep revision isolation under the [current hosting model](ci-architecture.md#events-and-trust).
-The five interrupted Android starts and 67 completed products reused
-by the next push show the cost and the limit of existing reuse.
-The concurrency group cancels the producer with its revision. Attempt
-artifacts cannot grant an independent producer authority to publish.
-There is no durable claim with renewal and fencing in this workflow.
-Require a cancellation-independent owner under the same protected
-identity and a verified claim mechanism before trying the following
-protocol. Preserve the existing signer and fork boundary.
-
-Separate supersedable revision checks from expensive production only for
-measured repeat offenders. First prove the hosting model can keep a producer
-alive across cancellation while preserving [CI trust](ci-architecture.md#events-and-trust).
-Design the ownership and permissions before enabling writes. Keep the
-protected workflow identity and ref verifiable. Reject any design requiring
-a broader signer, writable pull request state or unverified handoff.
-
-Coordinate by trust domain, role and full resolved key. Recheck the store
-before claiming work. Use an atomic claim with expiring ownership, renewal,
-bounded subscribers and fencing against stale owners. Attach a successor
-only after independently deriving the same key. Coalesce pending demand,
-bound orphan grace and stop unneeded work. Recover from owner death and
-lost notifications. Verify content and proof before accepting completion.
-Treat conflicting outputs for one key as a reproducibility failure.
-
-Keep pull request exchange attempt-local. Every revision evaluates its
-own graph, policy and tests and owns its final result. Product reuse grants
-no authority to publish an SDK or claim a newer revision passed.
-
-Gate on successive identical requests during production, changed keys,
-cancellation before and after publication, expired claims, duplicate
-completion, unavailable coordination, forged results and untrusted forks.
-Require one healthy producer per shared key, bounded recovery, no false
-success and lower total work in a matched push burst. If hosting cannot
-provide safe coordination, keep revision isolation and document the
-measured residual cost and technical blocker before revising this phase.
+Complete under the isolation fallback. The producer cannot survive
+revision cancellation and the workflow has no fenced claim. The
+[qualification](collider-build-qualification.md#revision-isolation)
+records the abandoned starts, completed reuse and reopening conditions.
 
 ## Phase 7 — Qualify reliability and freeze regression checks
 

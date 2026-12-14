@@ -495,7 +495,7 @@ Verify editor navigation from the consumer checkout on both hosts.
 
 ### Dependency enforcement baseline
 
-At `98df5852` repeat the [indexed selections](../collider/collider-build-qualification.md#phase-5-scheduling-trials)
+At `ee793eb9` repeat the [indexed selections](../collider/collider-build-qualification.md#phase-5-scheduling-trials)
 on the [same two hosts](#build-comparison) with the same seeds and desktop
 load. Use two independent compiler and product caches at the same path
 on each host. Keep the checkout's extracted trees. This measures a fresh
@@ -505,19 +505,37 @@ range. Store counts bytes written by executed tasks per cold run.
 
 | Selection | Tasks / outputs | Cold critical path | Summed compile | Warm critical path | Store MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Linux release and AddressSanitizer | 232 / 494 | 152.1 (149.6–154.7) | 558.0 (543.0–573.1) | 1.5 (1.5–1.5) | 753.7 |
-| Mac host and Apple GPU | 65 / 148 | 59.3 (59.3–59.4) | 127.3 (122.5–132.1) | 1.3 (1.2–1.3) | 96.6 |
-| Linux Wayland server debug | 21 / 45 | 30.3 (30.3–30.3) | 30.2 (30.2–30.2) | 0.6 (0.6–0.6) | 76.3 |
-| Mac host debug | 46 / 107 | 33.2 (33.0–33.4) | 51.7 (51.4–52.1) | 1.2 (1.2–1.3) | 92.3 |
+| Linux release and AddressSanitizer | 232 / 494 | 150.5 (150.4–150.7) | 545.6 (545.5–545.6) | 1.9 (1.5–2.2) | 753.7 |
+| Mac host and Apple GPU | 65 / 148 | 59.2 (59.1–59.3) | 122.5 (122.4–122.6) | 1.3 (1.3–1.3) | 96.6 |
+| Linux Wayland server debug | 21 / 45 | 30.8 (30.8–30.8) | 30.7 (30.6–30.7) | 0.6 (0.6–0.6) | 76.3 |
+| Mac host debug | 46 / 107 | 33.0 (32.9–33.1) | 51.5 (51.4–51.6) | 1.3 (1.2–1.3) | 92.3 |
 
 Both Linux release and sanitizer plans identified 48 misses and 179
 tasks awaiting inputs. The builds executed those 227, reused two seeds
 and fetched three package results. Both Mac plans identified ten misses
 and 54 waiting tasks. Both builds executed 64 and reused Skia. Debug
 executed 21 Linux and 45 Mac tasks. All four pairs reproduced every
-key and output. All eight warm runs executed nothing. Against the
-indexed release selections, recipe changes reached 230 Linux and 64 Mac
-keys. Every output digest stayed fixed.
+key and output. All eight warm runs executed nothing. Remote lookup
+and verification of swift-collections accounted for the 2.2s warm path.
+
+Before [assembly moved](../collider/collider-build-qualification.md#runtime-assembly),
+two pairs at `98df5852` gave release critical paths of 149.6–154.7s
+on Linux and 59.3–59.4s on Mac. The recipe change reached 230 Linux
+and 64 Mac release selection keys and 21 Linux and 45 Mac debug keys.
+Every output digest stayed fixed. Both hosts reproduced catalog SHA-256
+`1525c7bea1d0d5c88fec4d7bb7cd6bbf688affab71b9c6599a32b250420effc1`.
+Module declarations, paths and task prerequisites stayed fixed. Only
+assembly and the Tracy receiver changed groups.
+
+For the first Foundation comparison select the release Foundation
+public check, the staged SDK consumer, NucleusTypesTests,
+NucleusDiagnosticsTests and NucleusUITests. Add NucleusMacHostTests
+on Mac and NucleusWindowClientInputIntegrationTests and
+NucleusLinuxHostIntegrationTests on Linux. At `ee793eb9` the 205 Linux
+and 76 Mac tasks passed. Both consumers were local hits. With just the
+respective Skia and SDK prerequisites seeded in fresh stores, each
+consumer executed and repeated its local key and pass record. Native
+toolchain differences preclude comparison with hosted keys.
 
 For each move predict the changed tasks, then compare actual keys,
 outputs and validation against these selections. Investigate any

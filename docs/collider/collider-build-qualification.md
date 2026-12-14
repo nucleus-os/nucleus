@@ -511,6 +511,96 @@ that measurements keep a separate runner. Compare the hosted runtime
 archive digest, transfer bytes and execution time. Report eliminated
 waits separately from the delays of surviving pairs.
 
+In the [combined job](https://github.com/nucleus-os/nucleus/actions/runs/49202431851/job/151363120906)
+assembly executed in 0.20s with three local extractions and no transfers.
+The archive matched the separate job's SHA-256,
+`a7740ba2c9821898df1a31c91e7440fd807b5136484307189dd1ddecf7c7f9bd`.
+Publication rose from 33.1s to 111.0s. From the start of execution to
+the end of publication, including storage, the interval fell from
+158.6s to 112.0s. The combined job executed 494 tasks and reused eight.
+It removed 205 repeated resolutions, including 65 waits that spanned
+publication on the previous run. Exclude those waits when matching
+surviving producer and consumer pairs.
+
+The [combined rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49202431851)
+passed all thirteen jobs. The same aggregate ceiling of 1,800 requests
+per minute applied. Use the [handoff procedure](ci-diagnostic-artifacts-contract.md#reports)
+on all nine product traces. All 95 waits joined uniquely without clock
+inversions. All 1,211 executions completed without duplicate work,
+blocked tasks or registry retries. Both SDK slices, release checks and
+release assembly ran. Both consumer records were verified hits. Two
+subsequent plans agreed on 1,232 keys and selected no jobs.
+
+| Measure | Separate runtime | Combined |
+| --- | ---: | ---: |
+| Verified hits / polls | 337 / 716 | 132 / 585 |
+| Median / p95 of all handoffs | 116.9 / 314.8s | 45.2 / 120.9s |
+| Median / p95 of 90 common pairs | 58.9 / 134.4s | 46.3 / 120.9s |
+| Summed publication / slot wait | 66h27m / 1h38m20s | 65h34m / 41m24s |
+| Workflow runner seconds | 12,235 | 10,626 |
+| Trace wall / critical path | 34m12s / 33m57s | 35m12s / 34m28s |
+| Workflow elapsed | 36m06s | 37m11s |
+
+Against arrival order the same 95 pairs improved from 78.2 / 132.2s.
+The longest remaining handoff was 134.4s for a package prerequisite.
+Transfer fell by exactly the 132,186,624 assembly bytes. Of 2,368
+output slots, 2,365 matched. Only the three benchmark measurements
+changed. Recheck both the surviving pairs and the total runner work
+when changing placement. The longer elapsed time followed the
+[benchmark path](#benchmark-critical-path).
+
+### Benchmark critical path
+
+The [benchmark job](https://github.com/nucleus-os/nucleus/actions/runs/49202431851/job/151363120152)
+took 36m25s. It finished last. From its start to the first trace event
+took 87s. The Wayland lane determined completion. Core and Linux ran
+alongside its preparation. Neither delayed the start of its measured
+action through a build slot. Compare the same lane with the
+[preceding rebuild](https://github.com/nucleus-os/nucleus/actions/runs/49198075247/job/151349027717).
+
+| Wayland interval in the job | Separate runtime | Combined |
+| --- | ---: | ---: |
+| Wait for prerequisites | 1,414.0s | 1,441.6s |
+| Resolve the lane key and look up the result | 1.3s | 1.8s |
+| Prepare executable and libraries | 66.6s | 62.4s |
+| Run NucleusWaylandBenchmarks | 492.4s | 569.5s |
+| Store and publish results | 32.6s | 18.1s |
+
+Join the producer and consumer traces with `collider report --json`.
+Follow `critical` across the executable handoff. In the tests job
+publishing WaylandWire, WaylandServer, WaylandTestSupport, benchmark
+objects and the executable took 334, 188, 365, 225 and 168 seconds
+on this chain. Their 1,281s total includes 573s inside signing. The
+same path spent only 35s executing and 86s in remote lookups. The
+executable reached the reader 13s after publication.
+
+The [planner](../../collider/internal/plan/plan.go) settles a producer
+after publication. Even a consumer in that job waits for the proof
+and registry tag. Between 33 and 94 publications were active at the
+start of each of these five spans. This explains how a small product
+can hold up the next compile. The traces cannot separate request
+queueing from network and service time inside each span.
+
+For the workload itself, verify keys `664c330e757b` and `491acb408f6b`
+against their respective plans. The [executable digest](#phase-5-scheduling-trials)
+matched. Sum `roundTripNS` across samples in the trial files only.
+Both runs measured 860,160 protocol exchanges and 276,480 full-image
+exchanges on each of the socket and storage paths. Timed exchanges
+took 288.8s and 329.3s. The two 4K capture series rose from 86.8s to
+121.9s together. The [measurement loop](../../compositor/compositor-core/Benchmarks/NucleusWaylandBenchmarks/Measurements.swift)
+also warms up, validates resources and pixels, computes distributions
+and writes results. It does not time each of those steps separately.
+The same executable previously spent 335.0s in timed exchanges at
+`122e72738609`. These hosted trials cannot isolate a code regression.
+
+Reopen scheduling when the critical chain changes or publication still
+dominates it. First measure dispatch wait, request and proof time on
+that chain. Compare earlier use of locally verified outputs with the
+current schedule under the same budget. Preserve failure propagation,
+require every protected publication to finish before success and keep
+remote readers dependent on verified proofs. Keep the benchmark on
+its own runner with all samples and checks.
+
 ### Android chain
 
 In the direct import rebuild the Android host spent 0.18s preparing
@@ -593,6 +683,13 @@ produced keys `55eec02268e8` and `341d63b4de26` with the same four
 digests. Hosted Swift Build took 570.2s. Local reproduction against
 the attested keys repeated all four digests, with 2.9s in warm Swift
 Build and 6.0s in Gradle verification.
+
+The [assembly comparison](https://github.com/nucleus-os/nucleus/actions/runs/49202431851/job/151363120175)
+repeated the four digests at keys `47336454c113` and `a73b08264510`.
+Hosted Swift Build took 839.4s. The host and project again reproduced
+the attested results locally in 2.9s of Swift Build and 6.0s of Gradle
+verification. Keep the variation in hosted compiler time separate from
+queue delay.
 
 ## Hosted job selection
 
@@ -740,6 +837,25 @@ duration on matched repetitions. Retain selection reasons, missed work
 and unnecessary work separately. Repeat this matrix before enabling
 omissions or changing selection policy.
 
+## Revision isolation
+
+Five cancelled jobs began Android host key `8fd6c07f35e4` without
+recording completion. Of 76 completed products in the
+[Linux tests job](https://github.com/nucleus-os/nucleus/actions/runs/48923034179),
+67 appeared as verified hits in [its successor](https://github.com/nucleus-os/nucleus/actions/runs/48923646024).
+Count completed reuse separately from abandoned starts. Missing end
+events leave the remaining cost unknown.
+
+The [workflow](../../.github/workflows/ci.yml) cancels the old producer
+and has no durable claim or fencing service. Keep unfinished work
+isolated until the [ownership requirements](ci-architecture.md#events-and-trust)
+can be met. Reopen only for measured repeated work. Compare matched
+push bursts, identical and changed keys, cancellation on either side
+of publication, owner death, expiry, duplicate completion, unavailable
+coordination, corrupt results and untrusted forks. Require one healthy
+producer per key, bounded recovery, independent revision results and
+less total work without wider permissions.
+
 ## Reliability controls
 
 Run the pinned Go suite with the race detector and repeat the failure
@@ -794,6 +910,12 @@ Pruning the dedicated trial caches removed all accounted entries.
 Both row strides passed again in 16 ms together in release and 75 ms
 in debug on Linux. Compare the full-size benchmark separately.
 
+At `ee793eb9` the full Go and uncached race suites passed on each
+host. Three race repetitions of all nine packages and of
+`TestCheckoutNavigation` passed on each. After the fresh pairs the
+Linux checkout and account held 34,354,872,320 and 34,348,158,976
+bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
+
 ## Open
 
 - **External inputs and other hosts.** The pinned libwayland fixture's
@@ -802,10 +924,9 @@ in debug on Linux. Compare the full-size benchmark separately.
   relocation separately. The Linux ELF fixture does not establish
   reproducible Apple debug bundles. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
-- **Hosted scheduling.** Repeat the [publication burst](#hosted-publication-burst)
-  with [runtime assembly](#runtime-assembly) beside its producers.
-  Check the slowest handoffs and the median in the remaining jobs.
-  Verify the same installed tree with no redundant transfers.
+- **Benchmark elapsed time.** The [benchmark critical path](#benchmark-critical-path)
+  still includes five serial publications. Measure their internal wait
+  before changing when a local dependent may start.
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.

@@ -65,8 +65,20 @@ through the run's artifacts, which never reach the store.
 
 A protected product published before cancellation remains available to
 later runs by verified key. A successor can start the same unfinished work
-again. The [Collider performance plan](collider-build-performance-plan.md)
-defines the trust and recovery checks for sharing work across revisions.
+again. Keep [revision isolation](collider-build-qualification.md#revision-isolation)
+for unfinished work. Cancellation stops the producer with its revision.
+Attempt artifacts grant no right to publish. Every revision resolves
+its own graph and owns its checks and outcome. A product hit cannot
+authorize a release or certify a revision.
+
+Sharing unfinished work requires a producer that survives cancellation
+under the same protected identity. Require an atomic, renewable claim
+scoped to the trust domain, role and full key, with expiry and fencing
+against stale owners. Bound subscribers and abandoned work. Recover
+after owner loss and missed notifications by checking the store again.
+Verify content and proof independently before reuse. Conflicting
+results for one key fail reproduction. Preserve attempt-local exchange
+for pull requests.
 
 ## Jobs
 
