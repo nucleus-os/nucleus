@@ -2,8 +2,8 @@
 
 Use this record for the [Web plan](nucleus-web-platform-plan.md). Recheck
 the sources on toolchain, ABI, bridge, browser, GPU or Skia changes. Keep
-observations separate from acceptance. The standalone NucleusInput,
-NucleusGeometry, NucleusTime and NucleusTypes paint comparisons passed. Browser frames and native WebGPU
+observations separate from acceptance. Standalone input, geometry, time,
+paint, synchronization and diagnostics passed. Browser frames and native WebGPU
 remain unqualified.
 
 ## Swift and Collider
@@ -102,6 +102,18 @@ Both accepted 2,147,483,644 bytes. Only Linux accepted 2,147,483,648
 and 4,294,967,292. Both rejected a length of 4,294,967,296. The
 7,434,675-byte command (SHA-256 `bc72d3f11703629ab4e0d9d6b934395205263c6a3b90a7f823b58ac6e522d5b9`)
 started at 21 pages with the same imports, exports and features as input.
+
+### Synchronization and diagnostics
+
+Run `collider test wasm-synchronization.linux-x86_64 wasm-diagnostics.linux-x86_64`.
+On Linux and WasmKit the [lock consumer](../../../integration-tests/wasm-synchronization/main.swift)
+rejected nested access without running its body, threw during the next
+borrow and recovered the expected value. The [external logging client](../../../integration-tests/wasm-diagnostics/main.swift)
+truncated a multibyte message at a scalar boundary, replaced its receiver
+inside delivery, logged recursively and released the original capture
+before the next call. Cancelling a stale registration preserved the new
+one. A final call without a Wasm receiver produced no output. Keep native
+descriptor redirection and contention tests alongside these comparisons.
 
 ### Foundation witnesses
 

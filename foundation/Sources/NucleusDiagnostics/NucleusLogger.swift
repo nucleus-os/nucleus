@@ -1,13 +1,5 @@
 internal import NucleusSynchronization
 
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Android)
-import Android
-#elseif canImport(Darwin)
-import Darwin
-#endif
-
 public enum NucleusLogLevel: String, Sendable {
     case debug
     case info
@@ -15,46 +7,75 @@ public enum NucleusLogLevel: String, Sendable {
     case error
 }
 
-/// Process-wide destination for first-party diagnostics.
-///
-/// The descriptor is borrowed. Its owner must keep it open until another
-/// descriptor is installed or `resetToStandardError()` is called.
+/// Process-wide diagnostic delivery.
 public enum NucleusLogging {
-    private static let destination = Lock<Int32>(2)
+    /// Identifies one installation. The destination stays installed until
+    /// replaced or explicitly cancelled, even if this token is released.
+    public final class Registration: Sendable {
+        fileprivate init() {}
 
-    public static func redirect(toFileDescriptor descriptor: Int32) {
-        precondition(descriptor >= 0, "log destination must be a valid file descriptor")
-        destination.withLock { $0 = descriptor }
+        /// Stop future selections of this sink. In-flight calls retain their
+        /// receiver and may finish. Cancelling an older registration is inert.
+        public func cancel() {
+            NucleusLogging.remove(self)
+        }
     }
 
-    public static func resetToStandardError() {
-        destination.withLock { $0 = 2 }
+    private struct Sink: Sendable {
+        let registration: Registration
+        let maximumRecordBytes: Int
+        let receive: @Sendable (String) -> Void
     }
 
-    fileprivate static func emit(
-        level: NucleusLogLevel,
-        subsystem: String,
-        message: String
-    ) {
-        let line = "[nucleus][\(level.rawValue)][\(subsystem)] \(message)\n"
-        let bytes = Array(line.utf8)
-        destination.withLock { descriptor in
-            bytes.withUnsafeBytes { buffer in
-                guard var cursor = buffer.baseAddress else { return }
-                var remaining = buffer.count
-                while remaining > 0 {
-                    let written = unsafe write(descriptor, cursor, remaining)
-                    if written > 0 {
-                        unsafe cursor = unsafe cursor.advanced(by: written)
-                        remaining -= written
-                    } else if written < 0 && errno == EINTR {
-                        continue
-                    } else {
-                        return
-                    }
-                }
+    private static let current = Lock<Sink?>(nil)
+
+    /// Replace the current receiver. Calls are synchronous, may overlap or
+    /// reenter, and include the prefix and newline within the UTF-8 limit.
+    /// A truncated line ends at a scalar boundary. Without a receiver,
+    /// native platforms use their fallback and standalone Wasm drops output.
+    public static func install(
+        maximumRecordBytes: Int, receive: @escaping @Sendable (String) -> Void
+    ) -> Registration {
+        precondition(maximumRecordBytes > 0)
+        let registration = Registration()
+        let next = Sink(
+            registration: registration, maximumRecordBytes: maximumRecordBytes, receive: receive)
+        let previous = current.withLock { sink in
+            defer { sink = next }
+            return sink
+        }
+        // Releasing a captured object can itself log.
+        withExtendedLifetime(previous) {}
+        return registration
+    }
+
+    private static func remove(_ registration: Registration) {
+        let previous = current.withLock { sink -> Sink? in
+            guard sink?.registration === registration else { return nil }
+            defer { sink = nil }
+            return sink
+        }
+        withExtendedLifetime(previous) {}
+    }
+
+    fileprivate static func emit(level: NucleusLogLevel, subsystem: String, message: String) {
+        guard let sink = current.withLock({ $0 }) else {
+            #if canImport(Glibc) || canImport(Android) || canImport(Darwin)
+            writeFallback(level: level, subsystem: subsystem, message: message)
+            #endif
+            return
+        }
+        var line = ""
+        var remaining = sink.maximumRecordBytes - 1
+        fields: for field in ["[nucleus][", level.rawValue, "][", subsystem, "] ", message] {
+            for scalar in field.unicodeScalars {
+                guard scalar.utf8.count <= remaining else { break fields }
+                remaining -= scalar.utf8.count
+                line.unicodeScalars.append(scalar)
             }
         }
+        line.append("\n")
+        sink.receive(line)
     }
 }
 

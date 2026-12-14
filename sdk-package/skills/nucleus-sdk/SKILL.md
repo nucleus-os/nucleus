@@ -18,6 +18,9 @@ The `nucleus-sdk` package publishes three products:
   `NucleusFoundation`, unwrap `PaintPayload.byteCount(for:)` and
   `PaintPayload.append`. A failed append leaves the blob unchanged.
   Record the command only after receiving its offset and length.
+  Use `NucleusLogging.install(maximumRecordBytes:receive:)` to receive
+  bounded log lines. Keep the registration and call `cancel()` to remove
+  it. Receivers can overlap and in-flight calls can finish after cancellation.
 
 The API reference is at <https://nucleus-os.github.io/nucleus-sdk/>, one site per published
 version. Complete apps are in <https://github.com/nucleus-os/samples>: `ui-basics` for NucleusUI

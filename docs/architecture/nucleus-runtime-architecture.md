@@ -748,6 +748,20 @@ and `os_unfair_lock` on Apple platforms, both of which the sanitizer
 intercepts, so a race it reports under a `Lock` is real. Its `withLock` has
 `Mutex`'s shape. `Atomic` and the rest of `Synchronization` remain in use.
 
+Standalone WASI uses a single owner. Collider checks for unshared
+wasm32 memory before execution. The lock rejects recursive access before
+projecting the value. `withLockIfAvailable` returns nil on a busy owner.
+Both forms restore access on normal return and throw.
+
+`NucleusLogging.install` selects a synchronous receiver for bounded
+UTF-8 lines. The registry snapshots the receiver before delivery and
+releases displaced captures outside the lock. Replacing or cancelling a
+registration lets an existing delivery finish. Cancellation only removes
+the matching registration. The [native adapter](../../foundation/Sources/NucleusDiagnostics/DescriptorLogging.swift)
+serializes fallback writes and descriptor replacement. The lender can
+close the previous descriptor after redirect or reset returns. Standalone
+Wasm drops records when no receiver is installed.
+
 ### Linux ABI contract
 
 Nucleus produces one Linux runtime artifact, for x86_64, and that same

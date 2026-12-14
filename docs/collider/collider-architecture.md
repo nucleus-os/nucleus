@@ -63,7 +63,8 @@ installed package; a newer one is the host's own.
 ### Standalone Wasm
 
 The Linux role owns the [standalone commands](../../collider/internal/wasm/command.go)
-`wasm.input`, `wasm.geometry`, `wasm.time` and `wasm.paint`. The catalog
+`wasm.input`, `wasm.geometry`, `wasm.time`, `wasm.paint`,
+`wasm.synchronization` and `wasm.diagnostics`. The catalog
 follows unconditional Swift imports in dependency order. A
 `wasm.module.<name>` task compiles each framework once and supplies
 separate module and object outputs. Compilation reads dependency modules.
@@ -71,8 +72,10 @@ The command reads the modules and objects of its full closure and
 statically links the consumer for `wasm32-unknown-wasip1`. A consumer
 change leaves all framework compiles reusable.
 
-Input, geometry and paint use external clients. The time fixture shares
-the `Nucleus` package identity with its internal library on both targets.
+All first-party modules compile with the `Nucleus` package identity.
+Public libraries such as diagnostics need this to use package-only
+dependencies. Only the internal time and synchronization fixtures share
+that identity. Public fixtures compile as external clients on both targets.
 Package identity enters the keys. Only the cross-builds read the Wasm
 SDK pin. The Swift release supplies
 the compiler, linker and WasmKit. Acquisition verifies the archive before

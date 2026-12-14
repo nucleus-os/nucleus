@@ -117,6 +117,8 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 		{"geometry", "NucleusGeometry"},
 		{"time", "NucleusTime"},
 		{"paint", "NucleusTypes"},
+		{"synchronization", "NucleusSynchronization"},
+		{"diagnostics", "NucleusDiagnostics"},
 	} {
 		// Standalone builds accept only unconditional Swift imports. Keep
 		// the builder's OS out of target selection.
@@ -138,11 +140,11 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 				panic("update the standalone Wasm build for the new " + name + " declaration")
 			}
 			deps := graph.Closure([]string{name}, "")
-			tasks = append(tasks, wasm.Library(name, m.Path, wasmPackage(m), deps[:len(deps)-1]))
+			tasks = append(tasks, wasm.Library(name, m.Path, "Nucleus", deps[:len(deps)-1]))
 			compiled[name] = true
 		}
 		source := "integration-tests/wasm-" + fixture.id + "/main.swift"
-		packageName := wasmPackage(graph.Module(fixture.module))
+		packageName := comparisonPackage(graph.Module(fixture.module))
 		binary := wasm.Command(fixture.id, source, packageName, closure)
 		comparison := check.Comparison{
 			Name: "test.wasm-" + fixture.id + "." + role.Linux, Source: source,
@@ -159,7 +161,7 @@ func From(graph framework.Graph, test framework.Configuration) []task.Task {
 }
 
 // Only internal comparisons get first-party package access.
-func wasmPackage(m framework.Module) string {
+func comparisonPackage(m framework.Module) string {
 	if m.Public {
 		return ""
 	}

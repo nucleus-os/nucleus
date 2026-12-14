@@ -5,10 +5,10 @@ The [Foundation consumer baseline](system-architecture-qualification.md#dependen
 and [ownership inventory](#foundation-ownership) are complete.
 [Physical key isolation](system-architecture-qualification.md#physical-key-isolation)
 passed on Linux and macOS.
-Input, geometry, time arithmetic and paint payloads passed
+Input, geometry, time arithmetic, paint payloads, synchronization and diagnostics passed
 [standalone Wasm execution](../platforms/web/web-platform-qualification.md#swift-and-collider).
-Next, separate portable diagnostics from descriptor writes and define
-ownership during sink replacement and cancellation.
+Next, exercise resource acquisition, borrowing and disposal on native
+and standalone targets. Keep native handle conversion in adapters.
 Complete Phases 3 through 10 before [desktop concurrency](../desktop/desktop-concurrency-plan.md).
 Phase 11 lands with [frameworks](../frameworks/nucleus-frameworks-plan.md) Phase 6.
 

@@ -7,7 +7,7 @@ separately. A dependency path alone cannot establish runtime behavior.
 
 ## Wasm portability
 
-The [input, geometry, time and paint comparisons](../platforms/web/web-platform-qualification.md#swift-and-collider)
+The [standalone comparisons](../platforms/web/web-platform-qualification.md#swift-and-collider)
 passed on Linux and standalone wasm32. Keep them as controls for changes
 to host adapters. Add each independent Foundation owner to the comparison
 as its platform dependencies move out.
