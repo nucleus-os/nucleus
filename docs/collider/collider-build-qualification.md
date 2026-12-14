@@ -576,12 +576,10 @@ on this chain. Their 1,281s total includes 573s inside signing. The
 same path spent only 35s executing and 86s in remote lookups. The
 executable reached the reader 13s after publication.
 
-The [planner](../../collider/internal/plan/plan.go) settles a producer
-after publication. Even a consumer in that job waits for the proof
-and registry tag. Between 33 and 94 publications were active at the
-start of each of these five spans. This explains how a small product
-can hold up the next compile. The traces cannot separate request
-queueing from network and service time inside each span.
+At `ee793eb9` even a consumer in the same job waited for its producer's
+proof and registry tag. Between 33 and 94 publications were active at
+the start of each of these five spans. The traces cannot separate
+request queueing from network and service time inside each span.
 
 For the workload itself, verify keys `664c330e757b` and `491acb408f6b`
 against their respective plans. The [executable digest](#phase-5-scheduling-trials)
@@ -595,13 +593,21 @@ and writes results. It does not time each of those steps separately.
 The same executable previously spent 335.0s in timed exchanges at
 `122e72738609`. These hosted trials cannot isolate a code regression.
 
-Reopen scheduling when the critical chain changes or publication still
-dominates it. First measure dispatch wait, request and proof time on
-that chain. Compare earlier use of locally verified outputs with the
-current schedule under the same budget. Preserve failure propagation,
-require every protected publication to finish before success and keep
-remote readers dependent on verified proofs. Keep the benchmark on
-its own runner with all samples and checks.
+The [planner tests](../../collider/internal/plan/publication_test.go)
+exercise five local tasks on a virtual clock. Each executes for 1s,
+uploads for 3s and proves for 2s. Waiting for every publication would
+take 30s. Releasing verified inputs locally takes 14s, the first
+execution and upload plus five ordered proofs. Hold a proof open and
+check that the dependent can read and stage its bytes, another job
+waits for publication and a refused proof blocks publication even
+through a hit. This measures scheduler behavior under fixed delays.
+
+On the next comparable hosted rebuild, keep the request budget, job
+placement, benchmark samples and checks fixed. Follow the chain using
+the [trace contract](ci-diagnostic-artifacts-contract.md#reports).
+Separate upload, dispatch wait, transport, proof and prerequisite waits
+from the measured action. Check the matched handoffs, retries, runner
+time and output digests alongside the critical path and job duration.
 
 ### Android chain
 
@@ -926,9 +932,8 @@ bytes. The Mac totals were unchanged. All stayed below 32 GiB each.
   relocation separately. The Linux ELF fixture does not establish
   reproducible Apple debug bundles. The [Android comparison](#android-chain)
   covers the pinned arm64 package.
-- **Benchmark elapsed time.** The [benchmark critical path](#benchmark-critical-path)
-  still includes five serial publications. Measure their internal wait
-  before changing when a local dependent may start.
+- **Benchmark elapsed time.** Measure the hosted effect of overlapping
+  local work and publication on the [benchmark critical path](#benchmark-critical-path).
 - **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.

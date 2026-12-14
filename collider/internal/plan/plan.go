@@ -132,7 +132,7 @@ type Result struct {
 // Timing separates what a task's resolution spent its time on. The run's
 // trace holds the same spans with when each began and ended.
 type Timing struct {
-	// PrerequisiteSeconds is the wait for the task's needs to settle.
+	// PrerequisiteSeconds is the wait for usable inputs.
 	PrerequisiteSeconds float64 `json:"prerequisiteSeconds,omitempty"`
 	// IdentitySeconds derived the inputs and the key.
 	IdentitySeconds float64 `json:"identitySeconds,omitempty"`
@@ -152,7 +152,11 @@ type Timing struct {
 	// StoreSeconds digested the outputs and admitted them to the account
 	// cache.
 	StoreSeconds float64 `json:"storeSeconds,omitempty"`
-	// PublishSeconds pushed and proved the product, SignSeconds of it
+	// UploadSeconds staged untagged blobs. CommitWaitSeconds waited for
+	// prerequisites to finish publication before certifying this task.
+	UploadSeconds     float64 `json:"uploadSeconds,omitempty"`
+	CommitWaitSeconds float64 `json:"commitWaitSeconds,omitempty"`
+	// PublishSeconds tagged and proved the product, SignSeconds of it
 	// proving; ShareSeconds handed the result to the run's other jobs.
 	PublishSeconds float64 `json:"publishSeconds,omitempty"`
 	SignSeconds    float64 `json:"signSeconds,omitempty"`
@@ -197,16 +201,17 @@ const (
 
 type planner struct {
 	Options
-	env      *task.Env
-	baseline role.Baseline
-	host     string
-	work     string
-	leave    func()
-	tasks    map[string]task.Task
-	order    []string
-	priority map[string]int
-	named    map[string]bool
-	report   *execution.Report
+	publisher publisher
+	env       *task.Env
+	baseline  role.Baseline
+	host      string
+	work      string
+	leave     func()
+	tasks     map[string]task.Task
+	order     []string
+	priority  map[string]int
+	named     map[string]bool
+	report    *execution.Report
 	// handoff holds what the run's other jobs shared, with Run.
 	handoff *product.Handoff
 
@@ -672,12 +677,12 @@ func (p *planner) appendSummary(path string, catalog []task.Task, selected map[s
 			key = "`" + result.Key[:12] + "`"
 		}
 		timing := result.Timing
-		if seconds := timing.LookupSeconds + timing.ExecuteSeconds + timing.PublishSeconds + timing.FetchSeconds; seconds >= 0.05 {
+		if seconds := timing.LookupSeconds + timing.ExecuteSeconds + timing.UploadSeconds + timing.PublishSeconds + timing.FetchSeconds; seconds >= 0.05 {
 			elapsed = duration(seconds)
 		}
 		waited := ""
-		if timing.AwaitSeconds >= 0.05 {
-			waited = duration(timing.AwaitSeconds)
+		if seconds := timing.AwaitSeconds + timing.CommitWaitSeconds; seconds >= 0.05 {
+			waited = duration(seconds)
 		}
 		fmt.Fprintf(&text, "| `%s` | %s | %s | %s | %s |\n", t.Name, state, key, elapsed, waited)
 		if result.State == StateFailed {
@@ -741,6 +746,9 @@ func newPlanner(options Options, host string, baseline role.Baseline, work strin
 	}
 	if options.Run != nil {
 		p.handoff = product.NewHandoff(filepath.Join(work, "handoff"))
+	}
+	if options.Publish {
+		p.publisher = protectedPublisher(options)
 	}
 	p.lookup = func(ctx context.Context, key string) (product.VerifiedProduct, error) {
 		return options.Verifier.Lookup(ctx, options.Repository, key)
@@ -847,11 +855,13 @@ func (p *planner) treeFor(ctx context.Context, consumer, producer string) (strin
 	return directory, nil
 }
 
-// resolveAll resolves the selected tasks, each as soon as its needs have
-// resolved. The catalog lists producers before consumers, which is the order
-// the results are reported in. A failure blocks its dependents; independent
+// resolveAll starts local work when its inputs are ready. Publication and
+// other jobs still depend on final success. The catalog lists producers
+// before consumers, the order in which results are reported.
+// A failure blocks its dependents. Independent
 // tasks still resolve, so one run reports every failure.
 func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected map[string]bool) error {
+	ready := make(map[string]chan struct{})
 	done := make(map[string]chan struct{})
 	var order []task.Task
 	for _, t := range catalog {
@@ -864,6 +874,10 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 			}
 		}
 		done[t.Name] = make(chan struct{})
+		ready[t.Name] = done[t.Name]
+		if p.Publish && !p.awaited(t) {
+			ready[t.Name] = make(chan struct{})
+		}
 		p.order = append(p.order, t.Name)
 		order = append(order, t)
 	}
@@ -880,12 +894,32 @@ func (p *planner) resolveAll(ctx context.Context, catalog []task.Task, selected 
 	for _, t := range order {
 		wait.Go(func() {
 			defer close(done[t.Name])
+			inputs := ready
+			if p.awaited(t) {
+				// A foreign job cannot see this job's unpublished inputs.
+				inputs = done
+			}
 			waiting := p.begin(t.Name, trace.SpanPrerequisites, trace.Event{})
 			for _, need := range t.Needs {
-				<-done[need]
+				<-inputs[need]
 			}
 			waited := waiting.end(ctx, nil, trace.Event{})
+			ctx := product.WithPriority(ctx, p.priority[t.Name])
 			err := p.resolveReady(ctx, t)
+			if ready[t.Name] != done[t.Name] {
+				p.mu.Lock()
+				result := p.results[t.Name]
+				p.mu.Unlock()
+				if err == nil && (result.State == StateExecuted || result.State == StateHit) {
+					p.trace().Emit(trace.Event{Kind: trace.KindReady, Task: t.Name})
+					close(ready[t.Name])
+					if err = p.commit(ctx, t, result, done); err != nil {
+						err = p.fail(ctx, t, result, err)
+					}
+				} else {
+					defer close(ready[t.Name])
+				}
+			}
 			p.settle(ctx, t, waited)
 			if err != nil {
 				failuresMu.Lock()
@@ -1026,7 +1060,7 @@ func (stream *resultStream) close() error {
 	return err
 }
 
-// resolveReady resolves a task whose needs have all resolved.
+// resolveReady resolves a task once its inputs are available.
 func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	var blocked, waiting []string
 	p.mu.Lock()
@@ -1050,7 +1084,6 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 	if settled {
 		return nil
 	}
-	ctx = product.WithPriority(ctx, p.priority[t.Name])
 	result, err := p.resolve(ctx, t)
 	if err == nil && t.Verify != nil {
 		switch result.State {
@@ -1060,29 +1093,36 @@ func (p *planner) resolveReady(ctx context.Context, t task.Task) error {
 			})
 		}
 	}
+	if err != nil {
+		return p.fail(ctx, t, result, err)
+	}
+	return nil
+}
+
+func (p *planner) fail(ctx context.Context, t task.Task, result *Result, err error) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if result == nil {
 		result = &Result{Task: t.Name, Role: t.Role}
 		p.results[t.Name] = result
 	}
-	if err != nil {
-		result.State, result.Error = StateFailed, err.Error()
-		if result.Key != "" && !result.Local && !p.awaited(t) {
-			var markErr error
-			switch {
-			case p.Run != nil:
-				reason := filepath.Join(p.work, t.Name+".failure")
-				if markErr = os.WriteFile(reason, []byte(t.Name+": "+err.Error()), 0644); markErr == nil {
-					markErr = p.Run.Put(ctx, p.failureName(result.Key), reason)
-				}
-			case p.Publish && p.Attempt != "":
-				markErr = product.MarkFailed(ctx, p.Repository, p.Attempt, result.Key, t.Name+": "+err.Error())
-			}
-			if markErr != nil {
-				err = errors.Join(err, fmt.Errorf("record the failure for awaiting jobs: %w", markErr))
-			}
+	result.State, result.Error = StateFailed, err.Error()
+	p.mu.Unlock()
+	// Never hold the planner lock across an artifact or registry write.
+	if result.Key == "" || result.Local || p.awaited(t) || ctx.Err() != nil {
+		return err
+	}
+	var markErr error
+	switch {
+	case p.Run != nil:
+		reason := filepath.Join(p.work, t.Name+".failure")
+		if markErr = os.WriteFile(reason, []byte(t.Name+": "+err.Error()), 0644); markErr == nil {
+			markErr = p.Run.Put(ctx, p.failureName(result.Key), reason)
 		}
+	case p.Publish && p.Attempt != "":
+		markErr = product.MarkFailed(ctx, p.publisher.target, p.Attempt, result.Key, t.Name+": "+err.Error())
+	}
+	if markErr != nil {
+		return errors.Join(err, fmt.Errorf("record the failure for awaiting jobs: %w", markErr))
 	}
 	return err
 }
@@ -1354,7 +1394,7 @@ func (p *planner) find(ctx context.Context, t task.Task, key string, timing *Tim
 	recorder := p.trace()
 	began := recorder.Now()
 	resolving := p.begin(t.Name, trace.SpanRemoteLookup, trace.Event{})
-	counted, retries := product.CountRetries(ctx)
+	counted, retries := product.MeasureRequests(ctx)
 	verified, err := p.lookup(counted, key)
 	if verified.Verified == 0 {
 		timing.LookupSeconds += resolving.end(ctx, nil, trace.Event{Outcome: lookupOutcome(err), Retries: retries.Counts()})
@@ -1627,7 +1667,6 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 	if !slices.Equal(declared, inputs.Outputs) {
 		return result, fmt.Errorf("produced outputs %v, declared %v", declared, inputs.Outputs)
 	}
-	published := make(map[string]product.Output, len(outputs))
 	storing := p.begin(t.Name, trace.SpanStore, trace.Event{})
 	var stored int64
 	for slot, path := range outputs {
@@ -1640,7 +1679,6 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 			stored += info.Size()
 		}
 		result.Outputs[slot] = sum.String()
-		published[slot] = product.Output{Path: path, MediaType: "application/octet-stream"}
 	}
 	p.mu.Lock()
 	p.local[t.Name] = outputs
@@ -1670,25 +1708,8 @@ func (p *planner) produce(ctx context.Context, t task.Task, env *task.Env, input
 		return result, fmt.Errorf("keep the result: %w", err)
 	}
 	if p.Publish {
-		publishing := p.begin(t.Name, trace.SpanPublish, trace.Event{})
-		counted, retries := product.CountRetries(ctx)
-		reference := p.Repository.Reference
-		name := reference.Registry + "/" + reference.Repository + ":sha256-" + key
-		descriptor, err := product.Publish(counted, p.Repository, key, published,
-			func(manifest oci.Descriptor) (bool, error) {
-				return p.Signer.Proven(counted, p.Repository, manifest.Digest)
-			},
-			func(manifest oci.Descriptor) error {
-				signing := p.begin(t.Name, trace.SpanSign, trace.Event{})
-				err := p.Signer.Prove(counted, p.Repository, name, manifest.Digest)
-				result.Timing.SignSeconds += signing.end(ctx, err, trace.Event{})
-				return err
-			})
-		result.Timing.PublishSeconds = publishing.end(ctx, err, trace.Event{Bytes: stored, Retries: retries.Counts()})
-		if err != nil {
-			return result, fmt.Errorf("publish: %w", err)
-		}
-		result.Subject = descriptor.Digest.String()
+		// resolveReady still has to check this task's evidence.
+		return result, nil
 	}
 	if p.Run != nil && !result.Local {
 		sharing := p.begin(t.Name, trace.SpanShare, trace.Event{})
@@ -1766,7 +1787,7 @@ func (p *planner) fetchFor(ctx context.Context, consumer, task, slot string) (st
 			return "", err
 		}
 		transferring := p.begin(task, trace.SpanTransfer, trace.Event{For: consumer})
-		counted, retries := product.CountRetries(ctx)
+		counted, retries := product.MeasureRequests(ctx)
 		err := materialize(counted)
 		transferring.end(ctx, err, trace.Event{Bytes: descriptor.Size, Retries: retries.Counts()})
 		if err != nil {

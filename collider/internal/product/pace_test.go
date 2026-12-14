@@ -78,6 +78,31 @@ func pacedRequests(t *testing.T) func(context.Context, string) {
 	}
 }
 
+func TestPacingSeparatesDispatchWaitFromTransportTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stats := MeasureRequests(t.Context())
+		p := newPaced(dispatch(func(*http.Request) (*http.Response, error) {
+			time.Sleep(100 * time.Millisecond)
+			return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+		}), time.Second)
+		for range 3 {
+			req, err := http.NewRequestWithContext(ctx, "GET", "https://registry.invalid/", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := p.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+		}
+		n, waited, headers := stats.Dispatch()
+		if n != 3 || waited != 1800*time.Millisecond || headers != 300*time.Millisecond {
+			t.Fatalf("%d starts, waited %s, transport %s", n, waited, headers)
+		}
+	})
+}
+
 func TestProducerCanPublishAheadOfQueuedLeaves(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, depth := range []int{0, 1} {
@@ -142,7 +167,7 @@ func TestVerificationUnderSustainedPublication(t *testing.T) {
 
 func TestExhaustedTransferAndIntegrityFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx, counts := CountRetries(t.Context())
+		ctx, counts := MeasureRequests(t.Context())
 		attempts := 0
 		start := time.Now()
 		err := whileTransient(ctx, func() error { attempts++; return io.ErrUnexpectedEOF })

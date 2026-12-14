@@ -75,6 +75,53 @@ func TestJoinedClocksBoundTheirDisagreement(t *testing.T) {
 	}
 }
 
+func TestCriticalPathFollowsTheLaterOfLocalWorkAndCommit(t *testing.T) {
+	for _, finish := range []int64{4e9, 8e9} {
+		// A executes for 2s and publishes until 6s. B starts at 2s.
+		// Its own publication takes 1s after both activities complete.
+		commit := max(finish, 6e9)
+		run := Run{Header: Header{ID: "local"}, Finished: true, End: commit + 1e9, Events: []Event{
+			{Kind: KindEnd, Task: "a", Span: SpanExecute, At: 2e9},
+			{Kind: KindReady, Task: "a", At: 2e9},
+			{Kind: KindEnd, Task: "a", Span: SpanPublish, Start: 2e9, At: 6e9},
+			{Kind: KindTask, Task: "a", At: 6e9, Result: &Task{Key: "a", State: "executed"}},
+			{Kind: KindEnd, Task: "b", Span: SpanPrerequisites, At: 2e9},
+			{Kind: KindEnd, Task: "b", Span: SpanExecute, Start: 2e9, At: finish},
+			{Kind: KindEnd, Task: "b", Span: SpanCommitWait, Start: finish, At: commit},
+			{Kind: KindEnd, Task: "b", Span: SpanPublish, Start: commit, At: commit + 1e9},
+			{Kind: KindTask, Task: "b", At: commit + 1e9, Result: &Task{Key: "b", State: "executed", Needs: []string{"a"}}},
+		}}
+		got := Summarize([]Run{run})
+		want := "a"
+		if finish > 6e9 {
+			want = "b"
+		}
+		if got.CriticalSeconds != got.WallSeconds || len(got.Critical) != 3 || got.Critical[1].Task != want {
+			t.Fatalf("local finish %d: wall %v critical %v: %+v", finish, got.WallSeconds, got.CriticalSeconds, got.Critical)
+		}
+	}
+}
+
+func TestRegistryTimingsSurviveTheTrace(t *testing.T) {
+	directory := t.TempDir()
+	recorder, err := Create(directory, Header{ID: "publisher"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder.Begin("a", SpanUpload, Event{}).End(Event{Requests: 3, DispatchWait: 2e9, Transport: 500e6})
+	if err := recorder.Finish("passed"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := Load(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Summarize([]Run{run}).Spans[SpanUpload]
+	if got.Requests != 3 || got.DispatchWaitSeconds != 2 || got.TransportSeconds != .5 {
+		t.Fatalf("upload: %+v", got)
+	}
+}
+
 // Repeated trials report each measure's median and range, a tail only from
 // enough samples, and what makes them poor samples of one condition.
 func TestTrialsReportMedianAndSpread(t *testing.T) {

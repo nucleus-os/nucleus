@@ -30,6 +30,7 @@ const (
 	KindRun      = "run"
 	KindBegin    = "begin"
 	KindEnd      = "end"
+	KindReady    = "ready"
 	KindTask     = "task"
 	KindPressure = "pressure"
 	KindFinish   = "finish"
@@ -39,7 +40,7 @@ const (
 // Transfer, extract, slot, and action occur inside another task's execute
 // span, on behalf of the task For names.
 const (
-	// SpanPrerequisites is the wait for the task's needs to settle.
+	// SpanPrerequisites is the wait for usable inputs.
 	SpanPrerequisites = "prerequisites"
 	// SpanIdentity derives the task's inputs and key.
 	SpanIdentity = "identity"
@@ -67,7 +68,11 @@ const (
 	SpanExtract = "extract"
 	// SpanStore digests the outputs and admits them to the account cache.
 	SpanStore = "store"
-	// SpanPublish pushes the product; SpanSign, inside it, proves it.
+	// SpanUpload stages content by digest. SpanCommitWait waits for
+	// prerequisites to settle before signing and tagging the manifest.
+	SpanUpload     = "upload"
+	SpanCommitWait = "commit.wait"
+	// SpanPublish exposes the product; SpanSign, inside it, proves it.
 	SpanPublish = "publish"
 	SpanSign    = "sign"
 	// SpanShare hands the result to the run's other jobs.
@@ -165,6 +170,11 @@ type Event struct {
 	// throttled, requests it failed transiently, transfers that restarted,
 	// and polls for a product not yet there.
 	Retries map[string]int `json:"retries,omitempty"`
+	// Paced requests in this operation and their summed queue and
+	// transport durations in nanoseconds, excluding response body reads.
+	Requests     int   `json:"requests,omitempty"`
+	DispatchWait int64 `json:"dispatchWait,omitempty"`
+	Transport    int64 `json:"transport,omitempty"`
 	// Outcome is how an ended span ended, when not successfully: failed,
 	// cancelled, missing, unproven, unavailable.
 	Outcome string `json:"outcome,omitempty"`
@@ -264,23 +274,24 @@ func (recorder *Recorder) Begin(task, span string, detail Event) *Span {
 // End closes the span with what it found: an outcome when it did not
 // succeed, the bytes it moved, and what its processes used.
 func (span *Span) End(result Event) {
-	if span == nil {
-		return
-	}
-	event := span.event
-	event.Kind, event.Start, event.At, event.Executing = KindEnd, span.event.At, 0, 0
-	event.Bytes, event.Retries, event.Outcome, event.Error, event.Usage = result.Bytes, result.Retries, result.Outcome, result.Error, result.Usage
-	span.recorder.Emit(event)
+	span.end(0, result)
 }
 
 // EndAt closes the span at a moment already past.
 func (span *Span) EndAt(at int64, result Event) {
+	if span != nil {
+		span.end(max(at, span.event.At), result)
+	}
+}
+
+func (span *Span) end(at int64, result Event) {
 	if span == nil {
 		return
 	}
 	event := span.event
-	event.Kind, event.Start, event.At, event.Executing = KindEnd, span.event.At, max(at, span.event.At), 0
+	event.Kind, event.Start, event.At, event.Executing = KindEnd, span.event.At, at, 0
 	event.Bytes, event.Retries, event.Outcome, event.Error, event.Usage = result.Bytes, result.Retries, result.Outcome, result.Error, result.Usage
+	event.Requests, event.DispatchWait, event.Transport = result.Requests, result.DispatchWait, result.Transport
 	span.recorder.Emit(event)
 }
 

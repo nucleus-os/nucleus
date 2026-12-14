@@ -134,6 +134,15 @@ owns qualification of any future omissions.
 
 ### Registry scheduling
 
+Protected publishers overlap [local work](collider-architecture.md#execution)
+with uploads. A task stages its output blobs and configuration by digest,
+checking the bytes against the digests released locally. It waits for all
+prerequisites to settle successfully before publishing the manifest,
+attaching its proof and exposing the task tag, in that order. A failed or
+cancelled run can leave untagged blobs. These grant no authority to reuse
+a task. Other jobs still require a verified product. A job succeeds only
+after every required publication succeeds.
+
 The planner divides 1,800 registry requests per minute among active
 publisher jobs, half evenly and half by the number of assigned tasks.
 This leaves headroom under the observed 2,000 per minute. Each publisher

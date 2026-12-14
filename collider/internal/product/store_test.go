@@ -34,7 +34,46 @@ func (n *notary) prove(manifest oci.Descriptor) error {
 }
 
 func publish(ctx context.Context, store oras.Target, n *notary, key string, outputs map[string]Output) (oci.Descriptor, error) {
-	return Publish(ctx, store, key, outputs, n.isProven, n.prove)
+	for slot, output := range outputs {
+		sum, err := fileDigest(output.Path)
+		if err != nil {
+			return oci.Descriptor{}, err
+		}
+		output.Digest = sum
+		outputs[slot] = output
+	}
+	staged, err := Stage(ctx, store, key, outputs)
+	if err != nil {
+		return oci.Descriptor{}, err
+	}
+	return staged.Publish(ctx, n.isProven, n.prove)
+}
+
+func TestStagingKeepsTheKeyPrivateAndChecksTheLocalDigest(t *testing.T) {
+	store := memory.New()
+	key := strings.Repeat("f", 64)
+	path := filepath.Join(t.TempDir(), "payload")
+	if err := os.WriteFile(path, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sum, err := fileDigest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outputs := map[string]Output{"tree": {Path: path, MediaType: "application/octet-stream", Digest: sum}}
+	staged, err := Stage(t.Context(), store, key, outputs)
+	if err != nil || staged.Size() != 8 {
+		t.Fatalf("stage: %v, %v", staged, err)
+	}
+	if _, err := store.Resolve(t.Context(), "sha256-"+key); !errors.Is(err, errdef.ErrNotFound) {
+		t.Fatalf("staged product is visible: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("modified"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stage(t.Context(), store, key, outputs); err == nil || !strings.Contains(err.Error(), "changed after verification") {
+		t.Fatalf("staged modified output: %v", err)
+	}
 }
 
 func TestPublishMaterializeAndRejectDivergence(t *testing.T) {

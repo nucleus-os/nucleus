@@ -50,7 +50,7 @@ task's spans are:
 
 | Span | Work |
 | --- | --- |
-| `prerequisites` | waiting for the tasks it needs |
+| `prerequisites` | waiting for usable inputs |
 | `identity` | deriving its key from its inputs |
 | `host` | comparing this host's toolchains with the declared ones |
 | `lookup.remote` | resolving the key on the product store |
@@ -64,7 +64,9 @@ task's spans are:
 | `transfer` | downloading a consumed output, with bytes and retries |
 | `extract` | extracting a consumed tree |
 | `store` | storing the outputs in the account cache, with bytes |
-| `publish`, `sign` | pushing the product and its proof |
+| `upload` | staging output blobs and configuration by digest |
+| `commit.wait` | waiting for prerequisites to settle before final publication or acceptance of a hit |
+| `publish`, `sign` | resolving the tag, publishing the manifest, proving it and setting the tag, with signing nested inside publication |
 | `share` | handing the product to the run's other jobs |
 
 An action's class is `compile`, `link`, `package`, `test`, `generate`,
@@ -72,6 +74,15 @@ An action's class is `compile`, `link`, `package`, `test`, `generate`,
 transient, and restarted. An `execute` span records how many tasks were
 executing when it began.
 
+On `upload` and `publish`, `requests` counts paced registry attempts,
+including retries. `dispatchWait` sums nanoseconds waiting for those
+starts. `transport` sums nanoseconds from dispatch to response headers
+or an error, excluding response body reads. These costs can overlap.
+The report totals them by span as `requests`, `dispatchWaitSeconds` and
+`transportSeconds`. Count product bytes once, on `publish`.
+
+A `ready` event releases verified inputs to local consumers in a
+publishing job. The producer can still fail before it settles.
 A `task` event settles a task: its key, role, configuration, state, the
 tasks it needed, each producer output its inputs read with that output's
 digest, and, for a task that reused nothing, the cause. The causes are
@@ -94,6 +105,13 @@ duplicate, failed, cancelled, and abandoned, and the critical path: the
 chain of waits and work that decided when the last task settled. Spans a
 killed run never ended are reported as unknown past the trace's last
 event, with the share of the run's span time that is known.
+
+Follow the last input to release the consumer. Use `ready` for local
+work when present and settlement for another job's inputs. When a
+prerequisite settles during `commit.wait`, follow that prerequisite
+through publication and omit the consumer work that overlapped it.
+Charge completed recipes blocked by a failed publication to failed work.
+Count execution without a final result in a killed run as abandoned.
 
 Given the records of several jobs it joins them by the keys they
 exchanged. A job that awaited a product continues its critical path in the
@@ -119,7 +137,9 @@ Report the population size and median. For at least twenty observations
 also report the sample at zero-based index `floor(0.95 × (n − 1))` in
 ascending order for continuity with the hosted series. Keep summed
 publication, slot waits, retries and runner occupancy separate from
-elapsed time. Signing can overlap publication.
+elapsed time. Compare the sum of `upload` and `publish` with older
+`publish` spans. Report `commit.wait` separately and count signing only
+once.
 
 `collider explain` compares two resolutions: this checkout's last accepted
 identities under `.nucleus/identity`, a plan, a run record, or a

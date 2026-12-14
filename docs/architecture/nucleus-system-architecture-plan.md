@@ -165,7 +165,8 @@ work stays [revision-local](../collider/collider-build-qualification.md#revision
 Both roles passed the [reliability controls](../collider/collider-build-qualification.md#reliability-controls)
 and repeated every output in the paired selections. Keep full checks.
 The [benchmark path](../collider/collider-build-qualification.md#benchmark-critical-path)
-records the remaining serial publication cost.
+records the cost of waiting for publication and the open hosted comparison
+after allowing local work to overlap it.
 
 ## Phase 3 — Establish the foundation
 

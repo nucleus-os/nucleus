@@ -16,7 +16,10 @@ type Total struct {
 	Count   int     `json:"count"`
 	Bytes   int64   `json:"bytes,omitempty"`
 	// Retries counts what the work repeated, by class.
-	Retries map[string]int `json:"retries,omitempty"`
+	Retries             map[string]int `json:"retries,omitempty"`
+	Requests            int            `json:"requests,omitempty"`
+	DispatchWaitSeconds float64        `json:"dispatchWaitSeconds,omitempty"`
+	TransportSeconds    float64        `json:"transportSeconds,omitempty"`
 	// CPUSeconds is the processor time of the work's processes.
 	CPUSeconds float64 `json:"cpuSeconds,omitempty"`
 }
@@ -93,8 +96,8 @@ type Summary struct {
 	Causes map[string]int `json:"causes,omitempty"`
 	// Execution time by what became of it: Reusable produced a result later
 	// runs can take, Duplicate repeated a key another summarized run had
-	// executed, Failed ended in a failure, Cancelled was stopped by an
-	// interrupt, and Abandoned was under way when a run died.
+	// executed, Failed ended in a failure or was blocked by one, Cancelled
+	// was interrupted, and Abandoned never settled before a run died.
 	ReusableSeconds  float64     `json:"reusableSeconds"`
 	DuplicateSeconds float64     `json:"duplicateSeconds"`
 	FailedSeconds    float64     `json:"failedSeconds"`
@@ -121,7 +124,7 @@ type Summary struct {
 // other span runs inside one of them.
 var topLevel = []string{
 	SpanPrerequisites, SpanIdentity, SpanHost, SpanRemoteLookup, SpanVerify, SpanAwait,
-	SpanLocalLookup, SpanHold, SpanExecute, SpanStore, SpanPublish, SpanShare,
+	SpanLocalLookup, SpanHold, SpanExecute, SpanStore, SpanUpload, SpanCommitWait, SpanPublish, SpanShare,
 }
 
 func seconds(nanoseconds int64) float64 { return float64(nanoseconds) / float64(time.Second) }
@@ -129,14 +132,17 @@ func seconds(nanoseconds int64) float64 { return float64(nanoseconds) / float64(
 // indexed is a run with its events arranged for the critical path.
 type indexed struct {
 	run     Run
+	ready   map[string]int64
 	settled map[string]Event
 	spans   map[string][]Event
 }
 
 func index(run Run) indexed {
-	result := indexed{run: run, settled: map[string]Event{}, spans: map[string][]Event{}}
+	result := indexed{run: run, ready: map[string]int64{}, settled: map[string]Event{}, spans: map[string][]Event{}}
 	for _, event := range run.Events {
 		switch {
+		case event.Kind == KindReady:
+			result.ready[event.Task] = event.At
 		case event.Kind == KindTask && event.Result != nil:
 			result.settled[event.Task] = event
 		case event.Kind == KindEnd && event.For == "" && slices.Contains(topLevel, event.Span):
@@ -186,7 +192,6 @@ func Summarize(runs []Run) Summary {
 			last = end
 		}
 		begun := map[int64]Event{}
-		outcomes := map[string]string{}
 		for _, event := range run.Events {
 			switch event.Kind {
 			case KindBegin:
@@ -200,6 +205,9 @@ func Summarize(runs []Run) Summary {
 				total.Seconds += elapsed
 				total.Count++
 				total.Bytes += event.Bytes
+				total.Requests += event.Requests
+				total.DispatchWaitSeconds += seconds(event.DispatchWait)
+				total.TransportSeconds += seconds(event.Transport)
 				for class, count := range event.Retries {
 					if total.Retries == nil {
 						total.Retries = map[string]int{}
@@ -218,15 +226,25 @@ func Summarize(runs []Run) Summary {
 					summary.Actions[class] = total
 				}
 				if event.Span == SpanExecute && event.For == "" {
-					switch event.Outcome {
-					case "failed":
+					// A completed recipe can still lose its publication or
+					// be blocked by a prerequisite's failed publication.
+					settled, ok := indexes[i].settled[event.Task]
+					outcome := event.Outcome
+					if outcome == "" && ok {
+						outcome = settled.Result.State
+					}
+					switch outcome {
+					case "failed", "blocked":
 						summary.FailedSeconds += elapsed
 					case "cancelled":
 						summary.CancelledSeconds += elapsed
 					default:
-						outcomes[event.Task] = "executed"
+						if !ok {
+							summary.AbandonedSeconds += elapsed
+							continue
+						}
 						key := event.Task
-						if settled, ok := indexes[i].settled[event.Task]; ok && settled.Result.Key != "" {
+						if settled.Result.Key != "" {
 							key = settled.Result.Key
 						}
 						executed[key] = append(executed[key], execution{
@@ -310,8 +328,8 @@ func (summary *Summary) critical(runs []indexed) {
 		return
 	}
 	visited := map[string]bool{}
-	var walk func(run *indexed, task string) []Step
-	walk = func(run *indexed, task string) []Step {
+	var walk func(run *indexed, task string, until int64) []Step
+	walk = func(run *indexed, task string, until int64) []Step {
 		settled, ok := run.settled[task]
 		if !ok || visited[run.run.Header.ID+"\x00"+task] {
 			return nil
@@ -323,10 +341,14 @@ func (summary *Summary) critical(runs []indexed) {
 				steps = append(steps, Step{Run: run.run.Header.ID, Task: task, Span: span, Seconds: seconds(nanoseconds)})
 			}
 		}
-		// The task's own work begins when its needs settled.
+		// Local inputs can release a consumer before the producer settles.
+		// A foreign reader and the final commit always use settlement.
 		began := int64(0)
 		var own []Event
 		for _, span := range run.spans[task] {
+			if span.Start >= until {
+				break
+			}
 			if span.Span == SpanPrerequisites {
 				began = span.At
 				continue
@@ -337,6 +359,20 @@ func (summary *Summary) critical(runs []indexed) {
 		// that run, through the handoff.
 		var before []Step
 		joined := false
+		// If a prerequisite finished during the commit wait, its path
+		// determined the commit. Earlier local work overlapped that path.
+		for i, span := range own {
+			if span.Span != SpanCommitWait {
+				continue
+			}
+			release, released := run.lastNeed(settled.Result.Needs, false)
+			if released > span.Start && released <= span.At {
+				before = walk(run, release, released)
+				add("schedule", span.At-released)
+				began, own, joined = span.At, own[i+1:], true
+			}
+			break
+		}
 		for i, span := range own {
 			if span.Span != SpanAwait || span.Outcome != "" || settled.Result.Key == "" {
 				continue
@@ -355,7 +391,7 @@ func (summary *Summary) critical(runs []indexed) {
 				summary.Handoffs = append(summary.Handoffs, Handoff{
 					Task: task, Key: settled.Result.Key, Producer: producer.run.Header.ID, Consumer: run.run.Header.ID, Seconds: delay.Seconds(),
 				})
-				before = append(walk(producer, task), Step{Run: run.run.Header.ID, Task: task, Span: "handoff", Seconds: delay.Seconds()})
+				before = append(walk(producer, task, produced.At), Step{Run: run.run.Header.ID, Task: task, Span: "handoff", Seconds: delay.Seconds()})
 				began, own, joined = span.At, own[i+1:], true
 				break
 			}
@@ -364,17 +400,9 @@ func (summary *Summary) critical(runs []indexed) {
 			}
 		}
 		if !joined {
-			var release string
-			var released int64 = -1
-			for _, need := range settled.Result.Needs {
-				if producer, ok := run.settled[need]; ok && producer.At > released {
-					release, released = need, producer.At
-				}
-			}
+			release, released := run.lastNeed(settled.Result.Needs, !settled.Result.Awaited)
 			if release != "" {
-				before = walk(run, release)
-				// What passed between the need settling and this task
-				// starting is the planner's.
+				before = walk(run, release, released)
 				add("schedule", began-released)
 			} else {
 				add("schedule", began)
@@ -386,10 +414,10 @@ func (summary *Summary) critical(runs []indexed) {
 			add(span.Span, span.At-max(span.Start, cursor))
 			cursor = max(cursor, span.At)
 		}
-		add("schedule", settled.At-cursor)
+		add("schedule", until-cursor)
 		return append(before, steps...)
 	}
-	for _, step := range walk(final, task) {
+	for _, step := range walk(final, task, final.settled[task].At) {
 		summary.CriticalSeconds += step.Seconds
 		if last := len(summary.Critical) - 1; last >= 0 && summary.Critical[last].Run == step.Run &&
 			summary.Critical[last].Task == step.Task && summary.Critical[last].Span == step.Span {
@@ -398,6 +426,25 @@ func (summary *Summary) critical(runs []indexed) {
 		}
 		summary.Critical = append(summary.Critical, step)
 	}
+}
+
+func (run *indexed) lastNeed(needs []string, local bool) (string, int64) {
+	var last string
+	released := int64(-1)
+	for _, need := range needs {
+		producer, ok := run.settled[need]
+		if !ok {
+			continue
+		}
+		at := producer.At
+		if ready, ok := run.ready[need]; ok && local {
+			at = ready
+		}
+		if at > released {
+			last, released = need, at
+		}
+	}
+	return last, released
 }
 
 // Write prints the summary for a person.
@@ -450,6 +497,10 @@ func (summary Summary) Write(output io.Writer) error {
 		detail := ""
 		if total.Bytes > 0 {
 			detail = fmt.Sprintf("%.1f MiB", float64(total.Bytes)/(1<<20))
+		}
+		if total.Requests > 0 {
+			detail = strings.TrimSpace(detail + fmt.Sprintf(" %d requests, %s queued, %s to headers",
+				total.Requests, duration(total.DispatchWaitSeconds), duration(total.TransportSeconds)))
 		}
 		for _, class := range sortedKeys(total.Retries) {
 			detail = strings.TrimSpace(detail + fmt.Sprintf(" %d %s", total.Retries[class], class))

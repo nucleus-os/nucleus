@@ -83,6 +83,7 @@ func newPaced(base http.RoundTripper, interval time.Duration) *paced {
 func (p *paced) RoundTrip(req *http.Request) (*http.Response, error) {
 	ctx := req.Context()
 	priority, _ := ctx.Value(priorityKey{}).(int)
+	queued := time.Now()
 	release, err := p.turn.Acquire(ctx, false, priority)
 	if err == nil {
 		if delay := time.Until(p.next); delay > 0 {
@@ -102,7 +103,17 @@ func (p *paced) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, err
 	}
-	return p.base.RoundTrip(req)
+	started := time.Now()
+	response, err := p.base.RoundTrip(req)
+	if stats, ok := ctx.Value(requestsKey{}).(*Requests); ok {
+		elapsed := time.Since(started)
+		stats.mu.Lock()
+		stats.starts++
+		stats.wait += started.Sub(queued)
+		stats.headers += elapsed
+		stats.mu.Unlock()
+	}
+	return response, err
 }
 
 // registryPolicy retries what oras's default retries (rate limits, request
@@ -143,24 +154,33 @@ const (
 	RetryRestarted = "restarted"
 )
 
-// Retries counts, by class, the retries of the registry operations run
-// under a context CountRetries returned.
-type Retries struct {
-	mu     sync.Mutex
-	counts map[string]int
+// Requests records registry retries and the cost of each paced attempt.
+type Requests struct {
+	mu      sync.Mutex
+	counts  map[string]int
+	starts  int
+	wait    time.Duration
+	headers time.Duration
 }
 
-type retriesKey struct{}
+type requestsKey struct{}
 
-// CountRetries returns a context whose registry operations count their
-// retries, and the counter.
-func CountRetries(ctx context.Context) (context.Context, *Retries) {
-	retries := &Retries{counts: map[string]int{}}
-	return context.WithValue(ctx, retriesKey{}, retries), retries
+// MeasureRequests scopes the counters to one operation, including retries.
+func MeasureRequests(ctx context.Context) (context.Context, *Requests) {
+	stats := &Requests{counts: map[string]int{}}
+	return context.WithValue(ctx, requestsKey{}, stats), stats
+}
+
+// Dispatch sums time to a paced start and time from dispatch until the
+// transport returns headers or an error. Response body reads occur later.
+func (stats *Requests) Dispatch() (int, time.Duration, time.Duration) {
+	stats.mu.Lock()
+	defer stats.mu.Unlock()
+	return stats.starts, stats.wait, stats.headers
 }
 
 // Counts returns the retries counted so far by class, or nil when none.
-func (retries *Retries) Counts() map[string]int {
+func (retries *Requests) Counts() map[string]int {
 	retries.mu.Lock()
 	defer retries.mu.Unlock()
 	if len(retries.counts) == 0 {
@@ -170,7 +190,7 @@ func (retries *Retries) Counts() map[string]int {
 }
 
 func countRetry(ctx context.Context, class string) {
-	if retries, ok := ctx.Value(retriesKey{}).(*Retries); ok {
+	if retries, ok := ctx.Value(requestsKey{}).(*Requests); ok {
 		retries.mu.Lock()
 		retries.counts[class]++
 		retries.mu.Unlock()

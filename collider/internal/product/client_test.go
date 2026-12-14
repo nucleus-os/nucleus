@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	digest "github.com/opencontainers/go-digest"
 	oci "github.com/opencontainers/image-spec/specs-go/v1"
 	"oras.land/oras-go/v2"
 	"oras.land/oras-go/v2/registry/remote/errcode"
@@ -102,7 +103,7 @@ func TestRefusedUploadsStartOver(t *testing.T) {
 	if err := os.WriteFile(path, []byte("payload"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	output := Output{Path: path, MediaType: "application/octet-stream"}
+	output := Output{Path: path, MediaType: "application/octet-stream", Digest: digest.FromString("payload")}
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusGatewayTimeout, http.StatusBadGateway} {
 		target := &refusingTarget{status: status, refusals: 2}
 		if _, err := pushFile(context.Background(), target, output); err != nil {

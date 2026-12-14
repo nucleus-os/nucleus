@@ -313,7 +313,14 @@ editor's build. The linker ignores changing object extraction times.
 The [fresh-cache comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)
 checks the output trees independently of editor locations.
 
-Independent tasks resolve concurrently. A command holds its checkout
+Independent tasks resolve concurrently. Within a protected publishing
+job, a task releases its local consumers once the planner has the output
+digests, has stored any new outputs and has checked the task's evidence.
+A verified hit can also release local consumers. Each task keeps its
+publication obligations until all its prerequisites succeed, including
+those reached through hits. The command waits for every task to settle.
+
+A command holds its checkout
 from the first action it executes. A command that reuses everything
 never waits for that lock.
 Commands in separate checkouts, such as two worktrees, run at once. A task that holds a machine
@@ -378,9 +385,10 @@ while it differs.
 
 ## Observation
 
-A run reports every failure its selection has. A failed task stops only the
-tasks that need it: every independent task still runs, and each module
-compiles as its own task, so every module whose dependencies built compiles.
+A run reports every failure its selection has. A failed task blocks its
+dependents. A local consumer already working when publication fails can
+finish its recipe, but cannot publish its result. Independent tasks still
+run, and each module compiles as its own task.
 One red run therefore shows every breakage at its revision. Interruption is
 not failure: the first interrupt stops the whole run, and its stopped tasks
 are cancelled, never failed or blocked.
