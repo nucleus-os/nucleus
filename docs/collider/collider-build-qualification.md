@@ -388,6 +388,16 @@ rebuilt the Linux renderer at `e2ca9237b394` and all 91 renderer tests
 passed at `dbe852f84e44`. The Android host rebuilt at `59e7e5be000b`.
 The next plan reused both results and the same Skia prebuilts.
 
+The [cached panel](../graphics/native-render-qualification.md#windows-swift-transfer-panel)
+uses the bridge's offscreen surfaces, image snapshots and recorder
+ownership from Drawing.cpp. The launcher compiles the texture producer,
+registry and compositor with the paint dependency values independently
+of the image decoder. Both Windows builds reused Dawn and reported no
+Ninja work. Linux rebuilt the Graphite bridge at `df62b829d593`.
+All 91 renderer tests (`d6044063ff90`) and 793 UI tests (`fc249fffcf83`)
+passed. Android rebuilt the host at `d02a350daa18`. The next plan
+reused both test results, the Android host and both Skia prebuilts.
+
 ## Phase 5 scheduling trials
 
 The [system comparison](../architecture/system-architecture-qualification.md#matched-cache-trials)

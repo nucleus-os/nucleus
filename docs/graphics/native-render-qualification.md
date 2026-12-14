@@ -153,8 +153,8 @@ and the loaded compiler module. Linux DXC and DXV remain host tools.
 
 | Windows x64 configuration | Skia objects | skcms objects | Dawn including Tint | Swift executable bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,111,360 |
-| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,504,576 |
+| Graphite Dawn with D3D12 | 671 | 2 | 689 | 68,181,504 |
+| Graphite Vulkan and Dawn with D3D12 | 701 | 2 | 689 | 68,574,720 |
 
 Every archive member used the x64 DLL CRT. Each image linked one Skia.
 Dawn's own Vulkan backend stayed disabled. Both builds used DirectWrite,
@@ -164,7 +164,7 @@ DLLs, the font and the 10,876,560-byte ICU data file. The
 records the additional text archives and ICU symbol isolation.
 The combined Swift fixture delayed D3D12 and DXGI
 imports and resolved Vulkan at launch. Its SHA-256 was
-`19654e4785a40d955b3073dd496d4a9ff958f9096f49264b1458c46227a85a84`.
+`daf3201487af6c32487715b1282e07b04e37ca6ab3576b7c7eb399f9c4a2e2e2`.
 Relinking the same objects with LLD `/Brepro` reproduced both images.
 Both forced launches used those bytes. Vulkan ran without packaged DXC
 and checked that D3D12 stayed unloaded. VKD3D-Proton itself uses Vulkan,
@@ -239,9 +239,11 @@ lowers layer transactions into `RetainedTreeStore`. During each Dawn
 write interval, update the views, publish, take the revision's damage
 and run [PresentationWalk](../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
 for the view root in the publisher's context. Each frame redraws the
-whole target. Resolve the plan's paint requests and replay its ordered
-paint quads with the imported surface's canvas and the renderer's
-[`PaintRasterizer`](../../core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift).
+whole target. Use the same Graphite recorder for the imported surface
+and [TextureProducer](../../core/swift/Sources/NucleusRenderer/render/TextureProducer.swift).
+Resolve paint images through [TextureRegistry](../../core/swift/Sources/NucleusRenderer/render/TextureRegistry.swift)
+and composite the ordered operations with [FramePlanRenderer](../../core/swift/Sources/NucleusRenderer/render/Renderer.swift).
+Only the offscreen images may survive the write interval.
 
 Use the 38 by 22 [toggle](../../core/swift/Sources/NucleusUI/Toggle.swift)
 and the [progress indicator](../../core/swift/Sources/NucleusUI/ProgressIndicator.swift).
@@ -257,6 +259,13 @@ paint, one entry each. A second publication of each unchanged state
 skipped the root subtree with no new commit or registration. At zero
 progress the plan omitted the fill and emitted seven paint requests.
 Every other plan emitted eight.
+
+Each device drew 63 paint quads with 11 rasterizations and 52 cache hits.
+The first frame populated seven textures. The second added the newly
+visible fill. Only the three switch changes replaced textures after that.
+Each displaced handle stopped resolving while the previous slot retained
+its image. Eviction after the final fence left zero registered textures.
+Device replacement repeated the cold start.
 
 The initial plan placed the fill's rounded corner at the reveal boundary.
 At 48 columns this caused 22 pixel failures. For paint without an explicit
@@ -295,18 +304,21 @@ included column of a clipped fill. After inspecting the initial
 differences, limit per-channel deviations to 32 within one pixel of a
 rounded boundary inside its bounds and 16 on the last included column
 away from those contours. These are fixture-specific diagnostic limits.
-Keep the rest of the rail unchanged. Nested clips produced a one-level
-RGB difference just outside the upper right fill corner at y = 175
-for widths 48, 105, 135 and 192. Allow one level only at that exterior
-corner for partial fills. A temporary shift from 48 columns to 49
-failed all 12 pixels at x = 152 with RGB delta 76 and moved the exterior
-corner difference to x = 153, giving 13 failures.
+Keep the rest of the rail unchanged. Require exact RGB outside the fill
+at its upper right corner. The earlier direct replay's one-level error
+there disappeared with cached composition.
+
+The first cached frame failed 386 pixels along the card outline. The
+view had rounded its background and the layer applied the same mask a
+second time. Filling the rectangular backing and applying the layer mask
+once removed all 386 failures without increasing the contour limits.
+The failed run also drained the cache to zero entries before teardown.
 
 Both devices presented eight 384 by 224 frames each, covering 1,376,256
 readback pixels in total. Each frame had 155 fully white text pixels. The
 largest contour and clip deviations were 29 and 13. Both slots retired
 at 48 per device, or 60 with the extra timestamp batch. Swift kept two
-revisions in flight, retaining each plan's paint values even after a
+revisions in flight, retaining each plan's paint values and images even after a
 replacement removed the old registration. The slot's fence and panel
 pixel checks preceded its synchronous retirement callback. An older
 retirement left the newer revision dirty. Only the last retirement per
@@ -317,10 +329,10 @@ emptied the retained tree. No live paint entries or text handles remained.
 The earlier aliased C++ control had 942 white pixels per frame. Its
 glyph counts do not apply to shaped antialiased text.
 
-The launcher compiles the production planner and rasterizer directly.
-Its fixture draws unit-scale paint commands into the shared texture.
-The production texture cache and compositor, image and effect resolution,
-system font fallback, desktop input and native Windows remain open.
+The launcher compiles selected renderer sources directly. The fixture
+supplies unit-scale SDR paint and owns submission. Full frame driver
+assembly, image and effect resolution, system font fallback, desktop
+input and native Windows remain open.
 
 ### Windows producer fence teardown
 
