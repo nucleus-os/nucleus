@@ -239,11 +239,13 @@ Repeat with the Linux-built sample and a visible application edit.
 
 Extend the same `NucleusWindowsHost` with desktop services.
 
-- **Run loop.** `run()` owns the message loop. Service main queue wakeups
-  alongside Win32 messages on the owning thread. The [Dispatch console
-  experiment](../../graphics/native-render-qualification.md#windows-graphics-experiments)
-  waits only for queue work. Verify both sources make progress together
-  through input, resize and shutdown.
+- **Run loop.** `run()` owns the message loop. Service Swift main queue
+  wakeups, Win32 messages and render completions on the window thread.
+  The [panel experiment](../../graphics/native-render-qualification.md#windows-swift-transfer-panel)
+  checked scripted input, main-actor suspension and cancellation on quit
+  with private Dispatch entry points. Establish a supported integration
+  boundary and verify progress during live resize, continuous input,
+  GPU waits and shutdown. Reserve `dispatch_main()` for console programs.
 - **Windows.** Each scene is a per-monitor-v2 DPI-aware `HWND`.
 - **Input.** Pointer input arrives through `WM_POINTER`. Precision-touchpad and
   touch scrolling run through DirectManipulation, so inertia comes from Windows.

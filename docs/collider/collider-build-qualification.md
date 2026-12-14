@@ -441,15 +441,40 @@ so these runs do not isolate invalidation by the runner alone.
 Offline integrity tests rejected changed payloads, executable bits,
 symlink targets and extra files. Host Linux libraries remain external.
 
-The [Dispatch scheduling trial](../graphics/native-render-qualification.md#windows-graphics-experiments)
-staged the Windows source tree `d5ff3b68404e` with main queue patch
-`d84edae4421f`. The resulting tree `7f0a1e2d2231` fed separate static
-games and shared desktop builds. The first source-mode build rebuilt
-Swift concurrency. Subsequent builds reported no Ninja work. Both
-application relinks reused Dawn `efdddee41292` and the existing Skia
-outputs at `8191be0e2dff` and `396ec75e555a`. The headless lanes
-executed at `88c9f9b485c0` and `56e35cad4f57`. These local fixture
-results leave production task invalidation unqualified.
+### Windows Dispatch products
+
+After [local provisioning](../../collider/internal/fixture/testdata/windows/README.md#provisioning-record),
+plan and build both exact names below. Repeat with a fresh absolute
+`COLLIDER_CACHE` and then reuse that cache. Compare each run's key,
+state and tree digest. Both local builds produced identical bytes.
+The warm build reused both trees. Values are SHA-256 prefixes.
+
+| Local task | Key | Tree | Verified Windows x64 outputs |
+| --- | --- | --- | --- |
+| `dispatch.windows-x86_64.games` | `b51fb9b88a95` | `4f3e16d0d3c9` | 27 Dispatch and 2 BlocksRuntime archive members with DLL CRT and zero timestamps |
+| `dispatch.windows-x86_64.desktop` | `03807670e231` | `20e667962bf9` | 184 Dispatch and 20 BlocksRuntime DLL export names and ordinals matched the SDK |
+
+The [recipe](../../collider/internal/windispatch/dispatch.go) acquired
+Swift 6.4.3 Dispatch on the host. Extraction, patching, CMake and Ninja
+ran offline with read-only SDK inputs `a603d303447a`. LLVM 21.1.8 and
+CMake 4.3.4 differed from the declared Linux role. Keep these local
+results out of hosted qualification.
+
+The [invalidation test](../../collider/internal/windispatch/dispatch_test.go)
+changed the games patch and observed only the static input key change.
+Changing the main queue patch, an SDK header or an import library changed
+both. Swift source patches and the stock DLL used as an export reference
+changed neither. The [selection test](../../collider/internal/catalog/keys_test.go)
+keeps these tasks out of hosted builds and wildcard selection.
+
+The first static product rebuilt Swift concurrency. Subsequent builds
+reported no Ninja work. The [scheduling probes](../graphics/native-render-qualification.md#windows-graphics-experiments)
+and [Win32 panel](../graphics/native-render-qualification.md#windows-swift-transfer-panel)
+consumed the extracted products. Both panel builds reused Dawn
+`efdddee41292` and Skia `8191be0e2dff` and `396ec75e555a`. The two
+headless lanes executed at `c43b5220a664` and `341882a27a59`. The Linux,
+Android and macOS Skia tasks remained reusable. Swift Core, concurrency
+and the Windows application remain fixture builds outside the catalog.
 
 ## Phase 5 scheduling trials
 

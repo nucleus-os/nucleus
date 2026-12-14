@@ -112,6 +112,14 @@ displays and input devices, executes only while no other task holding it
 does, in any checkout of the account; holding schedules a run and enters no
 key.
 
+The [Windows Dispatch experiment](../../collider/internal/fixture/testdata/windows/README.md#static-runtime-source-experiment)
+uses Linux task execution with a Windows x64 target. Local `plan`,
+`build` and `explain` accept the exact names `dispatch.windows-x86_64.games`
+and `dispatch.windows-x86_64.desktop`. Wildcards alone, hosted plans and
+publication exclude them. Only these tasks require the provisioned Windows
+SDK. The recipe reads it through a read-only mount and packages only
+Dispatch and BlocksRuntime libraries, headers and their license.
+
 A key is the SHA-256 of a canonical description of:
 
 - **the recipe**: the Git blob of every non-test Go file in the recipe's

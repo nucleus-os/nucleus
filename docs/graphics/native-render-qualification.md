@@ -78,7 +78,7 @@ maps matched the original images' code sections.
 | Exiting primary thread | `fls_section` | `dispatch_main` calls `_endthreadex`. Wine invokes `_libdispatch_tsd_cleanup` through `RtlProcessFlsData`. In `_dispatch_queue_cleanup2`, starting a worker reaches `_beginthreadex`, `GetModuleHandleExW` and `RtlPcToFileHeader`, which needs the loader lock. |
 | Starting worker | `loader_section` | Wine's `loader_init` calls `fls_alloc_data` and waits for the fiber-local storage lock before running application work. |
 
-The [Dispatch patch](../../collider/internal/fixture/testdata/windows/dispatch-windows-main.patch)
+The [Dispatch patch](../../collider/internal/windispatch/main.patch)
 keeps the original thread in `dispatch_main`, waits on Dispatch's existing
 auto-reset event and drains the bound main queue on each wakeup. This
 removes worker creation from this thread-exit path. Five uninstrumented
@@ -93,8 +93,14 @@ gave six completions with the patch. The SDK DLL stalled once in the
 Foundation-free control. Both rebuilt desktop controls completed three
 further runs each without the observer. The 184 matching export names
 and ordinals and the observed calls cover only this SDK and these uses.
-Retain the original failures. Native Windows thread teardown, suspend
-and Win32 message-loop integration remain open.
+Retain the original failures.
+
+The [Collider products](../collider/collider-build-qualification.md#windows-dispatch-products)
+repeated all three static controls five times each and both desktop
+controls three times each. All 21 private Proton runs completed. These
+desktop runs used both rebuilt DLLs. Only the earlier one-DLL comparison
+isolated Dispatch. The desktop product omitted the games API changes.
+Native Windows thread teardown and suspend remain open.
 
 The D3D12 experiment used a shared RTX 4090, private Xvfb and Proton
 Experimental 11.0 (20261209). Wine's built-in D3D12 failed device creation
@@ -308,10 +314,24 @@ quadrants and indicator exactly from retirement order.
 
 Run the [decode queue](../../core/swift/Sources/NucleusRenderer/render/ImageDecodeQueue.swift)
 with one Windows worker per device. Normalize the padded rows and make
-immutable raster pixels on the worker. Post one scripted thread message
-per available slot. Use `MsgWaitForMultipleObjectsEx` to dispatch window
-messages and service worker notifications under one ten-second deadline
-per slot. Inject a redundant wake after frame 0. The
+immutable raster pixels on the worker. The [window loop](../../collider/internal/fixture/testdata/windows/graphics/Launch.swift)
+uses `MsgWaitForMultipleObjectsEx` with the worker event, the borrowed
+Dispatch main queue event and Win32 input under one ten-second deadline
+per slot. The [C adapter](../../collider/internal/fixture/testdata/windows/graphics/MainQueue.c)
+uses private entry points from the pinned Dispatch release. On a queue
+wake, drain one snapshot and check for input even if the queue wakes
+again. The window thread owns the loop and never enters `dispatch_main()`.
+
+Post a right-arrow key message to the DXGI window per available slot.
+Check the window thread and client size. Start a Swift main-actor task
+and verify the thread again after a timer suspension before updating
+the panel. Keep the recorder and surface out of the task. After sixteen
+updates post `WM_QUIT` from a final task, preserve exit code 37 in the
+loop and require cancellation of that suspended task to resume on the
+same thread. The fixture checks this code internally and exits with zero
+on success.
+
+Inject a redundant worker wake after frame 0. The
 [output ledger](../../core/swift/Sources/NucleusRenderer/render/OutputPresentationLedger.swift)
 must reject that wake without planning or submitting a frame. The render owner
 drains the [image manager](../../core/swift/Sources/NucleusRenderer/render/ImageResourceManager.swift)
@@ -435,10 +455,12 @@ error-free panel readbacks. The two headless sessions reproduced the
 counts below with the same executable hashes. Steam supplies the initial
 depot. Neither test path launches Steam or reads its live installation.
 
-Relinking with the main queue patch produced D3D12-only and combined
-images `99227fd9f918` and `02fb595bf796` (SHA-256 prefixes). All fourteen
-launch cases, 48 Xvfb panel readbacks and the two headless sessions
-passed again. Both sessions reproduced the counts below.
+Relinking with the Collider Dispatch product and the Win32 main-actor
+loop produced D3D12-only and combined images `c86ea9b0f5f1` and
+`06f5167b85f7` (SHA-256 prefixes). All fourteen launch cases, 48 Xvfb
+panel readbacks and both headless sessions passed. Each session used
+the same executable bytes as its Xvfb control and reproduced the counts
+below.
 
 The first Xwayland capture showed why a successful Present and matching
 readback alone cannot qualify visible output. The desktop bar covered

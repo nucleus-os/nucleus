@@ -78,9 +78,10 @@ the first JSON decode without reporting completion.
 With CPU topology mounted, both desktop async fixtures still stalled
 intermittently with the SDK's Dispatch DLL. The [scheduling controls](#scheduling-controls)
 isolate the lock cycle. `Foundation` and `AsyncControl` now mount the
-source-built desktop `dispatch.dll` beside the executable. The fixture
-checks its export names and ordinals against the SDK. All other runtime
-DLLs, including BlocksRuntime, still come from the staged installation.
+source-built desktop `dispatch.dll` and `BlocksRuntime.dll` beside the
+executable. Compare all export names and ordinals with both SDK DLLs.
+Keep the remaining runtime DLLs from the staged installation. The earlier
+paired diagnosis replaced only Dispatch to isolate the change.
 
 The Swift callback fixture passes a captured closure into a C++ DLL as
 `std::function`, checks a heap-backed MSVC string returned by value and
@@ -144,15 +145,31 @@ execution are separate gates. Keep the desktop diagnostics out of them.
 
 ## Static runtime source experiment
 
-Use Ninja, CMake and LLVM 21 with the two 6.4.3 release archives
-under `.nucleus/windows-cross`. Provisioning preserves their top-level
-directories and applies [the local changes](games-runtime.patch).
-The SHA-256 values below identify the downloaded archives.
+Use Ninja, CMake and LLVM 21 with the two 6.4.3 release archives.
+Provisioning stages Swift under `.nucleus/windows-cross` and applies
+[the Swift changes](games-runtime.patch). Each Dispatch task acquires
+the original release through Collider's download cache. It never reads
+the old mutable Dispatch source or build directories.
 
 | Archive | SHA-256 |
 | --- | --- |
 | [Swift](https://codeload.github.com/swiftlang/swift/tar.gz/refs/tags/swift-6.4.3-RELEASE) | `bb81b230b21c408b5dd9aae46063961a129c7fbf1b68e844fef4f1871c96a5f2` |
 | [Dispatch](https://codeload.github.com/swiftlang/swift-corelibs-libdispatch/tar.gz/refs/tags/swift-6.4.3-RELEASE) | `87c3778dd2b3c9278a650bdaaf9ae42e5d85ef4d6c8bda70fb446a0a1c8f2b30` |
+
+After provisioning, request each local task by its exact name.
+
+```sh
+collider plan dispatch.windows-x86_64.games dispatch.windows-x86_64.desktop
+collider build dispatch.windows-x86_64.games dispatch.windows-x86_64.desktop
+```
+
+Both tasks apply the [main queue fix](../../../windispatch/main.patch)
+to a fresh extraction. It keeps the original thread alive when a console
+program calls `dispatch_main()`. Only the static task applies the
+[games partition changes](../../../windispatch/games.patch) and defines
+`WINAPI_FAMILY_GAMES`. That SDK header selection tests restricted Windows
+APIs. It says nothing about whether an application is a game.
+The desktop task builds DLLs and import libraries with desktop APIs.
 
 Check that all three Proton subtests run. Use the following from `collider/`.
 
@@ -160,13 +177,10 @@ Check that all three Proton subtests run. Use the following from `collider/`.
 NUCLEUS_WINDOWS_PROBE=1 NUCLEUS_GAMES_PROBE=1 collider --go-tool test -count=1 -v ./internal/fixture -run '^TestWindowsProbe$/^Games$/^(Partition|BuildDispatch|SwiftSource|CorePort|CoreBehavior|AsyncPort|DispatchPort|Scheduling)$'
 ```
 
-BuildDispatch builds static Dispatch and BlocksRuntime from source and
-checks undefined symbols for the 18 exclusions and common dynamic lookup
-entry points. [The Windows main queue change](dispatch-windows-main.patch)
-applies to a copy of the provisioned sources. Collider keys that copy by
-the input tree and patch digests, verifies its contents on reuse and
-keeps distinct static games and shared desktop CMake directories. Run
-FullSource before linking graphics applications after a change.
+BuildDispatch resolves the static product and checks every member of
+both libraries for x64, zero COFF timestamps and the DLL CRT. Check
+undefined symbols for the 18 exclusions and common dynamic lookup entry
+points. Run FullSource before linking graphics applications after a change.
 SwiftSource runs the upstream Resync generator and builds
 swiftThreading, swiftLLVMSupport, swiftRuntimeCore and swiftStdlibStubs.
 The Windows CMake finder models Dispatch as a shared library. The local
@@ -517,9 +531,12 @@ Foundation and WinSDK. Keep the separate games partition checks.
 
 Publish a retained NucleusUI tree with three labels, a toggle, a
 progress indicator and an image badge. Use the application host bundle, render commit sink
-and retained store. Pump Win32 messages and worker events before Dawn
-write access. Post one update per available slot and require a redundant
-wake after frame 0 to leave the output idle.
+and retained store. Post one right-arrow message to the private DXGI
+window per available slot. Pump the Dispatch queue, Win32 messages and
+worker events before Dawn write access. Require the Swift main actor to
+resume on the window thread after sleeping. A redundant wake after frame
+0 must leave the output idle. After both device generations, cancel a
+suspended main-actor task on quit and drain its cancellation on that thread.
 Run [PresentationWalk](../../../../../core/swift/Sources/NucleusRenderer/presentation/PresentationWalk.swift)
 with the publisher's context and view root. Resolve the plan's paint
 requests and retain their values and images through the corresponding slot fence.
