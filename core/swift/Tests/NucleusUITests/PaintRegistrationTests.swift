@@ -165,6 +165,21 @@ private final class PayloadPaintView: View {
         #expect(registrar.registrationCount == afterFirst, "an unchanged view re-registers nothing")
     }
 
+    @Test func changingOnlyTheCornerMaskReusesTheBackground() throws {
+        let (registrar, context) = makeCountingContext()
+        let view = View()
+        view.frame = Rect(x: 0, y: 0, width: 40, height: 20)
+        view.backgroundColor = Color(1, 0, 0, 1)
+        let publisher = ViewLayerPublisher(context: context)
+        _ = try publisher.publish(roots: [view])
+        #expect(registrar.registrationCount == 1)
+        view.cornerRadius = CornerRadius(topLeft: 8, topRight: 0, bottomRight: 8, bottomLeft: 0)
+        _ = try publisher.publish(roots: [view])
+        #expect(publisher.lastMetrics.propertyUpdates == 1)
+        #expect(registrar.registrationCount == 1)
+        try publisher.invalidate()
+    }
+
     @Test func changingTheDrawingReRegisters() throws {
         let (registrar, context) = makeCountingContext()
         let window = Window(title: "Gate")

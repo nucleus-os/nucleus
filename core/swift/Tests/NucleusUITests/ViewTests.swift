@@ -180,11 +180,11 @@ import struct NucleusLayers.LayerTransaction
         view.displayIfNeeded()
 
         // The subclass draws nothing, so everything here comes from the style:
-        // a rounded background and a stroked border. The border must request a
+        // a backing fill and a stroked border. The border must request a
         // stroke — carrying only a strokeWidth made Skia fill it.
         let commands = view.layerContent.recording.commands
         #expect(commands.count == 2)
-        #expect(commands[0].kind == .roundedRect)
+        #expect(commands[0].kind == .rect)
         #expect(commands[0].w == 40)
         #expect(commands[0].h == 20)
         #expect(!commands[0].flags.contains(.stroke), "background fills")

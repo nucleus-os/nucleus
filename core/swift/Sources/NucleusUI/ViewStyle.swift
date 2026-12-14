@@ -164,13 +164,10 @@ extension ViewStyle {
         let radii = cornerRadius.fitted(to: rect.size)
 
         if let color = backgroundColor {
-            if radii.isUniform {
-                context.fillRect(rect, color: color, cornerRadius: radii.topLeft)
-            } else {
-                var path = Path()
-                path.addRoundedRect(rect, radii: radii)
-                context.fill(path, with: .color(color))
-            }
+            // The layer masks the backing at presentation. Rounding the fill
+            // here too would multiply edge coverage and bake the model radius
+            // into the backing during corner animations.
+            context.fillRect(rect, color: color, cornerRadius: 0)
         }
 
         guard !border.isEmpty else { return }

@@ -79,6 +79,11 @@ recording under that clip. First paint, size changes, runtime effects, invalid
 damage, and composite-property changes conservatively repaint and damage the
 complete affected footprint.
 
+The view fills its rectangular backing. The layer applies the presented
+corner radii once when compositing that backing. Changing only the corner
+mask reuses a plain background recording. Borders retain their own inset
+geometry and may need new paint when their radii change.
+
 ## Environment and materials
 
 Appearance, increased contrast, reduced motion, reduced transparency, and text

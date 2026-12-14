@@ -49,19 +49,19 @@ import enum NucleusGraphics.PaintCommandKind
         #expect(Border(width: 2, color: Color(1, 1, 1, 1)).isUniform)
     }
 
-    @Test func uniformCornersAndBordersDrawAsRoundedRects() {
+    @Test func layerMasksTheBackgroundAndTheBorderFollowsItsRadius() {
         let style = ViewStyle(
             backgroundColor: Color(1, 1, 1, 1),
             cornerRadius: 4,
             border: Border(width: 1, color: Color(0, 0, 0, 1)))
-        #expect(kinds(style) == [.roundedRect, .roundedRect])
+        #expect(kinds(style) == [.rect, .roundedRect])
     }
 
-    @Test func perCornerRadiiFillTheirOwnPath() {
+    @Test func independentCornerMasksShareTheSameBackgroundGeometry() {
         let style = ViewStyle(
             backgroundColor: Color(1, 1, 1, 1),
             cornerRadius: CornerRadius(topLeft: 8, topRight: 0, bottomRight: 8, bottomLeft: 0))
-        #expect(kinds(style) == [.path])
+        #expect(kinds(style) == [.rect])
     }
 
     @Test func perSideWidthsOfOneColorFillOneRing() {
