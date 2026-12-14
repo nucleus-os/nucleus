@@ -43,6 +43,35 @@ func checkCapture(t *testing.T, path, stage string, width, height int) {
 	}
 }
 
+func liveShowcase(src, d string) http.Handler {
+	mux := http.NewServeMux()
+	for route, path := range map[string]string{
+		"/{$}":           src + "/showcase.html",
+		"/host.js":       src + "/host.js",
+		"/showcase.mjs":  d + "/showcase.mjs",
+		"/showcase.wasm": d + "/showcase.wasm",
+	} {
+		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+			http.ServeFile(w, r, path)
+		})
+	}
+	return mux
+}
+
+func TestLiveShowcase(t *testing.T) {
+	handler := liveShowcase("../../../platforms/web/trial", t.TempDir())
+	for path, expected := range map[string]int{"/": 200, "/host.js": 200, "/preview.html": 404, "/Showcase.swift": 404} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
+		if response.Code != expected {
+			t.Fatalf("%s returned %d", path, response.Code)
+		}
+	}
+}
+
 // Keep the local preview independent of the WebGPU test host.
 func preview(src, d string) http.Handler {
 	mux := http.NewServeMux()

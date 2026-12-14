@@ -39,6 +39,13 @@ and open [the static gallery](http://localhost:8787/).
 WEB_TRIAL=serve collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
 ```
 
+For an explicit interactive test after building showcase, run
+`WEB_TRIAL=live collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial`
+from `collider/` and open [the live trial](http://localhost:8788/).
+This separate loopback server runs the full workload in the visiting
+browser. The original freeze remains unexplained. Space pauses motion,
+the arrow keys switch scenes and dragging moves the glass.
+
 Capture files are local artifacts. Keep live view, view-chrome and
 view-vulkan trials separate from this server.
 

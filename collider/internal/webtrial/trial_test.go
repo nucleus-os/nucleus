@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,6 +68,10 @@ func TestBrowser(t *testing.T) {
 	switch stage {
 	case "serve":
 		serveShowcase(t, src, d)
+	case "live":
+		server := http.Server{Addr: "127.0.0.1:8788", Handler: liveShowcase(src, d), ReadHeaderTimeout: 5 * time.Second}
+		t.Log("Interactive WebGPU trial at http://localhost:8788/")
+		t.Fatal(server.ListenAndServe())
 	case "modules", "paint", "plugin", "showpaint":
 		modules(t, root, d, stage, d+"/stdlib/lib/swift/clang/include", run)
 	case "snapshot", "configure", "stdlib":
