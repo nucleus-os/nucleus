@@ -66,14 +66,20 @@ func CheckCoverage(ctx context.Context, client *http.Client, workspace string) (
 	var reply struct {
 		Runs []protected `json:"workflow_runs"`
 	}
-	if err := get(ctx, client, root+"/actions/workflows/"+Workflow+"/runs?branch=main&event=push&status=success&per_page=1", &reply); err != nil {
+	// The status-filtered index can lag a completed push by several
+	// minutes. Check the recent push history directly. A long streak of
+	// unsuccessful runs falls back to full checks.
+	if err := get(ctx, client, root+"/actions/workflows/"+Workflow+"/runs?branch=main&event=push&per_page=25", &reply); err != nil {
 		return none, err
 	}
-	if len(reply.Runs) != 1 {
+	completed := slices.IndexFunc(reply.Runs, func(run protected) bool {
+		return run.Status == "completed" && run.Conclusion == "success"
+	})
+	if completed == -1 {
 		return none, errors.New("no successful protected push")
 	}
-	r := reply.Runs[0]
-	if r.ID <= 0 || !validSHA(r.Revision) || r.Status != "completed" || r.Conclusion != "success" || r.Event != "push" || r.Branch != "main" || r.Path != ".github/workflows/"+Workflow {
+	r := reply.Runs[completed]
+	if r.ID <= 0 || !validSHA(r.Revision) || r.Event != "push" || r.Branch != "main" || r.Path != ".github/workflows/"+Workflow {
 		return none, errors.New("unverified workflow identity")
 	}
 	var jobs struct {

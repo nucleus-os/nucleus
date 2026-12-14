@@ -81,7 +81,7 @@ func TestCheckCoverage(t *testing.T) {
 					if scenario == "cancelled" {
 						p.Conclusion = "cancelled"
 					}
-					runs := []protected{p}
+					runs := []protected{{ID: 3, Status: "in_progress"}, {ID: 2, Status: "completed", Conclusion: "cancelled"}, p}
 					if scenario == "missing" {
 						runs = nil
 					}
