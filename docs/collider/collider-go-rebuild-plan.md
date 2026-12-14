@@ -459,7 +459,7 @@ in turn. The concurrent layout lands with these changes:
   its first need that has a role, and the others await it. A task that needs
   hardware no hosted runner has names it and stays out. Only product jobs
   with work run. Measure Collider's own checks and hygiene separately
-  under [Collider performance Phase 5](collider-build-performance-plan.md#select-collider-and-hygiene-checks-by-input).
+  under [contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).
 - No role assembles another's products: each platform's SDK slice, consumer
   test, and release check depend only on its own role's prebuilts, and the
   release join is the one task that reads both, so no job needs a role change

@@ -4,9 +4,9 @@ Status: active. Phases 1–4 are complete on the frozen Wayland server
 inputs; the [build qualification](collider-build-qualification.md#open) lists
 what they left open. The compositor has since switched to the
 [Swift server](../desktop/wayland/swift-wayland-architecture.md).
-Phase 5 is in progress. [Matched check trials](collider-build-qualification.md#matched-check-timings)
-reduced runner work with inconsistent elapsed times. Keep full checks
-through external approval and scheduling qualification.
+Phase 5 is qualifying the [registry schedule](collider-build-qualification.md#hosted-publication-burst).
+Keep both Collider checks and whole-tree hygiene. [Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input)
+owns any future omissions independently of this plan.
 Both roles verified [module enforcement](../architecture/system-architecture-qualification.md#phase-2-graph).
 Qualify Phases 5–7 in
 [system architecture Phase 2](../architecture/nucleus-system-architecture-plan.md#phase-2--enforce-the-graph),
@@ -256,51 +256,12 @@ comparing compile, link, installation and test inputs against the
 [post-cutover baseline](../architecture/system-architecture-qualification.md#build-comparison).
 Keep the older Wayland fixture separate from the current Swift server.
 
-### Select Collider and hygiene checks by input
-
-The [planner](ci-architecture.md#check-selection-trial) reports an
-independent decision for each check alongside the full workflow.
-The [maintainer fork](collider-build-qualification.md#hosted-check-selection)
-exercised a changed base and the full-check fallback. The catalog
-now shares checkout reads among edit cases. Its repeatability check
-still reads a fresh snapshot. Every hosted race suite reruns the tests.
-The [timing trials](collider-build-qualification.md#matched-check-timings)
-saved 42–112 runner seconds on warm Swift selections after that change.
-One selection finished later even without waiting for product planning.
-Keep the three checks independent of that plan. Measure actual dispatch
-on an [approved external fork](contributor-ci-plan.md#phase-1-check-every-pull-request-on-hosted-runners)
-before enabling omissions.
-
-Use those decisions for the [checks outside the product matrix](ci-architecture.md#jobs)
-on protected pushes and pull requests once qualified. Keep planning on
-every triggered revision. Separate the Go race suite, real catalog tests
-and launcher checks by role, and Swift, Go, skill, shell and documentation
-hygiene by section. Decide before allocating runners or installing tools.
-Preserve independent job starts where waiting for the full product plan
-would cost more.
-
-Derive each check's inputs from what it exercises. Include tests, fixtures,
-module files, recipes, launcher and setup scripts, role and toolchain pins,
-workflow and checker policy. Audit [real catalog tests](../../collider/internal/catalog/keys_test.go)
-that read the checkout. Separate those checks from isolated Go tests
-when necessary to preserve coverage on a Swift-only edit. Validate the
-actual runner whenever a job uses it. A previous setup report cannot
-describe a new runner.
-
-Omit work only with verified successful coverage of the same inputs,
-role and policy from a trusted baseline. Account for every change since
-that baseline, including cancelled pushes and changes to the pull
-request's base. Never accept a cache hit, an empty product matrix or a
-contributor's result as proof. Run the affected checks in full on changed
-inputs. Run the complete set when coverage or scope is uncertain or the
-selection policy changes. Keep existing event filters and trust boundaries.
-
-Report each decision, its reason and the supporting revision in the run
-summary. Prove selection against full runs with the
-[hosted check matrix](collider-build-qualification.md#hosted-check-selection)
-before enabling skips. Require equivalent failure detection and measured
-savings on warm revisions without delaying broad rebuilds. Update the
-workflow, CI contract and contributor gates together when this lands.
+The full race suites and whole-tree hygiene run independently of product
+planning. The catalog shares checkout reads among edit cases and its
+repeatability check reads a fresh snapshot. The [matched check trials](collider-build-qualification.md#matched-check-timings)
+saved runner work with inconsistent elapsed times. Preserve full execution
+as the baseline through Phases 5–7. External fork approval and selective
+dispatch belong to [contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).
 
 ### Schedule product work
 

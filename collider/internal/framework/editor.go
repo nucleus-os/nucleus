@@ -23,12 +23,6 @@ func (build Build) EditorModules() []Module {
 	return modules
 }
 
-// EditorDependencies are the modules whose imports the module's sources
-// read, in the editor's sense: its direct and transitive imports.
-func (build Build) EditorDependencies(module Module) []string {
-	return build.dependencies(module)
-}
-
 // EditorNeeds are the tasks an editor resolves before analyzing module's
 // sources: its dependencies' compiles and what they read.
 func (build Build) EditorNeeds(module Module) []string {

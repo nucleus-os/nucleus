@@ -361,7 +361,9 @@ Public builds require only platform sources and independent fixtures.
    Phases 9 and 10.
 3. Complete [contributor CI](collider/contributor-ci-plan.md): every pull request runs
    the role jobs on standard hosted runners, reading protected-main's products
-   and handing its own between its jobs.
+   and handing its own between its jobs. Keep full role checks and hygiene.
+   [Selective execution](collider/contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input)
+   remains deferred independently of the architecture sequence.
 4. Stage [npm native sources](frameworks/nitro-ui/npm-native-sources-plan.md) once NitroUI's
    Phase 2 brings the `nitro-ui/` workspace.
 5. Complete [Linux distribution](distribution/linux-package-distribution-and-update-plan.md)

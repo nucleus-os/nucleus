@@ -179,7 +179,7 @@ func (server *Server) targets(ctx context.Context) (any, error) {
 	targets := []any{}
 	for _, module := range server.Build.EditorModules() {
 		dependencies := []identifier{}
-		for _, name := range server.Build.EditorDependencies(module) {
+		for _, name := range server.Build.CompileDependencies(module) {
 			if module := server.Build.Graph.Module(name); module.Kind != framework.SystemLibrary && module.Package == "" {
 				dependencies = append(dependencies, identifier{scheme + name})
 			}

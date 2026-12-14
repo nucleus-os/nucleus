@@ -46,6 +46,12 @@ requires each task's key and its run to read one description on both roles.
 
 ### Independence fixtures
 
+`TestLinkOnlyDependencyDoesNotSupplyInterfaces` checks both desktop
+roles. Link a private adapter that imports another public provider.
+Only the directly imported base is visible to the editor and compile.
+The interface check reads the base and the framework under test.
+The link includes the adapter, the provider and the shared base.
+
 The [catalog test](../../collider/internal/catalog/independence_test.go)
 follows consumed outputs with stable interfaces for implementation edits.
 The [system qualification](../architecture/system-architecture-qualification.md#real-client-and-control-edits)
@@ -385,7 +391,7 @@ offset. Exclude waits beginning after publication and report clock
 inversions separately. Of 261 successful waits, 260 spanned publication.
 Their median post-publication delay was 11.98s and the 95th percentile
 was 20.22s. No interval was negative.
-Compare equal scopes under [publisher pacing](ci-architecture.md#check-selection-trial)
+Compare equal scopes under [publisher pacing](ci-architecture.md#registry-scheduling)
 before attributing a change in elapsed time or failure rate to scheduling.
 
 The [paced recovery](https://github.com/nucleus-os/nucleus/actions/runs/49180806204)
@@ -572,7 +578,7 @@ a reduction in elapsed time.
 The [Linguist and documentation push](https://github.com/nucleus-os/nucleus/actions/runs/49005857499)
 finished in 3m34s. The product matrix was empty. Planning, hygiene and
 both Collider jobs ran. Use this and the warm Wayland edit above as
-controls for [Phase 5](collider-build-performance-plan.md#select-collider-and-hygiene-checks-by-input).
+controls for [contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).
 Neither observation establishes the time a selective run would save.
 
 The [maintainer fork](https://github.com/nucleus-os/nucleus/pull/2)
@@ -684,7 +690,8 @@ fork in [contributor CI Phase 1](contributor-ci-plan.md#phase-1-check-every-pull
 Compare role starts,
 queue and setup time, runner minutes, planner overhead and end-to-end
 duration on matched repetitions. Retain selection reasons, missed work
-and unnecessary work separately. Repeat the matrix in Phase 7.
+and unnecessary work separately. Repeat this matrix before enabling
+omissions or changing selection policy.
 
 ## Reliability controls
 
@@ -737,6 +744,6 @@ recovery. Only Linux has the socket filter tests.
   as well as the median. The virtual queue test isolates overtaking.
   Only hosted traces can establish the effect on signing, verification
   and publication under real load.
-- **Check selection.** Keep full execution until an approved external
+- **[Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input).** Keep full execution until an approved external
   fork exercises the [selection controls](#selection-controls) and
   matched dispatch trials show a saving with planning included.

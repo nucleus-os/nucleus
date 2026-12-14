@@ -52,7 +52,7 @@ func (build Build) linkage(unit string) linkage {
 	for _, name := range names {
 		module := build.Graph.Module(name)
 		l.Members = append(l.Members, member{Module: name, Link: settings(module.Link, platform)})
-		for _, dependency := range build.dependencies(module) {
+		for _, dependency := range build.linkDependencies(module) {
 			if !slices.Contains(dependencies, dependency) && !slices.Contains(names, dependency) {
 				dependencies = append(dependencies, dependency)
 			}
@@ -308,7 +308,7 @@ type program struct {
 
 // program resolves the link of module.
 func (build Build) program(module Module) program {
-	dependencies := build.dependencies(module)
+	dependencies := build.linkDependencies(module)
 	product := module.Product
 	if product == "" {
 		product = module.Name

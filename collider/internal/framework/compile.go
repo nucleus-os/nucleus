@@ -83,7 +83,7 @@ func (build Build) compilation(module Module) compilation {
 	if platform == MacOS {
 		c.Resources = module.Resources
 	}
-	names := build.reachable(module, false)
+	names := build.CompileDependencies(module)
 	for _, name := range names {
 		imported := build.Graph.Module(name)
 		entry := dependency{Module: name, Kind: imported.Kind}

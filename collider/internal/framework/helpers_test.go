@@ -23,7 +23,7 @@ func TestProgramCarriesHelpersOfLinkedLibraries(t *testing.T) {
 		if got := build.executables(module); !slices.Equal(got, []string{"Copier"}) {
 			t.Errorf("%s carries %v", name, got)
 		}
-		if got := build.dependencies(module); !slices.Equal(got, []string{"Server", "Runtime"}) {
+		if got := build.linkDependencies(module); !slices.Equal(got, []string{"Server", "Runtime"}) {
 			t.Errorf("%s links %v", name, got)
 		}
 	}

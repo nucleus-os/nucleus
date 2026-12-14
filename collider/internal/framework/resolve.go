@@ -185,19 +185,24 @@ func (build Build) closure(roots []string) []string {
 	return ordered
 }
 
-// dependencies are what module compiles and links against: its imports'
-// closure on the role, without itself and without executables or what
-// only they import.
-func (build Build) dependencies(module Module) []string {
+// CompileDependencies lists the modules visible to the compiler on
+// this role, in prerequisite order. An import must have a path that
+// crosses neither a link-only edge nor an executable.
+func (build Build) CompileDependencies(module Module) []string {
+	return build.reachable(module, false)
+}
+
+// linkDependencies also includes providers reached only through the linker.
+func (build Build) linkDependencies(module Module) []string {
 	return build.reachable(module, true)
 }
 
-func (build Build) reachable(module Module, link bool) []string {
+func (build Build) reachable(module Module, includeLinkOnly bool) []string {
 	platform := build.platform()
 	reached := map[string]bool{}
 	var visit func(edge Import)
 	visit = func(edge Import) {
-		if !on(edge.Platforms, platform) || (!link && edge.Use == LinkOnly) {
+		if !on(edge.Platforms, platform) || (!includeLinkOnly && edge.Use == LinkOnly) {
 			return
 		}
 		name := edge.Name
@@ -228,7 +233,7 @@ func (build Build) reachable(module Module, link bool) []string {
 // A program must also carry the helpers its linked libraries launch.
 func (build Build) executables(module Module) []string {
 	var names []string
-	for _, owner := range append(build.dependencies(module), module.Name) {
+	for _, owner := range append(build.linkDependencies(module), module.Name) {
 		for _, name := range build.Graph.imports(build.Graph.Module(owner), build.platform()) {
 			if build.Graph.Module(name).Kind == Executable && !slices.Contains(names, name) {
 				names = append(names, name)

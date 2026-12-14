@@ -109,11 +109,11 @@ only changes between two pure Linguist attribute lists. Failures to
 identify a complete baseline require the full set. The
 [check selection report](../../collider/internal/cijobs/checks.go) runs
 alongside product planning and reports the baseline and reason for each
-decision. It cannot omit work. Keep both roles and all hygiene sections
-until [qualification](collider-build-qualification.md#hosted-check-selection)
-demonstrates equivalent failure detection and a scheduling benefit.
-Include launcher and setup checks on each allocated role, including a
-catalog-only run.
+decision. It cannot omit work. Both roles run full checks, including
+launcher and setup, and hygiene checks every section. [Contributor CI](contributor-ci-plan.md#select-collider-and-hygiene-checks-by-input)
+owns qualification of any future omissions.
+
+### Registry scheduling
 
 The planner divides 1,800 registry requests per minute among active
 publisher jobs, half evenly and half by the number of assigned tasks.

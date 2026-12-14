@@ -10,6 +10,36 @@ import (
 	"github.com/nucleus-os/nucleus/collider/internal/role"
 )
 
+func TestLinkOnlyDependencyDoesNotSupplyInterfaces(t *testing.T) {
+	graph, err := NewGraph(Declarations{Modules: []Module{
+		{Name: "Base", Kind: Library, Public: true},
+		{Name: "Provider", Kind: Library, Public: true, Imports: Imports("Base")},
+		{Name: "Adapter", Kind: Library, Imports: Imports("Provider")},
+		{Name: "Face", Kind: Library, Public: true, Imports: []Import{
+			{Name: "Base"}, {Name: "Adapter", Use: LinkOnly},
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{role.Linux, role.MacOS} {
+		build := Build{Graph: graph, Configuration: Release, Role: owner}
+		face := graph.Module("Face")
+		if got := build.CompileDependencies(face); !slices.Equal(got, []string{"Base"}) {
+			t.Errorf("%s import closure contains %v", owner, got)
+		}
+		if got := build.compile(face).Needs; !slices.Equal(got, []string{build.CompileTask("Base")}) {
+			t.Errorf("%s compile needs %v", owner, got)
+		}
+		if got := build.public(face).Needs; !slices.Equal(got, []string{build.CompileTask("Base"), build.CompileTask("Face")}) {
+			t.Errorf("%s interface check needs %v", owner, got)
+		}
+		if got := build.linkage("Face").Units; !slices.Equal(got, []string{"Base", "Provider", "Adapter"}) {
+			t.Errorf("%s links %v", owner, got)
+		}
+	}
+}
+
 func TestPublicInterfaceRejectsImplementationImports(t *testing.T) {
 	declared := Declarations{Modules: []Module{
 		{Name: "Base", Kind: Library, Public: true, Path: "base"},

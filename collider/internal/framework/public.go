@@ -32,7 +32,7 @@ type exposure struct {
 
 func (build Build) exposure(module Module) exposure {
 	e := exposure{variant: build.variant(), Module: module.Name}
-	for _, name := range build.dependencies(module) {
+	for _, name := range build.CompileDependencies(module) {
 		if !build.Graph.Module(name).Public {
 			e.Implementation = append(e.Implementation, name)
 		} else {

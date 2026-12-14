@@ -1,7 +1,8 @@
 # Contributor CI Plan
 
-Status: active. Phase 1's fork gate remains. [Collider performance Phase 5](collider-build-performance-plan.md#select-collider-and-hygiene-checks-by-input)
-owns selective execution of Collider and hygiene checks.
+Status: active. Phase 1's external fork gate remains. Selective execution
+of Collider and hygiene checks is deferred pending approval and timing
+evidence. Full verification remains the default on both events.
 Phase 3's product chain is in `ci.yml`, and Phases 2 through 4
 follow the [Collider Go rebuild](collider-go-rebuild-plan.md)'s cutover.
 
@@ -74,17 +75,52 @@ external approval gate.
 ## Phase 1: Check Every Pull Request on Hosted Runners
 
 Keep both roles' race and launcher checks and whole-tree hygiene on
-every triggered run until the [hosted check matrix](collider-build-qualification.md#hosted-check-selection)
-passes. Then apply the same selection policy as protected main to the
-tested pull request revision. Keep all required checks on standard
-runners with read-only permissions. A pull request cannot supply its
-own baseline or waive a check on protected main.
+every triggered run. Use standard runners with read-only permissions.
+A pull request cannot supply its own baseline or waive a protected check.
 
-**Gate.** After approval for an external contributor, a fork change to check selection
-exercises the full check set. A leaf edit exercises every affected check
-and reports the evidence for each omission. Verify the absence of
+**Gate.** After approval for an external contributor, a fork change to
+check selection exercises the full check set. A leaf edit runs the same
+checks and reports the evidence for each projected omission. Verify the absence of
 additional runners or demonstrate that a fork targeting each restricted
 group starts no job there. Repeat before changing runner access.
+
+### Select Collider and hygiene checks by input
+
+Keep the [planner report](ci-architecture.md#check-selection-trial)
+observational. The [matched trials](collider-build-qualification.md#matched-check-timings)
+saved 42–112 runner seconds on warm Swift selections. One finished later
+even before waiting for product planning. Revisit selection only after
+an approved external fork and matched trials of actual dispatch including
+planning. This optimization is independent of framework migrations.
+
+Keep planning on every triggered revision. Apply one policy to protected
+pushes and the tested merge tree on pull requests. Separate the race suite,
+catalog tests and launcher checks by role and Swift, Go, skills, shell and
+docs hygiene by section. Decide before allocating runners or installing
+tools. Preserve independent starts where waiting for planning costs more.
+
+Derive each check's inputs from what it exercises. Include tests, fixtures,
+module files, recipes, launcher and setup scripts, role and toolchain pins,
+workflow and checker policy. Audit [real catalog tests](../../collider/internal/catalog/keys_test.go)
+that read the checkout. Separate those checks from isolated Go tests
+when necessary to preserve coverage on a Swift-only edit. Validate the
+actual runner whenever a job uses it. A previous setup report cannot
+describe a new runner.
+
+Omit work only with verified successful coverage of the same inputs,
+role and policy from a trusted baseline. Account for every change since
+that baseline, including cancelled pushes and changes to the pull
+request's base. Never accept a cache hit, an empty product matrix or a
+contributor's result as proof. Run the affected checks in full on changed
+inputs. Run the complete set when coverage or scope is uncertain or the
+selection policy changes. Keep existing event filters and trust boundaries.
+
+Report each decision, its reason and the supporting revision in the run
+summary. Prove selection against full runs with the
+[hosted check matrix](collider-build-qualification.md#hosted-check-selection)
+before enabling skips. Require equivalent failure detection and measured
+savings on warm revisions without delaying broad rebuilds. Update the
+workflow, CI contract and contributor gates together when this lands.
 
 ## Phase 2: Fit the Role Jobs to Standard Runners
 

@@ -85,7 +85,7 @@ func (lane Lane) libraries() []string {
 	build := lane.Build
 	var units []string
 	add := func(name string) {
-		for _, unit := range build.units(build.dependencies(build.Graph.Module(name))) {
+		for _, unit := range build.units(build.linkDependencies(build.Graph.Module(name))) {
 			if !slices.Contains(units, unit) {
 				units = append(units, unit)
 			}

@@ -131,7 +131,7 @@ func TestDirectImportsOnCachedEvidence(t *testing.T) {
 	outputs := map[string]string{"imports": digest.FromBytes(raw).String()}
 	for _, owner := range []string{role.Linux, role.MacOS} {
 		b := Build{Graph: graph, Configuration: Release, Role: owner}
-		if slices.Contains(b.reachable(m, false), "Native") || !slices.Contains(b.dependencies(m), "Native") {
+		if slices.Contains(b.CompileDependencies(m), "Native") || !slices.Contains(b.linkDependencies(m), "Native") {
 			t.Fatal("link-only access")
 		}
 		check := b.compile(m).Verify

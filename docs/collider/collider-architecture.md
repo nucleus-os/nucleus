@@ -119,6 +119,12 @@ leaves the compiler inputs unchanged reuses the observed imports. The
 expected set follows the new declaration. A mismatch rejects the result
 and blocks its consumers. A public framework's interface verification
 has its own key over the policy, toolchain and compiled interfaces.
+Use the same role-specific import closure for compiler search paths,
+editor target dependencies and public interface inputs. A link-only
+edge supplies neither its target nor that target's imports to those
+consumers. A second path of imports still makes a shared dependency
+visible. Links, runtime packaging and domain checks retain link-only
+edges.
 
 ## Frameworks
 
