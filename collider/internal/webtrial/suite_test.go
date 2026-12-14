@@ -19,6 +19,7 @@ const buildStages = `webgpu-build native drawing modules paint browser draw
  showpaint showcase ui-deps ui-module ui-app ui-kit ui-native ui-text ui-paint ui-link land-paint land-link
  linux-deps linux-text linux-land`
 const checks = `linux-check offscreen direct graphite split single upstream control canvas hybrid
+ canvasCompactTextMotion hybridCompactTextMotion
  canvasBoundAnalyticTextMotion hybridBoundAnalyticTextMotion
  probe-orbit probe-reference probe-land land-compare`
 

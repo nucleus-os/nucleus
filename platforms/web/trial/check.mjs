@@ -207,9 +207,19 @@ async function landscape() {
         return data
     }
     await verify("running", 1)
+    if (wayland) {
+        await send("Runtime.evaluate", {
+            expression: `for (const name of ["pointermove", "pointerleave", "resize", "visibilitychange"])
+                window.addEventListener(name, () => console.log("pause probe", name), true)`,
+        })
+    }
     await click(72, 132)
     const paused = await verify("paused", 3)
-    if (paused !== (await verify("still", 3))) throw Error("unstable pause")
+    if (paused !== (await verify("still", 3))) {
+        for (const name of ["paused", "still"])
+            writeFileSync("/capture/" + name + ".png", captures.get(name))
+        throw Error("unstable pause")
+    }
     if (wayland) {
         await key("ArrowRight")
         await verify("tide", 7)

@@ -4,6 +4,8 @@
 #include "include/core/SkImage.h"
 #include "include/core/SkPixmap.h"
 #include "include/core/SkPathBuilder.h"
+#include "include/core/SkPicture.h"
+#include "include/core/SkPictureRecorder.h"
 #include "include/core/SkSurface.h"
 #include "include/core/SkTextBlob.h"
 #include "include/core/SkTypeface.h"
@@ -291,6 +293,13 @@ template <class F> static bool regions(SkSurface *surface, F drawGroup) {
     if (tileWidth && surface->width() > 2048) {
         auto c = surface->getCanvas();
         auto matrix = c->getLocalToDevice();
+        // Prepare one local-space display list before splitting its coverage.
+        // Replay with each device clip so Graphite can bound its attachments.
+        SkPictureRecorder group;
+        drawGroup(group.beginRecording(128, 96));
+        auto picture = group.finishRecordingAsPicture();
+        if (!picture || !picture->approximateOpCount())
+            return false;
         if (!insert())
             return false;
         for (int y = 0; y < surface->height(); y += 1024) {
@@ -299,7 +308,7 @@ template <class F> static bool regions(SkSurface *surface, F drawGroup) {
                 c->resetMatrix();
                 c->clipIRect(SkIRect::MakeXYWH(x, y, tileWidth, 1024));
                 c->setMatrix(matrix);
-                drawGroup();
+                picture->playback(c);
                 c->restore();
                 if (!insert())
                     return false;
@@ -308,7 +317,7 @@ template <class F> static bool regions(SkSurface *surface, F drawGroup) {
         return true;
     }
 #endif
-    drawGroup();
+    drawGroup(surface->getCanvas());
     return true;
 }
 
@@ -330,7 +339,17 @@ static bool paint(SkSurface *surface, unsigned batch, int frame) {
     impl->surface = sk_ref_sp(surface);
     auto canvas = nucleus::skia::Surface(impl).getCanvas();
     auto image = nucleus::skia::wrapImage(tile, impl);
-    if (!regions(surface, [&] { paintGroup(&canvas, &image, 0); }))
+    if (!regions(surface, [&](SkCanvas *destination) {
+            if (destination == c) {
+                paintGroup(&canvas, &image, 0);
+                return;
+            }
+            // The picture recorder owns this canvas only during the callback.
+            auto borrowed = std::make_shared<nucleus::skia::Canvas::Impl>();
+            borrowed->canvas = destination;
+            auto group = nucleus::skia::Canvas(borrowed);
+            paintGroup(&group, &image, 0);
+        }))
         return false;
 #else
     p.setShader(SkShaders::LinearGradient(points, {{colors, {}, SkTileMode::kClamp}, {}}));
@@ -351,7 +370,7 @@ static bool paint(SkSurface *surface, unsigned batch, int frame) {
     p.setBlendMode(SkBlendMode::kSrcOver);
     p.setColor(SK_ColorWHITE);
     const auto &blob = separateText && surface->width() == 3840 ? largeText : text;
-    if (!regions(surface, [&] { c->drawTextBlob(blob, 0, 0, p); }))
+    if (!regions(surface, [&](SkCanvas *destination) { destination->drawTextBlob(blob, 0, 0, p); }))
         return false;
 #ifdef __EMSCRIPTEN__
     const SkRect imageBounds = SkRect::MakeXYWH(70, 6, 40, 28);

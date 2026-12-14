@@ -492,6 +492,13 @@ async function run(generation) {
                             }
                         }
                         log({ scale, moving, changed, overOne, worst, peak, seam })
+                        if (mode.includes("Compact")) {
+                            const limit = scale === 1 ? 0 : moving ? 19 : 16
+                            check(
+                                !seam && changed <= limit && overOne <= 4 && worst <= 64,
+                                "tile coverage regression",
+                            )
+                        }
                     }
                     let peak = 0,
                         sum = 0,
