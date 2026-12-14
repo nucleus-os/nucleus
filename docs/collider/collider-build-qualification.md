@@ -610,6 +610,24 @@ Separate upload, dispatch wait, transport, proof and prerequisite waits
 from the measured action. Check the matched handoffs, retries, runner
 time and output digests alongside the critical path and job duration.
 
+The [physical input run](https://github.com/nucleus-os/nucleus/actions/runs/49211024446)
+at `c49550b3` passed all thirteen jobs. Its nine product traces recorded
+581 executions and 596 hits, with a 24m06s critical path. The
+[benchmark job](https://github.com/nucleus-os/nucleus/actions/runs/49211024446/job/151390778201)
+took 25m31s. Wayland waited 846.2s for prerequisites, prepared for 55.5s
+and measured for 497.8s. The executable handoff took 9.5s.
+
+In the Linux tests trace, objects became ready at 622.0s. Linking
+finished at 695.2s and the executable upload at 733.3s. Publication of
+the objects finished at 774.5s. The executable waited 41.2s before its
+own publication, which finished at 864.4s. Across both tasks 44 registry
+attempts spent 262.4s queued and 14.5s reaching response headers within
+280.5s of summed upload and publication work. These spans overlap.
+The run demonstrates early local consumption and ordered publication.
+WaylandWire, WaylandServer and WaylandTestSupport were hits and the
+executable digest changed. The elapsed difference from the 36m25s job
+cannot isolate the scheduling change.
+
 ### Android chain
 
 In the direct import rebuild the Android host spent 0.18s preparing
