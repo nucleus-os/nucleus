@@ -277,8 +277,12 @@ on the reopened handle, overlays an 8 by 8 rectangle and signals 2.
 The first queue waits on 2, copies to readback and the current
 flip-discard back buffer, restores the present state, presents and
 signals 3. Cycle two slots four times at each size. Each reuse advances
-the three fence values by 3. Wait for the previous copy before resetting
-the allocator or reusing the target. Vary the clear color per frame.
+the three fence values by 3. Keep a producer fence and its import per
+slot across resizes. Retire both slots at 12, 24 and 36 for the three
+sizes. The optional copy diagnostic reaches 48. Wait for the previous
+copy before resetting the allocator or reusing the target. Create new
+command lists for a new size even when the fence value is nonzero.
+Vary the clear color per frame.
 Skip a zero-sized request, resize to 131 by 53, then restore 73 by 41.
 The viewport stays fixed to match the shader. Require 24 successful
 presents and check 103,432 pixels, including 768-byte padded rows.
@@ -429,3 +433,22 @@ device generation. Reopen when the returned object changes. Require one
 open per generation at this pin, including the replacement after forced
 loss. Keep each slot's references through retirement. The direct control uses
 two D3D12 queues without Graphite. Leave the actor timeout independent.
+
+### Diagnosing a stalled D3D12 launch
+
+Set `NUCLEUS_WINDOWS_WATCH=1` on the native `Execute/D3D12` test to
+collect WineDbg stacks if the process still runs after eight seconds.
+Use a fresh private prefix for each attempt. The watcher looks up
+`probe.exe` inside that prefix, attaches, runs `bt all` and detaches.
+Use the thread entries for the attached process. WineDbg can also warn
+that it cannot attach to other Wine processes while debugging the probe.
+Keep the one-minute test deadline and retain failed logs. Debugger
+attachment can change timing. Keep this separate from measurements.
+
+Match the executable digest before interpreting the Windows return
+addresses against `d3d12.map` in the same build directory. For a Unix
+stack, capture all threads of the isolated probe with GDB and use the
+process root as the sysroot to resolve the Proton libraries. Distinguish
+the last checked frame, producer import release, native fence release,
+timeline teardown and the generation marker after the Graphite drain.
+See the [teardown evidence](../../../../../docs/graphics/native-render-qualification.md#windows-producer-fence-teardown).

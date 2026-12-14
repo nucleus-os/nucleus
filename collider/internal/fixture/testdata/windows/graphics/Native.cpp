@@ -210,6 +210,7 @@ struct QueueTrace {
 };
 
 struct GraphiteOverlay {
+  using ImportedFence = wgpu::SharedFence;
   static constexpr bool blended = true;
   Context &context;
   const wgpu::Device &device;
@@ -218,13 +219,21 @@ struct GraphiteOverlay {
   QueueTrace::FrameTiming *frame = nullptr;
   wgpu::SharedTextureMemory memory;
   wgpu::Texture texture;
-  wgpu::SharedFence ready;
   wgpu::SharedTextureMemoryEndAccessState end;
   ComPtr<ID3D12Fence> finished;
   trial::OverlayTiming sample;
 
-  int prepare(ID3D12Device *owner, ID3D12Resource *target,
-              ID3D12Fence *producer, D3D12_CPU_DESCRIPTOR_HANDLE) {
+  int importFence(ID3D12Device *, HANDLE shared, ImportedFence &imported) {
+    wgpu::SharedFenceDXGISharedHandleDescriptor handle{};
+    handle.handle = shared;
+    wgpu::SharedFenceDescriptor desc{};
+    desc.nextInChain = &handle;
+    imported = device.ImportSharedFence(&desc);
+    return imported ? 0 : __LINE__;
+  }
+
+  int prepare(ID3D12Device *, ID3D12Resource *target,
+              D3D12_CPU_DESCRIPTOR_HANDLE) {
     memory = trial::importTarget(device, target);
     wgpu::SharedTextureMemoryProperties props{};
     if (!memory || memory.GetProperties(&props) != wgpu::Status::Success ||
@@ -232,17 +241,11 @@ struct GraphiteOverlay {
         !(props.usage & wgpu::TextureUsage::RenderAttachment))
       return __LINE__;
     texture = memory.CreateTexture();
-    wgpu::SharedFenceDXGISharedHandleDescriptor handle{};
-    CHECK(owner->CreateSharedHandle(producer, nullptr, GENERIC_ALL, nullptr,
-                                    &handle.handle));
-    wgpu::SharedFenceDescriptor desc{};
-    desc.nextInChain = &handle;
-    ready = device.ImportSharedFence(&desc);
-    CloseHandle(handle.handle);
-    return ready && texture ? 0 : __LINE__;
+    return texture ? 0 : __LINE__;
   }
 
-  int submit(ID3D12CommandQueue *queue, uint64_t value, bool measure) {
+  int submit(ID3D12CommandQueue *queue, const ImportedFence &ready,
+             uint64_t value, bool measure) {
     using Clock = trial::OverlayTiming::Clock;
     if (measure && trace) {
       if (trace->count >= trace->frames.size())

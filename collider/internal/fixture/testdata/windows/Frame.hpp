@@ -32,6 +32,14 @@ struct ProbeWindow {
 
 // Keep both queues' resources alive through the final copy and presentation.
 template <class Overlay> struct Frame {
+  // Each slot owns one timeline across target sizes. The two slots can
+  // retire independently. A replacement device starts with new fences.
+  struct Timeline {
+    ComPtr<ID3D12Fence> fence;
+    typename Overlay::ImportedFence imported;
+    UINT64 retired = 0;
+  };
+  Timeline &timeline;
   ComPtr<ID3D12CommandAllocator> allocator;
   ComPtr<ID3D12GraphicsCommandList> list;
   ComPtr<ID3D12Resource> target, readback;
@@ -42,10 +50,9 @@ template <class Overlay> struct Frame {
   ComPtr<ID3D12CommandAllocator> copyAllocator;
   ComPtr<ID3D12GraphicsCommandList> copy;
   ComPtr<ID3D12Resource> back;
-  ComPtr<ID3D12Fence> fence;
   UINT64 size = 0, lastSignal = 0;
   unsigned pitch = 0;
-  UINT64 retired = 0;
+  unsigned uses = 0;
   ComPtr<ID3D12QueryHeap> timestamps;
   UINT64 frequency = 0;
   using HostClock = std::chrono::steady_clock;
@@ -56,7 +63,7 @@ template <class Overlay> struct Frame {
   ~Frame() {
     // Also drain earlier submissions when a later submission fails.
     if (lastSignal)
-      fence->SetEventOnCompletion(lastSignal, nullptr);
+      timeline.fence->SetEventOnCompletion(lastSignal, nullptr);
   }
 
   int prepare(ID3D12Device *device, unsigned width, unsigned height,
@@ -144,16 +151,25 @@ template <class Overlay> struct Frame {
     CHECK(device->CreateCommandList(0, q.Type, copyAllocator.Get(), nullptr,
                                     IID_PPV_ARGS(&copy)));
 
-    CHECK(
-        device->CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&fence)));
-    return overlay.prepare(device, target.Get(), fence.Get(), handle);
+    if (!timeline.imported) {
+      HANDLE shared = nullptr;
+      CHECK(device->CreateSharedHandle(timeline.fence.Get(), nullptr,
+                                       GENERIC_ALL, nullptr, &shared));
+      int status = overlay.importFence(device, shared, timeline.imported);
+      CloseHandle(shared);
+      if (status)
+        return status;
+    }
+    return overlay.prepare(device, target.Get(), handle);
   }
 
   int submit(ID3D12CommandQueue *queue, IDXGISwapChain3 *chain,
              unsigned char red, unsigned char green, unsigned char blue) {
+    const auto &fence = timeline.fence;
+    const auto retired = timeline.retired;
     if (lastSignal || fence->GetCompletedValue() != retired)
       return __LINE__;
-    if (retired) {
+    if (uses) {
       CHECK(allocator->Reset());
       CHECK(list->Reset(allocator.Get(), nullptr));
       CHECK(copyAllocator->Reset());
@@ -228,7 +244,8 @@ template <class Overlay> struct Frame {
     if (timestamps)
       signal = HostClock::now();
     lastSignal = retired + 1;
-    if (int status = overlay.submit(queue, lastSignal, frequency != 0))
+    if (int status = overlay.submit(queue, timeline.imported, lastSignal,
+                                    frequency != 0))
       return status;
     ID3D12CommandList *copies[] = {copy.Get()};
     if (timestamps)
@@ -250,11 +267,14 @@ template <class Overlay> struct Frame {
 
   int retire(ID3D12Device *device, unsigned width, unsigned height,
              unsigned char red, unsigned char green, unsigned char blue) {
+    const auto &fence = timeline.fence;
     CHECK(fence->SetEventOnCompletion(lastSignal, nullptr));
     CHECK(device->GetDeviceRemovedReason());
-    if (lastSignal != retired + 3 || fence->GetCompletedValue() != lastSignal)
+    if (lastSignal != timeline.retired + 3 ||
+        fence->GetCompletedValue() != lastSignal)
       return __LINE__;
-    retired = lastSignal;
+    timeline.retired = lastSignal;
+    ++uses;
     lastSignal = 0;
     back.Reset();
     void *bytes = nullptr;
@@ -281,9 +301,8 @@ template <class Overlay> struct Frame {
         const double handoff = (ticks[1] - ticks[0]) * us;
         if constexpr (requires { overlay.report(handoff, handoff); })
           overlay.report(Micros(wait - signal).count(), handoff);
-        std::printf("Producer intervals us %u %.3f %.3f %.3f\n",
-                    unsigned(retired / 3), handoff, (ticks[2] - ticks[1]) * us,
-                    (ticks[3] - ticks[2]) * us);
+        std::printf("Producer intervals us %u %.3f %.3f %.3f\n", uses, handoff,
+                    (ticks[2] - ticks[1]) * us, (ticks[3] - ticks[2]) * us);
       }
     }
 
@@ -356,6 +375,12 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
     if (!frequency)
       return __LINE__;
   }
+  using Slot = Frame<decltype(makeOverlay())>;
+  typename Slot::Timeline timelines[2];
+  for (auto &timeline : timelines) {
+    CHECK(device->CreateFence(0, D3D12_FENCE_FLAG_SHARED,
+                              IID_PPV_ARGS(&timeline.fence)));
+  }
   auto render = [&](unsigned w, unsigned h, UINT64 clock = 0) {
     if (!w || !h)
       return 0;
@@ -365,8 +390,8 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
       width = w;
       height = h;
     }
-    using Slot = Frame<decltype(makeOverlay())>;
-    Slot frames[] = {{.overlay = makeOverlay()}, {.overlay = makeOverlay()}};
+    Slot frames[] = {{.timeline = timelines[0], .overlay = makeOverlay()},
+                     {.timeline = timelines[1], .overlay = makeOverlay()}};
     for (auto &slot : frames)
       if (int status = slot.prepare(device, w, h, clock))
         return status;
@@ -387,7 +412,7 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
               frames[i % 2].retire(device, w, h, red + serial + i, green, blue))
         return status;
     for (auto &slot : frames)
-      if (slot.retired != 12)
+      if (slot.uses != 4 || slot.timeline.retired != (serial / 2 + 4) * 3)
         return __LINE__;
     serial += 8;
     return 0;
@@ -405,7 +430,16 @@ int verifyFrame(ID3D12Device *device, Factory makeOverlay, unsigned char red,
   if (serial != 24)
     return __LINE__;
   std::puts("DXGI Present returned S_OK for 24 frames across two resizes");
-  if (frequency)
-    return render(1920, 1080, frequency);
+  if (frequency) {
+    if (int status = render(1920, 1080, frequency))
+      return status;
+  }
+  for (auto &timeline : timelines) {
+    std::fprintf(stderr, "Release producer import at %llu\n", timeline.retired);
+    timeline.imported = nullptr;
+    std::fprintf(stderr, "Release producer fence at %llu\n", timeline.retired);
+    timeline.fence.Reset();
+  }
+  std::fputs("Producer timelines released\n", stderr);
   return 0;
 }

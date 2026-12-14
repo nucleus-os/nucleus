@@ -612,6 +612,16 @@ func runProtonArgs(t *testing.T, exe, runtime string, expected int, marker strin
 				while ! test -s /tmp/display; do kill -0 "$!"; sleep 0.05; done
 				export DISPLAY=:$(cat /tmp/display)
 				/proton/proton getcompatpath /tmp/app/probe.exe
+				if test -n "$NUCLEUS_WINDOWS_WATCH"; then
+					(
+						sleep 8
+						pid=$(/proton/proton runinprefix winedbg --command 'info proc' 2>&1 |
+							sed -n "s/^ *\([0-9a-f]*\) .*'probe\.exe'.*/\1/p")
+						test -n "$pid" || exit 0
+						printf 'attach 0x%s\nbt all\ndetach\nquit\n' "$pid" |
+							/proton/proton runinprefix winedbg
+					) &
+				fi
 				exec /proton/proton runinprefix /tmp/app/probe.exe "$@"`, "probe")
 		cmd.Args = append(cmd.Args, args...)
 		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=/tmp/home", "LANG=C.UTF-8",
@@ -619,6 +629,9 @@ func runProtonArgs(t *testing.T, exe, runtime string, expected int, marker strin
 			"STEAM_COMPAT_CLIENT_INSTALL_PATH=/tmp/steam", "STEAM_COMPAT_DATA_PATH=/tmp/data"}
 		if filepath.Base(exe) == "d3d12.exe" {
 			cmd.Env = append(cmd.Env, "VKD3D_DEBUG=info", "WINEDLLOVERRIDES=d3d12,d3d12core,dxgi=n")
+			if os.Getenv("NUCLEUS_WINDOWS_WATCH") == "1" {
+				cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_WATCH=1")
+			}
 			if mode := os.Getenv("NUCLEUS_WINDOWS_COPY_TIMING"); mode == "1" || mode == "graphite" {
 				cmd.Env = append(cmd.Env, "NUCLEUS_WINDOWS_COPY_TIMING="+mode)
 			}

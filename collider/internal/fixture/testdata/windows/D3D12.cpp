@@ -3,13 +3,19 @@
 
 namespace {
 struct DirectOverlay {
+  using ImportedFence = ComPtr<ID3D12Fence>;
   static constexpr bool blended = false;
   ID3D12CommandQueue *overlayQueue;
   ComPtr<ID3D12CommandAllocator> overlayAllocator;
   ComPtr<ID3D12GraphicsCommandList> overlay;
-  ComPtr<ID3D12Fence> imported;
 
-  int prepare(ID3D12Device *device, ID3D12Resource *target, ID3D12Fence *fence,
+  int importFence(ID3D12Device *device, HANDLE shared,
+                  ImportedFence &imported) {
+    CHECK(device->OpenSharedHandle(shared, IID_PPV_ARGS(&imported)));
+    return 0;
+  }
+
+  int prepare(ID3D12Device *device, ID3D12Resource *target,
               D3D12_CPU_DESCRIPTOR_HANDLE handle) {
     D3D12_COMMAND_QUEUE_DESC q{};
     D3D12_RESOURCE_BARRIER barrier{};
@@ -29,17 +35,11 @@ struct DirectOverlay {
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COMMON;
     overlay->ResourceBarrier(1, &barrier);
     CHECK(overlay->Close());
-    HANDLE shared = nullptr;
-    CHECK(device->CreateSharedHandle(fence, nullptr, GENERIC_ALL, nullptr,
-                                     &shared));
-    const auto opened =
-        device->OpenSharedHandle(shared, IID_PPV_ARGS(&imported));
-    CloseHandle(shared);
-    CHECK(opened);
     return 0;
   }
 
-  int submit(ID3D12CommandQueue *queue, UINT64 value, bool) {
+  int submit(ID3D12CommandQueue *queue, const ImportedFence &imported,
+             UINT64 value, bool) {
     CHECK(overlayQueue->Wait(imported.Get(), value));
     ID3D12CommandList *overlayCommands[] = {overlay.Get()};
     overlayQueue->ExecuteCommandLists(1, overlayCommands);
