@@ -631,13 +631,14 @@ package enum RenderTransactionLowering {
             SIMD4(renderFloat(t.m30), renderFloat(t.m31), renderFloat(t.m32), renderFloat(t.m33)))
     }
 
-    /// A non-positive clip width or height lowers to no renderer clip.
+    /// Only an explicit clear removes a clip. Collapse an empty clip to a
+    /// point so even a rotated bounding box stays empty.
     private static func lowerClip(
         _ value: NucleusLayers.ClipOp
-    ) -> NucleusRenderModel.RenderClip? {
-        if value.rect.z <= 0 || value.rect.w <= 0 { return nil }
+    ) -> NucleusRenderModel.RenderClip {
+        let empty = value.rect.z <= 0 || value.rect.w <= 0
         return NucleusRenderModel.RenderClip(
-            rect: (value.rect.x, value.rect.y, value.rect.z, value.rect.w),
+            rect: (value.rect.x, value.rect.y, empty ? 0 : value.rect.z, empty ? 0 : value.rect.w),
             radii: (value.radii.x, value.radii.y, value.radii.z, value.radii.w),
             antiAlias: value.antiAlias,
             transform: .from3x3(value.transform)

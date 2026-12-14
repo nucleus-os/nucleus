@@ -599,6 +599,18 @@ import Testing
                     && retainedRadii?.2 == 3 && retainedRadii?.3 == 4)
             #expect(retained?.model.visualStyle?.borderTop == border)
 
+            // Progress at zero clips the entire fill. Clearing the clip
+            // below must remain a distinct operation.
+            for (width, height): (Float, Float) in [(0, 12), (240, 0), (-1, 12)] {
+                var empty = NucleusLayers.LayerTransaction(context: ctx)
+                let clip = NucleusLayers.ClipOp(rectX: 0, rectY: 0, rectW: width, rectH: height)
+                try empty.setProperties(
+                    NucleusLayers.LayerPropertyUpdate(clip: .set(clip)), for: layer)
+                try empty.commit()
+                let updated = sink.store.snapshot().get(layer.id.rawValue)?.model.properties.clip
+                #expect(updated?.rect.2 == 0 && updated?.rect.3 == 0)
+            }
+
             var clear = NucleusLayers.LayerTransaction(context: ctx)
             try clear.setProperties(
                 NucleusLayers.LayerPropertyUpdate(clip: .clear),
