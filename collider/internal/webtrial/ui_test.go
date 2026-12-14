@@ -8,13 +8,6 @@ import (
 	"testing"
 )
 
-var uiDeps = []string{
-	"frameworks/typography/TextEditing",
-	"foundation/Input", "foundation/Time", "frameworks/animation/Animation",
-	"frameworks/typography/Typography", "core/swift/Layers", "core/swift/RenderHost",
-	"core/swift/AppHostBundle",
-}
-
 func textNative(t *testing.T, root, d, include string, run func(string, string, ...string)) {
 	out := d + "/browser"
 	text := root + "/core/render-cxx/skia"
@@ -57,7 +50,8 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 			t.Fatal(err)
 		}
 	}
-	secure := root + "/frameworks/typography/Sources/NucleusSecureMemoryC"
+	graph := resolveModules(t)
+	secure := filepath.Join(root, graph.graph.Module("NucleusSecureMemoryC").Path)
 	tracy := root + "/swift-tracy/Sources/TracyBridge"
 	flags = append(flags, uiImports(root, out)...)
 	build := func(name string, files []string) {
@@ -65,10 +59,7 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 			t.Fatal(name)
 		}
 		t.Log("Building", name)
-		args := append(flags, "-module-name", name, "-emit-module", "-emit-module-path", name+".swiftmodule", "-o", name+".o")
-		if name == "NucleusAppHostBundle" {
-			args = append(args, "-enable-upcoming-feature", "InternalImportsByDefault")
-		}
+		args := append(flags, graph.arguments(name)...)
 		run(out, bin+"/swiftc", append(args, files...)...)
 	}
 	if stage == "ui-deps" {
@@ -79,11 +70,8 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 			run(out, em+"em++", "-std=c++20", "-O2", "-I"+tracy+"/include", "-c", tracy+"/"+name+".cpp", "-o", name+".o")
 		}
 		build("Tracy", []string{root + "/swift-tracy/Sources/Tracy/Trace.swift"})
-		for _, path := range uiDeps {
-			name := "Nucleus" + filepath.Base(path)
-			files, err := filepath.Glob(root + "/" + filepath.Dir(path) + "/Sources/" + name + "/*.swift")
-			must(err)
-			build(name, files)
+		for _, name := range graph.ui {
+			build(name, graph.sources(t, root, name))
 		}
 		return
 	}
@@ -91,8 +79,7 @@ func buildUI(t *testing.T, root, d, out, bin, stage string, flags []string, run 
 	// and Synchronization. Keep the trial edits out of the native sources.
 	dir := out + "/ui"
 	must(os.MkdirAll(dir, 0755))
-	files, err := filepath.Glob(root + "/core/swift/Sources/NucleusUI/*.swift")
-	must(err)
+	files := graph.sources(t, root, "NucleusUI")
 	var inputs []string
 	omit := regexp.MustCompile(`(?m)^.*(ownedObservationTokens|cancelOwnedObservations\(\)).*\n`)
 	for _, file := range files {

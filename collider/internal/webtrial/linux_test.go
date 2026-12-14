@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,17 +50,15 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 	text := root + "/core/render-cxx/skia"
 	native := root + "/core/swift/Sources/"
 	tb := native + "NucleusTextRenderingBridge"
-	secure := root + "/frameworks/typography/Sources/NucleusSecureMemoryC"
+	graph := resolveModules(t)
+	secure := filepath.Join(root, graph.graph.Module("NucleusSecureMemoryC").Path)
 	tracy := root + "/swift-tracy/Sources/TracyBridge"
 	sk := d + "/include/skia"
 	flags := []string{"-swift-version", "6", "-parse-as-library", "-package-name", "Nucleus", "-whole-module-optimization", "-O", "-I", out}
 	flags = append(flags, uiImports(root, out)...)
 	build := func(name string, files []string) {
 		t.Log("Building", name)
-		args := append(flags, "-emit-object", "-module-name", name, "-emit-module", "-emit-module-path", name+".swiftmodule", "-o", name+".o")
-		if name == "NucleusAppHostBundle" {
-			args = append(args, "-enable-upcoming-feature", "InternalImportsByDefault")
-		}
+		args := append(append(flags, "-emit-object"), graph.arguments(name)...)
 		run(swift, append(args, files...)...)
 	}
 	cpp := []string{"-std=c++20", "-O2", "-fno-rtti", "-DNDEBUG", "-DSK_GRAPHITE", "-DSK_VULKAN", "-I" + chain.Usr() + "/include", "-I" + bridge, "-I" + bridge + "/include", "-I" + text + "/include", "-I" + tb + "/include", "-I" + sk, "-I" + sk + "/third_party/externals/icu/source/common", "-c"}
@@ -68,10 +67,8 @@ func linuxTrial(t *testing.T, root, d, src, bridge, stage string) {
 		run("clang-21", "-O2", "-I"+secure+"/include", "-c", secure+"/NucleusSecureMemoryC.c")
 		run("clang++-21", "-std=c++20", "-O2", "-I"+tracy+"/include", "-c", tracy+"/TraceBridge.cpp", tracy+"/SystemTraceMarkers.cpp")
 		build("Tracy", []string{root + "/swift-tracy/Sources/Tracy/Trace.swift"})
-		paths := append([]string{"foundation/Geometry", "foundation/Synchronization", "frameworks/graphics/Graphics", "frameworks/windowing/Windowing", "frameworks/typography/TextMetrics", "frameworks/presentation/Presentation", "frameworks/rendering/Rendering", "frameworks/composition/Composition", "core/swift/RenderModel", "frameworks/rendering/FramePlanning"}, uiDeps...)
-		for _, path := range append(paths, "core/swift/UI") {
-			name := "Nucleus" + filepath.Base(path)
-			files := glob(root + "/" + filepath.Dir(path) + "/Sources/" + name + "/*.swift")
+		for _, name := range slices.Concat(graph.frame, graph.ui, []string{"NucleusUI"}) {
+			files := graph.sources(t, root, name)
 			for i, file := range files {
 				if filepath.Base(file) == "GraphicsContext.swift" {
 					files[i] = effectContext(t, root, out, file)

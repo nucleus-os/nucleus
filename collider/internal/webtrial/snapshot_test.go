@@ -67,7 +67,11 @@ func snapshot(t *testing.T, d, stage string, run func(string, string, ...string)
 		unpack("https://codeload.github.com/swiftlang/swift-experimental-string-processing/tar.gz/"+processing,
 			"290887468586c8edc417a4242432e53b285012bc19a46d95bdb1d22d84250682")
 		const digest = "39e49145c4fd648cfc31942fa7ae0e2d0fc80502256cf9e3163182fc1925f61b"
-		file, e := os.Open(d + "/../snapshot.tar.gz")
+		archive := os.Getenv("WEB_TRIAL_SWIFT_ARCHIVE")
+		if archive == "" {
+			archive = filepath.Join(d, "..", "snapshot.tar.gz")
+		}
+		file, e := os.Open(archive)
 		if os.IsNotExist(e) {
 			unpack("https://download.swift.org/development/ubuntu2604/swift-DEVELOPMENT-SNAPSHOT-2026-12-11-a/"+toolchain+".tar.gz", digest)
 			return
@@ -159,19 +163,10 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 		return
 	}
 	if stage == "modules" {
-		for _, path := range []string{
-			"foundation/Geometry", "foundation/Synchronization",
-			"frameworks/graphics/Graphics", "frameworks/windowing/Windowing",
-			"frameworks/typography/TextMetrics", "frameworks/presentation/Presentation",
-			"frameworks/rendering/Rendering", "frameworks/composition/Composition",
-			"core/swift/RenderModel", "frameworks/rendering/FramePlanning",
-		} {
-			name := "Nucleus" + filepath.Base(path)
-			files, e := filepath.Glob(root + "/" + filepath.Dir(path) + "/Sources/" + name + "/*.swift")
-			if e != nil || len(files) == 0 {
-				t.Fatal(path)
-			}
-			args := append(flags, "-module-name", name, "-emit-module", "-emit-module-path", name+".swiftmodule", "-o", name+".o")
+		graph := resolveModules(t)
+		for _, name := range graph.frame {
+			files := graph.sources(t, root, name)
+			args := append(flags, graph.arguments(name)...)
 			run(out, bin+"/swiftc", append(args, files...)...)
 		}
 		run(out, bin+"/swiftc", append(flags, "-module-name", "Frame", "-I", src, "-D", "LINK_GRAPHITE",

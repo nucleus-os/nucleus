@@ -1,0 +1,150 @@
+package webtrial
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+func chrome(t *testing.T, root, d, src, stage, node string) {
+	ctx := t.Context()
+	must := check(t)
+	render := os.Getenv("NUCLEUS_TEST_DRM_RENDER_NODE")
+	if !regexp.MustCompile("^/dev/dri/renderD[0-9]+$").MatchString(render) {
+		t.Fatal("select the qualified render node")
+	}
+	pci, e := filepath.EvalSymlinks("/sys/class/drm/" + filepath.Base(render) + "/device")
+	must(e)
+	cards, e := filepath.Glob(pci + "/drm/card[0-9]*")
+	must(e)
+	if len(cards) != 1 {
+		t.Fatal("ambiguous card")
+	}
+	info, e := os.ReadFile("/proc/driver/nvidia/gpus/" + filepath.Base(pci) + "/information")
+	must(e)
+	model := regexp.MustCompile("(?m)^Model:\\s+(.+)$").FindSubmatch(info)
+	minor := regexp.MustCompile("(?m)^Device Minor:\\s+([0-9]+)$").FindSubmatch(info)
+	if len(model) != 2 || len(minor) != 2 {
+		t.Fatal("missing NVIDIA identity")
+	}
+	expected, e := json.Marshal(string(model[1]))
+	must(e)
+	loader, e := os.ReadFile(root + "/platforms/web/qualification/consumer.js")
+	must(e)
+	runtime, _, ok := strings.Cut(string(loader), "async function run()")
+	if !ok {
+		t.Fatal("consumer runtime changed")
+	}
+	page := "<!doctype html><body><script>const mode='" + stage + "',expectedGPU=" + string(expected) + ";\n" + runtime + "</script><script type=module src='trial/run.js'></script>"
+	must(os.WriteFile(d+"/index.html", []byte(page), 0600))
+	timeout, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	// Chromium cannot nest its sandbox here. Expose only this GPU, the
+	// pinned browser and read-only inputs inside a fresh offline namespace.
+	args := []string{"--unshare-all", "--die-with-parent", "--new-session",
+		"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+		"--ro-bind", "/etc/fonts", "/etc/fonts", "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
+		"--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", "/sys", "/sys",
+		"--ro-bind", d + "/chrome-headless-shell-linux64", "/browser", "--ro-bind", src, "/trial", "--chdir", "/tmp"}
+	for _, dev := range []string{render, "/dev/dri/" + filepath.Base(cards[0]), "/dev/nvidia" + string(minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
+		args = append(args, "--dev-bind", dev, dev)
+	}
+	if strings.HasPrefix(stage, "view") || strings.HasPrefix(stage, "probe-") {
+		capture := d + "/capture"
+		if strings.HasPrefix(stage, "probe-") {
+			capture = d + "/" + stage
+		}
+		must(os.MkdirAll(capture, 0755))
+		app := "/showcase"
+		if strings.HasSuffix(stage, "-land") {
+			app = "/land"
+		}
+		if strings.HasSuffix(stage, "-orbit") {
+			app = "/orbit"
+		}
+		args = append(args, "--ro-bind", node, "/node", "--ro-bind", d+app+".mjs", app+".mjs",
+			"--ro-bind", d+app+".wasm", app+".wasm", "--bind", capture, "/capture")
+		if stage != "view-vulkan" {
+			args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
+		}
+		if strings.HasPrefix(stage, "probe-wayland-") {
+			display := os.Getenv("WAYLAND_DISPLAY")
+			if !regexp.MustCompile("^wayland-[0-9]+$").MatchString(display) {
+				t.Fatal("expected a local Wayland display")
+			}
+			socket := filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), display)
+			info, err := os.Stat(socket)
+			must(err)
+			if info.Mode()&os.ModeSocket == 0 {
+				t.Fatal("expected a Wayland socket")
+			}
+			args = append(args, "--perms", "0700", "--dir", "/run/user/trial",
+				"--ro-bind", socket, "/run/user/trial/wayland-0",
+				"--setenv", "XDG_RUNTIME_DIR", "/run/user/trial",
+				"--setenv", "WAYLAND_DISPLAY", "wayland-0",
+				"--setenv", "XDG_SESSION_TYPE", "wayland", "--")
+		} else if strings.HasPrefix(stage, "probe-") && stage != "probe-headless" {
+			args = append(args, "--symlink", "usr/bin", "/bin", "--dir", "/var/lib/xkb",
+				"--ro-bind", "/etc/alternatives/awk", "/etc/alternatives/awk",
+				"--", "/usr/bin/xvfb-run", "-e", "/dev/stderr", "-s", "-screen 0 1600x1200x24")
+		} else {
+			args = append(args, "--")
+		}
+		args = append(args, "/node", "/trial/check.mjs", stage, string(model[1]))
+		cmd := exec.CommandContext(timeout, "bwrap", args...)
+		cmd.Env = []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json"}
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		must(cmd.Run())
+		if stage == "probe-wayland-adapter" {
+			return
+		}
+		checkCapture(t, capture+"/studio.png", strings.Replace(stage, "wayland-", "", 1), 1340, 820)
+		if strings.HasSuffix(stage, "-motion") || app == "/orbit" || app == "/land" {
+			checkCapture(t, capture+"/mobile.png", stage, 390, 1110)
+		}
+		if app == "/orbit" {
+			checkOrbit(t, capture)
+		}
+		return
+	}
+	for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs",
+		"single.wasm", "browser.mjs", "browser.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba",
+		"hd-motion.rgba", "uhd-motion.rgba"} {
+		args = append(args, "--ro-bind-try", d+"/"+file, "/"+file)
+	}
+	args = append(args, "--", "/browser/chrome-headless-shell", "--no-sandbox", "--enable-logging=stderr",
+		"--user-data-dir=/tmp/profile", "--allow-file-access-from-files", "--enable-unsafe-webgpu",
+		"--enable-webgpu-developer-features", "--enable-features=Vulkan", "--use-angle=vulkan",
+		"--ignore-gpu-blocklist", "--use-vulkan=native", "--disable-vulkan-surface",
+		"--enable-dawn-features=allow_unsafe_apis", "file:///index.html")
+	cmd := exec.CommandContext(timeout, "bwrap", args...)
+	cmd.Env = []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json"}
+	cmd.Env = append(cmd.Env, "VK_LOADER_DEBUG=error,warn")
+	pipe, e := cmd.StderrPipe()
+	must(e)
+	must(cmd.Start())
+	scan := bufio.NewScanner(pipe)
+	passed := false
+	for scan.Scan() {
+		line := scan.Text()
+		t.Log(line)
+		if strings.Contains(line, "TRIAL PASS") || strings.Contains(line, "TRIAL FAIL") {
+			passed = strings.Contains(line, "TRIAL PASS")
+			break
+		}
+	}
+	cancel()
+	_ = cmd.Wait()
+	if !passed {
+		t.Fatal("browser trial failed")
+	}
+
+}

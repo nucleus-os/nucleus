@@ -1,0 +1,86 @@
+package webtrial
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nucleus-os/nucleus/collider/internal/role"
+)
+
+func linkBrowser(t *testing.T, d, src, stage, bridge, lib string, objects []string, run runner) {
+	ctx := t.Context()
+	must := check(t)
+	graph := resolveModules(t)
+	em := d + "/install/emscripten"
+	port := d + "/emdawnwebgpu_pkg"
+	sk := d + "/skia"
+	ui := stage == "ui-link" || stage == "land-link"
+	flags := []string{
+		"--use-port=" + port + "/emdawnwebgpu.port.py", "-std=c++20", "-fwasm-exceptions", "-fno-rtti", "-O2",
+		"-I" + sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD",
+		"-DSK_DISABLE_TRACING", "-DSK_TRIVIAL_ABI=[[clang::trivial_abi]]", "-DNDEBUG", src + "/draw.cpp",
+		"--embed-file", sk + "/resources/fonts/Roboto-Regular.ttf@/font.ttf",
+		"-sMODULARIZE", "-sEXPORT_ES6", "-sALLOW_MEMORY_GROWTH", "-sSTACK_SIZE=1048576",
+		"-sENVIRONMENT=web", "-sEXPORTED_RUNTIME_METHODS=HEAPU8", "--no-entry",
+	}
+	for _, a := range strings.Fields("skia skcms skshaper skunicode_icu skunicode_core icu harfbuzz freetype2 png zlib") {
+		flags = append(flags, sk+"/out/lib"+a+".a")
+	}
+	output := "draw.mjs"
+	if stage == "browser" || stage == "showcase" || ui {
+		output = "browser.mjs"
+		paint := "browser/Paint.o"
+		if stage == "showcase" {
+			output = "showcase.mjs"
+			paint = "browser/ShowPaint.o"
+			flags = append(flags, "-DSHOWCASE")
+		}
+		if ui {
+			output = "orbit.mjs"
+			paint = "browser/UI.o"
+			if stage == "land-link" {
+				output = "land.mjs"
+				paint = "browser/Land.o"
+				flags = append(flags, "-sEXPORTED_FUNCTIONS=_reportUI")
+			}
+			flags = append(flags, "-DUI_TRIAL", sk+"/out/libskparagraph.a", "-lswift_RegexParser")
+			for _, name := range graph.ui {
+				flags = append(flags, "browser/"+name+".o")
+			}
+			for _, name := range strings.Fields("Tracy TraceBridge SystemTraceMarkers Secure NucleusUI NucleusTextBackend TextRegistry skia_text_backend TextRenderingBridge") {
+				flags = append(flags, "browser/"+name+".o")
+			}
+		}
+		runtime := d + "/stdlib/lib/swift/emscripten"
+		chain, e := role.FindLinuxToolchain(ctx)
+		must(e)
+		for _, obj := range objects {
+			flags = append(flags, "browser/"+filepath.Base(obj))
+		}
+		if !ui {
+			flags = append(flags, "browser/Frame.o", "-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render,_serviceJob,_malloc,_free")
+		}
+		flags = append(flags, "-DTRIAL_RENDERER", "-DBROWSER_RUNTIME", "-I"+bridge, "-I"+bridge+"/include",
+			"-I"+chain.Usr()+"/include", paint, "Drawing.o", runtime+"/wasm32/swiftrt.o",
+			"-L"+runtime, "-lswiftCore", "-lswift_Concurrency", "-lswiftEmscriptenLibc", "-lswiftCxx",
+			"-lswift_StringProcessing", "-lswiftCommandLineSupport",
+			"-sDEFAULT_LIBRARY_FUNCS_TO_INCLUDE=$lengthBytesUTF8,$stringToUTF8")
+	} else if stage != "draw" {
+		output = "unadapted.mjs"
+		if stage == "renderer" {
+			output = "single.mjs"
+			chain, e := role.FindLinuxToolchain(ctx)
+			must(e)
+			flags = append(flags, "-DTRIAL_RENDERER", "-I"+bridge, "-I"+bridge+"/include",
+				"-I"+chain.Usr()+"/include", "Paint.o", "Drawing.o", "CommandLine.o", "Random.o", "Stubs.o",
+				"-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render")
+		}
+		flags = append(flags, objects...)
+		flags = append(flags, "swift.o", lib+"/wasi/wasm32/swiftrt.o", "-L"+lib+"/wasi",
+			"-lswiftCore", "-lswift_Concurrency", "-lswiftSynchronization", "-lswiftWASILibc",
+			"-lswift_StringProcessing", "-Wl,--export=batch", "-Wl,--export=submitFrame", "-Wl,--export=completeFrame")
+	}
+	run(d, em+"/em++", append(flags, "-o", output)...)
+
+}
