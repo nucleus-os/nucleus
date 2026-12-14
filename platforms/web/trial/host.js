@@ -1,0 +1,185 @@
+import createStudio from "./showcase.mjs"
+
+const canvas = document.querySelector("canvas"),
+    status = document.querySelector("aside")
+let stopped = false
+function fail(reason) {
+    stopped = true
+    status.hidden = false
+    canvas.hidden = true
+    canvas.style.display = "none"
+    status.querySelector("p").textContent = String(reason)
+    console.error("Studio failed", String(reason))
+}
+async function start() {
+    const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" })
+    if (!adapter || adapter.info.isFallbackAdapter)
+        throw Error(
+            "Hardware WebGPU is unavailable. Check WebGPU and hardware acceleration in chrome://gpu, then reload.",
+        )
+    const device = await adapter.requestDevice()
+    device.lost.then((info) => fail("GPU device lost. Reload to rebuild. " + info.message))
+    device.onuncapturederror = (e) => fail(e.error.message)
+    const context = canvas.getContext("webgpu")
+    const studio = await createStudio({ preinitializedWebGPUDevice: device, onAbort: fail })
+    if (!studio._startDrawing(0, 1, 0, 0, 0)) throw Error("Graphite initialization failed")
+    studio._contextBytes(128 * 1024 * 1024)
+    studio._recorderBytes(64 * 1024 * 1024)
+    const data = studio._malloc(40)
+    if (!data) throw Error("Could not allocate input")
+    let w,
+        h,
+        x = -1,
+        y = -1,
+        last = 0,
+        statsTime = 0,
+        frames = 0,
+        cpu = 0,
+        queue = 0,
+        fps = 0,
+        submitted = 0,
+        wait = 0,
+        flags = 0
+    let busy = false,
+        scheduled = false,
+        dirty = true,
+        actions = []
+    function layout() {
+        w = Math.max(360, Math.min(1460, innerWidth))
+        h = w < 860 ? Math.min(490, (w - 32) * 1.05) + 730 : Math.max(694, Math.min(1000, innerHeight))
+        const zoom = Math.min(1, innerWidth / w)
+        canvas.style.width = w * zoom + "px"
+        canvas.style.height = h * zoom + "px"
+        const scale = Math.min(
+            devicePixelRatio * zoom,
+            2,
+            device.limits.maxTextureDimension2D / Math.max(w, h),
+        )
+        canvas.width = Math.round(w * scale)
+        canvas.height = Math.round(h * scale)
+        context.configure({
+            device,
+            format: "rgba8unorm",
+            alphaMode: "opaque",
+            usage:
+                GPUTextureUsage.RENDER_ATTACHMENT |
+                GPUTextureUsage.TEXTURE_BINDING |
+                GPUTextureUsage.COPY_SRC |
+                GPUTextureUsage.COPY_DST,
+        })
+    }
+    function schedule() {
+        if (busy || scheduled || stopped || document.hidden) return
+        scheduled = true
+        requestAnimationFrame((t) => render(t).catch(fail))
+    }
+    async function render(t) {
+        scheduled = false
+        if (stopped) return
+        busy = true
+        if (dirty) {
+            layout()
+            dirty = false
+        }
+        const [action, px, py] = actions.shift() || [0, x, y]
+        const dt = last ? Math.min(0.08, Math.max(0, (t - last) / 1000)) : 0
+        last = t
+        const memory = (studio._contextBytes(0) + studio._recorderBytes(0)) / 1e6
+        // Swift and C++ consume ShowInput synchronously. Reacquire the view after heap growth.
+        new Float32Array(studio.HEAPU8.buffer, data, 9).set([w, h, dt, px, py, fps, cpu, queue, memory])
+        new Int32Array(studio.HEAPU8.buffer, data + 36, 1)[0] = action
+        const begin = performance.now()
+        studio.target = context.getCurrentTexture()
+        flags = studio._showFrame(data)
+        studio.target = null
+        if (flags < 0) throw Error("Graphite submission failed")
+        const sent = performance.now()
+        canvas.style.cursor = flags & 1 ? "pointer" : "default"
+        await device.queue.onSubmittedWorkDone()
+        const done = performance.now()
+        while (!stopped && !studio._pollDrawing(0)) await new Promise((r) => setTimeout(r, 0))
+        if (stopped) return
+        if (!statsTime || t - statsTime > 1500) {
+            statsTime = t
+            frames = 0
+            submitted = 0
+            wait = 0
+        } else {
+            frames++
+            submitted += sent - begin
+            wait += done - sent
+            if (t - statsTime >= 600) {
+                fps = (1000 * frames) / (t - statsTime)
+                cpu = submitted / frames
+                queue = wait / frames
+                statsTime = t
+                frames = 0
+                submitted = 0
+                wait = 0
+            }
+        }
+        status.hidden = true
+        busy = false
+        if (!(flags & 2) || actions.length || dirty || px !== x || py !== y) schedule()
+    }
+    function point(e) {
+        const rect = canvas.getBoundingClientRect()
+        x = ((e.clientX - rect.left) * w) / rect.width
+        y = ((e.clientY - rect.top) * h) / rect.height
+    }
+    const fullscreen = () =>
+        document.fullscreenElement
+            ? document.exitFullscreen()
+            : document.documentElement.requestFullscreen()
+    function send(action) {
+        actions.push([action, x, y])
+        schedule()
+    }
+    canvas.onpointerdown = (e) => {
+        if (!e.isPrimary || e.button !== 0 || !w) return
+        point(e)
+        const pad = w < 860 ? 16 : 34
+        if (Math.abs(x - w + pad + 17) < 20 && Math.abs(y - (w < 860 ? 37 : 47)) < 20) {
+            fullscreen()
+            return
+        }
+        canvas.setPointerCapture(e.pointerId)
+        send(1)
+    }
+    canvas.onpointermove = (e) => {
+        if (e.isPrimary && w) {
+            point(e)
+            schedule()
+        }
+    }
+    canvas.onpointerup = canvas.onpointercancel = (e) => {
+        if (e.isPrimary) {
+            point(e)
+            send(2)
+        }
+    }
+    canvas.onpointerleave = () => {
+        x = y = -1
+        schedule()
+    }
+    window.addEventListener("keydown", (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
+        const key = e.key.toLowerCase()
+        if (key === "f") fullscreen()
+        const action = { arrowleft: 4, arrowright: 5, " ": 6, r: 7, g: 8 }[key]
+        if (action) {
+            e.preventDefault()
+            send(action)
+        }
+    })
+    window.addEventListener("resize", () => {
+        dirty = true
+        schedule()
+    })
+    document.addEventListener("visibilitychange", () => {
+        last = 0
+        schedule()
+    })
+    schedule()
+}
+start().catch(fail)

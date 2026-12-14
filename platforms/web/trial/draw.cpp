@@ -79,6 +79,9 @@ extern "C" EMSCRIPTEN_KEEPALIVE unsigned contextBytes(unsigned limit) {
 EM_JS(WGPUTexture, acquireTexture, (), { return WebGPU.importJsTexture(Module['target']); });
 
 static bool boundLayer;
+#ifdef SHOWCASE
+static bool prepareStudio(sk_sp<SkFontMgr>, sk_sp<SkData>);
+#endif
 static int tileWidth, frame, frameStep;
 extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int bounded, int analytic, int width, int step,
                                                  int separate) {
@@ -105,6 +108,10 @@ extern "C" EMSCRIPTEN_KEEPALIVE int startDrawing(int bounded, int analytic, int 
         return 0;
     auto data = SkData::MakeFromFileName("/font.ttf");
     auto mgr = SkFontMgr_New_Custom_Data({&data, 1});
+#ifdef SHOWCASE
+    if (!prepareStudio(mgr, data))
+        return 0;
+#endif
     recorder = context->makeRecorder();
     if (!prepare(mgr, data))
         return 0;
@@ -121,6 +128,9 @@ static bool insert() {
     return context->insertRecording(info) == InsertStatus::kSuccess;
 }
 
+#ifdef SHOWCASE
+#include "Showcase.hpp"
+#endif
 extern "C" EMSCRIPTEN_KEEPALIVE int draw(unsigned batch) {
     auto texture = wgpu::Texture::Acquire(acquireTexture());
     auto target = BackendTextures::MakeDawn(texture.Get());

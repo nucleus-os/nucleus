@@ -1,0 +1,114 @@
+// Run inside the trial's isolated GPU namespace. Use its loopback and a disposable profile.
+import { spawn } from "node:child_process"
+import { createServer } from "node:http"
+import { readFileSync, writeFileSync } from "node:fs"
+import { setTimeout as wait } from "node:timers/promises"
+const files = {
+    "/": ["/trial/showcase.html", "text/html"],
+    "/host.js": ["/trial/host.js", "text/javascript"],
+    "/showcase.mjs": ["/showcase.mjs", "text/javascript"],
+    "/showcase.wasm": ["/showcase.wasm", "application/wasm"],
+}
+const server = createServer((req, res) => {
+    const f = files[req.url]
+    if (!f) {
+        res.writeHead(404).end()
+        return
+    }
+    res.writeHead(200, { "Content-Type": f[1] }).end(readFileSync(f[0]))
+})
+server.listen(8787, "127.0.0.1")
+const normal = process.argv[2] === "view"
+const args = normal
+    ? []
+    : [
+          "--enable-unsafe-webgpu",
+          "--enable-features=Vulkan",
+          "--use-angle=vulkan",
+          "--ignore-gpu-blocklist",
+          "--use-vulkan=native",
+          "--disable-vulkan-surface",
+      ]
+const installed = process.argv[2] !== "view-vulkan"
+const chrome = spawn(
+    installed ? "/chrome/chrome" : "/browser/chrome-headless-shell",
+    [
+        "--headless",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-background-networking",
+        "--user-data-dir=/tmp/profile",
+        "--remote-debugging-pipe",
+        ...(installed ? args.filter((a) => !a.includes("unsafe") && !a.includes("ignore")) : args),
+        "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"] },
+)
+let id = 0,
+    buf = "",
+    sessionId
+const pending = new Map()
+function send(method, params = {}) {
+    return new Promise((resolve, reject) => {
+        pending.set(++id, { resolve, reject })
+        chrome.stdio[3].write(JSON.stringify({ method, params, id, sessionId }) + "\0")
+    })
+}
+chrome.stdio[4].setEncoding("utf8").on("data", (data) => {
+    buf += data
+    while (buf.includes("\0")) {
+        const n = buf.indexOf("\0"),
+            msg = JSON.parse(buf.slice(0, n))
+        buf = buf.slice(n + 1)
+        if (msg.method === "Runtime.consoleAPICalled")
+            console.log(...msg.params.args.map((a) => a.value))
+        if (msg.method === "Runtime.exceptionThrown")
+            console.log(msg.params.exceptionDetails.exception?.description)
+        if (!msg.id) continue
+        const p = pending.get(msg.id)
+        pending.delete(msg.id)
+        if (msg.error) p.reject(Error(msg.error.message))
+        else p.resolve(msg.result)
+    }
+})
+const size = (width, height) =>
+    send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false })
+const captures = new Map()
+const shot = async (name) => {
+    await wait(400)
+    const { data } = await send("Page.captureScreenshot")
+    captures.set(name, Buffer.from(data, "base64"))
+    return data
+}
+try {
+    const { targetId } = await send("Target.createTarget", { url: "about:blank" })
+    sessionId = (await send("Target.attachToTarget", { targetId, flatten: true })).sessionId
+    await send("Runtime.enable")
+    await size(1340, 820)
+    await send("Page.navigate", { url: "http://127.0.0.1:8787/" })
+    for (let i = 0; i < 100; i++) {
+        await wait(100)
+        const { result } = await send("Runtime.evaluate", {
+            expression:
+                "document.querySelector('aside')?.hidden || document.querySelector('p')?.textContent",
+        })
+        if (result.value === true) break
+        if (i === 99 || (result.value && !result.value.startsWith("Preparing")))
+            throw Error(result.value)
+    }
+    const initial = await shot("studio")
+    const key = (key) => send("Input.dispatchKeyEvent", { type: "keyDown", key })
+    await key(" ")
+    await wait(500)
+    const paused = await shot("paused")
+    if (initial === paused || paused !== (await shot("still"))) throw Error("motion or pause")
+    await key("ArrowRight")
+    if (paused === (await shot("tide"))) throw Error("scene selection")
+    await size(390, 1110)
+    await shot("mobile")
+    for (const [name, data] of captures) writeFileSync("/capture/" + name + ".png", data)
+    console.log("Studio passed")
+} finally {
+    chrome.kill()
+    server.close()
+}

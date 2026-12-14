@@ -8,6 +8,46 @@ to the current canvas texture. The [Web Phase 4 gate](nucleus-web-platform-plan.
 remains open. This experiment selects a direction for review and changes
 no product dependency.
 
+## Showcase and GPU fault
+
+Keep the live showcase off the shared desktop. On 2026-12-14 opening
+the interactive page in Chrome coincided with a browser freeze. The
+kernel recorded an NVIDIA Xid 31 virtual write fault on Chrome's GPU
+process and Xid 154 requesting OS reboot on both GPUs eight seconds
+later. The fault preceded the pinned headless showcase run in the
+available logs. GPU process identity alone cannot attribute the fault
+to a tab, shader, browser implementation or driver. A separate installed
+headless Chrome probe had no hardware adapter by default. Its Vulkan
+probe after the fault failed the motion check. Treat that result as
+inconclusive.
+
+The [Swift scene](../../../platforms/web/trial/Showcase.swift) owns
+layout, controls and animation. The [drawing code](../../../platforms/web/trial/Showcase.hpp)
+uses the shared rasterizer, shaped titles, an animated runtime shader,
+cached thumbnails and a draggable backdrop filter. After the build
+through browser below, showpaint and showcase compile and link this
+experiment without starting Chrome. The isolated view-vulkan run on
+the pinned shell captured desktop and narrow layouts and passed the
+pause and scene switch checks. This does not qualify desktop Chrome.
+
+The local [preview](../../../platforms/web/trial/preview.html) serves
+only saved images and HTML. With existing captures in
+`.nucleus/web-trial/capture`, run the following from `collider/`
+and open [the static gallery](http://localhost:8787/).
+
+```sh
+WEB_TRIAL=serve collider --go-tool test -v -count=1 -timeout 0 ./internal/webtrial
+```
+
+Capture files are local artifacts. Keep live view, view-chrome and
+view-vulkan trials separate from this server. Resume GPU diagnosis on
+a disposable host with independent recovery. A process namespace still
+shares the kernel driver. Start with a single clear and submission,
+then isolate canvas import, the landscape shader, image snapshots,
+backdrop reads, repeated frames and resize. Record the browser GPU log
+and kernel events at each step. Require clean repeated runs on the
+target configuration before reopening interactive desktop testing.
+
 ## Replay on Linux
 
 Use a fresh worktree after `collider setup --install`, with Node on PATH

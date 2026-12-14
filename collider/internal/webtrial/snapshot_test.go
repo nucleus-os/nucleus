@@ -143,7 +143,7 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 		return
 	}
 	resources := d + "/stdlib/lib/swift"
-	if stage == "paint" {
+	if stage == "paint" || stage == "showpaint" {
 		resources = out + "/resources"
 	}
 	flags := []string{"-target", "wasm32-unknown-emscripten", "-resource-dir", resources, "-sdk",
@@ -200,7 +200,12 @@ func modules(t *testing.T, root, d, stage, include string, run func(string, stri
 	}, out, d+"/stdlib/lib/swift", sys+"/c++/v1", "emscripten")
 	flags = append(flags, "-load-plugin-library", out+"/libSwiftMacros.so")
 	flags = append(flags, "-Xcc", "-nostdinc++", "-Xcc", "-isystem", "-Xcc", out+"/headers", "-Xcc", "-isystem", "-Xcc", sys+"/compat")
+	object := "Paint.o"
+	if stage == "showpaint" {
+		flags = append(flags, "-I", src, src+"/Showcase.swift")
+		object = "ShowPaint.o"
+	}
 	run(out, bin+"/swiftc", append(flags, "-module-name", "TrialRenderer", "-cxx-interoperability-mode=default",
 		"-Xcc", "-std=c++20", "-Xcc", "-I"+include, "-Xcc", "-fmodule-map-file="+bridge+module,
-		root+"/core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift", src+"/Renderer.swift", "-o", "Paint.o")...)
+		root+"/core/swift/Sources/NucleusRenderer/render/PaintRasterizer.swift", src+"/Renderer.swift", "-o", object)...)
 }

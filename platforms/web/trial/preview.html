@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Nucleus · Captured frames</title>
+    <style>
+        body {
+            margin: 0 auto;
+            max-width: 1340px;
+            padding: 18px;
+            color: #e4e1f0;
+            background: #101014;
+            font:
+                15px/1.5 system-ui,
+                sans-serif;
+        }
+        main {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        p {
+            flex: 1 1 360px;
+            margin: 0;
+            color: #c4bfce;
+        }
+        input {
+            position: absolute;
+            opacity: 0;
+        }
+        label {
+            border-radius: 10px;
+            padding: 8px 15px;
+            cursor: pointer;
+            background: #24242c;
+        }
+        input:checked + label {
+            background: #c2abff;
+            color: #14121b;
+        }
+        input:focus-visible + label {
+            outline: 2px solid white;
+            outline-offset: 3px;
+        }
+        figure {
+            width: 100%;
+            margin: 8px 0 0;
+            border-top: 1px solid #34333d;
+        }
+        img {
+            display: none;
+            max-width: 100%;
+            margin: auto;
+        }
+        #dusk:checked ~ figure .dusk,
+        #tide:checked ~ figure .tide,
+        #mobile:checked ~ figure .mobile {
+            display: block;
+        }
+    </style>
+    <main>
+        <p>
+            <strong>Saved frames</strong> · The scene controls and measurements are part of each image.
+        </p>
+        <input type="radio" name="scene" id="dusk" checked /><label for="dusk">Afterglow</label>
+        <input type="radio" name="scene" id="tide" /><label for="tide">Blue hour</label>
+        <input type="radio" name="scene" id="mobile" /><label for="mobile">Mobile</label>
+        <figure>
+            <img
+                class="dusk"
+                src="/afterglow.png"
+                alt="Nucleus rendering lab showing violet hills, a setting sun and a glass lens"
+            />
+            <img class="tide" src="/tide.png" alt="Blue hour landscape with cyan waves" />
+            <img
+                class="mobile"
+                src="/mobile.png"
+                alt="Blue hour in a narrow layout with controls below the canvas"
+            />
+        </figure>
+    </main>
+</html>

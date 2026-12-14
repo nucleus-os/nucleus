@@ -65,7 +65,9 @@ func TestBrowser(t *testing.T) {
 		export = append(export, "--output", "wasm.module."+m+":object="+obj, "--output", "wasm.module."+m+":module="+d+"/"+m+".swiftmodule")
 	}
 	switch stage {
-	case "modules", "paint", "plugin":
+	case "serve":
+		serveShowcase(t, src, d)
+	case "modules", "paint", "plugin", "showpaint":
 		modules(t, root, d, stage, d+"/stdlib/lib/swift/clang/include", run)
 	case "snapshot", "configure", "stdlib":
 		snapshot(t, d, stage, run)
@@ -131,7 +133,7 @@ func TestBrowser(t *testing.T) {
 		args := []string{"-std=c++20", "-O2", "-DNDEBUG", "-fno-rtti", "-Iinclude/skia", src + "/draw.cpp", "-o", "reference", "-Wl,--start-group"}
 		run(d, "/usr/bin/clang++-21", append(append(args, libs...), "-Wl,--end-group", "-lfontconfig", "-lpthread", "-ldl")...)
 		run(d, d+"/reference")
-	case "draw", "combine", "renderer", "browser":
+	case "draw", "combine", "renderer", "browser", "showcase":
 		flags := []string{
 			"--use-port=" + port + "/emdawnwebgpu.port.py", "-std=c++20", "-fwasm-exceptions", "-fno-rtti", "-O2",
 			"-I" + sk, "-DSK_GRAPHITE", "-DSK_DAWN", "-DSK_FORCE_8_BYTE_ALIGNMENT", "-DSKVX_DISABLE_SIMD",
@@ -144,8 +146,14 @@ func TestBrowser(t *testing.T) {
 			flags = append(flags, sk+"/out/lib"+a+".a")
 		}
 		output := "draw.mjs"
-		if stage == "browser" {
+		if stage == "browser" || stage == "showcase" {
 			output = "browser.mjs"
+			paint := "browser/Paint.o"
+			if stage == "showcase" {
+				output = "showcase.mjs"
+				paint = "browser/ShowPaint.o"
+				flags = append(flags, "-DSHOWCASE")
+			}
 			runtime := d + "/stdlib/lib/swift/emscripten"
 			chain, e := role.FindLinuxToolchain(ctx)
 			must(e)
@@ -153,7 +161,7 @@ func TestBrowser(t *testing.T) {
 				flags = append(flags, "browser/"+filepath.Base(obj))
 			}
 			flags = append(flags, "-DTRIAL_RENDERER", "-DBROWSER_RUNTIME", "-I"+bridge, "-I"+bridge+"/include",
-				"-I"+chain.Usr()+"/include", "browser/Paint.o", "Drawing.o", "browser/Frame.o", runtime+"/wasm32/swiftrt.o",
+				"-I"+chain.Usr()+"/include", paint, "Drawing.o", "browser/Frame.o", runtime+"/wasm32/swiftrt.o",
 				"-L"+runtime, "-lswiftCore", "-lswift_Concurrency", "-lswiftEmscriptenLibc", "-lswiftCxx",
 				"-lswift_StringProcessing", "-lswiftCommandLineSupport",
 				"-sEXPORTED_FUNCTIONS=_batch,_submitFrame,_completeFrame,_render,_serviceJob,_malloc,_free",
@@ -174,7 +182,7 @@ func TestBrowser(t *testing.T) {
 				"-lswift_StringProcessing", "-Wl,--export=batch", "-Wl,--export=submitFrame", "-Wl,--export=completeFrame")
 		}
 		run(d, em+"/em++", append(flags, "-o", output)...)
-	case "direct", "graphite", "single", "split", "canvas", "hybrid", "control", "upstream",
+	case "view", "view-chrome", "view-vulkan", "direct", "graphite", "single", "split", "canvas", "hybrid", "control", "upstream",
 		"canvas512", "hybrid512", "canvasContext", "hybridContext", "canvas768", "hybrid768",
 		"canvasBound", "hybridBound", "canvasAnalytic", "canvasBoundAnalytic", "hybridBoundAnalytic",
 		"canvasTiles", "hybridTiles", "canvasCompact", "hybridCompact",
@@ -219,6 +227,21 @@ func TestBrowser(t *testing.T) {
 			"--ro-bind", d + "/chrome-headless-shell-linux64", "/browser", "--ro-bind", src, "/trial", "--chdir", "/tmp"}
 		for _, dev := range []string{render, "/dev/dri/" + filepath.Base(cards[0]), "/dev/nvidia" + string(minor[1]), "/dev/nvidiactl", "/dev/nvidia-uvm", "/dev/nvidia-modeset"} {
 			args = append(args, "--dev-bind", dev, dev)
+		}
+		if strings.HasPrefix(stage, "view") {
+			must(os.MkdirAll(d+"/capture", 0755))
+			args = append(args, "--ro-bind", node, "/node", "--ro-bind", d+"/showcase.mjs", "/showcase.mjs",
+				"--ro-bind", d+"/showcase.wasm", "/showcase.wasm", "--bind", d+"/capture", "/capture")
+			if stage != "view-vulkan" {
+				args = append(args, "--ro-bind", "/opt/google/chrome", "/chrome")
+			}
+			args = append(args, "--", "/node", "/trial/check.mjs", stage)
+			cmd := exec.CommandContext(timeout, "bwrap", args...)
+			cmd.Env = []string{"HOME=/tmp", "PATH=/usr/bin:/bin", "LANG=C.UTF-8", "VK_DRIVER_FILES=/usr/share/vulkan/icd.d/nvidia_icd.json"}
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			must(cmd.Run())
+			return
 		}
 		for _, file := range []string{"index.html", "swift.wasm", "draw.mjs", "draw.wasm", "single.mjs",
 			"single.wasm", "browser.mjs", "browser.wasm", "one.rgba", "two.rgba", "hd.rgba", "uhd.rgba",
